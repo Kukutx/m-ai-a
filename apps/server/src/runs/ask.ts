@@ -70,6 +70,21 @@ export interface AskInput {
   inTx?: ((tx: Tx, stored: { run: RunRow; userMessage: MessageRow }) => Promise<void>) | undefined;
 }
 
+/** Who answers a conversation now. */
+type Handled = Pick<ConversationRow, "mode" | "assignee_id" | "assignee_name">;
+
+/**
+ * Who answers the conversation, its row held to the end of the transaction: a take-over or a hand-back under way ends before
+ * it is read, a later one waits for what is stored here. Held as touchConversation's own write holds it, and always after
+ * the organization (and the widget) and before the files, the runs and a channel's rows: one order, so none waits in a ring.
+ */
+async function held(tx: Tx, conv: Pick<ConversationRow, "id" | "tenant_id">): Promise<Handled> {
+  const [c] = await tx<Handled[]>`
+    SELECT mode, assignee_id, assignee_name FROM conversations WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} FOR NO KEY UPDATE`;
+  if (!c) throw notFound("conversation");
+  return c;
+}
+
 export type AskResult = { replay: RunRow } | { run: RunRow; userMessage: MessageRow; assistant: AssistantRow };
 
 /** Widgets already reported today as answering in the extractive mode (UTC day), so the warning is logged once a day. */
@@ -93,8 +108,8 @@ async function budgetUsedUp(s: Services, tenantId: string, widgetId: string, wid
 /** Organizations already reported today as past their daily token ceiling (UTC day), so the warning is logged once a day. */
 const ceilingWarned = new Map<string, string>();
 
-/** Whether the organization reached the daily token ceiling its provider set (then the run answers in extractive mode). */
-async function ceilingReached(s: Services, tenantId: string): Promise<boolean> {
+/** Whether the organization reached the daily token ceiling its provider set (then the answer is in extractive mode: a run, the MCP `ask` tool). */
+export async function ceilingReached(s: Pick<Services, "sql" | "log">, tenantId: string): Promise<boolean> {
   const over = await tokenCeilingReached(s.sql, tenantId);
   if (!over) return false;
   metrics.budgetFallbacks.inc();
@@ -139,8 +154,6 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
         const again = await tx<RunRow[]>`SELECT * FROM runs WHERE conversation_id = ${conv.id} AND idempotency_key = ${p.idempotencyKey}`;
         if (again[0]) return { replay: again[0] };
       }
-      const [mode] = await tx<{ mode: string }[]>`SELECT mode FROM conversations WHERE id = ${conv.id}`;
-      if (mode?.mode === "human") throw conflictBecause("a person is handling this conversation", "human_mode", { mode: "human" });
       // Paused or suspended now, whatever the cached widget says. FOR SHARE: a pause (an UPDATE) waits for this
       // question, or this waits for the pause and reads it, so no question is taken once the pause has returned. The
       // organization's row likewise (KEY SHARE: only its suspension, which locks it FOR UPDATE, waits for a question):
@@ -149,6 +162,7 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
         SELECT w.paused_at, t.status = 'suspended' AS suspended FROM widgets w JOIN tenants t ON t.id = w.tenant_id
         WHERE w.tenant_id = ${conv.tenant_id} AND w.id = ${widget.id} FOR SHARE OF w FOR KEY SHARE OF t`;
       if (!now) throw notFound("widget");
+      if ((await held(tx, conv)).mode === "human") throw conflictBecause("a person is handling this conversation", "human_mode", { mode: "human" });
       // As the session check answers once the cached widget is gone: the visitor is not told why.
       if (now.suspended) throw unauthorized("session is no longer valid");
       if (now.paused_at) throw widgetPaused();
@@ -228,9 +242,13 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
   return { run: created.run, userMessage: created.userMessage, assistant };
 }
 
+/** A message for a person where the assistant answers: nothing is stored, and it is a question to ask (startAnswer). */
+export const nobodyJoined = () => conflictBecause("nobody from the team has joined; ask with POST /v1/conversations/{id}/runs", "assistant_mode", { mode: "assistant" });
+
 /**
  * Store a message from the visitor to the person handling the conversation (no AI answer), tell the conversation's
- * followers and the `message.received` webhook. The caller checks the mode, the acknowledgement and its own limits.
+ * followers and the `message.received` webhook. The caller checks the mode, the acknowledgement and its own limits; the
+ * mode is read again as the message is stored: 409 `assistant_mode`, with nothing stored, once the person has left.
  */
 export async function postVisitorMessage(
   s: Services,
@@ -246,7 +264,11 @@ export async function postVisitorMessage(
   const { sql } = s;
   const { conv } = p;
   const assistant = await assistantOfWidget(sql, conv.tenant_id, conv.widget_id);
-  const msg = await sql.begin(async (tx) => {
+  const { msg, now } = await sql.begin(async (tx) => {
+    // The organization's row before the conversation's (held), as the message refers to both.
+    await tx`SELECT 1 FROM tenants WHERE id = ${conv.tenant_id} FOR KEY SHARE`;
+    const now = await held(tx, conv);
+    if (now.mode !== "human") throw nobodyJoined();
     const m = await insertMessage(tx, {
       tenantId: conv.tenant_id,
       conversationId: conv.id,
@@ -257,7 +279,7 @@ export async function postVisitorMessage(
     if (p.attachmentIds?.length) m.attachments = await claimAttachments(tx, { tenantId: conv.tenant_id, conversationId: conv.id, messageId: m.id, ids: p.attachmentIds });
     await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(m.content || filesTitle(m.attachments)));
     await p.inTx?.(tx, m);
-    return m;
+    return { msg: m, now };
   });
   const message = toMessage(msg);
   await s.bus.appendConversation(conv.id, "message.created", { message });
@@ -266,7 +288,8 @@ export async function postVisitorMessage(
   void emitWebhook(sql, conv.tenant_id, "message.received", {
     conversationId: conv.id,
     message,
-    assignee: conv.assignee_name ? { id: conv.assignee_id, name: conv.assignee_name } : null,
+    // Who has it as the message is stored: somebody else may have taken it over since `conv` was read.
+    assignee: now.assignee_name ? { id: now.assignee_id, name: now.assignee_name } : null,
     subject: { id: p.subject.id, kind: p.subject.kind, name: p.subject.name },
   }).catch((err) => s.log.warn({ err }, "webhook enqueue failed"));
   return msg;

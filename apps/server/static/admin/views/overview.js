@@ -1,7 +1,7 @@
 import { registering } from "../lib/alerts.js";
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, rowAction, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
+import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, rowAction, showError, srOnly, technicalDetails, typeName, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
 import { besideTitle, filterField } from "../lib/filters.js";
 import { keepCurrent, livePart } from "../lib/live.js";
@@ -13,6 +13,7 @@ import { quickStart } from "./quickstart.js";
 import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
+import { fewRatings, helpfulShare } from "../lib/words.js";
 import { connectProblem } from "./mcp.js";
 
 /** How often the whole page is drawn again while it stays open. */
@@ -80,6 +81,9 @@ export async function overview(main) {
     const tone = !d || !better ? "" : d * better > 0 ? " up" : " down";
     return h("div", { class: `delta${tone}` }, h("span", { class: "arrow", "aria-hidden": "true", text: d > 0 ? "▲" : d < 0 ? "▼" : "●" }), " ", tx("{0} vs previous {1} days", label, days));
   };
+  // Out of a few ratings, now or then: no better and no worse, and it says why.
+  const ratingsDelta = (cur, prev) =>
+    [cur, prev].some(fewRatings) ? h("div", { class: "delta muted", text: tx("too few ratings to compare") }) : delta(helpfulShare(cur), helpfulShare(prev), { points: true, better: 1 });
   const kpi = (title, value, detail, change, href) =>
     h(
       href ? "a" : "div",
@@ -89,13 +93,12 @@ export async function overview(main) {
       h("div", { class: "small muted", text: detail }),
       change,
     );
-  const sat = (p) => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
   const can = (perm) => allowed(perm);
   let shown = ov.attention;
   let unheard = !!shown.nobodyAlerted && !joining;
   const attention = () => attentionCard({ ...shown, nobodyAlerted: unheard }, days, notReady, toApprove);
   const needs = livePart(attention());
-  const readFigures = (background = null) => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`, undefined, false, background);
+  const readFigures = (background = null) => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`, undefined, { background });
   /** Read again once this computer is registered, or could not be; and again while it still tries. */
   const readAlerted = async () => {
     const still = registering();
@@ -130,7 +133,7 @@ export async function overview(main) {
       delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
       `#/insights?days=${days}`,
     ),
-    kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
+    kpi(tx("Helpful ratings"), helpfulText(cur, pct), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), ratingsDelta(cur, prev), `#/insights?days=${days}`),
   ];
   const tiles = tilesOf(ov);
   const chart = livePart(dailyChart(ov.daily), { hold: true });
@@ -158,7 +161,11 @@ export async function overview(main) {
   // (health, usage, what is still to set up) is drawn again now and then, when nobody is at it.
   let drawn = from;
   const drawWhole = () => {
-    const inUse = document.activeElement !== document.body || main.querySelector("details[open]") || getSelection()?.toString();
+    // The menu's button one came by keeps the focus, and the page takes it from a phone's menu: nobody is at them, once that
+    // menu is closed.
+    const at = document.activeElement;
+    const rests = at === document.body || at?.matches("main, .nav [aria-current=page]");
+    const inUse = !rests || document.body.classList.contains("nav-open") || main.querySelector("details[open]") || getSelection()?.toString();
     // Not while the server refuses: the page stays as it is.
     if (inUse || pausedUntil() || Date.now() - drawn < WHOLE_EVERY) return;
     drawn = Date.now();
@@ -180,6 +187,14 @@ export async function overview(main) {
     history.replaceState(null, "", days === 7 ? "#/overview" : `#/overview?days=${days}`);
     if (allowed("config:write")) opener((e, signal) => quickStart(signal))();
   }
+}
+
+/** The ratings as a figure, the same here and in Insights: a share (written by `pct`), "3 of 4" for a few, a dash for none. */
+export function helpfulText(p, pct) {
+  const share = helpfulShare(p);
+  if (share !== null) return pct(share);
+  const rated = p.feedbackUp + p.feedbackDown;
+  return rated ? tx("{0} of {1}", fmtNumber(p.feedbackUp), fmtNumber(rated)) : "—";
 }
 
 /** Figures side by side, their numbers on one line whatever the length of their names (admin.css .figures). */
@@ -384,8 +399,8 @@ const UNREADABLE = {
   ],
   channel_connection: (names) => [
     tx("Channels whose saved tokens cannot be read (they neither receive nor answer): {0}", names),
-    tx("Open Channels and enter the tokens of each again"),
-    ["channels", tx("Channels"), "config:read"],
+    tx("Open Messaging and enter the tokens of each again"),
+    ["channels", tx("Messaging"), "config:read"],
   ],
   sso: () => [tx("The client secret of single sign-on cannot be read (nobody can sign in with it)"), tx("Enter the client secret again in Team and sign-in"), ["team", tx("Team and sign-in"), "security:manage"]],
   console_user: (names) => [
@@ -486,28 +501,28 @@ function alertText(a, days) {
       };
     case "private_alias_missing":
       return {
-        title: tx("Assistants on the alias \"{0}\" have no model that keeps the data in-house", p.alias),
+        title: tx("Assistants with the model type \"{0}\" have no model that keeps the data in-house", typeName(p.alias)),
         meaning: tx("They answer with quotes from your knowledge only, so nothing leaves your network."),
-        action: tx("Connect a model on your network for this alias, or ask whoever manages the server to configure one."),
+        action: tx("Connect a model on your network for this type, or ask whoever manages the server to configure one."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "alias_missing":
       return {
-        title: tx("No model serves the alias \"{0}\": its assistants use the standard models", p.alias),
+        title: tx("No model serves the type \"{0}\": its assistants use the models of the type \"{1}\"", typeName(p.alias), typeName("standard")),
         meaning: p.count > 5 ? plural(p.count - 5, tx("Used by {0} and 1 more.", p.assistants), tx("Used by {0} and {1} more.", p.assistants, num(p.count - 5))) : tx("Used by {0}.", p.assistants),
-        action: tx("Connect a model for this alias, or give these assistants another alias. Only the private alias keeps the data on your network."),
+        action: tx("Connect a model for this type, or give these assistants another type. Only the type \"{0}\" keeps the data on your network.", typeName("private")),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "private_outside_only":
       return {
-        title: tx("No model on your network is left to answer the alias \"{0}\"", p.alias),
+        title: tx("No model on your network is left to answer the type \"{0}\"", typeName(p.alias)),
         meaning: tx("Its questions go to the outside services trusted with private data."),
-        action: tx("Connect a model on your network for this alias, or check its order in AI models."),
+        action: tx("Connect a model on your network for this type, or check its order in AI models."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "private_outside_first":
       return {
-        title: tx("A model outside your network answers the alias \"{0}\" first", p.alias),
+        title: tx("A model outside your network answers the type \"{0}\" first", typeName(p.alias)),
         meaning: tx("By the saved order, its questions go first to an outside service trusted with private data."),
         action: tx("To have a model on your network answer first, move it to the top of the order in AI models."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
@@ -515,28 +530,29 @@ function alertText(a, days) {
     case "model_unreachable":
       return {
         title: tx("The model \"{0}\" cannot be called from this server", p.deployment ?? a.target?.name ?? ""),
-        meaning: tx("This server refuses its address, so it never answers, whatever alias it serves."),
+        meaning: tx("This server refuses its address, so it never answers, whatever type it is used for."),
         action:
           p.fix === "address"
             ? tx("This server never calls this address (for example a cloud metadata service): give the model another address in AI models.")
-            : tx("This server does not call addresses on your network: ask whoever manages the server to set OUTBOUND_ALLOW_PRIVATE_NETWORKS=true."),
+            : tx("This server does not call addresses on your network: ask whoever manages the server to allow it."),
+        technical: p.fix === "address" ? null : "OUTBOUND_ALLOW_PRIVATE_NETWORKS=true",
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "private_model_dropped":
       return {
-        title: tx("The model \"{0}\" is not used for the alias \"{1}\"", p.deployment ?? a.target?.name ?? "", p.alias),
-        meaning: tx("It is outside your network and not marked as trusted with private data, so it never gets the questions of this alias."),
+        title: tx("The model \"{0}\" is not used for the type \"{1}\"", p.deployment ?? a.target?.name ?? "", typeName(p.alias)),
+        meaning: tx("It is outside your network and not marked as trusted with private data, so it never gets the questions of this type."),
         action:
           p.source === "server"
-            ? tx("It is set in the server's configuration: ask whoever manages the server to take it off this alias or, if this provider may receive private data, to mark it as trusted with private data.")
-            : tx("Remove the alias from this model or, if this provider may receive private data, mark it as trusted with private data."),
+            ? tx("It is set in the server's configuration: ask whoever manages the server to take it off this type or, if this provider may receive private data, to mark it as trusted with private data.")
+            : tx("Take this type off the model or, if this provider may receive private data, mark it as trusted with private data."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "model_order_ignored":
       return {
-        title: tx("The saved order of the alias \"{0}\" is not used", p.alias),
+        title: tx("The saved order of the type \"{0}\" is not used", typeName(p.alias)),
         meaning: tx("It leaves no model that can answer now (one may have lost its key), so the usual order answers."),
-        action: tx("Open AI models and check the order of this alias."),
+        action: tx("Open AI models and check the order of this type."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "origin_public_suffix":
@@ -551,8 +567,9 @@ function alertText(a, days) {
       const [title, action, [view, page, perm]] = UNREADABLE[p.kind]?.(names) ?? [tx("Saved keys or secrets cannot be read: {0}", names), tx("Enter them again where they are set"), []];
       return {
         title,
-        meaning: tx("Saved with another server key (SECRET_KEY), for example in a restored backup."),
-        action: tx("{0}, or have whoever manages the server add the previous key as SECRET_KEY_PREVIOUS.", action),
+        meaning: tx("Saved with another server key, for example in a restored backup."),
+        action: tx("{0}, or have whoever manages the server add the previous key.", action),
+        technical: "SECRET_KEY, SECRET_KEY_PREVIOUS",
         link: view && allowed(perm) ? [`#/${view}`, page] : null,
       };
     }
@@ -762,19 +779,22 @@ function healthDetails(cap) {
 /** Technical numbers, folded away: tokens, speed and which models answer, and the usage export with its choices. */
 function usageDetails(usage, models, days, exportFrom) {
   const stat = (k, v) => h("div", { class: "card stat" }, h("div", { class: "v", text: String(v) }), h("div", { class: "k", text: k }));
+  // Another number of days draws the page again: this part stays open, with the choices made in it.
+  const before = document.querySelector(".page:not(.pending) .usage-part");
+  const chosen = (name, first) => before?.querySelector(`[name=${name}]`).value ?? first;
   const bucket = h(
     "select",
     { name: "bucket" },
-    [["hour", tx("One row per hour")], ["day", tx("One row per day")], ["month", tx("One row per month")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === "day" })),
+    [["hour", tx("One row per hour")], ["day", tx("One row per day")], ["month", tx("One row per month")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === chosen("bucket", "day") })),
   );
   const by = h(
     "select",
     { name: "by" },
-    [["organisation", tx("For the whole organization")], ["assistant", tx("Per assistant")], ["widget", tx("Per widget")], ["connection", tx("Per AI model")]].map(([v, t]) => h("option", { value: v, text: t })),
+    [["organisation", tx("For the whole organization")], ["assistant", tx("Per assistant")], ["widget", tx("Per widget")], ["connection", tx("Per AI model")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === chosen("by", "organisation") })),
   );
   return h(
     "details",
-    { class: "card fold" },
+    { class: "card fold usage-part", open: before?.open },
     h("summary", {}, h("h2", { text: tx("Usage and performance") })),
     h("p", { class: "muted small", text: tx("Last {0} days", days) }),
     h(
@@ -798,7 +818,7 @@ function usageDetails(usage, models, days, exportFrom) {
     h("p", { class: "muted small", text: tx("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.") }),
     h(
       "table",
-      { class: "stacked" },
+      { class: "stacked model-types" },
       headRow(tx("Type"), tx("Models (in the order they take over)")),
       h(
         "tbody",
@@ -808,7 +828,7 @@ function usageDetails(usage, models, days, exportFrom) {
             "tr",
             { "data-id": m.alias },
             h("td", {}, aliasName(m.alias)),
-            h("td", { "data-label": tx("Models (in the order they take over)") }, m.deployments.flatMap((d) => [h("span", { class: `badge as-is ${d.available ? "ok" : ""}`, title: d.available ? tx("available") : tx("not configured"), text: `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}` }), " "])),
+            h("td", { "data-label": tx("Models (in the order they take over)") }, m.deployments.flatMap((d) => [modelMark(d), " "])),
           ),
         ),
       ),
@@ -818,6 +838,15 @@ function usageDetails(usage, models, days, exportFrom) {
 
 /** A model of an alias in words: the quotes-only mode by its meaning, one connected here by its model, others by name and model. */
 const deploymentName = (d) => (d.model === "extractive" ? tx("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
+
+/** A model in its type's row; one that is skipped says why in words, not only by its colour. */
+const modelMark = (d) =>
+  h(
+    "span",
+    { class: `badge as-is${d.available ? " ok" : ""}`, title: d.available ? tx("available") : null },
+    `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}`,
+    d.available ? srOnly(`, ${tx("available")}`) : ` · ${tx("not configured")}`,
+  );
 
 /** Getting started: what is still missing before visitors get good answers. Hidden once everything is done. */
 async function setupCard(models) {
@@ -845,7 +874,7 @@ async function setupCard(models) {
           { class: "row", style: "margin:4px 0 12px" },
           // One Quick setup at a time, also on a double click during a slow read (see opener).
           h("button", { class: "btn primary", type: "button", onclick: opener((e, signal) => quickStart(signal)), text: tx("Quick setup") }),
-          h("span", { class: "muted small", text: tx("Template, website and embed code in one step.") }),
+          h("span", { class: "muted small", text: tx("Website, assistant and embed code in one step.") }),
         ),
     h(
       "ol",

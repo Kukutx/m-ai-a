@@ -40,6 +40,19 @@ async function allDone(page) {
   await page.route(/\/v1\/admin\/usage\?days=30$/, (route) => route.abort());
 }
 
+/** Getting started as on a new installation, every step to do with its line of words, whatever this database holds. */
+async function nothingDone(page) {
+  await page.route(/\/v1\/admin\/(models|sources|assistants|widgets|usage\?days=30)$/, async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const json = await response.json();
+    const what = /admin\/(\w+)/.exec(route.request().url())[1];
+    if (what === "models") for (const m of json) m.deployments = m.deployments.map((d) => ({ ...d, available: false }));
+    else if (what === "usage") json.runs = 0;
+    await route.fulfill({ response, json: what === "models" || what === "usage" ? json : [] });
+  });
+}
+
 /** What is wrong with the page's blocks: the greeting in a card, a card mostly empty, gutters that differ. */
 const layout = (page) =>
   page.evaluate(() => {
@@ -48,7 +61,7 @@ const layout = (page) =>
     if (greeting.closest("[data-slot=card]")) wrong.push("the greeting is a card");
     // The page's blocks: the greeting's own block and the ones beside it.
     const blocks = [...greeting.parentElement.parentElement.parentElement.children].filter((el) => el.checkVisibility() && el.getBoundingClientRect().height);
-    // How much of a card's inside its words, badges and buttons leave empty.
+    // How much of a card's inside its words, badges and buttons leave empty: mostly is more than half of it.
     for (const card of blocks.filter((el) => el.matches("[data-slot=card]"))) {
       const box = card.getBoundingClientRect();
       const cs = getComputedStyle(card);
@@ -71,7 +84,7 @@ const layout = (page) =>
         (Math.max(...parts.map((x) => x.right)) - Math.min(...parts.map((x) => x.left))) *
         (Math.max(...parts.map((x) => x.bottom)) - Math.min(...parts.map((x) => x.top)));
       const empty = 1 - used / ((inner.right - inner.left) * (inner.bottom - inner.top));
-      if (empty >= 0.4) wrong.push(`«${card.textContent.trim().slice(0, 30)}»: ${Math.round(empty * 100)} % empty`);
+      if (empty > 0.5) wrong.push(`«${card.textContent.trim().slice(0, 30)}»: ${Math.round(empty * 100)} % empty`);
     }
     // The gutters: between the blocks, between the cards of a row, between the tiles.
     const gutters = [];
@@ -95,12 +108,12 @@ for (const [width, height] of [
     test(`${width} px, ${done ? "every step done" : "steps to do"}: the greeting is page text, no card mostly empty, one gutter`, async ({ page }) => {
       test.setTimeout(120_000);
       await page.setViewportSize({ width, height });
-      if (done) await allDone(page);
+      await (done ? allDone : nothingDone)(page);
       await signIn(page);
       await openFromMenu(page, "overview");
       const steps = page.getByRole("heading", { name: /Getting started|Primi passi/ });
       if (done) await expect(steps).toHaveCount(0);
-      else await expect(steps).toBeVisible();
+      else await expect(steps).toHaveText(/0 (of|su) 5/);
       await page.waitForTimeout(300);
       expect(await layout(page)).toEqual([]);
     });

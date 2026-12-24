@@ -147,6 +147,11 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   // The window scrolls, not a box in it: no name is hidden where nothing says that there is more.
   expect(await move.locator(".ib-people").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
   expect(await overlapping(move)).toEqual([]);
+  // In a wider window they scroll in a box of their own, each as tall as its text there too.
+  await page.setViewportSize({ width: 740, height: 900 });
+  expect(await move.locator(".ib-people").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(1);
+  expect(await overlapping(move)).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
   await last.scrollIntoViewIfNeeded();
   await last.check();
   await expect(move).toContainText("La richiesta passa subito a Collega 24.");

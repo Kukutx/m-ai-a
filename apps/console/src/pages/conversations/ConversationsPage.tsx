@@ -29,11 +29,14 @@ import { csvSemicolon, formats } from "../../format";
 import { intoView } from "../../inView";
 import { cleanSearch, type PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
+import { useHeld } from "../../session/held";
 import { useQueryKey, useSession } from "../../session/session";
-import { DataTable, type Column } from "../../shell/DataTable";
+import { DataTable, WHOLE_ROW, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../../shell/form";
-import { PageHeading } from "../../shell/PageHeading";
+import { LongText } from "../../shell/LongText";
+import { loadRenderer } from "../../shell/AnswerText";
+import { HeadingAction, PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
 import { dateTime, maskedText, sentences, shortTime } from "../../words";
 import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, numberText, requestState, visitorKind } from "./conversationText";
@@ -46,29 +49,11 @@ export interface ConversationPage {
 
 type Loaded = InfiniteData<ConversationPage, string | null>;
 
-/**
- * A list without a deleted conversation. The server reads the next page on from its cursor, the last conversation of
- * the page before, which must still exist: a page that ended on the deleted one goes on from the last conversation
- * still above it. With none left above it, the cursor stays, and the list is read again (forgetConversation).
- */
-export function withoutConversation(data: Loaded, id: string): Loaded {
-  let above: string | null = null;
-  const pages = data.pages.map((p) => {
-    const items = p.items.filter((c) => c.id !== id);
-    above = items.at(-1)?.id ?? above;
-    return p.nextCursor === id && above !== null ? { ...p, items, nextCursor: above } : { ...p, items };
-  });
-  const pageParams = data.pageParams.map((at, i) => (i > 0 && at === id ? pages[i - 1]!.nextCursor : at));
-  return { pages, pageParams };
-}
-
-/**
- * A deleted conversation leaves every list kept (each filter's) at once, without reading every page again; a list
- * that could only go on from it is read again.
- */
+/** A deleted conversation leaves every list kept (each filter's) at once, without reading them again: Load more goes on from where each page ended. */
 export function forgetConversation(client: QueryClient, key: (...parts: readonly unknown[]) => readonly unknown[], id: string): void {
-  client.setQueriesData<Loaded>({ queryKey: key("conversations") }, (data) => (data?.pages ? withoutConversation(data, id) : data));
-  void client.invalidateQueries({ queryKey: key("conversations"), predicate: (q) => Boolean((q.state.data as Loaded | undefined)?.pages?.some((p) => p.nextCursor === id)) });
+  client.setQueriesData<Loaded>({ queryKey: key("conversations") }, (data) =>
+    data?.pages ? { ...data, pages: data.pages.map((p) => ({ ...p, items: p.items.filter((c) => c.id !== id) })) } : data,
+  );
 }
 
 /** The filters the server applies, by the API's names for them. */
@@ -94,6 +79,7 @@ export function ConversationsPage() {
   const [days, setDays] = React.useState(0);
   const [reading, setReading] = React.useState<AdminConversation | null>(null);
   const [deleting, setDeleting] = React.useState<AdminConversation | null>(null);
+  React.useEffect(() => void loadRenderer(), []);
   // What the last delete did, said under the filters (and to screen readers) until the list is filtered again.
   const [deleted, setDeleted] = React.useState(false);
   React.useEffect(() => setDeleted(false), [filters.site, filters.assistant, filters.q, days]);
@@ -110,7 +96,21 @@ export function ConversationsPage() {
   const go = (change: PageSearch, replace = false) =>
     void navigate({ to: "/$pageId", params: { pageId: "conversations" }, search: (prev: PageSearch) => cleanSearch({ ...prev, ...change }), replace });
 
+  // The rows say each conversation's site by name: drawn with the names, no column changes its width afterwards.
+  const naming = useHeld(sources.loading, list.isSuccess);
+
   const loaded = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
+  // Every conversation loaded was deleted while there are more: the next ones are read at once.
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, isPlaceholderData, fetchNextPage } = list;
+  const goesOn = !loaded.length && hasNextPage;
+  React.useEffect(() => {
+    if (goesOn && !isFetchingNextPage && !isFetchNextPageError && !isPlaceholderData) void fetchNextPage();
+  }, [goesOn, isFetchingNextPage, isFetchNextPageError, isPlaceholderData, fetchNextPage]);
+  /** Every filter and the search, as the panel's button and the line's both say. */
+  const clear = () => {
+    setDays(0);
+    go({ site: undefined, assistant: undefined, q: undefined });
+  };
   const since = activitySince(days);
   const shown = since ? loaded.filter((c) => Date.parse(c.updatedAt) >= since) : loaded;
   const filtered = Boolean(filters.site || filters.assistant || filters.q);
@@ -128,13 +128,13 @@ export function ConversationsPage() {
       cell: (c) => (
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" title={c.title ? maskedText(t, c.title).slice(0, 500) : undefined} onClick={() => setReading(c)}>
+            <Button wrap type="button" variant="link" size="inline" className={`max-w-full text-left ${WHOLE_ROW}`} title={c.title ? maskedText(t, c.title).slice(0, 500) : undefined} onClick={() => setReading(c)}>
               {/* A visitor's words: cut to its lines, whole on hover; a long one (an address) breaks anywhere, so it
                   never sets the table's width. On a phone a row is three lines at most: the title, the site, and when
                   with how a request for a person stands; a line cut ends where the room does, not at its last whole
                   word, so titles that start alike differ as far as they can. */}
               <span dir="auto" className="line-clamp-2 wrap-anywhere @max-lg/rows:line-clamp-1 @max-lg/rows:break-all">
-                {c.title ? maskedText(t, c.title) : t("(untitled)")}
+                {c.title ? <LongText>{maskedText(t, c.title)}</LongText> : t("(untitled)")}
               </span>
             </Button>
             {c.requestNumber ? <span className="text-sm text-muted-foreground @max-lg/rows:hidden">{numberText(t, c)}</span> : null}
@@ -201,7 +201,7 @@ export function ConversationsPage() {
       <PageHeading
         title={t("Conversations")}
         description={t("What visitors and your assistants said, with the details of each answer.")}
-        actions={can("conversations:export") ? <ExportDialog listed={days} /> : null}
+        aside={can("conversations:export") ? <ExportDialog listed={days} /> : null}
       />
       <div className="flex flex-col gap-4">
         {/* The search takes the first row on a tablet, the filters sharing the second; the period alone (one site, one
@@ -211,46 +211,48 @@ export function ConversationsPage() {
           lead={<SearchField value={filters.q} onSearch={(q) => go({ q }, true)} own={sourceFilters.length > 0 || sources.loading} />}
           filters={toolbar}
           loading={sources.loading}
+          clear={clear}
         >
           {/* Its own line under the filters; with nothing to say and no filter on, it takes no room. On a touch screen
               «Clear filters» answers a finger over --target-touch at the same look, so the line keeps a step clear of the
               fields above it (the toolbar's rows are 1rem apart on a phone; a little more on a tablet). */}
-          <div className="hidden basis-full flex-wrap items-center gap-x-3 gap-y-1 has-[>:not(:empty)]:flex @lg/filters:pointer-coarse:mt-2">
-            <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
-              {list.isPlaceholderData ? (
-                <>
-                  <Spinner aria-hidden="true" />
-                  {t("Loading…")}
-                </>
-              ) : (
-                sentences(
-                  lang,
-                  deleted && t("Conversation deleted."),
-                  // How many of those loaded are in the period; none loaded: the list's own words say it, not «0 of 0».
-                  Boolean(days && loaded.length) && loadedText({ t, lang }, f, shown.length, loaded.length, list.hasNextPage),
-                ) || null
-              )}
-            </p>
-            {filtered || days ? (
-              <Button
-                type="button"
-                variant="link"
-                size="inline"
-                // On a touch screen as tall as a finger's target, the negative margins giving the line its height
-                // back: the text stays where it was, in line with what is shown.
-                className="pointer-coarse:-my-3 pointer-coarse:min-h-(--target-touch)"
-                onClick={() => {
-                  setDays(0);
-                  go({ site: undefined, assistant: undefined, q: undefined });
-                }}
-              >
-                {t("Clear filters")}
-              </Button>
-            ) : null}
-          </div>
+          {(covered) => (
+            <div className="hidden basis-full flex-wrap items-center gap-x-3 gap-y-1 has-[>:not(:empty)]:flex @lg/filters:pointer-coarse:mt-2">
+              <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
+                {list.isPlaceholderData ? (
+                  <>
+                    <Spinner aria-hidden="true" />
+                    {t("Loading…")}
+                  </>
+                ) : (
+                  sentences(
+                    lang,
+                    deleted && t("Conversation deleted."),
+                    // How many of those loaded are in the period; none loaded: the list's own words say it, not «0 of 0».
+                    Boolean(days && loaded.length) && loadedText({ t, lang }, f, shown.length, loaded.length, list.hasNextPage),
+                  ) || null
+                )}
+              </p>
+              {filtered || days ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="inline"
+                  // On a touch screen as tall as a finger's target, the negative margins giving the line its height
+                  // back: the text stays where it was, in line with what is shown.
+                  className="pointer-coarse:-my-3 pointer-coarse:min-h-(--target-touch)"
+                  // Behind the open panel, which has its own.
+                  inert={covered}
+                  onClick={clear}
+                >
+                  {t("Clear filters")}
+                </Button>
+              ) : null}
+            </div>
+          )}
         </FilterBar>
 
-        {list.isPending ? (
+        {list.isPending || naming || (goesOn && !isFetchNextPageError) ? (
           <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-14 w-full" />
@@ -261,8 +263,8 @@ export function ConversationsPage() {
         ) : (
           <>
             {shown.length ? (
-              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} fill />
-            ) : (
+              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} titles />
+            ) : goesOn ? null : (
               <Empty variant="outline">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
@@ -381,7 +383,7 @@ function DeleteDialog({ conversation, onClose, onDeleted }: { conversation: Admi
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Delete this conversation permanently?")}</DialogTitle>
-          <DialogDescription dir="auto">{conversation.title ? maskedText(t, conversation.title) : t("(untitled)")}</DialogDescription>
+          <DialogDescription dir="auto">{conversation.title ? <LongText>{maskedText(t, conversation.title)}</LongText> : t("(untitled)")}</DialogDescription>
         </DialogHeader>
         {failed ? (
           <div ref={intoView}>
@@ -451,10 +453,7 @@ export function ExportDialog({ listed }: { listed: number }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">
-          <Download aria-hidden="true" />
-          {t("Export")}
-        </Button>
+        <HeadingAction icon={Download} name={t("Export")} />
       </DialogTrigger>
       <DialogContent size="reader">
         <DialogHeader>

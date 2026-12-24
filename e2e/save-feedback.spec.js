@@ -518,6 +518,8 @@ for (const [width, height, text, frame] of [
     await page.setViewportSize({ width, height });
     await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
     if (frame) await withFrame(page);
+    // A webhook receives the weekly digest: ticking it adds no notice, which would move the form's bar under the message.
+    await page.route("**/v1/admin/webhooks", (route) => route.fulfill({ json: [{ enabled: true, events: ["insights.digest"] }] }));
     // The same answer to every save: the server keeps what it has.
     await page.route("**/v1/admin/operator-hours", (route) => (route.request().method() === "PUT" ? route.fulfill({ json: hours }) : route.fallback()));
     try {
@@ -814,6 +816,8 @@ test("an Inbox view is said saved only once stored: the 31st, or one the browser
     });
     await saveAs("First view e2e");
     await expect(toast(page)).toHaveText("View saved.");
+    // The page is drawn again with the view in it, its form closed.
+    await expect(shown(page).getByRole("link", { name: "First view e2e" })).toBeVisible();
     // 30 views kept, the most a person keeps: a 31st is refused, said, and its name stays to save once one is removed.
     await page.evaluate(() => {
       const key = Object.keys(localStorage).find((k) => k.startsWith("m-ai-a-admin-inbox-views:"));
@@ -888,7 +892,7 @@ test("a Team row shows one action and puts the others behind «⋯»", async ({ 
     const person = page.getByRole("row").filter({ hasText: email });
     // In its actions, the main one and «⋯», nothing else to read across (Details shows on a phone only). The role's
     // cell has a sites button too once there is more than one site.
-    await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
+    await expect(person.getByRole("button", { name: /^(Send set-password link|New link)$/ })).toBeVisible();
     await expect(person.getByRole("cell").last().locator("button:visible")).toHaveCount(2);
     await person.getByRole("button", { name: "More actions for Row actions e2e" }).click();
     const menu = page.getByRole("menu");

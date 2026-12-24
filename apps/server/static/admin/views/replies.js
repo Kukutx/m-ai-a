@@ -139,14 +139,18 @@ export function quickReplies(input, vars) {
     const box = (el) => el.getBoundingClientRect();
     const bar = Math.max(0, document.querySelector(".mobilebar")?.getBoundingClientRect().bottom ?? 0);
     const place = (down) => {
-      const { top } = box(picker.parentElement);
+      const room = Math.max(160, Math.floor(box(picker.parentElement).top + down - Math.max(bar, box(pane).top) - 2));
       picker.style.setProperty("--qr-down", `${down}px`);
-      picker.style.setProperty("--qr-room", `${Math.max(160, Math.floor(top + down - Math.max(bar, box(pane).top) - 2))}px`);
+      picker.style.setProperty("--qr-room", `${room}px`);
+      return room;
     };
-    if (pane) place(0);
+    const room = pane && place(0);
     picker.hidden = false;
-    // Two replies do not fit there: with a search of its own it covers the reply box's text too, until it closes.
-    if (pane && bar && !slash && list.children[1] && box(list.children[1]).bottom > box(list).bottom + 1) place(Math.floor(box(input).bottom - box(picker.parentElement).top) - 6);
+    // Two replies, or the only one, do not fit there for want of room: with a search of its own it covers the reply box's
+    // text too, until it closes; never its own button and those beside it, which a low window has in the text's row.
+    if (pane && bar && !slash && box(picker).height >= room - 1 && box(list.children[1] ?? list.firstElementChild).bottom > box(list).bottom + 1) {
+      place(Math.max(0, Math.floor(Math.min(box(input).bottom, box(button).top) - box(picker.parentElement).top) - 6));
+    }
     if (!slash) {
       search.value = "";
       search.focus();
@@ -424,8 +428,8 @@ export async function replies(main) {
         ? h(
             "div",
             { class: "rp-tools row-acts" },
-            h("button", { class: "btn", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
-            h("button", { class: "btn", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
+            rowAction("up", tx("Move up"), { disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
+            rowAction("down", tx("Move down"), { disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
             rowAction("edit", tx("Edit"), { "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
             rowAction("trash", tx("Delete"), {
               danger: true,

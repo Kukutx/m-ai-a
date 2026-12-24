@@ -17,9 +17,9 @@
 import type { Logger } from "pino";
 import { recordAudit } from "../lib/audit.js";
 import type { Sql } from "../db/pool.js";
-import { assignmentOf, teamColumn, toConversation, WAIT_KEPT, type ConversationRow } from "../db/store.js";
+import { assignmentOf, teamColumn, WAIT_KEPT, type ConversationRow } from "../db/store.js";
 import { movedAway } from "../runs/handoff.js";
-import { endWait, type ConversationEvents } from "../runs/handoffWaits.js";
+import { endWait, tellMove, type ConversationEvents } from "../runs/handoffWaits.js";
 import { queueOperatorAlert } from "./alerts.js";
 import { eligible } from "./eligible.js";
 import { queueEscalation } from "./escalation.js";
@@ -90,25 +90,14 @@ export async function returnLeftRequests(deps: { sql: Sql; bus: ConversationEven
     return rows;
   });
   for (const r of returned) {
-    if (r.quiet) {
-      await tell(bus, log, r, null);
-      continue;
-    }
-    // A failure here leaves the request where it is, waiting in its list.
-    const away = await movedAway(sql, r, r.team_id ? await getTeam(sql, r.tenant_id, r.team_id) : null).catch(() => null);
-    await tell(bus, log, r, away);
+    // A failure here leaves the request where it is, waiting in its list: the change is stored already. Somebody who took
+    // it over meanwhile was told of already: the visitor never reads after it that the request waits.
+    const away = r.quiet ? null : await movedAway(sql, r, r.team_id ? await getTeam(sql, r.tenant_id, r.team_id) : null).catch(() => null);
+    await tellMove({ sql, bus }, r, away).catch((err: unknown) => log.warn({ err, conversationId: r.id }, "conversation event not stored"));
+    if (r.quiet) continue;
     await queueOperatorAlert(sql, r, "request", log, { entry: assignmentOf(r) });
     await queueEscalation(sql, r, log);
   }
   if (returned.length) log.info({ returned: returned.length, quiet: returned.filter((r) => r.quiet).length }, "requests of people who may no longer answer went back to their queue");
   return returned.length;
-}
-
-/** Tells every open tab, and the Inbox, how the conversation is now; a failure is logged, the change is stored already. */
-async function tell(bus: ConversationEvents, log: Logger, row: ConversationRow, away: object | null): Promise<void> {
-  const conversation = toConversation(row);
-  if (away && conversation.handoffTransfer) Object.assign(conversation.handoffTransfer, away);
-  await bus
-    .appendConversation(row.id, "conversation.updated", { conversation })
-    .catch((err: unknown) => log.warn({ err, conversationId: row.id }, "conversation event not stored"));
 }

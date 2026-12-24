@@ -10,7 +10,7 @@ import { route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { offerQualityRuns } from "./evals.js";
 import { isStandardText, quickStart, shownText, STANDARD_TEXTS, standardShown, templateLocale } from "./quickstart.js";
-import { choice, disclosure, toastAboveDialog } from "./widgets.js";
+import { choice, disclosure, saidOnce } from "./widgets.js";
 import {
   installation,
   installationLanguage,
@@ -187,7 +187,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     handoffUrlLabel: h("input", { value: a?.handoff?.urlLabel ?? "", maxlength: 60, placeholder: tx("Contact page"), "data-placeholder": "default", dir: "auto" }),
     handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), "data-placeholder": "default", dir: "auto" }),
     // Empty: the server's team name in each visitor's language, shown here in the console's.
-    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), "data-placeholder": "default", dir: "auto" }),
+    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Operator"), "data-placeholder": "default", dir: "auto" }),
     // Asking first, the limit on a wait and the office's contacts after it (1.0.47).
     handoffConfirm: h("input", { type: "checkbox", checked: a?.handoff?.confirm ?? true }),
     handoffWaitMinutes: h("input", { type: "number", min: 1, max: 60, step: 1, required: true, value: String(a?.handoff?.waitMinutes ?? 3) }),
@@ -648,9 +648,9 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         group(
           null,
           null,
-          tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.")),
+          tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach a webhook if you use one for them.")),
           field(tx("Message shown to the person (optional)"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
-          // Empty: «Support team» in the person's language, as the placeholder shows.
+          // Empty: «Operator» in the person's language, as the placeholder shows.
           row(field(tx("“Talk to a person” button text (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
           tick(f.handoffConfirm, tx("Ask for confirmation before handing over to a person"), tx("A card with Yes and No: nothing reaches the team before Yes.")),
           offered.el,
@@ -738,20 +738,23 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             saved?.();
             dlg.close();
             done();
-            const said = a ? tx("Assistant “{0}” saved at {1} (version {2}).", out.name, clock(), out.version) : tx("Assistant “{0}” created.", out.name);
-            toast(said);
+            if (!a) toast(tx("Assistant “{0}” created.", out.name));
             // Another model alias: offer to run its quality tests again. Then what its widgets still need, when
             // something blocking is open (a new assistant has no widgets yet), unless the person has left this
             // page meanwhile (a link in the offer opens a test run). An offer that cannot load says why first.
             if (a) {
               const page = currentPage();
               const failed = (err) => new Promise((closed) => showError(err).addEventListener("close", closed, { once: true }));
-              const rerun = out.modelAlias !== a.modelAlias
+              const at = clock();
+              const said = tx("Saved at {0} (version {1})", at, out.version);
+              // The offer says nothing of the save: the message does, at once.
+              const offers = out.modelAlias !== a.modelAlias;
+              if (offers) toast(said);
+              const rerun = offers
                 ? offerQualityRuns([out.id], tx("This assistant now uses the model type {0}, so its answers may change. Run its quality tests to compare with the last results.", typeName(out.modelAlias))).catch(failed)
                 : Promise.resolve();
               rerun
-                .then(() => showReadinessIfOpen({ assistantId: out.id, page }))
-                .then(() => toastAboveDialog(said))
+                .then(() => saidOnce(said, showReadinessIfOpen({ assistantId: out.id, page, said: tx("Assistant saved at {0} (version {1})", at, out.version) }), { told: offers }))
                 .catch(showError);
             }
           } catch (err) {
@@ -1155,7 +1158,7 @@ const CONFIG_PARTS = (refs = null) => ({
     url: [tx("Contact link address"), shownValue],
     urlLabel: [tx("Contact link text"), (v) => (v ? String(v) : builtIn(tx("Contact page")))],
     label: [tx("“Talk to a person” button text"), shownValue],
-    agentName: [tx("Team name people see"), (v) => (v ? String(v) : builtIn(tx("Support team")))],
+    agentName: [tx("Team name people see"), (v) => (v ? String(v) : builtIn(tx("Operator")))],
     confirm: [tx("Ask for confirmation before handing over to a person"), yesNo],
     waitMinutes: [tx("Maximum wait (minutes)"), shownValue],
     afterWait: [tx("After the wait"), (v) => (v === "contacts" ? tx("Show the office's contacts") : shownValue(v))],

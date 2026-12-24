@@ -17,16 +17,17 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Info } from "lucide-react";
 import { intoView } from "../inView";
 import { useInstallation } from "../languages/installation";
-import { PageLink } from "../links";
+import { PageLink, useSupport } from "../links";
 import { api, ApiError } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
-import { ErrorNotice } from "../shell/ErrorNotice";
+import { ErrorNotice, TechnicalDetails } from "../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../shell/form";
 import { useUnsavedGuard } from "../shell/unsaved";
+import { LongText } from "../shell/LongText";
 import { dateTime, sentences } from "../words";
 import { withZone } from "../zone";
 import { confirmText, confirmTitle } from "./confirmText";
-import { checkTitle, describeItem, FIX_PAGES } from "./readinessText";
+import { checkTitle, describeItem, FIX_PAGES, technicalOf } from "./readinessText";
 
 /** The readiness of every widget the person may see, or of one assistant's, in the viewer's time zone. */
 export function useReadinessList(enabled = true) {
@@ -109,7 +110,9 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   const refresh = useRefreshReadiness();
   const [tone, label] = STATE[item.state === "todo" ? (item.later ? "later" : item.severity) : item.state] ?? ["warning", item.state];
   const c = item.confirmation;
-  const canWrite = can("config:write");
+  // A confirmation is the customer's own word: the provider's support access gives, renews and withdraws none.
+  const support = useSupport();
+  const canWrite = can("config:write") && !support;
   const [confirming, setConfirming] = React.useState(false);
   const [withdrawing, setWithdrawing] = React.useState(false);
   const [failed, setFailed] = React.useState<unknown>(null);
@@ -136,7 +139,7 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   };
 
   return (
-    <li className="flex flex-col gap-2 p-4 sm:col-span-2 sm:grid sm:grid-cols-subgrid sm:items-start sm:gap-x-4" data-check={item.id}>
+    <li className="flex flex-col gap-2 p-4 sm:col-span-2 sm:px-4.5 sm:grid sm:grid-cols-subgrid sm:items-start sm:gap-x-4" data-check={item.id}>
       <Badge variant={tone} className="shrink-0 self-start sm:justify-self-start">
         <BadgeDot />
         {t(label)}
@@ -150,9 +153,10 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
         {/* A long web address or name in these lines wraps: on a phone it was cut at the card's edge. */}
         {found ? (
           <p className="text-sm wrap-anywhere" dir="auto">
-            {found}
+            <LongText>{found}</LongText>
           </p>
         ) : null}
+        <TechnicalDetails text={technicalOf(item)} />
         {c && item.state === "confirmed" ? (
           <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
             {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.outdated ? t("Something in the chat has changed since.") : null, c.scope === "tenant" ? t("Applies to every widget.") : null)}

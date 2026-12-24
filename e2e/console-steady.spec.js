@@ -59,7 +59,7 @@ test.describe.configure({ timeout: 300_000 });
 
 test.beforeAll(async ({ request }) => {
   made.assistant = await admin(request, "POST", "/assistants", { name: `Sportello ${Date.now()}`, mainLanguage: "it" });
-  // Enough channels for the Inbox's column to put some behind «More channels» (fitChannels).
+  // Enough channels for the Inbox's column to have the list of all of them (fitChannels).
   for (let i = 1; i <= 11; i++) {
     const name = i % 4 ? `Canale e2e ${i}` : `Canale e2e ${i} – Servizi demografici: Anagrafe, Stato civile ed Elettorale`;
     made.widgets.push((await admin(request, "POST", "/widgets", { name, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" })).widget);

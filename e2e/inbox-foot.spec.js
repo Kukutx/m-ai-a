@@ -1,17 +1,19 @@
 // The foot of the Inbox's views (1.0.56): Available, Alerts, Unanswered after and Quick replies are rows of one grid, with
-// one left edge, one height and the text of the views above them, each with its value or switch at its end; the switch's
-// knob sits in the middle of its track, and pressing the switch moves nothing: what «away» means shows over the rows.
-import { allowConsoleError, expect, expectAccessible, signInAs, test } from "./helpers.js";
+// one left edge, one height and the text of the views above them, each with its value or switch at its end; a name on two
+// lines has room over and under it. The switch's knob sits in the middle of its track, and pressing the switch moves nothing: what «away» means shows over the rows.
+import { allowConsoleError, expect, expectAccessible, seed, signInAs, test } from "./helpers.js";
 
 /** The Inbox drawn whole, its views in sight (behind the list's title on a narrower window). */
-async function inbox(page, width, height) {
+async function inbox(page, width, height, lang = "it") {
   await page.setViewportSize({ width, height });
+  // Read again whole for another language.
+  if (lang !== "it") await page.goto("about:blank");
   await page.goto("/admin/#/inbox");
   const shown = page.locator("section.page:not(.pending):not([aria-busy])");
   await expect(shown.locator(".ib")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   if (width < 1280) await shown.locator(".ib-views-btn").click();
-  await expect(shown.getByRole("switch", { name: "Disponibile" })).toBeVisible();
+  await expect(shown.getByRole("switch", { name: lang === "it" ? "Disponibile" : "Available" })).toBeVisible();
   // The panel is placed on the frame after it opens.
   await page.waitForTimeout(100);
   return shown;
@@ -22,9 +24,9 @@ const rows = (shown) =>
   shown.locator(".ib-foot-link").evaluateAll((els) =>
     els.map((el) => {
       const box = (x) => (x ? x.getBoundingClientRect() : null);
-      const [r, icon, name, end] = [box(el), box(el.querySelector(".icon")), box(el.querySelector(".ib-foot-name")), box(el.querySelector(".ib-foot-value") ?? el.querySelector("input"))];
+      const [r, words, icon, name, end] = [box(el), box(el.querySelector(".ib-foot-text")), box(el.querySelector(".icon")), box(el.querySelector(".ib-foot-name")), box(el.querySelector(".ib-foot-value") ?? el.querySelector("input"))];
       const s = getComputedStyle(el.querySelector(".ib-foot-name"));
-      return { text: el.querySelector(".ib-foot-name").textContent, value: el.querySelector(".ib-foot-value")?.textContent ?? null, left: r.left, top: r.top, right: r.right, height: r.height, icon: { left: icon.left, width: icon.width, middle: icon.top + icon.height / 2 }, name: { left: name.left, top: name.top }, end: end && end.right, size: s.fontSize, color: s.color, weight: s.fontWeight };
+      return { text: el.querySelector(".ib-foot-name").textContent, value: el.querySelector(".ib-foot-value")?.textContent ?? null, left: r.left, top: r.top, right: r.right, height: r.height, icon: { left: icon.left, width: icon.width, middle: icon.top + icon.height / 2 }, name: { left: name.left, top: name.top }, words: { over: words.top - r.top, under: r.bottom - words.bottom, lines: Math.round(words.height / parseFloat(s.lineHeight)) }, end: end && end.right, size: s.fontSize, color: s.color, weight: s.fontWeight };
     }),
   );
 
@@ -41,13 +43,13 @@ const knob = (shown) =>
     return { off: top + px(k.height) / 2 - track.height / 2, before: left, after: track.width - left - px(k.width), above: top };
   });
 
-for (const [width, height] of [
-  [1526, 790],
-  [1366, 768],
-  [2576, 1290],
-  [1093, 614],
+for (const [width, height, tall] of [
+  [1526, 790, (em) => 2.5 * em + 1],
+  [1366, 768, (em) => 2.5 * em + 1],
+  [2576, 1290, (em) => 1.5 * em + 12],
+  [1093, 614, (em) => 2.5 * em + 4],
 ]) {
-  test(`at ${width} × ${height} the four rows share their edge, height and text, and the switch its middle`, async ({ page }) => {
+  test(`at ${width} × ${height} the four rows share their edge, height and text, a name on two lines has room around it, and the switch its middle`, async ({ page }) => {
     await signInAs(page, "admin", { lang: "it" });
     const shown = await inbox(page, width, height);
     const all = await rows(shown);
@@ -58,7 +60,11 @@ for (const [width, height] of [
     const columns = [...new Set(all.map((r) => round(r.left)))];
     expect(columns).toHaveLength(width < 1280 ? 2 : 1);
     expect(columns[0]).toBe(round(view.left));
-    expect(new Set(all.map((r) => round(r.height))).size, JSON.stringify(all.map((r) => r.height))).toBe(1);
+    // On one line all have one height, whatever stands beside the name; two lines end short of the row's edges.
+    const [one, two] = [all.filter((r) => r.words.lines === 1), all.filter((r) => r.words.lines === 2)];
+    expect(one.length + two.length, JSON.stringify(all.map((r) => r.words.lines))).toBe(4);
+    expect([...new Set(one.map((r) => round(r.height)))], JSON.stringify(all.map((r) => r.height))).toEqual([round(tall(parseFloat(view.size)))]);
+    for (const r of two) expect(Math.min(r.words.over, r.words.under), JSON.stringify(r)).toBeGreaterThanOrEqual(3);
     for (const r of all) {
       expect({ size: r.size, color: r.color, weight: r.weight }, r.text).toEqual({ size: view.size, color: view.color, weight: view.weight });
       expect(r.icon.width, r.text).toBe(18);
@@ -113,6 +119,64 @@ for (const [width, height] of [
     await expect(available).toHaveAccessibleDescription("");
     expect(await places()).toEqual(before);
     expect(await page.evaluate(() => (cancelAnimationFrame(window.__frame), window.__moved))).toEqual([]);
+  });
+}
+
+// Every row of the column, and of the panel that holds it on a phone, grows with its words: larger text, longer words or a
+// channel's long name never reach the row's edges, and the column has nothing to scroll.
+for (const [width, height, px, touch] of [
+  [1526, 790, 16, false],
+  [1366, 768, 16, false],
+  [1526, 790, 20, false],
+  [390, 844, 16, true],
+  [360, 800, 20, true],
+]) {
+  test.describe(() => {
+    test.use({ hasTouch: touch, isMobile: touch });
+    test(`at ${width} × ${height} with ${px} px text${touch ? ", on a phone," : ""} every row has room over and under its words, also longer ones`, async ({ page, request }) => {
+      if (px !== 16) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: px, fixed: 13 } });
+      const headers = { authorization: `Bearer ${seed().adminKey}` };
+      const send = async (method, path, data) => {
+        const res = await request.fetch(`/v1/admin${path}`, { method, headers, data });
+        expect(res.ok(), await res.text()).toBe(true);
+        return res.status() === 204 ? null : res.json();
+      };
+      const me = await signInAs(page, "admin", { lang: "it" });
+      const assistantId = (await send("GET", "/assistants"))[0].id;
+      const { widget } = await send("POST", "/widgets", { name: "Sportello telematico dei tributi e delle entrate", assistantId, allowedOrigins: [], defaultLocale: "it" });
+      const office = await send("POST", "/teams", { name: "Tributi", memberIds: [me] });
+      try {
+        for (const lang of ["it", "en"]) {
+          if (lang === "en") await page.evaluate(() => localStorage.setItem("m-ai-a-admin-lang", "en"));
+          const shown = await inbox(page, width, height, lang);
+          const look = async (say) => {
+            const seen = await shown.locator(".ib-rail :is(.ib-view,.ib-foot-link,.ib-more>summary):visible").evaluateAll((els) =>
+              els.map((el) => {
+                const name = el.querySelector(".ib-view-name,.ib-foot-text,.ib-more-name");
+                const [row, words] = [el.getBoundingClientRect(), name.getBoundingClientRect()];
+                return { text: el.textContent.trim(), over: words.top - row.top, under: row.bottom - words.bottom, tall: words.height };
+              }),
+            );
+            expect(seen.length, say).toBeGreaterThanOrEqual(9);
+            for (const r of seen) {
+              expect(Math.min(r.over, r.under), `${say}: ${JSON.stringify(r)}`).toBeGreaterThanOrEqual(2.9);
+              expect(Math.abs(r.over - r.under), `${say}: ${JSON.stringify(r)}`).toBeLessThanOrEqual(2.5);
+            }
+            return seen;
+          };
+          await look(`${lang}, as they are`);
+          if (width >= 1280) expect(await shown.locator(".ib-rail").evaluate((el) => el.scrollHeight - el.clientHeight), `${lang}: nothing to scroll in the column`).toBeLessThanOrEqual(0);
+          await shown.locator(".ib-foot-name").evaluateAll((els) => els.forEach((el) => (el.textContent = "Richieste che nessuno ha ancora preso in carico dopo il tempo indicato qui accanto")));
+          await page.waitForTimeout(200);
+          const longer = (await look(`${lang}, longer words`)).filter((r) => r.text.startsWith("Richieste che nessuno"));
+          expect(longer).toHaveLength(4);
+          for (const r of longer) expect(r.tall).toBeGreaterThanOrEqual(2 * 1.25 * 13 * (px / 16));
+        }
+      } finally {
+        await send("DELETE", `/teams/${office.id}`);
+        await send("DELETE", `/widgets/${widget.id}`);
+      }
+    });
   });
 }
 

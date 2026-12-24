@@ -1,16 +1,21 @@
 // ------------------------------------------------------------------ inbox: the row of tools under the reply box
 /**
  * «Send» ends the row at any width and with any tools: when the row is full, first the shortcut beside it goes, then the
- * tools' words (their icons stay, the name in the tip and for screen readers), last a sentence that tells the person who
- * writes something (`ib-sentence`). One measure for the whole row, taken before it is painted, again when its width, its
- * words or the text's size change; inbox.css hides what `data-gone` names.
+ * tools' words from the last tool on (its icon stays, the name in the tip and for screen readers), so the first ones read
+ * the same with a tool more after them; last a sentence that tells the person who writes something (`ib-sentence`). One
+ * measure for the whole row, taken before it is painted, again when its width, its words or the text's size change;
+ * inbox.css hides what `data-gone` and `data-bare` name.
  */
 export function keepSendInRow(row) {
   const hint = row.querySelector(".ib-hint");
   const fit = () => {
-    const steps = hint?.classList.contains("ib-sentence") ? ["", "words", "words hint"] : ["", "hint", "hint words"];
-    for (const gone of steps) {
+    const tools = [...row.querySelectorAll(".ib-tool")];
+    // How many tools keep their words: all of them, one less, … none.
+    const words = [...tools.map((_, i) => tools.length - i), 0];
+    const steps = [...(hint?.classList.contains("ib-sentence") ? words : [tools.length]).map((n) => ["", n]), ...words.map((n) => ["hint", n])];
+    for (const [gone, n] of steps) {
       row.dataset.gone = gone;
+      tools.forEach((tool, i) => tool.toggleAttribute("data-bare", i >= n));
       if (row.scrollWidth <= row.clientWidth) return;
     }
   };

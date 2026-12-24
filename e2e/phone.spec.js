@@ -63,7 +63,7 @@ test("Conversations on a phone: the filters and the formats behind a button each
   const period = page.getByRole("combobox", { name: "Last activity" });
   await expect(filters).toHaveAttribute("aria-expanded", "false");
   await expect(period).toBeHidden();
-  await expect(page.getByRole("group", { name: "Export the last 30 days:" })).toBeHidden();
+  await expect(page.locator(".cv-export")).toBeHidden();
   // The list's card starts in the upper half of the screen.
   const top = await page.locator("section.page:not(.pending) .card").first().evaluate((el) => el.getBoundingClientRect().top / innerHeight);
   expect(top).toBeLessThan(0.45);

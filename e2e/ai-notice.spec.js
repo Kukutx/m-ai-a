@@ -192,6 +192,12 @@ test("off: the same gap between the AI tag and the name, of either direction, in
         const seen = await page.evaluate(() => {
           const root = document.querySelector("[data-m-ai-a]").shadowRoot;
           const name = root.querySelector(".ga-title h2");
+          const [side, at] = [name.getBoundingClientRect(), document.createRange()];
+          at.selectNodeContents(name);
+          // Beside the icon: at the right in a right-to-left chat, also a name in Latin letters.
+          const beside = root.querySelector(".ga-panel").dir !== "rtl" || at.getBoundingClientRect().right > side.right - 60;
+          // The gap is measured with the name at its own start, whichever side it stands on.
+          name.style.textAlign = "start";
           const [box, tag] = [name.getBoundingClientRect(), getComputedStyle(name, "::before")];
           const px = (...sides) => sides.reduce((sum, side) => sum + parseFloat(tag[side]), 0);
           const wide = px("width") + (tag.boxSizing === "border-box" ? 0 : px("paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"));
@@ -201,9 +207,9 @@ test("off: the same gap between the AI tag and the name, of either direction, in
           // The name starts at one side of its box, with the tag before it there.
           const left = text.left - box.left < box.right - text.right;
           const gap = left ? text.left - (box.left + px("marginLeft") + wide) : box.right - px("marginRight") - wide - text.right;
-          return { dir: root.querySelector(".ga-panel").dir, tag: !!name.dataset.ai, gap: Math.round(gap) };
+          return { dir: root.querySelector(".ga-panel").dir, tag: !!name.dataset.ai, beside, gap: Math.round(gap) };
         });
-        expect(seen, `${name}, ${locale}, ${text * 100} %`).toEqual({ dir, tag: true, gap: 6 * text });
+        expect(seen, `${name}, ${locale}, ${text * 100} %`).toEqual({ dir, tag: true, beside: true, gap: 6 * text });
       }
     }
   } finally {

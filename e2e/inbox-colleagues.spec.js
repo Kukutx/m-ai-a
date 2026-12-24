@@ -205,11 +205,16 @@ test("a note stays among colleagues: written beside the reply box, marked for wh
     await readAgain(carla);
     await expect(row).not.toContainText("Nota per te");
 
-    // In Conversations too, where whoever answers a data access request reads it, with the request's number.
+    // In Conversations too, where whoever answers a data access request reads it, with the request's number: by its time,
+    // before what the person wrote after it.
+    await says(cid, "Avete controllato?", 0);
     await carla.goto("/admin/#/conversations?q=Bollo%20auto");
     await shownAt(carla).getByRole("button", { name: "Bollo auto pagato due volte" }).click();
     const read2 = carla.getByRole("dialog", { name: "Bollo auto pagato due volte" });
     await expect(read2.locator(".ib-internal")).toContainText("Il doppio pagamento è del 3 marzo.");
+    await expect(read2).toContainText("Avete controllato?");
+    const said = await read2.textContent();
+    expect(said.indexOf("Il doppio pagamento è del 3 marzo.")).toBeLessThan(said.indexOf("Avete controllato?"));
     await expect(read2.locator(".cv-request")).toContainText(/^n\. \d+ · /);
     await expectAccessible(carla, { include: "dialog" });
 
@@ -240,7 +245,7 @@ test("a request in charge says how long the person has waited for an answer, and
   const row = rowOf(page, "Iscrizione all'asilo nido");
   await expect(row).toContainText("Da leggere");
   await expect(row).toContainText("Attende da 9 min");
-  await expect(row.locator(".ib-time")).toHaveAttribute("title", /^Attende una risposta dal \d/);
+  await expect(row.locator(".ib-time")).toHaveAttribute("title", /^Attende una risposta da \d.*, dal \d/);
   await expect(rowOf(page, "Cambio del medico")).not.toContainText("Attende da");
   await expect(rowOf(page, "Cambio del medico")).not.toContainText("Da leggere");
   // The marks make no row taller.

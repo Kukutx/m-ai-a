@@ -212,15 +212,18 @@ describe.skipIf(!DB)("API (postgres)", () => {
     const found = await json(req("POST", "/v1/search", { token: anon, body: { query: "how do refunds work", limit: 3 } }), 200);
     expect(found.results[0]).toMatchObject({ index: 1, title: expect.stringContaining("Refund"), snippet: expect.stringContaining("30 days") });
     expect((await json(req("POST", "/v1/search", { token: anon, body: { query: "zebracorn escalation" } }), 200)).results).toEqual([]);
+    // The same words with other spaces are the same search; other words are another («cassa», «casa»).
+    for (const query of ["Zebracorn  escalation", "zebracorn cassa", "zebracorn casa"]) await json(req("POST", "/v1/search", { token: anon, body: { query } }), 200);
     await json(req("POST", "/v1/search", { token: anon, body: { query: "  " } }), 400);
     // Admins can test retrieval as a visitor with given access groups.
     expect((await json(admin("GET", `/assistants/${assistantId}/search?q=zebracorn`), 200)).results).toEqual([]);
     const asStaff = await json(admin("GET", `/assistants/${assistantId}/search?q=zebracorn&access=staff`), 200);
     expect(asStaff.results[0].title).toContain("Zebracorn");
     // Searches show up in Insights, with the ones that found nothing (logged a moment after the answer).
-    await expect.poll(async () => (await json(admin("GET", "/insights?days=1"), 200)).searches.count).toBe(2);
+    await expect.poll(async () => (await json(admin("GET", "/insights?days=1"), 200)).searches.count).toBe(5);
     const ins = await json(admin("GET", "/insights?days=1"), 200);
-    expect(ins.searches).toMatchObject({ count: 2, withoutResults: 1, gaps: [expect.objectContaining({ question: "zebracorn escalation", count: 1 })] });
+    expect(ins.searches).toMatchObject({ count: 5, withoutResults: 4 });
+    expect(ins.searches.gaps.map((g: { question: string; count: number }) => [g.question.toLowerCase().replace(/\s+/g, " "), g.count]).sort()).toEqual([["zebracorn casa", 1], ["zebracorn cassa", 1], ["zebracorn escalation", 2]]);
     expect(ins.resolution.engaged).toBeGreaterThan(0);
     expect(ins.resolution.rate).toBeGreaterThanOrEqual(0);
   });

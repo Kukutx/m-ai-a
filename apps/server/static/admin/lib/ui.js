@@ -3,9 +3,11 @@
 import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, PRODUCT_MARK, useBrand } from "./brand.js";
 import { frameBand, frameFooter, mountFrame } from "./frame.js";
-import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, sameOwner, sessionHeaders } from "./session.js";
+import { retryAfter } from "./busy.js";
+import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, saidByServer, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
+import { draftOf, draftTitles, dropDrafts } from "./drafts.js";
 import { bareLabel } from "./labels.js";
 import { MENU_ICONS } from "./tokens.js";
 
@@ -43,6 +45,8 @@ export const fmtDateText = (s) => (s ? new Date(s).toLocaleString(LANG, { year: 
  * spaces, as «17/12/2026», does not break on its own).
  */
 export const fmtDate = (s) => fmtDateText(s).replace(/ /g, "\u00a0");
+/** The same for a list that is short of width: the date may leave its time to the next line, each of them whole. */
+export const fmtDateTwoLines = (s) => fmtDate(s).replace("\u00a0", " ");
 /** A time in few characters, as in mail lists: the time today, the day this year, else the date. */
 export function fmtShortWhen(s) {
   if (!s) return "—";
@@ -113,10 +117,11 @@ export const accessLabel = (tag) => ({ public: tx("Everyone"), users: tx("Anyone
 /**
  * A text with addresses (web addresses, sites, e-mails) or a code name (a tool's, an action's) in a table, with a break
  * point after each run of their punctuation (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `_`, `,`), which only a narrow
- * card uses (admin.css .addr). The text itself, copied or read aloud, stays the same.
+ * card uses (admin.css .addr), and a list's code name of more than 32 characters (`long`) at any width. The text itself,
+ * copied or read aloud, stays the same.
  */
 export const address = (text) =>
-  h("span", { class: "addr" }, String(text).split(/(?<=[/.?&=,_-])(?=[^\s/.?&=,:_-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
+  h("span", { class: String(text).length > 32 ? "addr long" : "addr" }, String(text).split(/(?<=[/.?&=,_-])(?=[^\s/.?&=,:_-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
 
 // ------------------------------------------------------------------ screen readers
 const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
@@ -149,7 +154,7 @@ export function fewNames(names, draw = (text) => text) {
 /** The days a page's figures cover, as one control: `pick(days, event)` when one is pressed; `show(days)` marks it once
  * the page has its figures. */
 export function periodPick(days, pick) {
-  const buttons = [7, 30, 90].map((d) => h("button", { class: "btn", type: "button", text: tx("{0} days", d), "aria-pressed": String(d === days), onclick: (e) => pick(d, e) }));
+  const buttons = [7, 30, 90].map((d) => h("button", { class: "btn", type: "button", text: tx("{0} days", d), "aria-pressed": String(d === days), "data-again": true, onclick: (e) => pick(d, e) }));
   const el = h("div", { class: "period", role: "group", "aria-label": tx("Period") }, buttons);
   return { el, show: (d) => [7, 30, 90].forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === d))) };
 }
@@ -271,10 +276,11 @@ const BY_ITSELF = /^\/me\/(?:reads|alerts\/device|whats-new\/seen)$/;
 const personAsks = (method, path) => acts > 0 || (method !== "GET" && !BY_ITSELF.test(path) && !writing(1500));
 
 /**
- * Whether an answer says the sign-in is no longer accepted: a 401, but for one that refuses the code of an authenticator
- * app typed while signed in (My account): that one is about the code, and its message goes beside the field.
+ * Whether an answer says the sign-in is no longer accepted: a 401 of the server's own, but for one that refuses the code
+ * of an authenticator app typed while signed in (My account): that one is about the code, and its message goes beside the
+ * field.
  */
-const signInRefused = (res, data) => res.status === 401 && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
+const signInRefused = (res, data) => res.status === 401 && saidByServer(data?.error) && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
 
 let confirmAgain = null;
 /**
@@ -289,9 +295,10 @@ const signedOut = (data, details) => new ApiError(401, { error: { code: "session
 
 /**
  * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
- * resolves (see changeIdentity): nothing done with its answer happens for the next one. `background`: see requestAs.
+ * resolves (see changeIdentity): nothing done with its answer happens for the next one. `once`, `background`: see
+ * requestAs. `again`: sent a second time.
  */
-export async function api(method, path, body, again = false, background = null) {
+export async function api(method, path, body, { once = false, background = null, again = false } = {}) {
   const form = body instanceof FormData;
   const key = getKey();
   const onCookie = !key && !!cookieSession();
@@ -307,7 +314,7 @@ export async function api(method, path, body, again = false, background = null) 
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     },
     (r) => (r.status === 204 ? null : r.json()),
-    background,
+    { once, background },
   );
   // No answer at all: the network or the server is down.
   if (!res) throw unreachable();
@@ -318,7 +325,7 @@ export async function api(method, path, body, again = false, background = null) 
     const details = data?.error?.details;
     // Signed in again in another tab: the same person goes on with that session; anyone else gets the page afresh.
     if (res.status === 409 && details?.reason === "session_changed") {
-      if (sameOwner(details.session)) return api(method, path, body, true, background);
+      if (sameOwner(details.session)) return api(method, path, body, { once, background, again: true });
       if (cookieSession()) await reloadFor(details.session);
       if (signal.aborted) return NEVER;
       notTheirs = method !== "GET" && details.session?.actor?.id !== asker?.id ? { reason: "someone_else" } : {};
@@ -327,12 +334,12 @@ export async function api(method, path, body, again = false, background = null) 
       const confirmed = await confirmAgain({ method, path, body, action: details.action, methods: details.methods ?? [] });
       // Signed out while it was asked: the call is no longer anyone's.
       if (signal.aborted) return NEVER;
-      if (confirmed) return api(method, path, body, true);
+      if (confirmed) return api(method, path, body, { again: true });
     }
   }
   const ended = (notTheirs || signInRefused(res, data)) && sessionEnded(key, sentOn, asked);
   if (ended || notTheirs) throw signedOut(data, notTheirs);
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) throw Object.assign(new ApiError(res.status, data), { retryAfter: retryAfter(res) });
   return data;
 }
 
@@ -426,7 +433,7 @@ const CONFLICTS = () => ({
   name_taken: tx("This name is already in use: choose another one."),
   already_handled: tx("Someone else has already handled this. Reload the page to see the current state."),
   not_open: tx("This item is not open any more: it changed meanwhile. Close this window to see the list as it is now."),
-  not_a_channel: tx("This widget is for a website: channels are widgets of their own, under Channels."),
+  not_a_channel: tx("This widget is for a website: messaging channels are widgets of their own, under Messaging."),
   not_connected: tx("Connect the channel before switching it on."),
   missing_fields: tx("Fill in the required fields before switching the channel on."),
   secret_unreadable: tx("The channel's secrets cannot be read on this server: enter them again."),
@@ -815,10 +822,18 @@ function inSight(el) {
   // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
   const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
   const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
-  const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
+  const { name, label, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
   said?.scrollIntoView?.({ block: "nearest" });
+  // A box too tall for its window (a long text), its name and its top in sight already: the window stays where it is.
+  if (!name && scroller) {
+    const view = scroller.getBoundingClientRect();
+    if (starts(el, label, view.top, view.bottom - covered)) return;
+  }
   (name ?? el).scrollIntoView?.({ block: "nearest" });
 }
+
+/** The control's name (`label`) and its top are both in sight, between `top` and `bottom`. */
+const starts = (el, label, top, bottom) => !!label && label.getBoundingClientRect().top >= top && el.getBoundingClientRect().top < bottom;
 
 // Tab into a field of a window half under its head: the browser brings only the field's caret into view, so the field
 // stayed cut and its name hidden (a select, by its box). After that scroll, the name and the field by the least, as a
@@ -836,7 +851,8 @@ document.addEventListener("focusin", (e) => {
  * What of a control to keep in sight as it is shown (its mark, the focus): its message (`said`), and its name above it
  * when the name is its own (a field's label, the legend of a group that is only this field), measures (not one with
  * display:none), and fits with the control and its message in `view` px; otherwise `name` is null and the control and
- * its message win, so that a long group's legend far above never pushes them out of sight. `top`: where that starts.
+ * its message win, so that a long group's legend far above never pushes them out of sight. `label`: the name, fitting or
+ * not. `top`: where that starts.
  */
 function shownPart(el, view) {
   const said = document.getElementById(el.dataset.errorId ?? "");
@@ -847,7 +863,7 @@ function shownPart(el, view) {
   const label = el.closest?.(".fm-field")?.querySelector(".fm-label") ?? el.labels?.[0] ?? el.closest?.("fieldset.field")?.querySelector(":scope>legend") ?? null;
   const at = label?.getBoundingClientRect();
   const name = at?.height && bottom - Math.min(at.top, top) <= view ? label : null;
-  return { name, said, top: name ? Math.min(at.top, top) : top };
+  return { name, label: at?.height ? label : null, said, top: name ? Math.min(at.top, top) : top };
 }
 /** The box a control scrolls in (a dialog's body), or null for the page. */
 function scrollerOf(el) {
@@ -873,7 +889,10 @@ export function clearOfFooter(el, footer = ".sf-foot") {
   const free = foot.getBoundingClientRect().top - 8;
   const start = scroller.getBoundingClientRect().top + 8;
   // Never so far that the control leaves the view at its top (a tall text box), nor its name when it fits with it.
-  const room = shownPart(el, free - start).top - start;
+  const part = shownPart(el, free - start);
+  // Too tall to stand whole over the footer, its name and its top in sight already: it stays, as in inSight.
+  if (!part.name && !said && starts(el, part.label, scroller.getBoundingClientRect().top, free)) return;
+  const room = part.top - start;
   if (bottom > free && room > 0) scroller.scrollBy({ top: Math.min(bottom - free, room) });
 }
 
@@ -1204,7 +1223,7 @@ document.addEventListener(
   true,
 );
 
-/** The question of a form that has one of its own (guardUnsaved `losing`). */
+/** Asks the question of a form that has one of its own (guardUnsaved `losing`): resolves true to lose what it holds. */
 const losings = new WeakMap();
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
@@ -1214,10 +1233,12 @@ const losings = new WeakMap();
  * sent by a part of the form that is no field (a row or a language added or removed), or by a file field (a file chosen,
  * which the page may read and empty the field), counts as a change until saved.
  * A field that only drives a one-off action (a test's recipient) carries `data-unsaved="ignore"`: typing in it is no change.
+ * A form whose text waits where it was written (a reply in its request) names it in `data-kept`: while lib/drafts.js has
+ * it, only what ends the tab's memory asks about it.
  * `losing`: what the question says where nothing is being edited but a text would be lost: { ask, act, stay }.
  */
 export function guardUnsaved(form, losing = null) {
-  if (losing) losings.set(form, losing);
+  if (losing) losings.set(form, () => confirmAction(losing.ask, losing.act, { cancelLabel: losing.stay }));
   if (!touched.has(form)) {
     touched.set(form, new Set());
     remember(form, form, "all");
@@ -1417,28 +1438,47 @@ function leaveChoice(canSave) {
     save.focus();
   });
 }
-/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them. */
-export async function mayLeave(within = document) {
+/** Whether what is written in `form` waits where it is (lib/drafts.js). */
+const isKept = (form) => !!form.dataset.kept && !!draftOf(form.dataset.kept);
+/** Asks before the replies that wait in their requests (lib/drafts.js) are lost, naming where they are. */
+function draftsMayGo(titles) {
+  const name = (title) => (title.length > 60 ? `${title.slice(0, 59).trimEnd()}…` : title);
+  const names = [...titles.slice(0, 3).map((t) => `«${name(t)}»`), ...(titles.length > 3 ? ["…"] : [])].join(", ");
+  const question = plural(titles.length, tx("Leave without sending your reply? It is in the request {1} and will be lost."), tx("Leave without sending your {0} replies? They are in the requests {1} and will be lost."));
+  return confirmAction(ask(question, fmtNumber(titles.length), names), tx("Leave without sending"), { cancelLabel: tx("Stay here") });
+}
+/**
+ * Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them.
+ * What waits in its place (data-kept) is still there on another page of the console; `end`: what ends the tab's memory
+ * (signing out, a reload, another language), where it would be lost too.
+ */
+export async function mayLeave(within = document, { end = false } = {}) {
   // Saved and left at once: the save ends first, and only what it did not save is asked about. One that takes long
   // says so, and «Leave without saving» there leaves without waiting for it.
   const runs = savesIn(within);
   const during = runs.length ? await savesEnd(runs) : "ended";
   if (!during) return false;
-  const dirty = dirtyForms(within);
+  const dirty = dirtyForms(within).filter((f) => !isKept(f));
   if (dirty.length && during !== "leave") {
-    const own = dirty.length === 1 ? losings.get(dirty[0]) : null;
-    const button = dirty.length === 1 && !own ? saveButtonOf(dirty[0]) : null;
-    const choice = own ? (await confirmAction(own.ask, own.act, { cancelLabel: own.stay })) && "leave" : await leaveChoice(!!button);
+    const lose = dirty.length === 1 ? losings.get(dirty[0]) : null;
+    const button = dirty.length === 1 && !lose ? saveButtonOf(dirty[0]) : null;
+    const choice = lose ? (await lose()) && "leave" : await leaveChoice(!!button);
     if (!choice) return false;
     if (choice === "save" && !(await saveBeforeLeaving(dirty[0], button))) return false;
   }
   const secret = uncopiedSecret(within);
   if (secret && !(await confirmAction(secret.dataset.uncopied, tx("Close anyway"), { danger: false }))) return false;
+  if (end) {
+    const waiting = draftTitles();
+    if (waiting.length && !(await draftsMayGo(waiting))) return false;
+    for (const f of dirtyForms().filter(isKept)) settle(f);
+    dropDrafts();
+  }
   for (const f of dirty) settle(f);
   return true;
 }
 window.addEventListener("beforeunload", (e) => {
-  if (!hasUnsaved() && !uncopiedSecret()) return;
+  if (!hasUnsaved() && !uncopiedSecret() && !draftTitles().length) return;
   e.preventDefault();
   e.returnValue = "";
 });
@@ -1511,12 +1551,22 @@ export function modal(title, content, { wide = false, full = false, subtitle = n
 /** Fields a person can type in or change, as opposed to buttons and read-only text. */
 const EDITABLE = "input:not([type=hidden],[type=button],[type=submit],[type=reset],[type=image],[readonly],:disabled), textarea:not([readonly],:disabled), select:not(:disabled)";
 /**
- * Where a dialog starts (WAI-ARIA dialog pattern): its first field shown that can be changed, or else its title, so a
- * form is ready to type in and the rest is read from the top. The caller may move it on (confirmAction: Cancel).
+ * Where a dialog starts (WAI-ARIA dialog pattern), as in the new console (packages/ui open-focus.ts): its first field
+ * shown that can be changed, so a form is ready to type in; its title when it has none, when that field is further down
+ * than the dialog shows (what stands before it is read first: a tool's text before its approval), and, for a field to
+ * type in, on a touch screen, whose keyboard would cover the dialog before it is read. The caller may move it on
+ * (confirmAction: Cancel).
  */
 function focusStart(dlg) {
-  const first = [...dlg.querySelector(".dlg-body").querySelectorAll(EDITABLE)].find((el) => el.getClientRects().length > 0);
-  if (first) return first.focus();
+  const body = dlg.querySelector(".dlg-body");
+  const first = [...body.querySelectorAll(EDITABLE)].find((el) => el.getClientRects().length > 0);
+  if (first && !(first.matches(TYPED) && matchMedia("(pointer: coarse)").matches)) {
+    first.focus();
+    // The cursor waits after the text there is, for whoever goes on typing; a long one still shows from its start.
+    first.scrollLeft = 0;
+    if (!body.scrollTop) return;
+    body.scrollTop = 0;
+  }
   const title = dlg.querySelector(".top h2");
   title.tabIndex = -1;
   title.focus();
@@ -1593,6 +1643,20 @@ export function rowAction(glyph, text, { class: cls = "", danger = false, ...pro
 }
 
 /**
+ * `panel`, a popover, has just closed (its `toggle`): the focus goes back to `to`, unless something else has taken it; the
+ * page itself (a press on its text, on a dialog's or on that of a form's category) does not count. A precaution: should the
+ * press that closed it still be on, it is looked at again at its end; the next press, or a key, is another matter.
+ */
+export function focusBack(panel, to) {
+  const give = () => (panel.contains(document.activeElement) || document.activeElement?.matches("body,main,dialog,[role=tabpanel]")) && to?.focus({ preventScroll: true });
+  const over = new AbortController();
+  const once = { capture: true, signal: over.signal };
+  addEventListener("mouseup", () => (over.abort(), give()), once);
+  for (const next of ["pointerdown", "keydown"]) addEventListener(next, () => over.abort(), once);
+  give();
+}
+
+/**
  * The same menu behind a button with a text (`text`, e.g. «Export»; with `glyph` an icon named so), else behind «⋯» named
  * `label`. `head`: a line at the menu's top that says what its items share (read with the menu's name, `label`).
  */
@@ -1651,7 +1715,7 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
     } else {
       removeEventListener("scroll", pageScrolled, { capture: true });
       removeEventListener("resize", close);
-      if (menu.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
+      focusBack(menu, trigger);
     }
   });
   trigger.addEventListener("keydown", (e) => {
@@ -1844,7 +1908,7 @@ document.addEventListener(
   true,
 );
 
-/** Text fields a dialog's form makes read-only while it saves; its other controls ignore clicks and keys then. */
+/** Fields to type in: a dialog's form makes them read-only while it saves (its other controls ignore clicks and keys then), and on a touch screen they raise the keyboard (focusStart). */
 const TYPED = 'textarea, input:is([type=text],[type=url],[type=email],[type=number],[type=search],[type=tel],[type=password],:not([type]))';
 /** What can change a form, besides typing: what readOnly() turns off, as it lets tabs, help and Copy work. */
 const CHANGES = 'input:not([type=hidden]), select, [contenteditable="true"], [contenteditable=""], button:not([type=submit]):not([role=tab]):not(.sf-peek):not(.sf-aside-close):not(.hint-more):not([data-reads])';
@@ -2230,6 +2294,8 @@ const ICONS = {
   upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
   download: "M12 4v12M7 11l5 5 5-5M4 16v4h16v-4",
   refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
+  // Over its time.
+  late: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5v5.5M12 16.5h.01",
   document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   code: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5",
   play: "M7 4.5v15l12-7.5z",
@@ -2241,6 +2307,8 @@ const ICONS = {
   suggest: "M4 5h16v11H9.5L5 20v-4H4zM12 7.5v6M9 10.5h6",
   open: "M5 12h14M13 6l6 6-6 6",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  // A list with a plus: a question added to a test set.
+  listplus: "M4 6h13M4 12h8M4 18h7M17 12.5v7M13.5 16h7",
   // A tick box: choosing several of a list.
   pick: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 12.2l2.4 2.4 4.6-5",
   plus: "M12 5v14M5 12h14",
@@ -2265,6 +2333,14 @@ export function icon(name) {
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
   path.setAttribute("d", ICONS[name] ?? "");
   svg.append(path);
+  return svg;
+}
+/** An icon that says something no word beside it does: `label` is what a screen reader reads in its place. */
+export function sign(name, label) {
+  const svg = icon(name);
+  svg.removeAttribute("aria-hidden");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", label);
   return svg;
 }
 /**
@@ -2360,7 +2436,7 @@ export function langSelect() {
     "aria-label": tx("Language"),
     onchange: async (e) => {
       const next = e.target.value;
-      if (await mayLeave()) setLang(next);
+      if (await mayLeave(document, { end: true })) setLang(next);
       else e.target.value = LANG;
     },
   }, Object.entries(LANGS).map(([v, name]) => h("option", { value: v, text: name, selected: v === LANG })));

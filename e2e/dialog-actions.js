@@ -36,7 +36,8 @@ export async function rowSources(request) {
 
 /** Opens a page from the menu, from its drawer on a phone. */
 export async function goTo(page, view) {
-  const menu = page.locator(".mobilebar button[aria-label='Menu']");
+  // By its place: its name is in the console's language.
+  const menu = page.locator(".mobilebar > button").first();
   if (await menu.isVisible()) await menu.click();
   await openPage(page, view);
 }

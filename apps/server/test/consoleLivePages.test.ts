@@ -66,7 +66,7 @@ beforeAll(async () => {
   (globalThis as any).fetch = async (url: string, init: { signal?: AbortSignal } = {}) => {
     const u = new URL(String(url), "https://console.example");
     const path = u.pathname.replace("/v1/admin", "");
-    if (path === "/me") return reply({ type: "user", id: "usr_1", name: "Anna", role: "owner", permissions: ["conversations:read", "conversations:reply"], tenantId: "ten_1", brand: {}, teams: { count: 2, mine: [{ id: "team_1", name: "One" }] } });
+    if (path === "/me") return reply({ type: "user", id: "usr_1", name: "Anna", role: "owner", permissions: ["conversations:read", "conversations:reply", "conversations:export"], tenantId: "ten_1", brand: {}, teams: { count: 2, mine: [{ id: "team_1", name: "One" }] } });
     if (path.endsWith("/events")) {
       if (server.full) return { ok: false, status: 503, headers: new Headers(), body: null, json: async () => ({}), text: async () => "" };
       const stream = { open: true };
@@ -81,11 +81,13 @@ beforeAll(async () => {
     if (path === "/conversations/counts") return reply({ waiting: server.all.length, unanswered: 0, active: 0, mine: 0, resolved: 0, waitingBySite: {}, staleHours: 24 });
     if (path === "/conversations") {
       const waiting = u.searchParams.get("handoff") === "waiting";
-      const sorted = [...server.all].sort((a, b) => (waiting ? Date.parse(a.waitingSince!) - Date.parse(b.waitingSince!) : Date.parse(b.updatedAt) - Date.parse(a.updatedAt)));
+      // A cursor is a place in the list, as the server's: it holds also when the row that ended the page is gone or has moved.
+      const place = (x: Conv) => (waiting ? Date.parse(x.waitingSince!) : -Date.parse(x.updatedAt));
+      const sorted = [...server.all].sort((a, b) => place(a) - place(b));
       const cursor = u.searchParams.get("cursor");
-      const from = cursor ? sorted.findIndex((x) => x.id === cursor) + 1 : 0;
+      const from = cursor ? sorted.filter((x) => place(x) <= Number(cursor)).length : 0;
       const items = sorted.slice(from, from + Number(u.searchParams.get("limit") ?? 50));
-      return reply({ items, nextCursor: from + items.length < sorted.length ? items.at(-1)!.id : null });
+      return reply({ items, nextCursor: from + items.length < sorted.length ? String(place(items.at(-1)!)) : null });
     }
     if (/^\/conversations\/[^/]+$/.test(path)) return reply(server.all.find((c) => path.endsWith(c.id)));
     if (path.endsWith("/messages") || path.endsWith("/runs")) return reply({ items: [], nextCursor: null });
@@ -111,6 +113,7 @@ async function open(view: (main: HTMLElement) => Promise<void>, hash: string) {
   await new Promise((r) => realTimeout(r, 20));
   const page = document.createElement("div");
   page.className = "page";
+  page.innerHTML = '<div class="page-head"><h1>Page</h1></div>';
   main = document.createElement("div");
   page.append(main);
   document.body.replaceChildren(page);
@@ -182,6 +185,64 @@ describe("Conversations, when more came than one page of the list holds", () => 
     expect(button(/^Load more$/).hidden).toBe(false);
     await loadAll();
     expect(rows()).toEqual(whole());
+  });
+
+  it("opened empty, has its search, filters and export with the first one that comes in by itself, and keeps them", async () => {
+    await open(conversations, "#/conversations");
+    // look.css hides the bar on a phone while it is marked so.
+    const tools = () => [!main.querySelector(".cv-toolbar")!.classList.contains("none"), document.querySelectorAll(".page-head .head-acts button[aria-haspopup]").length];
+    expect(tools()).toEqual([false, 0]);
+    server.all = upTo(1, 4);
+    lookedAt();
+    await pass(3000);
+    expect(rows()).toHaveLength(4);
+    expect(tools()).toEqual([true, 1]);
+    const button = document.querySelector(".page-head .head-acts button[aria-haspopup]");
+    server.all = upTo(1, 5);
+    lookedAt();
+    await pass(3000);
+    expect(rows()).toHaveLength(5);
+    server.all = [];
+    lookedAt();
+    await pass(3000);
+    expect(rows()).toEqual([]);
+    expect(tools()).toEqual([true, 1]);
+    // The same one all along: its menu may be open.
+    expect(document.querySelector(".page-head .head-acts button[aria-haspopup]")).toBe(button);
+  });
+
+  for (const [what, gone] of [["the last row", 1], ["the last thirty", 30], ["all that are shown", 51]] as const)
+    it(`«Load more» goes on when ${what} were deleted by somebody else, also after the list has kept up by itself`, async () => {
+      server.all = upTo(1, 200);
+      await open(conversations, "#/conversations");
+      server.all.push(conv(201));
+      lookedAt();
+      await pass(3000);
+      expect([rows().length, rows()[0], rows().at(-1)]).toEqual([51, 201, 151]);
+      const lost = server.all.splice(150, gone).map((c) => Number(c.title.slice(1)));
+      expect(lost[0]).toBe(151);
+      server.asked = [];
+      button(/^Load more$/).click();
+      await pass(20);
+      expect(server.asked.filter((a) => a.includes("cursor="))).toHaveLength(1);
+      expect(rows().at(-1)).toBe(101);
+      await loadAll();
+      expect(rows().filter((n) => !lost.includes(n))).toEqual(whole());
+    });
+
+  it("«Load more» goes on from the end of what was read, not over what the list has already", async () => {
+    server.all = upTo(1, 400);
+    await open(conversations, "#/conversations");
+    // Two readings that reach far below the last row shown.
+    server.all.push(...upTo(401, 480));
+    lookedAt();
+    await pass(3000);
+    expect(rows()).toEqual(whole().slice(0, 250));
+    server.asked = [];
+    button(/^Load more$/).click();
+    await pass(20);
+    expect(server.asked.filter((a) => a.includes("cursor="))).toHaveLength(1);
+    expect(rows()).toEqual(whole().slice(0, 300));
   });
 
   it("leaves someone at a row where they are, and says that there are more than it counts", async () => {

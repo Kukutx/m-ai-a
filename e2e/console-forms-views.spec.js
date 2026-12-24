@@ -260,6 +260,26 @@ for (const [width, height] of [
   });
 }
 
+// On a phone the label has the footer's width to itself, the box and Save share the row under it.
+test("on a phone the change note's label is on one line, its box beside Save", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await signIn(page, { lang: "it" });
+  await page.goto("/admin/#/assistants");
+  await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+  await openRow(page.locator("main tbody tr").first());
+  await page.locator("main tr").getByRole("button", { name: "Modifica" }).first().click();
+  const foot = page.locator("dialog[open] .sf-foot");
+  const note = foot.getByRole("textbox", { name: "Nota per la cronologia (facoltativa)", exact: true });
+  const [label, box, save, all] = [await foot.locator(".fm-label").boundingBox(), await note.boundingBox(), await foot.locator("button[type=submit]").boundingBox(), await foot.boundingBox()];
+  expect(label.height).toBeLessThan(28);
+  expect(Math.abs(box.y + box.height - save.y - save.height)).toBeLessThanOrEqual(1);
+  expect(box.width).toBeGreaterThanOrEqual(140);
+  expect(box.y).toBeGreaterThanOrEqual(label.y + label.height);
+  expect(all.height).toBeLessThan(110);
+  await foot.locator(".fm-label").click();
+  await expect(note).toBeFocused();
+});
+
 // A phone with larger text (390 px wide at 125 %), as in console-revisions.spec.js.
 test.describe("the assistant editor on a phone with larger text", () => {
   test.use({ viewport: { width: 312, height: 675 } });
@@ -660,18 +680,31 @@ test("«(z-index)» never breaks at its hyphen, whatever the room of its label",
   expect(seen.broken).toEqual([]);
 });
 
-/** Whether the saved toast with this text is in view and on top: the element at its middle is part of it. */
-async function toastOnTop(page, text) {
-  const shown = page.locator(".toast-host:popover-open .toast-text", { hasText: text });
-  await expect(shown).toBeVisible();
-  return shown.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return el.closest(".toast-host").contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+// A save is said once: the readiness check that opens after it says it in its first line, so no toast lies over its list; where no
+// such window opens, the toast says it. Each in a browser of its own, as the check opens once for the same items.
+const CHECK = /^Readiness check/;
+/** Every toast shown in the page from now on, also one gone again. */
+const toasts = (page) =>
+  page.evaluate(() => {
+    window.toasts = [];
+    const look = () => {
+      const text = document.querySelector(".toast-host:popover-open .toast-text")?.textContent;
+      if (text && window.toasts.at(-1) !== text) window.toasts.push(text);
+    };
+    new MutationObserver(look).observe(document.documentElement, { subtree: true, childList: true, attributes: true });
   });
+const saidSoFar = (page) => page.evaluate(() => window.toasts);
+/** The check's first line: what was saved and when, with a tick, in the ink of a title; then why the list is there. */
+async function saidFirst(check, said, why) {
+  const line = check.locator(".dlg-body p").first();
+  await expect(line).toHaveText(said);
+  const [ink, muted] = await Promise.all([line, check.locator(".dlg-body p").nth(1)].map((p) => p.evaluate((el) => (({ color, fontWeight }) => ({ color, fontWeight }))(getComputedStyle(el)))));
+  expect(ink.fontWeight).toBe("600");
+  expect(ink.color).toBe(await check.getByRole("heading").first().evaluate((el) => getComputedStyle(el).color));
+  expect(ink.color).not.toBe(muted.color);
+  expect((await line.locator(".toast-mark").boundingBox()).width).toBeGreaterThan(10);
+  await expect(check.locator(".dlg-body p").nth(1)).toHaveText(why);
 }
-
-// The toast «… saved at …» stays above the readiness check that opens after the save (RF-19), for a widget and for an
-// assistant whose widget is not ready; each in a browser of its own, as the check opens once for the same items.
 // On a phone the categories are a menu under one button, as the Inbox's views (1.0.57): a row of them showed two of six.
 // The button says the category shown and the worst mark of any other; a refused save opens the right one by itself.
 test("the editor's categories on a phone: one button with the category's name, a menu for finger, keyboard and screen reader, and the marks of all", async ({ page }) => {
@@ -779,43 +812,120 @@ test("the widget's privacy choices say what they do and remind once of the priva
   await expect(texts.locator(".ack-details")).toContainText("ad esempio per i minori");
 });
 
-test("the widget's saved toast stays above the readiness check that opens after the save", async ({ page, request }) => {
-  await page.setViewportSize({ width: 1366, height: 768 });
+/** The request that reads this widget's readiness. */
+const reads = (widget) => new RegExp(`/widgets/${widget.id}/readiness\\?`);
+/**
+ * The readiness check of `path` answers at once, in the page itself, with what the server says of it now: how busy the
+ * machine is does not decide whether the save is said before it. Call it signed in.
+ */
+async function answersAtOnce(page, request, path) {
+  const r = await request.get(`/v1/admin${path}`, { headers: { authorization: `Bearer ${seed().adminKey}` } });
+  expect(r.ok(), await r.text()).toBe(true);
+  await page.evaluate(
+    ([start, body]) => {
+      const real = window.fetch;
+      window.answered = 0;
+      window.fetch = (url, ...rest) => {
+        if (!String(url).includes(start)) return real(url, ...rest);
+        window.answered++;
+        return Promise.resolve(new Response(body, { headers: { "content-type": "application/json" } }));
+      };
+    },
+    [`/v1/admin${path}`, await r.text()],
+  );
+}
+/** An assistant and a widget of its own that is not ready: no site may show it. */
+async function pair(request, run) {
   const stamp = Date.now() % 100000;
   const a = await made(request, "assistants", { name: `Toast e2e ${stamp}` });
   const w = await made(request, "widgets", { assistantId: a.id, name: `Toast widget ${stamp}`, allowedOrigins: [] });
   try {
-    await signIn(page);
-    await page.goto(`/admin/#/widgets?open=${w.id}`);
-    const dialog = page.locator("dialog[open]");
-    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(`Toast widget ${stamp} b`);
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: /^Readiness check/ })).toBeVisible();
-    expect(await toastOnTop(page, `Widget “Toast widget ${stamp} b” saved at`)).toBe(true);
+    await run(a, w);
   } finally {
     await removed(request, `widgets/${w.id}`);
     await removed(request, `assistants/${a.id}`);
   }
-});
+}
+/** Its name changed in the window open now, and saved. */
+async function renamed(page, name) {
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+}
 
-test("the assistant's saved toast stays above the readiness check of its widget", async ({ page, request }) => {
+for (const [w, h] of [
+  [1526, 780],
+  [390, 844],
+])
+  test(`at ${w} px a widget's save is said once: by the readiness check when it opens, with nothing over its list, else by the toast`, async ({ page, request }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await pair(request, async (_, widget) => {
+      await signIn(page);
+      await answersAtOnce(page, request, `/widgets/${widget.id}/readiness?tz=`);
+      await page.goto(`/admin/#/widgets?open=${widget.id}`);
+      await expect(page.locator("dialog[open]")).toBeVisible();
+      await toasts(page);
+      await renamed(page, `${widget.name} b`);
+      const check = page.getByRole("dialog", { name: CHECK });
+      await saidFirst(check, /^Widget saved at \d{1,2}[:.]\d{2}/, /^Before visitors use the chat.* Widgets\u00a0→ Embed\.$/);
+      // Heard as well as read; and no message at the bottom, not even for a moment.
+      await expect(check.getByRole("status").filter({ hasText: /^Widget saved at \d{1,2}[:.]\d{2}/ })).toHaveCount(1);
+      expect(await saidSoFar(page)).toEqual([]);
+      expect(await page.evaluate(() => window.answered)).toBeGreaterThan(0);
+      await expect(page.locator(".toast-host:popover-open")).toHaveCount(0);
+      await check.getByRole("button", { name: "Close" }).first().click();
+      // The same items open, so the check does not open again: the toast says it, in one line.
+      await page.goto(`/admin/#/widgets?open=${widget.id}&again`);
+      await expect(page.locator("dialog[open]")).toBeVisible();
+      await renamed(page, `${widget.name} c`);
+      const toast = page.locator(".toast-host:popover-open .toast-text");
+      await expect(toast).toHaveText(/^Saved at \d{1,2}[:.]\d{2}/);
+      expect(await toast.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))).toBe(1);
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    });
+  });
+
+test("an assistant's save is said once too, its version with it", async ({ page, request }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  const stamp = Date.now() % 100000;
-  const a = await made(request, "assistants", { name: `Toast e2e ${stamp}` });
-  const w = await made(request, "widgets", { assistantId: a.id, name: `Toast widget ${stamp}`, allowedOrigins: [] });
-  try {
+  await pair(request, async (a) => {
     await signIn(page);
+    await answersAtOnce(page, request, `/readiness?assistantId=${a.id}&tz=`);
     await openPage(page, "assistants");
     await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "Edit" }).click();
-    const dialog = page.locator("dialog[open]");
-    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(`Toast e2e ${stamp} b`);
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: /^Readiness check/ })).toBeVisible();
-    expect(await toastOnTop(page, `Assistant “Toast e2e ${stamp} b” saved at`)).toBe(true);
-  } finally {
-    await removed(request, `widgets/${w.id}`);
-    await removed(request, `assistants/${a.id}`);
-  }
+    await toasts(page);
+    await renamed(page, `${a.name} b`);
+    const check = page.getByRole("dialog", { name: CHECK });
+    await saidFirst(check, /^Assistant saved at .* \(version \d+\)$/, /^This widget uses the assistant/);
+    await expect(check.getByRole("status").filter({ hasText: /^Assistant saved at .* \(version \d+\)$/ })).toHaveCount(1);
+    expect(await saidSoFar(page)).toEqual([]);
+    expect(await page.evaluate(() => window.answered)).toBeGreaterThan(0);
+  });
+});
+
+test("a readiness check slow to answer: the toast says the save meanwhile, and goes when the check opens; one that fails leaves it said", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  allowConsoleError(page, /status of 500/);
+  await pair(request, async (_, widget) => {
+    await signIn(page);
+    let answer = () => {};
+    const held = new Promise((r) => (answer = r));
+    await page.route(reads(widget), async (route) => (await held, route.continue()), { times: 1 });
+    await page.goto(`/admin/#/widgets?open=${widget.id}`);
+    await renamed(page, `${widget.name} b`);
+    const toast = page.locator(".toast-host:popover-open .toast-text");
+    await expect(toast).toHaveText(/^Saved at /);
+    answer();
+    const check = page.getByRole("dialog", { name: CHECK });
+    await expect(check).toBeVisible();
+    await expect(page.locator(".toast-host:popover-open")).toHaveCount(0);
+    await check.getByRole("button", { name: "Close" }).first().click();
+    await toasts(page);
+    await page.route(reads(widget), (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "no" } } }), { times: 1 });
+    await page.goto(`/admin/#/widgets?open=${widget.id}&again`);
+    await renamed(page, `${widget.name} c`);
+    await expect.poll(() => saidSoFar(page)).toEqual([expect.stringMatching(/^Saved at /)]);
+    await expect(page.locator("dialog[open]")).toBeVisible();
+  });
 });
 
 // One set of actions in every row and at every width, as in every list of the console (GitHub's and Linear's rows): both
@@ -831,8 +941,11 @@ for (const width of [312, 768, 1366, 1600])
       ["assistants", ["Edit", "History", "Delete"], null],
     ]) {
       await page.goto(`/admin/#/${view}`);
-      await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"] .loading`)).toHaveCount(0);
-      const rows = page.locator("main tbody tr");
+      // The page left stays on screen until the new one has its content: its rows are not the ones to read.
+      const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route^="#/${view}"]`);
+      await expect(shown).toBeVisible();
+      await expect(shown.locator(".loading")).toHaveCount(0);
+      const rows = shown.locator("tbody tr");
       await expect(rows).not.toHaveCount(0);
       for (const row of await rows.all()) {
         await openRow(row);

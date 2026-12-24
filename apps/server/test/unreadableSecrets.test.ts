@@ -363,7 +363,15 @@ describe.skipIf(!DB)("stored secrets saved under another SECRET_KEY (postgres)",
     expect(await now.admin("POST", `/mcp-servers/${ids.mcp}/test`, { tool: "search", arguments: {} }, 200)).toMatchObject({ isError: true, code: "secret_unreadable" });
     expect(hits).toHaveLength(0);
     expect(warnsFor(ids.mcp!)).toBe(1);
-    // Readable again (the old key as SECRET_KEY_PREVIOUS): the stored "cannot be read" no longer shows.
+    // Overview gives the same reason, also when the last connection failed for another one (1.0.59).
+    const attention = async (server: typeof now) => (await server.admin("GET", "/overview?days=7", undefined, 200)).attention.failedMcpServers;
+    expect(await attention(now)).toEqual([{ id: ids.mcp, name: "Our docs", error: expect.stringMatching(/enter them again/), code: "secret_unreadable" }]);
+    await sql`UPDATE mcp_servers SET last_error_code = 'timeout' WHERE id = ${ids.mcp!}`;
+    expect(await attention(now)).toMatchObject([{ id: ids.mcp, code: "secret_unreadable" }]);
+    expect(await attention(both)).toMatchObject([{ id: ids.mcp, code: "timeout" }]);
+    await sql`UPDATE mcp_servers SET last_error_code = 'secret_unreadable' WHERE id = ${ids.mcp!}`;
+    // Readable again (the old key as SECRET_KEY_PREVIOUS): the stored "cannot be read" no longer shows, in Overview neither.
+    expect(await attention(both)).toEqual([]);
     expect((await both.admin("GET", "/mcp-servers", undefined, 200))[0]).toMatchObject({ headersUnreadable: false, lastError: null, lastErrorCode: null });
   });
 

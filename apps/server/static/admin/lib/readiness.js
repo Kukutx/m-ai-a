@@ -5,7 +5,7 @@ import { allowed } from "./auth.js";
 import { LANG, plural, tx } from "./i18n.js";
 import { languageName } from "./languages.js";
 import { onIdentityChange } from "./session.js";
-import { api, busySubmit, currentPage, errorNotice, field, fmtDate, fmtNumber, formActions, h, modal, notice, safely, viewerZone } from "./ui.js";
+import { api, busySubmit, currentPage, errorNotice, field, fmtDate, fmtNumber, formActions, h, modal, notice, safely, technicalDetails, typeName, viewerZone } from "./ui.js";
 import { channelName, fieldLabel } from "../views/channels.js";
 
 /** A calendar day (YYYY-MM-DD) in the console's language. */
@@ -63,11 +63,11 @@ export const onlyIn = (s) => [
 ];
 
 /**
- * A long notice up to its last whole word within 80 characters when that keeps at least half of them, else its first
- * 80 characters, never half of an emoji (see cut() in src/mcp/approval.ts); without the punctuation the cut ends on,
+ * A long notice, or title, up to its last whole word within 80 characters when that keeps at least half of them, else
+ * its first 80 characters, never half of an emoji (see cut() in src/mcp/approval.ts); without the punctuation the cut ends on,
  * so it reads "lunedì…", not "lunedì.…".
  */
-const shortNotice = (s) => {
+export const shortNotice = (s) => {
   if (s.length <= 80) return s;
   const space = s.lastIndexOf(" ", 80);
   const out = s.slice(0, space >= 40 ? space : 80);
@@ -174,7 +174,7 @@ const CONFIRM_TITLES = () => ({
 /** Pages where items are fixed, by the name the menu shows. */
 const PAGES = () => ({
   widgets: tx("Widgets"),
-  channels: tx("Channels"),
+  channels: tx("Messaging"),
   assistants: tx("Assistants"),
   actions: tx("Actions"),
   models: tx("AI models"),
@@ -199,6 +199,9 @@ export const sentences = (...parts) => parts.filter(Boolean).join(gap());
 
 /** Actions by their title, with their method. */
 const actionList = (actions) => new Intl.ListFormat(LANG, { type: "conjunction" }).format((actions ?? []).map((x) => tx("{0} ({1})", x.title, x.method)));
+
+/** The setting whoever runs the server looks for, under «Technical details»: the sentence itself names none. */
+const SERVER_SETTING = { "channel:not_https": "PUBLIC_BASE_URL", "security_contact:not_https": "PUBLIC_BASE_URL" };
 
 /** Models that may write the answers, with how they mark them (open items only list unmarked or not stated). */
 const markingList = (models) =>
@@ -302,12 +305,12 @@ function describe(item) {
     case "allowed_websites:none": return tx("No website is allowed, so the chat appears nowhere. Add the address of each site that shows it.");
     case "allowed_websites:any_site": return tx("Any website may show the chat and use its token budget. List the addresses of your sites instead of *.");
     case "allowed_websites:ok": return tx("Websites allowed: {0}.", p.count);
-    case "channel:not_connected": return tx("The channel is not connected to a messaging service yet. Open Channels and set it up.");
-    case "channel:secrets_unreadable": return tx("The channel's secrets cannot be read on this server (saved under another server key): enter them again under Channels.");
+    case "channel:not_connected": return tx("The channel is not connected to a messaging service yet. Open Messaging and set it up.");
+    case "channel:secrets_unreadable": return tx("The channel's secrets cannot be read on this server (saved under another server key): enter them again under Messaging.");
     case "channel:missing_fields": return tx("Fields of the channel still to fill in: {0}.", (p.fields ?? []).map(fieldLabel).join(", "));
-    case "channel:not_https": return tx("The provider can call only a public https:// address: set the server's public address (PUBLIC_BASE_URL) to its https address.");
-    case "channel:off": return tx("The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.");
-    case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.", channelName(p.provider));
+    case "channel:not_https": return tx("The provider can call only a public https:// address: ask whoever manages the server to give it one.");
+    case "channel:off": return tx("The channel is off: people who write are told it is paused. Switch it on under Messaging when it is ready.");
+    case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Messaging, check the connection, then switch the channel off and on again.", channelName(p.provider));
     case "channel:ok": return tx("Connected to {0} and on.", channelName(p.provider));
     // The alias is named in AI models, not here: office staff read this.
     case "model:quotes_only": return tx("No AI model answers: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
@@ -350,7 +353,7 @@ function describe(item) {
       return tx("The template turns these on, but they are off for this assistant: {0}. Turn them on, or confirm that the difference is intended.", (p.missing ?? []).map((k) => all[k] ?? k).join(", "));
     }
     case "safeguards:ok": return tx("On, as the template sets them.");
-    case "handoff:nobody": return tx("Handoff to a person is on, but nobody receives the requests: no contact page, nobody in the team who answers in the Inbox, no webhook for handoff.requested.");
+    case "handoff:nobody": return tx("Handoff to a person is on, but nobody receives the requests: no contact page, nobody in the team who answers in the Inbox, no webhook that receives them.");
     case "handoff:contact_page": return tx("Visitors are given the contact page.");
     case "handoff:operators": return tx("Team members who answer in the Inbox: {0}.", p.count);
     case "handoff:webhook": return tx("Requests are sent to your helpdesk by webhook.");
@@ -366,8 +369,8 @@ function describe(item) {
     case "output_marking:none": return tx("Some models that may write the answers do not mark them as AI-generated: {0}. The AI Act (art. 50(2)) asks for a machine-readable mark on generated answers: use models, or a model server, that mark them.", markingList(p.models));
     case "output_marking:not_stated": return tx("It is not stated how these models mark their answers as AI-generated: {0}. State it with Edit under AI models; for the server's configuration, whoever runs the server states it there.", markingList(p.models));
     case "output_marking:ok": return tx("Every model that may write the answers marks them as AI-generated.");
-    case "official_sources:no_search_model": return tx("The assistant may search official websites, but no AI model of \"{0}\" has a web search (today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), so its answers never check them. Connect a model that has one, or turn the official websites off for this assistant.", p.alias);
-    case "official_sources:private": return tx("The assistant keeps its data private (\"{0}\"), so it never searches official websites: the search words would reach a search engine. Turn the official websites off for this assistant.", p.alias);
+    case "official_sources:no_search_model": return tx("The assistant may search official websites, but no AI model of \"{0}\" has a web search (today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), so its answers never check them. Connect a model that has one, or turn the official websites off for this assistant.", typeName(p.alias));
+    case "official_sources:private": return tx("The assistant keeps its data private (\"{0}\"), so it never searches official websites: the search words would reach a search engine. Turn the official websites off for this assistant.", typeName(p.alias));
     case "official_sources:ok": return tx("A model of the assistant searches the official websites when its knowledge does not answer.");
     case "quality_tests:no_suite": return tx("This assistant has no quality test. Add the questions visitors ask, with the expected answers, and run them.");
     case "quality_tests:never_run": return tx("The test \"{0}\" has never been run.", p.suite);
@@ -380,7 +383,7 @@ function describe(item) {
         ? tx("The model {1} changed after the last run of \"{0}\": run it again.", p.suite, modelName(p.model))
         : tx("The model that answers first is now {1}, not {2} as at the last run of \"{0}\": run it again.", p.suite, modelName(p.model), modelName(p.from));
     case "quality_tests:model_not_recorded": return tx("The last run of \"{0}\" does not record which model answered it: run it again.", p.suite);
-    case "quality_tests:alias_changed": return tx("The assistant now answers with the alias \"{1}\", not \"{2}\" as at the last run of \"{0}\": run it again.", p.suite, p.to, p.from);
+    case "quality_tests:alias_changed": return tx("The assistant now answers with the model type \"{1}\", not \"{2}\" as at the last run of \"{0}\": run it again.", p.suite, typeName(p.to), typeName(p.from));
     case "quality_tests:ok": return tx("The last runs passed.");
     case "assistant_languages:ok": return languagesDone(p.main, p.languages);
     case "widget_languages:ok": return languagesDone(p.language, p.languages);
@@ -412,7 +415,7 @@ function describe(item) {
     case "privacy_review:": return tx("Note here who reviewed the privacy notice and how this chat processes visitors' data.");
     case "minors_safeguards:": return tx("The audience may include minors. A person confirms that the safeguards are on and that the AI model's terms allow these users.");
     case "security_contact:not_set": return tx("No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.");
-    case "security_contact:not_https": return tx("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).");
+    case "security_contact:not_https": return tx("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address.");
     case "security_contact:ok": return tx("Published in security.txt and on the page /security.");
     default: return "";
   }
@@ -496,13 +499,16 @@ function confirmDialog(widgetId, item) {
  * The list of one widget's items; `refresh` reloads it after a confirmation. `here`: the page it is shown on (in one of
  * its dialogs), whose items get no link to it: the person is there already. `inPlace(item)`: for an item fixed in the
  * form the list is shown over, { text, go }: its link keeps its address but acts there (go), so nothing typed is lost.
+ * `openOnly`: just what holds back publishing (the open blocking items), then how many pieces of advice there are and a
+ * link to the whole check, which lists them too (Quick setup, where the code comes after it).
  */
-export function readinessPanel(r, refresh, { here = null, inPlace = null } = {}) {
+export function readinessPanel(r, refresh, { here = null, inPlace = null, openOnly = false } = {}) {
   const canWrite = allowed("config:write");
   const titles = TITLES();
   const pages = PAGES();
   const states = STATE();
-  const advice = r.open.advice ? h("span", { class: "rd-note", text: gap() + tx("Advice to consider: {0}.", r.open.advice) }) : null;
+  const count = r.open.advice ? tx("Advice to consider: {0}.", r.open.advice) : null;
+  const advice = count && !openOnly ? h("span", { class: "rd-note", text: gap() + count }) : null;
   const summary = r.ready
     ? h("p", { class: "rd-summary ok" }, h("strong", { text: tx("Ready: nothing blocking is open.") }), advice)
     : h("p", { class: "rd-summary bad" }, h("strong", { text: plural(r.open.blocking, tx("Not ready: 1 blocking item is open."), tx("Not ready: {0} blocking items are open.", r.open.blocking)) }), advice);
@@ -550,6 +556,7 @@ export function readinessPanel(r, refresh, { here = null, inPlace = null } = {})
         // Kept on one line: the dot never ends a line on its own.
         item.manual ? h("span", { class: "muted small rd-who", text: `· ${tx("decided by a person")}` }) : null,
         found ? h("p", { class: "small", dir: "auto", text: found }) : null,
+        technicalDetails(SERVER_SETTING[`${item.id}:${item.reason}`]),
         c && item.state === "confirmed"
           ? h("p", { class: "small muted", dir: "auto", text: sentences(tx("Confirmed by {0} on {1}.", c.by ?? "—", fmtDate(c.at)), c.outdated ? tx("Something in the chat has changed since.") : null, c.scope === "tenant" ? tx("Applies to every widget.") : null) })
           : null,
@@ -563,12 +570,14 @@ export function readinessPanel(r, refresh, { here = null, inPlace = null } = {})
       ),
     );
   };
-  const later = r.items.filter((item) => item.later);
+  const listed = r.items.filter((item) => !item.later && (!openOnly || (item.state === "todo" && item.severity === "blocking")));
+  const later = openOnly ? [] : r.items.filter((item) => item.later);
   return h(
     "section",
     { class: "readiness", "aria-label": tx("Readiness check") },
     summary,
-    h("ul", { class: "rd-list" }, r.items.filter((item) => !item.later).map(row)),
+    listed.length ? h("ul", { class: "rd-list" }, listed.map(row)) : null,
+    openOnly ? h("p", { class: "small" }, count ? count + gap() : null, h("a", { href: `#/widgets?readiness=${encodeURIComponent(r.widgetId)}`, text: tx("See the whole check") })) : null,
     later.length ? laterGroup(later.map(row)) : null,
   );
 }
@@ -588,14 +597,14 @@ function laterGroup(rows) {
 
 /**
  * A box that loads and shows the readiness of one widget, and reloads itself after a confirmation. Its `loaded`
- * settles once the first check (or its error) is shown. `here`: as for readinessPanel.
+ * settles once the first check (or its error) is shown. `here`, `inPlace`, `openOnly`: as for readinessPanel.
  */
-export function readinessBox(widgetId, { here = null, inPlace = null } = {}) {
+export function readinessBox(widgetId, options = {}) {
   const box = h("div", { class: "rd-box", "aria-busy": "true" }, h("p", { class: "muted small", text: tx("Checking…") }));
   const load = async () => {
     try {
       const r = await readinessOf(widgetId);
-      box.replaceChildren(readinessPanel(r, load, { here, inPlace }));
+      box.replaceChildren(readinessPanel(r, load, options));
     } catch (err) {
       box.replaceChildren(errorNotice(err));
     } finally {
@@ -612,8 +621,9 @@ export function readinessBox(widgetId, { here = null, inPlace = null } = {}) {
  * as they were does not show them again, an item open for another reason does, and so does one open again after
  * the widget was ready (Embed and the overview always show them). Nothing is shown when they are ready, for
  * roles that cannot read it, or once the person has left `page`, the page of the save (it stays to show later).
+ * `said`: what was saved and when, the dialog's first line.
  */
-export async function showReadinessIfOpen({ widgetId, assistantId, page = currentPage() }) {
+export async function showReadinessIfOpen({ widgetId, assistantId, page = currentPage(), said = null }) {
   const list = widgetId
     ? [await readinessOf(widgetId)]
     : (await api("GET", `/readiness?assistantId=${encodeURIComponent(assistantId)}&tz=${encodeURIComponent(viewerZone())}`)).items;
@@ -628,11 +638,12 @@ export async function showReadinessIfOpen({ widgetId, assistantId, page = curren
   if (!open.length) return;
   // After an assistant's save, the widgets listed are other objects: the first line says why they are shown.
   const intro = widgetId
-    ? tx("Saved. Before visitors use the chat, complete these items. You can come back to this list from Widgets → Embed.")
+    ? tx("Before visitors use the chat, complete these items. The list stays in Widgets → Embed.")
     : open.length > 1
-      ? tx("Saved. {0} widgets that use this assistant are not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.", open.length)
-      : tx("Saved. The widget “{0}”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.", open[0].widgetName);
-  const body = h("div", {}, h("p", { class: "muted", dir: "auto", text: intro }));
+      ? tx("{0} widgets that use the assistant are not ready for visitors yet: complete these items. The list stays in Widgets → Embed.", open.length)
+      : tx("This widget uses the assistant and is not ready for visitors yet: complete these items. The list stays in Widgets → Embed.");
+  // The arrow never begins a line.
+  const body = h("div", {}, said ? h("p", { class: "rd-said" }, h("span", { class: "toast-mark" }), h("span", { text: said })) : null, h("p", { class: "muted", text: intro.replaceAll(" →", "\u00a0→") }));
   for (const r of open) {
     const box = h("div", { class: "rd-widget" }, open.length > 1 ? h("h3", { dir: "auto", text: r.widgetName }) : null);
     const reload = async () => box.lastChild.replaceWith(readinessPanel(await readinessOf(r.widgetId), reload));

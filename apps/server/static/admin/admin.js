@@ -1,19 +1,20 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
 // the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
-import { allowed, askToSignInAgain, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
-import { cookieSession, probe, useSession } from "./lib/session.js";
+import { allowed, askToSignInAgain, findSession, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
+import { cookieSession, saidByServer, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
+import { composes } from "./lib/filters.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
 import { mountSide } from "./lib/side.js";
-import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
-import { updateSlot, watchVersion } from "./lib/update.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, focusBack, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { mountUpdate, watchVersion } from "./lib/update.js";
 import { consoleVersion } from "./lib/version.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -72,7 +73,7 @@ async function route() {
   const show = () => {
     if (shown || seq !== routeSeq) return;
     shown = true;
-    // The pages before (not the line about a newer console above them, lib/update.js).
+    // The pages before.
     const old = [...main.children].filter((child) => child !== page && child.matches(".page"));
     page.classList.remove("pending");
     // Only from a page of the very same route (the same conversation, say), and after the new page
@@ -80,6 +81,7 @@ async function route() {
     const same = old.filter((child) => child.dataset.route === page.dataset.route);
     keepUnsaved(same, page);
     keepDrafts(same, page);
+    keepAgain(old, page);
     keepFocus(same, page);
     for (const child of old) child.remove();
     before = null;
@@ -97,7 +99,7 @@ async function route() {
   try {
     await view.render(content);
   } catch (err) {
-    if (err.status === 401 && !changed) {
+    if (err.status === 401 && saidByServer(err) && !changed) {
       // The session ended during a refresh: keep the page on screen (and what was typed in it).
       clearTimeout(slow);
       page.remove();
@@ -124,7 +126,8 @@ async function route() {
   loading.remove();
   page.removeAttribute("aria-busy");
   const finish = async () => {
-    while (leaving) await leaving.catch(() => {});
+    // Nor under the characters an input method puts together in a search: drawn now, the page would break them off.
+    while (leaving || composes()) await (leaving?.catch(() => {}) ?? new Promise((r) => setTimeout(r, 50)));
     if (seq === routeSeq) show();
     else if (!shown) page.remove();
   };
@@ -180,10 +183,12 @@ function keepUnsaved(oldPages, page) {
 // Text typed in a text area or text box (the search of Knowledge, which redraws itself while a source syncs) goes
 // to the same field on the new page when that one is empty, with the focus and cursor if it had them. Not text that
 // cannot be a draft: a read-only field, or a guarded form with nothing unsaved (saved, or as drawn), whose new page
-// shows what the server has now (an invitation sent, the default look restored, single sign-on removed). A draft put
+// shows what the server has now (an invitation sent, the default look restored, single sign-on removed), or words already
+// searched (data-again, data-asked), which the new page has while its address has them (not after Back). A draft put
 // back leaves its form unsaved, so leaving still asks and the next redraw keeps it too.
 const TYPED = "textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=tel]";
-const isDraft = (field) => field.value && !field.readOnly && !field.disabled && !inSavedForm(field);
+const searched = (field) => field.value.trim() === (field.dataset.asked ?? field.dataset.again)?.trim();
+const isDraft = (field) => field.value && !field.readOnly && !field.disabled && !inSavedForm(field) && !searched(field);
 function keepDrafts(oldPages, page) {
   for (const old of oldPages) {
     for (const field of old.querySelectorAll(TYPED)) {
@@ -197,6 +202,20 @@ function keepDrafts(oldPages, page) {
       if (field.selectionStart !== null) next.setSelectionRange(field.selectionStart, field.selectionEnd);
     }
   }
+}
+
+// A search or a period that is part of the page's address (data-again) opens the page again as another route: the same control
+// of the new page takes the focus. In a search (data-again: the words it was drawn with, or looked for since) who goes on
+// typing does so there, with what was typed since and the cursor. (The Inbox does this by itself, views/inbox.js.)
+function keepAgain(oldPages, page) {
+  const el = document.activeElement;
+  const old = el?.matches("[data-again]") && oldPages.find((p) => p.contains(el));
+  const next = old && counterpart(el, old, page);
+  if (!next) return;
+  const typed = el.matches("input");
+  // Nothing typed since then, and the address has other words (Back): those.
+  if (typed && (!searched(el) || el.value.trim() === next.dataset.again)) next.value = el.value;
+  if (take(next) && typed) next.setSelectionRange(el.selectionStart, el.selectionEnd, el.selectionDirection);
 }
 
 // Nor the keyboard focus: a dialog that refreshes its page when it closes (Quick setup, Answers) gives it back to the
@@ -238,13 +257,14 @@ function render(error) {
     return;
   }
   if (!me) {
-    signedIn().catch(async (err) => {
+    signedIn().catch((err) => {
       const handedOver = !!sessionStorage.getItem(KEY) && err.status === 401;
       sessionStorage.removeItem(KEY);
       useSession(null);
       // A copy of a tab whose sign-in moved into the browser's cookie (the new console was tried): it goes on there.
-      if (handedOver && (await probe().catch(() => null))) return render();
-      // The tab's session ended meanwhile (it expired or was revoked): sign in again, without an error.
+      if (handedOver) return void findSession(sessionEnded());
+      // The tab's session ended meanwhile (it expired or was revoked): sign in again, without an error. A busy server never
+      // leads here: signedIn waits for it.
       render(err?.status === 401 ? sessionEnded() : errorText(err));
     });
     return;
@@ -354,7 +374,7 @@ function render(error) {
         "div",
         { style: "min-width:0" },
         h("div", { class: "mobilebar" }, h("button", { class: "btn ghost", type: "button", "aria-label": tx("Menu"), "aria-expanded": "false", onclick: openNav }, icon("menu")), brand()),
-        h("main", { id: "main", tabindex: "-1" }, updateSlot()),
+        h("main", { id: "main", tabindex: "-1" }),
       ),
     ),
   );
@@ -371,6 +391,8 @@ function render(error) {
   mountHelp();
   // The side menu's edge to pull and the button that folds it (lib/side.js).
   mountSide();
+  // The offer of a newer console, in the menu's foot and in a phone's bar (lib/update.js).
+  mountUpdate();
   // The side menu moves with the page, when the window is shorter than it (lib/menu.js).
   mountMenu();
   // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
@@ -443,11 +465,16 @@ addEventListener("keydown", (e) => leads(e) && document.documentElement.toggleAt
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   closeNav(document.querySelector(".mobilebar .btn"));
-  document.querySelector("details.account[open]")?.removeAttribute("open");
+  const account = document.querySelector("details.account[open]");
+  // The focus that was on one of its entries is back on its button.
+  if (account?.contains(document.activeElement)) account.querySelector("summary").focus();
+  account?.removeAttribute("open");
 });
 document.addEventListener("click", (e) => {
   const open = document.querySelector("details.account[open]");
-  if (open && !open.contains(e.target)) open.removeAttribute("open");
+  if (!open || open.contains(e.target)) return;
+  open.removeAttribute("open");
+  focusBack(open, open.querySelector("summary"));
 });
 /**
  * What pages call to be drawn again (lib/nav.js). While the question about leaving is open the address is already that of
@@ -477,13 +504,16 @@ let leaving = null;
 let before = null;
 /**
  * Asks about leaving for the address just opened: true to go there. Staying puts the address of the page on screen in its
- * place first: `back`, or `before` when the page of `back` was still being read, which is then given up.
+ * place first: `back`, or `before` when the page of `back` was still being read, which is then given up. `end`: to a page
+ * outside the console (lib/ui.js mayLeave).
  */
-const askLeave = (back) => {
-  leaving = mayLeave()
+const askLeave = (back, end = false) => {
+  leaving = mayLeave(document, { end })
     .then((ok) => {
       if (ok) return ok;
       history.pushState(null, "", before?.address ?? back);
+      // The words of a search given up with it are still to be searched.
+      for (const field of document.querySelectorAll("[data-asked]")) delete field.dataset.asked;
       if (before) {
         shownView = before.view;
         void route();
@@ -498,7 +528,7 @@ const pageOf = (url) => (url.split("#")[1] ?? "").split("?")[0];
 window.addEventListener("hashchange", async (e) => {
   // A set-password link opened in a tab that already shows the console (signed in or not).
   if (location.hash.startsWith("#/set-password?")) {
-    if (await askLeave(e.oldURL)) void setPasswordView();
+    if (await askLeave(e.oldURL, true)) void setPasswordView();
     return;
   }
   if (!me) return;
@@ -527,6 +557,6 @@ else if (location.hash.startsWith("#/set-password")) void setPasswordView();
 else {
   render();
   // Nothing signed in in this tab: the browser's console session, where the server offers it (CONSOLE_PREVIEW).
-  if (!sessionStorage.getItem(KEY)) probe().then((session) => session && render(), () => {});
+  if (!sessionStorage.getItem(KEY)) void findSession();
 }
 

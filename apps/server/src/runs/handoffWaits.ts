@@ -10,6 +10,7 @@ import type { Sql } from "../db/pool.js";
 import { askedAt, requestNumberOf, secondsBetween, toConversation, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../db/store.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { RunEventBus } from "./events.js";
+import type { MovedAway } from "./handoff.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -70,6 +71,21 @@ async function announce(bus: ConversationEvents, log: Logger, row: ConversationR
   await bus
     .appendConversation(row.id, "conversation.updated", { conversation: toConversation(row) })
     .catch((err: unknown) => log.warn({ err, conversationId: row.id }, "conversation event not stored"));
+}
+
+/**
+ * Tells the visitor and every open tab that a request went to another queue, once the write that gave `row` has committed.
+ * `moved`: what movedAway read, which takes a moment. Only while the request is still as that write left it, with its row
+ * held, so that whatever changes it next is told after this. Changed meanwhile, it was told already, or is about to be. The
+ * move's own moment counts too: another one after it may leave who handles the request as it was.
+ */
+export async function tellMove(deps: { sql: Sql; bus: ConversationEvents }, row: ConversationRow, moved: MovedAway | null): Promise<void> {
+  const { sql, bus } = deps;
+  const [now] = await sql<ConversationRow[]>`SELECT * FROM conversations WHERE tenant_id = ${row.tenant_id} AND id = ${row.id}`;
+  const conversation = toConversation({ ...row, ...now });
+  if (moved && conversation.handoffTransfer) Object.assign(conversation.handoffTransfer, moved);
+  const still = sql`assignment_rev = ${row.assignment_rev!} AND date_trunc('milliseconds', handoff_transferred_at) IS NOT DISTINCT FROM ${row.handoff_transferred_at ?? null}`;
+  await bus.appendConversation(row.id, "conversation.updated", { conversation }, still);
 }
 
 /**

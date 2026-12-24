@@ -71,6 +71,33 @@ for (const [size, px] of SIZES) {
     }
   });
 
+  // The seeded organization has no warning, or has them only after other tests: these come with the page.
+  test(`Overview's warnings give their texts the width, at ${size}`, async ({ page }) => {
+    await page.route("**/v1/admin/capacity?*", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: {
+          ...(await response.json()),
+          alerts: [
+            { code: "model_fallbacks", severity: "critical", params: { percent: 40, count: 4, total: 10 } },
+            { code: "search_keyword_only", severity: "warning", params: { failures: 3 } },
+          ],
+        },
+      });
+    });
+    await phone(page, px);
+    await open(page, "overview");
+    const warnings = shown(page).locator(".health > li");
+    await expect(warnings).toHaveCount(2);
+    expect(await shown(page).evaluate(narrow)).toEqual([]);
+    expect(await shown(page).evaluate(spilled)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    // Its coloured line stays inside the card.
+    const [line, card] = await warnings.first().evaluate((li) => [li.getBoundingClientRect().left, li.closest(".card").getBoundingClientRect().left]);
+    expect(line - card).toBeGreaterThan(4);
+  });
+
   test(`a widget's settings keep every text inside its frame, in every category, at ${size}`, async ({ page }) => {
     await phone(page, px, "en");
     await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
@@ -101,6 +128,28 @@ for (const [size, px] of SIZES) {
     }
   });
 }
+
+test("a notice in a card ends where the text and the boxes around it end, and its words keep the width", async ({ page }) => {
+  await page.route("**/v1/admin/operator-hours", async (r) => {
+    const response = await r.fetch();
+    const now = await response.json();
+    await r.fulfill({ response, json: { ...now, hours: { ...now.hours, timeZone: "Europe/Rome", outsideHours: "message" }, status: { open: false, opensAt: new Date(Date.now() + 5 * 24 * 3600_000).toISOString(), closesAt: null } } });
+  });
+  await phone(page, 16);
+  await open(page, "hours");
+  for (const width of [360, 390, 760]) {
+    await page.setViewportSize({ width, height: 800 });
+    const at = await shown(page).locator(".card .notice.warn").first().evaluate((el) => {
+      const [n, s] = [el.getBoundingClientRect(), getComputedStyle(el)];
+      const card = el.closest(".card");
+      const [c, k] = [card.getBoundingClientRect(), getComputedStyle(card)];
+      const side = (x) => parseFloat(k[`padding${x}`]) + parseFloat(k[`border${x}Width`]);
+      return { left: n.left - c.left - side("Left"), right: c.right - side("Right") - n.right, words: (n.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) / document.documentElement.clientWidth };
+    });
+    expect([at.left, at.right].map(Math.round), `${width} px: ${JSON.stringify(at)}`).toEqual([0, 0]);
+    expect(at.words, `${width} px`).toBeGreaterThanOrEqual(0.78);
+  }
+});
 
 test("Getting started: a step is pressed anywhere on its row, and says it is to do to a screen reader too", async ({ page }) => {
   // An organization at its start: nothing is there yet.

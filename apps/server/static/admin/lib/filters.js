@@ -13,7 +13,40 @@ export function filterField(name, control, { short = false } = {}) {
   return h("label", { class: short ? "filter filter-short" : "filter" }, h("span", { class: "filter-name", text: name }), control);
 }
 
-/** A panel of filters whose choice opens the page again: it is open there too, with the focus where it was. */
+/**
+ * The address of `page` with `change` in its filters, on top of the address now: that is ahead of the page on screen while
+ * the next one is read. `drawn`: every filter with its value here, for when the address is already another page's.
+ */
+export function filterAddress(page, drawn, change) {
+  const now = currentPage() === page ? new URLSearchParams(location.hash.split("?")[1] ?? "") : null;
+  const p = new URLSearchParams();
+  for (const [k, here] of Object.entries(drawn)) {
+    const v = change[k] ?? (now ? now.get(k) : here);
+    if (v) p.set(k, v);
+  }
+  return `#/${page}${p.size ? `?${p}` : ""}`;
+}
+
+/** Android's keyboards write every word of every language as an input method does, up to the space after it. */
+const WORDS = /Android/.test(navigator.userAgent);
+/** The search where an input method puts characters together. */
+let composing = null;
+/** It does so now: a list read meanwhile is drawn once they are there (admin.js). */
+export const composes = () => !!composing && document.activeElement === composing;
+
+/**
+ * A search that draws its list again: `soon` as something is typed, `now` at Enter. Not while an input method puts characters
+ * together (Chinese, say): a list drawn again would break them off, so what waits is called off (`stop`) until they are there.
+ */
+export function onTyped(search, { soon, now, stop }) {
+  search.addEventListener("input", (e) => (e.isComposing && !WORDS) || soon());
+  if (!WORDS) search.addEventListener("compositionstart", () => (stop(), (composing = search)));
+  search.addEventListener("compositionend", () => ((composing = null), soon()));
+  // 229: the Enter that ends the characters, where the browser no longer counts it as theirs.
+  search.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && now());
+}
+
+/** A panel of filters whose choice opens the page again: it is as it was there too, with the focus where it was. */
 let chosen = null;
 let panels = 0;
 /** Another page meanwhile (the phone's Back): the panel is closed when the first one opens again. */
@@ -23,11 +56,14 @@ const elsewhere = () => {
 
 /**
  * «Filters», one control on every page (1.0.58): the button says how many are on, and opens the panel over the list, which
- * does not move; a press elsewhere or Escape closes it. The Inbox has it on every screen (its panel is `hidden`); on the
- * other pages the panel is part of the row on a wide screen, and a phone has the button (admin.css .filter-panel).
+ * does not move; a press elsewhere, Escape or the keyboard leaving it closes it. The Inbox has it on every screen (its
+ * panel is `hidden`); on the other pages the panel is part of the row on a wide screen, and a phone has the button
+ * (admin.css .filter-panel).
  *
  * `page`: the panel's name where a choice in it opens the page again; `count`: how many filters are on; `open`: open from
- * the start; `onShow(open)`: told of every change. `listen()` once the panel is in its page.
+ * the start; `onShow(open)`: told of every change. `listen()` once the panel is in its page; `stays()` when a choice
+ * changed the list where it is, so no page is drawn again; `cleared()` before the page is drawn again without filters: the
+ * focus goes to the first one, as the button pressed goes with them.
  */
 export function filterPanel(panel, { page = null, count = 0, open = false, onShow = null, cls = "" } = {}) {
   const inRow = panel.matches(".filter-panel");
@@ -52,7 +88,9 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
   };
   // A press that begins in the panel (a name selected with the mouse) is no click outside it, wherever it ends.
   let pressedIn = false;
-  const pressFrom = (e) => (pressedIn = panel.contains(e.target));
+  // Whether the focus is being moved by Tab: a press anywhere ends that.
+  let tabbed = false;
+  const pressFrom = (e) => ((tabbed = false), (pressedIn = panel.contains(e.target)));
   const outside = (e) => {
     if (!panel.isConnected) {
       document.removeEventListener("click", outside, true);
@@ -77,23 +115,37 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
   button.setAttribute("aria-expanded", String(isOpen()));
   if (open !== isOpen()) show(open);
   const fields = () => [...panel.querySelectorAll("select,input")];
-  if (page)
-    panel.addEventListener("change", (e) => {
-      if (!isOpen()) return;
-      chosen = { page, field: fields().indexOf(e.target), at: Date.now() };
-      addEventListener("hashchange", elsewhere);
-    }, true);
+  // Tab past the panel closes it: left open, it would hide the rows that have the focus. Only the keyboard's own move: a
+  // choice that draws the page again, and a list or a date picker of the browser, take the focus to no other element.
+  const leave = (e) => {
+    const to = e.relatedTarget;
+    if (tabbed && to && isOpen() && !panel.contains(to) && to !== button && !to.closest("dialog")) {
+      chosen = null;
+      show(false);
+    }
+  };
+  for (const el of [panel, button]) {
+    el.addEventListener("keydown", (e) => (tabbed = e.key === "Tab"));
+    el.addEventListener("focusout", leave);
+  }
+  const choose = (field) => {
+    chosen = { page, field, open: isOpen(), at: Date.now() };
+    addEventListener("hashchange", elsewhere);
+  };
+  if (page) panel.addEventListener("change", (e) => isOpen() && choose(fields().indexOf(e.target)), true);
   return {
     button,
     show,
     setCount,
+    stays: () => (chosen = null),
+    cleared: () => choose(0),
     listen: () => {
       document.addEventListener("click", outside, true);
       document.addEventListener("mousedown", pressFrom, true);
       document.addEventListener("keydown", outside);
       const back = page && chosen?.page === page && Date.now() - chosen.at < 10_000 ? chosen : null;
       if (!back) return;
-      show(true);
+      if (back.open) show(true);
       whenShown(panel, () => {
         if (chosen !== back) return;
         chosen = null;

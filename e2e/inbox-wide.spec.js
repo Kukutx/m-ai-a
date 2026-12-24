@@ -1,6 +1,6 @@
 // The Inbox on a laptop and on wide external screens (1.0.54): the list column holds its rows without a sideways scroll
 // and grows a little with the screen, the conversation reads in a column of bounded width, and the column of views lists
-// the channels with requests waiting first, eight in sight with the one chosen and the idle others behind «More channels».
+// the channels with requests waiting and the one chosen in sight, all of them in the list that «Channels» opens.
 // Then, after the review of the screens: a row's channel is one unit on a line of its own; every number on screen
 // refreshes together and no channel moves; the channel chosen stays named on narrow screens; the header keeps who asks and
 // why to a line each, with the rest on demand, and leaves the messages their room on a laptop; the focus follows the work;
@@ -194,40 +194,44 @@ test("a reason that only repeats the title gives way to who asked; the channel i
   expect((await overflow(shown)).rows).toBeLessThanOrEqual(0);
 });
 
-test("channels with requests waiting come first; «More channels» counts and lists only the idle others", async ({ page, request }) => {
+test("of many channels only those with requests waiting are in sight; «Channels» says how many there are and lists them all, those first", async ({ page, request }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await signIn(page);
   const all = await (await request.get("/v1/admin/widgets", { headers: headers() })).json();
   expect(all.length).toBeGreaterThan(8);
   const shown = await inboxAt(page, "#/inbox");
   const group = shown.locator(".ib-sites");
-  await expect(group.locator(".ib-rail-label")).toHaveText("Channels");
   const inSight = group.locator(":scope > .ib-views > .ib-site");
-  await expect(inSight).toHaveCount(8);
   await expect(inSight.nth(0)).toContainText("Zz canale e2e 10");
+  // Each with its number: one with nothing waiting is not in sight.
+  expect(await inSight.evaluateAll((els) => els.filter((el) => !el.querySelector(".ib-count")).map((el) => el.textContent))).toEqual([]);
   // A channel's number is of the requests waiting there: said in its tip and to screen readers.
   await expect(inSight.nth(0).locator(".ib-count")).toHaveText("26");
   await expect(inSight.nth(0).locator(".ib-count")).toHaveAttribute("title", "26 waiting");
   await expect(inSight.nth(0).locator(".ib-count")).toHaveAttribute("aria-label", "26 waiting");
-  // Its kind, by an icon in its colour.
+  // Its kind, by an icon.
   await expect(inSight.nth(0).locator(".ib-kind")).toHaveAttribute("title", "Website");
   await expect(inSight.nth(0).locator(".ib-kind svg")).toHaveCount(1);
   await expect(inSight.nth(1)).toContainText("Zz canale e2e 09");
   const more = group.locator("details.ib-more");
-  await expect(more.locator("summary")).toHaveText(`More channels (${all.length - 8})`);
+  // The group's name is one, and says it once.
+  await expect(group.locator(".ib-rail-label")).toBeHidden();
+  await expect(more.locator("summary")).toHaveText(`Channels (${all.length})`);
   await expect(more).not.toHaveAttribute("open", /.*/);
-  await expect(more.locator(".ib-site")).toHaveCount(all.length - 8);
-  // Behind it only idle channels.
-  await expect(more.locator(".ib-site .ib-count")).toHaveCount(0);
-  // Every channel once: none in sight is repeated behind the expander.
-  const names = [...(await inSight.allTextContents()), ...(await more.locator(".ib-site").allTextContents())];
-  expect(new Set(names).size).toBe(all.length);
+  await more.locator("summary").click();
+  // Every channel once, those with requests waiting first, as in the column.
+  const names = await more.locator(".ib-site .ib-view-name").allTextContents();
+  expect(names).toHaveLength(all.length);
+  expect(new Set(names)).toEqual(new Set(all.map((w) => w.name)));
+  const waiting = await inSight.locator(".ib-view-name").allTextContents();
+  expect(names.slice(0, waiting.length)).toEqual(waiting);
+  await expect(more.locator(".ib-site .ib-count")).toHaveCount(waiting.length);
 });
 
-test("a channel chosen behind «More channels» joins the column, marked, after those with requests waiting", async ({ page }) => {
+test("a channel chosen in the list of all of them joins the column, marked, after those with requests waiting", async ({ page }) => {
   await page.setViewportSize({ width: 2560, height: 1440 });
   await signIn(page);
-  // «Zz … 11» sorts last and has nothing waiting: behind the expander.
+  // «Zz … 11» sorts last and has nothing waiting: only in the list.
   const last = made.widgets[10];
   const shown = await inboxAt(page, "#/inbox");
   const more = shown.locator(".ib-sites details.ib-more");
@@ -238,7 +242,7 @@ test("a channel chosen behind «More channels» joins the column, marked, after 
   await expect(current).toHaveText(last.name);
   await expect(current).toBeInViewport({ ratio: 1 });
   await expect(page.locator("section.page:not(.pending) .ib-sites details.ib-more")).not.toHaveAttribute("open", /.*/);
-  // Straight from an address too, and in a low window, where most of the others are behind.
+  // Straight from an address too, and in a low window.
   for (const height of [1080, 660]) {
     await page.setViewportSize({ width: 1366, height });
     const direct = await inboxAt(page, `#/inbox?tab=resolved&site=${last.id}`);
@@ -280,7 +284,7 @@ test("requests that start waiting on an idle channel: every number refreshes tog
   });
   try {
     await readAgain(page);
-    // Read again: the list shows them, «More channels» counts them, and the view, the list's own number and the
+    // Read again: the list shows them, «Channels» counts them, and the view, the list's own number and the
     // menu all say the organization's number now.
     await expect(shown.locator(`.ib-item .ib-open[href*="${ids[0]}"]`)).toHaveCount(1, { timeout: 20_000 });
     await expect(shown.locator(".ib-more > summary .ib-count")).toHaveAttribute("aria-label", "3 waiting");
@@ -298,38 +302,66 @@ test("requests that start waiting on an idle channel: every number refreshes tog
   }
 });
 
-test("on a narrower screen the channel chosen is named above the list, and removed there", async ({ page }) => {
+test("a filter chosen moves nothing: its panel stays where it was, «Filters (1)» counts it, and the panel names it and takes it away", async ({ page }) => {
   const last = made.widgets[10];
-  await page.setViewportSize({ width: 1024, height: 768 });
   await signIn(page);
-  const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${last.id}`);
-  const chip = shown.locator(".ib-chip");
-  await expect(chip).toBeVisible();
-  await expect(chip).toContainText(`Channel: ${last.name}`);
-  // Its whole name in its tip; a long one takes two lines before «…».
-  await expect(chip).toHaveAttribute("title", last.name);
-  expect(await chip.locator("span[dir]").evaluate((el) => getComputedStyle(el).webkitLineClamp)).toBe("2");
-  await chip.getByRole("button", { name: "Remove the channel filter" }).click();
-  await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
-  // On a phone too.
-  await page.setViewportSize({ width: 390, height: 844 });
-  const phone = await inboxAt(page, `#/inbox?tab=resolved&site=${last.id}`);
-  await expect(phone.locator(".ib-chip")).toBeVisible();
-  // A long name is shortened inside the chip: the chip, its ×, and the search box stay within the column.
-  const within = await phone.locator(".ib-listhead").evaluate((head) => {
-    const box = head.getBoundingClientRect();
-    return [...head.querySelectorAll(".ib-chip, .ib-chip-x, .ib-search")].filter((el) => {
-      const r = el.getBoundingClientRect();
-      return r.left < box.left - 1 || r.right > box.right + 1;
-    }).map((el) => el.className);
-  });
-  expect(within).toEqual([]);
-  // Wide, the column of views marks it: no chip.
+  for (const [width, height] of [[1024, 768], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await inboxAt(page, "#/inbox?tab=waiting");
+    // Whichever page is on screen: a choice draws another.
+    const shown = page.locator("section.page:not(.pending):not([aria-busy])");
+    await shown.getByRole("button", { name: "Filters", exact: true }).click();
+    const panel = shown.locator(".ib-filters");
+    const channel = panel.getByRole("combobox", { name: "Channel" });
+    const before = [await panel.boundingBox(), await channel.boundingBox()];
+    await channel.selectOption(last.id);
+    await expect(page).toHaveURL(new RegExp(`site=${last.id}`));
+    await expect(shown.getByRole("button", { name: "Filters (1)", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await expect(channel).toHaveValue(last.id);
+    const after = [await panel.boundingBox(), await channel.boundingBox()];
+    // The panel grows downwards by its actions; its top and the field chosen are where they were.
+    expect([after[0].x, after[0].y, after[1]], `${width}`).toEqual([before[0].x, before[0].y, before[1]]);
+    await panel.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
+    await expect(shown.getByRole("button", { name: "Filters", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+  // Wide, the column of views marks it.
   await page.setViewportSize({ width: 1920, height: 1080 });
   const wide = await inboxAt(page, `#/inbox?tab=waiting&site=${last.id}`);
   await expect(wide.locator(".ib-sites .ib-site.current")).toBeVisible();
-  await expect(wide.locator(".ib-chip")).toBeHidden();
 });
+
+test("a link to a channel shows «Filters (1)» and lets it go also where there is nothing to choose from", async ({ page }) => {
+  await page.route(/\/v1\/admin\/(widgets|assistants)(\?.*)?$/, (r) => r.fulfill({ json: [] }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[10].id}`);
+  const shown = page.locator("section.page:not(.pending):not([aria-busy])");
+  await shown.getByRole("button", { name: "Filters (1)", exact: true }).click();
+  await shown.locator(".ib-filters").getByRole("button", { name: "Clear filters" }).click();
+  await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
+  await expect(shown.locator(".ib-filters-btn")).toHaveCount(0);
+});
+
+for (const width of [1526, 1280, 1024, 390]) {
+  test(`at ${width} px each filter has its name over it and is as wide as the panel`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await signIn(page);
+    const shown = await inboxAt(page, "#/inbox?tab=waiting");
+    await shown.getByRole("button", { name: "Filters", exact: true }).click();
+    const panel = shown.locator(".ib-filters");
+    const room = await panel.boundingBox();
+    let under = room.y - 1;
+    for (const name of ["Channel", "Assistant"]) {
+      const [label, field] = [await panel.locator(".filter-name", { hasText: name }).boundingBox(), await panel.getByRole("combobox", { name }).boundingBox()];
+      expect([Math.round(field.x), Math.round(field.width)], name).toEqual([Math.round(room.x), Math.round(room.width)]);
+      expect(label.y, name).toBeGreaterThan(under);
+      expect(label.y + label.height, name).toBeLessThanOrEqual(field.y);
+      under = field.y + field.height;
+    }
+  });
+}
 
 test("the conversation's header: who asks whole, the wait first, a line each with the rest on demand; buttons never over the title, in Italian", async ({ page }) => {
   // At 1920 the details are in the header (wider, they have a column of their own: the next test).
@@ -1268,13 +1300,11 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
       await expect(page.locator("dialog[open]"), what).toHaveCount(0);
       await expect(page, what).toHaveURL(new RegExp(`tab=waiting&c=${cid}$`));
       expect(await mine.evaluate(fromStart), `${what}: the conversation stays where it was read`).toBeLessThanOrEqual(1);
-      // What is written still counts as unsaved: back to the list (a phone) or to another view (a laptop) asks first,
-      // and staying keeps it.
+      // It waits there: back to the list (a phone) or to another view (a laptop) and in it again, with the cursor.
       await (size.width > 900 ? mine.locator('.ib-view[data-view="mine"]') : mine.locator(".ib-back")).click();
-      const leave = page.locator("dialog[open]");
-      await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
-      await leave.getByRole("button", { name: "Continua a modificare" }).click();
-      await expect(page, what).toHaveURL(new RegExp(`tab=waiting&c=${cid}$`));
+      await expect(page, what).not.toHaveURL(/c=/);
+      await expect(page.locator("dialog[open]"), what).toHaveCount(0);
+      await page.evaluate((hash) => (location.hash = hash), `#/inbox?tab=waiting&c=${cid}`);
       await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto subito");
       // Emptied, so the next round leaves without a question.
       await mine.locator(".ib-input").fill("");
@@ -1284,7 +1314,7 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
   }
 });
 
-test("leaving a request while «Prendi in carico» takes a moment, what was written given up: the person stays where they went, and the request opens again with an empty reply box; on a phone at 20 px and on a laptop", async ({ page }) => {
+test("leaving a request while «Prendi in carico» takes a moment: the person stays where they went, and the request opens again with what was written; what is given up in a closed one does not come back; on a phone at 20 px and on a laptop", async ({ page }) => {
   test.setTimeout(120_000);
   const ids = [];
   for (const n of [0, 1]) ids.push(await withMessages(await oneRequest(made.widgets[0], (270 + n) * MIN, `Carta d'identità lasciata ${n + 1}`), [Q, A]));
@@ -1310,12 +1340,10 @@ test("leaving a request while «Prendi in carico» takes a moment, what was writ
       await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
       await shown.locator(".ib-input").click();
       await page.keyboard.type("Testo lasciato a metà");
-      // Meanwhile to the list (a phone) or another view (a laptop), giving up what was written.
+      // Meanwhile to the list (a phone) or another view (a laptop): nothing asks, what was written waits there.
+      const left = Date.now();
       await (size.width > 900 ? shown.locator('.ib-view[data-view="resolved"]') : shown.locator(".ib-back")).click();
       const leave = page.locator("dialog[open]");
-      await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
-      const left = Date.now();
-      await leave.getByRole("button", { name: "Esci senza salvare" }).click();
       const there = size.width > 900 ? /#\/inbox\?tab=resolved$/ : /#\/inbox\?tab=waiting$/;
       await expect(page, what).toHaveURL(there);
       await done;
@@ -1324,12 +1352,13 @@ test("leaving a request while «Prendi in carico» takes a moment, what was writ
       await page.waitForTimeout(1000);
       await expect(page, what).toHaveURL(there);
       await expect(page.locator(`section.page:not(.pending) .ib-pane .ib-input`), what).toHaveCount(0);
-      // Back to it within seconds, as from its row in Mine: nothing of what was given up comes back.
+      await expect(leave, what).toHaveCount(0);
+      // Back to it within seconds, as from its row in Mine.
       await page.evaluate((hash) => (location.hash = hash), `#/inbox?tab=mine&c=${cid}`);
       const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=mine&c=${cid}"]`);
       await expect(mine.locator(".ib-head-top .ib-main"), what).toHaveText("Segna come risolta");
       expect(Date.now() - left, `${what}: back within 10 s`).toBeLessThan(10_000);
-      await expect(mine.locator(".ib-input"), what).toHaveValue("");
+      await expect(mine.locator(".ib-input"), what).toHaveValue("Testo lasciato a metà");
       await expect(page.locator("dialog[open]"), what).toHaveCount(0);
       // Written, then resolved there: the text stays through its own action, is given up on leaving, and opened again
       // within seconds the box is empty (what an action carries is for the drawing right after it only).
@@ -1673,7 +1702,7 @@ test("«Segna come risolta» with nothing being written goes back to the list, w
   }
 });
 
-test("written, taken over, left without saving and opened again before the answer: what is written in the request opened again stays, not what was given up", async ({ page }) => {
+test("written, taken over, left and opened again before the answer: the text is there, and what is written meanwhile stays with it", async ({ page }) => {
   const w = made.widgets[6];
   const cid = await withMessages(await oneRequest(w, 340 * MIN, "Bozza lasciata e riaperta"), [Q, A]);
   try {
@@ -1692,20 +1721,21 @@ test("written, taken over, left without saving and opened again before the answe
     await shown.locator(".ib-input").fill("Bozza vecchia");
     await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
     await shown.locator('.ib-view[data-view="resolved"]').click();
-    await page.locator("dialog[open]").getByRole("button", { name: "Esci senza salvare" }).click();
     await expect(page).toHaveURL(/tab=resolved&site=[^&]+$/);
     // Left: the resolved list on screen, the request's page gone (it has the address of the one opened again).
     await expect(page.locator('section.page:not(.pending):not([aria-busy])[data-route*="tab=resolved"]')).toHaveCount(1);
     await expect(page.locator(`section.page[data-route="${hash}"]`)).toHaveCount(0);
     await page.evaluate((h) => (location.hash = h), hash);
     const again = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`);
+    await expect(again.locator(".ib-input")).toHaveValue("Bozza vecchia");
     await again.locator(".ib-input").click();
-    await page.keyboard.type("Nuovo testo");
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(", nuovo testo");
     await done;
     await page.unroute(assign);
     const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=waiting&site=${w.id}&c=${cid}"]`);
     await expect(mine.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
-    await expect(mine.locator(".ib-input")).toHaveValue("Nuovo testo");
+    await expect(mine.locator(".ib-input")).toHaveValue("Bozza vecchia, nuovo testo");
     await expect(mine.locator(".ib-input")).toBeFocused();
     await mine.locator(".ib-input").fill("");
   } finally {

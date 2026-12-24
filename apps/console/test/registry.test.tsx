@@ -99,7 +99,7 @@ describe("the menu", () => {
       [null, ["overview: Overview"]],
       ["Activity", ["inbox: Inbox", "hours: Operator hours", "teams: Groups", "conversations: Conversations", "insights: Insights"]],
       ["Build", ["assistants: Assistants", "models: AI models", "knowledge: Knowledge", "actions: Actions", "playbooks: Playbooks", "mcp: MCP servers", "evals: Quality tests"]],
-      ["Deploy", ["widgets: Widgets", "channels: Channels", "webhooks: Webhooks"]],
+      ["Deploy", ["widgets: Widgets", "channels: Messaging", "webhooks: Webhooks"]],
       ["Administration", ["team: Team and sign-in", "audit: Audit log", "usage: Usage", "settings: Settings"]],
     ]);
   });
@@ -107,7 +107,7 @@ describe("the menu", () => {
   it("marks built exactly the pages whose folder is there, and opens on the first built one in its own order", () => {
     for (const page of [...GROUPS.flatMap((g) => g.pages), ACCOUNT_PAGE]) expect(page.built, page.id).toBe(PAGES.has(page.id));
     // The registry lists its folders by name (insights before overview); the start page follows the menu.
-    expect(homePage((perm) => perm === "analytics:read")?.id).toBe("overview");
+    expect(homePage((page) => page.perm === "analytics:read")?.id).toBe("overview");
   });
 });
 
@@ -125,8 +125,15 @@ describe("the catalogues", () => {
   it("give each language every text of its files and of the kit", () => {
     for (const [file, catalog] of Object.entries(FILES)) {
       const lang = file.startsWith("ui/") ? file.slice(3, -5) : file.split("/")[0]!;
-      for (const [key, text] of Object.entries(catalog)) expect(CATALOGS[lang as "it"]?.[key], `${file}: ${key}`).toBe(text);
+      for (const [key, text] of Object.entries(catalog)) expect(CATALOGS[lang as "it"]?.[key], `${file}: ${key}`).toBe(text.replace(/(?<=[\s'’(«])e-(?=mail)/g, "e-\u2060"));
     }
+  });
+
+  it("never let a line end after the «e-» of «e-mail», and leave a mark that is saved as it is written", () => {
+    expect(CATALOGS.it!["Check your e-mail"]).toBe("Controlla la tua e-\u2060mail");
+    const cut = Object.values(CATALOGS.it!).filter((text) => /[\s'’(«]e-mail/.test(text));
+    expect(cut).toEqual([]);
+    expect(CATALOGS.it!["[e-mail hidden]"]).toBe("[e-mail oscurata]");
   });
 
   it("are not needed by a page: one with no file of its own is built and opens all the same", () => {
@@ -200,7 +207,7 @@ describe("a page downloaded when opened", () => {
 
   it("brings the other pages this person may open in the background, once the first one is on screen", async () => {
     const downloads = new Map([...PAGES.values()].map((p) => [p.id, vi.spyOn(p, "load").mockResolvedValue(Fake)]));
-    session.value = { can: (perm: string | null) => perm === "config:read" };
+    session.value = { state: { status: "signed-in", me: { type: "user" } }, can: (perm: string | null) => perm === "config:read" };
     open(widgets);
     await screen.findByRole("heading", { name: "Widgets, downloaded" });
     const mayOpen = GROUPS.flatMap((g) => g.pages).filter((p) => p.built && p.perm === "config:read").map((p) => p.id);

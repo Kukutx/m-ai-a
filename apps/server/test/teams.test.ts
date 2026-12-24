@@ -330,7 +330,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect(ids(await list("", people.tributi.token)).sort()).toEqual([conv, plain.conv].sort());
       const counts = await admin("GET", "/conversations/counts?team=mine", undefined, 200, people.tributi.token);
       expect(counts.waiting).toBe(1);
-      await admin("POST", `/conversations/${plain.conv}/close`, {}, 200).catch(() => undefined);
+      await admin("POST", `/conversations/${plain.conv}/release`, { resolve: true }, 200);
     } finally {
       await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
       await removeTeams();
@@ -609,7 +609,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     try {
       const { token, conv } = await waiting("main", anagrafe.id);
       await admin("POST", `/conversations/${conv}/assign`, {}, 200, people.anagrafe.token);
-      await admin("POST", `/conversations/${conv}/reply`, { content: "Buongiorno, la ascolto." }, 200, people.anagrafe.token).catch(() => undefined);
+      await admin("POST", `/conversations/${conv}/reply`, { content: "Buongiorno, la ascolto." }, 201, people.anagrafe.token);
       const moved = await admin("POST", `/conversations/${conv}/transfer`, { teamId: tributi.id, note: "Per la TARI" }, 200, people.anagrafe.token);
       expect(moved).toMatchObject({ mode: "assistant", team: { id: tributi.id, name: "Tributi" } });
       expect(moved.assignee ?? null).toBeNull();

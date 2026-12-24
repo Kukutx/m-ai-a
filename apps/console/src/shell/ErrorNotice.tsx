@@ -6,17 +6,19 @@ import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert
 import { Button } from "@m-ai-a/ui/components/button";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle } from "lucide-react";
+import { ApiError } from "../session/api";
+import { useSessionIfAny } from "../session/session";
 import { errorWords } from "./errorWords";
 
 export { changedMeanwhile, errorWords, type ErrorWords } from "./errorWords";
 
-/** The server's own words, folded away. */
+/** The server's own words, folded away. The line that opens them answers a finger over 44 px round its middle (touch-icon). */
 export function TechnicalDetails({ text }: { text: string | null | undefined }) {
   const { t } = useI18n();
   if (!text) return null;
   return (
     <details className="mt-1 text-sm">
-      <summary className="cursor-pointer text-muted-foreground">{t("Technical details")}</summary>
+      <summary className="relative touch-target touch-icon cursor-pointer text-muted-foreground">{t("Technical details")}</summary>
       <code className="mt-1 block font-mono text-xs break-words whitespace-pre-wrap">{text}</code>
     </details>
   );
@@ -28,14 +30,18 @@ export function TechnicalDetails({ text }: { text: string | null | undefined }) 
  */
 export function ErrorNotice({ error, title, retry, labels }: { error: unknown; title?: string; retry?: () => void; labels?: Readonly<Record<string, string>> }) {
   const { t, lang } = useI18n();
+  const session = useSessionIfAny()?.state;
   const w = errorWords({ t, lang }, error, labels);
+  // Its sentence sends to Assistants, which the provider's support access does not open.
+  const theirs = session?.status === "signed-in" && session.me.type === "support" && error instanceof ApiError && error.reason === "suggestions_full";
+  const lines = (theirs ? t("For the customer's own people: {0}", w.text) : w.text).split("\n");
   return (
     <Alert variant="destructive">
       <AlertCircle />
       {title ? <AlertTitle>{title}</AlertTitle> : null}
       <AlertDescription>
         {/* One sentence a line: each refused field has its own. */}
-        {w.text.split("\n").map((line, i) => (
+        {lines.map((line, i) => (
           <p key={i}>{line}</p>
         ))}
         <TechnicalDetails text={w.technical} />

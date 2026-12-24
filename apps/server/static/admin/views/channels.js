@@ -9,6 +9,7 @@ import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fm
 import { route } from "../lib/nav.js";
 import { advanced as advancedFold, check, field, narrow, row as fieldRow, setHint } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
+import { readSharedLimit, tellAnswers } from "../lib/tokenEstimate.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
 
 /** The channel's name people know; the adapter's own title says the format. */
@@ -486,7 +487,7 @@ export async function channels(main) {
                 ),
               ),
             )
-          : h("p", { class: "muted", text: assistants.length ? tx("No channels yet.") : tx("Create an assistant first.") }),
+          : h("p", { class: "muted", text: assistants.length ? tx("No messaging service in this list. Without one, the assistant answers only on websites.") : tx("Create an assistant first.") }),
         items.length > 0 && write && !isOwner() ? ownerNote(tx("Only an Owner can delete a channel: its conversations are deleted with it.")) : null,
       ),
       allowed("conversations:reply") && items.length ? findPerson() : null,
@@ -986,10 +987,18 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       check(sources, tx("Show sources")),
       check(leave, tx("Let people leave their request to the team"), tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.")),
       check(files, tx("Photos and documents to the person handling the chat"), tx("While someone of the team handles the conversation, what the person sends reaches them in the Inbox, as files sent from the website.")),
-      narrow(field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
+      // Empty: the limit in Settings, as for a widget of a website.
+      narrow(
+        tellAnswers(
+          field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website.")),
+          budget,
+          readSharedLimit(),
+          tx("Past it, answers are passages of the sources, as on the website."),
+        ),
+      ),
     ),
     // The readiness check before Save, which stays at the dialog's foot as in every dialog; its items link to the
-    // other pages where they are fixed, not to Channels, where this dialog is.
+    // other pages where they are fixed, not to Messaging, where this dialog is.
     h("h3", { class: "rd-heading", text: tx("Readiness check") }),
     readinessBox(w.id, { here: "channels" }),
     // What Save or a test answers goes in the dialog's foot (formActions), in sight wherever the dialog is scrolled.
@@ -1181,7 +1190,7 @@ function findPerson() {
                           type: "button",
                           text: tx("Erase this person's data"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Erase every conversation of this person and their number? This cannot be undone."), tx("Erase")))) return;
+                            if (!(await confirmAction(ask(tx("Erase every conversation of {0} and their number? This cannot be undone."), t.displayName || addressText(t.provider, t.address) || t.subjectId), tx("Erase")))) return;
                             await api("DELETE", `/subjects/${encodeURIComponent(t.subjectId)}`);
                             await search();
                           }),

@@ -10,9 +10,10 @@ import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { PageLink } from "../../links";
+import { PageLink, useSupport } from "../../links";
 import { useTiles } from "../../shell/TileGrid";
 import { api } from "../../session/api";
+import { useHeld } from "../../session/held";
 import { useQueryKey, useSession } from "../../session/session";
 
 /** An address that only the person's own computer opens (or every site): a widget allowed only there is not live yet. */
@@ -30,6 +31,8 @@ export interface SetupStep {
   done: boolean;
   title: string;
   hint: string;
+  /** What the hint is in the provider's support access, where it differs: the customer's own people do it, or it is done elsewhere. */
+  support?: "theirs" | { hint: string };
   pageId: string;
 }
 
@@ -51,9 +54,16 @@ export function setupSteps({ models, sources, assistants, widgets, usage30 }: Se
       done: liveWidget,
       title: msg("Allow your website"),
       hint: msg("Add your site to a widget and paste the code into its pages."),
+      support: "theirs",
       pageId: "widgets",
     },
-    { done: usage30.runs > 0, title: msg("Get the first questions"), hint: msg("Open your site and ask something, or use Try on the widget."), pageId: "widgets" },
+    {
+      done: usage30.runs > 0,
+      title: msg("Get the first questions"),
+      hint: msg("Open your site and ask something, or try the widget in the classic console."),
+      support: { hint: msg("Open the customer's site and ask something.") },
+      pageId: "widgets",
+    },
   ];
   return { steps, quick: !(assistants.length > 0 && liveWidget) };
 }
@@ -71,23 +81,36 @@ export function whole(text: string): ReactNode[] {
   );
 }
 
-export function SetupCard() {
-  const { t } = useI18n();
+/**
+ * What the card needs: the same reads as the pages they come from (one cache). `waiting`: until all have answered or one
+ * failed; the page shows its figures only then, or the card would arrive above them and push them down. Figures that are
+ * `ready` wait for a slow read for a moment only (useHeld): after it the card comes when it can.
+ */
+export function useSetup(enabled: boolean, ready: boolean): { facts: SetupFacts | null; waiting: boolean } {
   const key = useQueryKey();
-  const { can } = useSession();
-  // The same reads as the pages they come from (one cache): nothing is shown until all have answered, and nothing
-  // when one fails, as in the classic console.
-  const [models, sources, assistants, widgets, usage30] = useQueries({
+  const reads = useQueries({
     queries: [
-      { queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }) },
-      { queryKey: key("sources"), queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }) },
-      { queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) },
-      { queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }) },
-      { queryKey: key("usage", 30), queryFn: ({ signal }) => api<UsageSummary>("/v1/admin/usage?days=30", { signal }) },
+      { queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }), enabled },
+      { queryKey: key("sources"), queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }), enabled },
+      { queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }), enabled },
+      { queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }), enabled },
+      { queryKey: key("usage", 30), queryFn: ({ signal }) => api<UsageSummary>("/v1/admin/usage?days=30", { signal }), enabled },
     ],
   });
-  if (!models.data || !sources.data || !assistants.data || !widgets.data || !usage30.data) return null;
-  const { steps, quick } = setupSteps({ models: models.data, sources: sources.data, assistants: assistants.data, widgets: widgets.data, usage30: usage30.data });
+  const [models, sources, assistants, widgets, usage30] = reads;
+  const waiting = useHeld(enabled && reads.some((r) => !r.data) && !reads.some((r) => r.failureCount > 0 || r.isError), ready);
+  if (!models.data || !sources.data || !assistants.data || !widgets.data || !usage30.data) return { facts: null, waiting };
+  return { facts: { models: models.data, sources: sources.data, assistants: assistants.data, widgets: widgets.data, usage30: usage30.data }, waiting: false };
+}
+
+/** Nothing is shown until all its reads have answered, and nothing when one fails, as in the classic console. */
+export function SetupCard({ facts }: { facts: SetupFacts | null }) {
+  const { t } = useI18n();
+  const { can } = useSession();
+  // The quick setup is in the classic console, which the provider's support access does not open.
+  const support = useSupport();
+  if (!facts) return null;
+  const { steps, quick } = setupSteps(facts);
   const done = steps.filter((s) => s.done).length;
   if (done === steps.length) return null;
   return (
@@ -99,9 +122,9 @@ export function SetupCard() {
       </CardHeader>
       <CardContent>
         <div className="flex flex-col gap-4">
-          {quick && can("config:write") ? (
+          {quick && can("config:write") && !support ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <Button asChild>
+              <Button asChild wrap>
                 <PageLink pageId="overview" open="quick-setup">
                   {t("Quick setup")}
                 </PageLink>
@@ -122,6 +145,11 @@ export function SetupCard() {
  */
 function Steps({ steps }: { steps: SetupStep[] }) {
   const { t } = useI18n();
+  const support = useSupport();
+  const hint = (s: SetupStep) => {
+    if (!support || !s.support) return t(s.hint);
+    return s.support === "theirs" ? t("For the customer's own people: {0}", t(s.hint)) : t(s.support.hint);
+  };
   const ref = useRef<HTMLOListElement>(null);
   useTiles(ref, 1, 16);
   return (
@@ -132,14 +160,17 @@ function Steps({ steps }: { steps: SetupStep[] }) {
             {s.done ? t("done") : t("to do")}
           </Badge>
           <div className="flex min-w-0 flex-col gap-0.5">
-            {s.done ? (
-              <strong className="font-semibold">{t(s.title)}</strong>
-            ) : (
-              <PageLink pageId={s.pageId} className="font-semibold text-primary underline-offset-4 hover:underline">
-                {t(s.title)}
-              </PageLink>
-            )}
-            {s.done ? null : <p className="text-sm break-words text-muted-foreground">{whole(t(s.hint))}</p>}
+            {/* The weight is the step's, not the link's: support access reads some of them as plain words (links.tsx). */}
+            <strong className="font-semibold">
+              {s.done ? (
+                t(s.title)
+              ) : (
+                <PageLink pageId={s.pageId} className="relative touch-target touch-icon text-primary underline-offset-4 hover:underline">
+                  {t(s.title)}
+                </PageLink>
+              )}
+            </strong>
+            {s.done ? null : <p className="text-sm break-words text-muted-foreground">{whole(hint(s))}</p>}
           </div>
         </li>
       ))}

@@ -1256,8 +1256,8 @@ test("an export asked for once the sign-in has ended asks to sign in again", asy
   await prepare(page);
   const id = await signInAs(page, "admin");
   await page.goto("/admin/#/conversations");
-  const formats = page.getByRole("group", { name: "Export the last 30 days:" });
-  await expect(formats).toBeVisible();
+  const exporter = page.getByRole("button", { name: "Export", exact: true });
+  await expect(exporter).toBeVisible();
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const again = page.getByRole("dialog", { name: "Sign in again" });
@@ -1265,17 +1265,18 @@ test("an export asked for once the sign-in has ended asks to sign in again", asy
     await expect(again).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog.sign-in-again")).toHaveCount(0);
-    await formats.getByRole("button", { name: format, exact: true }).click();
+    await exporter.click();
+    await page.getByRole("menuitem", { name: new RegExp(`^${format}`) }).click();
   }
   await expect(again).toBeVisible();
   // Said once: no «Something went wrong» beside it.
   await expect(page.getByRole("dialog")).toHaveCount(1);
 });
 
-for (const [what, place, button] of [
-  ["conversations as CSV", "conversations", (page) => page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "CSV", exact: true })],
-  ["conversations as NDJSON", "conversations", (page) => page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "NDJSON", exact: true })],
-  ["the usage figures", "overview", (page) => page.getByRole("button", { name: "Export", exact: true }).first()],
+for (const [what, place, format] of [
+  ["conversations as CSV", "conversations", /^CSV/],
+  ["conversations as NDJSON", "conversations", /^NDJSON/],
+  ["the usage figures", "overview", null],
 ]) {
   test(`the first request refused once the sign-in has ended is an export (${what}): one dialog, and it can be used`, async ({ page }) => {
     allowConsoleError(page, /status of 401/);
@@ -1284,9 +1285,11 @@ for (const [what, place, button] of [
     await page.route(/\/v1\/admin\/conversations\?handoff=waiting/, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
     const id = await signInAs(page, "admin");
     await page.goto(`/admin/#/${place}`);
-    await expect(button(page)).toBeVisible();
+    const exporter = page.getByRole("button", { name: "Export", exact: true }).first();
+    await expect(exporter).toBeVisible();
     await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`);
-    await button(page).click();
+    await exporter.click();
+    if (format) await page.getByRole("menuitem", { name: format }).click();
     const again = page.getByRole("dialog", { name: "Sign in again" });
     await expect(again).toBeVisible();
     // Nothing lies over it: its buttons take a click.
@@ -1323,9 +1326,11 @@ test("a click on a notification leaves a reply to that very request alone; with 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe(hash);
   await expect(reply).toHaveValue(text);
-  // Another request: asked first, as any other way out.
+  // Another request: opened, as from the list; the reply waits in its own request and is there on the way back.
   await clicked(other.id, "waiting");
-  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page.locator(`section.page:not(.pending):not([aria-busy])[data-route$="c=${other.id}"] .ib-thread`)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
   await expect(reply).toHaveValue(text);
 
   // The sign-in ends, the dialog is closed with Esc; a click on the other request's notification asks again, and opens it
