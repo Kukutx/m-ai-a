@@ -5,6 +5,7 @@
  * marks an installation that already had an organization as set up, so nothing is asked there.
  */
 import type { InstallationInput, InstallationView } from "@m-ai-a/protocol";
+import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
 import { demoDocs } from "../cli/demoDocs.js";
 import { updateAssistant } from "../db/store.js";
@@ -36,6 +37,16 @@ export async function useInstallationLanguage(sql: Tx, configured: Language): Pr
   setDefaultLanguage(language);
   return language;
 }
+
+/**
+ * useInstallationLanguage for a process that goes on without it, the server or a command that writes to people: when the
+ * database cannot be read, the language in use stays (DEFAULT_LANGUAGE at the start) and the log says so.
+ */
+export const followInstallationLanguage = (sql: Tx, configured: Language, log: Pick<Logger, "warn">): Promise<void> =>
+  useInstallationLanguage(sql, configured).then(
+    () => {},
+    (err: unknown) => log.warn({ err }, "the installation's language could not be read"),
+  );
 
 /** What the console shows: the first run, the language, the organization's name, whether this caller may set them. */
 export async function installationView(sql: Tx, tenantId: string, platformApi: boolean): Promise<InstallationView> {

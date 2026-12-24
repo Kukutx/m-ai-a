@@ -178,9 +178,16 @@ const toEvalResult = (r: ResultRow): EvalResult => ({
 // Store
 // ---------------------------------------------------------------------------
 
-/** Run columns with aggregates over its results. */
+/**
+ * How many questions a run counts: while it is not completed, those it started with; once completed, those its results
+ * are of. Deleting a question deletes its results in every run, so `passed` and `score` are of the questions left: the
+ * total beside them is too, or a run that passed 10 of 10 reads as 7 of 10.
+ */
+export const runTotal = (sql: Tx) => sql`CASE WHEN r.status = 'completed' THEN (SELECT count(*)::int FROM eval_results x WHERE x.run_id = r.id) ELSE r.total END`;
+
+/** Run columns with aggregates over its results (`total` after `r.*`, whose own it replaces). */
 const RUN_SELECT = (sql: Sql) => sql`
-  r.*,
+  r.*, ${runTotal(sql)} AS total,
   (SELECT count(*) FROM eval_results x WHERE x.run_id = r.id) AS completed,
   (SELECT count(*) FILTER (WHERE x.passed) FROM eval_results x WHERE x.run_id = r.id) AS passed,
   (SELECT avg(x.score) FROM eval_results x WHERE x.run_id = r.id) AS score,
@@ -681,7 +688,8 @@ export async function runEvalJob(deps: EvalDeps, job: JobRow): Promise<void> {
         lost = true;
         log.info({ run: runId, job: job.id, attempt: job.attempts }, "evaluation stopped: its job is no longer this attempt's");
       }
-      if (s?.status === "cancelled" || lost) stopped = true;
+      // No run: it was deleted, with its suite or its assistant.
+      if (!s || s.status === "cancelled" || lost) stopped = true;
     };
     const worker = async () => {
       while (!stopped && next < cases.length) {
@@ -725,13 +733,17 @@ export async function runEvalJob(deps: EvalDeps, job: JobRow): Promise<void> {
         const { passed, score } = summarize(checks, error, r ? answered(r, assistant.source_ids.length > 0, assistant.grounded_only) : false);
         metrics.evals.inc({ result: error ? "error" : passed ? "passed" : "failed" });
         const citations = (r?.citations ?? []).map((x) => ({ index: x.index, title: x.title, url: x.url, documentId: x.documentId }));
-        await sql`
+        // A question deleted meanwhile is left out of the run; the lock holds a deletion back until the result is saved.
+        const saved = await sql`
           INSERT INTO eval_results (run_id, case_id, question, answer, citations, outcome, guardrail, passed, score, checks,
                                     latency_ms, input_tokens, output_tokens, error, model)
-          VALUES (${runId}, ${c.id}, ${c.question}, ${r?.answer ?? citedAnswer(partial, [], false).text.trim()}, ${sql.json(citations)}, ${r ? outcomeOf(r) : "answer"},
+          SELECT ${runId}, k.id, ${c.question}, ${r?.answer ?? citedAnswer(partial, [], false).text.trim()}, ${sql.json(citations)}, ${r ? outcomeOf(r) : "answer"},
                   ${r?.guardrail?.kind ?? null}, ${passed}, ${score}, ${sql.json(checks as never)}, ${Date.now() - started},
-                  ${r?.usage.inputTokens ?? 0}, ${r?.usage.outputTokens ?? 0}, ${error}, ${r?.model ? sql.json(r.model as never) : null})
+                  ${r?.usage.inputTokens ?? 0}, ${r?.usage.outputTokens ?? 0}, ${error}, ${r?.model ? sql.json(r.model as never) : null}
+          FROM eval_cases k WHERE k.id = ${c.id} FOR KEY SHARE
           ON CONFLICT DO NOTHING`;
+        // The whole suite may be gone, and the run with it: looked at now, before another question is asked.
+        if (!saved.count) lastBeat = 0;
         await beat();
       }
     };

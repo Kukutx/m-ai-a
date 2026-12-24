@@ -27,7 +27,7 @@ import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
 import { lifecycleRound } from "./platform/lifecycleJobs.js";
 import { markEarlierExamples } from "./examples/earlier.js";
-import { INSTALLATION_REFRESH_MS, useInstallationLanguage } from "./lib/installation.js";
+import { followInstallationLanguage, INSTALLATION_REFRESH_MS } from "./lib/installation.js";
 import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
 import { LEAVERS_INTERVAL_MS, returnLeftRequests } from "./inbox/leavers.js";
 
@@ -43,7 +43,7 @@ const exitOnDatabase = (err: unknown): never => exitOnDatabaseProblem(startupPro
 const applied = await prepareDatabase(sql, cfg.DATABASE_URL, (warning) => log.warn(warning)).catch(exitOnDatabase);
 if (applied.length) log.info({ applied }, "migrations applied");
 // The installation's language chosen in the console replaces DEFAULT_LANGUAGE; read again below, for another server's choice.
-const readLanguage = () => useInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE).catch((err: unknown) => log.warn({ err }, "the installation's language could not be read"));
+const readLanguage = () => followInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE, log);
 await readLanguage();
 // What an installation set up by an earlier version made by itself, recognised once (the seed records its own).
 await markEarlierExamples(sql, cfg.DEFAULT_RETENTION_DAYS).catch((err: unknown) => log.warn({ err }, "the installation's examples could not be recognised"));

@@ -322,6 +322,8 @@ describe("readiness checks", () => {
     expect(state(suite(run("completed", 7)), "quality_tests")).toBe("todo:below");
     expect(item(suite(run("completed", 7)), "quality_tests")!.params).toEqual({ suite: "Orari", passed: 7, total: 10, percent: 70, threshold: 80 });
     expect(state(suite(run("completed", 8)), "quality_tests")).toBe("ok:");
+    // Every question of the run was deleted since, and others added.
+    expect(state(suite(run("completed", 0, 0)), "quality_tests")).toBe("todo:never_run");
     // The pass mark is inclusive: 80 of 100 passes, 79 does not.
     expect(state(suite(run("completed", 80, 100)), "quality_tests")).toBe("ok:");
     expect(state(suite(run("completed", 79, 100)), "quality_tests")).toBe("todo:below");
@@ -578,7 +580,8 @@ describe.skipIf(!DB)("readiness API (postgres)", () => {
     const caseId = (cases.items ?? cases)[0].id;
     const runAt = new Date(Date.now() - 60_000);
     const firstNow = () => sql.json(s.models.forTenant(tenantId).firstModel("standard") as never);
-    await sql`INSERT INTO eval_runs (id, tenant_id, suite_id, assistant_id, assistant_version, status, total, created_at, first_model) VALUES ('evr_t1', ${tenantId}, ${suite.id}, ${a.id}, 1, 'completed', 1, ${runAt}, ${firstNow()})`;
+    // It ran with two questions and passed both; one was deleted since, with its result.
+    await sql`INSERT INTO eval_runs (id, tenant_id, suite_id, assistant_id, assistant_version, status, total, created_at, first_model) VALUES ('evr_t1', ${tenantId}, ${suite.id}, ${a.id}, 1, 'completed', 2, ${runAt}, ${firstNow()})`;
     await sql`INSERT INTO eval_results (run_id, case_id, question, answer, outcome, passed, score) VALUES ('evr_t1', ${caseId}, 'q', 'a', 'answer', true, 1)`;
     r = await admin("GET", `/widgets/${w.id}/readiness`);
     for (const id of ["allowed_websites", "privacy_notice", "sources", "retention", "safeguards", "handoff", "quality_tests"]) expect(itemOf(r, id)!.state, id).toBe("ok");

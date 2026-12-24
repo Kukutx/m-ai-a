@@ -8,6 +8,7 @@ import type { Context, Hono } from "hono";
 import { InstallationInput, InstallationView } from "@m-ai-a/protocol";
 import { badRequest, forbidden } from "../../lib/errors.js";
 import { installationView, setUpInstallation } from "../../lib/installation.js";
+import { platformApiOn } from "../../platform/organization.js";
 import { actorName, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -15,7 +16,7 @@ const tid = (c: Context<AppEnv>) => c.get("tenantId");
 
 export function installationRoutes(app: Hono<AppEnv>, s: Services): void {
   const A = "Admin";
-  const platformApi = !!s.cfg.PLATFORM_ADMIN_TOKEN;
+  const platformApi = platformApiOn(s.cfg);
   route(app, {
       method: "get", path: "/v1/admin/settings/installation", tag: A, summary: "The installation's language and the organization's name",
       description:
