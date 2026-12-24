@@ -46,6 +46,23 @@ const checked = (schema: Record<string, unknown>, input: unknown, onSlow?: () =>
   return said;
 };
 
+/** The longest time, in ms, a timer due every 10 ms had to wait while `f` ran. */
+const longestWait = async (f: () => Promise<unknown>) => {
+  let longest = 0;
+  let last = performance.now();
+  const timer = setInterval(() => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  }, 10);
+  try {
+    await f();
+    await new Promise((r) => setTimeout(r, 20));
+  } finally {
+    clearInterval(timer);
+  }
+  return longest;
+};
+
 describe("the check of a tool's arguments", () => {
   it("accepts and refuses by a pattern that runs in time, as before", () => {
     const schema = code("^[A-Z]{2}\\d{3}$");
@@ -227,8 +244,13 @@ describe("the checks of one answer's calls", () => {
       const checks = new RunChecks(() => {});
       await checks.validate(slowTool(0, "action"), { code: LONG });
       await checks.validate(good("action"), { code: "aaa" });
+      expect(turns(), "after a long one").toBeGreaterThan(0);
+      // On a loaded machine the check before may have taken long too: one more turn, and the count starts from nothing.
+      await inTurn(() => {
+        for (const end = performance.now() + 60; performance.now() < end; );
+      });
+      await inTurn(() => {});
       const after = turns();
-      expect(after, "after a long one").toBeGreaterThan(0);
       for (let i = 0; i < 100; i++) expect(await inTurn(() => i)).toBe(i);
       expect(turns(), "nothing took long").toBe(after);
       for (const end = performance.now() + 3000; turns() === after && performance.now() < end; ) await checks.validate({ ...good("builtin"), parameters: code("^a+$") }, { code: "aaa" });
@@ -250,24 +272,14 @@ describe("the checks of one answer's calls", () => {
   });
 
   it("a timer is not kept waiting for longer than a check or two", async () => {
-    let longest = 0;
-    let last = performance.now();
-    const tick = () => {
-      longest = Math.max(longest, performance.now() - last);
-      last = performance.now();
-    };
-    const timer = setInterval(tick, 10);
-    try {
-      await Promise.all(
+    const longest = await longestWait(() =>
+      Promise.all(
         Array.from({ length: 10 }, async () => {
           const checks = new RunChecks(() => {});
           for (let i = 0; i < 16; i++) expect(await checks.validate(slowTool(i, "client"), { code: LONG })).toContain(REFUSED);
         }),
-      );
-      await new Promise((r) => setTimeout(r, 20));
-    } finally {
-      clearInterval(timer);
-    }
+      ),
+    );
     // Each answer takes its 0.3 seconds, three in all.
     expect(longest).toBeLessThan(1500);
   });
@@ -457,6 +469,23 @@ describe.skipIf(!DB)("a call whose arguments cannot be checked in time (postgres
     const r = await req("POST", "/v1/admin/actions", adminKey, { name: "nested", title: "Nested", description: "Nested.", method: "GET", url: "https://api.example.com/x", parameters: { type: "object", properties: { a: nested(17) } } }, 400);
     expect(performance.now() - started).toBeLessThan(SOON_MS);
     expect(JSON.stringify(r)).toContain("not a supported JSON Schema");
+  });
+
+  it("saving and testing an action leave other work its turn too", async () => {
+    const parameters = { type: "object", properties: { a: nested(17) } };
+    const longest = await longestWait(() =>
+      Promise.all(
+        Array.from({ length: 4 }, async (_, i) => {
+          await Promise.all([
+            req("POST", "/v1/admin/actions", adminKey, { name: `nested_${i}`, title: "Nested", description: "Nested.", method: "GET", url: "https://api.example.com/x", parameters }, 400),
+            req("PATCH", `/v1/admin/actions/${actionId}`, adminKey, { parameters }, 400),
+            req("POST", `/v1/admin/actions/${actionId}/test`, adminKey, { arguments: { code: LONG } }, 200),
+          ]);
+        }),
+      ),
+    );
+    // Half a second each, six in all.
+    expect(longest).toBeLessThan(1500);
   });
 
   it("the same tools are called when the check ends in time", async () => {

@@ -53,7 +53,7 @@ import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE 
 import { platformApiOn } from "../../platform/organization.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
-import { argumentIssues, isSupportedSchema, issuesText } from "../../lib/jsonSchema.js";
+import { argumentIssues, inTurn, isSupportedSchema, issuesText } from "../../lib/jsonSchema.js";
 import { teamTimeZone } from "../../lib/orgTimeZone.js";
 import { pulledStream } from "../../lib/pulledStream.js";
 import { iso, isoOrNull } from "../../lib/time.js";
@@ -152,9 +152,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   const A = "Admin";
 
   // ------------------------------------------------------------------- actions
-  const checkAction = (a: { name?: string; parameters?: Record<string, unknown> }) => {
+  const checkAction = async (a: { name?: string; parameters?: Record<string, unknown> }) => {
     if (a.name && RESERVED_TOOL_NAMES.has(a.name)) throw badRequest(`"${a.name}" is a built-in tool name`);
-    if (a.parameters && !isSupportedSchema(a.parameters)) throw badRequest("parameters is not a supported JSON Schema");
+    const { parameters } = a;
+    if (parameters && !(await inTurn(() => isSupportedSchema(parameters)))) throw badRequest("parameters is not a supported JSON Schema");
   };
 
   route(app, { method: "get", path: "/v1/admin/actions", tag: A, summary: "List actions (tools)", description: WHOLE_ADDRESS_NOTE, auth: "admin", response: { status: 200, schema: z.array(Action) } },
@@ -170,7 +171,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: ActionInput, response: { status: 201, schema: Action },
     },
     async (c, { body }) => {
-      checkAction(body);
+      await checkAction(body);
       try {
         return c.json(toAction(await createAction(sql, s.secretsKey, tid(c), body), s.secretsKey), 201);
       } catch (err) {
@@ -196,7 +197,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: ActionPatch, response: { status: 200, schema: Action },
     },
     async (c, { body }) => {
-      checkAction(body);
+      await checkAction(body);
       try {
         const a = await updateAction(sql, s.secretsKey, tid(c), param(c, "id"), Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
         if (!a) throw notFound("action");
@@ -222,7 +223,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const a = await getAction(sql, tid(c), param(c, "id"));
       if (!a) throw notFound("action");
       // Checked as a run checks a model's arguments, before anything is sent.
-      const issues = argumentIssues(a.parameters, body.arguments, () => s.log.warn({ tool: a.name }, "tool arguments not checked in time: the call was refused"));
+      const issues = await inTurn(() => argumentIssues(a.parameters, body.arguments, () => s.log.warn({ tool: a.name }, "tool arguments not checked in time: the call was refused")));
       if (issues) {
         // Each argument at fault, as a 400 names a field, and the names the parameters do not have: what to fill or take out.
         const details = issues.map((i) => ({ ...issueDetail(i), ...(i.code === "unrecognized_keys" ? { keys: i.keys } : {}) }));
