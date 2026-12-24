@@ -432,6 +432,8 @@ test.describe("Conversations in the new console", () => {
       await expectScreenOk(page);
 
       // The transcript: who wrote what, the person of the team on the right, the visitor's photo and file.
+      // In a low window, where the photo is further down than what shows.
+      await page.setViewportSize({ width: 1440, height: 480 });
       const title = row.getByRole("button").first();
       await title.click();
       const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messages" }) });
@@ -450,6 +452,7 @@ test.describe("Conversations in the new console", () => {
       const thumb = transcript.getByRole("button", { name: "Open meter.png" });
       await expect(thumb).toBeVisible();
       await expect.poll(() => thumb.locator("img").evaluate((img) => img.naturalWidth)).toBe(40);
+      await page.setViewportSize({ width: 1440, height: 900 });
       const [saved] = await Promise.all([page.waitForEvent("download"), transcript.getByRole("button", { name: /^Download notes\.txt / }).click()]);
       expect(saved.suggestedFilename()).toBe("notes.txt");
       expect(readFileSync(await saved.path(), "utf8")).toBe("Meter reading: 12345\n");
@@ -713,14 +716,16 @@ test.describe("Insights in the new console", () => {
       await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
       await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Insights" })).toHaveAttribute("aria-current", "page");
       const figures = page.getByRole("region", { name: "The period's figures" });
-      await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", /^Resolved by the assistant/, "Questions", "Answered from knowledge", "Handoffs to people", "Satisfaction"]);
+      await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", /^Resolved by the assistant/, "Questions", "Questions without an answer", "Handed to a person", "Helpful ratings"]);
       await expect(figures).toContainText(/Helpful: \d+ · not helpful: [1-9]\d*/);
       // How «Resolved» is counted, behind its «?».
-      const counted = figures.getByText(/^Resolved: the last question got an answer/);
+      const counted = page.getByRole("dialog", { name: "Resolved by the assistant" });
       await expect(counted).toBeHidden();
       await figures.getByRole("button", { name: "More about Resolved by the assistant" }).click();
-      await expect(counted).toBeVisible();
+      await expect(counted).toContainText(/^Resolved: the last question got an answer/);
       await expectScreenOk(page);
+      await page.keyboard.press("Escape");
+      await expect(counted).toBeHidden();
 
       // A knowledge gap becomes a case of a test set; Escape asks before the typed phrases go.
       const gap = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: question });
@@ -884,7 +889,7 @@ test.describe("Insights in the new console", () => {
     await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
     await signIn(page, "/console/insights?days=7");
     await expect(page.getByRole("heading", { name: "Analisi", level: 1 })).toBeVisible();
-    await expect(page.getByRole("region", { name: "I dati del periodo" })).toContainText("Risposte basate sulle fonti");
+    await expect(page.getByRole("region", { name: "I dati del periodo" })).toContainText("Domande senza risposta");
     await expect(card(page, "Domande più frequenti").getByRole("listitem").first()).toBeVisible();
     await expectScreenOk(page);
     await card(page, "Domande più frequenti").getByRole("button", { name: /^Altre azioni per / }).first().click();

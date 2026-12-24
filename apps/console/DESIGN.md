@@ -209,7 +209,9 @@ organisation if it works with any accent; the contrast test runs every pair with
   words, a field, a menu's entry, a tab and a row of choice are that tall (the sign-in's «Later» only answers over that
   much: it is drawn as tall as the classic console's); an icon, and the button inside a field («Show»), keep their look and
   answer over 44 × 44 px round their middle (`touch-icon`), so their neighbours leave them that room, and so does what folds
-  a part away and stands alone («Advanced settings»); a tick box, a radio or a switch answers over
+  a part away and stands alone («Advanced settings», «Technical details», «Other ways to sign in») and a line of text that
+  is a control of its own («Show all», a line of «Needs attention»: the button's size `line`; `inline` is for a link in a
+  sentence); a tick box, a radio or a switch answers over
   its whole row (`touch-option` on the row that holds it and its label). `e2e/console-next-touch.spec.js` counts the
   pixels of each control and sees that no two areas meet.
 - **Light, dark and the system's choice,** chosen by each person.
@@ -217,7 +219,8 @@ organisation if it works with any accent; the contrast test runs every pair with
   laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
   switches with the room (cards or a table, a title beside its actions or above them) reads the page's own width
   (a container query, or a wrapping row), not the screen's, so the side menu and the text size count. A word longer
-  than its line goes on under it everywhere (the body's `overflow-wrap`); where such a word sets the width of a column (a
+  than its line goes on under it everywhere (the body's `overflow-wrap`); a shorter one is never cut, by a hyphen
+  either (no `hyphens-auto`; «e-mail» stays in one piece, `src/i18n/index.ts`); where such a word sets the width of a column (a
   table, a row, a grid's track), words people typed also say `wrap-anywhere`, which narrows it, and a grid names its
   columns (`grid-cols-1`), so one long word never widens a card, a table or the page. A text that may hold a file's
   name, an address or another name without spaces goes through `LongText` (`src/shell/LongText.tsx`): it goes
@@ -243,6 +246,7 @@ organisation if it works with any accent; the contrast test runs every pair with
 | An operator without an authenticator app: the password again, the set-up, the recovery codes, then the customers | `src/platform/SecondFactorSetup.tsx` |
 | Recovery codes, shown once | `src/signin/RecoveryCodes.tsx` |
 | The frame of the console: side menu by category with the organisation's mark, a bar on phones that opens it as a sheet, account menu | `src/shell/AppShell.tsx`, menu entries in `src/shell/nav.ts` |
+| A newer version of the console, said where nothing moves for it: a row at the foot of the open menu, or an icon beside "Help" with no room for the row; in the folded menu a badge on the account's picture and the first entry of its menu; on a phone an icon in the bar; on the sign-in a line | `src/shell/UpdateNotice.tsx`, the badge in `src/shell/AccountCard.tsx`, the sign-in's in `src/shell/UpdateLine.tsx` |
 | Page title, the line above it (its group in the menu), description | `src/shell/PageHeading.tsx` |
 | Widgets (read-only list; cards on phones, a table on computers) | `src/pages/widgets/WidgetsPage.tsx` |
 | A page not moved yet ("still in the classic console"), page not found | `src/pages/ClassicPage.tsx` |
@@ -298,11 +302,45 @@ lists of questions share one row: the question across, then a line with the date
 a wide list the actions stand beside the question.
 
 **What is the same is drawn by one piece.** A page or a part that could not be read is `LoadError`, a refused action
-`ErrorNotice` (`apps/console/src/shell/ErrorNotice.tsx`): the sentence for that error, the server's words folded, and Try
-again. The period of a page with figures is `PeriodRow`: its buttons, or a list of choices where they have no room side
-by side. In a list with bars every bar starts and ends at the same place, so their lengths compare: the figure beside
-one has its own column, or the bar one length (`BudgetShare`). A part above others comes with them, not after them: what
-would push the page down is waited for, a second at most (Overview's first steps, `useSetup`), or keeps its place.
+`ErrorNotice` (`apps/console/src/shell/ErrorNotice.tsx`): the sentence for that error, the server's words folded, and
+Try again. The period of a page with figures is `PeriodRow`: its buttons, or a list of choices where they have no room
+side by side. While another period (or site) is read, the figures shown stay where they are, dimmed (`UPDATING`), and a
+ring turns in the row of the period, in room that is there already: after its buttons, or in the place of a list's
+arrow (`NativeSelect`, `busy`); a screen reader is told in words. A ring that draws a share is there only with a share:
+beside «—» or «3 of 4» it would read as 0 %. In a list with bars every bar starts and ends at the same place, so their
+lengths compare: the figure beside one has its own column, or the bar one length (`BudgetShare`). A part above others
+comes with them, not after them: what would push the page down, or change what is above, is waited for, a second at
+most and never when it fails (`useHeld`), or keeps its place: a list of facts shows its names while the values are read
+(`FactListLoading`), and a filter whose names could not be read stays where it was and says so.
+
+**A row of tabs is one row** (`tabs.tsx`), wherever it stands. One longer than its place scrolls sideways, and only it:
+the chosen tab is in sight from the start, whenever another is chosen and on the way Back (the router, which puts back
+what was scrolled on a page, never finds this row again), and each end that hides more has a shade over the tab it
+cuts, whose words are gone before they reach the arrow that shows the next ones. The arrows are for the pointer and the
+finger; the keyboard (one stop, arrow keys, Home and End) and screen readers have the tabs themselves.
+
+**No card is half empty beside a longer one.** Two cards side by side end on one line only when they are about as tall as
+each other; else each ends with its own content, and what follows them on the page comes up under the shorter one
+(Overview's chart and «Needs attention», `useTaller`; Insights' two columns, `CardColumns`). A chart is not stretched to
+fill a hole.
+
+**One left edge, one width.** The words of a notice, of a list of facts, of a table's first column and of a small card
+start at the same distance from their frame (`px-4`, `sm:px-4.5`), and a table is as wide as the other parts of its
+page at every width (`DataTable`); only one in a narrow card can be as wide as its content (`snug`). A column goes
+under the rows only when a name wrapped down to 10rem leaves it no room; names that are titles, or have lines under
+them, keep 14rem (`titles`). The values that stand under a table's row start where a column of the table does, when one
+is near. A button that starts a line has an edge or a ground: a `ghost` one looks further in than the words above it. A
+window that asks nothing keeps no room for fields.
+
+**A window says which button leaves things as they are.** «Cancel» does, but where the step itself cancels something (a
+deletion, a recovery) it would say either: there it is «Close». Two buttons side by side are as tall as each other and
+their words stand on one line, with an edge or without, with `wrap` or without.
+
+**An explanation has room for its words.** The «?» of a field opens it under the field, over the field's whole width;
+the «?» of a figure in a tile opens it over the page (`popover.tsx`, `modal={false}`), so the tile, its row and what
+follows stay where they are and can still be read and scrolled. Those words stay in the page's column (`within`) and
+stand on an opaque ground, since what they cover is words too; what is said of a table's row (an update that failed)
+goes on a line of its own under the row, as wide as the row.
 
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
@@ -339,6 +377,9 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
   the group is a segmented choice, a groove (`track`) with rounded items; the chosen one is a raised card with its
   text in the primary and a primary border, which stands at 3:1 and more against the groove (WCAG 1.4.11), so the
   choice rests neither on the white fill (about 1.2:1) nor on the hue alone.
+- `Spinner`: `quiet` (beside what is read again: the quiet colour, still under `prefers-reduced-motion`); `NativeSelect`:
+  `busy` (such a ring in the place of its arrow); `PopoverContent`: `solid` (an opaque ground, for sentences) and `within`
+  (the page's column it stays in).
 - `Badge`: status labels `success`, `warning`, `attention`, `neutral` (text on its soft surface), with `BadgeDot`
   before the text; `count`, a counter (a solid dot with its number).
 - `Switch`: 34 × 20 with a 16 knob; on, the main buttons' fill; off, the controls' border colour (3:1).
@@ -387,6 +428,8 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   confirmation and a one-field form (an upload) stay cards in the middle.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
+- `popover.tsx`: ours: a few words or a choice of one or two, over the page (a newer version, the support access's
+  sentence). On a phone it is solid and as wide as the screen between its margins.
 - `tooltip.tsx`: on the light floating surface, without an arrow (a blurred one shows its seam). One provider for the
   page: the first tooltip waits 400 ms under the pointer, the neighbour's and the keyboard's come at once. It stays
   while the pointer is on its button or on it, and goes at once anywhere else, with Escape and with a press, so the only

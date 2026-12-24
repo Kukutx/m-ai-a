@@ -7,6 +7,7 @@ import type { CapacityAlert } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
 import { listWords, partialRead } from "../../knowledge/syncWords";
+import { closedToSupport, findPage } from "../../shell/nav";
 import { isOne, modelTypeName, sentences } from "../../words";
 
 type Words = Pick<I18n, "t" | "plural" | "lang">;
@@ -19,6 +20,17 @@ export interface AlertWords {
   action: string;
   /** The page where it is done (its id, label and the permission to see it); null when it is done outside the console. */
   link: { pageId: string; label: string; perm: string } | null;
+}
+
+/**
+ * Whether what an alert asks for is the customer's own people's, for the provider's support access: it is done on a page
+ * that access does not open, on a widget, which this console only shows, or it is a secret of theirs.
+ */
+export function theirsToDo(code: CapacityAlert["code"], link: AlertWords["link"]): boolean {
+  // Its sentence sends to Settings, without a link.
+  const place = link?.pageId ?? (code === "storage_high" ? "settings" : null);
+  const page = place ? findPage(place)?.page : null;
+  return code === "secret_unreadable" || place === "widgets" || Boolean(page && closedToSupport(page));
 }
 
 const CAUSE: Record<string, string> = {

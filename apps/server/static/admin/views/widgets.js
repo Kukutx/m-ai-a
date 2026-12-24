@@ -3,9 +3,9 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask, fewNames } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask, fewNames } from "../lib/ui.js";
 import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
-import { clock, toast, toastText } from "../lib/saving.js";
+import { clock, leaveToast, toast, toastText } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences, widgetFixPlace } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
@@ -453,12 +453,31 @@ async function showSnippet(w, signal) {
   );
 }
 
+/** How long the readiness check may take before the save is said without it: ms. */
+const CHECK_WAIT = 400;
 /**
- * After a save, the readiness check may open a dialog over the message that said it (a modal comes above what was in the
- * top layer before it): said again, quietly, while it is still shown, so it is drawn in that dialog, above it.
+ * A save said once. The readiness check that may open after it (`check`, showReadinessIfOpen's promise) says it in its
+ * first line, with nothing lying over its list, and a screen reader hears that line. Without that window the message at the
+ * bottom says `text`. `told`: the message was shown before the check began.
  */
-export function toastAboveDialog(text) {
-  if (text && toastText() === text && document.querySelector("dialog[open]")) toast(text, { quiet: true });
+export async function saidOnce(text, check, { told = false } = {}) {
+  const say = () => {
+    if (!told) toast(text);
+    told = true;
+  };
+  const slow = setTimeout(say, CHECK_WAIT);
+  try {
+    await check;
+  } catch (err) {
+    say();
+    throw err;
+  } finally {
+    clearTimeout(slow);
+  }
+  const line = document.querySelector("dialog[open] .rd-said");
+  if (!line) return say();
+  if (told) toastText() === text && leaveToast();
+  else announce(line.textContent);
 }
 
 /**
@@ -1855,8 +1874,6 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
           if (!r) return;
           dlg.close();
           done();
-          const said = w ? tx("Widget “{0}” saved at {1}.", r.name ?? w.name, clock()) : null;
-          if (said) toast(said);
           if (!w) {
             // Nothing signs with the new identity secret yet: closing without copying it asks nothing (Rotate secret
             // makes another), so the readiness check's buttons lead on at once. The focus goes to the next step.
@@ -1867,10 +1884,10 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
               { wide: true },
             );
             copySnippet.focus();
-          } else
-            showReadinessIfOpen({ widgetId: w.id })
-              .then(() => toastAboveDialog(said))
-              .catch(showError);
+          } else {
+            const at = clock();
+            saidOnce(tx("Saved at {0}", at), showReadinessIfOpen({ widgetId: w.id, said: tx("Widget saved at {0}", at) })).catch(showError);
+          }
         } catch (err) {
           msg.replaceChildren(errorNotice(err, form));
           // A refused value: its category is shown, and its language's tab when it is a text of another language.

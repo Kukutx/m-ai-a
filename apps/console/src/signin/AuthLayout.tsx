@@ -193,7 +193,7 @@ export function AuthLayout({ title, description, back, children }: StepHead & { 
           {organisation}
           {back ? (
             <div className="signin-back">
-              <Button wrap type="button" variant="link" size="inline" onClick={back.onClick}>
+              <Button wrap type="button" variant="link" size="line" onClick={back.onClick}>
                 <ChevronLeft aria-hidden="true" />
                 {back.label ?? t("Back to sign-in")}
               </Button>
