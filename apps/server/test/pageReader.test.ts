@@ -782,7 +782,7 @@ describe("forms", () => {
     }
     expect(read(inOneForm(`${tari}<div role="option"><a href="/carta">Carta d'identità</a></div>`))).toBe(`${start}[Carta d'identità](${site}/carta)${rating}`);
     // A consent has a link too, and is a field; so is a list, whatever its choices hold.
-    for (const field of [`<div role="checkbox">Accetto l'<a href="/privacy">informativa</a></div>`, `<div role="listbox"><div role="option"><a href="/en">English</a></div></div>`]) expect(read(inOneForm(`${tari}${field}`)), field).toBe(`${start.trimEnd()}${rating}`);
+    for (const field of [`<div role="checkbox">Accetto l'<a href="/privacy">informativa</a></div>`, `<div role="listbox"><h3>Lingue</h3><div role="option"><a href="/en">English</a></div></div>`]) expect(read(inOneForm(`${tari}${field}`)), field).toBe(`${start.trimEnd()}${rating}`);
   });
 
   it("reads the parts of a page each in a fieldset, though each has a button", () => {

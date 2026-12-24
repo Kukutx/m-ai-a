@@ -238,7 +238,7 @@ function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[
     const asking = askingForms(scope, controls, new Set(forms), new Set(chrome));
     for (const form of forms) {
       const held = own.get(form)!;
-      const least = Math.max(asking.has(form) ? LAYOUT_TEXT_MIN : 1, text * (aroundHeading.has(form) ? HEADING_SHARE_MIN : LAYOUT_SHARE_MIN));
+      const least = Math.max(asking.has(form) ? LAYOUT_TEXT_MIN : 0, text * (aroundHeading.has(form) ? HEADING_SHARE_MIN : LAYOUT_SHARE_MIN));
       if (aroundLandmark.has(form) || held >= least) opened.add(form);
     }
   }
