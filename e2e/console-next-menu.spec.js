@@ -291,7 +291,21 @@ for (const [frame, lines] of [[true, 2], [false, 2], [false, 3]]) {
           expect(seen.length, said).toBeLessThanOrEqual(tall > height + 1 ? 2 : 1);
           await expect(panel, said).toBeVisible({ visible: shown });
           await expect(fold, said).toHaveAttribute("aria-expanded", open);
+          // (A window the folded menu has room in.)
+          if (shown && height === 790) expect((await page.locator(where.side).boundingBox()).height, said).toBeLessThanOrEqual(height + 0.5);
         }
+        // Opened by its own button beside Help, the menu has Help where it was too.
+        await press();
+        await expect(fold, label).toHaveAttribute("aria-expanded", "false");
+        const seen = await placesDuring(page, `${where.help} svg`, () => fold.click());
+        await expect(fold, label).toHaveAttribute("aria-expanded", "true");
+        await expect(panel, label).toBeVisible();
+        expect(Math.abs(seen.at(-1) - icon.y), label).toBeLessThanOrEqual(1);
+        if (tall <= height + 1) expect(seen.length, `${label}, the menu opened beside Help: ${seen.map(Math.round).join(" ")}`).toBe(1);
+        await page.keyboard.press("Escape");
+        await expect(panel, label).toBeHidden();
+        await page.mouse.move(700, 10);
+        await page.waitForTimeout(300);
       }
     };
     await setFrame(request, frame);
