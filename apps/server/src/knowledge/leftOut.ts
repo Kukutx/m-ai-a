@@ -343,12 +343,17 @@ async function outElsewhere(tx: Tx, source: { id: string; tenant_id: string; typ
   return marks.find((m) => samePage(m, { type: source.type, title: doc.title, url: doc.url }) && (readsPages(m.type) || !m.twin || m.fingerprint === doc.fingerprint)) ?? null;
 }
 
-/** When a page was last used again on purpose: known by its id, what it says or, where an address is one page, its address. Null: never. */
-async function usedAgainAt(tx: Tx, source: { id: string; type: string }, doc: NewDocument): Promise<string | null> {
+/**
+ * When a page was last used again on purpose: known by its id, what it says, its address where an address is one page, or
+ * the address `visited` that leads to it, the title being the same (as in movedPage). Null: never.
+ */
+async function usedAgainAt(tx: Tx, source: { id: string; type: string }, doc: NewDocument, visited: string | null): Promise<string | null> {
   const address = readsPages(source.type) ? pageAddress(doc.url) : null;
   const [again] = await tx<{ at: string | null }[]>`
-    SELECT max(created_at)::text AS at FROM used_again_pages
-    WHERE source_id = ${source.id} AND (external_id = ${doc.externalId} OR lower(address) = lower(${address}::text) OR fingerprint = ${doc.fingerprint})`;
+    SELECT max(created_at)::text AS at FROM used_again_pages u
+    WHERE source_id = ${source.id} AND (external_id = ${doc.externalId} OR lower(address) = lower(${address}::text) OR fingerprint = ${doc.fingerprint}
+      OR (external_id IN (SELECT ${visited}::text UNION ALL SELECT v.external_id FROM page_validators v WHERE v.source_id = ${source.id} AND v.url = ${visited}::text)
+        AND EXISTS (SELECT 1 FROM documents d WHERE d.source_id = u.source_id AND d.external_id = u.external_id AND btrim(d.title) = ${doc.title.trim()})))`;
   return again?.at ?? null;
 }
 
@@ -372,7 +377,7 @@ export async function refreshUsedAgain(tx: Tx, sourceId: string, externalId: str
  * again since stays in use. The caller has taken its turn (marksInTurn).
  */
 export async function followMark(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument, visited?: string): Promise<boolean> {
-  const after = await usedAgainAt(tx, source, doc);
+  const after = await usedAgainAt(tx, source, doc, visited ?? null);
   const from = visited === undefined ? null : await movedPage(tx, source, doc, visited, after);
   const decision = from ?? (await outElsewhere(tx, source, doc, after));
   if (!decision) {

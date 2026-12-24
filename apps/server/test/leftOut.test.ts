@@ -1201,6 +1201,42 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     for (const id of [one, two, three]) await drop(id);
   });
 
+  it("keeps a page used again in use when its address leads to a new one with another text, not the other page an address may lead to", async () => {
+    for (const way of ["a redirect", "another canonical address"]) {
+      site.pages = { "/a": page("Avvisi", "Avvisi vecchi."), "/b": page("Bandi", "Bandi aperti."), "/archivio": page("Archivio", "Le pagine di una volta.") };
+      site.sitemap = ["/a", "/b"];
+      const [one, two] = [await create("Uno", "sitemap", "/sm.xml"), await create("Due", "sitemap", "/sm.xml")];
+      const all = await create("Tutte", "url", "/archivio");
+      await assistant("Museo", [one]);
+      const portal = await session(`sposta-${way.length}@comune.example`, "editor", [await widget("Portale", await assistant("Portale", [two]))]);
+      await leaveOut(one, { externalId: at("/a") });
+      await leaveOut(all, { externalId: at("/archivio") });
+      await call(portal, "DELETE", `/sources/${two}/left-out?externalId=${encodeURIComponent(at("/a"))}`);
+      expect([(await state(one))["/a"], (await state(two))["/a"]], way).toEqual(["page", "used"]);
+      const leadsTo = (path: string) => {
+        site.pages["/a"] = way === "a redirect" ? { ...page("Avvisi", ""), redirect: path } : { ...site.pages[path]!, canonical: path };
+      };
+      // The other source reads the new address first, and its mark goes along.
+      site.pages["/servizi/avvisi"] = page("Avvisi", "Avvisi riscritti da capo.");
+      leadsTo("/servizi/avvisi");
+      await sync(one);
+      await sync(two);
+      expect(await state(one), way).toEqual({ "/servizi/avvisi": "page", "/b": "used" });
+      expect(await state(two), way).toEqual({ "/servizi/avvisi": "used", "/b": "used" });
+      // Once more, from the address it has now: still the page somebody used again.
+      site.pages["/avvisi-2025"] = page("Avvisi", "Avvisi di un altro anno.");
+      leadsTo("/avvisi-2025");
+      await sync(one);
+      await sync(two);
+      expect([await state(one), await state(two)], `${way}, twice`).toEqual([{ "/avvisi-2025": "page", "/b": "used" }, { "/avvisi-2025": "used", "/b": "used" }]);
+      // Sent to a page of another title, which somebody left out: that is another page.
+      leadsTo("/archivio");
+      await sync(two);
+      expect(await state(two), `${way}, another page`).toEqual({ "/archivio": "page", "/b": "used" });
+      for (const id of [one, two, all]) await drop(id);
+    }
+  });
+
   it("keeps a page used again in use also when its source leaves out the same text at another address", async () => {
     site.pages = { "/a": page("Avvisi", "Avvisi vecchi.") };
     site.sitemap = ["/a"];
@@ -1368,17 +1404,21 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     for (let i = 0; i < 300 && ["queued", "running"].includes((await call(visitor, "GET", `/v1/runs/${run.id}`)).status); i++) await sleep(20);
     const used = async (who: string) => ((await call(who, "GET", `/conversations/${conv}/runs`)).items[0].sources as { documentId: string; sourceId?: string | null }[]).map((x) => ("sourceId" in x ? x.sourceId : "none"));
     expect(await used(adminKey)).toEqual([src]);
-    // With a document of the staff's source, an answer of the team, an article of law and a document gone since.
+    // With a document of the staff's source, an answer of the team, an article of law, a document gone since and one that is not of this organization.
+    const elsewhere = (await call(otherKey, "POST", "/sources", { name: "Loro", type: "url", url: at("/tari") }, 201)).id as string;
+    await runJobs();
+    const [other] = await call(otherKey, "GET", `/sources/${elsewhere}/documents`);
     const doc = async (id: string) => (await admin("GET", `/sources/${id}/documents`))[0].id as string;
-    const ids = [await doc(src), await doc(staff), await doc(answers), "law:https://leggi.example/art-1", "doc_goneSinceThen"];
+    const ids = [await doc(src), await doc(staff), await doc(answers), "law:https://leggi.example/art-1", "doc_goneSinceThen", other.id as string];
     await sql`UPDATE run_events SET data = ${sql.json({ sources: ids.map((documentId, i) => ({ index: i + 1, documentId, title: `Documento ${i}`, url: null, snippet: "…" })) } as never)} WHERE run_id = ${run.id} AND type = 'retrieval.completed'`;
-    expect(await used(adminKey)).toEqual([src, staff, "none", "none", null]);
+    expect(await used(adminKey)).toEqual([src, staff, "none", "none", null, null]);
     const editor = await session("dettagli@comune.example", "editor", [w]);
-    expect(await used(editor), "limited to a site whose assistant does not use the staff's source").toEqual([src, "none", "none", "none", null]);
+    expect(await used(editor), "limited to a site whose assistant does not use the staff's source").toEqual([src, "none", "none", "none", null, null]);
     // What it says is what the text's own route gives.
     await call(editor, "GET", `/sources/${src}/documents/${ids[0]}`);
     await call(editor, "GET", `/sources/${staff}/documents/${ids[1]}`, undefined, 404);
     await admin("DELETE", `/assistants/${a.id}`, undefined, 204);
+    await call(otherKey, "DELETE", `/sources/${elsewhere}`, undefined, 204);
     for (const id of [src, staff, answers]) await drop(id);
   });
 
