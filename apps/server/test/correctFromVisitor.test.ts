@@ -427,12 +427,12 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
   });
 
   it("counts no public detail of the organisation's: a list of its offices keeps its contacts, and only the visitor's is masked", async () => {
-    const offices = Array.from({ length: 12 }, (_, i) => `Ufficio ${i}: tel. +39 000 72${String(i).padStart(2, "0")} 1000, fax +39 000 73${String(i).padStart(2, "0")} 1000, ufficio${i}@comune.example`);
+    const offices = Array.from({ length: 12 }, (_, i) => `Ufficio ${i}: tel. +39 000 ${720 + i} 1000, fax +39 000 ${740 + i} 1000, ufficio${i}@comune.example`);
     const docs = (await admin("POST", "/sources", { name: "Office list", type: "manual" }, 201)).id;
     for (const [i, content] of offices.entries()) await admin("PUT", `/sources/${docs}/documents`, { title: `Ufficio ${i}`, content });
     const list = (await admin("POST", "/assistants", { name: "Office list" }, 201)).id;
     await admin("POST", `/assistants/${list}/sources`, { sourceId: docs });
-    const conv = await signedIn({ subject: `user:${newId("sub")}`, assistant: list, said: ["Call me on +39 000 444 7777, or is it +39 000 7203 1000?"] });
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, assistant: list, said: ["Call me on +39 000 444 7777, or is it +39 000 723 1000?"] });
     const check = async (text: string) => call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [text] });
     expect(await check(`${offices.join("\n")}\nWe call +39 000 444 7777.`)).toMatchObject({ texts: [`${offices.join("\n")}\nWe call [phone].`], masked: ["phone"], everyDetail: false });
     // With more than MAX_COMPARED others, nothing is compared: the organisation's own stay all the same.
@@ -455,9 +455,9 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     const services = (await admin("POST", "/assistants", { name: "Services" }, 201)).id;
     await admin("POST", `/assistants/${services}/sources`, { sourceId: pages });
     const text = "Centralino +39 000 515 1000, pratica 0007173000, centralino@comune.example; tributi +39 000 616 2000, tributi.elenco@comune.example.";
-    const conv = await signedIn({ subject: `user:${newId("sub")}`, assistant: services, said: [text] });
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, assistant: services, said: [text, "Il mio telefono è 0007173000"] });
     const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [text] });
-    expect(r.texts[0]).toMatch(/^Centralino \+39 000 515 1000, pratica .+, centralino@comune\.example; tributi \+39 000 616 2000, tributi\.elenco@comune\.example\.$/);
+    expect(r.texts[0]).toMatch(/^Centralino \+39 000 515 1000, pratica \[phone\], centralino@comune\.example; tributi \+39 000 616 2000, tributi\.elenco@comune\.example\.$/);
   });
 
   it("masks what the team wrote to the visitor, which the assistant reads too, but not the organisation's own contacts", async () => {
