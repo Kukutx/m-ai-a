@@ -126,13 +126,15 @@ for (const [what, size, lang, says] of [
   ["on a phone", { width: 390, height: 844 }, "en", [/^Version 1\.0\.57 came out a short time ago: the server installs it at night from .*2027.* on\. If a newer one/, /^Version 1\.0\.57 is out, but when it came out is not known/]],
 ]) {
   test(`Settings, Updates: which version waits, and until when, ${what}`, async ({ page }) => {
-    await page.setViewportSize(size);
+    await page.setViewportSize({ width: 1440, height: 900 });
     const until = "2027-03-05T10:00:00.000Z";
     const night = { enabled: true, allowed: true, editable: true, from: "02:00", to: "05:00", timeZone: "Europe/Rome", lastRun: null, hostAskedAt: new Date().toISOString(), waiting: { version: "1.0.57", until } };
     let answer = { version: "1.0.56", checking: true, checkedAt: until, shared: false, available: null, night };
     await page.route("**/v1/admin/settings/updates", (route) => route.fulfill({ json: answer }));
     await signInAs(page, "admin", { lang });
     await openPage(page, "settings");
+    // On a phone the pages are behind the menu's button: narrowed once there.
+    await page.setViewportSize(size);
     const card = page.locator("section.set-updates");
     const line = card.locator("[data-waits]");
     await expect(line).toHaveText(says[0]);
@@ -148,7 +150,7 @@ for (const [what, size, lang, says] of [
     answer = { ...answer, night: { ...night, hostAskedAt: null } };
     await card.locator("select[name=nightTo]").selectOption("05:00");
     await card.locator("button[type=submit]").click();
-    await expect(card.locator(".notice.warn").first()).toBeVisible();
+    await expect(card.locator(".notice.warn:visible")).toBeVisible();
     await expect(line).toBeHidden();
   });
 }
