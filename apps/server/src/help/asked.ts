@@ -148,6 +148,8 @@ const LESS = 0.85;
 
 /** A word no phrase has is read as the known one of at least this many letters it is a slip away from («colega», «carciare»); shorter ones are too like each other («lago», «logo»). */
 const MISTYPED_FROM = 5;
+/** The most unknown words of a question looked up so: each is held against all the known ones. */
+const MOST_MISTYPED = 20;
 
 /** Whether two words are one slip apart: a letter too many, too few, another one, or two swapped. */
 function slipApart(a: string, b: string): boolean {
@@ -160,10 +162,13 @@ function slipApart(a: string, b: string): boolean {
   return (x.length <= 1 && y.length <= 1) || (x.length === 2 && y.length === 2 && x[0] === y[1] && x[1] === y[0]);
 }
 
-/** The word meant: itself when the phrases have it in any form, else the most used one a slip away. */
-function meant(word: string, language: AskedLanguage, w: Ways): string {
-  if (language === "zh" || word.length < MISTYPED_FROM - 1 || !/^\p{L}+$/u.test(word) || w.signs.has(rootOf(word, language))) return word;
-  return w.words.find((other) => slipApart(word, other)) ?? word;
+/** A question's words as meant: each itself when the phrases have it in any form, else the most used one a slip away. */
+function meant(words: string[], language: AskedLanguage, w: Ways): string[] {
+  let left = MOST_MISTYPED;
+  return words.map((word) => {
+    if (language === "zh" || word.length < MISTYPED_FROM - 1 || !/^\p{L}+$/u.test(word) || w.signs.has(rootOf(word, language)) || left-- <= 0) return word;
+    return w.words.find((other) => slipApart(word, other)) ?? word;
+  });
 }
 
 /**
@@ -172,7 +177,7 @@ function meant(word: string, language: AskedLanguage, w: Ways): string {
  */
 export function measuresOf(question: string, language: AskedLanguage): { key: string; words: number; near: number }[] {
   const w = waysOf(language);
-  const words = wordsOf(question).map((word) => meant(word, language, w));
+  const words = meant(wordsOf(question), language, w);
   const each = words.flatMap((word) => (HAN.test(word) ? [...word] : [word]));
   if (each.filter((word) => w.signs.has(language === "zh" ? word : rootOf(word, language))).length <= each.length / 2) return [];
   const signs = new Map([...signsOf(question, language, words)].filter(([sign]) => w.signs.has(sign)));
