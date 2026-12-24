@@ -436,7 +436,7 @@ export function VerifyAnswerDialog({
               {replacing ? (
                 <div ref={noticeRef} role="alert" className="flex flex-col items-start gap-3">
                   <Note id="verify-replace">{t("Replace the answer this question already has? It is in “{0}”: yours takes its place.", replacing.source)}</Note>
-                  <p dir="auto" className="line-clamp-6 border-s-2 ps-3 text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">
+                  <p dir="auto" className="line-clamp-6 border-s-2 ps-3 text-sm wrap-anywhere text-muted-foreground">
                     <AnswerLines>{replacing.answer.answer}</AnswerLines>
                   </p>
                   <Button

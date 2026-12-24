@@ -6,6 +6,10 @@ import { answerWords } from "../src/shell/AnswerText";
 
 const words = (text: string) => answerWords(plainText, text);
 
+it("an empty line between two paragraphs is not kept", () => {
+  expect(words("One.\n\nTwo.")).toBe("One.\nTwo.");
+});
+
 it("a table is a line for each row, its cells apart by «·»", () => {
   expect(words("Prices [1]:\n\n| Paper | Price |\n|---|---|\n| Card | **22 €** |\n| Copy | 5 € |")).toBe("Prices:\nPaper · Price\nCard · 22 €\nCopy · 5 €");
 });

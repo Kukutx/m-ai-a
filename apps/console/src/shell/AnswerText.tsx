@@ -57,7 +57,9 @@ function useRenderer(): Renderer | null {
 export const answerWords = (plainText: Renderer["plainText"], text: string): string =>
   plainText(text)
     .replace(/^\s*(?:>\s?)*(?:[-*+•]\s+)?/gm, "")
-    .replace(/[ ]*\t[ ]*/g, " · ");
+    .replace(/[ ]*\t[ ]*/g, " · ")
+    // An empty line would take one of the few that show.
+    .replace(/\n(?:[ ]*\n)+/g, "\n");
 
 /**
  * An answer where only its first lines show (a `line-clamp`): its words alone. A cut does not count the lines of a table
@@ -65,7 +67,11 @@ export const answerWords = (plainText: Renderer["plainText"], text: string): str
  */
 export function AnswerLines({ children: text }: { children: string }) {
   const md = useRenderer();
-  return <LongText>{md ? answerWords(md.plainText, text) : text}</LongText>;
+  return (
+    <span className="whitespace-pre-line">
+      <LongText>{md ? answerWords(md.plainText, text) : text}</LongText>
+    </span>
+  );
 }
 
 export function AnswerText({ children: text, className }: { children: string; className?: string }) {

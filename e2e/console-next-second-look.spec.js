@@ -386,6 +386,8 @@ test("an answer cut to its first lines is its words alone: a table and a block o
   const rows = page.locator('main [data-slot="card"]').filter({ has: page.getByRole("heading", { name: "Answers rated not helpful" }) });
   const prices = rows.locator("p").filter({ hasText: "Paper · Price" });
   await expect(prices).toContainText("The prices:");
+  // Its lines stay lines, and none of the few that show is empty.
+  expect((await prices.evaluate((el) => el.innerText)).split("\n").slice(0, 3)).toEqual(["The prices:", "Paper · Price", "Card · 22"]);
   await expect(rows).not.toContainText(/[|*`[]/);
   await expect(rows.getByRole("link")).toHaveCount(0);
   await expect(rows.locator("table, pre")).toHaveCount(0);
