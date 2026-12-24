@@ -64,12 +64,12 @@ test("a site is checked before it is added, and the folders ticked are left out 
     expect((await sources(request)).filter((s) => s.name === name), "a check saves nothing").toEqual([]);
     // A window too low for the page's head and the list.
     const size = page.viewportSize();
-    await page.setViewportSize({ width: size.width, height: 320 });
+    await page.setViewportSize({ width: size.width, height: 300 });
     await add.getByRole("button", { name: "Add", exact: true }).click();
     await expect(add).toBeHidden();
     // Its row is in sight, and it is said that the read has started.
     await expect(page.locator(".toast-text")).toHaveText(new RegExp(`^“${name}” was added: its first read has started\\.`));
-    await expect(rowOf(page, name)).toBeInViewport();
+    await expect(rowOf(page, name)).toBeInViewport({ ratio: 1 });
     await page.setViewportSize(size);
     const now = async () => (await sources(request)).find((s) => s.name === name);
     await expect.poll(async () => (await now()).status, { timeout: 20_000 }).toBe("succeeded");
@@ -178,7 +178,7 @@ test("ticking folders moves nothing under the hand, and says how many pages are 
     const tops = () => foot.getByRole("button").evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
     expect(await tops(), `lines of buttons at ${width}`).toBe(1);
     // In Italian too, whose words are longer.
-    await foot.locator(".save-status").evaluate((el) => (el.textContent = "Modifiche non salvate"));
+    await foot.evaluate((el) => [[".save-status", "Modifiche non salvate"], ["button:not(.primary)", "Annulla"], ["button.primary", "Aggiungi"]].forEach(([what, text]) => (el.querySelector(what).textContent = text)));
     expect(await tops(), `lines of buttons at ${width}, in Italian`).toBe(1);
     await add.getByRole("textbox", { name: "URL", exact: true }).fill("");
     await add.locator(".dlg-close").click();

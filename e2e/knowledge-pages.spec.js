@@ -159,9 +159,13 @@ test("the documents window keeps its place and its size, whatever it holds", asy
       await goTo(page, "knowledge");
       let go;
       const wait = new Promise((ok) => (go = ok));
+      // A title far longer than the others, which a search leaves out: the columns do not follow it.
       await page.route(/\/pages\?/, async (route) => {
         await wait;
-        await route.continue();
+        const response = await route.fetch();
+        const json = await response.json();
+        for (const p of json.items) if (p.title === "Home") p.title = "Home page of the site, with the news, the notices and everything the offices publish during the year";
+        await route.fulfill({ response, json });
       });
       await pressInRow(await openRow(rowOf(page, source)), source.name, "Documents");
       const dialog = page.getByRole("dialog", { name: `${source.name} · documents` });
@@ -169,7 +173,6 @@ test("the documents window keeps its place and its size, whatever it holds", asy
       const seen = { loading: await frameOf(dialog) };
       go();
       await expect(dialog.getByText("5 documents", { exact: true })).toBeVisible();
-      await page.unroute(/\/pages\?/);
       seen.list = await frameOf(dialog);
       // Its scroll bar has its own room, there or not (these browsers draw one over the page).
       expect(await dialog.locator(".dlg-body").evaluate((el) => getComputedStyle(el).scrollbarGutter)).toBe("stable");
@@ -187,6 +190,7 @@ test("the documents window keeps its place and its size, whatever it holds", asy
         expect(await dialog.evaluate((el) => el.scrollHeight - el.clientHeight), `what the window itself could scroll at ${width}`).toBeLessThan(1);
         if (rows && width > 1200) for (const [i, left] of (await columnsAt()).entries()) expect(Math.abs(left - columns[i]), `column ${i + 1} with «${words}» at ${width}`).toBeLessThan(24);
       }
+      await page.unroute(/\/pages\?/);
       await (await openRow(dialog.locator("tbody tr", { hasText: "Fees" }))).getByRole("button", { name: /^Read/ }).click();
       await expect(dialog.getByRole("heading", { name: "Fees", level: 3 })).toBeVisible();
       seen.text = await frameOf(dialog);
@@ -281,6 +285,14 @@ test("a document is left out, found among those not used, and used again", async
       const beside = await dialog.evaluate((el) => Math.min(...[...el.querySelectorAll("tbody td:last-child button")].filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect().left)) - el.querySelector(".toast-host").getBoundingClientRect().right);
       expect(beside, `room beside the notice at ${width}`).toBeGreaterThan(0);
     }
+    // On a tall screen too it stands in the window, just above its foot, never across its edge.
+    await textSize(16);
+    for (const [width, height] of [[1920, 1080], [1526, 790], [768, 1024], [700, 1024]]) {
+      await page.setViewportSize({ width, height });
+      await (await openRow(fees)).getByRole("button", { name: /^(Do not use|Use again)/ }).press("Enter");
+      const inside = () => dialog.evaluate((el) => Math.round(el.getBoundingClientRect().bottom - el.querySelector(".toast-host").getBoundingClientRect().bottom));
+      await expect.poll(inside, { message: `from the notice to the window's foot at ${width}` }).toBe(12);
+    }
     // Pressed where the notice comes, a row's button goes up from under it, and the notice stays low: the list goes by under it.
     for (const [width, height, px] of [[390, 560, 16], [360, 640, 20]]) {
       await page.setViewportSize({ width, height });
@@ -352,6 +364,8 @@ test("two documents of a source that are the same page change together, and the 
       expect(await now()).toMatchObject({ leftOutPages: 0 });
       // The first of them grows above the second: the button pressed stays under the hand, where the window can scroll.
       await page.setViewportSize({ width: 1366, height: 440 });
+      // Not every browser keeps the place by itself.
+      await dialog.locator(".dlg-body").evaluate((el) => (el.style.overflowAnchor = "none"));
       const button = same.last().getByRole("button", { name: /^(Do not use|Use again)/ });
       for (const count of [2, 0]) {
         const point = await pressAt(page, button);
@@ -514,7 +528,8 @@ test("a page left out is out in a source added later too, which says so, and in 
               body.scrollTop = atEnd ? body.scrollHeight : body.scrollHeight - body.clientHeight - 120;
               const notice = el.querySelector(".toast-host").getBoundingClientRect();
               const save = [...el.querySelectorAll("form button[type=submit]")].at(-1).getBoundingClientRect();
-              return Math.round(notice.bottom - save.top);
+              // On a wide screen it stands beside the button.
+              return Math.min(Math.round(notice.bottom - save.top), Math.round(notice.right - save.left));
             }, atEnd);
           for (const atEnd of [true, false]) await expect.poll(() => over(atEnd), { message: `the notice over the button at ${width}, text ${px} px, ${atEnd ? "at" : "before"} the end` }).toBeLessThanOrEqual(0);
           expect(await dialog.locator(".toast-text").evaluate((el) => el.getBoundingClientRect().width), `room for the words at ${width}, text ${px} px`).toBeGreaterThan(120);
@@ -582,8 +597,11 @@ test("a file uploaded again after it was left out says that the answers do not u
       await expect(dialog).toContainText("Reading");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
+      await page.locator("section.page").evaluate((el) => (el.dataset.before = ""));
       answer();
       await expect(page.locator(".toast-text:visible")).toHaveText(`Upload to “${source.name}”: 2 of 2 files read. The answers do not use 1 of them.`);
+      // The list is drawn again once by itself, and once more after the results.
+      await expect(page.locator("[data-before]")).toHaveCount(0);
       await expect(rowOf(page, source).getByText("1 not used", { exact: true })).toBeVisible();
       await page.locator(".toast-action", { hasText: "See the results" }).click();
       await row.getByRole("button", { name: "Use again «hours.txt»" }).press("Enter");
@@ -644,7 +662,10 @@ test("a corrected address says how many documents are outside it, and they go on
     const said = page.locator(".toast-text").last();
     await correct("/archive/");
     await expect(said).toHaveText("Saved. The source is being read again. 2 documents are outside the new address: they stay as they are, and are deleted only if you confirm it here after the read.");
+    // Once the read has ended the message is over, under a pointer at rest too.
+    await page.locator(".toast").hover();
     await expect(row.getByText("to confirm", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".toast")).toBeHidden({ timeout: 1000 });
     await expect(row.getByText("The address was changed and 2 documents are outside it: nothing was removed.")).toBeVisible();
     expect(await now()).toMatchObject({ documentCount: 6, shorterList: { outside: 2, toRemove: 2 } });
     // Overview says it in its own words.
@@ -655,12 +676,17 @@ test("a corrected address says how many documents are outside it, and they go on
     await expect(said).toHaveText("Saved. The source is being read again.");
     await expect.poll(async () => (await now()).status, { timeout: 20_000 }).toBe("succeeded");
     expect(await now()).toMatchObject({ documentCount: 5, shorterList: null });
-    // Right: what goes is shown before it goes.
+    // Right: what goes is shown before it goes. A read so short that the list never showed it leaves the message there.
+    const list = /\/v1\/admin\/sources$/;
+    await page.route(list, async (route) => {
+      await expect.poll(async () => (await now()).status, { timeout: 20_000 }).toBe("succeeded");
+      await route.fallback();
+    });
     await correct("/archive/");
     await expect(said).toContainText("they stay as they are");
-    // Under the pointer it stays, and it would for a while after.
     await page.locator(".toast").hover();
     await expect(row.getByText("to confirm", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await page.unroute(list);
     await expect(page.locator(".toast")).toBeVisible();
     await row.getByRole("button", { name: "Delete 2 documents" }).click();
     // One name for the act, how many, and both addresses; what was said of them before is over.
@@ -775,11 +801,10 @@ test("documents that cannot be read say why, with the way to try again", async (
     await again.press("Enter");
     await expect(again).toBeFocused();
     broken = false;
-    const line = () => dialog.locator(".sp-line").evaluate((el) => Math.round(el.getBoundingClientRect().height));
-    const withError = await line();
     await again.press("Enter");
     await expect(dialog.getByRole("row", { name: /Home/ })).toBeVisible();
-    expect(await line(), "the line over the list, with an error and without").toBe(withError);
+    const line = () => dialog.locator(".sp-line").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    const withList = await line();
     // A search that fails: no second window, and no old list under the new words.
     broken = true;
     const search = dialog.getByRole("searchbox", { name: "Search titles and addresses" });
@@ -787,6 +812,7 @@ test("documents that cannot be read say why, with the way to try again", async (
     await expect(again).toBeVisible();
     await expect(page.locator("dialog[open]")).toHaveCount(1);
     await expect(dialog.locator("tbody tr").filter({ visible: true })).toHaveCount(0);
+    expect(await line(), "the line over the list, with an error and without").toBe(withList);
     await expect(search).toHaveValue("archive");
     await expectAccessible(page, { include: "dialog[open]" });
     broken = false;
@@ -841,6 +867,8 @@ for (const [what, start, question, cites] of [
         const under = (heading) =>
           details.getByRole("heading", { name: heading, exact: true }).evaluate((el) => [...el.nextElementSibling.children].map((li) => [li.value, li.querySelector("strong").textContent]));
         expect(await under("Cited in the answer")).toEqual(citations.map((c) => [c.index, c.title]));
+        // What one looks for there comes before the measures.
+        await expect(details.getByRole("heading", { level: 3 })).toHaveText(["Sources", "Tools", "Time and model", "Timeline"]);
         // What was only found is told apart: with one text on every page, another one had been found.
         if (cites.length === 1) {
           expect((await under("Found by the search, not cited in the answer")).map(([, title]) => title)).toContain("Town forms");
@@ -863,13 +891,18 @@ for (const [what, start, question, cites] of [
         await page.route("**/v1/admin/conversations/*/runs", async (route) => {
           const response = await route.fetch();
           const { items } = await response.json();
-          await route.fulfill({ response, json: { items: items.map((t) => ({ ...t, status: "failed", answerMessageId: null, sources: t.sources.map((x) => ({ ...x, cited: undefined })) })) } });
+          await route.fulfill({ response, json: { items: items.map((t) => ({ ...t, status: "failed", answerMessageId: null, sources: t.sources.map((x) => ({ ...x, cited: undefined, url: `${x.url}/${"richiesta".repeat(9)}` })) })) } });
         });
         await page.reload();
         await page.getByRole("button", { name: asked }).first().click();
         await page.locator("dialog[open]").last().getByRole("button", { name: "Details" }).click();
         await expect(details.getByRole("button", { name: /^Read the text/ }).first()).toBeVisible();
         await expect(details.getByRole("heading", { name: /answer$/, level: 4 })).toHaveCount(0);
+        // An address of one long word too stays in the window.
+        await page.setViewportSize({ width: 360, height: 780 });
+        await textSize(20);
+        expect(await past("body"), "wider than the window, with a long address").toBeLessThan(1);
+        await textSize(16);
       },
       { url: at(start) },
     );
@@ -894,9 +927,13 @@ test("from an answer's details one reads the text of a document it used, and lea
     await expect(text.locator(".sp-text")).toContainText("In 2020 the certificate cost 14 euro.");
     await expect(text.getByText("It has changed since this answer was given.")).toHaveCount(0);
     await expectAccessible(page, { include: "dialog[open]" });
-    // Escape goes back to the answer.
+    // One window at a time, each in the place of the one before. Escape goes back to the answer.
+    const windows = page.locator("dialog[open]");
+    await expect(windows).toHaveCount(3);
+    await expect(windows.filter({ visible: true })).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(text).toHaveCount(0);
+    await expect(windows.filter({ visible: true })).toHaveCount(1);
     await expect(read).toBeFocused();
     await read.press("Enter");
     await text.getByRole("button", { name: "Do not use this document" }).click();
@@ -968,7 +1005,7 @@ test("a folder of the site is left out and used again", async ({ page, request }
       await expect(folder).toHaveAccessibleDescription(new RegExp(why));
     }
     await dialog.locator(".sp-folders li", { hasText: "/archive/" }).getByRole("button", { name: /^Do not use/ }).click();
-    await expect(dialog.getByText("3 documents, removed by the next sync.")).toBeVisible();
+    await expect(dialog.getByText("3 documents, taken out of the answers, not off the site.")).toBeVisible();
     await expect(dialog.getByText("Marked «not in use» below.")).toBeVisible();
     await expectAccessible(page, { include: "dialog[open]" });
     await dialog.getByRole("button", { name: "All documents" }).click();
@@ -1007,7 +1044,7 @@ test("a folder left out or used again keeps its row: the next press is on the sa
         expect(before).toEqual(["/town/news/", "/town/offices/", "/town/fees/", "/town/services/"]);
         let point = await pressAt(page, news.getByRole("button", { name: /^Do not use/ }));
         await marked(news, "not in use");
-        await expect(news.getByText("3 documents, removed by the next sync.")).toBeVisible();
+        await expect(news.getByText("3 documents, taken out of the answers, not off the site.")).toBeVisible();
         await expect(news.getByRole("button", { name: /^Use again/ })).toBeFocused();
         expect(await names(), `the rows at ${width}`).toEqual(before);
         expect([null, "/town/news/"], `under the pointer at ${width}`).toContain(await rowUnder(page, point));
@@ -1149,6 +1186,61 @@ test("a document used again keeps its row while the list shows only those not us
   Object.assign(PAGES, site);
 });
 
+test("a read that ends by itself moves neither the columns of the sources nor the row in hand", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  await withSite(
+    request,
+    async (one) => {
+      await withSite(
+        request,
+        async (two) => {
+          const url = "https://www.servizi.example.com/sportello/documenti/";
+          let ended;
+          await page.route(/\/v1\/admin\/sources$/, async (route) => {
+            if (route.request().method() !== "GET") return route.fallback();
+            const response = await route.fetch();
+            const list = await response.json();
+            const says = { type: "website", url, shorterList: { id: "list-7", items: 40, lastComplete: 47, held: true, listedBy: "website", toRemove: 7, outside: 7, oldUrl: "https://www.servizi.example.com/", titles: ["Avviso"] } };
+            Object.assign(list.find((s) => s.id === one.id), says, ended ? { status: "succeeded", lastIngestedAt: new Date().toISOString(), leftOutPages: 12 } : { status: "running", lastIngestedAt: null });
+            await route.fulfill({ response, json: list });
+          });
+          await page.route(`**/v1/admin/sources/${one.id}/sync`, (route) => {
+            ended = false;
+            return route.fulfill({ status: 202, json: {} });
+          });
+          await signIn(page);
+          await openPage(page, "knowledge");
+          const read = rowOf(page, one);
+          const hand = rowOf(page, two).getByRole("button", { name: "Edit", exact: true });
+          const columns = () => page.locator("section.page:not(.pending) .ks-list thead th").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left));
+          for (const width of [1920, 1526, 1366, 768]) {
+            ended = false;
+            await page.setViewportSize({ width, height: 560 });
+            await page.reload();
+            await expect(read.getByText("updating", { exact: true })).toBeVisible();
+            const were = await columns();
+            await hand.hover();
+            const { y } = await hand.boundingBox();
+            ended = true;
+            await expect(read.getByText("to confirm", { exact: true })).toBeVisible({ timeout: 10_000 });
+            for (const [i, left] of (await columns()).entries()) expect(Math.abs(left - were[i]), `column ${i + 1} at ${width}`).toBeLessThan(1);
+            expect(Math.abs((await hand.boundingBox()).y - y), `the row in hand at ${width}`).toBeLessThan(2);
+            if (width < 1000) continue;
+            // Read again: its place waits for what it says at the end.
+            const height = () => read.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+            const tall = await height();
+            await read.getByRole("button", { name: "Sync", exact: true }).click();
+            await expect(read.getByText("updating", { exact: true })).toBeVisible();
+            expect(Math.abs((await height()) - tall), `the row being read at ${width}`).toBeLessThan(2);
+          }
+        },
+        { type: "manual", name: `Sportello polifunzionale ${Date.now().toString(36)}` },
+      );
+    },
+    { type: "manual", name: `Servizi sociali ${Date.now().toString(36)}` },
+  );
+});
+
 test("the list of sources keeps a long reason in its card, and the actions in view", async ({ page, request }) => {
   await withSite(
     request,
@@ -1163,7 +1255,7 @@ test("the list of sources keeps a long reason in its card, and the actions in vi
             const response = await route.fetch();
             const list = await response.json();
             for (const s of list) {
-              if (s.id === one.id) Object.assign(s, more, { status: "failed", syncError: { code: "needs_javascript", url }, leftOutPages: 1 });
+              if (s.id === one.id) Object.assign(s, more, { status: "failed", syncError: { code: "needs_javascript", url }, leftOutPages: 1234 });
               if (s.id === two.id) Object.assign(s, more, { status: "succeeded", syncNotes: [{ code: "pages_cut", params: { count: 2, linked: true, url } }] });
             }
             await route.fulfill({ response, json: list });
@@ -1182,7 +1274,7 @@ test("the list of sources keeps a long reason in its card, and the actions in vi
               });
               const said = `${source === one ? "failed" : "in part"} at ${width}: ${JSON.stringify(seen)}`;
               expect(seen.past, said).toBeLessThan(0);
-              if (source === one) expect(await rowOf(page, one).getByText("1 not used", { exact: true }).evaluate((el) => { const text = document.createRange(); text.selectNodeContents(el); return text.getClientRects().length; }), said).toBe(1);
+              if (source === one) expect(await rowOf(page, one).getByText("1,234 not used", { exact: true }).evaluate((el) => { const text = document.createRange(); text.selectNodeContents(el); return text.getClientRects().length; }), said).toBe(1);
               expect(seen.lines, said).toBeGreaterThan(1);
               expect(seen.wide, said).toBeLessThan(560);
               expect(seen.under, said).toBeGreaterThanOrEqual(0);
