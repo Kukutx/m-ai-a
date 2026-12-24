@@ -6,7 +6,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { browser, json, ME, refusal } from "./browser";
 import { useAgain, useKept, useLastShown } from "../src/live/keep";
@@ -114,7 +114,13 @@ async function start(page: Page = "rows") {
     await settle();
   };
   const kept = () => JSON.stringify(client.getQueryCache().getAll().map((q) => q.state.data ?? null));
-  return { b, see, client, go, kept, text: () => view.container.textContent };
+  const text = () => view.container.textContent;
+  /** `words` come on the page, however long this machine takes. */
+  const shows = async (words: string) => {
+    for (let i = 0; i < 150 && text() !== words; i++) await settle(20);
+    expect(text()).toBe(words);
+  };
+  return { b, see, client, go, kept, text, shows };
 }
 
 afterEach(() => {
@@ -216,36 +222,35 @@ it("a server that never says who they are is asked again, once the wait for its 
 });
 
 it("rows kept while others are read go with the sites, refused or without an answer, and do not come back", async () => {
-  const { see, go, text, client } = await start("filtered");
-  expect(text()).toBe("one of old");
-  see.answer = () => new Promise<Response>(() => undefined);
+  const { see, go, text, shows, client } = await start("filtered");
+  await shows("one of old");
+  let answered!: (r: Response) => void;
+  const waits = () => new Promise<Response>((r) => (answered = r));
+  see.answer = waits;
   await go("two");
   expect(text()).toBe("one of old");
   see.sites = ["new"];
   await said("sites");
-  expect(text()).toBe("Loading");
+  await shows("Loading");
   // Refused, then asked again: nothing of before while it is.
   see.answer = () => refusal(503, "busy");
-  await act(() => client.refetchQueries());
-  expect(text()).toBe("Not read");
-  see.answer = () => new Promise<Response>(() => undefined);
+  answered(refusal(503, "busy"));
+  await shows("Not read");
+  see.answer = waits;
   void client.refetchQueries();
-  await settle();
-  expect(text()).toBe("Loading");
-  see.answer = (of) => json(`${of} of new`);
-  await act(() => client.refetchQueries());
-  expect(text()).toBe("two of new");
+  await shows("Loading");
+  answered(json("two of new"));
+  await shows("two of new");
   // What is theirs now stays while others are read.
-  see.answer = () => new Promise<Response>(() => undefined);
   await go("one");
   expect(text()).toBe("two of new");
 });
 
 it("no page of a customer's keeps its last answer by the library's own means", () => {
-  const pages = fileURLToPath(new URL("../src/pages/", import.meta.url));
+  const pages = join(import.meta.dirname, "../src/pages");
   const files = readdirSync(pages, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
   expect(files.length).toBeGreaterThan(20);
-  expect(files.filter((f) => readFileSync(pages + f, "utf8").includes("keepPreviousData"))).toEqual([]);
+  expect(files.filter((f) => readFileSync(join(pages, f), "utf8").includes("keepPreviousData"))).toEqual([]);
 });
 
 it("an answer that comes as somebody leaves is not kept", async () => {
@@ -261,11 +266,13 @@ it("an answer that comes as somebody leaves is not kept", async () => {
 });
 
 it("a card read again and refused keeps what it says, and is read again by itself until it is there", async () => {
-  const { see, text, client } = await start("card");
-  expect(text()).toBe("card of old");
+  const { see, text, shows, client } = await start("card");
+  await shows("card of old");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   see.answer = () => refusal(503, "busy");
   await act(() => client.refetchQueries());
+  await pass(1);
+  expect(client.getQueryCache().getAll().some((q) => q.state.status === "error")).toBe(true);
   expect(text()).toBe("card of old");
   see.answer = () => json("card of now");
   await pass(25);

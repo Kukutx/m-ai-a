@@ -294,13 +294,14 @@ describe("Conversations: a corrected reply", () => {
     await otherSites(["w2"]);
     expect(screen.getByLabelText("Risposta")).toBeTruthy();
     const server = api.getMockImplementation()!;
-    api.mockImplementation((path: unknown, ...rest: unknown[]) => (/\/messages/.test(String(path)) ? new Promise(() => undefined) : server(path, ...rest)));
+    let read!: () => void;
+    api.mockImplementation((path: unknown, ...rest: unknown[]) => (/\/messages/.test(String(path)) ? new Promise((r) => (read = () => r(server(path, ...rest)))) : server(path, ...rest)));
     await act(async () => void kept.resetQueries({ queryKey: ["t1", "u1", "conversation", "c1", "messages"] }));
-    expect(screen.queryByLabelText("Risposta")).toBeNull();
+    await waitFor(() => expect(screen.queryByLabelText("Risposta")).toBeNull());
     const window_ = await screen.findByRole("dialog", { name: "Conversazione" });
     for (const word of ["Orari", "7f3a", "Sito del Comune"]) expect(window_.textContent).not.toContain(word);
     api.mockImplementation(server);
-    await act(() => kept.refetchQueries({ queryKey: ["t1", "u1", "conversation", "c1", "messages"] }));
+    await act(async () => read());
     expect(await screen.findByRole("dialog", { name: "Orari dello sportello?" })).toBeTruthy();
   });
 });
