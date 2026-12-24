@@ -17,8 +17,8 @@
 - **Knowledge: a page can be left out of the answers, for good.** *Do not use* beside a document takes it out of every
   answer, search, list, help page and MCP call at once, also in conversations already open, whose earlier answers citing
   it are no longer given back to the model. It holds through every sync, when the page's text changes, when its address is
-  written in another way (a last slash, `index.html`), and when it moves to another address of its source with the same
-  title and text. *Use again* puts it back with its current text. The same page in its own source and in others follows, where the
+  written in another way (a last slash, `index.html`) under the same title, and when it moves to another address of its
+  source with the same title and text. *Use again* puts it back with its current text. The same page in its own source and in others follows, where the
   person may change them, and a source that reads the page for the first time later leaves it out too and says so, when
   whoever left it out works on every site. *Use again* holds for good as well: no later sync takes the page out again. An
   address with another query (`?lang=en`) is another page. The audit log says who and which.
