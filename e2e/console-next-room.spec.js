@@ -110,3 +110,29 @@ test("390 × 844, text at 125 %: Overview's parts follow one another, each as wi
   expect(new Set(boxes.map((b) => `${b.left} ${b.right}`)).size, JSON.stringify(boxes)).toBe(1);
   for (const [i, b] of boxes.entries()) if (i) expect(b.top).toBeGreaterThan(boxes[i - 1].bottom);
 });
+
+for (const [width, height, text] of [
+  [390, 844, 1.25],
+  [820, 1180, 1.25],
+  [1526, 780, 1],
+]) {
+  test(`${width} × ${height}, text at ${text * 100} %: Usage's tokens are one short figure on one line, as large as the others, with the whole numbers under it`, async ({ page }) => {
+    await answered(page, /\/v1\/admin\/usage\?days=\d+$/, (u) => ({ ...u, runs: 31_204, failedRuns: 412, inputTokens: 98_765_432, outputTokens: 12_345_678, p50FirstTokenMs: 1_840, p95FirstTokenMs: 12_460 }));
+    await open(page, "/console/usage", { width, height, text });
+    const tile = page.locator(".tile-grid [data-slot=card]").filter({ hasText: "98.765.432 in entrata" });
+    await expect(tile).toContainText("12.345.678 in uscita");
+    const value = tile.locator("[data-slot=card-title]");
+    // The space before «Mln» does not break.
+    await expect(value).toHaveText(/^111,1\sMln$/);
+    const lines = await value.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+    expect(lines).toBe(1);
+    // No figure of the row had to be made smaller for it.
+    const figures = page.locator(".tile-grid [data-slot=card-title]");
+    await expect(figures.first()).toBeVisible();
+    expect(await figures.evaluateAll((all) => all.filter((el) => el.dataset.fit).map((el) => el.textContent))).toEqual([]);
+  });
+}

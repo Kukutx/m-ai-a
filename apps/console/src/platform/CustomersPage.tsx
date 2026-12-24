@@ -18,7 +18,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Building2, CircleCheck, Columns2, List, Search, TriangleAlert } from "lucide-react";
-import { formats } from "../format";
+import { compact, formats } from "../format";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
@@ -29,7 +29,7 @@ import { BudgetShare, type Customer, StatusBadge, signals } from "./health";
 import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, MANAGEMENT_ORDER, ManagementBadge } from "./management";
 import { PlatformHeading } from "./PlatformHeading";
 import type { CustomerManagement, CustomersSearch, CustomerStatus } from "./search";
-import { ago, compact, counted, fullTime } from "./words";
+import { ago, counted, fullTime } from "./words";
 
 interface CustomerPage {
   items: Customer[];

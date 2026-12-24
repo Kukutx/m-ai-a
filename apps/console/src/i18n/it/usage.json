@@ -48,6 +48,7 @@
   "The health report could not be loaded.": "Non è stato possibile caricare il rapporto sullo stato.",
   "The usage could not be loaded": "Non è stato possibile caricare i consumi",
   "Time to the first words": "Attesa delle prime parole",
+  "Tokens": "Token",
   "Tokens in / out": "Token in entrata / in uscita",
   "typical wait": "attesa tipica",
   "Updating…": "Aggiornamento…",
@@ -58,7 +59,9 @@
   "Who answered": "Chi ha risposto",
   "Widget": "Widget",
   "{0} days": "{0} giorni",
+  "{0} in": "{0} in entrata",
   "{0} for the slowest 5%": "{0} per il 5% più lento",
   "{0} of {1}": "{0} su {1}",
-  "{0} of {1} ({2})": "{0} su {1} ({2})"
+  "{0} of {1} ({2})": "{0} su {1} ({2})",
+  "{0} out": "{0} in uscita"
 }

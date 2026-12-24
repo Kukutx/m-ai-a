@@ -14,7 +14,7 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@m-ai-a/ui/components/tabs";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowLeft, CircleCheck, Info } from "lucide-react";
-import { formats } from "../format";
+import { compact, formats } from "../format";
 import { ApiError, api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
@@ -33,7 +33,7 @@ import { PlatformHeading } from "./PlatformHeading";
 import { usePlatformCan } from "./platformSession";
 import { CUSTOMER_TABS, type CustomerTab, isCustomerTab } from "./search";
 import { SignInPolicyFacts } from "./SignInPolicy";
-import { ago, compact, counted, day, fullTime } from "./words";
+import { ago, counted, day, fullTime } from "./words";
 
 const TAB: Record<CustomerTab, string> = {
   overview: msg("Overview"),

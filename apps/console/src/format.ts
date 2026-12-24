@@ -46,6 +46,9 @@ export function formats(lang: Lang): Formats {
   };
 }
 
+/** A large count short, as the figure of a card or a row: 1,2 Mln. Where it stands alone, the whole number is near it. */
+export const compact = (lang: Lang, n: number): string => new Intl.NumberFormat(lang, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+
 /** The separator spreadsheets expect in a language: a semicolon where the decimal mark is a comma (as the classic console). */
 export const csvSemicolon = (lang: Lang): boolean => new Intl.NumberFormat(lang).formatToParts(1.5).find((p) => p.type === "decimal")?.value === ",";
 

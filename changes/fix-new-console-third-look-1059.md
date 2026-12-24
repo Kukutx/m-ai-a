@@ -5,6 +5,9 @@
   keys and screen readers work as before. Every row of tabs of the new console does the same.
 - **The new console (preview): no half-empty card in Overview.** On a computer, when «Needs attention» has many lines the
   chart's card ends with the chart, and the health report and the model types come up under it, beside the list.
+- **The new console (preview): Usage says its tokens in one short figure** (111.1M), as a customer's page of the provider's
+  area, with the whole numbers in and out under it. Two long numbers took three lines and made every figure of the row
+  smaller.
 
 ## Per i clienti
 
@@ -12,3 +15,5 @@
 
 - **Nuova console (anteprima): in Panoramica nessun riquadro resta mezzo vuoto.** Al computer, quando «Da controllare» ha
   molte voci, il riquadro del grafico finisce con il grafico e lo stato del servizio sale sotto, accanto all'elenco.
+- **Nuova console (anteprima): in Consumi i token sono una cifra sola e breve** (111,1 Mln), con i numeri interi in entrata
+  e in uscita sotto. Prima due numeri lunghi andavano a capo e rimpicciolivano le altre cifre della riga.
