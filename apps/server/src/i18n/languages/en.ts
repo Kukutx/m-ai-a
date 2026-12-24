@@ -155,10 +155,11 @@ export default {
     greeting: "Hi! How can I help you today?",
     disclaimer: "You are talking to an AI assistant. It can make mistakes: check important information.",
   },
+  earlierSeedSuggestions: [["How do I embed the assistant?", "How do signed-in users work?", "Which AI models are supported?"]],
   seed: {
     assistantName: "Assistant",
     greeting: "Hi! Ask me anything about this product.",
-    suggestions: ["How do I embed the assistant?", "How do signed-in users work?", "Which AI models are supported?"],
+    suggestions: ["How do I add the assistant to my website with one script tag?", "How do signed-in users work?", "Which AI models are supported?"],
     disclaimer: "AI answers can be wrong. Check important information.",
   },
   seedNames: { organization: "My organization", widget: "Demo widget", source: "Getting started (demo)" },

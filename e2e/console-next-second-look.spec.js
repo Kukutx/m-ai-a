@@ -750,22 +750,19 @@ test("a newer version that takes room from «Help» waits until the pointer has 
 
 test("inside a customer's console: nothing leads to what support access cannot open, and an address says why", async ({ page }) => {
   await asSupport(page);
-  // No model yet: the first steps are there whatever the other tests have made.
-  await page.route("**/v1/admin/models", (route) => route.fulfill({ json: [] }));
   await open(page, "/console/overview", LAPTOP);
   // The whole sentence, as before, on a laptop.
   await expect(page.getByRole("region", { name: "Support access" }).getByText("You act as Example Operator for Example Provider", { exact: false }).first()).toBeVisible();
-  // What is no link here has the look of its neighbours: the figures' names, and the first steps'.
-  const looks = (names, colour) => names.evaluateAll((all, colour) => [...new Set(all.map((el) => {
+  // What is no link here has the look of its neighbours: the figures' names.
+  const looks = (names) => names.evaluateAll((all) => [...new Set(all.map((el) => {
     const style = getComputedStyle(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode().parentElement);
-    return colour ? `${style.fontWeight} ${style.color}` : style.fontWeight;
-  }))], colour);
+    return `${style.fontWeight} ${style.color}`;
+  }))]);
   const figures = page.locator("main [data-slot=card-description]");
   await expect(figures.first()).toBeVisible();
-  expect(await looks(figures, true)).toHaveLength(1);
-  const steps = page.locator(".setup-steps li > div");
-  await expect(steps).toHaveCount(5);
-  expect(await looks(steps, false)).toHaveLength(1);
+  expect(await looks(figures)).toHaveLength(1);
+  // The first steps are the customer's own people's.
+  await expect(page.locator(".setup-steps")).toHaveCount(0);
   const menu = page.getByRole("navigation", { name: "Pages" });
   await expect(menu.getByRole("link", { name: "Knowledge" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Settings" })).toHaveCount(0);

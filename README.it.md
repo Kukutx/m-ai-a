@@ -44,7 +44,7 @@ Lo stesso server, lo stesso widget e la stessa API servono siti molto diversi: c
 
 Un modello di partenza compila solo istruzioni, testi, stile delle risposte, inoltro a un operatore, argomenti bloccati e, dove l'uso lo richiede, l'oscuramento dei dati personali e la protezione dalla manipolazione delle istruzioni; in seguito si può cambiare tutto, oppure si può partire da zero per qualsiasi altro uso.
 
-**Provali tutti:** la prima configurazione di una nuova installazione aggiunge sette siti fittizi per lingua (italiano e inglese), uno per modello di partenza in ogni lingua, ciascuno con contenuti, assistente, tema del widget e domande di prova propri; `/demo` li mostra e permette di passare dall'uno all'altro (`--no-demo-gallery` li esclude; su un server già configurato li aggiunge `docker compose exec server node dist/cli/seed.js --demo-gallery`, o `pnpm seed --demo-gallery` dai sorgenti). Esegui le loro serie di test nella console per vedere che punteggio ottiene ogni caso d'uso con il tuo modello di IA.
+**Provali tutti:** `docker compose exec server node dist/cli/seed.js --demo-gallery` (`pnpm seed --demo-gallery` dai sorgenti, `./scripts/quickstart.sh --demo-gallery` con l'avvio rapido) aggiunge sette siti fittizi per lingua (italiano e inglese), uno per modello di partenza in ogni lingua, ciascuno con contenuti, assistente, tema del widget e domande di prova propri; `/demo` li mostra e permette di passare dall'uno all'altro. La console li segna come esempi e li elimina in un colpo solo. Esegui le loro serie di test nella console per vedere che punteggio ottiene ogni caso d'uso con il tuo modello di IA.
 
 > Stato: 1.0. L'API `/v1` si limita ad aggiungere campi, senza mai toglierne. Vedi il [CHANGELOG](CHANGELOG.md).
 
@@ -59,7 +59,7 @@ cd m-ai-a
 Lo script crea il file `.env` con una `SECRET_KEY` casuale, avvia Postgres e il server e stampa:
 
 - una **chiave di amministrazione** per la console, all'indirizzo `http://localhost:8787/admin/`
-- una **pagina di prova** all'indirizzo `http://localhost:8787/demo?widget=wgt_…` e la **galleria di esempi** all'indirizzo `http://localhost:8787/demo`, con sette siti per lingua (`/demo?lang=it` in italiano, `/demo?lang=en` in inglese) tra cui passare (assistenza clienti SaaS, negozio online, documentazione per sviluppatori, helpdesk IT, risorse umane, servizi pubblici, istruzione)
+- una **pagina di prova** all'indirizzo `http://localhost:8787/demo?widget=wgt_…`; con `--demo-gallery` anche la **galleria di esempi** all'indirizzo `http://localhost:8787/demo`, con sette siti per lingua (`/demo?lang=it` in italiano, `/demo?lang=en` in inglese) tra cui passare (assistenza clienti SaaS, negozio online, documentazione per sviluppatori, helpdesk IT, risorse umane, servizi pubblici, istruzione)
 - il **codice da inserire** nel tuo sito
 
 Funziona anche senza chiavi API (modalità offline, con sole citazioni). Per avere risposte complete dall'IA, collega un modello nella console in **Modelli di IA** (una chiave Claude o OpenAI, oppure un tuo server Ollama o vLLM), oppure aggiungi `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` o `OLLAMA_BASE_URL` al file `.env` ed esegui `docker compose up -d`.

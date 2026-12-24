@@ -203,7 +203,8 @@ describe.skipIf(!DB)("failed syncs store their code (postgres)", () => {
   it("a single page on a server that refuses the connection, one that is gone, and one that asks not to be kept", async () => {
     expect((await failed({ type: "url", url: `${NOBODY}/page.html` })).syncError).toEqual({ code: "site_unreachable", params: { url: NOBODY, reason: "refused" } });
     expect((await failed({ type: "url", url: `${base}/gone.html` })).syncError).toEqual({ code: "http_status", params: { status: 404, url: `${base}/gone.html` } });
-    expect((await failed({ type: "url", url: `${base}/hidden.html` })).syncError).toEqual({ code: "no_pages", params: { failed: 0 } });
+    // A page that asks not to be indexed says so (1.0.59; before: no pages, none failed).
+    expect((await failed({ type: "url", url: `${base}/hidden.html` })).syncError).toEqual({ code: "noindex", params: { pages: 1 } });
   });
 
   it("a sitemap and an llms.txt on a server that refuses the connection: the site gave no answer", async () => {

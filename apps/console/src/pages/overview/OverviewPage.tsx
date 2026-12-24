@@ -3,12 +3,12 @@
  * person. The same items as the classic console's overview (views/overview.js): getting started, five figures with
  * their change, conversations per day, what needs attention (one line per kind of problem, C18), the health report's
  * alerts and the model aliases; the figures of usage and health are on the Usage page. From GET /overview,
- * /capacity, /readiness, /mcp-servers, /models (and for getting started /sources, /assistants, /widgets, /usage).
+ * /capacity, /readiness, /mcp-servers, /models, /setup (getting started).
  */
 import * as React from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import type { CapacityAlert, CapacityReport, McpServer, ModelAliasInfo, Overview, WidgetReadiness } from "@m-ai-a/protocol";
+import type { CapacityAlert, CapacityReport, McpServer, ModelAliasInfo, Overview, SetupState, WidgetReadiness } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
@@ -34,7 +34,7 @@ import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
 import { alertText, theirsToDo } from "./alertText";
 import { attentionLines, channelsOnly, delta, helpful, helpfulDelta, helpfulText, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
-import { SetupCard, useSetup, type SetupFacts } from "./SetupCard";
+import { SetupCard, accountLeft, stepsLeft, useSetup } from "./SetupCard";
 import { TileGrid } from "../../shell/TileGrid";
 import { LongText } from "../../shell/LongText";
 
@@ -70,7 +70,7 @@ export function OverviewPage() {
   // Widgets not ready and tools waiting for approval: none listed when they cannot be read.
   const readiness = useReadinessList(config);
   const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: ({ signal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal }), enabled: config });
-  const setup = useSetup(config, overview.isSuccess);
+  const setup = useSetup(overview.isSuccess);
   // What these three say puts a line in «Needs attention» or takes one off: its card would change height, and move what follows.
   const listing = useHeld(coming(readiness) || coming(mcp) || (coming(capacity) && Boolean(overview.data?.attention.failedSources.length)), overview.isSuccess);
   const updating = overview.isPlaceholderData || capacity.isPlaceholderData;
@@ -120,9 +120,9 @@ export function OverviewPage() {
           ) : (
             <Body
               overview={overview.data}
-              setup={setup.facts}
+              setup={setup.state}
               alerts={capacity.data?.alerts ?? null}
-              notReady={(readiness.data ?? []).filter((w) => !w.ready)}
+              notReady={(readiness.data ?? []).filter((w) => !w.ready && !w.example)}
               toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
               days={days}
               f={f}
@@ -152,7 +152,7 @@ function Loading() {
 
 interface BodyProps {
   overview: Overview;
-  setup: SetupFacts | null;
+  setup: SetupState | undefined;
   alerts: CapacityAlert[] | null;
   notReady: WidgetReadiness[];
   toApprove: McpServer[];
@@ -193,7 +193,7 @@ function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f, more 
   const lines = attentionLines(
     { t, lang, pauseText: (p) => pauseText({ t, plural, lang }, p), channelOffText: (p) => channelOffText({ t, plural, lang }, p), day: (iso) => calendarDay(lang, iso) },
     f,
-    { attention: ov.attention, notReady, toApprove, alerts, can, days, support },
+    { attention: ov.attention, noAccount: accountLeft(setup), notReady, toApprove, alerts, can, days, support },
   );
   const trend = React.useRef<HTMLDivElement>(null);
   const attention = React.useRef<HTMLDivElement>(null);
@@ -201,8 +201,8 @@ function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f, more 
   // One gutter between the page's blocks, as between its tiles (app.css .tile-grid: 1rem), as Shopify's admin home.
   return (
     <div className="flex flex-col gap-4">
-      <Welcome overview={ov} lines={lines} days={days} f={f} />
-      <SetupCard facts={setup} />
+      <Welcome overview={ov} lines={lines} steps={stepsLeft(setup)} days={days} f={f} />
+      {setup ? <SetupCard state={setup} /> : null}
       <Figures overview={ov} days={days} f={f} />
       {/* The chart and what needs attention end on one line, with the rest of the page under them. When there is much to
           check, each card is as tall as its own content and the rest comes up under the chart, beside the long list: no
@@ -224,7 +224,7 @@ function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f, more 
  * The greeting, the period in one sentence, what needs a person now, and the way to it: the page's own words, not a
  * card (Shopify's admin home, Stripe's dashboard), so they take no more room than they need at any width.
  */
-function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: AttentionLine[]; days: Period; f: Formats }) {
+function Welcome({ overview: ov, lines, steps, days, f }: { overview: Overview; lines: AttentionLine[]; steps: boolean; days: Period; f: Formats }) {
   const { t, lang } = useI18n();
   const { state, can } = useSession();
   // The first word of a person's name; an API key has no one to greet.
@@ -259,7 +259,10 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
       ? isOne(lang, lines.length)
         ? t("One thing needs a look; it is listed below.")
         : t("{0} things need a look; they are listed below.", f.num(lines.length))
-      : t("Nothing needs a person right now.");
+      : // The first steps right below say what is to do.
+        steps
+        ? null
+        : t("Nothing needs a person right now.");
   return (
     <div className="flex flex-col items-start gap-3">
       {/* Its words are never wider than the page: with text at 200 % on a small phone one of them would make it scroll sideways. */}

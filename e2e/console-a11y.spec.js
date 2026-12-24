@@ -1,7 +1,7 @@
 // The console with the keyboard, assistive technology and quick clicks: where the focus goes, what screen readers are
 // told, and which form opens.
 import AxeBuilder from "@axe-core/playwright";
-import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, openPage, seed, setupAs, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
 
 test("the skip link jumps over the menu to the page and is a skip link to axe (region)", async ({ page }) => {
   await signIn(page);
@@ -591,7 +591,7 @@ test("a read-only field is never taken for a draft:an Admin's single sign-on sho
 test("Overview's Quick setup opens one dialog on a double click during a slow read", async ({ page }) => {
   await signIn(page);
   // No website allowed yet: the Overview offers Quick setup.
-  await page.route("**/v1/admin/widgets", (route) => (route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback()));
+  await setupAs(page, () => false);
   let release;
   const held = new Promise((r) => (release = r));
   await page.route("**/v1/admin/assistant-templates**", async (route) => {

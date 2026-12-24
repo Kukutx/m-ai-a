@@ -29,3 +29,51 @@ export function answerNode(text, md = renderer) {
   body.append(md.renderMarkdown(text, { citation: cite }));
   return body;
 }
+
+/** A row of a web page's table as the page reader writes it, on a line of its own: ` | a | b`. */
+const ROW = /^\s*\|/;
+/** The line under the head of a Markdown table: such a table (an uploaded document's) is the renderer's. */
+const UNDER_HEAD = /^\s*\|\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+const cellsOf = (line) => line.trim().slice(1).split(/(?<!\\)\|/).map((c) => c.trim());
+
+/**
+ * A page's text as the parts to draw: `{ text }`, and `{ rows }` for a table of the page, whose rows are kept as lines
+ * starting with a pipe, with no head named: which row is one is not known. Rows of one cell each are no table.
+ */
+export function pageParts(text) {
+  const lines = text.split("\n");
+  const parts = [];
+  const add = (line) => (parts.at(-1)?.text === undefined ? parts.push({ text: line }) : (parts.at(-1).text += `\n${line}`));
+  for (let i = 0; i < lines.length; ) {
+    if (!ROW.test(lines[i])) {
+      add(lines[i++]);
+      continue;
+    }
+    const run = [];
+    // The rows are apart by empty lines or not.
+    for (let j = i; j < lines.length && (ROW.test(lines[j]) || !lines[j].trim()); j++) {
+      run.push(lines[j]);
+      if (ROW.test(lines[j])) i = j + 1;
+    }
+    if (UNDER_HEAD.test(run[1] ?? "")) {
+      for (const line of run) add(line);
+      continue;
+    }
+    const rows = run.filter((line) => line.trim()).map(cellsOf).filter((cells) => cells.some(Boolean));
+    if (rows.some((cells) => cells.length > 1)) parts.push({ rows });
+    else for (const [cell] of rows) add(`\n${cell}\n`);
+  }
+  return parts.filter((p) => p.rows || p.text.trim());
+}
+
+/** A page's text as nodes: as an answer's (answerNode), with the page's tables as tables. */
+export const pageNodes = (text, md = renderer) =>
+  pageParts(text).map((part) => {
+    if (!part.rows) return answerNode(part.text, md);
+    const table = document.createElement("table");
+    for (const cells of part.rows) {
+      const row = table.insertRow();
+      for (const cell of cells) row.insertCell().append(...(cell ? [answerNode(cell, md)] : []));
+    }
+    return table;
+  });

@@ -37,6 +37,8 @@ describe("page links", () => {
     expect(opensHere({ pageId: moved.id, query: { days: 30 } })).toBe(true);
     expect(opensHere({ pageId: moved.id, open: "w1" })).toBe(false);
     expect(opensHere({ pageId: moved.id, query: { readiness: "w1" } })).toBe(false);
+    // Nor does one that shows and cannot change yet what the link is about.
+    expect(opensHere({ pageId: moved.id, classic: true })).toBe(false);
     if (notMoved) expect(opensHere({ pageId: notMoved.id })).toBe(false);
   });
 

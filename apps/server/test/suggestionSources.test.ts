@@ -588,6 +588,26 @@ describe.skipIf(!DB)("suggestion sources: a feed and the verified answers visito
     feedState = "ok";
   });
 
+  it("says of each source whether an assistant uses it: to answer, or to show a feed's questions", async () => {
+    await sharedFeed();
+    const inUse = async (id: string) => {
+      const listed = ((await admin("GET", "/sources")) as { id: string; inUse?: boolean }[]).find((x) => x.id === id)!.inUse;
+      expect((await admin("GET", `/sources/${id}`)).inUse).toBe(listed);
+      return listed;
+    };
+    const added = (await admin("POST", "/sources", { name: "Regolamenti", type: "manual" }, 201)).id as string;
+    expect(await inUse(added)).toBe(false);
+    await admin("POST", `/assistants/${assistantId}/sources`, { sourceId: added });
+    expect(await inUse(added)).toBe(true);
+    // A feed is never among the sources an assistant answers from: it is used by the one that shows its questions.
+    expect(await inUse(feedId)).toBe(true);
+    const { suggestionSources } = await admin("GET", `/assistants/${assistantId}`);
+    await admin("PATCH", `/assistants/${assistantId}`, { suggestionSources: { ...suggestionSources, feedSourceId: null } });
+    expect(await inUse(feedId)).toBe(false);
+    await admin("PATCH", `/assistants/${assistantId}`, { suggestionSources });
+    await admin("DELETE", `/sources/${added}`, undefined, 204);
+  });
+
   it("takes a deleted feed off the assistants that show it, as a new version", async () => {
     await sharedFeed();
     const before = (await admin("GET", `/assistants/${assistantId}`)).version;

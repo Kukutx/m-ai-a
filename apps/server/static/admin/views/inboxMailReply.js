@@ -31,7 +31,6 @@ export function mailReplyButton(id, state, input, { boxNow = () => input, sendin
   const path = `/conversations/${encodeURIComponent(id)}/reply/email`;
   // Read once: whether this server sends e-mail, and the organization's name the e-mail carries.
   const status = api("GET", path).catch(() => null);
-  const label = h("span", { class: "ib-tool-text", text: tx("Send by e-mail") });
   const button = h(
     "button",
     {
@@ -42,34 +41,12 @@ export function mailReplyButton(id, state, input, { boxNow = () => input, sendin
       onclick: async () => openDialog(path, to, await status, input, { boxNow, sending }),
     },
     icon("mail"),
-    label,
+    h("span", { class: "ib-tool-text", text: tx("Send by e-mail") }),
   );
   status.then((s) => {
-    if (s && !s.available) button.title = REASONS()[s.reason] ?? "";
+    if (s && !s.available) button.title = [tx("Send by e-mail"), REASONS()[s.reason]].filter(Boolean).join("\n");
   });
-  keepSendInRow(button, label);
   return button;
-}
-
-/**
- * The tools and Send share one row: where the words of this tool would push Send onto a line of its own (a laptop's
- * Inbox with its hint), the tool shows its envelope alone, its name in its tip and for screen readers. Measured again when
- * the row's width changes.
- */
-function keepSendInRow(button, label) {
-  let width = -1;
-  const fit = () => {
-    const row = button.parentElement;
-    const send = row?.querySelector('[type="submit"]');
-    if (!row || !send || row.clientWidth === width) return;
-    width = row.clientWidth;
-    label.hidden = false;
-    if (send.offsetTop > button.offsetTop + button.offsetHeight / 2) label.hidden = true;
-  };
-  requestAnimationFrame(() => {
-    fit();
-    if (typeof ResizeObserver === "function" && button.parentElement) new ResizeObserver(fit).observe(button.parentElement);
-  });
 }
 
 /** One key per reply being written: a second tab's or a retry's send of it returns the first e-mail. */

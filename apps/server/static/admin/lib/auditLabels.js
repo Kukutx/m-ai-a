@@ -18,6 +18,7 @@ export const RESOURCES = {
 };
 const VERBS = {
   create: tx("create"), update: tx("update"), delete: tx("delete"), upsert: tx("save"), test: tx("test"), sync: tx("sync"),
+  "leave-out": tx("leave out of the answers"), "put-back": tx("use again"), "leave-out-moved": tx("left out at its new address"), "leave-out-by-address": tx("left out as its address already was"),
   refresh: tx("refresh"), "rotate-secret": tx("rotate secret"), revoke: tx("revoke"), erase: tx("erase"), upload: tx("upload"),
   assign: tx("take over"), release: tx("hand back or resolve"), reply: tx("reply"), draft: tx("AI draft"), cancel: tx("cancel"),
   run: tx("run"), "restore-version": tx("restore version"), preview: tx("try"), export: tx("export"), "analyze-topics": tx("analyze topics"),
@@ -26,7 +27,7 @@ const VERBS = {
   suggestions: tx("add suggested question"), "hide-suggestion": tx("hide or show a suggested question"),
   approve: tx("approve"), check: tx("check"), connect: tx("connect"), register: tx("register"), reveal: tx("show the values to copy"),
   simulate: tx("simulate a message"), confirm: tx("confirm"), withdraw: tx("withdraw the confirmation"), retry: tx("send again"),
-  suspend: tx("suspend"), reactivate: tx("reactivate"), transfer: tx("move to another group"),
+  suspend: tx("suspend"), reactivate: tx("reactivate"), transfer: tx("pass to a group or a colleague"),
   request: tx("request"), deny: tx("deny"), end: tx("end"), enter: tx("enter"), "extension-request": tx("more time asked"),
   invite: tx("invite"), remove: tx("remove"),
 };
@@ -57,6 +58,8 @@ const NAMED = {
   "auth.key-session": tx("Console opened with an admin key"),
   "auth.console-handover": tx("Opened the new console"),
   "auth.console-handover-denied": tx("Opening the new console refused"),
+  "examples.delete": tx("Installation's examples deleted"),
+  "examples.keep": tx("Installation's examples kept"),
   "alerts.device-on": tx("Alerts turned on for a device"),
   "alerts.device-off": tx("Alerts turned off for a device"),
   "alerts.test-sent": tx("Test alert sent"),
@@ -86,6 +89,8 @@ const NAMED = {
   // How the provider looks after the organization (1.0.55).
   "tenant.management": tx("Management by the provider changed"),
   "support.management-allow": tx("Entries by the provider's management allowed again"),
+  "conversations.notes": `${tx("Conversation")}: ${tx("internal note")}`,
+  "notes.delete": `${tx("Internal note")}: ${tx("delete")}`,
   "conversations.reply-email": `${tx("Conversation")}: ${tx("reply by e-mail")}`,
 };
 /** A dictionary's own entry ("constructor" is no action), else undefined. */

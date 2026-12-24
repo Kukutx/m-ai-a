@@ -6,7 +6,7 @@
 // every control in order, each with a visible focus ring.
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { allowConsoleError, consolePages, expect, nextKeyField, seed, test } from "./helpers.js";
+import { allowConsoleError, consolePages, expect, nextKeyField, seed, setupAs, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
@@ -305,7 +305,7 @@ test.describe("the Overview in the new console", () => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     // No website allowed yet: Getting started offers Quick setup, which is still the classic console's.
-    await page.route("**/v1/admin/widgets", (route) => (route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback()));
+    await setupAs(page, () => false);
     await signIn(page);
     const quick = page.getByRole("main").getByRole("link", { name: /^Quick setup/ });
     await expect(quick).toHaveAttribute("href", "/admin/#/overview?open=quick-setup");
@@ -515,7 +515,7 @@ test.describe("Conversations in the new console", () => {
       const bytes = readFileSync(await csv.path());
       expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
       const lines = bytes.subarray(3).toString("utf8").split("\r\n");
-      expect(lines[0]).toBe("conversation_id,conversation_title,conversation_started_at,widget_id,assistant_id,visitor,visitor_kind,message_id,message_at,written_by,team_member,message,status,rating,rating_comment,offered_person");
+      expect(lines[0]).toBe("conversation_id,conversation_title,conversation_started_at,widget_id,assistant_id,visitor,visitor_kind,message_id,message_at,written_by,team_member,message,status,rating,rating_comment,offered_person,request_number");
       // Each text quoted; the reply of the person of the team by name.
       expect(lines.some((l) => l.startsWith(`"${c.id}",`) && l.includes(`"anon:${visitorId}","anonymous"`) && l.includes(`"team","Maria Rossi","Thank you, the reading is registered."`))).toBe(true);
       await expect(exporting).toBeHidden();

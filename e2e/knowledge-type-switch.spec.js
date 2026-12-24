@@ -60,6 +60,8 @@ test("a page limit left empty or too high for a website does not block a type wi
     await add.getByLabel("Type").selectOption("manual");
     await add.getByLabel(/^Name/).fill(manual);
     await add.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: `Upload to ${manual}` })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     // Over the limit of a website.
     add = await addKnowledge(page);
