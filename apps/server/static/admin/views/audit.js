@@ -95,7 +95,12 @@ export async function auditLog(main) {
     if (kind.value) p.set("action", kind.value);
     // Whole days in this browser's time zone.
     if (from.value) p.set("from", new Date(`${from.value}T00:00:00`).toISOString());
-    if (to.value) p.set("to", new Date(new Date(`${to.value}T00:00:00`).getTime() + 86_400_000).toISOString());
+    if (to.value) {
+      // The midnight after it: a day is 23 or 25 hours long when the clocks change.
+      const end = new Date(`${to.value}T00:00:00`);
+      end.setDate(end.getDate() + 1);
+      p.set("to", end.toISOString());
+    }
     return p;
   };
 
