@@ -3727,6 +3727,8 @@
 "move to another group": "sposta in un altro gruppo",
 "Sent by e-mail": "Inviata per e-mail",
 "reply by e-mail": "risposta per e-mail",
+"Internal note": "Nota interna",
+"internal note": "nota interna",
 "Replies by e-mail are off for this organization. An owner or admin can turn them on in Settings.": "Le risposte per e-mail sono disattivate per questa organizzazione. Un proprietario o un amministratore può attivarle in Impostazioni.",
 "Answers go to {0}.": "Le risposte arrivano a {0}.",
 "Answers to this e-mail are not read: it asks the person to come back to the site. To receive them, set the office e-mail in the assistant's handoff settings or in the group's contacts.": "Le risposte a questa e-mail non vengono lette: l'e-mail chiede alla persona di tornare sul sito. Per riceverle, imposta l'e-mail dell'ufficio nel passaggio a un operatore dell'assistente o nei contatti del gruppo.",
