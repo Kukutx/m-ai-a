@@ -4,6 +4,8 @@
 # understand, never a person's or an organization's name.
 
 [reply]
+posso mandare un pdf al cittadino
+mandare un file al visitatore
 come rispondo a una richiesta
 come rispondo a una persona
 un cittadino mi ha scritto in chat, dove gli rispondo
@@ -997,6 +999,7 @@ insegnare la risposta giusta
 cambiare una risposta dell'assistente
 
 [export]
+come stampo una conversazione
 come scarico le conversazioni
 come esporto le conversazioni
 scaricare tutto in excel
@@ -2142,6 +2145,32 @@ cancellare un documento
 togliere un file
 rimuovere una pagina dalle risposte
 cancellare un file caricato
+
+[widget]
+come creo un widget
+come aggiungo un widget
+come creo una nuova chat
+come creo la chat per il nostro sito
+come faccio una seconda chat
+come faccio una copia del widget
+creare un widget
+nuovo widget
+aggiungere un widget
+duplicare un widget
+posso avere due chat diverse
+voglio un'altra chat per un altro sito
+due siti con due chat
+una chat per ogni sito
+ho creato l'assistente, come creo la chat
+ci serve una chat anche per il sito della biblioteca
+quanti widget posso creare
+dove si crea il widget
+aggiungere un'altra chat
+chat separata per un altro sito
+fare la chat da mettere sul sito
+creare la chat
+partire con una chat nuova
+aprire una seconda chat
 
 [colors]
 chat di un altro colore
@@ -3883,6 +3912,7 @@ descrizione di una fonte
 a cosa serve la descrizione
 
 [api-source]
+collegare il calendario degli eventi
 fonte di tipo api
 collegare il gestionale degli eventi
 percorso degli elementi, cosa ci va scritto
@@ -4890,6 +4920,38 @@ basta l'indirizzo e-mail dell'ufficio per collegarmi?
 come si entra nella console
 accedere alla console
 
+[menu]
+non trovo più il menu
+il menu è sparito
+dove è finito il menu
+come apro il menu
+come nascondo il menu
+come riduco il menu
+come allargo il menu
+si vedono solo le icone
+vedo solo i disegni e non i nomi delle pagine
+voglio più spazio per la pagina
+la barra a sinistra è troppo larga
+come esco
+come esco dalla console
+come faccio il logout
+dove clicco per uscire
+uscire
+uscire dalla console
+logout
+disconnettersi
+ho finito il turno, come chiudo la console
+come ingrandisco i caratteri della console
+le scritte della console sono troppo piccole
+ingrandire il testo della console
+aprire il menu sul telefono
+menu laterale
+restringere il menu
+espandere il menu
+che pagine ci sono nella console
+dove sono finite le pagine
+i nomi delle pagine non si leggono più
+
 [first-steps]
 da dove inizio
 non so da dove cominciare
@@ -5509,6 +5571,9 @@ a chi chiedo aiuto
 contattare l'assistenza
 
 [look]
+perché non risponde in tedesco
+in quali lingue risponde la chat
+mettere una foto nella chat
 come cambio la forma del pulsante
 il pulsante della chat può essere quadrato
 come cambio lo stile del pulsante
@@ -5768,6 +5833,8 @@ a cosa servono i modelli
 tipi di modello
 
 [offices]
+a chi arrivano le richieste
+come decido chi riceve le richieste
 scrivere gli argomenti di un ufficio
 smistamento automatico per argomento
 lasciare che sia il cittadino a scegliere a chi scrivere
@@ -6074,6 +6141,7 @@ quanto dura l'invito
 importare gli utenti da un file
 
 [account]
+come cambio la mia email
 cambiare app di autenticazione
 aggiungere una passkey
 usare l'impronta digitale per entrare
@@ -6766,6 +6834,8 @@ da data-offset-y a offsety nelle opzioni php
 il nostro sviluppatore php chiede un file già pronto
 
 [page-options]
+la chat può aprirsi da sola
+aprire la chat in automatico
 attributi del tag script
 aprire la chat da un nostro pulsante
 in una sola pagina la chat deve essere in inglese
@@ -7232,6 +7302,8 @@ abbiamo rifatto il logo, come lo cambio nella chat
 l'assistente sul sito deve avere il nostro stemma
 
 [none]
+come torno alla console vecchia
+come passo alla nuova console
 traducimi questo testo in inglese
 puoi tradurre una lettera
 mi traduci una mail

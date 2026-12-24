@@ -66,6 +66,7 @@ const ROWS: readonly (readonly [key: string, page: string, need: Permission | nu
   ["file", "knowledge", WRITE, "caricare-un-pdf-o-un-altro-file", "upload-a-pdf-or-another-file", "A#caricare-file", "a#upload-files"],
   ["update", "knowledge", WRITE, "aggiornare-informazioni-vecchie-o-cambiate", "update-old-or-changed-information", "T#una-fonte-non-si-aggiorna-o-mancano-delle-pagine", "t#a-source-is-not-updating-or-misses-pages"],
   ["remove", "knowledge", WRITE, "togliere-una-pagina-o-una-fonte-dalle-risposte", "remove-a-page-or-a-source-from-the-answers", "A#base-di-conoscenza", "a#knowledge"],
+  ["widget", "widgets", SET, "creare-la-chat-per-un-sito-widget", "create-the-chat-for-a-website-widget", "A#creare-un-widget", "a#create-a-widget"],
   ["colors", "widgets", SET, "cambiare-i-colori-della-chat", "change-the-chats-colors", "A#aspetto-e-schermata-iniziale", "a#look-and-start-screen"],
   ["style", "widgets", SET, "cambiare-lo-stile-e-il-carattere-della-chat", "change-the-chats-style-and-font", "A#aspetto-e-schermata-iniziale", "a#look-and-start-screen"],
   ["chat-logo", "widgets", SET, "mettere-il-vostro-logo-nella-chat", "put-your-logo-in-the-chat", "A#aspetto-e-schermata-iniziale", "a#look-and-start-screen"],

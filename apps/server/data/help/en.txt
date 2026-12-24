@@ -4,6 +4,7 @@
 # understand, never a person's or an organization's name.
 
 [reply]
+can I send a PDF to the visitor
 how do I answer a person
 someone wrote to us, how do I write back
 a patient needs a human answer right now
@@ -589,6 +590,7 @@ the assistant answered wrong
 change what it answers
 
 [export]
+how do I print a conversation
 how do I download the conversations
 how do I export the conversations
 get all the chats into a spreadsheet
@@ -1239,6 +1241,28 @@ remove a page
 delete a file
 take a page out of the answers
 stop using a page
+
+[widget]
+how do I create a widget
+how do I add a widget
+how do I create a new chat
+how do I make a second chat
+how do I copy a widget
+create a widget
+new widget
+add a widget
+duplicate a widget
+can I have two different chats
+another chat for another website
+two websites with two chats
+one chat for each site
+I made the assistant, how do I make the chat
+the library's website needs its own chat
+how many widgets can I create
+where do I create the widget
+create the chat
+make the chat to put on our website
+a second chat with another assistant
 
 [colors]
 make the chat another color
@@ -2292,6 +2316,7 @@ point the search to the right collection
 two sources out of five have a short presentation, is that a problem
 
 [api-source]
+connect our events calendar
 API (JSON) source
 connect the events calendar of our management software
 items path, what goes there
@@ -3008,6 +3033,32 @@ the console's address
 I can't get in
 I can't log in
 
+[menu]
+the menu is gone
+where did the menu go
+how do I open the menu
+how do I hide the menu
+how do I collapse the menu
+how do I make the menu wider
+I only see the icons
+only pictures and no page names on the left
+I want more room for the page
+the bar on the left is too wide
+how do I sign out
+how do I log out
+where do I click to leave
+sign out
+log out
+logout
+my shift is over, how do I close the console
+how do I make the console's text bigger
+the console's letters are too small
+open the menu on the phone
+side menu
+collapse the menu
+expand the menu
+which pages does the console have
+
 [first-steps]
 where do I begin
 I don't know where to start
@@ -3420,6 +3471,8 @@ call technical support
 who do I ask for help
 
 [look]
+why does it not answer in German
+which languages does the chat answer in
 how do I change the shape of the button
 how do I change the button's style
 how do I remove the invitation beside the button
@@ -3621,6 +3674,8 @@ how is a model type different from a model
 private type for sensitive matters
 
 [offices]
+who gets the requests
+how do I decide who receives the requests
 topics for each office
 call them groups, not departments
 automatic assignment by topic
@@ -3836,6 +3891,7 @@ how long does the invitation last
 import users from a file
 
 [account]
+how do I change my email address
 sign out my other sessions
 replace my authenticator app
 add a passkey
@@ -4347,6 +4403,8 @@ include the helper before the closing body tag
 data-offset-y, how is it written in php
 
 [page-options]
+can the chat open by itself
+open the chat automatically
 our own button opens it
 chat open on page load
 english chat on the english pages
@@ -4668,6 +4726,8 @@ the school's logo in the chat header
 we have a new logo, change it in the chat too
 
 [none]
+how do I go back to the old console
+how do I switch to the new console
 translate this text into French
 can you translate a letter for me
 how do I clean the windows

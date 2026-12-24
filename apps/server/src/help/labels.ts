@@ -19,26 +19,33 @@ export interface Thing {
   parts: Labelled;
 }
 
-const kept = new WeakMap<readonly GuideSection[], Map<string, Map<string, boolean>>>();
+interface Labels {
+  parts: Map<string, Map<string, boolean>>;
+  /** Those with a capital, as the screen writes its buttons and fields; the others are states («in coda») and words that are only stressed. */
+  capital: Set<string>;
+}
+
+const kept = new WeakMap<readonly GuideSection[], Labels>();
 const nameOf = (text: string): string => plain(text).replace(ARTICLE, "");
 
 /** Whether a piece of the guide opens with a name, or else has it. */
 export const opensWith = (text: string, name: string): boolean => nameOf(OPENS.exec(text)?.[1] ?? "") === name;
 export const hasName = (text: string, name: string): boolean => [...text.matchAll(/\*\*([^*\n]+)\*\*/g)].some(([, bold]) => bold!.split("→").some((x) => nameOf(x) === name));
 
-function labelsOf(sections: readonly GuideSection[]): ReadonlyMap<string, Labelled> {
+function labelsOf(sections: readonly GuideSection[]): Labels {
   const ready = kept.get(sections);
   if (ready) return ready;
-  const labels = new Map<string, Map<string, boolean>>();
+  const labels: Labels = { parts: new Map(), capital: new Set() };
   for (const { id, content } of sections)
     for (const line of content.split("\n")) {
       const opens = OPENS.exec(line)?.[1];
       for (const [, bold] of line.matchAll(/\*\*([^*\n]+)\*\*/g))
-        // «Settings → Appearance» are two; what is only stressed is no name.
+        // «Settings → Appearance» are two.
         for (const text of bold!.split("→").map((x) => x.trim())) {
           const name = nameOf(text);
-          if (!/^[\p{Lu}\p{N}]/u.test(text) || !name || name.split(" ").length > MOST_WORDS) continue;
-          const parts = labels.get(name) ?? labels.set(name, new Map()).get(name)!;
+          if (!name || name.split(" ").length > MOST_WORDS) continue;
+          const parts = labels.parts.get(name) ?? labels.parts.set(name, new Map()).get(name)!;
+          if (/^[\p{Lu}\p{N}]/u.test(text)) labels.capital.add(name);
           parts.set(id, bold === opens || parts.get(id) === true);
         }
     }
@@ -48,13 +55,13 @@ function labelsOf(sections: readonly GuideSection[]): ReadonlyMap<string, Labell
 
 /**
  * The thing a question names and asks nothing else about, with the parts that speak of it; null for any other question.
- * `unsure`: nothing else says surely what is asked; then the name alone counts too, and what to do with it.
+ * `unsure`: nothing else says surely what is asked; then the name alone counts too, of what has a capital, and what to do with it.
  */
 export function thingAsked(sections: readonly GuideSection[], question: string, unsure: boolean): Thing | null {
   const labels = labelsOf(sections);
   const asked = question.trim();
   const bare = asked.replace(NAMED_THING, "").trim();
   if (!unsure && (bare === asked || TO_DO.test(asked))) return null;
-  const name = [asked, bare, bare.replace(THING, "")].map(nameOf).find((x) => labels.has(x));
-  return name === undefined ? null : { name, parts: labels.get(name)! };
+  const name = [asked, bare, bare.replace(THING, "")].map(nameOf).find((x) => (bare === asked ? labels.capital : labels.parts).has(x));
+  return name === undefined ? null : { name, parts: labels.parts.get(name)! };
 }

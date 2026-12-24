@@ -175,6 +175,8 @@ describe("the shipped guide", () => {
     expect(lead("la chiave API è stata rifiutata", "models").lead).toMatch(/^«la chiave API è stata rifiutata»\. La chiave è sbagliata[^|]*Che cosa fare: Crea una nuova chiave/);
     // Never one row of many the question says little of, nor a sentence it shares one word with.
     expect(lead("significato avvisi panoramica", "account").lead).toMatch(/^È pensato per chi segue/);
+    // Two words of a question in a line of the part say too little for that line to come first.
+    expect(lead("nessun avviso sonoro", "account").lead).toMatch(/^Vale per le notifiche del computer/);
     expect(lead("what should I check every week", "account", "en")).toEqual({ fit: "clear", id: "en/admin-guide#a-weekly-routine", lead: "" });
     expect(lead("che cos'è una fonte", "knowledge").lead).toMatch(/^Raccoglie le fonti/);
     // A name far into the passage: the sentence that has it.

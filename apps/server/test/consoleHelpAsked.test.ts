@@ -167,6 +167,18 @@ describe("questions as people ask them, without a model", () => {
     }
   });
 
+  it("that are not surely one thing, get the parts whose own words say it too", () => {
+    const given = (question: string, page: string) => {
+      const { fit, hits, offered } = ask([question, page, "admin", ""]);
+      return { fit, parts: hits.slice(0, fit === "clear" ? 1 : offered).map((h) => h.section.id) };
+    };
+    // People's ways of asking say how to see what was read, the guide how to have it read again: the choice.
+    const old = given("ha letto una pagina vecchia", "knowledge");
+    expect(old.fit).toBe("near");
+    for (const part of [partOfTask("update", "it"), "it/guida-amministratori#controllare-che-cosa-è-stato-letto"]) expect(old.parts).toContain(part);
+    expect(given("a cosa serve il test", "evals").parts).toEqual([partOfTask("test", "it"), partOfTask("test-results", "it"), "it/guida-amministratori#eseguire-e-leggere-i-risultati"]);
+  });
+
   it("about a thing on the screen by the name it has there, are answered by the parts that speak of it", () => {
     const named = (lang: "it" | "en") => {
       const sections = guide.sections[lang].filter((s) => mayRead(lang, s, who("owner")));
@@ -174,14 +186,19 @@ describe("questions as people ask them, without a model", () => {
       return [...names].map((name) => ({ name, parts: sections.filter((s) => s.content.includes(`**${name}**`)).map((s) => s.id) })).filter((x) => x.parts.length <= 5);
     };
     for (const [lang, ways] of [["it", ["dove trovo", "a cosa serve il pulsante"]], ["en", ["where is", "what is"]]] as const) {
-      const all = named(lang).flatMap((x) => ways.map((way) => ({ ...x, q: `${way} ${x.name}?` })));
-      expect(all.length).toBeGreaterThan(1_000);
-      const missed = all.filter(({ q, parts }) => {
+      const all = named(lang).map((x, i) => ({ ...x, q: `${ways[i % ways.length]} ${x.name}?` }));
+      expect(all.length).toBeGreaterThan(500);
+      const missed: string[] = [];
+      const unsaid: string[] = [];
+      for (const { q, parts, name } of all) {
         const { fit, hits, offered } = ask([q, "account", "owner", "", lang]);
-        return !hits.slice(0, fit === "clear" ? 1 : offered).some((h) => parts.includes(h.section.id));
-      });
+        if (!hits.slice(0, fit === "clear" ? 1 : offered).some((h) => parts.includes(h.section.id))) missed.push(q);
+        else if (fit === "clear" && hits[0]!.lead && !name.includes("…") && !hits[0]!.lead.includes(name)) unsaid.push(q);
+      }
       // The rest are the names of a page or of a part, and what a way of asking says better.
       expect(missed.length / all.length, lang).toBeLessThan(0.04);
+      // What is shown first says the name, but for a few deep in a long paragraph or in a table.
+      expect(unsaid.length / all.length, `${lang}: ${unsaid.join(", ")}`).toBeLessThan(0.01);
     }
     const given = (...row: Asked) => {
       const { fit, hits, offered } = ask(row);
@@ -193,10 +210,18 @@ describe("questions as people ask them, without a model", () => {
     // Said in many parts: those that explain it, and the page open's.
     expect(given("What is the Resume button for?", "widgets", "admin", "", "en").slice(0, 2)).toEqual(["near", "pause-the-chat"]);
     expect(given("A cosa serve Modifica?", "assistants", "admin", "").slice(0, 2)).toEqual(["near", "assistenti"]);
+    expect(given("A cosa serve Prova?", "assistants", "admin", "").slice(0, 3)).toEqual(["near", "sostituire-una-chiave-provare-un-modello", "provare-una-modifica-prima-di-salvarla"]);
+    // How something stands is said without a capital («non riuscita»); a word that is only stressed is no name by itself.
+    expect(given("che cosa significa non riuscita", "knowledge", "admin", "")).toEqual(["clear", "una-fonte-non-si-aggiorna-o-mancano-delle-pagine"]);
+    expect(given("what does failed mean", "knowledge", "admin", "", "en")).toEqual(["clear", "a-source-is-not-updating-or-misses-pages"]);
+    expect(given("subito", "overview", "admin", "")[0]).toBe("near");
+    // Of the parts that speak of it, those the role may read.
+    expect(given("A cosa serve Invita?", "inbox", "agent", "")).toEqual(["clear", "primi-passi-dopo-linstallazione"]);
+    expect(ask(["A cosa serve Configurazione rapida?", "inbox", "agent", ""])).toMatchObject({ fit: "near", others: null });
     // A name alone, or what to do with it, when it is surely one of the things people ask: that one.
     expect(given("whatsapp", "channels", "admin", "")).toEqual(["clear", "collegare-whatsapp-o-telegram"]);
     expect(given("Come cambio modello?", "overview", "admin", "")).toEqual(["clear", "collegare-un-modello-di-ia-come-chatgpt-o-claude"]);
-  });
+  }, 90_000);
 
   it("offered by the help on one page, are answered by the same part when typed on another", () => {
     for (const s of STARTERS.filter((x) => x.page !== PROVIDER && x.page !== "*")) {

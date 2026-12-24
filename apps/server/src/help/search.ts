@@ -357,6 +357,16 @@ function named(index: Index, question: string, language: GuideLanguage, readable
   return null;
 }
 
+/** What the guide's own words say of what is asked, on the scale of READ_WEIGHTS: how much of the question a passage of the part holds, and how well. */
+const SAID = { holds: 3.5, score: 0.23 };
+function saidIn(guide: Guide, language: GuideLanguage, question: string): (key: string) => number {
+  const said = new Map(scored(indexOf(guide, language), termsOf(question, language)).map((s) => [s.entry.section.id, { score: s.score, holds: Math.max(0, ...s.holds) }]));
+  return (key) => {
+    const own = said.get(PARTS[language].get(key) ?? "");
+    return own ? SAID.holds * own.holds + SAID.score * own.score : 0;
+  };
+}
+
 const EVERYONE: Asker = { can: () => true, provider: true };
 
 /** How much the page open says of what is asked, beside the words (asked.ts): as much as breaks a tie. */
@@ -365,6 +375,8 @@ const OPEN_PAGE = 1.2;
 const SURE = 0.8;
 /** The same when only one of the two measures puts it first, the words or the nearest phrases: it may follow a word several parts share. */
 const SURE_ALONE = 0.97;
+/** With what the guide's own words say, another part is at least this likely: the first one is not sure. */
+const OTHERWISE = 0.5;
 /** From this likely, it is known what is asked: that it is for another role, not of the page open. */
 const KNOWN = 0.6;
 /** From this likely when it is the likeliest, the question is not about the console. */
@@ -373,6 +385,8 @@ const SURE_NOT = 0.4;
 const SURE_ELSEWHERE = 0.88;
 /** Not surely one: those at least this likely may be meant, when the first is at least LEAST likely. */
 const MAY_BE = 0.08;
+/** The same beside what the guide's own words say. */
+const OFFERED = 0.04;
 const LEAST = 0.15;
 /** The most parts offered when it is not sure which one is meant. */
 const MAX_OFFERED = 3;
@@ -446,8 +460,9 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   };
   /** In the console's language, or in the other one of the guide when its words are none of it. */
   const ways = (text: string, beside = more): LikelyPart[] => {
-    const own = askedFor(text, HAN.test(text) ? "zh" : language, language, beside);
-    const likely = own.length ? own : askedFor(text, language === "it" ? "en" : "it", language, beside);
+    const other = language === "it" ? "en" : "it";
+    const own = HAN.test(text) ? askedFor(text, "zh", language, beside) : askedFor(text, language, language, beside, saidIn(guide, language, text));
+    const likely = own.length ? own : askedFor(text, other, language, beside, saidIn(guide, other, text));
     return likely.map((x) => ({ ...x, section: (x.part && index.byId.get(x.part)?.section) || null }));
   };
   // «What time does it open?» is asked of the offices, except on the page of the hours.
@@ -494,13 +509,19 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   if (!staff && other[0] && other[0].p >= (mine[0]?.p ?? 0) && other.reduce((x, y) => x + y.p, 0) >= KNOWN) return found("clear", other[0].section);
   // It points at the screen and says too little of what: what the page is for, before what it may mean.
   if (here && !goesOn && !(mine[0] && mine[0].p >= KNOWN)) add(ofPage[0]?.section);
+  // Beside what the guide's own words say: which ones may be meant.
+  const byGuide = [...mine].sort((x, y) => y.read - x.read);
   if (mine[0] && mine[0].p >= LEAST) {
-    for (const x of mine) if (x.p >= MAY_BE) add(x.section, x.p);
     // An entry of «How to» and the chapter that says more of it are one answer; two entries of a chapter are not.
     const first = mine[0].section!.id;
     const same = mine.filter(({ section }) => section!.id === first || section!.id === chapterOf(first) || chapterOf(section!.id) === first);
     const sure = same.reduce((x, y) => x + y.firstBy, 0) === 2 ? SURE : SURE_ALONE;
-    if (same.reduce((x, y) => x + y.p, 0) >= sure) return found("clear");
+    if (same.reduce((x, y) => x + y.p, 0) >= sure && (same.includes(byGuide[0]!) || byGuide[0]!.read < OTHERWISE)) {
+      for (const x of mine) if (x.p >= MAY_BE) add(x.section, x.p);
+      return found("clear");
+    }
+    add(mine[0].section, mine[0].read);
+    for (const x of byGuide) if (list.length < MAX_OFFERED && x.read >= OFFERED) add(x.section, x.read);
     // Not sure: what the page open has with the question's words in its heading may be meant too, unless it is surely one of these.
     if (list.reduce((x, y) => x + y.p, 0) < SURE_ALONE) add(byWords.filter((s) => s.headed && aboutPage(s.entry.section) && readable(s.entry.section)).sort((x, y) => y.score - x.score)[0]?.entry.section);
     return found("near");
@@ -529,7 +550,8 @@ function chapterOf(part: string): string {
 /** Two readings of the same thing as one. */
 function both(one: LikelyPart[], other: LikelyPart[]): LikelyPart[] {
   if (!other.length) return one;
-  const p = new Map(other.map((x) => [x.key, x.p]));
-  const all = one.reduce((x, y) => x + y.p * (p.get(y.key) ?? 0), 0);
-  return all ? one.map((x) => ({ ...x, p: (x.p * (p.get(x.key) ?? 0)) / all })).sort((x, y) => y.p - x.p) : one;
+  const second = new Map(other.map((x) => [x.key, x]));
+  const each = one.map((x) => ({ ...x, p: x.p * (second.get(x.key)?.p ?? 0), read: x.read * (second.get(x.key)?.read ?? 0) }));
+  const [p, read] = [each.reduce((x, y) => x + y.p, 0), each.reduce((x, y) => x + y.read, 0)];
+  return p && read ? each.map((x) => ({ ...x, p: x.p / p, read: x.read / read })).sort((x, y) => y.p - x.p) : one;
 }

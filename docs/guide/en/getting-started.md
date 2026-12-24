@@ -94,6 +94,10 @@ Everyone signs in with a personal account: with e-mail and password (owners and 
 5. You stay signed in only in that browser tab: closing the tab signs you out.
 6. To change the console language or switch between light and dark, open the menu with your name at the bottom left: **Language**, **Theme** and, with a personal account, **My account** (password, two-step verification, sessions). The same menu has **Sign out**. Until you choose one, the console speaks your browser's language if it has it (English, Italian or Chinese), else the installation's, else English.
 
+### The console's menu
+
+To sign out, press your name at the bottom of the menu, then **Sign out**. On a phone the menu opens with the **Menu** button at the top. To read with larger letters, use the browser's zoom: Ctrl and +, on a Mac Cmd and +.
+
 The menu on the left groups the pages: **Overview**; **Activity** (Inbox, Operator hours, Groups or Offices, Conversations, Insights); **Build** (Assistants, AI models, Knowledge, Actions, Playbooks, MCP servers, Quality tests); **Deploy** (Widgets, Channels, Webhooks); **Administration** (Team and sign-in, Audit log, Settings).
 
 On a computer you can give the page more room. Drag the menu's edge to make it wider or narrower; a double click on the edge gives the first width back. If you have made the browser's text larger, the first width may already be the smallest: you can widen the menu or collapse it. The button beside **Help** (**Collapse the menu**) leaves only the icons: the name of each shows when you point at it, and the same button opens the menu again. Dragging the edge all the way to the left collapses it too. With the keyboard, reach the edge with Tab: the arrow keys change the width, Enter collapses and expands. The choice stays in that browser.

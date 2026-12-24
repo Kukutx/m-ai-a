@@ -7,7 +7,7 @@
 - **All the topics are one click away**: the titles of what the person's role can do, grouped as in the guide, before
   anything is asked and whenever an answer is not sure. From a topic, one press goes back to where it is in the list.
 - **Help gives the steps first.** The guide has a new chapter, **How to**, with a sentence and two to four steps for each
-  of 47 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
+  of 48 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
   own, with a button to the page they are done on and the guide's chapter one click away.
 - **The questions Help offers have the whole answer.** Where to start, what each role can do, what the numbers on
   **Overview** and **Insights** show and how to read a test's results have entries of their own, a line for each step,

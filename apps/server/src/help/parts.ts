@@ -54,6 +54,7 @@ const ROWS: readonly (readonly [key: string, it: string, en: string])[] = [
   ["words", "I#parole-da-conoscere", "i#words-you-will-meet"],
   ["answers", "I#come-nasce-una-risposta", "i#how-a-question-is-answered"],
   ["enter", "I#accesso-alla-console", "i#signing-in-to-the-console"],
+  ["menu", "I#il-menu-della-console", "i#the-consoles-menu"],
   ["data", "P#quali-dati-vengono-trattati", "p#what-data-is-processed"],
   ["masking", "P#oscuramento-automatico-e-suoi-limiti", "p#automatic-masking-and-its-limits"],
   ["where", "P#dove-sono-conservati-i-dati", "p#where-data-is-stored"],

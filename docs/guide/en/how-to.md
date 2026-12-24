@@ -329,6 +329,17 @@ To leave it out of one assistant only, press **Edit** (the pencil) in **Assistan
 
 ## The chat on the website
 
+### Create the chat for a website (widget)
+
+Each chat on a website is a widget: it uses one assistant and has a look of its own.
+
+1. In **Widgets**, press **New widget**.
+2. Write the **Name**, choose the **Assistant** and add the website's address under **Allowed websites**.
+3. In **Appearance**, choose style and colors, then press **Create**.
+4. Copy the code and send it to whoever runs the website.
+
+You can create more than one, for example one for each website, with the same assistant too.
+
 ### Change the chat's colors
 
 The chat's color is set in the widget, and is the same on a computer and on a phone.

@@ -329,6 +329,17 @@ Per non usarla in un solo assistente, in **Assistenti** premi **Modifica** (la m
 
 ## La chat sul sito
 
+### Creare la chat per un sito (widget)
+
+Ogni chat che compare su un sito è un widget: usa un assistente e ha un aspetto tutto suo.
+
+1. In **Widget** premi **Nuovo widget**.
+2. Scrivi il **Nome**, scegli l'**Assistente** e aggiungi l'indirizzo del sito in **Siti autorizzati**.
+3. In **Aspetto** scegli stile e colori, poi premi **Crea**.
+4. Copia il codice e invialo a chi gestisce il sito.
+
+Puoi crearne più di uno, per esempio uno per sito, anche con lo stesso assistente.
+
 ### Cambiare i colori della chat
 
 Il colore della chat si cambia nel widget ed è lo stesso su computer e telefono.

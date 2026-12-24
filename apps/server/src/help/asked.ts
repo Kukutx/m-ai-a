@@ -23,6 +23,8 @@ export interface Likely {
   part: string | null;
   /** How likely it is what the question asks for: all of them make 1. */
   p: number;
+  /** The same when what the guide's own words say of it counts too: which ones to offer when it is not sure. */
+  read: number;
   /** How many of the two measures put it first (0 to 2): one alone is no sure sign. */
   firstBy: number;
   /** The question is one of the ways of asking, word for word. */
@@ -222,34 +224,43 @@ const TELLS = 4;
 
 /** How the two measures are weighed together, and what a question not about the console starts from (fitted on questions kept apart from the phrases). */
 export const WEIGHTS = { words: 0.13, near: 4.2, notAbout: 2 };
+/** The same beside what the guide's words say (fitted on the phrases, every fifth kept out in turn). */
+export const READ_WEIGHTS = { words: 0.105, near: 2.8, notAbout: 3.1 };
 
 /** From what speaks for each, how likely each is, the likeliest first. */
 function likeliest(list: Likely[]): Likely[] {
-  const top = Math.max(...list.map((x) => x.p));
-  const all = list.reduce((x, y) => x + Math.exp(y.p - top), 0);
-  return list.map((x) => ({ ...x, p: Math.exp(x.p - top) / all })).sort((x, y) => y.p - x.p);
+  const shares = (of: number[]) => {
+    const top = Math.max(...of);
+    const each = of.map((x) => Math.exp(x - top));
+    const all = each.reduce((x, y) => x + y, 0);
+    return each.map((x) => x / all);
+  };
+  const [p, read] = [shares(list.map((x) => x.p)), shares(list.map((x) => x.read))];
+  return list.map((x, i) => ({ ...x, p: p[i]!, read: read[i]! })).sort((x, y) => y.p - x.p);
 }
 
 /**
  * What a question asks for, the likeliest first; empty when its words do not say (measuresOf). `more`: what else speaks for a part of the guide or against it, on the
- * same scale (the page open, the role).
+ * same scale (the page open). `says`: what the guide's own words say of a key's part, on the scale of READ_WEIGHTS.
  */
-export function askedFor(question: string, language: AskedLanguage, guide: GuideLanguage, more: (part: string) => number = () => 0): Likely[] {
+export function askedFor(question: string, language: AskedLanguage, guide: GuideLanguage, more: (part: string) => number = () => 0, says?: (key: string) => number): Likely[] {
   const words = wordsOf(question);
   const same = waysOf(language).whole.get(said(question)) ?? [];
   if (same.length > 1 || (same.length && words.reduce((n, word) => n + (HAN.test(word) ? word.length : 1), 0) >= WHOLE_FROM))
     return likeliest(same.map((at) => {
       const key = waysOf(language).keys[at]!;
       const part = PARTS[guide].get(key) ?? null;
-      return { key, part, p: part ? more(part) * TELLS : 0, firstBy: same.length > 1 ? 1 : 2, whole: true };
+      const p = part ? more(part) * TELLS : 0;
+      return { key, part, p, read: p, firstBy: same.length > 1 ? 1 : 2, whole: true };
     }));
   const measures = measuresOf(question, language);
   const first = (by: "words" | "near") => measures.reduce<(typeof measures)[number] | undefined>((x, y) => (x && x[by] >= y[by] ? x : y), undefined)?.key;
   const firsts = [first("words"), first("near")];
   const list = measures.map(({ key, words, near }) => {
     const part = PARTS[guide].get(key) ?? null;
-    const p = WEIGHTS.words * words + WEIGHTS.near * near + (key === NOT_ABOUT ? WEIGHTS.notAbout : part ? more(part) : 0);
-    return { key, part, p, firstBy: firsts.filter((x) => x === key).length };
+    const weighed = (w: typeof WEIGHTS) => w.words * words + w.near * near + (key === NOT_ABOUT ? w.notAbout : part ? more(part) : 0);
+    const p = weighed(WEIGHTS);
+    return { key, part, p, read: says ? weighed(READ_WEIGHTS) + says(key) : p, firstBy: firsts.filter((x) => x === key).length };
   });
   return likeliest(list);
 }
