@@ -4,6 +4,7 @@ import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confi
 import { cardColumns } from "../lib/columns.js";
 import { filterField } from "../lib/filters.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
+import { fileDrop } from "../lib/fileDrop.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
@@ -1470,6 +1471,7 @@ function uploadDialog(s) {
       announce(input.validationMessage);
     });
   });
+  const chosen = fileDrop(input);
   // The files with their results in the body, under the field; the foot says only how it went, or what failed.
   const out = h("div");
   const msg = h("div", { "aria-live": "polite" });
@@ -1496,6 +1498,7 @@ function uploadDialog(s) {
           );
           try {
             const { results } = await api("POST", `/sources/${s.id}/files`, fd);
+            chosen.sent();
             const read = results.filter((r) => !r.error).length;
             const left = results.length - read;
             msg.replaceChildren(
@@ -1547,10 +1550,12 @@ function uploadDialog(s) {
         }),
     },
     field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON: at most {0} files and {1} at a time, up to {2} each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.", FILES_AT_ONCE, fmtBytes(BYTES_AT_ONCE), fmtBytes(FILE_BYTES))),
+    chosen.el,
     out,
     foot,
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
+  chosen.within(dlg, () => !reading);
   dlg.addEventListener("close", () => {
     if (reading) toast(tx("The upload to “{0}” goes on: a message will say how it went.", s.name), { tone: "info" });
     route();

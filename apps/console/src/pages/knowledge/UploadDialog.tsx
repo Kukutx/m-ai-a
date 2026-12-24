@@ -1,21 +1,25 @@
 /**
  * Upload files to a source filled by hand (views/knowledge.js uploadDialog): one request with every file chosen, and
- * the result of each, saved, unchanged or why it was not added, in words.
+ * the result of each, saved, unchanged or why it was not added, in words. Files are chosen with the button, dropped
+ * anywhere or pasted (shell/fileDrop.ts); each stands in a list with its «Remove».
  */
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { KNOWLEDGE_FILE_MAX_BYTES, KNOWLEDGE_UPLOAD_MAX_BYTES, KNOWLEDGE_UPLOAD_MAX_FILES, type FileUploadResult, type KnowledgeSource } from "@m-ai-a/protocol";
+import { X } from "lucide-react";
 import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Input } from "@m-ai-a/ui/components/input";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { cn } from "@m-ai-a/ui/lib/utils";
 import { formats } from "../../format";
 import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
+import { joinFiles, useFileDrop } from "../../shell/fileDrop";
 import { FORM_STACK, FormField } from "../../shell/form";
 import { LongText } from "../../shell/LongText";
 import { isOne } from "../../words";
@@ -46,13 +50,49 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
     if (upload.isSuccess) void queryClient.invalidateQueries({ queryKey: key("sources") });
     onClose();
   };
+  const input = React.useRef<HTMLInputElement>(null);
+  const list = React.useRef<HTMLUListElement>(null);
+  /** What a drop or a paste did not take, and what it did, read by a screen reader. */
+  const [refused, setRefused] = React.useState("");
+  const [told, setTold] = React.useState("");
+  /** The files chosen now, whichever way: the field shows how many, and results of an earlier upload go. */
+  const choose = (next: File[]) => {
+    setFiles(next);
+    setMissing(0);
+    setRefused("");
+    upload.reset();
+  };
+  /** The same from outside its own button: the field is given them too. */
+  const give = (next: File[]) => {
+    const data = new DataTransfer();
+    for (const f of next) data.items.add(f);
+    if (input.current) input.current.files = data.files;
+    choose(next);
+  };
+  const over = useFileDrop(!upload.isPending, (dropped) => {
+    // Sent already: the next ones are a new choice.
+    const now = joinFiles(upload.isSuccess ? [] : files, dropped.files, ACCEPT);
+    const taken = now.refused.length < dropped.files.length;
+    if (taken) give(now.files);
+    const why = [
+      now.refused.length ? t("Kind of file not accepted: {0}", now.refused.slice(0, 3).join(", ") + (now.refused.length > 3 ? ", …" : "")) : null,
+      dropped.folder ? t("A folder cannot be added: open it and drag its files.") : null,
+    ].filter((x) => x !== null);
+    setRefused(why.join(" "));
+    setTold([taken ? t("Files chosen: {0}", now.files.length) : null, ...why].filter(Boolean).join(". "));
+  });
+  const remove = (i: number) => {
+    give(files.filter((_, at) => at !== i));
+    // The next file's button, or the last one's; with none left, the field.
+    requestAnimationFrame(() => (list.current?.querySelectorAll("button")[Math.min(i, files.length - 2)] ?? input.current)?.focus());
+  };
   const n = files.length;
   /** Too many or too large: said as soon as they are chosen, before anything is sent. */
   const wrong = filesProblem(t, files, bytes);
 
   return (
     <Dialog open onOpenChange={(o) => o || upload.isPending || finish()}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className={cn("sm:max-w-2xl", over && "outline-(length:--focus-width) outline-ring outline-dashed")}>
         <DialogHeader>
           <DialogTitle>
             <LongText>{t("Upload to {0}", s.name)}</LongText>
@@ -77,18 +117,38 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
             {(p) => (
               <Input
                 {...p}
+                ref={input}
                 type="file"
                 required
                 multiple
                 accept={ACCEPT}
-                onChange={(e) => {
-                  setFiles([...(e.target.files ?? [])]);
-                  setMissing(0);
-                  upload.reset();
-                }}
+                onChange={(e) => choose([...(e.target.files ?? [])])}
               />
             )}
           </FormField>
+          <div className="flex flex-col gap-2">
+            {/* Not where nothing can be dragged (a phone). */}
+            <p className={cn("hidden text-sm hovers:block", over ? "font-medium text-primary" : "text-muted-foreground")}>{over ? t("Drop the files here") : t("You can also drag the files here, or paste them.")}</p>
+            {refused ? <p className="text-sm wrap-anywhere text-destructive">{refused}</p> : null}
+            {n && !upload.isSuccess ? (
+              <ul ref={list} aria-label={t("Files chosen")} className="flex max-h-60 flex-col divide-y overflow-y-auto rounded-lg border">
+                {files.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="flex items-center gap-3 py-1 ps-3 pe-1 text-sm">
+                    <span className="min-w-0 flex-1 wrap-anywhere" dir="auto">
+                      <LongText>{f.name}</LongText>
+                    </span>
+                    <span className="shrink-0 text-muted-foreground">{bytes(f.size)}</span>
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label={t("Remove {0}", f.name)} disabled={upload.isPending} onClick={() => remove(i)}>
+                      <X aria-hidden="true" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <p role="status" className="sr-only">
+              {told}
+            </p>
+          </div>
         </form>
         <div aria-live="polite" className="flex flex-col gap-3">
           {upload.isPending ? <p className="text-sm text-muted-foreground">{isOne(lang, n) ? t("Reading {0} file…", n) : t("Reading {0} files…", n)}</p> : null}

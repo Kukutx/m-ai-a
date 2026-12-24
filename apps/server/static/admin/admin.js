@@ -10,6 +10,7 @@ import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
 import { composes } from "./lib/filters.js";
+import { keepPage } from "./lib/fileDrop.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
 import { mountSide } from "./lib/side.js";
@@ -488,6 +489,7 @@ const drawAgain = async () => {
 };
 registerShell({ route: drawAgain, render });
 startTips();
+keepPage();
 // A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
 watchVersion();
 foldRows();
