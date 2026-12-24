@@ -872,10 +872,10 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       }
     }, 120_000);
 
-    it("also with its questions as an earlier version worded them, which the first run's language still replaces", async () => {
-      const { recorded } = await earlier();
-      const [before] = LANGUAGE_FILES.it.earlierSeedSuggestions;
-      expect(before).not.toEqual(LANGUAGE_FILES.it.seed.suggestions);
+    it.each(["it", "en"] as const)("also with its questions as an earlier version worded them, which the first run's language still replaces (%s)", async (lang) => {
+      const { recorded } = await earlier([], { DEFAULT_LANGUAGE: lang });
+      const [before] = LANGUAGE_FILES[lang].earlierSeedSuggestions;
+      expect(before).not.toEqual(LANGUAGE_FILES[lang].seed.suggestions);
       await a.sql`UPDATE assistants SET suggestions = ${a.sql.json(before!)}`;
       await markEarlierExamples(a.sql);
       expect(await items()).toEqual(recorded);

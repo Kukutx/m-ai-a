@@ -25,8 +25,8 @@ test("the demo page and its widget work under the page's own policy", async ({ p
   expect(box.width).toBeGreaterThan(100);
   expect(await launcher.evaluate((b) => getComputedStyle(b).borderRadius)).not.toBe("0px");
   // A suggested question of the page asks through the widget's API.
-  await page.getByRole("button", { name: /Ask “How do I embed the assistant\?”/ }).click();
-  await expect(page.locator(".ga-msg-user").last()).toContainText("How do I embed the assistant?");
+  await page.getByRole("button", { name: /Ask “How do I add the assistant to my website with one script tag\?”/ }).click();
+  await expect(page.locator(".ga-msg-user").last()).toContainText("How do I add the assistant to my website with one script tag?");
   expect(await page.evaluate(() => window.violations)).toEqual([]);
 });
 

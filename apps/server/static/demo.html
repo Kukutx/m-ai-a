@@ -34,7 +34,8 @@
   @media (prefers-color-scheme:dark){.kind{color:color-mix(in srgb,var(--accent) 55%,#fff)}}
   h1{font-size:34px;line-height:1.2;margin:0 0 12px;letter-spacing:-.02em}
   p.lead{color:var(--muted);font-size:18px;margin:0 0 28px;max-width:640px}
-  .ask{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 36px}
+  /* As wide as the lead: the open chat covers none of them on a computer. */
+  .ask{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 36px;max-width:640px}
   .ask button{font:inherit;font-size:14.5px;border:1px solid var(--border);background:var(--card);color:var(--fg);border-radius:999px;padding:7px 14px;cursor:pointer}
   .ask button:hover{border-color:var(--accent)}
   h2{font-size:15px;color:var(--muted);font-weight:600;margin:0 0 12px}
