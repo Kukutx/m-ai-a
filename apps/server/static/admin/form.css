@@ -276,3 +276,17 @@ form[data-dirty] .form-actions>.save-status{display:inline-flex}
    playbooks, MCP servers) put their box where a form tick does, without the browser's 4 px margin; so the box and its gap
    (28 px at most, for a finger) fit the room admin.css leaves beside the name, which stays by its box on a phone too. */
 label.check.parts>input{margin-inline:0}
+
+/* Files dropped or pasted (lib/fileDrop.js): the line that says it stands with the field's hint, not where nothing can be
+   dragged (a phone); the files chosen in a frame of their own, which scrolls from the sixth, each with its button. */
+.file-drop{display:grid;gap:var(--space-2)}
+.file-drop>p{margin:0}
+.file-drop>.hint{color:var(--muted);font-size:.75rem}
+@media (hover:none){.file-drop>.hint{display:none}.file-drop:not(:has(>:not([hidden],.hint))){display:none}}
+.file-list{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius-control);max-height:14rem;overflow-y:auto}
+.file-list>li{display:flex;align-items:center;gap:var(--space-3);padding:4px 4px 4px 12px;font-size:.875rem}
+.file-list>li+li{border-top:1px solid var(--border)}
+.file-list .file-name{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.file-list .small{flex:none}
+/* Files dragged over the console while the window is open: they are taken anywhere, and the window says so without moving. */
+dialog.drop-on::after{content:attr(data-drop);position:absolute;inset:0;z-index:5;display:grid;place-content:center;padding:var(--space-5);border:2px dashed var(--accent);border-radius:inherit;background:color-mix(in srgb,var(--panel) 90%,transparent);color:var(--accent);font-weight:600;text-align:center;pointer-events:none}

@@ -352,6 +352,8 @@ L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta*
 2. Sulla riga della fonte premi **Carica file**, scegli i file e premi **Carica**. Per ogni file compare «salvato», «invariato» oppure un errore.
 3. Un file con lo stesso nome sostituisce la versione precedente. I PDF scansionati vanno prima elaborati con il riconoscimento del testo (OCR). I file caricati esistono solo nel database dell'assistente: conserva gli originali.
 
+Mentre la finestra di caricamento è aperta, i file si possono anche trascinare in qualsiasi punto della pagina o incollare, con gli stessi limiti. Prima di premere **Carica** l'elenco mostra i file scelti: la × accanto a ciascuno lo toglie.
+
 ### Controllare che cosa è stato letto
 
 - **Documenti** elenca i documenti della fonte, con collegamento e data. Per una fonte manuale puoi anche incollare un testo in **Aggiungi o sostituisci un documento**.
@@ -740,7 +742,7 @@ Serve a dare alla console l'aspetto di uno strumento della tua organizzazione. L
 
 - **Nome**: compare nel menu, nella pagina di accesso e nella scheda del browser («Impostazioni · *il tuo nome*»). Al massimo 60 caratteri. Se resta vuoto, compare il nome del logo della pagina di accesso (**Nome accanto al logo** in **Pagina di accesso**), altrimenti «M-AI-A».
 - **Sottotitolo**: la riga sotto il nome. Se resta vuoto, compare «Console di amministrazione» nella lingua di ciascuno.
-- **Logo o icona**: **Scegli un'immagine…** (PNG, JPEG o WebP, fino a 200 KB; i file SVG non sono accettati). Compare accanto al nome e come icona della scheda del browser. È preferibile un'immagine quadrata; le altre forme vengono adattate su un riquadro bianco. **Rimuovi il logo** ripristina il logo della pagina di accesso (**Logo sopra i testi**) o, se manca, l'icona predefinita. Un'immagine che non si carica lascia il posto all'icona predefinita. Anche i widget possono mostrare questo logo sul pulsante e nell'intestazione (**Widget → Modifica → Icona del pulsante e dell'intestazione → Logo dell'organizzazione**).
+- **Logo o icona**: **Scegli un'immagine…** (PNG, JPEG o WebP, fino a 200 KB; i file SVG non sono accettati). Compare accanto al nome e come icona della scheda del browser. È preferibile un'immagine quadrata; le altre forme vengono adattate su un riquadro bianco. **Rimuovi il logo** ripristina il logo della pagina di accesso (**Logo sopra i testi**) o, se manca, l'icona predefinita. Un'immagine che non si carica lascia il posto all'icona predefinita. Anche i widget possono mostrare questo logo sul pulsante e nell'intestazione (**Widget → Modifica → Icona del pulsante e dell'intestazione → Logo dell'organizzazione**). È anche l'icona della console sulla schermata Home del telefono, con il **Nome** sotto; dopo una modifica il telefono può tenere quelli di prima: togli l'icona e aggiungila di nuovo.
 - **Colore principale**: pulsanti, link ed evidenziazioni. Il colore del testo sui pulsanti e una tonalità più chiara per il tema scuro vengono calcolati automaticamente. Se il colore è troppo chiaro per essere letto su fondo bianco, compare un avviso: scegli una tonalità più scura. **Predefinito** ripristina il colore del tema scelto in **Tema**.
 - **Contatto per l'assistenza**: a chi rivolgersi in caso di dubbi, ad esempio «Assistenza informatica, int. 1234». Compare nel menu dell'account e nella pagina di accesso come «Serve aiuto? …». Un indirizzo e-mail o un indirizzo `https://` diventa un link.
 

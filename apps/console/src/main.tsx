@@ -15,6 +15,7 @@ import { ApiError } from "./session/api";
 import { Opening } from "./session/Opening";
 import { pagesOf, SessionProvider, useSession } from "./session/session";
 import { SupportEnded } from "./platform/SupportEnded";
+import { keepPage } from "./shell/fileDrop";
 import { MENU_KEPT } from "./shell/menu";
 import { holdMoves } from "./shell/unsaved";
 import { watchVersion } from "./shell/update";
@@ -32,6 +33,7 @@ applyTheme(savedTheme());
 applyMenuWidth(MENU_KEPT);
 askForFonts();
 watchVersion();
+keepPage();
 
 const queryClient = new QueryClient({
   defaultOptions: {

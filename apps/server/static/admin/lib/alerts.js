@@ -334,6 +334,20 @@ if ("serviceWorker" in navigator) {
 
 // ------------------------------------------------------------------ the switch (Inbox and My account)
 
+/**
+ * An iPhone or iPad gives notifications only to a page opened from the Home screen, from iOS 16.4 on and whatever the
+ * browser: whether this one is open in a browser there, with that step still to do. An iPad says it is a Mac, with a
+ * screen one touches.
+ */
+export function needsHomeScreen(nav = navigator) {
+  if (notificationsSupported() || nav.standalone) return false;
+  const ua = nav.userAgent;
+  if (!/iPhone|iPad|iPod/.test(ua) && !(/Macintosh/.test(ua) && nav.maxTouchPoints > 1)) return false;
+  // On an older one the Home screen changes nothing.
+  const [, major, minor] = / OS (\d+)_(\d+)/.exec(ua) ?? /Version\/(\d+)\.(\d+)/.exec(ua) ?? [];
+  return !major || Number(major) > 16 || (Number(major) === 16 && Number(minor) >= 4);
+}
+
 /** Why it cannot be turned on, in words; null when it can. */
 export function blockedText() {
   if (!notificationsSupported()) return tx("This browser cannot show notifications.");
@@ -350,6 +364,19 @@ export function alertsPanel({ onChange = () => {} } = {}) {
   const note = h("p", { class: "small muted", role: "status", "aria-live": "polite" });
   const draw = () => {
     const on = alertsOn();
+    if (needsHomeScreen()) {
+      box.replaceChildren(
+        h("p", { text: tx("On an iPhone or iPad, notifications reach the console only when it is opened from the Home screen:") }),
+        h(
+          "ol",
+          { class: "alerts-steps" },
+          h("li", { text: tx("Tap Share in the browser (it may be behind «···»).") }),
+          h("li", { text: tx("Choose «Add to Home Screen».") }),
+        ),
+        h("p", { class: "muted", text: tx("Then open the console from its icon, sign in and turn on notifications here.") }),
+      );
+      return;
+    }
     const blocked = blockedText();
     const status = on
       ? h("p", {}, h("strong", { text: tx("Notifications are on for this device.") }), " ", pushActive() ? tx("They come also with the console closed, while you stay signed in here.") : tx("They come while the console is open in a tab."))

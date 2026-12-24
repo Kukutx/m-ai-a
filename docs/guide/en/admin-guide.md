@@ -352,6 +352,8 @@ The list shows **Source**, **Access** (who can read it), **Status** (**ready**, 
 2. On its row, **Upload files**, choose the files, **Upload**. Each file shows "saved", "unchanged" or an error.
 3. A file with the same name replaces the earlier version. Scanned PDFs must go through text recognition (OCR) first. Uploaded files exist only in the assistant's database: keep the originals.
 
+While the upload window is open, files can also be dragged anywhere onto the page or pasted, with the same limits. Before you press **Upload** the list shows the files chosen: the × beside each takes it away.
+
 ### Check what was read
 
 - **Documents** lists the documents of a source, with their link and date. For a manual source you can also paste a document under **Add or replace a document**.
@@ -740,7 +742,7 @@ Makes the console look like your organization's own tool. Everyone who signs in 
 
 - **Name**: shown in the menu, on the sign-in page and in the browser tab ("Settings · *your name*"). Up to 60 characters. Empty: the name of the logo on the sign-in page (**Name beside the logo** under **Sign-in page**), else "M-AI-A".
 - **Subtitle**: the line under the name. Empty shows "Admin console" in each person's language.
-- **Logo or icon**: **Choose an image…** (PNG, JPEG or WebP, up to 200 KB; SVG is not accepted). It appears next to the name and as the browser tab icon. A square image works best; other shapes are fitted on a white tile. **Remove logo** brings back the logo of the sign-in page (**Logo above the texts**), or the built-in icon without one. A picture that cannot be loaded gives way to the built-in icon. Widgets can show the same logo on their button and header (**Widgets → Edit → Icon of the button and the header → Organization logo**).
+- **Logo or icon**: **Choose an image…** (PNG, JPEG or WebP, up to 200 KB; SVG is not accepted). It appears next to the name and as the browser tab icon. A square image works best; other shapes are fitted on a white tile. **Remove logo** brings back the logo of the sign-in page (**Logo above the texts**), or the built-in icon without one. A picture that cannot be loaded gives way to the built-in icon. Widgets can show the same logo on their button and header (**Widgets → Edit → Icon of the button and the header → Organization logo**). It is also the console's icon on a phone's Home screen, with the **Name** under it; after a change a phone may keep the earlier ones: remove the icon and add it again.
 - **Accent color**: buttons, links and highlights. The text color on buttons and a lighter shade for the dark theme are worked out automatically. If the color is too light to read on white, a warning says so: choose a darker shade. **Default** brings back the colour of the theme chosen under **Theme**.
 - **Support contact**: whom to ask for help, for example "IT help desk, ext. 1234". It appears in the account menu and on the sign-in page as "Need help? …". An e-mail address or an `https://` address becomes a link.
 

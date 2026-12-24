@@ -10,6 +10,7 @@ import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
 import { composes } from "./lib/filters.js";
+import { keepPage } from "./lib/fileDrop.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
 import { mountSide } from "./lib/side.js";
@@ -17,7 +18,7 @@ import { KEY, app, brand, drawFrame, errorNotice, errorText, field, focusBack, h
 import { mountUpdate, watchVersion } from "./lib/update.js";
 import { consoleVersion } from "./lib/version.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
-import { resumeAlerts } from "./lib/alerts.js";
+import { answers, resumeAlerts } from "./lib/alerts.js";
 import { awayMark } from "./lib/presence.js";
 import { startTips } from "./lib/tip.js";
 import { leaveToast } from "./lib/saving.js";
@@ -41,7 +42,8 @@ async function route() {
   if (!me) return;
   const seq = ++routeSeq;
   const address = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
-  const asked = address || "overview";
+  // Opened from the phone's Home screen (the manifest's «#/app», http/consoleApp.ts): the requests, for who answers them.
+  const asked = address === "app" && answers() ? "inbox" : address || "overview";
   const known = Object.hasOwn(VIEWS, asked) && allowed(VIEWS[asked].perm);
   const name = known ? asked : Object.keys(VIEWS).find((v) => allowed(VIEWS[v].perm));
   const view = VIEWS[name];
@@ -495,6 +497,7 @@ const drawAgain = async () => {
 };
 registerShell({ route: drawAgain, render });
 startTips();
+keepPage();
 // A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
 watchVersion();
 foldRows();
