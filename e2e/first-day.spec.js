@@ -228,8 +228,12 @@ test("kept, the examples can be deleted from Settings, in both consoles", async 
   await expect(card).toContainText("Esempi per provare il prodotto: 1 widget, 1 assistente e 1 fonte.");
   await expect(card.getByRole("button", { name: "Tienili" })).toHaveCount(0);
   await card.getByRole("button", { name: "Elimina gli esempi" }).click();
+  // Not deleted: the page is not drawn again, which would take it to its top.
+  await card.evaluate((el) => el.setAttribute("data-same", ""));
   await page.locator("dialog[open]").getByRole("button", { name: "Annulla" }).click();
-  await expect(card).toBeVisible();
+  await expect(card.getByRole("button", { name: "Elimina gli esempi" })).toBeFocused();
+  await page.waitForTimeout(500);
+  await expect(page.locator(".set-examples[data-same]")).toBeVisible();
   // On a phone the closed card says what there is.
   const { width, height } = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -243,6 +247,8 @@ test("kept, the examples can be deleted from Settings, in both consoles", async 
   await expect(card.getByRole("button")).toHaveCount(0);
   await expect(card.getByRole("heading", { name: "Esempi" })).toBeFocused();
   await expect(card.getByRole("heading", { name: "Esempi" })).toBeInViewport();
+  // Said once: no second line comes over it.
+  await expect(page.locator(".toast-text")).toHaveCount(0);
 
   await page.goto("/console/settings");
   const field = await nextKeyField(page);

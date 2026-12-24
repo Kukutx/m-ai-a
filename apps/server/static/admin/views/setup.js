@@ -5,7 +5,7 @@ import { LANG, plural, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { leftToPublish, sentences } from "../lib/readiness.js";
 import { toast } from "../lib/saving.js";
-import { api, ApiError, busy, confirmAction, fmtNumber, h, icon, opener, showError } from "../lib/ui.js";
+import { announce, api, ApiError, busy, confirmAction, fmtNumber, h, icon, opener, showError } from "../lib/ui.js";
 import { quickStart } from "./quickstart.js";
 
 /**
@@ -112,13 +112,20 @@ export async function examplesCard() {
     onDeleted: () => {
       offer.replaceWith(h("p", { class: "small", "data-state-line": tx("Examples deleted."), text: tx("Examples deleted.") }));
       (title.querySelector("button") ?? Object.assign(title, { tabIndex: -1 })).focus({ preventScroll: true });
+      announce(tx("Examples deleted."));
     },
   });
   return h("div", { class: "card set-examples" }, title, offer);
 }
 
+/** On the Overview their place goes with them: the page is drawn again, and says so. */
+async function goneFromHere() {
+  await route();
+  toast(tx("Examples deleted."));
+}
+
 /** What the examples are, in one line, with what can be done: try them, delete them, or (not in their lasting place) keep them. */
-function examplesOffer(examples, { lasting = false, onDeleted = route } = {}) {
+function examplesOffer(examples, { lasting = false, onDeleted = goneFromHere } = {}) {
   const widgets = examples.remove.filter((x) => x.kind === "widget");
   // One is tried on its page; the example sites have one of their own, with all of them.
   const attempt = widgets.length
@@ -145,20 +152,18 @@ function examplesOffer(examples, { lasting = false, onDeleted = route } = {}) {
 
 /** Asks with the whole list of what goes, and what stays; when anything of it changed meanwhile, nothing went: asks again. */
 async function removeExamples(shown, onDeleted) {
-  let gone = false;
   for (let now = shown, changed = false; ; changed = true) {
-    if (!now?.remove.length || !(await confirmAction(tx("Delete the examples? What you changed is yours and stays. This cannot be undone."), tx("Delete the examples"), { details: listed(now, changed) }))) break;
+    // Not deleted: the page stays as it is, unless its list is no longer the one there is.
+    if (!now?.remove.length || !(await confirmAction(tx("Delete the examples? What you changed is yours and stays. This cannot be undone."), tx("Delete the examples"), { details: listed(now, changed) }))) return changed ? route() : undefined;
     try {
       await api("DELETE", `/examples?revision=${encodeURIComponent(now.revision)}`);
-      gone = true;
       break;
     } catch (err) {
       if (!(err instanceof ApiError) || err.details?.reason !== "changed") throw err;
       now = (await api("GET", "/setup")).examples;
     }
   }
-  await (gone ? onDeleted() : route());
-  if (gone) toast(tx("Examples deleted."));
+  await onDeleted();
 }
 
 const day = (iso) => new Date(iso).toLocaleDateString(LANG, { day: "numeric", month: "long", year: "numeric" });
