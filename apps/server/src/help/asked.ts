@@ -25,6 +25,8 @@ export interface Likely {
   p: number;
   /** How many of the two measures put it first (0 to 2): one alone is no sure sign. */
   firstBy: number;
+  /** The question is one of the ways of asking, word for word. */
+  whole?: boolean;
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -239,7 +241,7 @@ export function askedFor(question: string, language: AskedLanguage, guide: Guide
     return likeliest(same.map((at) => {
       const key = waysOf(language).keys[at]!;
       const part = PARTS[guide].get(key) ?? null;
-      return { key, part, p: part ? more(part) * TELLS : 0, firstBy: same.length > 1 ? 1 : 2 };
+      return { key, part, p: part ? more(part) * TELLS : 0, firstBy: same.length > 1 ? 1 : 2, whole: true };
     }));
   const measures = measuresOf(question, language);
   const first = (by: "words" | "near") => measures.reduce<(typeof measures)[number] | undefined>((x, y) => (x && x[by] >= y[by] ? x : y), undefined)?.key;

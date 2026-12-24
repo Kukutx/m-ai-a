@@ -16,6 +16,8 @@ export interface Task {
   page: string;
   /** Null: everyone signed in. */
   need: Permission | null;
+  /** Of those who hold it, only an Owner does it, or its last step: the others are told so. */
+  owner: boolean;
   /** The entry's anchor in each language. */
   anchor: Record<GuideLanguage, string>;
   /** The chapter that says more, as `<file>#<anchor>`. */
@@ -53,9 +55,11 @@ const ROWS: readonly (readonly [key: string, page: string, need: Permission | nu
   ["figures", "insights", FIGURES, "vedere-quanto-si-usa-la-chat", "see-how-much-the-chat-is-used", "A#analisi", "a#insights"],
   ["cost", "overview", FIGURES, "vedere-quanto-si-spende", "see-how-much-is-spent", "A#panoramica", "a#overview"],
   ["create", "assistants", SET, "creare-un-assistente", "create-an-assistant", "A#creare-un-assistente", "a#create-an-assistant"],
+  ["rename", "assistants", SET, "cambiare-il-nome-dellassistente", "change-the-assistants-name", "A#creare-un-assistente", "a#create-an-assistant"],
   ["welcome", "assistants", SET, "cambiare-il-messaggio-di-benvenuto-e-le-domande-suggerite", "change-the-welcome-message-and-the-suggested-questions", "A#creare-un-assistente", "a#create-an-assistant"],
   ["tone", "assistants", SET, "cambiare-il-tono-dellassistente", "change-the-assistants-tone", "A#creare-un-assistente", "a#create-an-assistant"],
   ["undo", "assistants", SET, "annullare-una-modifica-allassistente", "undo-a-change-to-the-assistant", "A#annullare-una-modifica", "a#undo-a-change"],
+  ["delete", "assistants", MANAGE, "eliminare-un-assistente-o-un-widget", "delete-an-assistant-or-a-widget", "A#assistenti", "a#assistants"],
   ["model", "models", SET, "collegare-un-modello-di-ia-come-chatgpt-o-claude", "connect-an-ai-model-such-as-chatgpt-or-claude", "A#collegare-un-modello-con-una-chiave-api", "a#connect-a-model-with-an-api-key"],
   ["test", "evals", SET, "controllare-se-lassistente-risponde-bene", "check-whether-the-assistant-answers-well", "A#creare-una-serie-di-test-e-aggiungere-le-domande", "a#create-a-test-set-and-add-questions"],
   ["website", "knowledge", WRITE, "aggiungere-un-sito-alle-fonti", "add-a-website-to-the-sources", "A#aggiungere-un-sito-web", "a#add-a-website"],
@@ -65,6 +69,7 @@ const ROWS: readonly (readonly [key: string, page: string, need: Permission | nu
   ["colors", "widgets", SET, "cambiare-i-colori-della-chat", "change-the-chats-colors", "A#aspetto-e-schermata-iniziale", "a#look-and-start-screen"],
   ["chat-logo", "widgets", SET, "mettere-il-vostro-logo-nella-chat", "put-your-logo-in-the-chat", "A#aspetto-e-schermata-iniziale", "a#look-and-start-screen"],
   ["size", "widgets", SET, "cambiare-la-dimensione-e-la-posizione-della-chat", "change-the-size-and-position-of-the-chat", "A#aspetto-e-schermata-iniziale", "a#look-and-start-screen"],
+  ["preview", "widgets", "config:read", "vedere-la-chat-prima-di-metterla-sul-sito", "see-the-chat-before-it-is-on-the-website", "A#ottenere-il-codice-e-provare", "a#get-the-code-try-it"],
   ["embed", "widgets", SET, "mettere-la-chat-sul-sito", "put-the-chat-on-the-website", "A#ottenere-il-codice-e-provare", "a#get-the-code-try-it"],
   ["missing", "widgets", SET, "controllare-perché-la-chat-non-si-vede-sul-sito", "find-out-why-the-chat-does-not-show-on-the-website", "T#la-chat-non-compare", "t#the-chat-does-not-appear"],
   ["pause", "widgets", SET, "spegnere-la-chat-per-un-periodo", "turn-the-chat-off-for-a-while", "A#sospendere-la-chat", "a#pause-the-chat"],
@@ -81,8 +86,11 @@ const ROWS: readonly (readonly [key: string, page: string, need: Permission | nu
   ["language", "account", null, "cambiare-la-lingua-o-il-tema-della-console", "change-the-consoles-language-or-theme", "I#accesso-alla-console", "i#signing-in-to-the-console"],
 ];
 
+/** Done, or finished, by an Owner alone. */
+const OWNER_DOES: ReadonlySet<string> = new Set(["delete", "keep"]);
+
 export const TASKS: readonly Task[] = ROWS.map(([key, page, need, it, en, chapterIt, chapterEn]) => ({
-  key, page, need, anchor: { it, en }, chapter: { it: refs(chapterIt)[0]!, en: refs(chapterEn)[0]! },
+  key, page, need, owner: OWNER_DOES.has(key), anchor: { it, en }, chapter: { it: refs(chapterIt)[0]!, en: refs(chapterEn)[0]! },
 }));
 
 const byId = new Map<string, Task>(TASKS.flatMap((t) => (["it", "en"] as const).map((l) => [`${l}/${HOW_TO[l]}#${t.anchor[l]}`, t] as const)));

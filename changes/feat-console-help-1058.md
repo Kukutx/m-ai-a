@@ -7,7 +7,7 @@
 - **All the topics are one click away**: the titles of what the person's role can do, grouped as in the guide, before
   anything is asked and whenever an answer is not sure. From a topic, one press goes back to where it is in the list.
 - **Help gives the steps first.** The guide has a new chapter, **How to**, with a sentence and two to four steps for each
-  of 43 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
+  of 46 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
   own, with a button to the page they are done on and the guide's chapter one click away.
 - **The questions Help offers have the whole answer.** Where to start, what each role can do, what the numbers on
   **Overview** and **Insights** show and how to read a test's results have entries of their own, a line for each step,
@@ -25,6 +25,8 @@
   for what is not about the console; the page open only settles a tie. The plainest questions are among
   them: one that may mean two things, «how do I change the logo», offers both, unless the page open says which. Inflected
   forms, typing mistakes, the name of a page alone and the names pages had before are understood.
+- **Help explains what is on the screen by its name.** «What is History for?», «where is the Preview?»: a button, a field
+  or a column the guide speaks of is answered by the parts that explain it.
 - **Help says when it is not sure, and when the guide has no answer.** It shows up to three parts to choose from, or
   says it did not find it and offers questions to start again from and all the topics, with the support contact of
   Settings. Of a question surely not about the console, such as the due date of a tax, it says that here there is only
@@ -64,6 +66,8 @@
   della guida **Come si fa**. Se continuano in una finestra, li ritrovi in cima alla finestra, sotto il titolo.
 - **Aiuto spiega da dove cominciare**, che cosa può fare ogni ruolo e che cosa mostra ogni numero di **Panoramica** e
   **Analisi**, una riga per ciascuno.
+- **Aiuto spiega ciò che vedi sullo schermo.** Scrivi per esempio «A cosa serve Cronologia?» o «Dove trovo l'Anteprima?»,
+  con il nome di un pulsante o di un campo.
 - **Guida: che cosa controllare se le notifiche non arrivano**, passo per passo, anche su Windows e Mac.
 
 ### Modifiche

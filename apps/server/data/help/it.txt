@@ -537,6 +537,7 @@ usare una risposta pronta
 modificare una risposta rapida
 
 [name]
+come cambio il nome
 come cambio il mio nome
 come cambio il nome che vedono le persone
 non voglio che si legga il mio cognome
@@ -843,6 +844,9 @@ manca l'ufficio anagrafe nell'elenco degli uffici
 inserire un nuovo reparto
 
 [find]
+come vedo le domande dei cittadini
+dove leggo che cosa chiedono le persone
+dove vedo che cosa scrivono i visitatori
 dove vedo le conversazioni
 come leggo una conversazione
 come cerco una conversazione
@@ -1312,6 +1316,95 @@ creare un assistente nuovo
 un nuovo assistente
 creare un secondo chatbot
 fare un assistente per un altro ufficio
+
+[rename]
+come cambio il nome
+cambiare il nome dell'assistente
+rinominare l'assistente
+dare un altro nome all'assistente
+come cambio il nome dell'assistente
+come rinomino l'assistente
+cambiare nome all'assistente
+vorrei chiamarlo in un altro modo
+come cambio il nome del bot
+rinominare il bot
+come cambio il titolo della chat
+il nome in cima alla chat è sbagliato
+dove si cambia il nome che appare in alto nella chat
+l'assistente ha un nome vecchio
+dare un nome all'assistente
+come do un nome al nostro assistente virtuale
+il nome dell'assistente non ci piace
+vogliamo dare all'assistente il nome del comune
+dove scrivo come si chiama l'assistente
+cambio nome assistente virtuale
+modificare il titolo della finestra della chat
+nella chat compare un nome che non è il nostro
+posso cambiare il nome del chatbot dopo averlo creato
+si può cambiare il nome all'assistente senza rifarlo
+come si chiama l'assistente e come lo cambio
+al posto di assistente virtuale vorrei un altro nome
+il nome accanto alle risposte del bot
+cambiare la scritta in alto nella finestra della chat
+ho sbagliato a scrivere il nome dell'assistente
+
+[delete]
+a chi spetta cancellare un widget
+come elimino un assistente
+come cancello un assistente
+eliminare un assistente
+come elimino un widget
+come cancello un widget
+eliminare una chat che non serve più
+vorrei eliminare l'assistente di prova
+ho creato un assistente per sbaglio
+ho creato due assistenti uguali, ne tolgo uno
+come butto via un assistente
+cancellare il bot
+togliere un assistente dall'elenco
+come tolgo un widget dalla lista
+non trovo il pulsante per eliminare l'assistente
+perché non posso eliminare un assistente
+il cestino non compare
+chi può eliminare un assistente
+che cosa succede se elimino un assistente
+che cosa succede se cancello un widget
+se elimino il widget perdo le conversazioni
+si può recuperare un assistente eliminato
+ho eliminato un assistente per errore
+eliminare definitivamente una chat
+il widget di prova non serve più, come lo elimino
+posso cancellare un widget senza perdere le conversazioni
+rimuovere un assistente vecchio
+
+[preview]
+posso vederla in una pagina di prova prima di metterla in pubblico?
+apri la prova
+dove vedo come appare la chat
+dove vedo com'è la chat
+come vedo la chat
+dove vedo l'anteprima della chat
+come vedo la chat prima di metterla sul sito
+vorrei vedere la chat come la vedono i cittadini
+come vedo il risultato
+dove posso provare la chat
+come provo la chat
+c'è una pagina di prova
+aprire la prova della chat
+posso vedere la chat senza metterla sul sito
+come si vedrà la chat ai visitatori
+vorrei fare una prova della chat
+dove si apre l'anteprima
+far vedere la chat ai colleghi prima di pubblicarla
+mostrare la chat al sindaco prima di metterla online
+ho cambiato i colori, dove vedo il risultato
+provare il widget prima della pubblicazione
+come faccio a vedere le modifiche alla chat
+anteprima della chat
+simulare la chat come un visitatore
+avere un link per provare la chat
+posso vedere come viene sul telefono
+guardare la chat finita
 
 [welcome]
 come cambio le domande suggerite
@@ -2241,7 +2334,6 @@ andare online con l'assistente
 dove trovo la riga da copiare
 integrare la chat nella pagina dei servizi
 abbiamo due siti, serve un codice diverso per ciascuno?
-posso vederla in una pagina di prova prima di metterla in pubblico?
 il fornitore del sito dice che gli serve qualcosa da inserire
 aggiungere la chat a un altro nostro dominio
 autorizzare l'indirizzo del sito prima della pubblicazione
@@ -2275,7 +2367,6 @@ chi gestisce il sito mi ha chiesto il codice della chat
 in quale punto della pagina va messo il codice
 vorrei la chat solo su alcune pagine del sito
 dove scrivo il sito su cui può comparire la chat
-apri la prova
 abbiamo rifatto il sito, devo rimettere il codice della chat?
 posso mettere la stessa chat su due siti?
 come si collega la chat al sito internet
@@ -2671,7 +2762,6 @@ differenza tra redattore e operatore
 cosa può fare un analista
 tabella dei permessi
 proprietario o amministratore, chi conta di più
-a chi spetta cancellare un widget
 quale profilo va bene per chi guarda solo i numeri
 non vedo alcune voci del menu
 livelli di accesso
@@ -3310,6 +3400,12 @@ c'è qualcosa che non funziona
 c'è un problema da qualche parte
 
 [languages]
+come aggiungo l'inglese
+come aggiungo una lingua alla chat
+come metto la chat anche in inglese
+come traduco i testi della chat
+la chat può parlare altre lingue
+come faccio la chat in due lingue
 come cambio la lingua
 come cambio la lingua della chat
 in che lingua risponde
@@ -4179,6 +4275,15 @@ la chat è online da un mese, che manutenzione le serve
 attività ricorrenti
 
 [saving]
+non trovo il pulsante salva
+dov'è il pulsante salva
+come salvo le modifiche
+come pubblico le modifiche
+quando si vedono le modifiche sul sito
+devo pubblicare dopo aver salvato
+dove si salva
+ho salvato, è già online
+quando vanno online le modifiche
 salvare è pubblicare?
 esistono le bozze
 quando si vedono le modifiche
@@ -4574,6 +4679,10 @@ la chat sa in che pagina siamo
 sa quale pagina guarda il visitatore
 
 [uninstall]
+come tolgo la chat dal sito
+come rimuovo la chat dal sito
+vogliamo togliere la chat dal sito per sempre
+togliere il codice della chat dalle pagine
 rimuovere la chat dal sito
 disinstallare tutto
 non la vogliamo più, come si leva completamente
@@ -5352,6 +5461,9 @@ non mi fa entrare
 non entro più
 
 [support]
+la chat si vede male sul telefono
+la chat è tagliata sullo schermo del telefono
+la finestra della chat è tutta storta
 chiamare l'assistenza tecnica
 a chi mi rivolgo
 cosa devo comunicare quando apro un ticket
@@ -5387,6 +5499,20 @@ a chi chiedo aiuto
 contattare l'assistenza
 
 [look]
+come cambio il font
+come cambio il carattere della chat
+posso usare il nostro carattere nella chat
+che caratteri si possono usare
+come personalizzo la chat
+come cambio l'aspetto della chat
+come cambio lo stile della chat
+come rendo la chat più bella
+come arrotondo gli angoli della chat
+come metto la chat in tema scuro
+vorrei una chat scura
+come cambio la grafica della chat
+come cambio lo sfondo della chat
+come tolgo il messaggio di invito accanto al pulsante
 icona del pulsante tondo
 mettere una mascotte sul bottone della chat
 stesso carattere del sito
@@ -5482,11 +5608,7 @@ nota della modifica, cosa ci scrivo
 impostazioni avanzate dell'assistente, le lascio stare?
 sostituire una risposta che contiene una parola bloccata
 sbaglia l'ora quando dice se siamo aperti, è il fuso?
-cambiare il nome dell'assistente
-rinominare l'assistente
-dare un altro nome all'assistente
 come si chiama l'assistente e dove lo cambio
-eliminare un assistente
 quali assistenti ci sono
 
 [overview-numbers]
@@ -6294,6 +6416,9 @@ ha lasciato una richiesta dal telefono, la mia risposta dove gli arriva
 finestra di ventiquattro ore
 
 [sources]
+cosa sono le fonti
+che cos'è una fonte
+a cosa servono le fonti
 che tipi di fonte esistono
 differenza tra sitemap e sito web
 grandezza massima di un file
@@ -7028,6 +7153,11 @@ relazione finale sull'incidente
 segnalare una vulnerabilità
 
 [chat-logo]
+come cambio l'icona della chat
+come cambio l'immagine del bot
+come cambio l'avatar dell'assistente
+come cambio la faccina della chat
+come metto la nostra mascotte nella chat
 come cambio il logo
 come metto il logo nella chat
 mettere il nostro logo nella chat
@@ -7066,6 +7196,9 @@ abbiamo rifatto il logo, come lo cambio nella chat
 l'assistente sul sito deve avere il nostro stemma
 
 [none]
+traducimi questo testo in inglese
+puoi tradurre una lettera
+mi traduci una mail
 come cucino il riso
 come lavo i vetri
 come vado in stazione

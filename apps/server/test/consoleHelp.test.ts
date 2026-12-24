@@ -443,6 +443,10 @@ describe("the help assistant's answer", () => {
     expect(colour).toMatchObject({ reason: "other_role", pages: [{ page: "widgets", open: true }], other: { name: "Cambiare i colori della chat", roles: ["owner", "admin"] } });
     const open = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "siamo aperti sabato?", lang: "it", page: null, pageId: "hours", who: who("agent") }, { timeoutMs: 5000 });
     expect(open).toMatchObject({ reason: "other_role", pages: [{ page: "hours", open: true }], other: { roles: ["owner", "admin"] } });
+    // What an Owner alone does: that role only, also to an administrator, by the entry's first sentence.
+    const erase = (role: Role) => answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "Come elimino un assistente?", lang: "it", page: null, pageId: "assistants", who: who(role) }, { timeoutMs: 5000 });
+    expect(await erase("editor")).toMatchObject({ reason: "other_role", other: { name: "Eliminare un assistente o un widget", roles: ["owner"] } });
+    expect((await erase("admin")).more[0]?.content).toMatch(/^Può farlo solo il \*\*Proprietario\*\*/);
     // Of the provider's own guide, not even that there is such a chapter.
     for (const question of ["Come si apre", "Accesso di assistenza", "Che cosa non vedi"]) {
       expect((await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question, lang: "it", page: null, who: who("owner") }, { timeoutMs: 5000 })).other, question).toBeNull();

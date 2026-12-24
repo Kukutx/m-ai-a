@@ -6,7 +6,8 @@
 import { foldLanguage, isTopicWord, searchTokens, stripAccents } from "../knowledge/tokenize.js";
 import { askedFor, NOT_ABOUT, type Likely } from "./asked.js";
 import type { Guide, GuideLanguage, GuideSection } from "./guide.js";
-import { HELP_PAGES, helpPage, mayRead, namesOf, pageTitles, partOfPage, type Asker, type HelpPage } from "./pages.js";
+import { labelled } from "./labels.js";
+import { HELP_PAGES, helpPage, mayRead, neededFor, namesOf, pageTitles, partOfPage, type Asker, type HelpPage } from "./pages.js";
 import { PARTS } from "./parts.js";
 import { rootOf } from "./roots.js";
 import { plain } from "./starters.js";
@@ -418,6 +419,26 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   // One that goes on from the question before is read with it, its own words twice («e per un file?»), unless it says enough by itself.
   const likely = goesOn && !(alone[0] && alone[0].p >= SURE) ? both(ways(`${opts.before} ${question}`), terms.length ? alone : []) : alone;
   const top = likely[0];
+  // A thing on the screen, by the name it has there («what is History for?»): the parts that speak of it, those that explain it first.
+  const speak = goesOn || clock || top?.whole ? null : labelled(guide.sections[language], question, !top?.section || top.p < SURE);
+  if (speak?.size && !(top?.section && top.p >= KNOWN && speak.has(top.section.id))) {
+    const all = [...speak].map(([id, explains]) => ({ entry: index.byId.get(id)!, explains })).filter((x) => readable(x.entry.section));
+    // Of a name many parts have, those that explain it and those of the page open; never what goes wrong with something else.
+    const many = all.length > MAX_SPEAK;
+    const close = many ? all.filter((x) => aboutPage(x.entry.section) || (x.explains && !TROUBLE.test(x.entry.section.id))) : all;
+    if (close.length) {
+      const says = (x: (typeof close)[number]) => wordsOf.get(x.entry)!.score + (x.explains ? EXPLAINS : 0) + aboutPage(x.entry.section);
+      close.sort((x, y) => says(y) - says(x));
+      const one = !many && (close.length === 1 || close.filter((x) => x.explains).length === 1);
+      const meant = likely.find((x) => x.section && readable(x.section) && x.p >= (many ? LEAST : KNOWN));
+      if (many && meant && meant.p >= KNOWN) add(meant.section, meant.p);
+      add(close[0]!.entry.section, one ? 1 : KNOWN);
+      if (one && !meant) return found("clear");
+      if (!one) add(close[1]?.entry.section, MAY_BE);
+      add(meant?.section ?? close[2]?.entry.section, MAY_BE);
+      return found("near");
+    }
+  }
   // No subject of its own («come si fa?»), or about «this»: the page open. Of a Chinese one, whose words are not told apart, only «this».
   const said = top !== undefined && top.section !== null && top.p >= (HAN.test(question) ? KNOWN : SURE_ALONE);
   if (page && !goesOn && !terms.length && !said && (here || (!HAN.test(question) && ASKS.test(question)))) {
@@ -448,6 +469,12 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   if (!clock) for (const s of best.slice(0, MAX_OFFERED)) add(s.entry.section);
   return found(list.length ? "near" : "none");
 }
+
+/** The most parts a name on the screen may be in to say what is asked («Edit» is in half of them). */
+const MAX_SPEAK = 5;
+const TROUBLE = /\/(?:problemi-e-soluzioni|troubleshooting)(?:#|$)/;
+/** How much more a part says of a thing it explains than one that only names it. */
+const EXPLAINS = 4;
 
 type LikelyPart = Likely & { section: GuideSection | null };
 

@@ -82,6 +82,17 @@ export const WHERE_IS =
 export const HOW_TO =
   /^\s*(?:come\s+(?:faccio|facciamo|si\s+fa|fare|posso|possiamo)\s+(?:(?:a|per)\s+)?|(?:vorrei|vorremmo|voglio|vogliamo|devo|dobbiamo)\s+|how\s+(?:do|can|could|should)\s+(?:i|we)\s+|how\s+to\s+|(?:i|we)\s+(?:want|need)\s+to\s+)/iu;
 
+/** What is asked of a thing on the screen by its name, before the name or after it («what is … for», «a cosa serve …»). */
+export const NAMED_THING =
+  /^\s*(?:(?:dove|come)\s+(?:si\s+)?(?:sono|trov\p{L}+|sta(?:nno)?|ved\p{L}+|us\p{L}+|funziona(?:no)?|cambi\p{L}+|modific\p{L}+|impost\p{L}+|attiv\p{L}+|premo|clicco)|dov['’]\s?è|(?:a\s+)?(?:che\s+)?(?:cosa|che)\s+serv(?:e|ono)|(?:che\s+)?cos['’]\s?è|(?:che\s+)?(?:cosa|che)\s+(?:è|sono|fa(?:nno)?|indica(?:no)?|significa(?:no)?|vuol\s+dire|vogliono\s+dire)|where(?:['’]s|\s+(?:is|are|do\s+(?:i|we)\s+find|can\s+(?:i|we)\s+find))|what(?:['’]s|\s+(?:is|are|does|do))|how\s+(?:do|can)\s+(?:i|we)\s+(?:use|change|set|open|find)|how\s+does)(?=[^\p{L}])|(?:\s+(?:a\s+(?:che\s+)?cosa\s+serve|(?:che\s+)?cos['’]\s?è|(?:che\s+)?cosa\s+(?:significa|vuol\s+dire|fa)|for|mean|do|work))?(?:\s+(?:qui|in\s+questa\s+pagina|here|on\s+this\s+page))?\s*[?？.!]*\s*$/giu;
+
+/** To do something with it is asked, not what it is or where. */
+export const TO_DO = /^(?:come\s+(?!funziona)|how\s+(?!does))/iu;
+
+/** What kind of thing it is, said beside its name («the History button»). */
+export const THING =
+  /^(?:il|lo|la|l['’]|i|gli|le|the)?\s*(?:pulsant[ei]|bottone|tasto|camp[oi]|voc[ei]|sched[ae]|sezion[ei]|finestra|casell[ae]|colonn[ae]|opzion[ei]|parte|riga|menu|menù|impostazione|funzione|scritta|button|field|tab|section|window|box|column|option|setting|entry)\s+(?:de(?:l|lla|llo|i|gli|lle)\s+|dell['’]\s*)?|\s+(?:button|field|tab|section|window|box|column|option|setting|entry|menu)\s*[?？.!]*\s*$/iu;
+
 /** How a question that goes on from the one before begins («e per il telefono?», "and on the phone?"). */
 export const GOES_ON = /^\s*(?:(?:e|ed|ma|poi|oppure|invece|and|but|or|then|what\s+about|how\s+about)(?=[\s,])|那|还有|如果)/iu;
 

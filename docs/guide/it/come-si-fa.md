@@ -231,6 +231,14 @@ Bastano pochi campi; il resto si può cambiare dopo.
 
 Per farlo comparire sul sito serve poi un widget, che si crea in **Widget** con **Nuovo widget**.
 
+### Cambiare il nome dell'assistente
+
+È il nome che le persone leggono in cima alla chat e accanto alle risposte.
+
+1. In **Assistenti** premi **Modifica** (la matita) sulla riga dell'assistente.
+2. Scrivi il nuovo **Nome**.
+3. Premi **Salva**.
+
 ### Cambiare il messaggio di benvenuto e le domande suggerite
 
 Sono i testi che la persona legge appena apre la chat.
@@ -255,6 +263,16 @@ Ogni salvataggio è una versione: puoi tornare alle impostazioni di prima.
 1. In **Assistenti** premi **Cronologia** (l'orologio) sulla riga dell'assistente.
 2. **Confronta** mostra che cosa è cambiato.
 3. Premi **Ripristina** sulla versione che vuoi rimettere.
+
+### Eliminare un assistente o un widget
+
+Può farlo solo il **Proprietario**, e non si può annullare.
+
+1. Per un assistente, in **Assistenti** premi **Elimina** (il cestino) sulla sua riga.
+2. Per un widget, cioè una chat sola, in **Widget** premi ⋯ sulla sua riga, poi **Elimina**.
+3. Leggi che cosa sparisce insieme e conferma con **Elimina**.
+
+Con un assistente spariscono anche i suoi widget e le loro conversazioni. Se la chat deve fermarsi solo per un periodo, in **Widget** premi invece **Sospendi** (le due barrette): non si perde nulla.
 
 ### Collegare un modello di IA come ChatGPT o Claude
 
@@ -338,6 +356,15 @@ Se la chat è troppo piccola o copre qualcosa, cambia le misure o spostala.
 2. In **Aspetto** scegli la **Dimensione del testo**.
 3. In **Pulsante e invito** scegli la **Dimensione del pulsante** e la **Posizione**.
 4. Guarda l'**Anteprima** e premi **Salva**.
+
+### Vedere la chat prima di metterla sul sito
+
+Una pagina di prova la mostra com'è, con i suoi colori e le sue risposte.
+
+1. In **Widget** premi ⋯ sulla riga della chat, poi **Apri la prova**.
+2. Apri la chat e fai qualche domanda, come farebbe un visitatore.
+
+Mentre ne cambi l'aspetto, l'**Anteprima** accanto al modulo lo mostra subito.
 
 ### Mettere la chat sul sito
 

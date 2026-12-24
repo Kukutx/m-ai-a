@@ -320,6 +320,7 @@ use a canned reply
 edit a quick reply
 
 [name]
+how do I change the name
 how do I change my name
 visitors see my full name and I'd rather they didn't
 use a nickname when I answer
@@ -497,6 +498,8 @@ add the school office
 new department
 
 [find]
+where do I see what people ask
+how do I see the visitors' questions
 where do I see the conversations
 how do I read a conversation
 how do I search the conversations
@@ -777,6 +780,77 @@ I want to make a new assistant without touching the old one
 make another bot
 add another bot
 a second assistant
+
+[rename]
+how do I change the name
+rename the assistant
+change the assistant's name
+how do I change the assistant's name
+how do I rename the assistant
+rename the bot
+change the name of the bot
+how do I change the chat's title
+the name at the top of the chat is wrong
+where do I change the name shown at the top of the chat
+give the assistant a name
+we do not like the assistant's name
+I want to call it something else
+the assistant has an old name
+can I change the chatbot's name after creating it
+change the title of the chat window
+the name beside the bot's answers
+I misspelled the assistant's name
+where do I write what the assistant is called
+can the assistant have another name without making a new one
+the chat shows a name that is not ours
+
+[delete]
+who is allowed to delete a widget
+how do I delete an assistant
+how do I remove an assistant
+delete an assistant
+how do I delete a widget
+how do I remove a widget
+I want to delete the test assistant
+I created an assistant by mistake
+I made two assistants, how do I remove one
+get rid of an assistant
+delete the bot
+I cannot find the button to delete the assistant
+why can't I delete an assistant
+the bin does not show
+who can delete an assistant
+what happens if I delete an assistant
+what happens if I delete a widget
+do I lose the conversations if I delete the widget
+can a deleted assistant be recovered
+I deleted an assistant by mistake
+delete a chat for good
+the test widget is no longer needed, how do I delete it
+remove an old assistant
+
+[preview]
+see the chat in a trial page before it goes public
+where do I see what the chat looks like
+how do I see the chat
+where is the chat's preview
+how do I see the chat before it is on the website
+I want to see the chat as visitors see it
+how do I see the result
+where can I try the chat
+how do I try the chat
+is there a test page
+open the chat's test page
+can I see the chat without putting it on the website
+how will the chat look to visitors
+I changed the colors, where do I see the result
+try the widget before publishing
+show the chat to colleagues before it goes live
+preview of the chat
+a link to try the chat
+can I see how it looks on a phone
+look at the finished chat
+where does the preview open
 
 [welcome]
 how do I change the welcome message
@@ -1284,7 +1358,6 @@ make the bubble appear on the school's site for the first time
 show the chat on a second domain
 add the site address to the allowed list
 our site runs on a CMS, where does the chat tag go
-see the chat in a trial page before it goes public
 put the robot online
 I want it only on some pages of the site, not all
 copy the line for the web agency
@@ -1539,7 +1612,6 @@ what can only the owner do
 difference between editor and agent
 why does my coworker have more menu items than I do
 I only look after the texts, what should I be
-who is allowed to delete a widget
 table of permissions
 what am I allowed to do with my profile
 the press officer needs statistics and nothing else, which role
@@ -1894,6 +1966,11 @@ what does the warning on the overview mean
 overview alerts
 
 [languages]
+how do I add English to the chat
+how do I add a language to the chat
+how do I translate the chat's texts
+can the chat speak other languages
+how do I make the chat bilingual
 how do I change the language
 how do I change the chat's language
 which language does it answer in
@@ -2518,6 +2595,12 @@ which jobs come back every week
 how many hours should we plan for running this
 
 [saving]
+I cannot find the save button
+where is the save button
+how do I save my changes
+how do I publish the changes
+when do my changes show on the website
+I saved, is it live already
 do my changes go live straight away
 is there a draft mode
 what happens when I press save
@@ -2781,6 +2864,9 @@ does the robot see the title of the page
 does the chat know the page
 
 [uninstall]
+how do I remove the chat from the website
+how do I take the chat off the website
+we want the chat off our website for good
 remove the chat for good
 delete the script tag
 uninstall the widget
@@ -3300,6 +3386,8 @@ what does this message in the console mean
 five wrong codes and I'm back at the start of the login
 
 [support]
+the chat looks broken on the phone
+the chat is cut off on a phone's screen
 when should I call support
 what do I send to the technicians
 who do I contact if nothing works
@@ -3324,6 +3412,16 @@ call technical support
 who do I ask for help
 
 [look]
+how do I change the font
+can I use our own font in the chat
+how do I customize the chat
+how do I change the look of the chat
+how do I change the chat's style
+how do I make the chat look nicer
+how do I round the chat's corners
+how do I make the chat dark
+how do I change the chat's background
+how do I remove the invitation beside the button
 mascot on the button
 small round photo beside each answer
 headset icon, not the bubble
@@ -3393,8 +3491,6 @@ replace an answer that contains a forbidden word
 let the assistant follow a playbook we've written
 what do we call it so that people understand what it's for
 time zone field in the assistant's form
-rename the assistant
-change the assistant's name
 which assistants do we have
 
 [overview-numbers]
@@ -3994,6 +4090,9 @@ typical errors with the messaging channels
 only the owner can delete a channel?
 
 [sources]
+what are sources
+what is a source
+what are the sources for
 which kind of source do I pick
 biggest file I can uplaod
 accepted file formats
@@ -4515,6 +4614,10 @@ a whole example on the chatbot that our school can publish under privacy
 sample privacy text
 
 [chat-logo]
+how do I change the chat's icon
+how do I change the bot's picture
+how do I change the assistant's avatar
+how do I put our mascot in the chat
 how do I change the logo
 how do I put our logo in the chat
 put our logo on the chat
@@ -4539,6 +4642,8 @@ the school's logo in the chat header
 we have a new logo, change it in the chat too
 
 [none]
+translate this text into French
+can you translate a letter for me
 how do I clean the windows
 how do I get to the station
 how do I play chess

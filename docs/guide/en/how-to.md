@@ -231,6 +231,14 @@ A few fields are enough; the rest can be changed later.
 
 To show it on the website it then needs a widget, created in **Widgets** with **New widget**.
 
+### Change the assistant's name
+
+It is the name people read at the top of the chat and beside the answers.
+
+1. In **Assistants**, press **Edit** (the pencil) on the assistant's row.
+2. Write the new **Name**.
+3. Press **Save**.
+
 ### Change the welcome message and the suggested questions
 
 They are what a person reads as soon as the chat opens.
@@ -255,6 +263,16 @@ Every save is a version: you can go back to the settings of before.
 1. In **Assistants**, press **History** (the clock) on the assistant's row.
 2. **Compare** shows what changed.
 3. Press **Restore** on the version you want back.
+
+### Delete an assistant or a widget
+
+Only an **Owner** can do it, and it cannot be undone.
+
+1. For an assistant, in **Assistants**, press **Delete** (the bin) on its row.
+2. For a widget, that is one chat, in **Widgets**, press ⋯ on its row, then **Delete**.
+3. Read what goes with it and confirm with **Delete**.
+
+An assistant takes its widgets and their conversations with it. If the chat only has to stop for a while, press **Pause** (the two bars) in **Widgets** instead: nothing is lost.
 
 ### Connect an AI model such as ChatGPT or Claude
 
@@ -338,6 +356,15 @@ If the chat is too small or covers something, change its size or move it.
 2. In **Appearance**, choose the **Text size**.
 3. In **Button and hint**, choose the **Button size** and the **Position**.
 4. Look at the **Preview** and press **Save**.
+
+### See the chat before it is on the website
+
+A test page shows it as it is, with its colors and its answers.
+
+1. In **Widgets**, press ⋯ on the chat's row, then **Try**.
+2. Open the chat and ask a few questions, as a visitor would.
+
+While you change its look, the **Preview** beside the form shows it at once.
 
 ### Put the chat on the website
 

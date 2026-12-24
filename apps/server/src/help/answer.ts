@@ -12,6 +12,7 @@ import { guideLanguage, type Guide, type GuideSection } from "./guide.js";
 import { HELP_PAGES, helpPage, linkTo, mayRead, neededFor, pageOfPart, pagesNamed, pageTitles, rolesWith, type Asker, type HelpPage } from "./pages.js";
 import { findParts, wholePart, type Fit, type GuideHit } from "./search.js";
 import { PROVIDER, starterPart, startersFor } from "./starters.js";
+import { taskOf } from "./tasks.js";
 import { restsOn, tidyAnswer, titleNamed } from "./tidy.js";
 import { entriesOf, topicNamed } from "./topics.js";
 import { ANOTHER, onlyThanks } from "./words.js";
@@ -193,7 +194,7 @@ export async function answerHelp(
     const need = neededFor(language, section);
     if (!need || need === "provider" || q.who.provider) return notFound();
     const its = pageOfPart(language, section);
-    return { ...nothing, reason: "other_role", found: "nothing", other: { name: section.path.at(-1) ?? section.guide, roles: rolesWith(need) }, pages: its?.open && q.who.can(its.open) ? [linkTo(its, q.who)] : [] };
+    return { ...nothing, reason: "other_role", found: "nothing", other: { name: section.path.at(-1) ?? section.guide, roles: taskOf(section.id)?.owner ? ["owner"] : rolesWith(need) }, pages: its?.open && q.who.can(its.open) ? [linkTo(its, q.who)] : [] };
   };
   /** An entry of «How to», in the guide's own words: nothing kept it from being the answer. */
   const entry = (section: GuideSection): HelpAnswer => {

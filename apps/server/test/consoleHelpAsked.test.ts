@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
 import { askedFor, measuresOf, NOT_ABOUT, phrasesOf } from "../src/help/asked.js";
 import { guideLanguage, loadGuide, resolveGuideDir } from "../src/help/guide.js";
-import { HELP_PAGES, namesOf, type Asker } from "../src/help/pages.js";
+import { HELP_PAGES, mayRead, namesOf, type Asker } from "../src/help/pages.js";
 import { PARTS } from "../src/help/parts.js";
 import { findParts } from "../src/help/search.js";
 import { PROVIDER, STARTERS, starterPart } from "../src/help/starters.js";
@@ -165,6 +165,37 @@ describe("questions as people ask them, without a model", () => {
       });
       expect(other.map(({ q }) => q), lang).toEqual([]);
     }
+  });
+
+  it("about a thing on the screen by the name it has there, are answered by the parts that speak of it", () => {
+    const named = (lang: "it" | "en") => {
+      const sections = guide.sections[lang].filter((s) => mayRead(lang, s, who("owner")));
+      const names = new Set(sections.flatMap((s) => [...s.content.matchAll(/\*\*(\p{Lu}[^*\n→]{2,60})\*\*/gu)].map((m) => m[1]!)));
+      return [...names].map((name) => ({ name, parts: sections.filter((s) => s.content.includes(`**${name}**`)).map((s) => s.id) })).filter((x) => x.parts.length <= 5);
+    };
+    for (const [lang, ways] of [["it", ["dove trovo", "a cosa serve il pulsante"]], ["en", ["where is", "what is"]]] as const) {
+      const all = named(lang).flatMap((x) => ways.map((way) => ({ ...x, q: `${way} ${x.name}?` })));
+      expect(all.length).toBeGreaterThan(1_000);
+      const missed = all.filter(({ q, parts }) => {
+        const { fit, hits, offered } = ask([q, "account", "owner", "", lang]);
+        return !hits.slice(0, fit === "clear" ? 1 : offered).some((h) => parts.includes(h.section.id));
+      });
+      // The rest are the names of a page or of a part, and what a way of asking says better.
+      expect(missed.length / all.length, lang).toBeLessThan(0.04);
+    }
+    const given = (...row: Asked) => {
+      const { fit, hits, offered } = ask(row);
+      return [fit, ...hits.slice(0, fit === "clear" ? 1 : offered).map((h) => h.section.id.split("#")[1])];
+    };
+    // One part explains it: the answer. A past conversation is a history too, so where it is may be either.
+    expect(given("A cosa serve la Cronologia?", "assistants", "admin", "")).toEqual(["clear", "annullare-una-modifica"]);
+    expect(given("Dove trovo la Cronologia?", "assistants", "admin", "")).toEqual(["near", "annullare-una-modifica", "trovare-e-leggere-una-conversazione"]);
+    // Said in many parts: those that explain it, and the page open's.
+    expect(given("What is the Resume button for?", "widgets", "admin", "", "en").slice(0, 2)).toEqual(["near", "pause-the-chat"]);
+    expect(given("A cosa serve Modifica?", "assistants", "admin", "").slice(0, 2)).toEqual(["near", "assistenti"]);
+    // A name alone, or what to do with it, when it is surely one of the things people ask: that one.
+    expect(given("whatsapp", "channels", "admin", "")).toEqual(["clear", "collegare-whatsapp-o-telegram"]);
+    expect(given("Come cambio modello?", "overview", "admin", "")).toEqual(["clear", "collegare-un-modello-di-ia-come-chatgpt-o-claude"]);
   });
 
   it("offered by the help on one page, are answered by the same part when typed on another", () => {
