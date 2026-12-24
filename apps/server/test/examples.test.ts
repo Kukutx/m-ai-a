@@ -117,6 +117,41 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect((await remove(s.examples!.revision, viewer.token)).body.error?.details ?? {}).toMatchObject({ reason: "owner_only" });
   }, 60_000);
 
+  it("a try of an example is in none of the Overview's figures; the same question on a site of theirs is", async () => {
+    a = await installed();
+    const { widget, assistant } = await first();
+    const site = (await a.admin("POST", "/widgets", { name: "Sito", assistantId: assistant.id, allowedOrigins: ["https://www.example.org"] })).body.widget;
+    /** A question nobody could answer, marked as wrong, and one that failed. */
+    const asked = async (widgetId: string) => {
+      const conversation = await chat(widgetId, assistant.id);
+      for (const [i, status] of ["completed", "failed"].entries()) {
+        const [q, r, m] = ["q", "r", "m"].map((x) => `${x}_${widgetId.slice(-8)}_${i}`);
+        await a.sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status) VALUES (${q!}, ${a.tenant}, ${conversation.id}, 'user', ${`Domanda ${i}?`}, 'complete')`;
+        await a.sql`INSERT INTO runs (id, tenant_id, widget_id, conversation_id, model_alias, assistant_version, user_message_id, status, unanswered)
+          VALUES (${r!}, ${a.tenant}, ${widgetId}, ${conversation.id}, 'standard', 1, ${q!}, ${status}, ${status === "completed"})`;
+        await a.sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, feedback) VALUES (${m!}, ${a.tenant}, ${conversation.id}, 'assistant', 'Non lo so.', 'complete', 'down')`;
+      }
+    };
+    const figures = async (token = a.owner) => {
+      const { body } = await a.call(token, "GET", "/overview?days=7");
+      const { conversations, questions, unanswered, feedbackDown } = body.current;
+      const { knowledgeGaps, downvoted, failedAnswers, failedSources } = body.attention;
+      return { conversations, questions, unanswered, feedbackDown, days: body.daily.reduce((n: number, d: any) => n + d.conversations, 0), knowledgeGaps, downvoted, failedAnswers, failedSources: failedSources.length };
+    };
+    const none = { conversations: 0, questions: 0, unanswered: 0, feedbackDown: 0, days: 0, knowledgeGaps: 0, downvoted: 0, failedAnswers: 0, failedSources: 0 };
+    await asked(widget.id);
+    await a.sql`UPDATE knowledge_sources SET status = 'failed', last_error = 'x' WHERE tenant_id = ${a.tenant}`;
+    expect(await figures()).toEqual(none);
+    // Nor for somebody who works on that site and on theirs.
+    const limited = await a.user("editor", "editor@example.org", a.tenant);
+    await a.sql`UPDATE console_users SET widget_scope = ${[widget.id, site.id]} WHERE email = 'editor@example.org'`;
+    expect(await figures(limited.token)).toEqual(none);
+    await asked(site.id);
+    const one = await figures();
+    expect(one).toMatchObject({ conversations: 1, days: 1, questions: 2, unanswered: 1, feedbackDown: 2, knowledgeGaps: 1, downvoted: 2, failedAnswers: 1, failedSources: 0 });
+    expect(await figures(limited.token)).toEqual(one);
+  }, 60_000);
+
   it("an assistant with the texts the installer gave is the organization's own; its trial source and widget are not", async () => {
     a = await installed({ args: ["--greeting", "Buongiorno, come posso aiutarla?"] });
     expect((await items()).map((x) => x.split(" ")[0])).toEqual(["source", "widget"]);
