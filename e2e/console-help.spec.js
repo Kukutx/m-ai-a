@@ -2,6 +2,7 @@
 // installed (here without a model connection of the organisation's own, so with the guide's own steps), beside a page that
 // stays usable, on a desktop and on a phone with large text; and the notice of what changed in the version installed, once per person.
 import { expect, expectAccessible, openPage, signInAs, test } from "./helpers.js";
+import { pageBeside } from "./menu-place.js";
 
 const ask = async (page, question) => {
   const box = page.locator(".help-panel #help-q");
@@ -175,15 +176,7 @@ test("between a phone and a computer the page stands in the room beside Help, no
       const label = `${view}, ${width}`;
       const from = (await panel.boundingBox()).x;
       expect(from, label).toBe(width - 340);
-      const seen = await page.locator("main").evaluate((el) => ({
-        page: document.documentElement.scrollWidth - innerWidth,
-        right: el.getBoundingClientRect().right,
-        // What can be pressed, but in a table that scrolls by itself.
-        past: [...el.querySelectorAll("a, button, input, select, textarea")].filter((x) => x.checkVisibility() && x.getClientRects().length).map((x) => [x.textContent.trim().slice(0, 30), Math.round(x.getBoundingClientRect().right)]),
-      }));
-      expect(seen.page, label).toBeLessThanOrEqual(0);
-      expect(seen.right, label).toBeLessThanOrEqual(from);
-      expect(seen.past.filter(([, right]) => right > from + 1), label).toEqual([]);
+      expect(await pageBeside(page, "main", from), label).toEqual({ wider: false, under: false, past: [] });
     }
     await page.locator(".mobilebar .help-open").click();
     await expect(panel).toBeHidden();
@@ -294,7 +287,7 @@ test.describe("on a small phone with larger text", () => {
     const field = panel.locator("#help-q");
     expect(await field.evaluate((el) => (el.clientHeight - parseFloat(getComputedStyle(el).paddingTop) - parseFloat(getComputedStyle(el).paddingBottom)) / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThan(1.5);
     await panel.locator(".help-topics > summary").tap();
-    await panel.locator(".help-topic").first().tap();
+    await panel.locator(".help-topic").filter({ hasText: "Cambiare i colori della chat" }).tap();
     await expect(panel.locator(".help-first")).toBeVisible();
     for (const what of [".help-back", ".help-from > summary", ".help-new", ".help-close", ".help-ask .btn"]) expect((await panel.locator(what).first().boundingBox()).height, what).toBeGreaterThanOrEqual(44);
   });

@@ -30,10 +30,6 @@
 .help-topics ul{display:grid;margin:0;padding:0;list-style:none}
 .help-topic{justify-content:flex-start;width:100%;min-height:2.25rem;padding-inline:8px;text-align:start;white-space:normal;font-weight:400}
 .help-topics .btn{color:var(--accent)}
-@media (pointer:coarse){
-  :is(.help-topic,.help-back){min-height:2.75rem}
-  :is(.help-topics,.help-from)>summary{padding-block:calc((2.75rem - 1lh) / 2)}
-}
 .help-starter{justify-content:flex-start;width:100%;min-height:2.75rem;text-align:start;white-space:normal;font-weight:500;color:var(--accent)}
 .help-turn+.help-turn{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--border)}
 /* Room under the last question, so it can stand at the top while its answer comes. */
@@ -74,6 +70,11 @@
 .help-place small{font-size:.75rem;font-weight:400}
 .help-part>.help-text{padding:10px 12px}
 .help-ask{display:flex;align-items:flex-end;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-top:1px solid var(--border)}
+/* As tall as a finger needs. */
+@media (pointer:coarse){
+  :is(.help-topic,.help-back){min-height:2.75rem}
+  :is(.help-topics,.help-from)>summary{box-sizing:border-box;min-height:2.75rem;padding-block:calc((2.75rem - 1lh) / 2)}
+}
 /* As tall as what is written, up to six lines. */
 .help-ask textarea{flex:1;min-width:0;min-height:2.75rem;max-height:9.5rem;padding-block:calc(1.375rem - .5lh - var(--control-border));resize:none;field-sizing:content;box-sizing:border-box}
 .help-ask .btn{min-height:2.75rem;flex:none}

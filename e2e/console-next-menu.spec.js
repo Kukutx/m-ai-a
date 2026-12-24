@@ -3,7 +3,7 @@
 // open now.
 import AxeBuilder from "@axe-core/playwright";
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, titlePlaces, watchBack } from "./menu-place.js";
+import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, pageBeside, titlePlaces, watchBack } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -273,8 +273,9 @@ test("the page moves once as Help opens and once as it closes, in both consoles"
   await expectOneMove(CLASSIC, "classic console");
 });
 
-for (const frame of [true, false]) {
-  test(`with the frame ${frame ? "on" : "off"}, pressed again in the same place Help closes, in both consoles`, async ({ page, request }) => {
+// The account's card has two lines, or three with the organization's: on the rail it is as tall as its picture either way.
+for (const [frame, lines] of [[true, 2], [false, 2], [false, 3]]) {
+  test(`with the frame ${frame ? "on" : "off"} and a card of ${lines} lines, pressed again in the same place Help closes, in both consoles`, async ({ page, request }) => {
     const expectClosedAgain = async (where, console) => {
       for (const [width, height] of [[1526, 790], [1366, 768]]) {
         await page.setViewportSize({ width, height });
@@ -285,8 +286,10 @@ for (const frame of [true, false]) {
         await press();
         await expect(panel, label).toBeVisible();
         await expect(fold, label).toHaveAttribute("aria-expanded", "false");
-        // The menu is at rest, folded.
+        // The menu is at rest, folded: Help is where it was.
         await page.waitForTimeout(300);
+        const now = await page.locator(where.help).locator("svg").first().boundingBox();
+        expect(Math.abs(now.y - icon.y), label).toBeLessThanOrEqual(1);
         await press();
         await expect(panel, label).toBeHidden();
         await expect(fold, label).toHaveAttribute("aria-expanded", "true");
@@ -294,6 +297,7 @@ for (const frame of [true, false]) {
       }
     };
     await setFrame(request, frame);
+    if (lines === 3) for (const where of [APP, CLASSIC]) await asPersonAnswering(page, where, "admin");
     await signIn(page);
     await expectClosedAgain(APP, "new console");
     await page.goto(`${origin}/admin/`);
@@ -304,19 +308,19 @@ for (const frame of [true, false]) {
   });
 }
 
-test("Help covers the page up to 640 px, and is beside it in a wider window", async ({ page, request }) => {
+test("Help covers the page up to 720 px, and is beside it in a wider window", async ({ page, request }) => {
   await setFrame(request, false);
-  await page.setViewportSize({ width: 639, height: 800 });
+  await page.setViewportSize({ width: 719, height: 800 });
   await signIn(page);
   await page.locator("header").getByRole("button", { name: "Help" }).click();
   const panel = page.getByRole("complementary", { name: "Help" });
   await expect(panel.getByLabel("Your question")).toBeFocused();
   // Under the panel nothing is in reach; the panel itself is.
   const reached = () => page.evaluate(() => [!document.querySelector("main").closest("[inert]"), !document.querySelector("#help-panel").closest("[inert]")]);
-  expect((await panel.boundingBox()).width).toBe(639);
+  expect((await panel.boundingBox()).width).toBe(719);
   await expect.poll(reached).toEqual([false, true]);
   // Up to the side menu the page stands in the room left, nothing of it under the panel.
-  for (const width of [640, 768, 1023]) {
+  for (const width of [720, 768, 1023]) {
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(reached).toEqual([true, true]);
     for (const to of ["overview", "knowledge", "widgets"]) {
@@ -325,10 +329,7 @@ test("Help covers the page up to 640 px, and is beside it in a wider window", as
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       const from = (await panel.boundingBox()).x;
       expect(from, `${to}, ${width}`).toBe(width - 340);
-      const seen = await page.locator("main").evaluate((el) => [el.getBoundingClientRect().right, document.documentElement.scrollWidth - innerWidth, Math.max(...[...el.querySelectorAll("a, button, input, select")].filter((x) => x.checkVisibility()).map((x) => x.getBoundingClientRect().right))]);
-      expect(seen[0], `${to}, ${width}`).toBeLessThanOrEqual(from);
-      expect(seen[1], `${to}, ${width}`).toBeLessThanOrEqual(0);
-      expect(seen[2], `${to}, ${width}`).toBeLessThanOrEqual(from + 1);
+      expect(await pageBeside(page, "main", from), `${to}, ${width}`).toEqual({ wider: false, under: false, past: [] });
     }
   }
 });

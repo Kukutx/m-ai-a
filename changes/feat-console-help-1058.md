@@ -2,8 +2,8 @@
 
 - **Help in both consoles is a conversation beside the page.** Three questions to start from, for the page open and what
   the person's role does there; then as many as they like, each going on from the ones before. It stays open while the
-  person moves through the console: in every window from 601 px wide the page stands in the room left beside it, on a
-  phone it covers the page. The conversation lives only in the open tab and is gone at sign-out; it is stored nowhere.
+  person moves through the console: in a window from 601 px wide (720 in the new console) the page stands in the room left
+  beside it, on a phone it covers the page. The conversation lives only in the open tab and is gone at sign-out; it is stored nowhere.
 - **All the topics are one click away**: the titles of what the person's role can do, grouped as in the guide, before
   anything is asked and whenever an answer is not sure. From a topic, one press goes back to where it is in the list.
 - **Help gives the steps first.** The guide has a new chapter, **How to**, with a sentence and two to four steps for each
@@ -22,8 +22,9 @@
 
 - **Help finds what people mean by the words they use, without a model too.** A question is compared with thousands of
   ways of asking, in Italian, English and Chinese (`apps/server/data/help`), for the tasks and the parts of the guide and
-  for what is not about the console; the page open only settles a tie. Inflected forms, typing mistakes, the name of a
-  page alone and the names pages had before are understood.
+  for what is not about the console; the page open only settles a tie. The plainest questions are among
+  them: one that may mean two things, «how do I change the logo», offers both, unless the page open says which. Inflected
+  forms, typing mistakes, the name of a page alone and the names pages had before are understood.
 - **Help says when it is not sure, and when the guide has no answer.** It shows up to three parts to choose from, or
   says it did not find it and offers questions to start again from and all the topics, with the support contact of
   Settings. Of a question surely not about the console, such as the due date of a tax, it says that here there is only

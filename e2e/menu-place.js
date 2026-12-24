@@ -497,6 +497,15 @@ export async function titlePlaces(page, { main }, act) {
   return page.evaluate(() => { window.titleWatch.on = false; return window.titleWatch.seen; });
 }
 
+/** The page beside a panel that starts at `from`: whether it is wider than the window, or ends under the panel, and what of it to press is past the panel's edge, but where it scrolls by itself (a table). */
+export const pageBeside = (page, main, from) =>
+  page.locator(main).evaluate((el, from) => {
+    const right = (x) => x.getBoundingClientRect().right;
+    const scrolls = (x) => x && x !== el && (/auto|scroll/.test(getComputedStyle(x).overflowX) && x.scrollWidth > x.clientWidth ? right(x) <= from + 1 : scrolls(x.parentElement));
+    const past = [...el.querySelectorAll("a, button, input, select, textarea, summary")].filter((x) => x.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && right(x) > from + 1 && !scrolls(x.parentElement));
+    return { wider: document.documentElement.scrollWidth > innerWidth, under: right(el) > from + 1, past: past.map((x) => `${x.className || x.tagName} «${x.textContent.trim().slice(0, 30)}» ${Math.round(right(x))}`) };
+  }, from);
+
 /** A phone's Back, as Chromium tells a page of it (CloseWatcher): the browser of these tests has no such key. */
 export const watchBack = (page) =>
   page.addInitScript(() => {
