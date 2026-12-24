@@ -124,8 +124,9 @@ describe("where an operator's addresses lead", () => {
     await open("/console/no/such/page");
     await screen.findByText("Page not found");
     expect(screen.getByRole("link", { name: "Customers" })).toBeTruthy();
-    // Where a newer console is said (UpdateLine; update.test.tsx).
-    expect(document.querySelectorAll("main#main [data-slot=update]")).toHaveLength(1);
+    // Where a newer console is said (UpdateNotice; update.test.tsx): in the frame, so the page never moves for it.
+    expect(document.querySelectorAll("[data-slot=update]")).toHaveLength(1);
+    expect(document.querySelectorAll("main#main [data-slot=update]")).toHaveLength(0);
   });
 
   it("with the platform API off, says it and leads to the classic console instead of a dead end", async () => {
@@ -354,5 +355,26 @@ describe("an operator without an authenticator app", () => {
     // Still refused: it starts again from the password.
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByLabelText("Password");
+  });
+});
+
+describe("what a customer needs", () => {
+  it("is told apart by a shape too: something wrong, or only worth a look", async () => {
+    server["GET /v1/platform/tenants"] = {
+      nextCursor: null,
+      items: [
+        {
+          id: "ten_1", name: "Example Town", externalId: null, metadata: {}, status: "active", management: "managed", deletion: null, suspensionReason: null, createdAt: "2026-01-01T00:00:00Z",
+          usage: { conversations: 1, inputTokens: 1, outputTokens: 1 },
+          health: {
+            lastConversationAt: null, lastSignInAt: null, people: { active: 1, owners: 1, ownersWithoutSecondFactor: 0 }, sites: { total: 1, paused: 0, notReady: 1, blockingSteps: 1 },
+            tokensToday: 0, budgetUsedToday: null, sitesOverBudget: 0, failingSources: { count: 0, since: null }, handoffsWaiting: 2, computedAt: "2026-12-17T10:00:00.000Z",
+          },
+        },
+      ],
+    };
+    await open("/console/platform?view=board");
+    const line = async (name: string) => (await screen.findAllByRole("link", { name }))[0]!.closest("li")!.querySelector("svg")!.innerHTML;
+    expect(await line("1 site not ready")).not.toBe(await line("2 visitors waiting for a person"));
   });
 });

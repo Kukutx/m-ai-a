@@ -23,7 +23,7 @@ What is on the page, from top to bottom:
    - **Resolved by the assistant**: the share of conversations with an answer that the assistant handled alone (nobody asked for a person, no answer rated not helpful, the last question got an answer);
    - **Handed to a person**;
    - **Questions without an answer**: questions that found nothing in your knowledge (for a short follow-up such as «and the passport?», nothing beyond the topic of the question before it, and the answer cites none of it), or for which the assistant searched your knowledge again and could cite none of it (it said it does not know), or whose answer opens by saying that the sources lack what was asked, even when it cites a page beside that. A greeting or a thank-you counts when the search finds nothing for it, or, without the query rewrite, right after a question finds only that question's topic («perfetto»);
-   - **Helpful ratings**: the share of positive ratings.
+   - **Helpful ratings**: the share of positive ratings. Under ten ratings, where one more would change the percentage a lot, how many they are («3 of 4»), with no comparison.
 3. **Conversations per day**: point at a bar to see resolved and handed-off conversations of that day.
 4. **Needs attention**: visitors waiting for a person, questions without an answer, answers rated not helpful, failed answers, a request for a person that nobody would be told of with the console closed (shown to **Owner** and **Admin**), knowledge sources that could not be updated, unreachable MCP servers, AI models near or past their end date, paused widgets and channels that are off, and widgets or channels with readiness items to complete. Each line links to the page where you fix it: a channel opens in **Messaging**.
 5. **Health and forecast**: see below.
@@ -508,7 +508,7 @@ If the first model of a type fails before it starts writing (key refused, no cre
 
 ## Conversations
 
-**What it is for.** All conversations, newest first. The list shows **Conversation** (its title is the first question; "Handoff requested" when the person asked for someone on the team; below it "signed in" or "anonymous", with the person's id), **Channel**, **Messages** and **Last activity**. **Load more** shows older ones. Above the list, **Search titles and people** and **Last activity** narrow the conversations loaded so far (use **Load more** to search older ones). At the top, **Export last 30 days (CSV)** and **Export last 30 days (NDJSON)**.
+**What it is for.** All conversations, newest first. The list shows **Conversation** (its title is the first question; "Handoff requested" when the person asked for someone on the team; below it "signed in" or "anonymous", with the person's id), **Channel**, **Messages** and **Last activity**. **Load more** shows older ones. Above the list, **Search titles and people** and **Last activity** narrow the conversations loaded so far (use **Load more** to search older ones). **Export** downloads the last 30 days, in CSV or NDJSON.
 
 ### Read a conversation
 
@@ -524,9 +524,9 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 ### Export
 
-On a phone both formats open from the **Export** icon beside the title.
+**Export** (at the end of the filters' row; on a phone, the icon beside the title) opens the two formats, for the last 30 days.
 
-**Export last 30 days (CSV)** downloads the messages of the last 30 days for a spreadsheet, one per row (conversation, visitor, when, who wrote it, message, rating and comment). **Export last 30 days (NDJSON)** downloads every conversation of the last 30 days in a technical format (one per line). Both contain personal data: keep them safe, delete them when done. Exports are recorded in the **Audit log**.
+**CSV** downloads the messages of the last 30 days for a spreadsheet, one per row (conversation, visitor, when, who wrote it, message, rating and comment). **NDJSON** downloads every conversation of the last 30 days in a technical format (one per line). Both contain personal data: keep them safe, delete them when done. Exports are recorded in the **Audit log**.
 
 **What you should see.** Recent conversations with titles that make sense; few "error" badges.
 
@@ -636,7 +636,7 @@ On messaging channels the groups are numbered choices. Every suggestion, assignm
 
 **What it is for.** What visitors ask and where the assistant falls short, for the weekly review. Pick 7, 30 or 90 days.
 
-- **Figures**: **Conversations**, **Resolved by the assistant**, **Questions**, **Answered from knowledge**, **Handoffs to people**, **Satisfaction**, **Ratings**.
+- **Figures**: **Conversations**, **Resolved by the assistant**, **Questions**, **Questions without an answer**, **Handed to a person**, **Helpful ratings**, with the names and the meaning they have in **Overview**, and how many ratings were helpful and how many not.
 - **Topics**: press **Analyze the last … days** to group the questions by what people need. The groups that go worst come first, with the share of problems and a **Suggested article** to write or update, with an outline. It runs in the background and sends the questions to the AI model. The topics follow the period chosen above: when it has no analysis yet, you see the latest one, with a line that says how many days it covers.
 - **Knowledge gaps**: the questions without an answer, most frequent first. **Write the answer** saves a verified answer; **Add to a test set** makes it a test question. A question copied from what someone wrote stays marked *A person's words* until you rewrite its first line, and until then it is not offered as a suggested question.
 - **Searches without results**: searches typed in a search box connected to the assistant that found nothing.
@@ -646,7 +646,7 @@ On messaging channels the groups are numbered choices. Every suggestion, assignm
 
 The **Viewer** role (statistics only) sees the figures, the topics and the tools, but not what people wrote: instead of knowledge gaps, searches without results, rated answers and top questions it sees one box, **What people wrote**, that says why. Its figures still count everything. Topics grouped by shared words (when no AI model could group them) are named after a visitor's question, so the viewer sees them as **Group 1**, **Group 2**…, without a suggested article; so are all topics of analyses made before this version. A viewer does read verified answers and test questions: questions copied there from a visitor are saved with e-mail addresses, tax codes, IBAN, VAT, card and phone numbers masked.
 
-**Common mistakes.** Reading **Resolved by the assistant** as satisfaction: a visitor who leaves without rating counts as resolved. Read it together with **Satisfaction** and **Handoffs to people**.
+**Common mistakes.** Reading **Resolved by the assistant** as satisfaction: a visitor who leaves without rating counts as resolved. Read it together with **Helpful ratings** and **Handed to a person**.
 
 **What not to do.** Nothing here deletes anything. The topic analysis uses model tokens.
 

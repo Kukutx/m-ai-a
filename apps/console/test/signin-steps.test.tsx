@@ -105,7 +105,7 @@ describe("a refused password", () => {
 describe("a field left empty", () => {
   it.each([
     ["en", "Fill in this field.", "Enter an e-mail address, such as name@example.com.", "Password", "Sign in"],
-    ["it", "Compila questo campo.", "Inserisci un indirizzo e-mail, ad esempio nome@example.com.", "Password", "Accedi"],
+    ["it", "Compila questo campo.", "Inserisci un indirizzo e-\u2060mail, ad esempio nome@example.com.", "Password", "Accedi"],
   ] as const)("is said under it in the page's language (%s), the first one with the focus, and nothing is sent", async (lang, empty, address, passwordName, submit) => {
     const calls = server({ "/auth/password": () => refused(401, "sign_in_failed") });
     signIn(lang);

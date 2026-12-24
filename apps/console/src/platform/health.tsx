@@ -22,7 +22,7 @@ export const SUSPENSION_REASON: Record<SuspensionCategory, string> = {
 };
 
 export interface Signal {
-  /** `attention`: someone should act; `warning`: worth a look. */
+  /** `attention`: someone should act; `warning`: worth a look. Each is drawn with its own shape, not its colour alone. */
   tone: "attention" | "warning";
   text: string;
   tab: CustomerTab;

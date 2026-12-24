@@ -16,13 +16,14 @@ const perms = vi.hoisted(() => ({ list: [] as string[] }));
 vi.mock("../src/session/api", async (original) => ({ ...(await original<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
   useSession: () => ({ state: { status: "signed-in", me: { tenantId: "t0", type: "user", id: "op1" } }, can: () => true }),
+  useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["t0", "op1", ...parts],
 }));
 vi.mock("../src/platform/platformSession", () => ({
   usePlatformCan: () => (p: PlatformPermission) => perms.list.includes(p),
 }));
 const { ApiError } = await import("../src/session/api");
-const { CeilingDialog, DeleteDialog, LifecycleSection, StartRecoveryDialog, SuspendDialog } = await import("../src/platform/lifecycle");
+const { CeilingDialog, DeleteDialog, LifecycleSection, Recoveries, StartRecoveryDialog, SuspendDialog, UndeleteDialog } = await import("../src/platform/lifecycle");
 const { EnterDialog } = await import("../src/platform/management");
 const { forgetUsedCodes } = await import("../src/shell/codes");
 
@@ -109,6 +110,26 @@ describe("the steps a customer's state offers", () => {
     await screen.findAllByText("State");
     expect(stepNames()).toEqual(["Cancel the deletion"]);
   });
+
+  it("asks before cancelling a deletion, with «Close» to leave it as it is: «Cancel» would say either", async () => {
+    const deletion = { scheduledFor: "2026-12-08T09:00:00.000Z", requestedAt: NOW, requestedBy: "ops@example.test", reason: "Contract ended" };
+    const foot = async () => [...(await screen.findByRole("dialog")).querySelectorAll("[data-slot=dialog-footer] button")].map((b) => b.textContent);
+    show(<UndeleteDialog customer={suspended({ deletion })} onClose={() => {}} />);
+    expect(await foot()).toEqual(["Close", "Cancel the deletion"]);
+    cleanup();
+    show(<SuspendDialog customer={customer()} onClose={() => {}} />);
+    expect(await foot()).toEqual(["Cancel", "Suspend"]);
+  });
+});
+
+it("draws the way to cancel a recovery as a button with an edge, so it starts where the words above it do", async () => {
+  api.mockResolvedValue({
+    items: [
+      { id: "rec_1", tenantId: "ten_1", status: "waiting", email: "owner@example.org", newAddress: false, writtenRequest: null, reason: "No owner can sign in", ticket: "T-1", requestedBy: "op1", requestedAt: NOW, approvedBy: null, approvedAt: null, sendAfter: NOW, sentAt: null, cancelledBy: null, cancelledAt: null },
+    ],
+  });
+  show(<Recoveries customer={customer()} />);
+  expect((await screen.findByRole("button", { name: "Cancel the recovery" })).dataset.variant).toBe("outline");
 });
 
 describe("words written in a step's window", () => {

@@ -17,9 +17,10 @@ import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/c
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { PageLink } from "../../links";
+import { PageLink, useClosedPage } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
+import { AnswerText } from "../../shell/AnswerText";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { LongText } from "../../shell/LongText";
 import { fromText, type Sources } from "../../sites";
@@ -61,6 +62,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
   const [details, setDetails] = React.useState<RunTrace | null>(null);
   const { can } = useSession();
   const corrects = can("knowledge:write");
+  const inboxClosed = useClosedPage("inbox");
   /** The reply being corrected, and what was saved for the others in this visit (each says so on its button). */
   const [correcting, setCorrecting] = React.useState<{ id: string; question: string; answer: string } | null>(null);
   const [saved, setSaved] = React.useState<ReadonlyMap<string, SavedHere>>(new Map());
@@ -79,7 +81,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
             {wait ? <span className="block">{[numberText(t, c), `${t("Request for a person")}: ${wait}`].filter(Boolean).join(" · ")}</span> : null}
           </DialogDescription>
           {/* An open request is handled in the Inbox: one step there, on this request. */}
-          {tab ? (
+          {tab && !inboxClosed ? (
             <p className="text-sm">
               <PageLink pageId="inbox" query={{ tab, c: c.id }} className="text-primary underline underline-offset-4">
                 {t("Open in the Inbox")}
@@ -261,16 +263,19 @@ function MessageItem({
 
 /**
  * A message's text. An answer without text whose run handed the conversation to a person says so, instead of an
- * empty bubble; an offer of a person says what the visitor was asked, after the assistant's words if it wrote any.
+ * empty bubble; an offer of a person says what the visitor was asked, after the assistant's words if it wrote any. What
+ * the visitor wrote stays as typed; an answer, the assistant's or a person's of the team, reads as in the chat.
  */
 function MessageBody({ message: m, trace }: { message: Message; trace: RunTrace | undefined }) {
   const { t } = useI18n();
   if (handedOver(m, trace)) return <p className="text-muted-foreground">{t("Handed off to a person.")}</p>;
-  const text = m.content.trim() ? (
+  const text = !m.content.trim() ? null : m.role !== "user" ? (
+    <AnswerText>{maskedText(t, m.content)}</AnswerText>
+  ) : (
     <p dir="auto" className="break-words whitespace-pre-wrap">
       <LongText>{maskedText(t, m.content)}</LongText>
     </p>
-  ) : null;
+  );
   if (offeredPerson(m))
     return (
       <>

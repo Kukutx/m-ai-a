@@ -255,7 +255,7 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
     await expect(page.getByRole("heading", { level: 1, name: "Password dimenticata?" })).toBeVisible();
     if (step === "link-sent") {
       await press("Invia il link");
-      await expect(page.getByRole("heading", { level: 1, name: "Controlla la tua e-mail" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: /^Controlla la tua e-\u2060?mail$/ })).toBeVisible();
     }
   } else if (step === "empty-fields" || step === "not-an-address") {
     if (step === "not-an-address") {
@@ -370,7 +370,8 @@ const read = (page, parts, which) =>
         const s = getComputedStyle(how.first ? words[0].parentElement : el);
         const field = el.matches("input");
         const said = field ? (el.labels[0]?.firstChild.textContent ?? "") : how.first ? words[0].data : (el.innerText ?? "");
-        const text = how.text === false ? null : said.replace(/\s+/g, " ").trim();
+        // The new console's «e-mail» has a joiner after its hyphen (U+2060, i18n/index.ts), which is not seen nor read out.
+        const text = how.text === false ? null : said.replace(/\u2060/g, "").replace(/\s+/g, " ").trim();
         const surface = drawn(s.backgroundColor);
         // What stands before its words, drawn with borders: a line across the card, a fold's chevron.
         const b = how.before ? getComputedStyle(el, "::before") : null;
@@ -629,7 +630,7 @@ for (const path of ["/admin/", "/console/"]) {
     await signIn();
     await button("Password dimenticata?").click();
     await button("Invia il link").click();
-    await expect(page.getByRole("heading", { level: 1, name: "Controlla la tua e-mail" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Controlla la tua e-\u2060?mail$/ })).toBeVisible();
     await page.goBack();
     await signIn();
     await button("Password dimenticata?").click();
