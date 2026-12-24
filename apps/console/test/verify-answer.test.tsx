@@ -439,16 +439,16 @@ describe("an answer written from a conversation", () => {
     expect(puts).toEqual([]);
     save();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(puts).toEqual([expect.objectContaining({ id: "ans_2", revision: there.revision, question: "When is the desk open?\nCan you write to [email]?\nAnd on Saturdays?" })]);
+    expect(puts).toEqual([expect.objectContaining({ id: "ans_1", revision: there.revision, question: "When is the desk open?\nCan you write to [email]?\nAnd on Saturdays?" })]);
     expect(checks).toHaveLength(2);
     expect(cases[0]!["question"]).toBe("When is the desk open?");
   });
 
   it("asks in the test case the question as the window shows it: a line changed after the stop is not kept", async () => {
-    const there = { ...stored(2, "Opening times\nWhen is the desk open? I am Maria Rossi, luca.verdi@example.com"), answer: "Mornings." };
+    const there = { ...stored(2, "Opening times, luca.verdi@example.com\nWhen is the desk open? I am Maria Rossi, [email]"), answer: "Mornings." };
     for (const [edit, asked] of [
       [(q: string) => q, "When is the desk open? I am Maria Rossi, [email]"],
-      [(q: string) => q.replace(" I am Maria Rossi, [e-mail hidden]", ""), "Opening times"],
+      [(q: string) => q.replace(" I am Maria Rossi, [e-mail hidden]", ""), "Opening times, [email]"],
     ] as const) {
       const { puts, cases } = server(undefined, { answers: [there] });
       const onClose = vi.fn();
