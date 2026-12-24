@@ -16,8 +16,8 @@
 - **All the tabs of a person share one stream, whichever console they show.** A tab of the new console that nobody looks at
   asks the server for nothing and lets another one follow; it reads once when it is seen again. A server that refuses
   is asked after waits that grow.
-- **The new console (preview): when a person's role changes, the open pages change with it,** within about 15 seconds, on the
-  pages that keep up by themselves.
+- **The new console (preview): when a person's sites change, the open pages change with them,** within about 15 seconds, on
+  the pages that keep up by themselves; when their role changes, those pages ask them to sign in again by themselves.
 
 ## Per i clienti
 

@@ -529,20 +529,14 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     };
   }, [live, idleMinutes]);
 
-  /** The server says that what this person may see is something else now (their role, their sites): who they are is asked again. */
+  /** The server says that what this person may see is something else now (their sites): who they are is asked again. Another role ends their session. */
   const recheck = React.useCallback(async () => {
     const s = now.current;
     const move = moves.current;
     if (s.status !== "signed-in" || s.expired) return;
     const me = await whoIs().catch(() => null);
-    // What is typed here is not dropped: the server refuses what they may no longer do.
-    if (!me || move !== moves.current || now.current !== s || (pagesOf(me) !== pagesOf(s.me) && typedHere())) return;
-    if (pagesOf(me) === pagesOf(s.me)) return setState({ status: "signed-in", me });
-    // Another role: drawn afresh, with nothing kept.
-    moves.current++;
-    await forget();
-    if (now.current === s) setState({ status: "signed-in", me });
-  }, [forget, setState]);
+    if (me && move === moves.current && now.current === s && pagesOf(me) === pagesOf(s.me)) setState({ status: "signed-in", me });
+  }, [setState]);
 
   // The stream of what changes (live/inbox.ts) is this person's, in this role, and ends with them. A support session has
   // none: it ends when nobody uses it, and a stream would be a use.
