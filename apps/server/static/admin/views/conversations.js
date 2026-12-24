@@ -295,9 +295,9 @@ export async function conversations(main) {
       if (tr === at) at = at.nextElementSibling;
       else table.insertBefore(tr, at);
     }
-    // The older ones go on after the last row.
-    if (!latest.meets) cursor = latest.nextCursor;
-    else if (cursor) cursor = loaded.at(-1)?.c.id ?? null;
+    // The older ones go on from the end of what was read: from the first page's when nothing older than it is here. A cursor
+    // is a place in the list, so it holds also when the row it came with is gone or has moved.
+    if (!latest.meets || !others.length) cursor = latest.nextCursor;
     top = latest.items[0] ?? null;
     more.hidden = !cursor;
     latest = null;
