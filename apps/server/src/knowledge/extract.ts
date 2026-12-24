@@ -14,6 +14,8 @@ export interface ExtractedDocument {
   canonical?: string | null;
   /** HTML only: links to follow when crawling a website (empty when the page says nofollow). */
   links?: string[];
+  /** HTML only: the page has no text, and shows its content only with JavaScript (pageSignals.ts). */
+  needsJavaScript?: boolean;
   /** HTML only: the page asks not to be indexed, or not to follow its links. */
   noindex?: boolean;
   nofollow?: boolean;
@@ -121,4 +123,4 @@ async function extractDocx(bytes: Buffer, name: string, limits: ParseLimits, sig
 }
 
 /** The addresses an llms.txt file lists (parseLlmsTxt), read as a document is. */
-export const readLlmsTxt = (md: string, baseUrl: string): Promise<string[]> => parsed(readInWorker({ kind: "links", text: md, baseUrl }, KNOWLEDGE_LIMITS));
+export const readLlmsTxt = (md: string, baseUrl: string, signal?: AbortSignal): Promise<string[]> => parsed(readInWorker({ kind: "links", text: md, baseUrl }, KNOWLEDGE_LIMITS, signal));

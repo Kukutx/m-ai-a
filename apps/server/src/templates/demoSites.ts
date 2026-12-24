@@ -1,6 +1,6 @@
 /**
  * Fictional example sites, one per assistant template, for the demo gallery
- * (added by the first `pnpm seed`, or `pnpm seed --demo-gallery`; shown at /demo). Each has a small knowledge base and
+ * (added on request: `pnpm seed --demo-gallery` or SEED_DEMO_GALLERY=true; shown at /demo). Each has a small knowledge base and
  * a few evaluation questions, so every use case can be tried and measured.
  */
 export interface DemoSite {

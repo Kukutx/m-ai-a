@@ -1,7 +1,7 @@
 // The new console's side menu made narrower, wider and folded to its icons (preview at /console/, 1.0.57), as the classic
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
-import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
+import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, settled, test } from "./helpers.js";
 import { APP, expectCardGoesStraight, expectCardReached, expectFootStays, expectNextPressWorks, expectNoFocusOnEdge, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectOneStep, expectPersonGoesFirst, expectPlaceAfterTurningBack, expectPlaceWhateverIsDone, expectRowsStay, expectSamePlaceInAnyOrder, expectStaysWhilePulled, expectStraightWhenBusy, expectWordsFade, finger, fingerFaults, livelyPage, longPage, menuRows, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
 import { preview } from "./preview.js";
 
@@ -259,8 +259,7 @@ for (const frame of [true, false]) {
         for (const href of hrefs) {
           await page.locator(`${APP.entries}[href="${href}"]`).click();
           await expect(page.locator(`${APP.entries}[href="${href}"]`)).toHaveAttribute("aria-current", "page");
-          await expect(page.locator("main h1")).toBeVisible();
-          await page.waitForLoadState("networkidle");
+          await settled(page, () => expect(page.locator("main h1")).toBeVisible());
           const by = await sideways(page);
           if (by > 0) over.push(`${href}, window ${w}, menu ${menu}: ${by} px`);
         }
@@ -683,8 +682,7 @@ test.describe("with a finger", () => {
       for (const href of hrefs) {
         await page.locator(`${APP.entries}[href="${href}"]`).click();
         await expect(page.locator(`${APP.entries}[href="${href}"]`)).toHaveAttribute("aria-current", "page");
-        await expect(page.locator("main h1")).toBeVisible();
-        await page.waitForLoadState("networkidle");
+        await settled(page, () => expect(page.locator("main h1")).toBeVisible());
         for (const fault of await fingerFaults(page, APP)) found.push(`${href}, menu ${menu}: ${fault}`);
       }
     }

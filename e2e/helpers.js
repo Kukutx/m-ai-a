@@ -131,8 +131,9 @@ export async function fromSources(page) {
 
 /**
  * Does `act` (a click that opens a page inside the app) and waits for the page it leads to: what is still loading
- * shows the kit's placeholder (Skeleton), and the data takes a moment to lay out once it is there. The app opens pages
- * without loading a new document, so waitForLoadState("networkidle") has nothing to wait for then.
+ * shows the kit's placeholder (Skeleton), and the data takes a moment to lay out once it is there. Not with
+ * waitForLoadState("networkidle"): the app opens pages without loading a new document, and signed in it keeps a stream
+ * open, so the network is never idle.
  */
 export async function settled(page, act) {
   await act();
@@ -204,6 +205,14 @@ export async function signInAs(page, role, { lang = "en" } = {}) {
   await expect(title(page)).toBeVisible();
   return id;
 }
+
+/** Getting started as this page reads it, whatever this database holds: `done(id)` says which steps are done; Quick setup offered or not. */
+export const setupAs = (page, done, quickSetup = true) =>
+  page.route("**/v1/admin/setup", async (route) => {
+    const response = await route.fetch();
+    const { steps } = await response.json();
+    await route.fulfill({ response, json: { steps: steps.map((s) => ({ ...s, done: done(s.id) })), quickSetup, examples: null } });
+  });
 
 /** The heading of the page on screen (the next page is built off screen while it loads). */
 export const title = (page) => page.locator("section.page:not(.pending) #page-title");

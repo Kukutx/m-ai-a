@@ -1022,6 +1022,24 @@ describe("run traces", () => {
     expect(trace.timeline.at(-1)).toEqual({ seq: 11, type: "message.completed", atMs: 1490 });
   });
 
+  it("lists what the answer cites first, under its numbers, and what was only found after it", async () => {
+    const { citedFirst } = await import("../src/runs/trace.js");
+    const at = (index: number, documentId: string, title: string, url: string | null = `https://site.example/${documentId}`) => ({ index, documentId, title, url, snippet: "…" });
+    const found = [at(1, "home", "Home"), at(2, "fees", "Fees"), at(3, "hours", "Hours")];
+    const shown = (...args: Parameters<typeof citedFirst>) => citedFirst(...args).map((x) => `${x.cited ?? "-"} ${x.index} ${x.documentId}`);
+    // In the answer's order; none cited: as found.
+    expect(shown(found, [at(3, "hours", "Hours"), at(1, "home", "Home")])).toEqual(["3 3 hours", "1 1 home", "- 2 fees"]);
+    expect(citedFirst(found, [])).toEqual(found);
+    // A page quoted in place of the one found, with the same text: it is the one cited, and the one found is not.
+    expect(shown(found, [at(1, "card", "Identity card")])).toEqual(["1 1 card", "- 1 home", "- 2 fees", "- 3 hours"]);
+    // Two passages of one page, and the same page through another source, stand under one number.
+    const twice = [at(1, "fees", "Fees"), at(2, "hours", "Hours"), at(3, "fees", "Fees"), at(4, "copy", "Fees", "https://site.example/fees/"), at(5, "other", "Other fees", "https://site.example/fees")];
+    expect(shown(twice, [at(1, "fees", "Fees")])).toEqual(["1 1 fees", "1 3 fees", "1 4 copy", "- 2 hours", "- 5 other"]);
+    // Two pages of a PDF, each under its own number.
+    const pdf = [at(1, "pdf", "Rules (p. 3)", "https://site.example/r.pdf#page=3"), at(2, "pdf", "Rules (p. 7)", "https://site.example/r.pdf#page=7")];
+    expect(shown(pdf, [pdf[1]!, pdf[0]!])).toEqual(["2 2 pdf", "1 1 pdf"]);
+  });
+
   it("an offer of a person while nobody from the team could answer (1.0.54) is told apart from one that asked", async () => {
     const { toTrace } = await import("../src/runs/trace.js");
     const t0 = new Date("2026-01-01T00:00:00Z");

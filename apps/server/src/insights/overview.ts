@@ -7,7 +7,8 @@
 import { isTimeZone, type Overview, type OverviewPeriod } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { pauseOf, type WidgetRow } from "../db/store.js";
-import { inSiteConversations, inSites, type Sites } from "../lib/siteFilter.js";
+import { examplesOf } from "../examples/marks.js";
+import { inSiteConversations, inSites, without, type Sites } from "../lib/siteFilter.js";
 import { iso } from "../lib/time.js";
 import { failedMcpServers } from "../mcp/servers.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "./fewAtATime.js";
@@ -96,12 +97,17 @@ export async function periodBounds(sql: Sql, days: number, tz: string): Promise<
   return { from: b!.from, to: b!.to, prevFrom: b!.prev_from, prevTo: b!.prev_to };
 }
 
-/** `warnDays`: MODEL_EXPIRY_WARNING_DAYS, from when a model connection's end date is shown. */
-/** For a person limited to some sites (`sites`), the figures and paused sites are theirs; shared settings (sources, tools, models) stay. */
-/** `key` reads the stored headers of MCP servers, to say when that is why one does not connect. */
-export async function overview(sql: Sql, tenantId: string, days: number, timeZone: string, warnDays = 60, sites: Sites = null, key: Buffer | null = null): Promise<Overview> {
+/**
+ * `warnDays`: MODEL_EXPIRY_WARNING_DAYS, from when a model connection's end date is shown. For a person limited to some
+ * sites (`of`), the figures and paused sites are theirs; shared settings (sources, tools, models) stay. The
+ * installation's examples (examples/marks.ts) are in none of it: a try is not the organization's work. `key` reads the
+ * stored headers of MCP servers, to say when that is why one does not connect.
+ */
+export async function overview(sql: Sql, tenantId: string, days: number, timeZone: string, warnDays = 60, of: readonly string[] | null = null, key: Buffer | null = null): Promise<Overview> {
   const tz = validTimeZone(timeZone) ? timeZone : "UTC";
   const { from, to, prevFrom, prevTo } = await periodBounds(sql, days, tz);
+  const examples = (await examplesOf(sql, tenantId)).ids;
+  const sites = without(of, examples);
   const [current, previous, daily, [attention], failedSources, failedServers, ending, paused, gapRows] = await fewAtATime(REPORT_QUERY_WIDTH, [
     () => period(sql, tenantId, from, to, sites),
     () => period(sql, tenantId, prevFrom, prevTo, sites),
@@ -126,7 +132,7 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
         (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'down'${inSiteConversations(sql, tenantId, sites, sql`conversation_id`)})::int AS down,
         (SELECT count(*) FROM runs WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND status = 'failed'${inSites(sql, sites, sql`widget_id`)})::int AS failed`,
     () => sql<{ id: string; name: string; error: string | null }[]>`
-      SELECT id, name, last_error AS error FROM knowledge_sources WHERE tenant_id = ${tenantId} AND status = 'failed' ORDER BY name`,
+      SELECT id, name, last_error AS error FROM knowledge_sources WHERE tenant_id = ${tenantId} AND status = 'failed' AND id <> ALL(${[...examples]}::text[]) ORDER BY name`,
     () => failedMcpServers(sql, tenantId, key),
     () => sql<{ id: string; name: string; model: string; available_until: Date | string }[]>`
       SELECT id, name, model, available_until FROM model_connections

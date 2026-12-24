@@ -150,7 +150,7 @@ function show(ui: React.ReactNode) {
 describe("readiness list", () => {
   it("says whether the widget is ready and lists each item with its state and actions", async () => {
     show(<ReadinessList readiness={readiness([{}, { id: "retention", severity: "advice", state: "ok", manual: false, reason: "ok", fingerprint: null }])} />);
-    expect(await screen.findByText("Not ready: 1 blocking item is open.")).toBeTruthy();
+    expect(await screen.findByText("Before publishing, 1 item is left.")).toBeTruthy();
     const items = screen.getAllByRole("listitem");
     expect(within(items[0]!).getByText("To do")).toBeTruthy();
     expect(within(items[0]!).getByRole("button", { name: "Confirm…" })).toBeTruthy();

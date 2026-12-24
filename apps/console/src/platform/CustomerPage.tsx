@@ -75,7 +75,7 @@ export function CustomerPage() {
     );
   // Read again without luck (the connection gone for a moment), the page stays as it was, with what is open on it; not
   // when the customer is gone.
-  if (customer.isError && (!customer.data || (customer.error instanceof ApiError && customer.error.status === 404))) {
+  if (customer.isError && !customer.data) {
     const gone = customer.error instanceof ApiError && customer.error.status === 404;
     return (
       <>

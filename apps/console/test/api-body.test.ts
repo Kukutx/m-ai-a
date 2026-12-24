@@ -49,6 +49,14 @@ describe("request body", () => {
 });
 
 describe("answers", () => {
+  it("what was asked for and cannot be read (a page in its place, an answer cut off) is a failure; what was sent may have been done", async () => {
+    for (const body of ["<h1>One moment</h1>", '{"items":[']) {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(body, { status: 200 }));
+      await expect(api("/v1/admin/overview")).rejects.toMatchObject({ status: 200, code: "unknown" });
+      await expect(api("/v1/admin/sources", { method: "POST", body: {} })).resolves.toBeNull();
+    }
+  });
+
   it("returns the body of a 202 (what was started), and nothing for a 204", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({ id: "src_1", status: "queued" }), { status: 202, headers: { "Content-Type": "application/json" } }));
     await expect(api("/v1/admin/sources/src_1/sync", { method: "POST" })).resolves.toEqual({ id: "src_1", status: "queued" });

@@ -11,6 +11,7 @@ import { withZone } from "../lib/zone.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
+import { accountLeft, readSetup, setupCard } from "./setup.js";
 import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
@@ -42,14 +43,14 @@ export async function overview(main) {
   const exportFrom = { from: ov.current.from, tz: shownZone };
   // A new installation asks its language and the organization's name first, once.
   const first = await firstRunCard();
-  const setup = allowed("config:read") ? await setupCard(models).catch(() => null) : null;
+  const setup = await readSetup().catch(() => null);
   // A newer version of the product (owners and admins; nothing when there is none or it cannot be read).
   const update = await updateCard().catch(() => null);
   // Widgets with a blocking readiness item open, and MCP servers in use with new or changed tools that wait for a person
   // (none listed when they cannot be read), asked for together.
   const [notReady, servers] = allowed("config:read")
     ? await Promise.all([
-        api("GET", `/readiness?tz=${encodeURIComponent(viewerZone())}`).then((r) => r.items.filter((w) => !w.ready), () => []),
+        api("GET", `/readiness?tz=${encodeURIComponent(viewerZone())}`).then((r) => r.items.filter((w) => !w.ready && !w.example), () => []),
         api("GET", "/mcp-servers").catch(() => []),
       ])
     : [[], []];
@@ -91,7 +92,7 @@ export async function overview(main) {
   const can = (perm) => allowed(perm);
   let shown = ov.attention;
   let unheard = !!shown.nobodyAlerted && !joining;
-  const attention = () => attentionCard({ ...shown, nobodyAlerted: unheard }, days, notReady, toApprove);
+  const attention = () => attentionCard({ ...shown, nobodyAlerted: unheard, noAccount: accountLeft(setup) }, days, notReady, toApprove);
   const needs = livePart(attention());
   const readFigures = (background = null) => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`, undefined, { background });
   /** Read again once this computer is registered, or could not be; and again while it still tries. */
@@ -145,7 +146,7 @@ export async function overview(main) {
         wholeExport({ cls: "beside-title" }),
       ),
       update,
-      setup,
+      setup && setupCard(setup),
       figures(...tiles),
       h("div", { class: "split" }, chart.el, needs.el),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
@@ -289,6 +290,7 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
         : item(a.downvoted, plural(a.downvoted, tx("answer rated not helpful"), tx("answers rated not helpful")))
       : null,
     a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
+    a.noAccount ? item("!", tx("Create your account"), "#/team", tx("Sign in with your own e-mail; the admin key stays for emergencies.")) : null,
     a.nobodyAlerted
       ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their device; or check the office e-mail in Operator hours."))
       : null,
@@ -595,9 +597,11 @@ function alertText(a, days) {
       // The words of the source's own list (its shorterList), which is accepted in Knowledge.
       const list = { ...p, held: p.measure === "held" };
       return {
-        title: tx("The knowledge source \"{0}\" lists much less than before", p.source),
+        title: p.outside ? tx("The knowledge source \"{0}\" has a new address, and documents outside it", p.source) : tx("The knowledge source \"{0}\" lists much less than before", p.source),
         meaning: listWords(list).lists(list),
-        action: tx("Accept the shorter list only if the source really lists less now, for example after pages were taken down on purpose; otherwise there is nothing to do."),
+        action: p.outside
+          ? tx("In Knowledge, delete them only if the new address is right; otherwise correct it.")
+          : tx("Accept the shorter list only if the source really lists less now, for example after pages were taken down on purpose; otherwise there is nothing to do."),
         link: ["#/knowledge", tx("Knowledge")],
       };
     }
@@ -870,49 +874,3 @@ const modelMark = (d) =>
     `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}`,
     d.available ? srOnly(`, ${tx("available")}`) : ` · ${tx("not configured")}`,
   );
-
-/** Getting started: what is still missing before visitors get good answers. Hidden once everything is done. */
-async function setupCard(models) {
-  const [sources, assistantsList, widgetsList, usage30] = await Promise.all([api("GET", "/sources"), api("GET", "/assistants"), api("GET", "/widgets"), api("GET", "/usage?days=30")]);
-  const realModel = models.some((m) => m.deployments.some((d) => d.available && d.model !== "extractive"));
-  const docs = sources.reduce((n, x) => n + (x.documentCount ?? 0), 0);
-  const local = (o) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || o === "*";
-  const liveWidget = widgetsList.some((w) => (w.allowedOrigins ?? []).some((o) => !local(o)));
-  const steps = [
-    [realModel, tx("Connect an AI model"), tx("Without a model the assistant answers only with quotes from your knowledge."), "models"],
-    [docs > 0, tx("Add your knowledge"), tx("A website (start page), a sitemap, files or documents pushed through the API."), "knowledge"],
-    [assistantsList.length > 0, tx("Set up an assistant"), tx("Greeting, suggested questions, tone and where to hand off when it cannot help."), "assistants"],
-    [liveWidget, tx("Allow your website"), tx("Add your site to a widget and paste the code into its pages."), "widgets"],
-    [usage30.runs > 0, tx("Get the first questions"), tx("Open your site and ask something, or use Try on the widget."), "widgets"],
-  ];
-  if (steps.every(([done]) => done)) return null;
-  return h(
-    "div",
-    { class: "card" },
-    h("h2", { text: tx("Getting started · {0} of {1} done", steps.filter(([d]) => d).length, steps.length) }),
-    (assistantsList.length && liveWidget) || !allowed("config:write")
-      ? null
-      : h(
-          "div",
-          { class: "row", style: "margin:4px 0 12px" },
-          // One Quick setup at a time, also on a double click during a slow read (see opener).
-          h("button", { class: "btn primary", type: "button", onclick: opener((e, signal) => quickStart(signal)), text: tx("Quick setup") }),
-          h("span", { class: "muted small", text: tx("Website, assistant and embed code in one step.") }),
-        ),
-    h(
-      "ol",
-      { class: "steps" },
-      steps.map(([done, title, hint, view]) =>
-        h(
-          "li",
-          { class: done ? "done" : "" },
-          h("span", { class: `badge ${done ? "ok" : "warn"}`, text: done ? tx("done") : tx("to do") }),
-          " ",
-          view && !done ? h("a", { href: `#/${view}`, text: title }) : h("strong", { text: title }),
-          done ? null : h("div", { class: "muted small", text: hint }),
-        ),
-      ),
-    ),
-  );
-}
-

@@ -12,6 +12,7 @@ import { Globe, Lock, SquareMousePointer, Users } from "lucide-react";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { LoadError } from "../../shell/ErrorNotice";
+import { ExampleBadge } from "../../shell/ExampleBadge";
 import { LongText } from "../../shell/LongText";
 import { PageHeading } from "../../shell/PageHeading";
 import { useSupport } from "../../links";
@@ -38,7 +39,7 @@ export function WidgetsPage() {
             <Skeleton key={i} className="h-16 w-full" />
           ))}
         </div>
-      ) : widgets.isError ? (
+      ) : widgets.isError && !widgets.data ? (
         <LoadError title={t("The widgets could not be loaded")} error={widgets.error} retry={() => void widgets.refetch()} />
       ) : widgets.data.length === 0 ? (
         <Empty variant="outline">
@@ -65,7 +66,10 @@ export function WidgetsPage() {
               <li key={w.id} className="rounded-lg border bg-card p-4 text-card-foreground">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="font-medium break-words">{w.name}</div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="min-w-0 font-medium break-words">{w.name}</span>
+                      <ExampleBadge item={w} />
+                    </div>
                     <div className="text-sm text-muted-foreground">{assistantName(w.assistantId)}</div>
                   </div>
                   <StatusBadge widget={w} />
@@ -113,7 +117,10 @@ export function WidgetsPage() {
                     {/* A long name asks for the room of a few words, not of its whole line: what it asks for it takes from the
                         addresses beside it. */}
                     <TableCell className="max-w-104">
-                      <span className="font-medium">{w.name}</span>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="font-medium">{w.name}</span>
+                        <ExampleBadge item={w} />
+                      </span>
                     </TableCell>
                     <TableCell>{assistantName(w.assistantId)}</TableCell>
                     <TableCell className="max-w-72">

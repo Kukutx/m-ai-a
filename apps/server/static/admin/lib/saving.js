@@ -28,6 +28,11 @@ const CLOSE = ".dlg-close";
 const PRESSED = "button:not(.hint-more), a[href], input[type=submit], input[type=button], [role=button]";
 /** Pressed too, mostly to set something: a fold's name, a list, a box to tick with its words, a file to choose. */
 const CHOICES = "summary, select, [role=option], input:is([type=checkbox], [type=radio], [type=file]), label:has(input:is([type=checkbox], [type=radio]))";
+/**
+ * But in a list as long as a page (a source's documents, its folders), whose rows go by under the toast as on a page:
+ * clear of every button in it, the toast would stand in its middle, over the row just changed.
+ */
+const LISTED = ".sp :is(table, .sp-folders)";
 /** Room (px) between a bar, or a button, and the toast above it. */
 const ABOVE_BAR = 12;
 /** How long (ms) after its last scroll a window rests: until then its buttons go by under the toast. */
@@ -92,8 +97,10 @@ export function toast(text, options = {}) {
     document.addEventListener("visibilitychange", () => shown?.options.until === "seen" && later(TOAST_MS));
     // In the top layer (a popover), so it shows over an open dialog too.
     host = h("div", { class: "toast-host", popover: "manual" });
-    host.addEventListener("mouseenter", () => clearTimeout(hideTimer));
-    host.addEventListener("mouseleave", () => later(TOAST_MS));
+    // It stays while the pointer is moved onto it to read it. A message that comes up under a pointer at rest is not that:
+    // there the browser says that the pointer entered and moved, by nothing.
+    host.addEventListener("pointermove", (e) => (e.movementX || e.movementY) && clearTimeout(hideTimer));
+    host.addEventListener("pointerleave", () => later(TOAST_MS));
     host.addEventListener("focusin", (e) => {
       clearTimeout(hideTimer);
       if (!host.contains(e.relatedTarget)) cameFrom = e.relatedTarget;
@@ -221,7 +228,7 @@ function keepOffWindow(dlg, first) {
       return right - left > 1 && bottom - top > 1 ? [{ left, right, top, bottom }] : [];
     });
   const covered = (at, list) => list.reduce((sum, b) => sum + Math.max(0, Math.min(at.right, b.right) - Math.max(at.left, b.left)) * Math.max(0, Math.min(at.bottom, b.bottom) - Math.max(at.top, b.top)), 0);
-  const [close, bars, pressed, choices] = [CLOSE, BARS, PRESSED, CHOICES].map((what) => boxes(dlg.querySelectorAll(what)));
+  const [close, bars, pressed, choices] = [CLOSE, BARS, PRESSED, CHOICES].map((what) => boxes([...dlg.querySelectorAll(what)].filter((el) => !el.closest(LISTED))));
   const now = host.getBoundingClientRect();
   const scrolls = performance.now() - scrolledAt < SCROLL_REST_MS;
   if (!first && onScreen(now) && !covered(now, close) && !covered(now, bars) && (scrolls || !(covered(now, pressed) || covered(now, choices)))) return;
@@ -309,6 +316,10 @@ onIdentityChange(() => {
  */
 export function leaveToast() {
   if (host && !host.hidden && !stays()) hide();
+}
+/** What a message says is over (another view of the same window, the next step of what it was about): it goes, with its button. An alert stays, and what waits until it is closed or seen. */
+export function dropToast() {
+  if (host && !host.hidden && !shown?.options.onGone && !shown?.options.until) hide();
 }
 /** The message shown now, if any (tests). */
 export const toastText = () => (host && !host.hidden ? (host.querySelector(".toast-text")?.textContent ?? "") : "");

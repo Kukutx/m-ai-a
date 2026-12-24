@@ -3,6 +3,7 @@ import { debugLevel, exitOnDatabaseProblem, prepareDatabase, startupProblem, tar
 import { createApp } from "./http/app.js";
 import { serveHttp } from "./http/listen.js";
 import { embedStale, ingestGaveUp, ingestJob, repairVectorIndexes, scheduleDueSyncs } from "./knowledge/ingest.js";
+import { repairLeftOut } from "./knowledge/leftOut.js";
 import { vectorSupport } from "./knowledge/retrieve.js";
 import { JobWorker } from "./knowledge/jobs.js";
 import { metrics } from "./lib/metrics.js";
@@ -25,8 +26,10 @@ import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
 import { lifecycleRound } from "./platform/lifecycleJobs.js";
+import { markEarlierExamples } from "./examples/earlier.js";
 import { followInstallationLanguage, INSTALLATION_REFRESH_MS } from "./lib/installation.js";
 import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
+import { LEAVERS_INTERVAL_MS, returnLeftRequests } from "./inbox/leavers.js";
 
 // A setting that cannot work stops the server with one line per problem.
 const cfg = loadConfigOrExit();
@@ -42,10 +45,13 @@ if (applied.length) log.info({ applied }, "migrations applied");
 // The installation's language chosen in the console replaces DEFAULT_LANGUAGE; read again below, for another server's choice.
 const readLanguage = () => followInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE, log);
 await readLanguage();
+// What an installation set up by an earlier version made by itself, recognised once (the seed records its own).
+await markEarlierExamples(sql, cfg.DEFAULT_RETENTION_DAYS).catch((err: unknown) => log.warn({ err }, "the installation's examples could not be recognised"));
 // Check of the vector extension (warns when filtered vector search may miss results).
 void vectorSupport(sql, log).catch((err: unknown) => log.warn({ err }, "could not read the pgvector version"));
 // A vector index that an earlier build left invalid, or never built, is not used by search: built again, in the background.
 void repairVectorIndexes(sql, { log }).catch((err: unknown) => log.warn({ err }, "the vector indexes could not be checked"));
+void repairLeftOut(sql, log).catch((err: unknown) => log.warn({ err }, "the pages left out could not be checked"));
 await s.bus.listen().catch(exitOnDatabase);
 // AI models connected in the console; reloaded after each change and every few seconds.
 await s.connections.refresh().catch((err: unknown) => log.warn({ err }, "model connections could not be loaded"));
@@ -146,11 +152,23 @@ const mailDue = () => {
     .finally(() => (mailing = false));
 };
 
+/** Requests of people who may no longer answer: back in their queue, at start and then every 30 s; one round at a time here. */
+let returning = false;
+const returnLeft = () => {
+  if (returning) return;
+  returning = true;
+  void returnLeftRequests({ sql, bus: s.bus, log })
+    .catch((err) => log.warn({ err }, "requests of people who may no longer answer: the round failed"))
+    .finally(() => (returning = false));
+};
+returnLeft();
+
 const timers = [
   // Every instance looks for lost runs: each run is ended by one UPDATE, so they never clash.
   setInterval(() => void s.executor.reapStale(cfg.RUN_REAPER_STALE_MS).catch((err) => log.warn({ err }, "reaper failed")), cfg.RUN_REAPER_INTERVAL_MS),
   // Every instance ends waits past their limit: each under its conversation's row lock, skipped when another holds it.
   setInterval(expireDue, cfg.HANDOFF_EXPIRY_INTERVAL_MS),
+  setInterval(returnLeft, LEAVERS_INTERVAL_MS),
   setInterval(() => void readLanguage(), INSTALLATION_REFRESH_MS),
   // Every instance mails the office about waiting requests: each organization under its settings row, skipped when held.
   setInterval(mailDue, HANDOFF_MAIL_INTERVAL_MS),

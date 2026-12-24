@@ -20,9 +20,8 @@ test("Quick setup ends with what is still missing, then the code: nothing says t
     await dialog.getByRole("radio").last().check();
     await dialog.getByLabel(/^Nome/).fill(name);
     await dialog.getByRole("button", { name: "Crea" }).click();
-    const said = dialog.getByRole("status").filter({ hasText: "Assistente creato." });
+    const said = dialog.getByRole("status").filter({ hasText: "L'assistente è creato." });
     await expect(said).toBeFocused();
-    await expect(said).toContainText("controlla qui sotto che cosa manca");
     await expect(dialog.locator(".rd-box")).not.toHaveAttribute("aria-busy", "true");
     await expect(dialog).not.toContainText(/assistente è pronto/i);
     // What is missing, then the code to paste.
@@ -39,9 +38,11 @@ test("Quick setup ends with what is still missing, then the code: nothing says t
     const { widgetId, open } = (await (await page.request.get("/v1/admin/readiness", { headers: auth() })).json()).items.find((r) => r.widgetName?.includes(name));
     expect(widgetId).toBeTruthy();
     expect(states).toHaveLength(open.blocking);
+    // Said once, at the top, with that number.
+    await expect(said).toHaveText(`L'assistente è creato. ${states.length === 1 ? "Prima di pubblicare resta 1 punto." : `Prima di pubblicare restano ${states.length} punti.`}`);
     expect(open.advice).toBeGreaterThan(0);
     await expect(dialog.locator("p", { has: page.getByRole("link", { name: "Vedi il controllo completo" }) })).toHaveText(`Consigli da valutare: ${open.advice}. Vedi il controllo completo`);
-    await expect(dialog.locator(".rd-summary")).not.toContainText("Consigli da valutare");
+    await expect(dialog.locator(".rd-summary")).toHaveCount(0);
     await expectAccessible(page, { include: "dialog[open]" });
     // The whole check, done items included, opens on the widget just made.
     const code = await dialog.locator("pre").innerText();

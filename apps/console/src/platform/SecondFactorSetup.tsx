@@ -103,7 +103,8 @@ export function SecondFactorSetup({ me, letIn, onLetIn, onDone }: { me: Me; letI
         }}
       />
     );
-  if (security.isPending)
+  // Asked again after it failed: the password form drawn without it stays.
+  if (security.isPending && !security.errorUpdatedAt)
     return (
       <div className="flex min-h-svh items-center justify-center" role="status" aria-label={t("Loading")}>
         <Spinner aria-hidden="true" />

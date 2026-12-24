@@ -32,15 +32,13 @@ export interface SeedTexts {
   disclaimer: string | null;
 }
 
-/**
- * The demo gallery: `first-run` (the default) adds it with the first setup only; `on` (`--demo-gallery`,
- * SEED_DEMO_GALLERY=true) adds or refreshes it on any run; `off` (`--no-demo-gallery`, SEED_DEMO_GALLERY=false) never.
- */
-export type DemoGalleryMode = "first-run" | "on" | "off";
-
 export interface SeedOptions {
   newAdminKey: boolean;
-  demoGallery: DemoGalleryMode;
+  /**
+   * The example sites, added or refreshed on any run, only when asked for: `--demo-gallery` or SEED_DEMO_GALLERY=true
+   * (earlier versions added them with the first setup). `--no-demo-gallery` still turns the variable off.
+   */
+  demoGallery: boolean;
   /** The language of the texts and of the demo widget: `--lang`, else DEFAULT_LANGUAGE. */
   language: Language;
   texts: SeedTexts;
@@ -85,7 +83,7 @@ export function readSeedOptions(argv: readonly string[], env: Record<string, str
   return {
     newAdminKey: values["new-admin-key"] === true,
     textsGiven: (Object.keys(SEED_TEXT_OPTIONS) as (keyof typeof SEED_TEXT_OPTIONS)[]).some((n) => given(n) !== undefined),
-    demoGallery: galleryFlag === undefined ? "first-run" : galleryFlag ? "on" : "off",
+    demoGallery: galleryFlag === true,
     language,
     texts: {
       assistantName: name || defaults.assistantName,

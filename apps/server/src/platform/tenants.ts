@@ -3,6 +3,7 @@ import type { PlatformTenant, SuspensionReason, Tenant, TenantManagement } from 
 import { generateAdminKey } from "../auth/adminKey.js";
 import { liftStatementLimit, type Sql } from "../db/pool.js";
 import { insertAdminKey } from "../db/store.js";
+import { forgetSteps } from "../examples/setup.js";
 import { badRequest, conflictBecause } from "../lib/errors.js";
 import { dropOrganizationFrame, forgetConsoleFrame } from "../lib/consoleFrame.js";
 import { newId } from "../lib/ids.js";
@@ -297,6 +298,7 @@ function deleteTenantOnce(sql: Sql, id: string, o: { due?: boolean } & DeletionH
     // last saved them.
     await dropOrganizationFrame(tx, id);
     await tx`UPDATE instance_settings SET updated_by = NULL, updated_by_tenant = NULL WHERE updated_by_tenant = ${id}`;
+    await forgetSteps(tx, id);
     // Conversations cascade to messages, runs and events; sources to documents and chunks.
     await tx`DELETE FROM tenants WHERE id = ${id}`;
     await o.afterDelete?.(tx, { id, name: t.name });

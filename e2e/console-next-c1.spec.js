@@ -6,7 +6,7 @@
 // every control in order, each with a visible focus ring.
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { allowConsoleError, consolePages, expect, nextKeyField, seed, test } from "./helpers.js";
+import { allowConsoleError, consolePages, expect, nextKeyField, seed, setupAs, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
@@ -305,7 +305,7 @@ test.describe("the Overview in the new console", () => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     // No website allowed yet: Getting started offers Quick setup, which is still the classic console's.
-    await page.route("**/v1/admin/widgets", (route) => (route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback()));
+    await setupAs(page, () => false);
     await signIn(page);
     const quick = page.getByRole("main").getByRole("link", { name: /^Quick setup/ });
     await expect(quick).toHaveAttribute("href", "/admin/#/overview?open=quick-setup");
@@ -515,7 +515,7 @@ test.describe("Conversations in the new console", () => {
       const bytes = readFileSync(await csv.path());
       expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
       const lines = bytes.subarray(3).toString("utf8").split("\r\n");
-      expect(lines[0]).toBe("conversation_id,conversation_title,conversation_started_at,widget_id,assistant_id,visitor,visitor_kind,message_id,message_at,written_by,team_member,message,status,rating,rating_comment,offered_person");
+      expect(lines[0]).toBe("conversation_id,conversation_title,conversation_started_at,widget_id,assistant_id,visitor,visitor_kind,message_id,message_at,written_by,team_member,message,status,rating,rating_comment,offered_person,request_number");
       // Each text quoted; the reply of the person of the team by name.
       expect(lines.some((l) => l.startsWith(`"${c.id}",`) && l.includes(`"anon:${visitorId}","anonymous"`) && l.includes(`"team","Maria Rossi","Thank you, the reading is registered."`))).toBe(true);
       await expect(exporting).toBeHidden();
@@ -1197,6 +1197,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await page.emulateMedia({ colorScheme: "light" });
     const tag = `conv${Date.now().toString(36)}`;
     const question = personal("What documents do I need for a residence change", tag);
+    // Its own words, which no reply gives already: a second try would find nothing changed.
+    const right = `An identity document and the new address, at the registry office (${tag}).`;
     const visitorId = `e2e-correct-${tag}`;
     await chat(request, baseURL, visitorId, question);
 
@@ -1217,11 +1219,19 @@ test.describe("Verified answers from Insights and Conversations", () => {
     if (!(await answer.inputValue())) await answer.fill("An identity document and the new address.");
     await expectWindowOk(page);
     // Escape with changes asks first, and closes only this dialog: the transcript stays open behind it.
-    await answer.fill("An identity document and the new address, at the registry office.");
+    await answer.fill(right);
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Keep editing" }).click();
+    // The conversation behind reads itself again before the save has ended: the button is gone before the window closes.
+    const mark = page.locator("[data-slot=written-mark]", { hasText: /^Corrected on / });
+    const late = async (route) => {
+      if (route.request().method() === "GET") await expect(mark).toBeAttached({ timeout: 20_000 });
+      await route.continue();
+    };
+    await page.route("**/v1/admin/sources", late);
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(dialog).toBeHidden();
+    await expect(dialog).toBeHidden({ timeout: 30_000 });
+    await page.unroute("**/v1/admin/sources", late);
     await expect(transcript).toBeVisible();
     // The reply says it in place of the button, and the focus is there.
     const saved = transcript.locator("[data-slot=written-mark]", { hasText: /^Corrected on / });
@@ -1229,14 +1239,14 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(0);
     const stored = (await verifiedAnswers(request)).find((a) => a.question.includes(`residence change ${tag}`));
     expectMasked(stored, tag);
-    expect(stored.answer).toBe("An identity document and the new address, at the registry office.");
+    expect(stored.answer).toBe(right);
     // Read again, the conversation says it to everyone, from what the server keeps, with the way to that answer.
     await page.goto(`/console/conversations?q=${visitorId}`);
     await table.getByRole("row").nth(1).getByRole("button").first().click();
     await expect(transcript.getByText(/^Corrected on /)).toBeVisible();
     await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(0);
     await transcript.getByRole("button", { name: /^See the answer: / }).click();
-    await expect(page.getByRole("dialog").getByRole("textbox", { name: "Answer" })).toHaveValue("An identity document and the new address, at the registry office.");
+    await expect(page.getByRole("dialog").getByRole("textbox", { name: "Answer" })).toHaveValue(right);
     await expectWindowOk(page);
     await page.keyboard.press("Escape");
     await expect(transcript.getByRole("button", { name: /^See the answer: / })).toBeFocused();
@@ -1249,7 +1259,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await more.click();
     await expect(page.getByRole("menuitem")).toHaveText(["Details", "See the answer"]);
     await page.getByRole("menuitem", { name: "See the answer" }).click();
-    await expect(page.getByRole("dialog").getByRole("textbox", { name: "Answer" })).toHaveValue("An identity document and the new address, at the registry office.");
+    await expect(page.getByRole("dialog").getByRole("textbox", { name: "Answer" })).toHaveValue(right);
     await page.keyboard.press("Escape");
     await expect(more).toBeFocused();
   });

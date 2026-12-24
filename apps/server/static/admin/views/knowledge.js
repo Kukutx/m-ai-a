@@ -1,18 +1,45 @@
 import { allowed } from "../lib/auth.js";
+import { exampleMark } from "../lib/example.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, srOnly, whenShown } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
-import { filterField } from "../lib/filters.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
-import { clock, toast } from "../lib/saving.js";
+import { clock, dropToast, toast, toastText } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { installation, questionLanguages } from "../lib/languages.js";
 import { answersDialog } from "./answers.js";
+import { sourcePagesDialog } from "./sourcePages.js";
+import { assistantPicker, assistantsToAsk, givenToast, giveSource, unusedSource, usedBy } from "./sourceUse.js";
+import { siteCheck } from "./siteCheck.js";
+import { allowReader, problemLines, problemText } from "./syncProblem.js";
 import { outboundProblem } from "./webhooks.js";
+
+/** The source just added: its row is brought in sight, once. */
+let added = null;
+/** The message shown that a source is being read (`id`, `text`), and whether the list has shown it being read since. */
+let readSaid = null;
+const beingRead = (s) => s.status === "queued" || s.status === "running";
+function sayReading(id, text, options) {
+  toast(text, options);
+  readSaid = { id, text: toastText(), seen: false };
+}
+/** Once that read has ended the message is over, also under a pointer at rest: the row says how it went. */
+function readEnded(list) {
+  const source = readSaid && list.find((s) => s.id === readSaid.id);
+  if (source && beingRead(source)) readSaid.seen = true;
+  else if (readSaid?.seen) {
+    if (toastText() === readSaid.text) dropToast();
+    readSaid = null;
+  }
+}
+/** How tall each source's row was before it was read: what it says goes and comes back with the read. */
+const rowWas = new Map();
 
 export async function knowledge(main) {
   const list = await api("GET", "/sources");
+  readEnded(list);
+  sayDeleted(list);
   // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
   // Cancel the advice «close this window and open it again» shows it. Deleted meanwhile, it says so and the list is
   // drawn again.
@@ -25,7 +52,7 @@ export async function knowledge(main) {
   // card (a tablet) Upload and Sync join it there (below).
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
-    const syncing = s.status === "queued" || s.status === "running";
+    const syncing = beingRead(s);
     const editable = canEdit() && !(readsWithHeaders(s) && !canEditApi());
     const runSync = safely(async () => {
       await api("POST", `/sources/${s.id}/sync`);
@@ -39,9 +66,9 @@ export async function knowledge(main) {
     const main =
       s.type === "answers"
         ? rowAction("answers", tx("Answers"), { onclick: () => answersDialog(s) })
-        : s.type === "suggestions"
-          ? null
-          : rowAction("document", tx("Documents"), { onclick: () => documentsDialog(s) });
+        : s.type === "suggestions" || !(canEdit() || s.access.includes("public"))
+          ? null // Whole texts of a source kept for some are for who works on it.
+          : rowAction("document", tx("Documents"), { onclick: () => sourcePagesDialog(s) });
     const upload = s.type === "manual" && canEdit() ? { glyph: "upload", label: tx("Upload files"), run: () => uploadDialog(s) } : null;
     const syncIt = sync ? { glyph: "refresh", label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
     const del = canEdit() ? { glyph: "trash", label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
@@ -66,15 +93,22 @@ export async function knowledge(main) {
   const badge = (src) => {
     const s = src.status;
     // Synced, but it kept what it did not reach: amber, as Overview says (the line under it says why and what to do).
-    const held = s === "succeeded" ? (src.shorterList ? tx("list to accept") : readInPart(src) ? tx("updated in part") : null) : null;
+    const held = s === "succeeded" ? (src.shorterList ? (src.shorterList.outside ? tx("to confirm") : tx("list to accept")) : readInPart(src) ? tx("updated in part") : null) : null;
     if (held) return h("span", { class: "badge warn", text: held });
     return h("span", { class: `badge ${s === "succeeded" ? "ok" : s === "failed" ? "bad" : s === "idle" ? "" : "warn"}`, text: SOURCE_STATUS[s] ?? s });
+  };
+  /** What the last sync did and why, in words, with the technical details under them. */
+  const statusCell = (s) => {
+    const line = (...x) => h("div", { class: "status-line" }, ...x);
+    const why = problemLines(s.syncError, s.type);
+    const details = s.lastError ? line(h("div", { class: "small muted" }, technicalDetails(s.lastError))) : null;
+    return h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, why ? line(why) : null, syncNotes(s), shorterList(s), details, unusedSource(s));
   };
   // Test search and the search glossary side by side on a wide screen (lib/columns.js), the sources' list across the
   // page above them: only these two cards go in columns.
   const tools = h("div", {}, ...present(list.length ? await searchTester() : null, await glossaryCard()));
   main.append(...present(
-    canEdit() ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => sourceForm(() => route()), text: tx("Add knowledge") })) : null,
+    canEdit() ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: opener(async (_, signal) => { const assistants = await assistantsToAsk(); if (!signal.aborted) sourceForm(() => route(), assistants); }, forms), text: tx("Add knowledge") })) : null,
     h(
       "div",
       { class: "card" },
@@ -89,42 +123,59 @@ export async function knowledge(main) {
               list.map((s) =>
                 h(
                   "tr",
-                  { "data-id": s.id },
+                  { "data-id": s.id, style: beingRead(s) && rowWas.has(s.id) ? `--row-was:${rowWas.get(s.id)}px` : null },
                   h(
                     "td",
                     { "data-label": tx("Source") },
                     h("strong", { dir: "auto", text: s.name }),
+                    exampleMark(s),
                     h("div", { class: "muted small" }, s.url ? address(`${SOURCE_TYPES[s.type] ?? s.type}: ${s.url}`) : (SOURCE_TYPES[s.type] ?? s.type)),
                     s.syncIntervalHours ? h("div", { class: "muted small", text: plural(s.syncIntervalHours, tx("Re-syncs every hour"), tx("Re-syncs every {0} hours", s.syncIntervalHours)) }) : null,
                     readsWithHeaders(s) && !canEditApi() ? h("div", { class: "muted small", text: tx("Only the Owner and Admin roles can change it.") }) : null,
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
                   h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
-                  h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
+                  statusCell(s),
                   h(
                     "td",
                     { "data-label": tx("Documents") },
                     fmtNumber(s.documentCount),
                     // A feed's items are suggested questions, not documents.
                     s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
+                    s.leftOutPages ? h("div", { class: "muted small", text: plural(s.leftOutPages, tx("1 not used"), tx("{0} not used", fmtNumber(s.leftOutPages))) }) : null,
                   ),
-                  h("td", { class: "small", "data-label": tx("Last update"), text: fmtDate(s.lastIngestedAt) }),
+                  h("td", { class: "small", "data-label": tx("Last update"), "data-once": "", text: fmtDate(s.lastIngestedAt) }),
                   // One line of actions (admin.css td.row.keep-line, as Widgets and Assistants), the other columns wrapping first.
                   h("td", { class: "row keep-line" }, rowActions(s)),
                 ),
               ),
             ),
           )
-        : h("p", { class: "muted", text: tx("No knowledge yet. Add a website, a sitemap, or push documents through the API.") }),
+        : h("p", { class: "muted", text: canEdit() ? tx("No sources yet. Add your website, or upload documents (PDF, Word).") : tx("No sources yet.") }),
     ),
     // The glossary is the organization's, with or without sources: a change typed before the last source is removed stays
     // on screen.
     tools.childElementCount ? tools : null,
   ));
   cardColumns(tools);
-  if (list.some((s) => s.status === "queued" || s.status === "running")) {
-    redrawLater(3000);
-  }
+  const newRow = added && main.querySelector(`.ks-list tr[data-id="${CSS.escape(added)}"]`);
+  added = null;
+  if (newRow) whenShown(newRow, () => newRow.scrollIntoView({ block: "center" }));
+  else holdRow(main);
+  whenShown(main, () => {
+    for (const s of list) if (!beingRead(s)) rowWas.set(s.id, rowOf(main, s.id).offsetHeight);
+  });
+  if (list.some(beingRead)) redrawLater(3000);
+}
+
+const rowOf = (el, id) => el.querySelector(`.ks-list tr[data-id="${CSS.escape(id)}"]`);
+/** The row in hand (under the pointer, or with the focus) stays where it is, also when one above it says more now, or less. */
+function holdRow(main) {
+  const held = document.querySelector(".ks-list tr[data-id]:hover") ?? document.activeElement?.closest(".ks-list tr[data-id]");
+  const row = held && rowOf(main, held.dataset.id);
+  if (!row) return;
+  const { top } = held.getBoundingClientRect();
+  whenShown(row, () => window.scrollBy(0, row.getBoundingClientRect().top - top));
 }
 
 /** Draws the page again after `ms`: not while the search glossary has unsaved changes or is saving, it would show the saved one instead. */
@@ -176,6 +227,18 @@ export function partialRead(code, type, params = {}, goneRemoved = false) {
             tx("{0} pages could not be read, so the pages linked only from them were not reached: nothing was removed.", count),
           ),
       todo: tx("Sync again later; if it keeps happening, ask whoever runs the site why some pages do not open."),
+    };
+  }
+  if (code === "robots_closed") {
+    return {
+      said: plural(
+        params.count,
+        tx("The site asks automatic programs not to read the page its start page leads to (its robots.txt file): only the start page was read. The pages read before stay."),
+        tx("The site asks automatic programs not to read the {0} pages its start page leads to (its robots.txt file): only the start page was read. The pages read before stay.", fmtNumber(params.count)),
+      ),
+      todo: allowReader(params.reader),
+      reader: params.reader,
+      url: params.url,
     };
   }
   if (code === "start_unread") {
@@ -254,13 +317,32 @@ function syncNotes(s) {
   const goneRemoved = notes.some((n) => n.code === "gone_removed");
   const lines = notes.map((n) => partialRead(n.code, s.type, n.params, goneRemoved)).filter(Boolean);
   return lines.length
-    ? h("div", { class: "status-line" }, lines.map((l) => h("div", { class: "small" }, sentences(l.said, l.todo), l.url ? h("div", { class: "muted" }, addressLabel(l.urlLabel), address(l.url)) : null)))
+    ? h("div", { class: "status-line" }, lines.map((l) => h("div", { class: "small" }, ...problemText(l), l.url ? h("div", { class: "muted" }, addressLabel(l.urlLabel), address(l.url)) : null)))
     : null;
 }
 
-/** The words of a refused list, by what the server says lists it (`listedBy`): an API's items, a sitemap's or llms.txt's pages. */
+/** The words of a refused list, by what the server says lists it (`listedBy`): an API's items, a sitemap's or llms.txt's pages, the pages found on a website. */
 export function listWords(l) {
   const n = (v) => fmtNumber(v);
+  if (l.listedBy === "website") {
+    const exactly = () => tx("Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site.");
+    // Its address was corrected: what is outside the new one goes only when somebody says so.
+    if (l.outside) {
+      const lists = (l) => plural(l.outside, tx("The address was changed and 1 document is outside it: nothing was removed."), tx("The address was changed and {0} documents are outside it: nothing was removed.", n(l.outside)));
+      return { lists, none: lists };
+    }
+    // Always measured against the documents the source holds, and never empty: a site without pages is a failed sync.
+    const lists = (l) => plural(l.items, tx("1 page was found on the site; the source holds {0} documents: nothing was removed.", n(l.lastComplete)), tx("{0} pages were found on the site; the source holds {1} documents: nothing was removed.", n(l.items), n(l.lastComplete)));
+    const now = (l) => plural(l.items, tx("1 page was found on the site; the source holds {0} documents. The next sync removes the documents of the pages it no longer finds.", n(l.lastComplete)), tx("{0} pages were found on the site; the source holds {1} documents. The next sync removes the documents of the pages it no longer finds.", n(l.items), n(l.lastComplete)));
+    return {
+      lists,
+      none: lists,
+      now,
+      nowNone: now,
+      why: () => tx("Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. If its address was changed, check that it is the right one. Accept only if the site really has fewer pages now."),
+      exactly,
+    };
+  }
   if (l.listedBy === "llms_txt") {
     return {
       // Measured against the documents the source holds (`held`), or the pages of its last complete sync.
@@ -330,6 +412,9 @@ export function listWords(l) {
   };
 }
 
+/** The one name of deleting the documents outside a corrected address, on the row and in the question. */
+const deleteWords = (n) => plural(n, tx("Delete 1 document"), tx("Delete {0} documents", fmtNumber(n)));
+
 /**
  * Under a list the last sync refused (much shorter, or empty): what it listed and what it was measured against
  * (the items of the last complete sync, or the documents the source holds), since the status alone reads as up to
@@ -337,44 +422,85 @@ export function listWords(l) {
  */
 function shorterList(s) {
   const l = s.shorterList;
-  if (!l || s.status === "queued" || s.status === "running") return null;
+  if (!l || beingRead(s)) return null;
   const w = listWords(l);
   const said = l.items ? w.lists(l) : w.none(l);
   return h(
     "div",
     { class: "status-line" },
     h("div", { class: "small", text: said }),
-    canEdit() ? h("button", { class: "btn small status-line", type: "button", text: tx("Accept the shorter list"), onclick: () => acceptShorterList(s) }) : null,
+    canEdit() ? h("button", { class: "btn small status-line", type: "button", text: l.outside ? deleteWords(l.toRemove) : tx("Accept the shorter list"), onclick: () => acceptShorterList(s) }) : null,
   );
 }
 
 /** Ties each acceptance dialog to its headline (aria-describedby). */
 let acceptDialogs = 0;
 
+/** The deletions confirmed here whose sync was not seen to end, by source: how many documents went is said once it has. */
+const confirmed = new Map();
+/** Past it, nobody waits for the answer any more. */
+const SAY_WITHIN_MS = 15 * 60_000;
+function sayDeleted(list) {
+  for (const [id, at] of confirmed) {
+    const s = list.find((x) => x.id === id);
+    if (s?.status === "queued" || s?.status === "running") continue;
+    confirmed.delete(id);
+    if (!s || Date.now() - at > SAY_WITHIN_MS) continue;
+    const n = s.status === "succeeded" ? s.acceptedRemoved : 0;
+    if (n) toast(plural(n, tx("1 document deleted from “{0}”.", s.name), tx("{0} documents deleted from “{1}”.", fmtNumber(n), s.name)));
+    else toast(tx("No document was deleted from “{0}”: the source says why.", s.name), { tone: "warn" });
+  }
+}
+
 /**
  * Asks with the numbers the refused sync saw, then syncs once with that list accepted, by its id: that sync removes
  * exactly the documents counted here, or none (the server checks it). When another sync refused another list
  * meanwhile, or is under way, this acceptance is not sent: the dialog says so calmly and shows the list as it is now.
+ * After a corrected address the question is how many documents to delete, with both addresses (docs/console-texts.md, 9).
  * A sync under way may be someone else's accepted one, which removes these documents: it never says none were.
  */
 function acceptShorterList(s) {
   let shown = s.shorterList;
   let reload = false;
+  // What the save said of these documents is asked here.
+  dropToast();
   const id = `accept-list-${++acceptDialogs}`;
   const headline = h("p", { id });
-  const details = h("div");
+  const details = h("div", { class: "al-details" });
   const msg = h("div", { "aria-live": "polite" });
   const more = (n) => plural(n, tx("and 1 more"), tx("and {0} more", fmtNumber(n)));
-  const show = (l) => {
+  const show = ({ shorterList: l, url }) => {
     shown = l;
-    const w = listWords(l);
-    headline.textContent = l.items ? w.now(l) : w.nowNone(l);
-    details.replaceChildren(
-      h("p", { text: plural(l.toRemove, tx("1 document will be removed."), tx("{0} documents will be removed.", fmtNumber(l.toRemove))) }),
-      l.titles.length ? h("ul", { class: "small" }, l.titles.map((t) => h("li", { dir: "auto", text: t })), l.toRemove > l.titles.length ? h("li", { class: "muted", text: more(l.toRemove - l.titles.length) }) : null) : "",
-      h("p", { class: "small", text: w.why() }),
-      h("p", { class: "small muted", text: w.exactly() }),
-    );
+    // A long list scrolls by itself: the buttons stay in sight.
+    const titles = l.titles.length ? h("ul", { class: "small al-list", tabindex: "0", "aria-label": tx("Documents") }, l.titles.map((t) => h("li", { dir: "auto", text: t })), l.toRemove > l.titles.length ? h("li", { class: "muted", text: more(l.toRemove - l.titles.length) }) : null) : null;
+    if (l.outside) {
+      // The addresses keep their line breaks (address), so they are put in the sentence as elements.
+      const [before, between, after = ""] = tx("The address was changed from {0} to {1}", "\u0001", "\u0001").split("\u0001");
+      headline.replaceChildren(...(l.oldUrl ? [before, address(l.oldUrl), between, address(url), after] : [listWords(l).lists(l)]));
+      const inside = l.toRemove - l.outside;
+      details.replaceChildren(
+        ...present(
+          titles,
+          inside > 0 ? h("p", { class: "small", text: plural(inside, tx("1 of them is inside the new address too, but the last read did not find it."), tx("{0} of them are inside the new address too, but the last read did not find them.", fmtNumber(inside))) }) : null,
+          h("p", { class: "small", text: tx("If the new address is wrong, correct it with Edit: the documents stay.") }),
+        ),
+      );
+    } else {
+      const w = listWords(l);
+      headline.textContent = l.items ? w.now(l) : w.nowNone(l);
+      details.replaceChildren(
+        ...present(
+          h("p", { text: plural(l.toRemove, tx("1 document will be removed."), tx("{0} documents will be removed.", fmtNumber(l.toRemove))) }),
+          titles,
+          h("p", { class: "small", text: w.why() }),
+          h("p", { class: "small muted", text: w.exactly() }),
+        ),
+      );
+    }
+    act.textContent = l.outside ? deleteWords(l.toRemove) : tx("Accept and sync");
+    const title = l.outside ? plural(l.toRemove, tx("Delete 1 document?"), tx("Delete {0} documents?", fmtNumber(l.toRemove))) : tx("Please confirm");
+    dlg.querySelector(".top h2").textContent = title;
+    dlg.setAttribute("aria-label", title);
   };
   const accept = async () => {
     try {
@@ -389,7 +515,7 @@ function acceptShorterList(s) {
       const running = err.details?.reason === "already_running" || now.status === "queued" || now.status === "running";
       if (!running && now.shorterList) {
         // Another list now: shown instead, to read before accepting it.
-        show(now.shorterList);
+        show(now);
         msg.replaceChildren(notice(tx("The list changed meanwhile: your acceptance was not sent. Check the new one.")));
         cancel.focus();
         return;
@@ -411,17 +537,18 @@ function acceptShorterList(s) {
       return;
     }
     reload = true;
+    if (shown.outside) confirmed.set(s.id, Date.now());
     dlg.close();
   };
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
-  const act = h("button", { class: "btn danger-solid", type: "button", text: tx("Accept and sync"), onclick: safely(accept) });
+  const act = h("button", { class: "btn danger-solid", type: "button", onclick: safely(accept) });
   const buttons = h("div", { class: "row end" }, cancel, act);
   msg.id = `${id}-msg`;
-  show(shown);
   const dlg = modal(tx("Please confirm"), h("div", { class: "confirm" }, headline, details, msg, buttons));
+  show(s);
   // Screen readers read the headline with the dialog's name when focus lands on Cancel, which has it (Enter does not act).
   dlg.setAttribute("aria-describedby", id);
-  dlg.classList.add("narrow");
+  dlg.classList.add("narrow", "al-dialog");
   // The list behind shows what happened (a sync queued, or the list as it is now).
   dlg.addEventListener("close", () => reload && route());
   cancel.focus();
@@ -829,7 +956,7 @@ const SOURCE_TYPES = {
   url: tx("Single page"),
   api: tx("API (JSON)"),
   suggestions: tx("Suggested questions (feed)"),
-  manual: tx("Manual / API push"),
+  manual: tx("Uploaded documents"),
   answers: tx("Verified answers"),
 };
 const DESCRIPTION_HINT = () => tx("In a few words: it helps search pick the right source.");
@@ -862,7 +989,7 @@ const applies = (on, ...parts) => {
 const descriptionInput = (value) =>
   h("textarea", { name: "description", value: value ?? "", rows: 2, maxlength: 500, dir: "auto", placeholder: tx("e.g. Offices: opening hours, addresses, phone numbers and e-mail addresses") });
 
-function sourceForm(done) {
+function sourceForm(done, assistants) {
   const f = {
     name: h("input", { name: "name", required: true, maxlength: 200 }),
     description: descriptionInput(null),
@@ -896,6 +1023,7 @@ function sourceForm(done) {
   );
   const urlHint = tx("The site's start page, or a sitemap.");
   const urlField = field(tx("URL"), f.url, urlHint, tx("Links are followed on the same site and under the same folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt file."));
+  const site = siteCheck(f);
   const pagesField = field(tx("Max pages"), f.maxPages);
   const syncField = field(tx("Keep in sync"), f.sync);
   // How many pages or items and how often: filled in, and folded. For every type in the same place, the first row of
@@ -907,6 +1035,8 @@ function sourceForm(done) {
   const access = accessChooser(["public"], tx("Who can read it"));
   const accessField = access.el;
   const descriptionField = field(tx("Description (optional)"), f.description, DESCRIPTION_HINT());
+  // A source no assistant uses changes no answer: asked here, by who may give it to one.
+  const use = assistantPicker(assistants);
   // What each type is, under the list (its name there is short).
   const PUSHED_HINTS = {
     website: tx("Reads the site's pages by following its links from the start page."),
@@ -930,18 +1060,20 @@ function sourceForm(done) {
     // A feed's items are public suggestions: no access tags, and no description for search.
     accessField.hidden = isFeed;
     descriptionField.hidden = isFeed;
+    if (use) use.el.hidden = isFeed;
     applies(!pushed, urlField, sizing);
-    applies(!isFeed, accessField, descriptionField);
+    applies(!isFeed, ...present(accessField, descriptionField, use?.el));
     f.url.required = !pushed;
     // Examples that fit any organization, by type: a name and an address of what it reads.
     f.name.placeholder = tx("e.g. {0}", SOURCE_NAME_EXAMPLES()[f.type.value] ?? SOURCE_NAME_EXAMPLES().website);
     f.url.placeholder = tx("e.g. {0}", SOURCE_URL_EXAMPLES[f.type.value] ?? SOURCE_URL_EXAMPLES.website);
     // The start page and how a site is crawled: only for crawled sites.
-    const site = !isApi && !isFeed;
-    setHint(urlField, site ? urlHint : null);
+    const crawled = !isApi && !isFeed;
+    setHint(urlField, crawled ? urlHint : null);
     const help = urlField.querySelector(".hint-more");
-    help.hidden = !site;
-    if (!site) {
+    help.hidden = !crawled;
+    site.showType();
+    if (!crawled) {
       help.setAttribute("aria-expanded", "false");
       urlField.fmParts.help.hidden = true;
     }
@@ -985,13 +1117,24 @@ function sourceForm(done) {
               // No page limit for documents added by hand or by the API (the field is hidden and off): the server's own.
               ...(pushed ? {} : { maxPages: Number(f.maxPages.value) }),
               syncIntervalHours: pushed ? null : Number(f.sync.value) || null,
+              ...(site.folders().length ? { leftOutFolders: site.folders() } : {}),
               ...(f.type.value === "api" ? { config: apiBox.value() } : {}),
               ...(f.type.value === "suggestions" ? { feed: feedBox.value() } : {}),
             });
+            const chosen = use?.chosen() ?? [];
+            // The source is there whatever an assistant answers: its row says so when nobody uses it.
+            const given = await giveSource(created, chosen).then(() => true, () => false);
             dlg.close();
-            // A new answers source opens straight on its (empty) list of answers.
+            // Verified answers and files are what such a source is for: their dialog opens by itself, on an empty source.
             if (created.type === "answers") answersDialog(created);
-            else done();
+            else if (created.type === "manual") uploadDialog(created);
+            else {
+              added = created.id;
+              done();
+            }
+            if (!given) toast(tx("“{0}” was added, but an assistant could not be given it: choose the assistant beside the source.", created.name), { tone: "warn" });
+            else if (!pushed) sayReading(created.id, sentences(tx("“{0}” was added: its first read has started.", created.name), chosen.length ? usedBy(chosen) : null));
+            else if (chosen.length) givenToast(created, chosen);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -1000,8 +1143,10 @@ function sourceForm(done) {
     typeField,
     field(tx("Name"), f.name),
     urlField,
+    site.el,
     descriptionField,
     accessField,
+    use?.el ?? null,
     apiBox.el,
     feedBox.el,
     more,
@@ -1028,6 +1173,23 @@ function syncSelect(current, feed = false) {
   const sel = h("select", { name: "syncIntervalHours" }, syncOptions(current, feed));
   sel.value = String(current ?? 0);
   return sel;
+}
+
+/**
+ * What a save did: a new address or reading setting has the source read again, at once or after the read running now, and
+ * a website's new address may leave documents outside, which are removed only once somebody confirms (1.0.59).
+ */
+function savedWords(saved, name) {
+  const outside = saved.outside
+    ? plural(
+        saved.outside,
+        tx("1 document is outside the new address: it stays as it is, and is deleted only if you confirm it here after the read."),
+        tx("{0} documents are outside the new address: they stay as they are, and are deleted only if you confirm it here after the read.", fmtNumber(saved.outside)),
+      )
+    : null;
+  if (saved.reread === "queued") return sentences(tx("Saved. The source is being read again."), outside);
+  if (saved.reread === "after_current") return sentences(tx("Saved. The new read starts when the one running now ends."), outside);
+  return tx("Source “{0}” saved at {1}.", name, clock());
 }
 
 function sourceEdit(s) {
@@ -1059,10 +1221,13 @@ function sourceEdit(s) {
             const body = { name: f.name.value.trim(), ...(s.type === "suggestions" ? {} : { description: f.description.value.trim() || null }), access: access ? access.tags() : s.access };
             if (crawled) Object.assign(body, { url: f.url.value.trim(), maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
             if (apiBox) body[s.type === "suggestions" ? "feed" : "config"] = apiBox.value();
-            if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this source meanwhile. Replace their version with yours? To see their changes, close this window and open the source again."), notSaved: tx("Not saved. To see their changes, close this window and open the source again.") }, msg))) return;
+            const saved = await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this source meanwhile. Replace their version with yours? To see their changes, close this window and open the source again."), notSaved: tx("Not saved. To see their changes, close this window and open the source again.") }, msg);
+            if (!saved) return;
             dlg.close();
             route();
-            toast(tx("Source “{0}” saved at {1}.", body.name, clock()));
+            const [said, options] = [savedWords(saved, body.name), saved.outside ? { tone: "warn" } : {}];
+            if (saved.reread) sayReading(s.id, said, options);
+            else toast(said, options);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -1440,6 +1605,31 @@ function uploadProblem(r) {
   }
 }
 
+/** The «Result» of a file read whose document was left out of the answers earlier: that they do not use it, and the way back (`used`: taken). */
+function leftOutFile(s, r, used) {
+  const cell = h("td", { "data-label": tx("Result"), "aria-live": "polite" });
+  const use = safely(async () => {
+    await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ documentId: r.documentId })}`);
+    // As tall as with its button: the next file does not come up under the hand.
+    const [row, height] = [cell.parentElement, cell.offsetHeight];
+    const tall = row.offsetHeight;
+    cell.style.height = `${height}px`;
+    cell.replaceChildren(h("span", { class: "badge ok", text: tx("saved") }), h("div", { class: "small", tabindex: "-1", text: tx("The answers use it again.") }));
+    cell.lastChild.focus();
+    // On a phone its head says less now too (lib/foldRows.js, as soon as this code ends).
+    await null;
+    cell.style.height = `${height + tall - row.offsetHeight}px`;
+    used();
+  });
+  cell.append(
+    h("span", { class: "badge warn", text: tx("saved, not used") }),
+    // On a phone its row opens by itself: the way back is in it.
+    h("div", { class: "small", "data-waits": "", text: tx("This document had been left out of the answers, and stays out.") }),
+    h("button", { class: "btn small status-line", type: "button", onclick: use }, tx("Use again"), srOnly(` «${r.name}»`)),
+  );
+  return cell;
+}
+
 /** What one upload may carry (POST /sources/{id}/files): files, bytes in all, and bytes of one file. */
 const MB = 1024 * 1024;
 const FILES_AT_ONCE = 25;
@@ -1498,9 +1688,19 @@ function uploadDialog(s) {
             const { results } = await api("POST", `/sources/${s.id}/files`, fd);
             const read = results.filter((r) => !r.error).length;
             const left = results.length - read;
+            // Read, but left out of the answers earlier: said, or «read» would seem to be enough.
+            let unused = results.filter((r) => r.leftOut).length;
+            const allRead = () =>
+              unused
+                ? h("div", { class: "notice warn", role: "status", text: plural(unused, tx("The answers do not use 1 of the files read: the list above says which."), tx("The answers do not use {0} of the files read: the list above says which.", fmtNumber(unused))) })
+                : notice(plural(read, tx("1 file read."), tx("{0} files read.", read)));
+            const used = () => {
+              unused--;
+              if (!left) msg.replaceChildren(allRead());
+            };
             msg.replaceChildren(
               !left
-                ? notice(plural(read, tx("1 file read."), tx("{0} files read.", read)))
+                ? allRead()
                 : notice(
                     !read
                       ? tx("No file was read: the list above says why.")
@@ -1524,20 +1724,22 @@ function uploadDialog(s) {
                       {},
                       // A name breaks only where it does not fit, not to make room for the technical details.
                       h("td", { dir: "auto", "data-label": tx("File"), style: "overflow-wrap:break-word", text: r.name }),
-                      h(
-                        "td",
-                        { "data-label": tx("Result") },
-                        r.error
-                          ? h("div", { class: "bad" }, uploadProblem(r) ?? tx("This file could not be added."), uploadProblem(r) && !r.pageLimits ? null : technicalDetails(r.error))
-                          : h("span", { class: "badge ok", text: r.changed ? tx("saved") : tx("unchanged") }),
-                      ),
+                      r.leftOut
+                        ? leftOutFile(s, r, used)
+                        : h(
+                            "td",
+                            { "data-label": tx("Result") },
+                            r.error
+                              ? h("div", { class: "bad" }, uploadProblem(r) ?? tx("This file could not be added."), uploadProblem(r) && !r.pageLimits ? null : technicalDetails(r.error))
+                              : h("span", { class: "badge ok", text: r.changed ? tx("saved") : tx("unchanged") }),
+                          ),
                       h("td", { class: "small muted", dir: "auto", "data-label": r.title ? tx("Title") : "", text: r.title ?? "" }),
                     ),
                   ),
                 ),
               ),
             );
-            if (!dlg.open) closedMeanwhile(read, results.length);
+            if (!dlg.open) closedMeanwhile(read, results.length, unused);
           } catch (err) {
             if (dlg.open) msg.replaceChildren(errorNotice(err));
             else toast(tx("Upload to “{0}” failed: {1}", s.name, errorText(err)), { tone: "warn", until: "closed" });
@@ -1556,138 +1758,19 @@ function uploadDialog(s) {
     route();
   });
   /**
-   * Read with this window closed: how it went, and the list counts the files again. The files not read are one press away,
-   * and nowhere else: that message stays until it is closed; that all were read, until the page has been in front.
+   * Read with this window closed: how it went, and the list counts the files again. The files not read, and those the
+   * answers do not use (left out earlier), are one press away, and nowhere else: that message stays until it is closed;
+   * that all were read, until the page has been in front.
    */
-  const closedMeanwhile = (read, all) => {
-    toast(plural(all, tx("Upload to “{0}”: {1} of 1 file read.", s.name, read), tx("Upload to “{0}”: {1} of {2} files read.", s.name, read, all)), {
-      tone: read < all ? "warn" : "ok",
-      until: read < all ? "closed" : "seen",
-      action: read < all ? { label: tx("See the results"), run: () => modal(tx("Upload to {0}", s.name), h("div", { style: "display:grid;gap:1rem" }, out, msg), { wide: true }) } : null,
+  const closedMeanwhile = (read, all, unused) => {
+    const look = read < all || unused > 0;
+    const listAgain = () => /^#\/knowledge\b/.test(location.hash) && redrawLater(300);
+    const said = plural(all, tx("Upload to “{0}”: {1} of 1 file read.", s.name, read), tx("Upload to “{0}”: {1} of {2} files read.", s.name, read, all));
+    toast(unused ? `${said} ${plural(unused, tx("The answers do not use 1 of them."), tx("The answers do not use {0} of them.", fmtNumber(unused)))}` : said, {
+      tone: look ? "warn" : "ok",
+      until: look ? "closed" : "seen",
+      action: look ? { label: tx("See the results"), run: () => modal(tx("Upload to {0}", s.name), h("div", { style: "display:grid;gap:1rem" }, out, msg), { wide: true }).addEventListener("close", listAgain) } : null,
     });
-    if (/^#\/knowledge\b/.test(location.hash)) redrawLater(300);
+    listAgain();
   };
-}
-
-
-/** Documents of a source, 500 at a time, with a filter by title. */
-async function documentsDialog(s) {
-  const PAGE = 500;
-  const body = h("div", {}, h("p", { class: "muted", text: tx("Loading…") }));
-  modal(tx("{0} · documents", s.name), body, { wide: true });
-  let docs = [];
-  // As listed on the page (it may be older than the documents); and whether the server has more.
-  let total = s.documentCount ?? 0;
-  let more = false;
-  const filter = h("input", { type: "search", placeholder: tx("Filter by title"), style: "max-width:320px" });
-  const filterRow = h("div", { class: "row filters", style: "margin-bottom:8px" }, filterField(tx("Filter by title"), filter, { short: true }));
-  const count = h("p", { class: "small muted", "aria-live": "polite" });
-  const rows = h("tbody");
-  const table = h("table", { class: "stacked" }, headRow(tx("Title"), tx("Passages"), tx("Updated"), canEdit() ? "" : []), rows);
-  const empty = h("p", { class: "muted", text: tx("No documents.") });
-  const moreBtn = h("button", { class: "btn", type: "button", text: tx("Show more") });
-  const draw = () => {
-    const q = filter.value.trim().toLowerCase();
-    const shown = q ? docs.filter((d) => d.title.toLowerCase().includes(q)) : docs;
-    rows.replaceChildren(...shown.map(docRow));
-    count.textContent = more
-      ? total > docs.length
-        ? tx("Showing {0} of {1} documents; the filter looks only at the ones shown.", fmtNumber(docs.length), fmtNumber(total))
-        : tx("Showing the first {0} documents; the filter looks only at the ones shown.", fmtNumber(docs.length))
-      : q
-        ? tx("{0} of {1} documents match.", fmtNumber(shown.length), fmtNumber(docs.length))
-        : "";
-    filterRow.hidden = table.hidden = !docs.length;
-    empty.hidden = docs.length > 0;
-    moreBtn.hidden = !more;
-  };
-  const docRow = (d) =>
-    h(
-      "tr",
-      { "data-id": d.id },
-      h("td", { dir: "auto" }, d.url ? h("a", { href: d.url, target: "_blank", rel: "noopener noreferrer", text: d.title }) : d.title),
-      h("td", { "data-label": tx("Passages"), text: fmtNumber(d.chunkCount) }),
-      h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(d.updatedAt) }),
-      canEdit()
-        ? h(
-            "td",
-            { class: "row" },
-            rowAction("trash", tx("Delete"), {
-              danger: true,
-              onclick: safely(async () => {
-                // An uploaded file is gone for good; a crawled page comes back at the next sync.
-                const question = ask(
-                  s.type === "manual"
-                    ? tx("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.")
-                    : tx("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync."),
-                  d.title,
-                );
-                if (!(await confirmAction(question, tx("Delete")))) return;
-                await deleteItem(`/sources/${s.id}/documents/${d.id}`);
-                await load(true);
-              }),
-            }),
-          )
-        : null,
-    );
-  /** The first page again (reset) or the next one. */
-  const load = async (reset) => {
-    const page = await api("GET", `/sources/${s.id}/documents?limit=${PAGE}&offset=${reset ? 0 : docs.length}`);
-    docs = reset ? page : [...docs, ...page];
-    more = page.length === PAGE;
-    total = more ? Math.max(total, docs.length) : docs.length;
-    draw();
-  };
-  moreBtn.onclick = safely(() => load(false));
-  filter.oninput = draw;
-
-  const f = {
-    title: h("input", { name: "title", required: true, maxlength: 200 }),
-    url: h("input", { name: "url", type: "url", maxlength: 2048 }),
-    content: h("textarea", { name: "content", required: true, rows: 8 }),
-  };
-  const msg = h("div");
-  // Only manual sources accept pushed documents: crawled and API sources are kept in sync by the server.
-  const pushForm =
-    s.type !== "manual" || !canEdit()
-      ? null
-      : h(
-          "form",
-          {
-            onsubmit: (e) =>
-              busySubmit(e, async () => {
-                msg.replaceChildren();
-                try {
-                  await api("PUT", `/sources/${s.id}/documents`, { title: f.title.value.trim(), url: f.url.value.trim() || null, content: f.content.value });
-                  saved();
-                  toast(tx("Saved at {0}", clock()));
-                  await load(true);
-                } catch (err) {
-                  msg.replaceChildren(errorNotice(err, pushForm));
-                }
-              }),
-          },
-          row(field(tx("Title"), f.title), field(tx("Page address (optional)"), f.url)),
-          field(tx("Content"), f.content, tx("Markdown or plain text.")),
-          msg,
-          h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
-        );
-  const saved = pushForm ? guardUnsaved(pushForm) : () => {};
-  try {
-    await load(true);
-  } catch (err) {
-    body.replaceChildren(errorNotice(err));
-    return;
-  }
-  body.replaceChildren(
-    ...present(
-      filterRow,
-      count,
-      table,
-      empty,
-      moreBtn,
-      pushForm ? h("h2", { style: "margin-top:20px", text: tx("Add or replace a document") }) : null,
-      pushForm,
-    ),
-  );
 }
