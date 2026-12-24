@@ -43,7 +43,7 @@ export const names = (page) =>
     const turn = [...document.querySelectorAll("#help-panel .help-turn, #help-panel [data-turn]")].at(-1);
     const bold = [...new Set([...(turn?.querySelectorAll(".help-first strong, .help-text strong, strong") ?? [])].map((x) => x.textContent.trim()))];
     const all = [...document.querySelectorAll("body *")].filter((el) => !el.closest("#help-panel") && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
-    const eq = (a, b) => a?.replace(/\s+/g, " ").trim() === b;
+    const eq = (a, b) => typeof a === "string" && a.replace(/\s+/g, " ").trim() === b;
     return bold.map((name) => {
       const words = all.filter((el) => eq(el.innerText, name)).at(-1);
       const label = all.find((el) => eq(el.getAttribute("aria-label"), name) || eq(el.title, name) || eq(el.dataset?.tip, name));
