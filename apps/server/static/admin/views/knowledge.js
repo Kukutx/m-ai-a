@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, shortWhen, srOnly, whenShown } from "../lib/ui.js";
+import { accessLabel, accessTags, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, shortWhen, srOnly, whenShown } from "../lib/ui.js";
 import { onThisPage } from "../lib/foldRows.js";
 import { titleActions } from "../lib/filters.js";
 import { cardColumns } from "../lib/columns.js";
@@ -139,7 +139,7 @@ export async function knowledge(main) {
                     // Who may read it, when not everyone: that is the usual, said to screen readers only.
                     s.access.includes("public") ? srOnly(` ${tx("Access")}: ${s.access.map(accessLabel).join(", ")}`) : null,
                     // What it is and its site; the whole address under the pointer, in Edit and in its documents.
-                    h("div", { class: "muted small ks-what", title: s.url ?? null }, s.access.includes("public") ? null : [h("span", { class: "badge as-is" }, tx("Access"), ": ", s.access.map(accessLabel).join(", ")), " "], h("span", { text: TYPE_NAMES()[s.type] ?? s.type }), s.url ? [" · ", h("bdi", { text: shortAddress(s.url) })] : null),
+                    h("div", { class: "muted small ks-what", title: s.url ?? null }, s.access.includes("public") ? null : [h("span", { class: "badge as-is", title: accessTags(s.access) }, tx("Access"), ": ", s.access.map(accessLabel).join(", ")), " "], h("span", { text: TYPE_NAMES()[s.type] ?? s.type }), s.url ? [" · ", h("bdi", { text: shortAddress(s.url) })] : null),
                     readsWithHeaders(s) && !canEditApi() ? h("div", { class: "muted small", text: tx("Only the Owner and Admin roles can change it.") }) : null,
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),

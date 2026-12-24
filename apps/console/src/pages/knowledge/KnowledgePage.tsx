@@ -37,7 +37,7 @@ import { useKnowledgeRights } from "./rights";
 import { SearchDialog } from "./SearchDialog";
 import { SourceDialog } from "./SourceDialog";
 import { UploadDialog } from "./UploadDialog";
-import { accessChoice, accessText, busy, isFeed, isPushed, readsWithHeaders, statusBadge, syncInterval, syncProblem, typeLabel } from "./sourceWords";
+import { accessChoice, accessTags, accessText, busy, isFeed, isPushed, readsWithHeaders, statusBadge, syncInterval, syncProblem, typeLabel } from "./sourceWords";
 
 /** How often a list with a sync under way is read again (the classic page's 3 seconds). */
 const POLL_MS = 3000;
@@ -239,7 +239,7 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
           <>
             {" · "}
             {access === "users" ? <Lock aria-hidden="true" className="me-1 inline-block size-3.5 align-text-bottom" /> : <Users aria-hidden="true" className="me-1 inline-block size-3.5 align-text-bottom" />}
-            {accessText(t, s.access)}
+            <span title={accessTags(s.access)}>{accessText(t, s.access)}</span>
           </>
         )}
       </span>

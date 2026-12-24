@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask, rowAction, shortWhen } from "../lib/ui.js";
+import { accessChooser, accessLabel, accessTags, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask, rowAction, shortWhen } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
@@ -247,7 +247,7 @@ function keysCard(keys) {
         "td",
         { "data-label": tx("Scope") },
         k.scopes.map((x) => h("span", { class: "badge", text: SCOPES()[x] ?? x })),
-        k.scopes.includes("mcp") ? h("div", { class: "small muted", text: tx("access: {0}", k.access.map(accessLabel).join(", ")) }) : null,
+        k.scopes.includes("mcp") ? h("div", { class: "small muted", title: accessTags(k.access), text: tx("access: {0}", k.access.map(accessLabel).join(", ")) }) : null,
       ),
       h("td", { class: "small", "data-label": tx("Last used") }, k.lastUsedAt ? shortWhen(k.lastUsedAt) : tx("never")),
       ownerOnly(k.scopes)

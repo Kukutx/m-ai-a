@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { KnowledgeSource } from "@m-ai-a/protocol";
 import { answerFor, firstQuestion, mergeLines, rowPlace, skipReason, withoutCitations } from "../src/knowledge/answers";
 import { createBody, keepMyChanges, newSourceForm, parseHeaders, patchBody, revisionOf, sourceFormOf, withType } from "../src/pages/knowledge/sourceForm";
-import { accessChoice, accessText, nameFromAddress, statusBadge, syncChoices, syncInterval, syncProblem } from "../src/pages/knowledge/sourceWords";
+import { accessChoice, accessTags, accessText, nameFromAddress, statusBadge, syncChoices, syncInterval, syncProblem } from "../src/pages/knowledge/sourceWords";
 import { shortTime } from "../src/words";
 
 const t = (key: string, ...args: unknown[]) => key.replace(/\{(\d+)\}/g, (_, i: string) => String(args[Number(i)]));
@@ -63,6 +63,9 @@ describe("sources in words", () => {
     expect(accessChoice(["staff", "hr"])).toBe("groups");
     expect(accessChoice(["public", "staff"])).toBe("groups");
     expect(accessText(t, ["staff", "hr"])).toBe("Access groups: staff, hr");
+    // A sign-in service's form of a group is not its name: the tooltip has it.
+    expect(accessText(t, ["group:desk", "hr"])).toBe("Access groups: desk, hr");
+    expect([accessTags(["group:desk", "hr"]), accessTags(["staff", "hr"])]).toEqual(["group:desk, hr", undefined]);
   });
 
   it("names a new source after its address", () => {

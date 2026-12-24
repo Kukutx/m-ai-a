@@ -99,8 +99,12 @@ export function accessText(t: I18n["t"], access: readonly string[]): string {
   const choice = accessChoice(access);
   if (choice === "public") return t("Everyone");
   if (choice === "users") return t("Anyone signed in");
-  return t("Access groups: {0}", access.join(", "));
+  return t("Access groups: {0}", access.map(groupName).join(", "));
 }
+/** A group as people call it: the sign-in service's `group:desk` is "desk". The console knows no other name of it. */
+const groupName = (tag: string): string => tag.replace(/^group:(?=\S)/, "");
+/** The tags as they are written, for a tooltip, when the words above leave some of one out. */
+export const accessTags = (access: readonly string[]): string | undefined => (access.some((tag) => groupName(tag) !== tag) ? access.join(", ") : undefined);
 
 /** The name a new source takes from its address (as Quick setup): the host without "www.", and the path when there is one. */
 export function nameFromAddress(url: string): string {
