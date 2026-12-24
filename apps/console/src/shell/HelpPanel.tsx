@@ -349,6 +349,8 @@ function stepsOf({ question, answer }: Turn, here: string): { name: string; text
 function keepTop(box: HTMLDetailsElement) {
   const dialog = box.closest<HTMLElement>("[data-slot=dialog-content]");
   if (!dialog || typeof ResizeObserver === "undefined") return;
+  // (The dialog's own duration-200 would make it glide there.)
+  dialog.style.transitionProperty = "none";
   // Told of a new size before it is painted, at the start and when what is in the dialog changes.
   const sizes = new ResizeObserver(() => {
     const { open } = box;

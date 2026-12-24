@@ -241,7 +241,9 @@ test("folding and opening those steps leaves the window's top where it is, under
     await page.setViewportSize({ width, height });
     for (const [view, question, button] of windows) {
       const label = `${view}, ${width}x${height}`;
-      await openPage(page, view);
+      // (Quick replies have no entry in the menu.)
+      await page.evaluate((to) => (location.hash = `#/${to}`), view);
+      await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"]`), label).toBeVisible();
       await page.locator(width > 900 ? ".side .help-open" : ".mobilebar .help-open").click();
       await ask(page, question);
       await page.locator(".help-panel .help-close").click();
