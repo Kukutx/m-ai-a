@@ -16,6 +16,12 @@ type Notice = string | [text: string, more: string];
 /** When the visitor last asked for a person, as the server says (1.0.47; older servers: the request's time, or the hand-back's). */
 const askedAt = (c: Conversation) => c.handoffAskedAt ?? c.handoffRequestedAt ?? null;
 
+/** How long a change waits for what belongs to the same step: the answer to the request sent here, the settings read. */
+const HELD_MS = 1000;
+
+/** How long a person's joining waits for their greeting, which the server sends right behind it (1.0.59). */
+const JOIN_MS = 300;
+
 /** An open request kept this long after its last activity (the request, a message, a change) is forgotten; page views do not count. */
 export const HANDOFF_NOTE_MAX_MS = 24 * 3600_000;
 
@@ -286,6 +292,7 @@ export class Human {
     const back = r?.available === false ? Date.parse(r.opensAt ?? "") : NaN;
     if (id) this.saveNote({ ...(n?.c === id ? n : {}), c: id, ...(back ? { o: back } : {}) });
     this.sync();
+    this.release();
   }
 
   /**
@@ -355,15 +362,53 @@ export class Human {
     else if (!on && !this.open) this.unfollow();
   }
 
+  /** A change heard and not said yet: the rest of its step is on its way (onEvent). */
+  private held: (() => void) | null = null;
+  private hold(say: () => void, ms: number) {
+    this.held = say;
+    setTimeout(() => this.held === say && this.release(), ms);
+  }
+  /** Said now. */
+  private release() {
+    const { held } = this;
+    this.held = null;
+    held?.();
+  }
+
+  /** The settings as read for the change being said: its notice comes with it, in one step, and they are not read twice (see setMode). */
+  private read?: Promise<void>;
+  private async settled(say: () => void) {
+    await (this.read = this.d.ready(true));
+    say();
+    this.read = undefined;
+  }
+
   private onEvent(id: string, e: ConversationEvent) {
     const { chat } = this;
     if (id !== chat.conversationId) return;
     // A message or a change: the open request is active (kept for another day).
     if (this.note()?.c === id) this.keep({}, true);
+    // What came before, first.
+    this.release();
     if (e.type === "conversation.updated") {
-      this.seen++;
-      // Its notice is kept once per event, also when two tabs follow the conversation.
-      this.updated(e.data.conversation, `e${e.id}`);
+      const conv = e.data.conversation;
+      const say = () => {
+        if (id !== chat.conversationId || chat.destroyed) return;
+        this.seen++;
+        // Its notice is kept once per event, also when two tabs follow the conversation.
+        this.updated(conv, `e${e.id}`);
+      };
+      // In one step what the visitor sees as one (1.0.59), or the conversation drops and comes back. The wait begun by the
+      // request this page is sending, with that request's answer (the card, its notice, the strip). While they look: a
+      // person who joins, with their greeting (the next event); the end of a wait or of a person's answers, with its
+      // notice, which needs the settings of now.
+      const person = conv.mode === "human";
+      if (this.requesting && !this.waiting && conv.handoffWaitingSince && !person) this.hold(say, HELD_MS);
+      else if (this.looking && person && this.mode !== "human") this.hold(say, JOIN_MS);
+      else if (this.looking && !person && (this.mode === "human" || (this.waiting && conv.handoffEnded))) {
+        this.hold(say, HELD_MS);
+        void this.settled(() => this.held === say && this.release());
+      } else say();
       return;
     }
     this.message(id, e.data.message);
@@ -385,7 +430,8 @@ export class Human {
     }
     chat.append(fromMessage(m), undefined, true);
     if (m.role === "assistant") {
-      this.d.view.announce(m.author ? `${m.author.name}: ${plainText(m.content)}` : plainText(m.content));
+      // A person's first words come with the notice that they joined: both are heard.
+      this.d.view.announce(m.author ? `${m.author.name}: ${plainText(m.content)}` : plainText(m.content), !!m.author);
       chat.emitMessage({ conversationId: id, messageId: m.id, content: m.content, citations: m.citations, ...(m.author ? { author: m.author } : {}) });
       if (m.author) this.d.view.unread();
     }
@@ -522,7 +568,7 @@ export class Human {
               // when the chat opened, may not say yet. Then the paused view takes the input's place and says what can be done
               // (the request stays in the queue, or try again later); the notice says only what happened, read out with it
               // (nothing for a request nobody took, handed back: the paused text says it all).
-              this.d.view.readPaused().then((said): Notice => {
+              this.d.view.readPaused(this.read).then((said): Notice => {
                 const x = expired(text());
                 return said === null ? x : [ended === "resolved" ? t.handoffClosedPaused : left ? t.handoffLeft : "", said];
               }),
@@ -804,8 +850,9 @@ export class Human {
     const conv = await this.chat.withAck(id, () => this.d.client.cancelHandoff(id));
     if (id !== this.chat.conversationId || this.chat.destroyed) return;
     this.cancels++;
-    this.seen++;
-    this.updated(conv);
+    const seen = ++this.seen;
+    // With its notice, in one step; unless the conversation's stream said it, or something newer, meanwhile.
+    await this.settled(() => seen === this.seen && id === this.chat.conversationId && !this.chat.destroyed && this.updated(conv));
   }
   /** Requests cancelled here. */
   private cancels = 0;

@@ -143,6 +143,7 @@ export default {
   handoffRequested: "Запит надіслано",
   handoffWaiting: "Очікування оператора",
   handoffWith: "Вам відповідає {name}",
+  personTeam: "Людина з команди",
   faqTitle: "Поширені запитання",
   servicesTitle: "Онлайн-послуги",
   usefulLinks: "Корисні посилання",

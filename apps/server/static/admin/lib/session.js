@@ -199,6 +199,8 @@ export function watchLooks() {
   listening = true;
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && lookedAt());
   window.addEventListener("focus", lookedAt);
+  // And at once when somebody signs out in another tab of this browser, in either console: the server says whether it was this session.
+  hear("out", () => current && checkSession());
 }
 
 let away = () => {};
@@ -360,10 +362,11 @@ export function tellNewConsole(word = "in") {
 }
 const CHANNEL = "m-ai-a-console-session";
 /** Calls `heard` when somebody signs in in this browser from now on, in either console: the session before ended with it. Returns how to stop. */
-export function onSignInElsewhere(heard) {
+export const onSignInElsewhere = (heard) => hear("in", heard);
+function hear(word, heard) {
   if (typeof BroadcastChannel === "undefined") return () => {};
   const tabs = new BroadcastChannel(CHANNEL);
-  tabs.onmessage = ({ data }) => data === "in" && heard();
+  tabs.onmessage = ({ data }) => data === word && heard();
   return () => tabs.close();
 }
 

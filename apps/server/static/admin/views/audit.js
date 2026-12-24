@@ -179,7 +179,10 @@ export async function auditLog(main) {
     renewing = true;
     t = setTimeout(() => void load(true), 300);
   };
-  filter.oninput = later;
+  // Shown in the panel while something narrows the list.
+  const clear = h("button", { class: "btn ghost panel-clear", type: "button", text: tx("Clear filters"), hidden: true });
+  const narrowed = () => (clear.hidden = !(filter.value || kind.value || from.value || to.value));
+  filter.oninput = () => (narrowed(), later());
   // On a phone the kind and the days are behind «Filters», beside the search, as in the Inbox.
   const filtersBox = h(
     "div",
@@ -187,13 +190,22 @@ export async function auditLog(main) {
     h("label", { class: "check" }, tx("What was changed"), kind),
     // The two ends of one period: on a narrow window they go to the next line together.
     h("div", { class: "filter-days" }, h("label", { class: "check" }, tx("From"), from), h("label", { class: "check" }, tx("To"), to)),
+    clear,
   );
   const filtersControl = filterPanel(filtersBox);
-  for (const el of [kind, from, to])
-    el.onchange = () => {
-      filtersControl.setCount([kind.value, from.value || to.value].filter(Boolean).length);
-      load(true);
-    };
+  const chose = () => {
+    filtersControl.setCount([kind.value, from.value || to.value].filter(Boolean).length);
+    narrowed();
+    clearTimeout(t);
+    load(true);
+  };
+  for (const el of [kind, from, to]) el.onchange = chose;
+  clear.onclick = () => {
+    for (const el of [kind, from, to, filter]) el.value = "";
+    // The button goes with what it cleared: the focus stays in the panel.
+    kind.focus({ preventScroll: true });
+    chose();
+  };
 
   // The first entries before the page is drawn, as on every page: drawn empty first, its table moved when they came.
   await load(true);
