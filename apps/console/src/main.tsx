@@ -14,6 +14,7 @@ import { router } from "./router";
 import { ApiError } from "./session/api";
 import { Opening } from "./session/Opening";
 import { pagesOf, SessionProvider, useSession } from "./session/session";
+import { SupportEnded } from "./platform/SupportEnded";
 import { MENU_KEPT } from "./shell/menu";
 import { holdMoves } from "./shell/unsaved";
 import { watchVersion } from "./shell/update";
@@ -25,7 +26,6 @@ const atSupportEntry = () => /^\/console\/assistenza\/?$/.test(window.location.p
 /** Pages that sign in by themselves, whoever is signed in on this browser: that tab, and a set-password link (for one person's account). */
 const ownWay = () => atSupportEntry() || takeLinkToken() !== null;
 const SupportEntry = lazyFile(() => import("./platform/SupportEntry").then((m) => m.SupportEntry), { whole: true });
-const SupportEnded = lazyFile(() => import("./platform/SupportEntry").then((m) => m.SupportEnded), { whole: true });
 
 // Before the first paint: light or dark as the person chose, and the menu as wide as they left it; and its fonts on their way.
 applyTheme(savedTheme());
@@ -51,10 +51,11 @@ function Root() {
   if (state.status === "loading") return <Opening failed={state.failed} />;
   if (state.status === "signed-out") {
     // A tab that was inside a customer's console asks nobody to sign in: it says that is over.
-    if (state.support || atSupportEntry())
+    if (state.support) return <SupportEnded />;
+    if (atSupportEntry())
       return (
         <React.Suspense fallback={null}>
-          {state.support ? <SupportEnded /> : <SupportEntry />}
+          <SupportEntry />
         </React.Suspense>
       );
     return <SignIn ended={state.ended} />;
@@ -63,15 +64,7 @@ function Root() {
     <>
       {/* Drawn afresh for another person, or the same one in another role; for the same one signing in again, it stays as it was. */}
       <RouterProvider key={pagesOf(state.me)} router={router} />
-      {expired ? (
-        state.me.type === "support" ? (
-          <React.Suspense fallback={null}>
-            <SupportEnded />
-          </React.Suspense>
-        ) : (
-          <SignInAgain />
-        )
-      ) : null}
+      {expired ? state.me.type === "support" ? <SupportEnded /> : <SignInAgain /> : null}
     </>
   );
 }

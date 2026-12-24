@@ -1,6 +1,6 @@
 // Following a stream of the admin API (Server-Sent Events) for whoever is signed in: the inbox's open conversation.
 import { authHeaders, signedInHere } from "./ui.js";
-import { identitySignal } from "./session.js";
+import { identitySignal, saidByServer } from "./session.js";
 
 /** How often a stream whose sign-in ended looks whether this tab is signed in again (nothing is asked of the server). */
 const SIGNED_IN_CHECK_MS = 1000;
@@ -70,7 +70,8 @@ function parseFrame(text) {
  * later). After a drop or the server's close it opens again from the last position read (Last-Event-ID), at once after
  * a close and after a growing wait after a failure. When the sign-in ended (401) it asks nothing more until the same
  * person signed in again («Sign in again»), then goes on; with `onRefused(status, credential)` it ends there instead, as
- * on 403 or 404 (not this person's, or a server without the stream), and says so. It stops for good on stop(), and on
+ * on 403 or 404 (not this person's, or a server without the stream), and says so. Only the server's own refusal counts: a
+ * page in its place (a proxy's, a firewall's) is a failure like any other. It stops for good on stop(), and on
  * signing out or in as someone else. `live()`: open now, and heard of lately (behind a proxy that holds the stream back
  * it is not).
  */
@@ -150,6 +151,7 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
   (async () => {
     while (!stopper.signal.aborted) {
       let res;
+      let refused = false;
       const sentWith = credential();
       const opening = new AbortController();
       const giveUp = () => opening.abort();
@@ -163,17 +165,18 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
           cache: "no-store",
           signal: opening.signal,
         });
+        refused = [401, 403, 404].includes(res.status) && saidByServer((await res.json().catch(() => null))?.error);
       } catch {
         res = null;
       }
       clearTimeout(late);
       hangUp = null;
       if (stopper.signal.aborted) break;
-      if (res && [403, 404].includes(res.status)) {
+      if (refused && res.status !== 401) {
         onRefused?.(res.status, sentWith);
         break;
       }
-      if (res?.status === 401) {
+      if (refused) {
         onDown();
         if (onRefused) {
           onRefused(401, sentWith);

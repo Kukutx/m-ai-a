@@ -6838,3 +6838,35 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(STYLES).toContain(":host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;");
   });
 });
+
+describe("two tabs side by side (1.0.59)", () => {
+  it("a question taken here is told to the others; one taken there is read here, unless the page is hidden", async () => {
+    const w = mount();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const heard: unknown[] = [];
+    const there = new BroadcastChannel("m-ai-a:wgt_1:tabs");
+    there.onmessage = (e: MessageEvent) => void heard.push(e.data);
+    try {
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions") && heard.length);
+      expect(heard).toEqual([{ n: "conv_1" }]);
+      await tick();
+      const reads = () => w.sent.filter((r) => r.method === "GET" && /\/conv_1\/messages/.test(r.path)).length;
+      const before = reads();
+      there.postMessage({ n: "conv_2" });
+      await tick();
+      expect(reads()).toBe(before);
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      there.postMessage({ n: "conv_1" });
+      await tick();
+      delete (document as { hidden?: boolean }).hidden;
+      expect(reads()).toBe(before);
+      there.postMessage({ n: "conv_1" });
+      await until(() => reads() > before);
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
+      there.close();
+    }
+  });
+});

@@ -598,6 +598,9 @@ export const isLocalAddress = (address: string): boolean => {
   return LOCAL_HOSTS.has(host) || host.endsWith(".localhost");
 };
 
+/** Whether an address is https, however it is written (`HTTPS://…` too). */
+export const isHttps = (address: string): boolean => new URL(address).protocol === "https:";
+
 /**
  * Startup check of settings that parse but cannot work as meant. Errors: the server would run
  * without something the operator asked for. Warnings: likely mistakes (some only in production).

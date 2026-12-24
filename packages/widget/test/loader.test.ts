@@ -535,9 +535,9 @@ describe("loader, a paused widget (1.0.45)", () => {
 });
 
 describe("loader, a widget the server refuses on this page (1.0.46)", () => {
-  /** The settings answered with `status` (403: a site the widget does not allow; 404: no such widget). */
-  const refusedWith = (status: number) =>
-    fetchMock.mockImplementationOnce(async () => ({ ok: false, status, json: async () => ({ error: { code: "forbidden", message: "no" } }) }) as unknown as Response);
+  /** The settings answered with `status` (403: a site the widget does not allow; 404: no such widget), or with `body` instead of the API's. */
+  const refusedWith = (status: number, body = JSON.stringify({ error: { code: status === 404 ? "not_found" : "forbidden", message: "no" } })) =>
+    fetchMock.mockImplementationOnce(async () => new Response(body, { status }));
   /** A chat UI that records what the loader asks of it. */
   function recordingApp() {
     const calls: string[] = [];
@@ -636,11 +636,11 @@ describe("loader, a widget the server refuses on this page (1.0.46)", () => {
     held.mockRestore();
   });
 
-  it("a failure that may pass (the network, the server, too many requests): the page can still open the chat, which tries again", async () => {
-    for (const fail of [500, 503, 429, 0]) {
+  it("a failure that may pass (the network, the server, too many requests, a proxy's 404): the page can still open the chat, which tries again", async () => {
+    for (const fail of [500, 503, 429, 404, 0]) {
       api()?.destroy();
       document.body.innerHTML = "";
-      if (fail) refusedWith(fail);
+      if (fail) refusedWith(fail, fail === 404 ? "404 page not found" : undefined);
       else fetchMock.mockImplementationOnce(async () => Promise.reject(new TypeError("Failed to fetch")));
       const app = recordingApp();
       await load({ "data-widget-id": "wgt_1" });

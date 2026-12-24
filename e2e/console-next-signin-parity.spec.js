@@ -214,8 +214,10 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
   // no page shows the sign-in, here and in the files after this one.
   await page.route("**/auth/methods", (route) => {
     const sso = step === "sso";
-    return route.fulfill({ json: { sso: { enabled: sso, tenantRequired: sso }, password: { enabled: true, forgotPassword: true }, keyFirst: step === "key-first" } });
+    return route.fulfill({ json: { sso: { enabled: sso, tenantRequired: sso }, password: { enabled: true, forgotPassword: true }, keyFirst: step === "key-first", consolePreview: true } });
   });
+  // Counted too, and both consoles ask it: nobody is signed in in this browser.
+  await page.route("**/auth/console-session", (route) => route.fulfill({ json: { session: null } }));
   // The server's answers, written here: no step needs an account.
   const refuse = (route, status, reason, details = {}) => route.fulfill({ status, json: { error: { code: "refused", message: reason, details: { reason, ...details } } } });
   const REFUSED = {

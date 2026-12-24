@@ -5200,6 +5200,11 @@ export const CONSOLE_HEADER = "x-m-ai-a-console";
  * tab inside a customer's console names its support session instead (SupportSessionStarted.session).
  */
 export const CONSOLE_SESSION_HEADER = "x-m-ai-a-session";
+/**
+ * With POST /v1/admin/logout (the value is "1"): the session ends and the browser's cookie stays as it is. For a sign-out
+ * asked again in the background: someone else may have signed in meanwhile, and a late answer would clear their cookie.
+ */
+export const CONSOLE_KEEP_COOKIE_HEADER = "x-m-ai-a-keep-cookie";
 
 /**
  * Calls that give or widen a way in: on a session in the cookie, each is refused (`403`, `reason: confirm_required`,
