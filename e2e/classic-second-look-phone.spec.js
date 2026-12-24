@@ -162,6 +162,7 @@ for (const width of [360, 390])
     await page.setViewportSize({ width, height: 800 });
     await larger(page);
     const server = await upgradable(page);
+    await shortList(page);
     await signIn(page, { lang: "it" });
     await goTo(page, "conversations");
     await page.evaluate(() => scrollTo(0, 40));
