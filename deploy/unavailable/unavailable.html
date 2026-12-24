@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- What a person reads while the service does not answer. The front in front of it (Caddy, Apache, an ingress) gives this
+     file: docs/operations.md, "When the service does not answer". Everything is in it: nothing else is loaded. -->
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Torniamo subito · Back soon</title>
+<style>
+/* This installation's colour, one for the light page and one for the dark page: text in it must stay readable (4.5:1). */
+:root{--accent:#0b7a81;--accent-dark:#54a5aa}
+
+:root{color-scheme:light dark;--page:#f3f6f6;--card:#fff;--line:#dde8e8;--text:#2b3f42;--head:#12302f;--link:var(--accent)}
+@media (prefers-color-scheme:dark){:root{--page:#0e1718;--card:#152122;--line:#263a3b;--text:#d5e3e3;--head:#f0f7f7;--link:var(--accent-dark)}}
+body{margin:0;background:var(--page);color:var(--text);font:1rem/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:32rem;margin:0 auto;padding:4rem 1rem 2rem}
+.brand{display:flex;align-items:center;gap:.75rem;margin:0 0 1rem;color:var(--head);font-weight:600;overflow-wrap:anywhere}
+.brand:empty{display:none}
+.brand img{flex:none;height:2.5rem;width:auto;max-width:10rem}
+.card{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--link);border-radius:.625rem;padding:1.5rem}
+h1{color:var(--head);font-size:1.5rem;line-height:1.25;margin:0 0 .75rem}
+p{margin:0}
+p+p{margin-top:1rem}
+a{color:var(--link);text-underline-offset:.15em}
+a:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:2px}
+/* Both languages without JavaScript; with it, the browser's alone. */
+section+section{margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid var(--line)}
+.one:lang(it) section:lang(en),.one:lang(en) section:lang(it){display:none}
+.one section{margin:0;padding:0;border:0}
+</style>
+<script>
+(function () {
+  // Italian or English, the one the browser names first; English for every other language.
+  var known = (navigator.languages || [navigator.language]).map(function (l) { return String(l).slice(0, 2).toLowerCase(); });
+  var lang = known.filter(function (l) { return l === "it" || l === "en"; })[0] || "en";
+  document.documentElement.lang = lang;
+  document.documentElement.className = "one";
+  document.title = lang === "it" ? "Torniamo subito" : "Back soon";
+})();
+</script>
+<noscript><meta http-equiv="refresh" content="30"></noscript>
+</head>
+<!-- data-ready: where the service says that it answers. Under a path, with it: /assistant/readyz. -->
+<body data-ready="/readyz">
+<main>
+<!-- This installation's name and logo, on this one line. The logo is written in the page (data:), never an address:
+     <p class="brand"><img src="data:image/svg+xml;base64,PHN2Zy…" alt="">Comune di Esempio</p> -->
+<p class="brand"></p>
+<div class="card">
+<section lang="it">
+<h1>Torniamo subito</h1>
+<p>In questo momento il servizio non risponde. Questa pagina si ricarica da sola appena torna disponibile.</p>
+<p><a href="">Riprova ora</a></p>
+</section>
+<section lang="en">
+<h1>Back soon</h1>
+<p>The service is not answering right now. This page reloads by itself as soon as it is back.</p>
+<p><a href="">Try again now</a></p>
+</section>
+</div>
+</main>
+<script>
+(function () {
+  // The waits before each question, in seconds; the last one goes on. They go on growing over a reload that brings this
+  // page back (the service says it is ready, the address still does not answer), and start again after a quiet while.
+  var WAITS = [2, 3, 5, 8, 13, 20, 30], UNSEEN = 60, QUIET = 120, NO_ANSWER = 10;
+  var KEY = "unavailable-page";
+  var asked = 0, last = 0, timer, asking = false;
+  try {
+    var kept = JSON.parse(sessionStorage.getItem(KEY));
+    if (kept && Date.now() - kept.at < QUIET * 1000) asked = kept.asked;
+  } catch (e) { /* no storage: the waits start again */ }
+
+  function reload() { location.reload(); }
+  function wait(seconds) {
+    clearTimeout(timer);
+    // Not every open page at the same moment: a service that has just come back would get them all at once.
+    timer = setTimeout(ask, seconds * 1000 * (0.75 + Math.random() / 2));
+  }
+  function next() { wait(document.visibilityState === "hidden" ? UNSEEN : WAITS[Math.min(asked, WAITS.length - 1)]); }
+  function ask() {
+    if (asking) return;
+    asking = true;
+    last = Date.now();
+    asked++;
+    try { sessionStorage.setItem(KEY, JSON.stringify({ asked: asked, at: last })); } catch (e) { /* as above */ }
+    var stop = new AbortController();
+    var late = setTimeout(function () { stop.abort(); }, NO_ANSWER * 1000);
+    fetch(document.body.dataset.ready, { cache: "no-store", headers: { Accept: "application/json" }, signal: stop.signal })
+      // Ready is what the service itself says, not a page with 200 from something else on the way.
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (said) { return !!said && said.status === "ok"; })
+      .catch(function () { return false; })
+      .then(function (ready) {
+        clearTimeout(late);
+        asking = false;
+        if (ready) reload();
+        else next();
+      });
+  }
+  // Someone looks at the page again, or the network is back: asked soon, not after what is left of a long wait.
+  function looked() {
+    if (document.visibilityState !== "hidden" && Date.now() - last > 5000) wait(1);
+  }
+  document.addEventListener("visibilitychange", looked);
+  window.addEventListener("online", looked);
+  // An empty address would drop the part after "#".
+  document.querySelectorAll('a[href=""]').forEach(function (a) {
+    a.addEventListener("click", function (e) { e.preventDefault(); reload(); });
+  });
+  next();
+})();
+</script>
+</body>
+</html>
