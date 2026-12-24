@@ -110,7 +110,7 @@ test("a phone turned, or a window made narrower, puts the actions that no longer
   await signInAs(page, "agent", { lang: "it" });
   await page.setViewportSize({ width: 900, height: 800 });
   const shown = await open(page, await add("Permesso di sosta per residenti"));
-  const visible = shown.locator(".ib-head-top .ib-buttons .btn").filter({ visible: true });
+  const visible = shown.locator(".ib-head-top .ib-buttons > .btn").filter({ visible: true });
   await expect(visible).toHaveText(["Prendi in carico", "Trasferisci a…", "Segna come risolta"]);
   await expect(shown.locator(".row-more")).toHaveCount(0);
   await visible.last().focus();
