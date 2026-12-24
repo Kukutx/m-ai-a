@@ -50,8 +50,16 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLEl
 // Links and images: the address may hold one level of parentheses ("…/Foo_(bar)"). A bare address: of a page, or an e-mail
 // where it is clearly one: no letter with an accent beside it or in it (\u1fff: up to Greek, Cyrillic and Arabic; Chinese and
 // Japanese write no space before it), no file's name ("logo@2x.png"), no word run on after its last dot ("example.it.The").
-const INLINE =
-  /\*\*([\s\S]+?)\*\*|\*([^*\s](?:[\s\S]*?[^*\s])?)\*|(!?)\[([^\]\n]*)\]\(((?:[^()\s\uE000]|\([^()\s\uE000]*\))+)(?:\s+"[^"]*")?\)|\[(\d{1,2})\]|(https?:\/\/[^\s<>()\uE000]*[^\s<>().,;:!?'"*\uE000]|\w(?:[\w+-]|\.(?![.@])){0,63}@(?!\S{0,63}\.(?:png|jpe?g|gif|svg|webp|pdf)\b)(?:\w[\w-]{0,62}\.)+(?:[a-z]{2,}|[A-Z]{2,})(?![\w@\u00c0-\u1fff-]|\.[\w\u00c0-\u1fff]))/g;
+const INLINE_REST =
+  /(!?)\[([^\]\n]*)\]\(((?:[^()\s\uE000]|\([^()\s\uE000]*\))+)(?:\s+"[^"]*")?\)|\[(\d{1,2})\]|(https?:\/\/[^\s<>()\uE000]*[^\s<>().,;:!?'"*\uE000]|\w(?:[\w+-]|\.(?![.@])){0,63}@(?!\S{0,63}\.(?:png|jpe?g|gif|svg|webp|pdf)\b)(?:\w[\w-]{0,62}\.)+(?:[a-z]{2,}|[A-Z]{2,})(?![\w@\u00c0-\u1fff-]|\.[\w\u00c0-\u1fff]))/;
+/** "**words**"; a note's "(**)" is none (1.0.59). */
+const BOLD = /\*\*(?![,;:)\]])([\s\S]+?)\*\*/;
+// It begins with a word, not with a stop or a closing bracket: "(*)", "22 €*, 30 €*" and "*.pdf" are no italics; a bold in it
+// is whole (1.0.59).
+const ITALIC = /\*([^*\s.,;:!?)\]](?:(?:\*\*[^*\n]+\*\*|(?!\*\*)[\s\S])*?(?:\*\*[^*\n]+\*\*|[^*\s]))??)\*(?!\*)/;
+const INLINE = `${BOLD.source}|${ITALIC.source}|${INLINE_REST.source}`;
+/** A text whose last star begins an italic. */
+const ITALIC_OPEN = /\*[^*\s.,;:!?)\]][^*]*$/;
 /** Before a bare e-mail address (1.0.56): what may be a part of it that INLINE does not read, so it is no link. */
 const MAIL_CUT = /[\w!#-'+./=?@^{|}~\u2019\u00c0-\u1fff-]/;
 /** A bare number, maybe one to call (see isPhone): digits with single spaces, slashes or dashes between them. */
@@ -226,7 +234,7 @@ function inline(text: string, parent: Node, opts: RenderOptions, codes: string[]
   // The last number to call and where it ended: the next one after "/", "," or "or" may be one too (see isPhone).
   let called = -1;
   let anchor = "";
-  const re = new RegExp(opts.phones && !inLink ? INLINE.source + PHONE_NUMBER : INLINE.source, "g");
+  const re = new RegExp(opts.phones && !inLink ? INLINE + PHONE_NUMBER : INLINE, "g");
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > last) appendText(text.slice(last, m.index), parent, codes);
     last = m.index + m[0].length;
@@ -244,7 +252,10 @@ function inline(text: string, parent: Node, opts: RenderOptions, codes: string[]
       } else parent.appendChild(document.createTextNode(m[8]));
     } else if (m[1] !== undefined) {
       const b = el("strong");
-      inline(m[1], b, opts, codes, cue || numberAfterCue(m[1], text, m.index), inLink, text.slice(last) + more);
+      // "***words***", "**some *words***": the italic ends there too (1.0.59).
+      const both = text[last] === "*" && ITALIC_OPEN.test(m[1]);
+      if (both) re.lastIndex = ++last;
+      inline(both ? `${m[1]}*` : m[1], b, opts, codes, cue || numberAfterCue(m[1], text, m.index), inLink, text.slice(last) + more);
       parent.appendChild(b);
     } else if (m[2] !== undefined) {
       const i = el("em");
@@ -329,7 +340,9 @@ const isBullet = (l: string) => /^\s*[-*+]\s+/.test(l);
 const isOrdered = (l: string) => /^\s*\d{1,3}[.)]\s+/.test(l);
 const isQuote = (l: string) => /^\s*>/.test(l);
 const isRule = (l: string) => /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(l);
-const isTableSep = (l: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+/** The line under a table's first row. One dash is enough beside a colon (":-:"); alone it is a list's sign. */
+const TABLE_SEP = /^\s*\|?\s*(?::?-{2,}:?|:-:?|-:)\s*(?:\|\s*(?::?-{2,}:?|:-:?|-:)\s*)*\|?\s*$/;
+const isTableSep = (l: string) => TABLE_SEP.test(l);
 const splitRow = (l: string) =>
   l
     .trim()
@@ -342,8 +355,9 @@ const headingMarks = (l: string) => /^\s*(#+)/.exec(l)![1]!.length;
 /**
  * An answer not written to its end (1.0.59), its last line as it is meant so far: a bold, an italic or a code begun is
  * drawn as begun, a link and a list, heading or quote sign alone are held back until it is known what they are, and a table
- * is one from its first row. Nothing changes its look when the rest comes. `stopped`: nothing more comes, so the words of a
- * link half written stay, without its signs. A finished answer never goes through here.
+ * is one from its first row. Nothing changes its look when the rest comes. A star that marks a note ("22 €*", "(*)") or a
+ * product stays one. `stopped`: nothing more comes, so the words of a link half written stay, without its signs, and so
+ * does a number. A finished answer never goes through here.
  */
 export function begun(md: string, stopped = false): string {
   const lines = md.split("\n");
@@ -351,19 +365,25 @@ export function begun(md: string, stopped = false): string {
   const before = lines.join("\n");
   // In a code block only the marks that close it.
   if (lines.filter(isFence).length % 2) return /^\s*(``?|~~?)$/.test(line) ? before : md;
-  if (isFence(line) || isRule(line)) return md;
+  // Three stars are a rule only once the line ends: a bold may begin there ("*   **Uno**").
+  if (isFence(line) || isRule(line)) return line.includes("*") ? before : md;
   let rows = 0;
   while (/^\s*\|/.test(lines[lines.length - 1 - rows] ?? "")) rows++;
   // A table's first row is there, the line of dashes under it is not yet, or only in part.
   if (rows === 1 && /^[\s|:-]*$/.test(line)) return `${before}\n|---|`;
   const cell = /^\s*\|/.test(line) ? line.lastIndexOf("|") + 1 : 0;
-  line = line.slice(0, cell) + closed(line.slice(cell), stopped);
-  if (/^[\s>|]*(?:[-*+]|--|~~?|#{1,6}|\d{1,3}[.)])?\s*$/.test(line) || (!stopped && /^\s*\d{1,3}$/.test(line))) return before;
+  line = line.slice(0, cell) + closed(line.slice(cell), stopped, cell ? "" : before);
+  // A number alone may begin a list; stopped there, it does only after another.
+  const number = /^[\s>]*\d{1,3}[.)]?\s*$/.test(line);
+  if (number ? !stopped || isOrdered(line) || isOrdered(last(lines) ?? "") : /^[\s>|]*(?:[-*+]|--|~~?|#{1,6})?$/.test(line.trimEnd())) return before;
   return `${before && `${before}\n`}${line}${cell && !rows ? "\n|---|" : ""}`;
 }
 
-/** The end of a line still being written (see begun), its marks closed or left out. */
-function closed(text: string, stopped: boolean): string {
+/** What is closed in a line: no sign of a note in it (see closed). */
+const CLOSED = new RegExp(`${BOLD.source}|${ITALIC.source}`, "g");
+
+/** The end of a line still being written (see begun), its marks closed or left out. `before`: the lines before it, where a note's sign may be. */
+function closed(text: string, stopped: boolean, before: string): string {
   const hide = (s: string) => "x".repeat(s.length);
   // The text with what is whole and holds no marks to close (code, links, addresses) hidden, character by character.
   let seen = text;
@@ -384,23 +404,56 @@ function closed(text: string, stopped: boolean): string {
     }
   }
   seen = seen.replace(WHOLE_LINK, hide).replace(BARE_URL, hide);
-  const link = /\[([^[\]\n]*)(\](?:\(\S*(?:\s+"[^"]*"?)?)?)?$/.exec(seen);
+  const link = /!?\[([^[\]\n]*)(\](?:\(\S*(?:\s+(?:"[^"]*"?)?)?)?)?$/.exec(seen.slice(-2000));
   // Not a source's number, nor, once stopped, words in brackets.
   if (link && !(link[2] === "]" && (stopped || /^\d{1,2}$/.test(link[1]!)))) {
-    const at = link.index;
-    const words = stopped && !/^\d*$/.test(link[1]!) ? link[1]!.length : 0;
-    text = text.slice(0, at) + text.slice(at + 1, at + 1 + words);
-    seen = seen.slice(0, at) + seen.slice(at + 1, at + 1 + words);
+    const at = Math.max(0, seen.length - 2000) + link.index;
+    const words = at + link[0].indexOf("[") + 1;
+    const to = stopped && !/^\d{0,2}$/.test(link[1]!) ? words + link[1]!.length : words;
+    text = text.slice(0, at) + text.slice(words, to);
+    seen = seen.slice(0, at) + seen.slice(words, to);
   }
-  const bold = [...seen.matchAll(/\*\*/g)];
-  const from = bold.length ? last(bold)!.index + 2 : 0;
-  let end = text.slice(from);
-  const rest = seen.slice(from).replace(/\*[^*\s](?:[^*]*[^*\s])?\*/g, hide);
-  if (/(^|\W)\*[^\s*]/.test(rest)) end = `${end.replace(/[\s*]+$/, "")}*`;
-  else if (rest.endsWith("*")) end = end.slice(0, -1);
-  if (!(bold.length % 2)) return text.slice(0, from) + end;
-  // The space keeps an italic's mark apart from the bold's.
-  return end.trim() ? `${text.slice(0, from)}${end}${end.endsWith("*") ? " " : ""}**` : text.slice(0, from - 2);
+  // The stars, read as INLINE reads them: what is closed is passed over, what begins something is closed at the end (`open`),
+  // and any other is a star. No italic ends after `most`.
+  let most = seen.length;
+  while (most > 0 && !(seen[most] === "*" && /\S/.test(seen[most - 1]!))) most--;
+  const italic = new RegExp(ITALIC, "y");
+  let open = "";
+  for (let p = seen.indexOf("*"); p >= 0; p = seen.indexOf("*", p)) {
+    let n = 1;
+    while (seen[p + n] === "*") n++;
+    const was = seen[p - 1] ?? " ";
+    const next = seen[p + n];
+    if (!next) {
+      // The last thing written: the start or a part of a sign, or a star after a word.
+      if (!stopped || open || /\s/.test(was)) text = text.slice(0, p);
+      break;
+    }
+    italic.lastIndex = p;
+    const end = n > 1 ? (/[,;:)\]]/.test(next) ? 1 : seen.indexOf("**", p + 3) + 2) : most > p + 1 && italic.test(seen) ? italic.lastIndex : 1;
+    if (end > 1) {
+      // The bold's end with an italic's (see inline): its last star is there, or on its way.
+      const both = n > 1 && ITALIC_OPEN.test(seen.slice(p + 2, end - 2));
+      if (both && !seen[end]) return `${text}*${open}`;
+      p = end + (both && seen[end] === "*" ? 1 : 0);
+    } else if (
+      // Words after it, and before it no letter of ours, number or price, nor "5 *3".
+      n > 3 ||
+      (n < 2 && open.length % 2) ||
+      /[\s.,;:!?%)\]}»”’/|=+<>-]/.test(next) ||
+      /[\w\u00c0-\u024f€$£%)\]]/.test(was) ||
+      (n < 2 && /\d \*\d/.test(seen.slice(Math.max(0, p - 2), p + 2))) ||
+      // The line of a note, whose stars were after a word before.
+      (!seen.slice(0, p).trim() && before.split("\n").some((l) => new RegExp(`[^\\s*]\\*{${n}}(?![\\w*])`).test(l.replace(CLOSED, ""))))
+    )
+      p += n;
+    else {
+      const sign = n < 2 ? "*" : "**";
+      open = sign + open;
+      p += sign.length;
+    }
+  }
+  return (open[0] === "*" && open.length % 2 ? text.replace(/\s[\s*]*$/, "") : text) + open;
 }
 
 /** A table cell's text; up to 20 characters ("Lunedì – Venerdì", "9:00 – 12:30", "+39 035 123 4567") marks it short. */
@@ -581,7 +634,7 @@ function blocks(lines: string[], opts: RenderOptions, level: (marks: number) => 
       !isQuote(lines[i]!) &&
       !isBullet(lines[i]!) &&
       !isOrdered(lines[i]!) &&
-      !(para.length === 0 ? false : isRule(lines[i]!))
+      !(para.length && (isRule(lines[i]!) || (lines[i]!.includes("|") && isTableSep(lines[i + 1] ?? ""))))
     ) {
       para.push(lines[i++]!);
     }
@@ -640,8 +693,8 @@ export function plainText(md: string, { urls = false }: { urls?: boolean } = {})
     .replace(/^\s*(```|~~~).*$/gm, "")
     .replace(/`+/g, "")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/gm, "")
-    .replace(/(\*\*|__)(?=\S)([^\n]*?\S)\1/g, "$2")
+    .replace(new RegExp(TABLE_SEP, "gm"), "")
+    .replace(/(\*\*|__)(?![\s,;:)\]])([^\n]*?\S)\1/g, "$2")
     .replace(/(^|[^\w*])[*_](?=[^\s*_])([^*_\n]*?[^\s*_])[*_](?![\w*])/g, "$1$2")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

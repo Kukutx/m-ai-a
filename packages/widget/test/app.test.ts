@@ -700,6 +700,23 @@ describe("focus", () => {
     expect([send.disabled, send.hasAttribute("aria-disabled")]).toEqual([true, false]);
   });
 
+  it("Home shows an answer stopped half-way without the signs it was stopped in (1.0.59)", async () => {
+    const { w, s } = streaming((path) => (path === "/v1/runs/run_1/cancel" ? (setTimeout(() => (s.push!("run.cancelled", {}), s.end!())), json({})) : path.endsWith("/config") ? helpConfig() : undefined));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => s.push);
+    s.push!("message.started", { messageId: "msg_a" });
+    s.push!("message.delta", { messageId: "msg_a", text: "Costa **22 €*** con la [ricevuta](https://www.example.com/a), poi **la carta" });
+    const send = w.$<HTMLButtonElement>(".ga-send")!;
+    await until(() => send.getAttribute("aria-label") === IT.stop && w.$(".ga-msg-assistant strong"));
+    send.click();
+    await until(() => send.getAttribute("aria-label") === IT.send);
+    w.$<HTMLButtonElement>("[data-role=back]")!.click();
+    await until(() => w.$(".ga-ask-text span"));
+    expect(w.$(".ga-ask-text span")!.textContent).toBe("Costa 22 €* con la ricevuta, poi la carta");
+  });
+
   it("an answer with the focus in its words is not drawn again while it streams: drawn once the focus leaves or once written (1.0.55)", async () => {
     const { w, s } = streaming();
     w.handle.open();

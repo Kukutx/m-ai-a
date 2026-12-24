@@ -3,6 +3,9 @@
 - **An answer looks the same while it is written as when it is done.** A bold, an italic or a code begun is drawn as such from
   its first word, and a table from its first row; a link half written and the sign of a list, a heading or a quote are held
   back until it is known what they are. The `**` showed until the pair was closed. The text kept and copied is unchanged.
+- **More of an answer's Markdown is read as it is meant, also in the answers kept.** `***words***` is bold and italic, a bold may
+  stand in an italic and an italic at a bold's end, a table may begin right under a line of text and have a single dash
+  beside a colon (`:-:`). A star that marks a note stays a star: «22 €\*», «(\*)», «10 €\*\*», `*.pdf`.
 - **While a person answers, the title of the chat is that person.** Their name in the title's own size, whole, on two even
   lines if needed, also with larger text; a person's icon in place of the widget's picture (which may be a mascot or the
   assistant's face); «Person from the team» under it where there is room. The person button, of no use then, leaves its
@@ -20,18 +23,20 @@
 - **An answer's stream cut again and again by a proxy is opened again after a pause**, longer each time, not in a loop.
 - **The open menu no longer covers the last line of a long title**, and «Descrivere la richiesta…» fits its box on a phone
   with larger text.
-- **An answer stopped half-way no longer keeps an open `**`** or half a link, on the page and in the downloaded conversation.
+- **An answer stopped half-way no longer keeps an open `**`** or half a link, on the page, in Home's «Continue the conversation»
+  and in the downloaded conversation.
 - **«New conversation» is in view when the office closes the request**, for whoever is at the end of the conversation; it was
   just below it. Whoever reads further up is not moved.
 - **The words of the menu start on one line.**
-- The chat's file is 5 KB larger (its limit is 315 KB).
+- The chat's file is 6 KB larger (its limit is 315 KB).
 
 ## Per i clienti
 
 ### Correzioni
 
 - **La risposta si legge già ordinata mentre viene scritta.** Grassetti, elenchi e collegamenti non mostrano più i loro segni
-  (per esempio i doppi asterischi), nemmeno se si interrompe la risposta.
+  (per esempio i doppi asterischi), nemmeno se si interrompe la risposta. Gli asterischi che rimandano a una nota
+  («22 €*») restano.
 - **Scegliendo se parlare con un operatore la conversazione resta ferma.** Prima scendeva di colpo e poi risaliva.
 - **Quando risponde un operatore, il titolo della chat è il suo nome**, intero anche con i caratteri ingranditi, con l'icona di
   una persona e, se c'è spazio, «Persona del team». L'intestazione non cambia più altezza quando l'operatore arriva o esce;

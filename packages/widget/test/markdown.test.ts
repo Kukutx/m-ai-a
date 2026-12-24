@@ -598,6 +598,66 @@ describe("an answer still being written (1.0.59)", () => {
       }
   });
 
+  /** Every letter with the elements it stands in. */
+  const letters = (md: string) => {
+    const out: string[] = [];
+    const walk = (n: Node, at: string) => {
+      for (const c of n.childNodes) {
+        if (c.nodeType === Node.TEXT_NODE) for (const ch of c.textContent!.replace(/\s/g, "")) out.push(`${ch} ${at}`);
+        else walk(c, `${at}>${(c as Element).tagName}`);
+      }
+    };
+    walk(html(md), "");
+    return out;
+  };
+
+  it.each([
+    // Stars that are no signs: a note's, a product's, those of a file name.
+    ["notes", "Costa 22 €*, ridotto 10 €* o 5€** (IVA inclusa).\n\n*esclusi i diritti di segreteria\n\n**solo il giovedì"],
+    ["a star in brackets", "I campi con l'asterisco (*) sono obbligatori, con due (**) no, e **questi** sì."],
+    ["a product", "Sono 5 * 3 = 15 metri, cioè 5*3 o 5 *3, il **doppio**."],
+    ["file names", "Cerca *.pdf oppure *.docx nella *cartella* giusta."],
+    // Signs one into the other.
+    ["bold and italic", "Serve ***subito*** la carta."],
+    ["an italic at a bold's end", "Serve **la carta *vera*** e poi *altro*."],
+    ["a bold in an italic", "Nota *questo **molto** importante* qui, *e **questo***, **la *carta* nuova**."],
+    ["an italic of one letter", "Scegli *a* oppure *b*, **mai *a* e *b* insieme**, *non prima*."],
+    // Lists with stars, whose first word is bold.
+    ["a list of stars", "Lista:\n* uno\n*   **due**: x\n* *tre*\n* **quattro *e* cinque**"],
+    ["numbers", "Passi:\n1. Uno\n2. Due\n10. Dieci"],
+    // A table right under its sentence, with short dashes.
+    ["a table under a sentence", "**Orari**:\n\n| Giorno | Ore |\n| :-: | --- |\n| Lunedì | - |\n| 3. | *9* |"],
+    ["a link with a title", 'Vai [alla pagina](https://e.example/a "Il titolo") e [paga](https://e.example/b).'],
+  ])("draws no letter otherwise than when it is done: %s", (_name, md) => {
+    const done = letters(md);
+    let most = 0;
+    for (let i = 1; i <= md.length; i++) {
+      const now = letters(begun(md.slice(0, i)));
+      expect(now, JSON.stringify(md.slice(0, i))).toEqual(done.slice(0, now.length));
+      // Nothing drawn goes away again.
+      expect(now.length, JSON.stringify(md.slice(0, i))).toBeGreaterThanOrEqual(most);
+      most = now.length;
+    }
+    expect(letters(begun(md))).toEqual(done);
+  });
+
+  it("begins a table right under a line of text, while written as when it is done", () => {
+    const md = "Ecco gli orari:\n| Giorno | Ore |\n|---|---|\n| Lunedì | 9 |";
+    expect(html(md).querySelector("p")!.textContent).toBe("Ecco gli orari:");
+    expect(html(md).querySelectorAll("tbody td")).toHaveLength(2);
+    expect(html(md).textContent).not.toContain("---");
+    expect(html(begun(md.slice(0, md.indexOf("Ore")))).querySelector("p")!.textContent).toBe("Ecco gli orari:");
+    // A line with bars and no dashes under it is text.
+    expect(html("Il valore:\n|x| = 3\ne poi").querySelector("table")).toBeNull();
+  });
+
+  it("keeps every star that is no sign, and a number, when the answer is stopped", () => {
+    for (const same of ["Costa 22 €*", "Costa 22 €*\n\n*esclusi i diritti", "I campi (*) sono", "10€** (IVA", "ore 9*", "Costa\n18.", "12)", "5 *3 pezzi"]) expect(begun(same, true)).toBe(same);
+    // The number of a list that goes on is its sign alone.
+    expect(begun("1. Uno\n2.", true)).toBe("1. Uno");
+    expect(begun("Vedi ![foto](https://e.exam", true)).toBe("Vedi foto");
+  });
+
   it("draws a mark begun as it will be, and holds back what may still become something else", () => {
     expect(html(begun("Serve **la carta")).innerHTML).toBe(html("Serve **la carta**").innerHTML);
     expect(html(begun("Serve *la carta")).innerHTML).toBe(html("Serve *la carta*").innerHTML);
@@ -620,6 +680,6 @@ describe("an answer still being written (1.0.59)", () => {
 
   it("leaves a finished text as it is and stays quick on any input", () => {
     for (const whole of ["**a** e *b*", "- a\n- b", "# T", "[a](https://b.example)", "```\na\n```", "| a |\n|---|\n| b |"]) expect(html(begun(whole)).innerHTML).toBe(html(whole).innerHTML);
-    for (const s of ["`".repeat(4000), "a`".repeat(3000), "*a ".repeat(1500), "[a](".repeat(1500), '[a](x "'.repeat(900), "> ".repeat(3000), " ".repeat(6000)]) expect(cpuMs(() => begun(s))).toBeLessThan(500);
+    for (const s of ["`".repeat(4000), "a`".repeat(3000), "*a ".repeat(1500), "[a](".repeat(1500), '[a](x "'.repeat(900), "> ".repeat(3000), " ".repeat(6000), `a* ${"*x ".repeat(2000)}`, `a* b\n${"*x\n".repeat(2000)}*x`]) expect(cpuMs(() => begun(s))).toBeLessThan(500);
   });
 });
