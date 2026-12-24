@@ -646,7 +646,17 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     ),
     { wide: true },
   );
-  const savedForm = guardUnsaved(dlg.querySelector("form"));
+  const form = dlg.querySelector("form");
+  const guarded = guardUnsaved(form);
+  const cancel = form.querySelector(".form-actions .btn:not(.primary)");
+  /** Saved and still open: with nothing changed since, there is nothing to cancel. */
+  const nameCancel = () => (cancel.textContent = savedAnswer && !form.dataset.dirty ? tx("Close") : tx("Cancel"));
+  // After the guard's own listeners, which say whether something changed.
+  for (const type of ["input", "change"]) form.addEventListener(type, nameCancel);
+  const savedForm = () => {
+    guarded();
+    nameCancel();
+  };
   dlg.addEventListener("close", () => {
     if (!unfinished) return;
     const { saved, sourceId } = unfinished;

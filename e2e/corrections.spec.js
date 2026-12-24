@@ -113,6 +113,13 @@ test("the lines an answer has already are checked with those typed, and more hid
     await expect(more).toBeInViewport({ ratio: 0.99 });
     await expect(hidden).toHaveText("Personal data: e-mail hidden. It stays hidden when saved.");
     await expect(answer).toHaveValue("Scritto a [e-mail hidden].");
+    // Nothing left to cancel, until something is changed again.
+    const cancel = dialog.locator(".form-actions .btn:not([type=submit])");
+    await expect(cancel).toHaveText("Close");
+    await answer.fill("Dalle 9 alle 12.");
+    await expect(cancel).toHaveText("Cancel");
+    await answer.fill("Scritto a [e-mail hidden].");
+    await expect(cancel).toHaveText("Close");
     const saved = await admin(page, "GET", `/sources/${source.id}/answers`);
     expect(saved.map((a) => [a.question, a.answer])).toEqual([[`Quando apre l'anagrafe ${word}?\nScrivete a [email]?`, "Scritto a [email]."]]);
     expect((await admin(page, "GET", `/evals/${suite.id}/cases`)).items.map((k) => k.question)).toEqual([`Quando apre l'anagrafe ${word}?`]);
