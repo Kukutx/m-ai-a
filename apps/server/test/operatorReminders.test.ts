@@ -384,7 +384,7 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
 
     // Opened since it was read.
     const seen = await asRead(await waiting(10));
-    expect(await markRead(t.sql, { tenantId: t.tenantId, userId: u.id, widgetScope: null }, seen.id, new Date())).toBe(true);
+    expect(await markRead(t.sql, { tenantId: t.tenantId, userId: u.id, widgetScope: null }, seen.id, new Date())).toEqual({ opened: null });
     expect(await claim(seen)).toBe(false);
 
     // The reminder turned off since.

@@ -65,7 +65,8 @@ export function operatorReminderRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. The console sends it while a conversation is open in front of the caller: `at` is the time of the newest thing it shows (a message, " +
         "the request). The caller is not reminded of the request, nor alerted, for anything up to then. A position only moves forward and is never " +
-        "later than now. 404 for a conversation the caller cannot see. Console users only; not recorded in the audit log.",
+        "later than now. 404 for a conversation the caller cannot see. Console users only; not recorded in the audit log. 1.0.59: the first time a " +
+        "person opens a request a colleague passed to them, the inbox's stream says so (`/conversations/events`).",
       auth: "admin", body: ReadMark, response: { status: 200, schema: z.object({ read: z.boolean() }) },
     },
     async (c, { body }) => {
@@ -74,6 +75,7 @@ export function operatorReminderRoutes(app: Hono<AppEnv>, s: Services): void {
       await s.limiter.hit(`reads:${actor.id}`, 300, 60);
       const read = await markRead(sql, { tenantId: actor.tenantId, userId: actor.id, widgetScope: actor.widgetScope ?? null }, body.conversationId, new Date(body.at));
       if (!read) throw notFound("conversation");
-      return c.json({ read });
+      if (read.opened) await s.bus.requestOpened({ id: body.conversationId, tenantId: actor.tenantId, widgetId: read.opened });
+      return c.json({ read: true });
     });
 }

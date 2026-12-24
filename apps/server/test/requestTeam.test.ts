@@ -21,6 +21,7 @@ import { JobWorker } from "../src/knowledge/jobs.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
+import { RunEventBus } from "../src/runs/events.js";
 import { expireWaits } from "../src/runs/handoffWaits.js";
 import { createServices } from "../src/services.js";
 import { browser } from "./fixtures/browserPush.js";
@@ -866,6 +867,129 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id }, 200, anna.token);
       expect([await unread(anna.token), await unread(bruno.token)]).toEqual([undefined, true]);
       expect(await listed(v.conv, bruno.token)).toMatchObject({ requestNumber: expect.any(Number) });
+    });
+
+    describe("opened for the first time by the colleague it was passed to: the open lists hear it", () => {
+      type Heard = { id: string; conversationId: string; request?: boolean };
+      const open: (() => Promise<unknown>)[] = [];
+      beforeEach(() => async () => void (await Promise.all(open.splice(0).map((close) => close()))));
+      /** The Inbox open at somebody's: what its stream says from here on, but for the changes of `quiet`, made to wait for. */
+      const inbox = async (token: string, site = org) => {
+        const res = await req("GET", "/v1/admin/conversations/events", token);
+        expect(res.status).toBe(200);
+        const all: Heard[] = [];
+        const quiet = new Set<string>();
+        const state = { ready: false, ended: false };
+        const reader = res.body!.getReader();
+        const decoder = new TextDecoder();
+        open.push(() => reader.cancel().catch(() => {}));
+        let text = "";
+        void (async () => {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) return void (state.ended = true);
+            text += decoder.decode(value, { stream: true });
+            state.ready ||= text.includes(": ready");
+            for (const frame of text.split("\n\n").slice(0, -1)) {
+              const data = /^data: (.*)$/m.exec(frame)?.[1];
+              if (data) all.push(JSON.parse(data) as Heard);
+            }
+            text = text.slice(text.lastIndexOf("\n\n") + 2);
+          }
+        })().catch(() => {});
+        await expect.poll(() => state.ready).toBe(true);
+        return {
+          state,
+          all,
+          /** All it has heard once what came before has surely come: two other requests, one after the other. */
+          heard: async (widget = site.widgetId) => {
+            for (let i = 0; i < 2; i++) {
+              const { conv } = await request(widget);
+              quiet.add(conv);
+              await expect.poll(() => all.some((e) => e.conversationId === conv), { timeout: 10_000 }).toBe(true);
+            }
+            return all.filter((e) => !quiet.has(e.conversationId));
+          },
+        };
+      };
+      const passed = async (from: Person, to: Person, widget = org.widgetId) => {
+        const v = await inCharge(from, widget);
+        await admin("POST", `/conversations/${v.conv}/transfer`, { userId: to.id }, 200, from.token);
+        return v;
+      };
+      const events = async (conv: string) => (await sql`SELECT 1 FROM conversation_events WHERE conversation_id = ${conv}`).length;
+
+      it("once, with nothing else of it, and nobody but the lists", async () => {
+        const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+        const v = await passed(anna, bruno);
+        const hers = await inbox(anna.token);
+        const before = await events(v.conv);
+        expect((await listed(v.conv, anna.token))!.passed).toMatchObject({ opened: false });
+        await seen(bruno, v.conv);
+        const [first, ...more] = await hers.heard();
+        expect(first).toEqual({ id: expect.stringMatching(/^opened_/), conversationId: v.conv, widgetId: org.widgetId, request: false, kind: "update" });
+        expect(more).toEqual([]);
+        expect((await listed(v.conv, anna.token))!.passed).toMatchObject({ opened: true });
+        // Neither the visitor's page nor a channel follows it: no event of the conversation.
+        expect(await events(v.conv)).toBe(before);
+      });
+
+      it("not again at the next readings, but again when it is passed again", async () => {
+        const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+        const v = await passed(anna, bruno);
+        await seen(bruno, v.conv);
+        const hers = await inbox(anna.token);
+        await seen(bruno, v.conv);
+        await json(req("POST", "/v1/admin/me/reads", bruno.token, { conversationId: v.conv, at: new Date().toISOString() }), 200);
+        expect(await hers.heard()).toEqual([]);
+        await admin("POST", `/conversations/${v.conv}/transfer`, { userId: anna.id }, 200, bruno.token);
+        await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id }, 200, anna.token);
+        await seen(bruno, v.conv);
+        expect((await hers.heard()).filter((e) => e.id.startsWith("opened_"))).toHaveLength(1);
+      });
+
+      it("not for a request nobody passed, nor for somebody else who reads it, nor for what was seen before", async () => {
+        const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+        const [own, waiting, v, answered] = [await inCharge(bruno), await request(), await passed(anna, bruno), await passed(anna, bruno)];
+        await admin("POST", `/conversations/${answered.conv}/reply`, { content: "Eccomi" }, 201, bruno.token);
+        const hers = await inbox(anna.token);
+        await seen(bruno, own.conv);
+        await seen(bruno, waiting.conv);
+        await seen(anna, v.conv);
+        await seen(bruno, answered.conv);
+        // A page of Bruno's drawn before the request was passed to him.
+        await json(req("POST", "/v1/admin/me/reads", bruno.token, { conversationId: v.conv, at: new Date(Date.now() - 3_600_000).toISOString() }), 200);
+        expect(await hers.heard()).toEqual([]);
+        expect((await listed(v.conv, anna.token))!.passed).toMatchObject({ opened: false });
+      });
+
+      it("only on the sites one works on, in one's own organization, while one still does", async () => {
+        const other = await organization("Ente vicino");
+        const [anna, bruno, second, neighbour, moved] = [
+          await person("Anna"), await person("Bruno"), await person("Lina", "agent", { sites: [sites.second!] }), await person("Elio", "agent", { org: other }), await person("Olga"),
+        ];
+        const v = await passed(anna, bruno);
+        const [hers, elsewhere, outside, left] = [await inbox(anna.token), await inbox(second.token), await inbox(neighbour.token, other), await inbox(moved.token)];
+        await sql`UPDATE console_users SET widget_scope = ${[sites.second!]} WHERE id = ${moved.id}`;
+        await seen(bruno, v.conv);
+        // Whose sites changed meanwhile: the stream ends without a word.
+        await expect.poll(() => left.state.ended, { timeout: 10_000 }).toBe(true);
+        expect(left.all).toEqual([]);
+        expect(await hers.heard()).toHaveLength(1);
+        expect(await elsewhere.heard(sites.second)).toEqual([]);
+        expect(await outside.heard()).toEqual([]);
+      });
+
+      it("also at a list open on another server", async () => {
+        const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+        const v = await passed(anna, bruno);
+        const elsewhere = new RunEventBus(sql);
+        await elsewhere.listen();
+        const heard: unknown[] = [];
+        elsewhere.onRequestOpened((o) => heard.push(o));
+        await seen(bruno, v.conv);
+        await expect.poll(() => heard, { timeout: 10_000 }).toEqual([{ key: expect.any(String), id: v.conv, tenantId: org.id, widgetId: org.widgetId }]);
+      });
     });
   });
 });

@@ -76,6 +76,9 @@ type Sent = { method: string; url: string; body: any };
 let sent: Sent[] = [];
 let reminders: Record<string, unknown> = {};
 let focused = true;
+/** The server's answer to a reading: held until this resolves, and its status. */
+let readsHeld: Promise<void> | null = null;
+let readsStatus = 200;
 const listeners: Record<string, (() => void)[]> = {};
 const fire = (type: string) => (listeners[type] ?? []).forEach((f) => f());
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -115,6 +118,7 @@ beforeAll(async () => {
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   (g.sessionStorage as { setItem: (k: string, v: string) => void }).setItem("m-ai-a-admin-key", "ga_cs_test");
   g.fetch = async (url: string, init: { method?: string; body?: string } = {}) => {
+    if (String(url).endsWith("/me/reads")) await readsHeld;
     const path = String(url).split("?")[0];
     const method = init.method ?? "GET";
     if (path !== "/v1/admin/me") sent.push({ method, url: path, body: init.body ? JSON.parse(init.body) : null });
@@ -128,7 +132,8 @@ beforeAll(async () => {
           : path === "/v1/admin/me/reads"
             ? { read: true }
             : { items: [] };
-    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body), headers: new Map() };
+    const status = path === "/v1/admin/me/reads" ? readsStatus : 200;
+    return { ok: status === 200, status, json: async () => body, text: async () => JSON.stringify(body), headers: new Map() };
   };
   // @ts-expect-error plain browser module without types
   const auth = await import("../static/admin/lib/auth.js");
@@ -139,6 +144,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   sent = [];
+  readsHeld = null;
+  readsStatus = 200;
   focused = true;
   (globalThis as any).document.visibilityState = "visible";
 });
@@ -192,6 +199,60 @@ describe("console: what a person has seen of a conversation", () => {
     marker.mark("2026-12-21T11:01:00.000Z");
     await tick();
     expect(reads()).toEqual([]);
+  });
+});
+
+describe("console: the row of a request this person has just read", () => {
+  const at = "2026-12-21T12:00:00.000Z";
+  const row = (id: string, more = {}) => ({ id, unread: true, mentioned: true, assignee: { id: "usr_1", name: "Anna" }, passed: { at, by: "Bruno", opened: false }, ...more });
+  const later = () => new Promise((ok) => setTimeout(ok, 5));
+
+  it("says so at once, and in a list asked for before the server knew; in a later one the server's word holds", async () => {
+    let answer!: () => void;
+    readsHeld = new Promise<void>((ok) => (answer = ok));
+    let told = 0;
+    const marker = mod.readMarker("conv_10", () => true, () => told++);
+    expect(mod.readSince(row("conv_10"), 0)).toEqual(row("conv_10"));
+    marker.mark(at);
+    expect(told).toBe(1);
+    const read = { id: "conv_10", assignee: { id: "usr_1", name: "Anna" }, passed: { at, by: "Bruno", opened: true } };
+    // On its way: any list was asked for before.
+    expect(mod.readSince(row("conv_10"), Date.now())).toEqual(read);
+    const before = Date.now();
+    await later();
+    answer();
+    await later();
+    expect(mod.readSince(row("conv_10"), before)).toEqual(read);
+    // Asked for since: something new, written after what was read.
+    await later();
+    expect(mod.readSince(row("conv_10"), Date.now())).toEqual(row("conv_10"));
+    // Of the others it says nothing.
+    expect(mod.readSince(row("conv_11"), 0)).toEqual(row("conv_11"));
+  });
+
+  it("keeps what is still to be read, and whether a colleague opened theirs", async () => {
+    readsHeld = new Promise(() => {});
+    mod.readMarker("conv_12").mark(at, false);
+    // Messages further down that this person has not seen: opened, not read.
+    expect(mod.readSince(row("conv_12"), 0)).toEqual(row("conv_12", { passed: { at, by: "Bruno", opened: true } }));
+    const theirs = row("conv_12", { assignee: { id: "usr_2", name: "Bruno" } });
+    expect(mod.readSince(theirs, 0)).toEqual(theirs);
+    // Passed after what this page showed.
+    const passedLater = row("conv_12", { passed: { at: "2026-12-21T12:00:01.000Z", by: "Bruno", opened: false } });
+    expect(mod.readSince(passedLater, 0)).toEqual(passedLater);
+  });
+
+  it("goes back to the server's word when the reading did not arrive, or while the window is not in front", async () => {
+    readsStatus = 404;
+    mod.readMarker("conv_13").mark(at);
+    await later();
+    await later();
+    expect(reads()).toHaveLength(1);
+    expect(mod.readSince(row("conv_13"), 0)).toEqual(row("conv_13"));
+    readsStatus = 200;
+    focused = false;
+    mod.readMarker("conv_14").mark(at);
+    expect(mod.readSince(row("conv_14"), 0)).toEqual(row("conv_14"));
   });
 });
 

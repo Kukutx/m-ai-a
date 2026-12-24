@@ -11,7 +11,7 @@ import { ErrorCode, MyAlerts, MyAlertsDevice } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, reachOf, sealSubscription, usableKeys, type AlertDeps } from "../../inbox/alerts.js";
 import { eventCursor, lateEvents, newestEventId, resumeAfter } from "../../inbox/eventCursor.js";
-import type { GoneConversation } from "../../runs/events.js";
+import type { GoneConversation, RequestOpened } from "../../runs/events.js";
 import { sha256 } from "../../lib/crypto.js";
 import { streamIds } from "../../lib/streamIds.js";
 import { ApiError, badRequest, forbidden, unauthorized } from "../../lib/errors.js";
@@ -154,7 +154,8 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         "seconds when the caller's role or sites change; the X-Stream-Rights header is another one then. No text of the conversation. Each frame's " +
         "`id:` is an opaque position, also on the first line, `: ready`; reconnect with Last-Event-ID set to the last one read to go on from there " +
         "(from the last 5 minutes at most). A change written earlier but seen later comes after newer ones: keep each `data.id` once. The server " +
-        "closes the stream after a minute; reconnect to continue. 429 with more than " +
+        "closes the stream after a minute; reconnect to continue. 1.0.59: the first time a person opens a request a colleague passed to them is told of " +
+        "once, as an `update` with `request` false; it is not sent again to who reconnects. 429 with more than " +
         `${STREAMS_PER_ACTOR} open at once for one person or key.`,
       auth: "admin", response: { status: 200, description: "text/event-stream of changes", contentType: "text/event-stream" },
     },
@@ -199,6 +200,14 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
           let closed = false;
           stream.onAbort(() => {
             closed = true;
+            wake?.();
+          });
+          // Opened by the person it was passed to: no event of the conversation, nor a position (RunEventBus.requestOpened).
+          const opened: RequestOpened[] = [];
+          const unhear = s.bus.onRequestOpened((o) => {
+            if (o.tenantId !== tenantId || (scope && !scope.includes(o.widgetId)) || opened.length >= 200) return;
+            opened.push(o);
+            dirty = true;
             wake?.();
           });
           const started = Date.now();
@@ -275,6 +284,12 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                 last = rows.length === 200 ? Number(rows.at(-1)!.id) : upTo;
                 if (rows.length === 200 || more) continue;
               }
+              if (opened.length && !(await may(true))) break;
+              for (const o of opened.splice(0)) {
+                const data = { id: `opened_${o.key}`, conversationId: o.id, widgetId: o.widgetId, request: false, kind: "update" };
+                await stream.writeSSE({ id: ids.position(tenantId, last), event: "changed", data: JSON.stringify(data) });
+                lastWrite = Date.now();
+              }
               if (Date.now() - lastWrite >= STREAM_KEEPALIVE_MS) {
                 // Nothing to tell, but what the caller may see may be something else by now.
                 if (!(await may(true))) break;
@@ -292,6 +307,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
               wake = null;
             }
           } finally {
+            unhear();
             unsubscribe();
             deaf();
             release();

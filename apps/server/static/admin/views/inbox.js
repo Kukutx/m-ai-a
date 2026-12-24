@@ -11,7 +11,7 @@ import { route } from "../lib/nav.js";
 import { presenceBox } from "../lib/presence.js";
 import { alertSettings, checkWaitingNow, chime, countSince, saveAlertSettings, showWith } from "../lib/waiting.js";
 import { alertsOn, alertsPanel, answers, blockedText, notificationsSupported, turnAlertsOn } from "../lib/alerts.js";
-import { readMarker, readPosition, reminderSwitch } from "../lib/reminders.js";
+import { readMarker, readPosition, readSince, reminderSwitch } from "../lib/reminders.js";
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
@@ -534,6 +534,8 @@ export async function inbox(main) {
     tell: () => {},
     // What somebody else changed meanwhile, for the open request's header (conversationPane).
     now: () => {},
+    // This person has read more of the open request: its row (conversationPane).
+    read: () => {},
     get acts() {
       return running.acts;
     },
@@ -631,6 +633,8 @@ export async function inbox(main) {
     return out;
   };
   let items = keepOpen(first.items);
+  /** When the list shown was asked for. */
+  let asked = from;
   let cursor = first.nextCursor;
   const canReply = allowed("conversations:reply");
 
@@ -1073,6 +1077,7 @@ export async function inbox(main) {
   document.fonts?.ready.then(evenRows);
   const drawList = () => {
     const focused = [...nodes].find(([, el]) => el.contains(document.activeElement))?.[0];
+    items = items.map((c) => readSince(c, asked));
     const titles = items.map(titleText);
     twins = new Set(titles.filter((t, i) => titles.indexOf(t) !== i));
     const wanted = items.map(itemOf);
@@ -1106,6 +1111,7 @@ export async function inbox(main) {
     if (place >= 0) openRow = { id: openId, key: listKey, at: place, item: items[place] };
     if (focused && nodes.has(focused) && !nodes.get(focused).contains(document.activeElement)) nodes.get(focused).querySelector(".ib-open")?.focus({ preventScroll: true });
   };
+  own.read = () => list.isConnected && drawList();
   let kept = null;
   more.onclick = safely(async () => {
     arrange(true);
@@ -1557,9 +1563,10 @@ export async function inbox(main) {
   };
   let checking = null;
   const checkOpen = () => (checking ??= checkOnce().finally(() => (checking = null)));
-  /** The list as far as it was read: { fresh, next }. */
+  /** The list as far as it was read: { fresh, next, asked }; `asked`: when. */
   const readList = async (background) => {
     const pages = Math.max(1, Math.ceil(items.length / PAGE));
+    const began = Date.now();
     const fresh = [];
     let next = null;
     for (let i = 0; i < pages; i++) {
@@ -1568,7 +1575,7 @@ export async function inbox(main) {
       next = page.nextCursor;
       if (!next) break;
     }
-    return { fresh, next };
+    return { fresh, next, asked: began };
   };
   // Every request waiting is in this list: the menu's number is read from it.
   const everyWaiting = view.id === "waiting" && !filterQuery();
@@ -1610,6 +1617,7 @@ export async function inbox(main) {
     news.forEach((c) => announced.add(c.id));
     gone.clear();
     cursor = latest.next;
+    asked = latest.asked;
     if (still || free) {
       items = fresh;
       latest = null;
@@ -1906,7 +1914,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const n = unseen.size;
     newButton.hidden = !n;
     if (n) newButton.textContent = plural(n, tx("{0} new message ↓", fmtNumber(n)), tx("{0} new messages ↓", fmtNumber(n)));
-    seen.mark(readPosition(state, shownMsgs.filter((m) => !unseen.has(m.id)), notesSeen()));
+    seen.mark(readPosition(state, shownMsgs.filter((m) => !unseen.has(m.id)), notesSeen()), !n);
   };
   const seeUnseen = () => {
     if (!unseen.size) return;
@@ -2092,7 +2100,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // Who wrote: a person on a channel by name, else as the list says it («Anonymous person»); a team member by name.
   const who = (m) => (m.role === "user" ? (provider ? personLabel(state.channel) : subjectText(state)) : m.author ? m.author.name : tx("Assistant"));
   // What this person has seen of it, for the e-mail reminder (lib/reminders.js): sent while the page is in front of them.
-  const seen = readMarker(id, () => pane.isConnected && live());
+  const seen = readMarker(id, () => pane.isConnected && live(), () => ctx.own.read());
   const draw = async () => {
     const [msgs, beside, moved] = await Promise.all([api("GET", `/conversations/${id}/messages?limit=200`), readsNotes() ? notesOf(id) : null, teamEvents, loadMarkdown()]);
     notes = beside ?? notes;
@@ -2171,7 +2179,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       }
       chanUntil = Date.now() + 15_000;
     }
-    seen.mark(readPosition(state, msgs.items.filter((m) => !unseen.has(m.id)), notesSeen()));
+    seen.mark(readPosition(state, msgs.items.filter((m) => !unseen.has(m.id)), notesSeen()), !unseen.size);
     if (provider) {
       if (changed || !chan || chan.kept || chan.waiting || Date.now() < chanUntil) await loadChannel();
       // The window closes with time alone.

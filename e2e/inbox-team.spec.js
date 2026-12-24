@@ -317,6 +317,39 @@ test("a request passed to me says who passed it until I open it", async ({ page 
   await expect(mark).toHaveCount(0);
 });
 
+test("opened by the colleague it was passed to: both lists say so at once, and what one reads is read in one's own row", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const other = await browser.newContext({ baseURL: `http://localhost:${process.env.E2E_PORT ?? 8788}`, viewport: { width: 1526, height: 790 } });
+  try {
+    await page.setViewportSize({ width: 1526, height: 790 });
+    await operator(page, "Ginevra Ferri");
+    const his = await other.newPage();
+    const ottavio = await operator(his, "Ottavio Rinaldi");
+    const [passed, own] = [await add("Rimborso di un doppio pagamento", 6, has(ottavio, "Ottavio", 2)), await add("Orari della palestra", 5, has(ottavio, "Ottavio", 3))];
+    await withTestDatabase((sql) => sql`INSERT INTO team_events (id, tenant_id, conversation_id, kind, actor_name, to_user_id, to_user_name, created_at) SELECT ${id("tev")}, tenant_id, id, 'passed', 'Ginevra Ferri', assignee_id, 'Ottavio Rinaldi', assigned_at FROM conversations WHERE id = ${passed}`);
+    await open(page, "#/inbox?tab=active");
+    const hers = rowOf(page, passed).locator(".ib-mark");
+    await expect(hers).toHaveText("Ottavio non l'ha aperta");
+    await open(his, "#/inbox?tab=mine");
+    await expect(rowOf(his, passed).locator(".ib-mark")).toHaveText("Passata da Ginevra Ferri");
+    // Read by the one who has it: nobody else is told, so only his own page can say it before the next round.
+    await expect(rowOf(his, own).locator(".ib-mark")).toHaveText("Da leggere");
+    await his.bringToFront();
+    await rowOf(his, own).locator(".ib-open").click();
+    await expect(rowOf(his, own).locator(".ib-mark")).toHaveCount(0, { timeout: 4000 });
+    await expect(hers).toHaveText("Ottavio non l'ha aperta");
+    // The one passed to him: gone from his row, and from hers without a round of her list being due.
+    await rowOf(his, passed).locator(".ib-open").click();
+    await expect(rowOf(his, passed).locator(".ib-mark")).toHaveCount(0, { timeout: 4000 });
+    await page.bringToFront();
+    await expect(hers).toHaveCount(0, { timeout: 15_000 });
+    await expect(rowOf(page, passed).locator(".ib-by")).toHaveText("Ottavio");
+    await his.goto("about:blank");
+  } finally {
+    await other.close();
+  }
+});
+
 test("a colleague takes the request while I write: said by name, the header as it is now, and taking it from them is not the main button", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1526, height: 790 });

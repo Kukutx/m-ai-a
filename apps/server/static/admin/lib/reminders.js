@@ -16,17 +16,33 @@ export function readPosition(conv, messages, notes = []) {
   return times.length ? new Date(Math.max(...times)).toISOString() : null;
 }
 
+/** The readings this tab sent, by conversation: `at`, `all` (nothing on the page was still to be seen), `known` (when the server had it). */
+const sentReads = new Map();
+/**
+ * A request of a list asked for at `asked`, as this person has read it since: its row says so at once, though the server
+ * may not have known of it then. In a list asked for later the server's word holds, also when it never got the reading.
+ */
+export function readSince(c, asked) {
+  const r = sentReads.get(c.id);
+  if (!r || asked > r.known) return c;
+  const opened = !!c.passed && !c.passed.opened && !!me?.id && c.assignee?.id === me.id && Date.parse(c.passed.at) <= r.at;
+  if (!opened && !(r.all && (c.unread || c.mentioned))) return c;
+  return { ...c, ...(r.all ? { unread: undefined, mentioned: undefined } : {}), ...(opened ? { passed: { ...c.passed, opened: true } } : {}) };
+}
+
 /** The page is in front of the person: its tab shown and its window focused. */
 const inFront = () => document.visibilityState === "visible" && (typeof document.hasFocus !== "function" || document.hasFocus());
 
 /**
- * Tells the server what this person has seen of one conversation: `mark(at)` after each drawing of it. Sent only while
- * the page is in front of them (else kept, and sent once they come back to it), only when it moves forward, and only
- * for a person (not an API key). `alive()`: false once the page is gone (nothing more is sent).
+ * Tells the server what this person has seen of one conversation: `mark(at, all)` after each drawing of it; `all`: nothing
+ * on it is still to be seen. Sent only while the page is in front of them (else kept, and sent once they come back to it),
+ * only when it moves forward, and only for a person (not an API key). `alive()`: false once the page is gone (nothing more
+ * is sent). `onSent()`: a reading is on its way, and the rows of a list say so (readSince).
  */
-export function readMarker(conversationId, alive = () => true) {
+export function readMarker(conversationId, alive = () => true, onSent = () => {}) {
   let sent = 0;
   let pending = null;
+  let whole = true;
   const flush = () => {
     if (!alive()) return forget();
     if (pending === null || !inFront() || me?.type !== "user") return;
@@ -36,7 +52,12 @@ export function readMarker(conversationId, alive = () => true) {
     if (t <= sent) return;
     const before = sent;
     sent = t;
-    api("POST", "/me/reads", { conversationId, at }).catch((err) => {
+    const read = { at: t, all: whole, known: Infinity };
+    sentReads.set(conversationId, read);
+    const answer = api("POST", "/me/reads", { conversationId, at });
+    onSent();
+    answer.then(() => (read.known = Date.now()), (err) => {
+      if (sentReads.get(conversationId) === read) sentReads.delete(conversationId);
       // Refused (a conversation no longer theirs to see): not sent again. Not reached: again with the next drawing or
       // when the person comes back.
       if (err?.status >= 400 && err.status < 500) return;
@@ -51,8 +72,9 @@ export function readMarker(conversationId, alive = () => true) {
   document.addEventListener("visibilitychange", flush);
   window.addEventListener("focus", flush);
   return {
-    mark(at) {
+    mark(at, all = true) {
       if (!at) return;
+      whole = all;
       if (pending === null || Date.parse(at) > Date.parse(pending)) pending = at;
       flush();
     },
