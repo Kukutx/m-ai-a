@@ -26,11 +26,13 @@ import { mcpProblem } from "../src/mcp/servers.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { startAnswer } from "../src/runs/ask.js";
-import { callsBefore, interruptedNote, RunInterrupted, stepsLine, withoutStepsLine, writesNote } from "../src/runs/executor.js";
+import { callsBefore, RunInterrupted } from "../src/runs/executor.js";
+import { interruptedNote, stepsLine, withoutStepsLine, writesNote } from "../src/runs/steps.js";
 import { argsMac, digestOf } from "../src/runs/inputs.js";
 import { HELD, NOT_REPEATED, pageDoesNotKnow } from "../src/runs/outcome.js";
 import { createServices } from "../src/services.js";
 import { DEFAULT_LAW_SOURCES } from "@m-ai-a/protocol";
+import { NOBODY } from "./fixtures/nobody.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://shop.example";
@@ -43,13 +45,6 @@ const listen = async (handler: (rq: IncomingMessage, rs: ServerResponse, body: s
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
-};
-
-/** A port nobody listens on: opened, then closed. */
-const closedPort = async (): Promise<string> => {
-  const { server, base } = await listen(() => undefined);
-  await new Promise((r) => server.close(r));
-  return base;
 };
 
 /**
@@ -233,7 +228,7 @@ describe("an action's outcome", () => {
     for (const path of ["/fail", "/slow", "/drop", "/large", "/chunks"]) expect((await call("GET", `${base}${path}`)).unknown, `GET ${path}`).toBeUndefined();
     expect(await call("POST", `${base}/missing`)).toMatchObject({ isError: true, status: 404 });
     expect((await call("POST", `${base}/missing`)).unknown).toBeUndefined();
-    const nobody = await call("POST", `${await closedPort()}/ok`);
+    const nobody = await call("POST", `${NOBODY}/ok`);
     expect(nobody.isError).toBe(true);
     expect(nobody.unknown).toBeUndefined();
     expect(await call("POST", `${base}/ok`)).toMatchObject({ isError: false, status: 200 });
@@ -315,7 +310,7 @@ describe("an MCP tool call's outcome", () => {
       const err = await c.callTool(name, {}).catch((e: unknown) => e);
       expect(err, name).toBeInstanceOf(McpRpcError);
     }
-    const nobody = await client(`${await closedPort()}/mcp`).callTool("ok", {}).catch((e: unknown) => e);
+    const nobody = await client(`${NOBODY}/mcp`).callTool("ok", {}).catch((e: unknown) => e);
     expect(nobody).toBeInstanceOf(Error);
     expect(nobody).not.toBeInstanceOf(McpOutcomeUnknown);
   });

@@ -22,7 +22,8 @@ vi.mock("../src/platform/platformSession", () => ({
   usePlatformCan: () => (p: PlatformPermission) => perms.list.includes(p),
 }));
 const { ApiError } = await import("../src/session/api");
-const { CeilingDialog, DeleteDialog, LifecycleSection, SuspendDialog } = await import("../src/platform/lifecycle");
+const { CeilingDialog, DeleteDialog, LifecycleSection, Recoveries, StartRecoveryDialog, SuspendDialog, UndeleteDialog } = await import("../src/platform/lifecycle");
+const { EnterDialog } = await import("../src/platform/management");
 const { forgetUsedCodes } = await import("../src/shell/codes");
 
 afterEach(() => {
@@ -107,6 +108,89 @@ describe("the steps a customer's state offers", () => {
     show(<LifecycleSection customer={suspended({ deletion })} />);
     await screen.findAllByText("State");
     expect(stepNames()).toEqual(["Cancel the deletion"]);
+  });
+
+  it("asks before cancelling a deletion, with «Close» to leave it as it is: «Cancel» would say either", async () => {
+    const deletion = { scheduledFor: "2026-12-08T09:00:00.000Z", requestedAt: NOW, requestedBy: "ops@example.test", reason: "Contract ended" };
+    const foot = async () => [...(await screen.findByRole("dialog")).querySelectorAll("[data-slot=dialog-footer] button")].map((b) => b.textContent);
+    show(<UndeleteDialog customer={suspended({ deletion })} onClose={() => {}} />);
+    expect(await foot()).toEqual(["Close", "Cancel the deletion"]);
+    cleanup();
+    show(<SuspendDialog customer={customer()} onClose={() => {}} />);
+    expect(await foot()).toEqual(["Cancel", "Suspend"]);
+  });
+});
+
+it("draws the way to cancel a recovery as a button with an edge, so it starts where the words above it do", async () => {
+  api.mockResolvedValue({
+    items: [
+      { id: "rec_1", tenantId: "ten_1", status: "waiting", email: "owner@example.org", newAddress: false, writtenRequest: null, reason: "No owner can sign in", ticket: "T-1", requestedBy: "op1", requestedAt: NOW, approvedBy: null, approvedAt: null, sendAfter: NOW, sentAt: null, cancelledBy: null, cancelledAt: null },
+    ],
+  });
+  show(<Recoveries customer={customer()} />);
+  expect((await screen.findByRole("button", { name: "Cancel the recovery" })).dataset.variant).toBe("outline");
+});
+
+describe("words written in a step's window", () => {
+  const leaving = () => {
+    const e = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  const windows: [name: string, dialog: (onClose: () => void) => React.ReactNode, field: string, words: string][] = [
+    ["a suspension's note", (onClose) => <SuspendDialog customer={customer()} onClose={onClose} />, "Note", "Ticket 12"],
+    ["a deletion's reason", (onClose) => <DeleteDialog customer={suspended()} onClose={onClose} />, "Reason", "Contract ended"],
+    ["a recovery's address", (onClose) => <StartRecoveryDialog customer={customer()} onClose={onClose} />, "E-mail address", "owner@example.org"],
+    ["a recovery's reason", (onClose) => <StartRecoveryDialog customer={customer()} onClose={onClose} />, "Reason", "No owner can sign in"],
+    ["a recovery's ticket", (onClose) => <StartRecoveryDialog customer={customer()} onClose={onClose} />, "Ticket", "T-1"],
+    ["the reason for entering", (onClose) => <EnterDialog customer={customer({ management: "managed" })} onClose={onClose} />, "Why", "The owner asked for help with the menu"],
+    ["a daily ceiling", (onClose) => <CeilingDialog customer={customer({ dailyTokenCeiling: 50000 })} onClose={onClose} />, "Tokens a day", "60000"],
+  ];
+  it("a reason given and then emptied is nothing to lose", async () => {
+    const closed = vi.fn();
+    show(<EnterDialog customer={customer({ management: "managed" })} onClose={closed} />);
+    await screen.findByLabelText("Why");
+    type("Why", "");
+    fireEvent.click(button("Cancel"));
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("where a new address's written request is kept is one of them", async () => {
+    const closed = vi.fn();
+    show(<StartRecoveryDialog customer={customer()} onClose={closed} />);
+    fireEvent.click(await screen.findByRole("checkbox"));
+    type("Where the written request is kept", "Prot. 12");
+    fireEvent.click(button("Cancel"));
+    expect(await screen.findByRole("button", { name: "Keep editing" })).toBeTruthy();
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it.each(windows)("%s is dropped only after a question: Esc, Cancel, a reload", async (_, dialog, field, words) => {
+    const closed = vi.fn();
+    show(dialog(closed));
+    const box = (await screen.findByLabelText(field)) as HTMLInputElement;
+    expect(leaving()).toBe(false);
+    type(field, words);
+    expect(leaving()).toBe(true);
+
+    fireEvent.keyDown(box, { key: "Escape" });
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull());
+    expect(closed).not.toHaveBeenCalled();
+    expect((screen.getByLabelText(field) as HTMLInputElement).value).toBe(words);
+
+    fireEvent.click(button("Cancel"));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave without saving" }));
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(windows)("%s: nothing written, the window closes at once", async (_, dialog, field) => {
+    const closed = vi.fn();
+    show(dialog(closed));
+    await screen.findByLabelText(field);
+    fireEvent.click(button("Cancel"));
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
   });
 });
 

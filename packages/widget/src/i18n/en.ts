@@ -81,7 +81,7 @@ export default {
   handoffClosed: "Your request has been closed. You can keep asking the assistant.",
   messagePerson: "Write a message…",
   memoryUpdated: "Memory updated",
-  stepSearch: "Searching the knowledge base",
+  stepSearch: "Searching the site's information",
   stepHandoff: "Contacting the team",
   stepPlaybook: "Reading the guide",
   stepPage: "Reading the page",

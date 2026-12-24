@@ -13,6 +13,7 @@ import {
   AssistantSuggestions,
   ErrorCode,
   KNOWLEDGE_FILE_MAX_BYTES,
+  KNOWLEDGE_UPLOAD_MAX_FILES,
   type FileUploadCode,
   ApiSourceTestInput,
   ApiSourceTestResult,
@@ -94,6 +95,7 @@ import {
   listMessages,
   listSources,
   listWidgets,
+  pageCursor,
   readsWithHeaders,
   pauseWidget,
   resumeWidget,
@@ -791,7 +793,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "post", path: "/v1/admin/sources/{id}/files", tag: A, summary: "Upload files to a manual source",
       description:
-        "multipart/form-data with one or more `file` fields (PDF, DOCX, HTML, Markdown, plain text; up to 20 MB each, 25 files per request). " +
+        "multipart/form-data with one or more `file` fields (PDF, DOCX, HTML, Markdown, plain text; up to 20 MB each, 25 files and 100 MB per request). " +
         "Uploading a file with the same name replaces the earlier version.",
       auth: "admin", response: { status: 200, schema: FileUploadResult },
     },
@@ -807,7 +809,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       }
       const files = ([] as (string | File)[]).concat(form.file ?? form["file[]"] ?? []).filter((f): f is File => typeof f !== "string");
       if (!files.length) throw badRequest("no files: send them as multipart/form-data fields named \"file\"");
-      if (files.length > 25) throw badRequest("at most 25 files per request");
+      if (files.length > KNOWLEDGE_UPLOAD_MAX_FILES) throw badRequest(`at most ${KNOWLEDGE_UPLOAD_MAX_FILES} files per request`);
       const results: FileUploadResult["results"] = [];
       const failed = (name: string, code: FileUploadCode, error: string, limit?: number, pageLimits?: typeof HTML_LIMITS) =>
         results.push({ name, documentId: null, title: null, changed: false, error, code, ...(limit ? { limit } : {}), ...(pageLimits ? { pageLimits } : {}) });
@@ -1123,19 +1125,19 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "1.0.51: `widgetId`, `assistantId` and `q` (words in the title, the request's reason or the visitor's id) narrow any list; with `handoff=waiting`, " +
         "`stale=only` keeps the requests waiting longer than the organization's `inboxStaleHours` and `stale=exclude` leaves them out. " +
         "A person limited to some sites (`widgetScope`) gets only theirs. 1.0.55: `team` narrows it to `mine` (the caller's groups and the general queue), `none` or one group. " +
-        "1.0.56: `mine` also has the requests the caller handles, whatever their group, and those of a group where nobody may answer, which alert everybody.",
+        "1.0.56: `mine` also has the requests the caller handles, whatever their group, and those of a group where nobody may answer, which alert everybody. " +
+        "1.0.59: `nextCursor` is a place in the list, not a conversation's id, so the next page comes also when the last conversation was deleted; an id is still accepted as `cursor`.",
       auth: "admin", query: ConversationQuery, response: { status: 200, schema: z.object({ items: z.array(AdminConversation), nextCursor: z.string().nullable() }) },
     },
     async (c, { query }) => {
       const actor = c.get("actor");
       const assigneeId = query.assignee === "me" ? actor.id : query.assignee;
       const hours = query.stale ? await staleHours(sql, tid(c)) : undefined;
-      const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, {
+      const { items, nextCursor } = await adminListConversations(sql, tid(c), query.limit, query.cursor ?? null, {
         handoff: query.handoff, assigneeId, sort: query.sort, stale: query.stale, staleHours: hours,
         widgetId: query.widgetId, assistantId: query.assistantId, q: query.q, scope: actor.widgetScope ?? null,
         contact: can(actor, "conversations:reply"), teams: await teamsFilter(c, query.team),
       });
-      const items = rows.slice(0, query.limit);
       // Waiting requests, for a console user (1.0.55): whether the server alerts them about each, by the push alerts' rule.
       if (query.handoff === "waiting" && actor.type === "user") {
         const decided = new Map<string, Promise<boolean>>();
@@ -1149,7 +1151,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         };
         for (const i of items) (i as AdminConversation).alertMe = i.mode === "human" ? i.assignee?.id === actor.id : await mine(i);
       }
-      return c.json({ items, nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null });
+      return c.json({ items, nextCursor });
     });
 
   route(app, {
@@ -1190,7 +1192,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         ...(r.via === "email" && r.via_state ? { viaUncertain: true as const } : {}),
       }));
       // Only when there are some: a page with none reads as the visitor's does.
-      return c.json({ items: list, nextCursor: hasMore ? (items[0]?.id ?? null) : null, ...(corrections.length ? { corrections } : {}) } satisfies AdminMessageList);
+      return c.json({ items: list, nextCursor: hasMore ? pageCursor(items[0]!) : null, ...(corrections.length ? { corrections } : {}) } satisfies AdminMessageList);
     });
 
   route(app, {

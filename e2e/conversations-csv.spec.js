@@ -24,9 +24,11 @@ test("the CSV export keeps the columns and values of 1.0.53", async ({ page }) =
     [seed().widgetId, question],
   );
   await page.locator('.nav [data-view="conversations"]').click();
+  // One «Export», as in Overview, with the formats in its menu (1.0.59).
+  await page.getByRole("button", { name: "Export", exact: true }).click();
   const [csv] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "CSV", exact: true }).click(),
+    page.getByRole("menuitem", { name: "CSV" }).click(),
   ]);
   const lines = readFileSync(await csv.path(), "utf8").replace(/^\uFEFF/, "").split("\r\n");
   expect(lines[0]).toBe('"Conversation","Visitor","When","Written by","Message","Rating","Comment"');

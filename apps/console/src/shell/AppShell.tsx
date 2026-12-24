@@ -19,7 +19,6 @@ import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFold,
   SidebarFooter,
   SidebarHeader,
   SidebarInset,
@@ -35,8 +34,9 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { KeyRound, LogOut, UserRound } from "lucide-react";
 import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
-import { EntryLink, LEAVES, useLeaves } from "../links";
+import { EntryLink, LEAVES, useLeaves, useOpens } from "../links";
 import { useThemeChoice } from "../prefs";
+import { covered } from "../session/covered";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
 import { SupportBanner } from "../platform/SupportBanner";
@@ -46,7 +46,7 @@ import { HELP_BUTTON, HelpIcon, HelpPanel } from "./HelpPanel";
 import { MENU_KEPT, MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
-import { UpdateLine } from "./UpdateLine";
+import { MenuFoot, UpdateInBar, UpdateItem, UpdateSaid, useUpdateBadge } from "./UpdateNotice";
 import { FrameBand, FrameBarLogo, FrameFooter, cleanFrame, useFrameRoot, type Frame } from "./Frame";
 import { ACCOUNT_PAGE, GROUPS, currentPageId } from "./nav";
 
@@ -67,9 +67,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const accent = me?.brand.accentColor ?? null;
   // The installation's theme as the server names it now (Settings may have changed it since the page loaded).
   const themeName = (me?.brand as { theme?: string | null } | undefined)?.theme;
-  React.useEffect(() => setThemeName(themeName), [themeName]);
-  React.useEffect(() => setBrandAccent(accent, theme), [accent, theme]);
-  useTabIcon(me ? brandLogos(me.brand) : []);
+  const under = covered(state);
+  React.useEffect(() => {
+    if (!under) setThemeName(themeName);
+  }, [themeName, under]);
+  React.useEffect(() => {
+    if (!under) setBrandAccent(accent, theme);
+  }, [accent, theme, under]);
+  useTabIcon(me && !under ? brandLogos(me.brand) : []);
   // The installation's frame (Frame.tsx), while it is on: a band above the box, a footer below it.
   const rawFrame = me?.brand.frame;
   const frame = React.useMemo(() => cleanFrame(rawFrame), [rawFrame]);
@@ -91,12 +96,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AppSidebar me={me} help={help === true} onHelp={toggleHelp} />
       <SidebarInset>
         {me.type === "support" ? <SupportBanner /> : null}
+        <UpdateSaid />
         <PhoneBar me={me} frame={frame} help={help === true} onHelp={toggleHelp} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's; what a
               narrower menu gives goes to it. */}
           <div className="mx-auto w-full max-w-[calc(var(--container-page)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
-            <UpdateLine closable className="mb-6" />
             {children}
           </div>
         </main>
@@ -127,7 +132,7 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   return (
     // In the menu, as large as in the classic console's: the mark (size-9) is centred on the name's first line and the
     // subtitle's (--lines): a one-line name sits centred on it, and a name that wraps goes on below it.
-    <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2.5" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)] [--words-room:calc(var(--sidebar-usual)-(--spacing(17.75)))]"}`}>
+    <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)] [--words-room:calc(var(--sidebar-usual)-(--spacing(17.75)))]"}`}>
       <BrandMark sources={brandMarks(me.brand)} className={compact ? "size-6.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
       <div className={`grid min-w-0 leading-tight ${compact ? "" : MENU_WORDS}`}>
         <span
@@ -153,7 +158,7 @@ interface HelpProps {
 }
 
 // Whole words in a plain string, so Tailwind finds each class (side-menu:hidden right before ${…} it would not).
-const PHONE_BAR = "sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 sm:px-6 side-menu:hidden";
+const PHONE_BAR = "sticky top-0 z-20 flex h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 sm:px-6 side-menu:hidden";
 
 /**
  * On phones, tablets and narrow windows (below the side menu's breakpoint, side-menu:): the bar that opens the menu,
@@ -164,13 +169,18 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
   return (
     // Opaque: the page scrolls under it, and text behind a see-through bar shows as smears.
     <header className={frame ? `${PHONE_BAR} cf-phone-bar` : PHONE_BAR}>
-      {/* Both buttons are as large as a finger needs on a touch screen; the blank around their icons is taken back. */}
-      <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-1" aria-label={t("Open the menu")} />
+      {/* Both buttons are as large as a finger needs on a touch screen; the blank around their icons is taken back at
+          the bar's edges, and beside the brand as far as the focus ring leaves it. */}
+      <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-0.5" aria-label={t("Open the menu")} />
       <Brand me={me} compact />
+      <UpdateInBar />
       <FrameBarLogo frame={frame} />
-      <IconButton id={HELP_BUTTON} name={t("Help")} className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-expanded={help} onClick={onHelp}>
-        <HelpIcon className="size-4.5" aria-hidden="true" />
-      </IconButton>
+      {/* The provider's support access asks nothing of the help. */}
+      {me.type === "support" ? null : (
+        <IconButton id={HELP_BUTTON} name={t("Help")} className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-expanded={help} onClick={onHelp}>
+          <HelpIcon className="size-4.5" aria-hidden="true" />
+        </IconButton>
+      )}
     </header>
   );
 }
@@ -178,7 +188,7 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
 function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
   const { t } = useI18n();
   const { open, isMobile, setOpenMobile } = useSidebar();
-  const { can } = useSession();
+  const opens = useOpens();
   const leaves = useLeaves();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
@@ -188,30 +198,31 @@ function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
       </SidebarHeader>
       <SidebarContent>
         <MenuPages
-          groups={GROUPS.map((group) => ({ ...group, pages: group.pages.filter((p) => can(p.perm)) }))}
+          groups={GROUPS.map((group) => ({ ...group, pages: group.pages.filter(opens) }))}
           current={currentPageId(pathname)}
           link={(p, link) => <EntryLink page={p} folded={!open && !isMobile} {...link} />}
           note={(p) => (leaves(p) ? t(LEAVES) : null)}
         />
       </SidebarContent>
       <SidebarFooter>
-        <SidebarMenu className="flex-row items-stretch group-data-[collapsible=icon]:flex-col">
-          <SidebarMenuItem className="min-w-0 grow">
-            <SidebarMenuButton
-              type="button"
-              tooltip={t("Help")}
-              aria-expanded={help}
-              onClick={() => {
-                setOpenMobile(false);
-                onHelp();
-              }}
-            >
-              <HelpIcon aria-hidden="true" />
-              <span>{t("Help")}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarFold />
-        </SidebarMenu>
+        <MenuFoot className="flex-row items-stretch justify-end group-data-[collapsible=icon]:flex-col">
+          {me.type === "support" ? null : (
+            <SidebarMenuItem className="min-w-0 grow">
+              <SidebarMenuButton
+                type="button"
+                tooltip={t("Help")}
+                aria-expanded={help}
+                onClick={() => {
+                  setOpenMobile(false);
+                  onHelp();
+                }}
+              >
+                <HelpIcon aria-hidden="true" />
+                <span>{t("Help")}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
+        </MenuFoot>
         <AccountMenu me={me} />
       </SidebarFooter>
     </Sidebar>
@@ -225,6 +236,7 @@ function AccountMenu({ me }: { me: Me }) {
   const leaveCheck = useLeaveCheck();
   const { isMobile, setOpenMobile } = useSidebar();
   const away = useAway();
+  const update = useUpdateBadge();
   const key = me.type === "api_key";
   // A key shows its name, and that it is one beside its role, as in the classic console.
   const label = (key ? me.name : (me.name ?? me.email)) || (key ? t("Admin key") : "");
@@ -237,13 +249,15 @@ function AccountMenu({ me }: { me: Me }) {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <AccountCard name={label} role={role} state={away ? t("Away") : null} place={place} icon={key ? <KeyRound className="size-4" aria-hidden="true" /> : undefined} />
+            <AccountCard name={label} role={role} state={away ? t("Away") : null} place={place} notice={update} icon={key ? <KeyRound className="size-4" aria-hidden="true" /> : undefined} />
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>
               <AccountDetails name={label} email={me.email} />
             </DropdownMenuLabel>
-            {!key ? (
+            <UpdateItem />
+            {/* A key has no account of its own, and support access opens no person's. */}
+            {!key && me.type !== "support" ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>

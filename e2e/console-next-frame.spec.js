@@ -5,6 +5,7 @@
 import { clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 import { barStates } from "./frame-bar.js";
+import { upgradable } from "./upgrade.js";
 
 const origin = `http://localhost:${preview.port}`;
 const key = () => seed(preview.state).adminKey;
@@ -172,3 +173,25 @@ for (const scheme of ["light", "dark"]) {
     await barStates(page, bar, bar.getByRole("button", { name: OPENER }), testInfo, `nuova-390-${scheme}`);
   });
 }
+
+for (const [width, text] of [[390, 1], [360, 1.25]])
+  test(`on, at ${width} px with the text at ${text * 100} %: a newer version's icon moves neither the frame's logo nor «Help»`, async ({ page, request }) => {
+    await setFrame(request, ON);
+    const server = await upgradable(page);
+    if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: 16 } });
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page);
+    const bar = page.locator("header.cf-phone-bar");
+    const held = { bar, logo: bar.locator(".cf-bar-logo"), menu: bar.getByRole("button", { name: OPENER }), help: bar.getByRole("button", { name: /^(Help|Guida|Aiuto)$/ }), heading: page.getByRole("heading", { level: 1 }) };
+    const places = async () => Object.fromEntries(await Promise.all(Object.entries(held).map(async ([name, l]) => [name, await l.boundingBox()])));
+    await expect(held.logo).toBeVisible();
+    const before = await places();
+    server.version = "99.0.0";
+    await server.later();
+    const icon = bar.locator("[data-slot=update-button]");
+    await expect(icon).toBeInViewport({ ratio: 1 });
+    expect(await places()).toEqual(before);
+    const own = await icon.boundingBox();
+    expect(own.x + own.width).toBeLessThanOrEqual(before.logo.x + 1);
+    expect(await noSideScroll(page)).toBe(true);
+  });

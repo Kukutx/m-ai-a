@@ -15,18 +15,21 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { useI18n } from "@m-ai-a/ui/i18n";
+import { msg, useI18n, type I18n } from "@m-ai-a/ui/i18n";
 import { BookOpen, Check, FileText, Globe, Lock, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { formats } from "../../format";
 import { intoView } from "../../inView";
 import { partialRead, listWords } from "../../knowledge/syncWords";
+import { useSupport } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
+import { loadRenderer } from "../../shell/AnswerText";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
 import { ExampleBadge } from "../../shell/ExampleBadge";
 import { MomentText } from "../../shell/MomentText";
-import { PageHeading } from "../../shell/PageHeading";
+import { HeadingAction, PageHeading } from "../../shell/PageHeading";
+import { LongText } from "../../shell/LongText";
 import { actionName, dateTime, sentences } from "../../words";
 import { AnswersDialog } from "./answers/AnswersDialog";
 import { AcceptListDialog } from "./AcceptListDialog";
@@ -50,6 +53,8 @@ export function KnowledgePage() {
   const { t } = useI18n();
   const key = useQueryKey();
   const rights = useKnowledgeRights();
+  // The test search answers as a visitor: the provider's support access does not run it.
+  const support = useSupport();
   const sources = useQuery({
     queryKey: key("sources"),
     queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }),
@@ -57,6 +62,8 @@ export function KnowledgePage() {
     refetchInterval: (q) => (q.state.data?.some(busy) ? POLL_MS : false),
   });
   const assistants = useQuery({ queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) });
+  // The window of the verified answers opens with their words, not their signs first.
+  React.useEffect(() => void loadRenderer(), []);
   const [open, setOpen] = React.useState<Open>(null);
   /** The control a dialog was opened from, which gets focus back when it closes (a menu entry is gone by then). */
   const opener = React.useRef<HTMLElement | null>(null);
@@ -78,16 +85,12 @@ export function KnowledgePage() {
       <PageHeading
         title={t("Knowledge")}
         description={t("What your assistants answer from: websites, files, APIs and the answers your team checked.")}
+        // Both in one row, on a phone too: an icon beside the title would break the title in two.
         actions={
           <>
-            {/* Their words wrap where the screen is narrower than one (a phone at 200 % text): never wider than the page. */}
-            {assistants.data?.length ? (
-              <Button variant="outline" wrap className="max-w-full" onClick={(e) => show({ kind: "search" }, e.currentTarget)}>
-                <Search aria-hidden="true" />
-                {t("Test search")}
-              </Button>
-            ) : null}
+            {assistants.data?.length && !support ? <HeadingAction icon={Search} name={t("Test search")} onClick={(e) => show({ kind: "search" }, e.currentTarget)} /> : null}
             {rights.edit ? (
+              // Its words wrap where the screen is narrower than they are (a phone at 200 % text): never wider than the page.
               <Button wrap className="max-w-full" onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
                 <Plus aria-hidden="true" />
                 {t("Add knowledge")}
@@ -172,14 +175,16 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
     { icon: Check, value: lastText.charAt(0).toLocaleUpperCase(lang) + lastText.slice(1), label: t("last update") },
   ];
   return (
-    // Two by two up to a wide screen, so a phone shows the four figures without a long scroll; one under the other
-    // where two would not hold their words (a phone at 150 % text or more: the page under 16rem, @3xs).
-    <div className="@container">
-      <ul className="grid grid-cols-1 gap-3 @3xs:grid-cols-2 xl:grid-cols-4" aria-label={t("Summary")}>
+    // By the page's own width: four across where each keeps its words on one line (a laptop beside the side menu, @5xl),
+    // else two by two, so a phone shows them without a long scroll. Where two would not hold their longest word
+    // («aggiornamento»: a phone at 125 % text, under @xs) they are one under the other, each a line with its icon beside
+    // its words, as on a wider screen.
+    <div className="@container/summary">
+      <ul className="grid grid-cols-1 gap-3 @xs/summary:grid-cols-2 @5xl/summary:grid-cols-4" aria-label={t("Summary")}>
         {items.map((it) => (
           <li key={it.label} className="@container/figure">
             <Card size="sm" className="h-full">
-              <div className="flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:px-4.5">
+              <div className="flex items-center gap-3 px-4 @xs/summary:max-sm:flex-col @xs/summary:max-sm:items-stretch sm:px-4.5">
                 <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
                   <it.icon className="size-5" />
                 </span>
@@ -205,11 +210,12 @@ type Show = (next: Open, from?: HTMLElement | null) => void;
  * was last read; a tap opens the rest: what its last sync did not do and why, how much it holds, its actions.
  */
 function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   return (
     <DataTable
+      titles
       label={t("Knowledge sources")}
-      fill
       rows={sources}
       rowKey={(s) => s.id}
       columns={[
@@ -221,7 +227,6 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
         },
         {
           head: t("Status"),
-          stack: true,
           line: true,
           glance: (s) => (
             <>
@@ -229,7 +234,8 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
               <StatusBadge source={s} />
             </>
           ),
-          cell: (s) => <StatusCell source={s} show={show} />,
+          cell: (s) => <StatusBadge source={s} />,
+          under: (s) => (s.status === "failed" || partRead(i18n, s).length || s.lastError || shorterList(s) ? <SyncWords source={s} show={show} /> : null),
         },
         { head: t("Documents"), cell: (s) => <DocumentCount source={s} /> },
         {
@@ -259,16 +265,16 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
   const rights = useKnowledgeRights();
   const access = accessChoice(s.access);
   return (
-    // The name is the address until someone writes one: a long word breaks anywhere, so it never sets the table's width.
+    // The name is the address until someone writes one: a long word breaks, so it never sets the table's width.
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="min-w-0 font-medium wrap-anywhere text-heading" dir="auto">
-          {s.name}
+          <LongText>{s.name}</LongText>
         </span>
         <ExampleBadge item={s} />
       </span>
       <span className="text-sm wrap-anywhere text-muted-foreground">
-        {s.url ? `${typeLabel(t, s.type)} · ${shortAddress(s.url)}` : typeLabel(t, s.type)}
+        <LongText>{s.url ? `${typeLabel(t, s.type)} · ${shortAddress(s.url)}` : typeLabel(t, s.type)}</LongText>
       </span>
       {isFeed(s.type) ? null : (
         <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -276,7 +282,7 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
           <span className="break-words">{accessText(t, s.access)}</span>
         </span>
       )}
-      {readsWithHeaders(s.type) && rights.edit && !rights.editApi ? <span className="text-sm text-muted-foreground">{t("Only the Owner and Admin roles can change it.")}</span> : null}
+      {readsWithHeaders(s.type) && rights.edit && !rights.editApi ? <span className="text-sm text-muted-foreground">{t(rights.apiReason(msg("Only the Owner and Admin roles can change it.")))}</span> : null}
       {headersUnreadable(s) ? <HeadersUnreadable /> : null}
     </div>
   );
@@ -286,7 +292,8 @@ const headersUnreadable = (s: KnowledgeSource) => Boolean((s.config ?? s.feed)?.
 
 function HeadersUnreadable() {
   const { t } = useI18n();
-  return <span className="text-sm text-destructive">{t("Headers not readable: enter them again.")}</span>;
+  const words = t("Headers not readable: enter them again.");
+  return <span className="text-sm text-destructive">{useSupport() ? t("For the customer's own people: {0}", words) : words}</span>;
 }
 
 function DocumentCount({ source: s }: { source: KnowledgeSource }) {
@@ -320,22 +327,29 @@ function StatusBadge({ source: s }: { source: KnowledgeSource }) {
   );
 }
 
-/** The state of a source and, under it, what its last sync did not do and why, in words, with what to do. */
-function StatusCell({ source: s, show }: { source: KnowledgeSource; show: Show }) {
+/** What a source's last sync left out, in words. */
+function partRead(w: Pick<I18n, "t" | "lang">, s: KnowledgeSource) {
+  const notes = s.syncNotes ?? [];
+  const goneRemoved = notes.some((n) => n.code === "gone_removed");
+  return notes.map((n) => partialRead(w, n.code, s.type, n.params, goneRemoved)).filter((l) => l !== null);
+}
+
+/** The shorter list a source waits to have accepted; none while it is read again. */
+const shorterList = (s: KnowledgeSource) => (s.shorterList && !busy(s) ? s.shorterList : null);
+
+/** What a source's last sync did not do and why, in words, with what to do. */
+function SyncWords({ source: s, show }: { source: KnowledgeSource; show: Show }) {
   const { t, lang } = useI18n();
   const rights = useKnowledgeRights();
   const problem = s.status === "failed" ? syncProblem({ t, lang }, s.syncError, s.type) : null;
-  const notes = s.syncNotes ?? [];
-  const goneRemoved = notes.some((n) => n.code === "gone_removed");
-  const lines = notes.map((n) => partialRead({ t, lang }, n.code, s.type, n.params, goneRemoved)).filter((l) => l !== null);
-  const list = s.shorterList && !busy(s) ? s.shorterList : null;
+  const lines = partRead({ t, lang }, s);
+  const list = shorterList(s);
   return (
     <div className="flex flex-col items-start gap-1.5">
-      <StatusBadge source={s} />
       {s.status === "failed" ? (
         <div className="text-sm">
           {problem ? <p>{sentences(lang, problem.said, problem.todo)}</p> : null}
-          {problem?.url ? <p className="break-all text-muted-foreground">{problem.url}</p> : null}
+          {problem?.url ? <p className="wrap-anywhere text-muted-foreground"><LongText>{problem.url}</LongText></p> : null}
           <p className="text-muted-foreground">
             {s.lastIngestedAt
               ? t("Assistants use the copy read on {0}.", dateTime(lang, s.lastIngestedAt))
@@ -347,9 +361,9 @@ function StatusCell({ source: s, show }: { source: KnowledgeSource; show: Show }
         <div key={l.said} className="text-sm">
           <p>{sentences(lang, l.said, l.todo)}</p>
           {l.url ? (
-            <p className="break-all text-muted-foreground">
+            <p className="wrap-anywhere text-muted-foreground">
               {l.urlLabel ? `${l.urlLabel}${l.urlLabel.endsWith("：") ? "" : " "}` : null}
-              {l.url}
+              <LongText>{l.url}</LongText>
             </p>
           ) : null}
         </div>
@@ -436,7 +450,9 @@ function DeleteDialog({ source: s, onClose, onCloseAutoFocus }: { source: Knowle
       <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("Please confirm")}</DialogTitle>
-          <DialogDescription>{t("Delete \"{0}\" and all its documents?", s.name)}</DialogDescription>
+          <DialogDescription>
+            <LongText>{t("Delete \"{0}\" and all its documents?", s.name)}</LongText>
+          </DialogDescription>
         </DialogHeader>
         {remove.isError ? (
           <div ref={intoView}>

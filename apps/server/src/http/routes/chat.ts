@@ -38,6 +38,7 @@ import {
   getOwnedConversation,
   listMessages,
   listOwnedConversations,
+  pageCursor,
   notClosedAway,
   revokeIdentity,
   setFeedback,
@@ -325,7 +326,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const items = rows.slice(0, query.limit);
       const body: ConversationList = {
         items: items.map(toConversation),
-        nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null,
+        nextCursor: rows.length > query.limit ? pageCursor(items.at(-1)!) : null,
       };
       return c.json(body);
     },
@@ -369,7 +370,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const active = await sql<{ id: string }[]>`
         SELECT id FROM runs WHERE tenant_id = ${conv.tenant_id} AND conversation_id = ${conv.id} AND status IN ('queued', 'running')`;
       for (const r of active) s.executor.cancelLocal(r.id);
-      if (!(await deleteOwnedConversation(sql, owner(c), conv.id))) throw notFound("conversation");
+      const deleted = await deleteOwnedConversation(sql, owner(c), conv.id);
+      if (!deleted) throw notFound("conversation");
+      await s.bus.conversationsGone([deleted]);
       return c.body(null, 204);
     },
   );
@@ -448,7 +451,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       // rows are oldest-first; an extra row means there is an older page.
       const hasMore = rows.length > query.limit;
       const items = hasMore ? rows.slice(1) : rows;
-      const body: MessageList = { items: items.map(toMessage), nextCursor: hasMore ? (items[0]?.id ?? null) : null };
+      const body: MessageList = { items: items.map(toMessage), nextCursor: hasMore ? pageCursor(items[0]!) : null };
       return c.json(body);
     },
   );
