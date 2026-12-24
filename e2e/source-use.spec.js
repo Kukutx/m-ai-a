@@ -9,6 +9,8 @@ const send = async (request, method, path, data) => {
   return res.status() === 204 ? null : res.json();
 };
 const shown = (page) => page.locator("section.page:not(.pending)");
+/** The message at the bottom of the window: a moment later the line for screen readers has the same words. */
+const notice = (page) => page.locator(".toast-host:popover-open .toast-text");
 const rowOf = (page, name) => shown(page).locator(".ks-list tbody tr", { hasText: name });
 
 /** Two assistants of this test, and the sources it adds by name; all removed after `run`. */
@@ -50,7 +52,7 @@ test("adding files asks which assistant should use them, gives them to it, and g
 
     const upload = page.getByRole("dialog", { name: `Upload to ${source}` });
     await expect(upload).toBeVisible();
-    await expect(page.getByText(`“${source}” is now used by ${assistants[1].name}.`)).toBeVisible();
+    await expect(notice(page)).toHaveText(`“${source}” is now used by ${assistants[1].name}.`);
     await upload.locator('input[type="file"]').setInputFiles({ name: "rules.txt", mimeType: "text/plain", buffer: Buffer.from("The office is open on Monday morning, from nine to one.") });
     await upload.getByRole("button", { name: "Upload" }).click();
     await expect(upload.getByText("1 file read.")).toBeVisible();
@@ -80,7 +82,7 @@ test("a source no assistant uses says so on its row, until one is chosen there",
     for (const a of assistants) await choose.getByRole("checkbox", { name: a.name }).check();
     await expectAccessible(page, { include: "dialog[open]" });
     await choose.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText(`“${source}” is now used by ${assistants[0].name} and ${assistants[1].name}.`)).toBeVisible();
+    await expect(notice(page)).toHaveText(`“${source}” is now used by ${assistants[0].name} and ${assistants[1].name}.`);
     await expect(rowOf(page, source).getByText("No assistant uses it")).toHaveCount(0);
   });
 });
@@ -95,7 +97,7 @@ test("the only assistant there is comes chosen already; one that cannot be chang
     const add = await addFiles(page, source);
     await expect(add.getByRole("checkbox", { name: assistants[0].name })).toBeChecked();
     await add.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByText(`“${source}” was added, but an assistant could not be given it`)).toBeVisible();
+    await expect(notice(page)).toContainText(`“${source}” was added, but an assistant could not be given it`);
     await page.keyboard.press("Escape");
     await expect(rowOf(page, source).getByText("No assistant uses it")).toBeVisible();
   });
