@@ -68,8 +68,10 @@ describe("transcript", () => {
   });
 
   it("writes a stopped answer without the signs it was stopped in, as on screen", () => {
-    const text = transcriptText({ t: IT, lang: "it", name: "Assistente", site: "www.example.com", messages: [localMessage("assistant", "Serve **la carta", { status: "cancelled" })], now: AT });
-    expect(text).toContain("Serve la carta\nRisposta interrotta.");
+    for (const [words, shown] of [["Serve **la carta", "Serve la carta"], ["Serve **la ", "Serve la"], ["Serve **la *carta", "Serve la carta"]]) {
+      const text = transcriptText({ t: IT, lang: "it", name: "Assistente", site: "www.example.com", messages: [localMessage("assistant", words!, { status: "cancelled" })], now: AT });
+      expect(text).toContain(`${shown}\nRisposta interrotta.`);
+    }
   });
 
   it("leaves out the sources and their markers where the widget hides them, from the menu as from History", async () => {
