@@ -75,6 +75,13 @@ const ENDS: readonly (readonly [string, string])[] = [
 describe("where a sentence ends", () => {
   it.each(GOES_ON)("not yet in %s: %s", (language, text) => expect(sentenceEnds(text, language).filter((at) => at < text.length).map((at) => text.slice(0, at))).toEqual([]));
   it.each(ENDS)("in %s: %s", (language, text) => expect(sentenceEnds(text, language).some((at) => at < text.length)).toBe(true));
+  it("before a lowercase word only when asked to, and after no abbreviation", () => {
+    const at = (text: string, language: string | null) => sentenceEnds(text, language, true).filter((e) => e < text.length).map((e) => text.slice(0, e));
+    expect(sentenceEnds("si paga online. serve lo spid", "it")).toEqual([]);
+    expect(at("si paga online. serve lo spid", "it")).toEqual(["si paga online."]);
+    expect(at("bring your documents. the desk is open", "en")).toEqual(["bring your documents."]);
+    for (const [language, text] of [["it", "servono foto, moduli, ecc. e la carta"], ["it", "ai sensi dell'art. sei"], ["it", "«Come si fa?» chiede il cittadino"], ["en", "the price incl. taxes"], ["de", "kleine sog. kurse"], [null, "servono foto, ecc. e la carta"]] as const) expect(at(text, language), text).toEqual([]);
+  });
   it("reads a text of unknown language as cautiously as Italian", () => {
     expect(sentenceEnds("rivolgersi all'Uff. Tecnico", null)).toEqual([]);
   });
@@ -132,6 +139,13 @@ describe("an excerpt", () => {
     const english = ["Open the portal and sign in with your account", "Choose the school and the meal plan for your child", "Enter who pays and who collects your child after school", "Attach the doctor's note if you ask for a special diet", "Check the summary and send the request", "Keep the receipt until the office confirms", "Pay the first instalment before lessons begin", "Tell the school about any change of address"].map((s, i) => `${i + 1}. ${s}`);
     const cut = excerpt(`How to enrol\n\n${english.join("\n")}\n\nThe office replies within thirty days and writes to the address on the form`, 300, "en");
     expect(english.some((step) => cut.endsWith(`${step} …`)), cut).toBe(true);
+  });
+  it("stops at a full stop also in a text typed without capitals, rather than between two words", () => {
+    const typed = "per la mensa si compila il modulo online con lo spid di un genitore. la domanda vale per tutto l'anno scolastico e non va ripetuta. ";
+    expect(typed.length).toBe(132);
+    expect(excerpt(`${typed}${typed}${"parola ".repeat(200)}`, 420, "it")).toBe(`${typed}${typed.trim()} …`);
+    // A line that ends near still comes first.
+    expect(excerpt(`${typed}${typed}${"parola ".repeat(30)}\n\n${"parola ".repeat(200)}`, 420, "it").endsWith("parola …")).toBe(true);
   });
   it("stops at an earlier sentence when nothing near ends, and between two words only without any", () => {
     expect(excerpt(`${"Si presenta allo sportello. ".repeat(4)}${"Parola ".repeat(200)}`, 420, "it")).toBe(`${"Si presenta allo sportello. ".repeat(4).trim()} …`);

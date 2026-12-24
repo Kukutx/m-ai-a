@@ -59,14 +59,23 @@ function stopEnds(text: string, dot: number, next: string, language: string | nu
   return !((language === "it" || !language) && word.length <= SHORT && /[b-df-hj-np-tv-z]$/.test(letters));
 }
 
-/** Where the sentences of a text end: the places after their marks. `language`: the text's, null when unclear. */
-export function sentenceEnds(text: string, language: string | null = null): number[] {
+/** A word longer than SHORT, before a stop. */
+const LONG_WORD = /[\p{L}\p{N}]{7,}$/u;
+
+/**
+ * Where the sentences of a text end: the places after their marks. `language`: the text's, null when unclear.
+ * `lowercase`: a full stop before a lowercase word ends one too, for a text typed without capitals («si paga online.
+ * serve lo spid»), after a word that is hardly an abbreviation: any the rule for Italian lets through, else a long one.
+ */
+export function sentenceEnds(text: string, language: string | null = null, lowercase = false): number[] {
   const ends: number[] = [];
   for (const m of text.matchAll(MARKS)) {
     const end = m.index + m[0].length;
     const next = text.slice(end, end + 80).replace(OPENERS, "");
+    const stop = /^\.(?![.])/.test(m[0]);
     // Whatever the mark, a lowercase word goes on with the sentence: «ecc. e», «es. la carta», «"Come?" chiede».
-    if (!/^[。！？]/u.test(m[0]) && (/^\p{Ll}/u.test(next) || (/^\.(?![.])/.test(m[0]) && !stopEnds(text, m.index, next, language)))) continue;
+    const goesOn = /^\p{Ll}/u.test(next) && !(lowercase && stop && (language === "it" || LONG_WORD.test(text.slice(Math.max(0, m.index - SHORT - 1), m.index))));
+    if (!/^[。！？]/u.test(m[0]) && (goesOn || (stop && !stopEnds(text, m.index, next, language)))) continue;
     ends.push(end);
   }
   return ends;
@@ -84,18 +93,21 @@ const FINISH = 1.5;
 /**
  * The start of a passage on one line, about `max` characters: up to the last sentence that ends in the second half of
  * them, else to the end of the sentence they fall in when it is near; else to the end of a line (a list's item), near
- * too; else to an earlier sentence. Only text with none of these is cut between two words. A link is never cut in half.
+ * too; else to a full stop before a lowercase word, near too; else to an earlier sentence. Only text with none of these
+ * is cut between two words. A link is never cut in half.
  */
 export function excerpt(content: string, max: number, language: string | null = null): string {
   let text = "";
   const lines: number[] = [];
   const ends: number[] = [];
+  const lowercase: number[] = [];
   for (const block of content.split(LINE_BREAK)) {
     const line = block.replace(/\s+/g, " ").trim();
     if (!line) continue;
     if (text) text += " ";
     // Read before the lines are joined: «6.» that opens an item does not close the item before it.
     ends.push(...sentenceEnds(line, language).map((at) => text.length + at));
+    lowercase.push(...sentenceEnds(line, language, true).map((at) => text.length + at));
     text += line;
     if (!ANNOUNCES.test(line)) lines.push(text.length);
   }
@@ -106,7 +118,7 @@ export function excerpt(content: string, max: number, language: string | null = 
   const read = (at: number) => at - links.reduce((n, l) => n + (l.end <= at ? l.end - l.start - l.text.length : 0), 0);
   const near = (ends: number[]) => ends.findLast((at) => at > max / 2 && at <= max) ?? ends.find((at) => at > max && read(at) <= max * FINISH);
   const sentences = ends.filter(whole);
-  const stop = near(sentences) ?? near(lines.filter(whole)) ?? sentences.findLast((at) => at <= max / 2 && at >= max / 5);
+  const stop = near(sentences) ?? near(lines.filter(whole)) ?? near(lowercase.filter(whole)) ?? sentences.findLast((at) => at <= max / 2 && at >= max / 5);
   if (stop !== undefined) return stop >= text.length ? text : `${text.slice(0, stop)} …`;
   let cut = text.slice(0, max).replace(/\s+\S*$/, "");
   // Never half a link: the whole link when its text fits (the address does not count), else its text only.
