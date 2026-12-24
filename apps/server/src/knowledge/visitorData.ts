@@ -59,13 +59,15 @@ export const VISITOR_DATA_CHECKS_PER_MINUTE = 20;
 interface Plain {
   text: string;
   at: { from: number[]; to: number[] } | null;
-  /** Where an invisible character was taken out: it may also have stood between a word and a detail. */
+  /** Where an invisible character was taken out, or a long dash stands: it may also be between a word and a detail. */
   cuts: ReadonlySet<number>;
 }
 const NO_CUTS: ReadonlySet<number> = new Set();
 /** Invisible characters, control characters among them (not those that separate: tab, line breaks). */
 const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?![\t-\r\u0085])\p{Cc}/u;
 const DASH = /[\u2010-\u2015\u2212]/g;
+/** Those written between words. */
+const LONG_DASH = /[\u2012-\u2015]/;
 const DIGIT = /^\p{Nd}$/u;
 /** The value of a digit of any script: each script keeps its ten digits in a row. */
 function digitValue(c: string): string {
@@ -100,7 +102,7 @@ function plain(text: string): Plain {
     // Markdown's backslash is left out; it cuts no word.
     const v = w ? (w === "%40" ? "@" : w === "\\" ? "" : " ") : c >= " " && c <= "~" ? c : plainChar(c);
     if (v) out.push(v);
-    else if (!w) cuts.add(from.length);
+    if (!w && (!v || LONG_DASH.test(c))) cuts.add(from.length);
     for (let k = 0; k < v.length; k++) {
       from.push(i);
       to.push(i + c.length);
@@ -214,8 +216,11 @@ const isSpace = oneOf(/\s/);
 const MAX_CUTS = 10;
 /** The name of an address up to the last letter that is not Latin: many scripts put no space between a word and an address. */
 const WORD_BEFORE = /^.*(?:(?!\p{Script=Latin})\p{L}\p{M}*|[^\p{L}\p{M}]\p{M}+)/su;
-/** The end of a domain in Latin letters, with a letter of another script against it. */
-const WORD_AFTER = /\.[\p{Script=Latin}\p{M}]{2,}(?=(?!\p{Script=Latin})\p{L})/u;
+/**
+ * Where a domain in Latin letters may end with a word against it: before a letter of another script, two dots or dashes,
+ * or one of them and what begins a sentence (a capital, a digit, another script).
+ */
+const WORD_AFTER = /\.[\p{Script=Latin}\p{M}]{2,}(?=(?!\p{Script=Latin})\p{L}|[.-]{2}|[.-](?:\p{Lu}|\d|(?!\p{Script=Latin})\p{L}))/gu;
 interface Address {
   start: number;
   end: number;
@@ -226,7 +231,8 @@ interface Address {
  * The e-mail address around the "@" at `at`, and its keys: lower case, an accent one with its letter, without a "+tag",
  * the spaces or line break beside the "@" or marks around it (Markdown's "_"); with invisible characters taken out, also
  * from or up to those nearest to the "@", from its last apostrophe ("all'anna@…" is anna's address or, whole, o'neil's),
- * and without a word of another script against it ("到anna@…。" is anna's address or, whole, one in that script).
+ * without a word of another script against it ("到anna@…。" is anna's address or, whole, one in that script), and from or
+ * up to a long dash, or the full stop of a sentence, beside it.
  */
 function emailAt(p: Plain, at: number): Address | null {
   const t = p.text;
@@ -243,15 +249,15 @@ function emailAt(p: Plain, at: number): Address | null {
   const between = (a: number, b: number) => Array.from({ length: Math.max(0, b - a - 1) }, (_, i) => a + 1 + i);
   const apostrophe = t.slice(start, nameEnd).lastIndexOf("'") + 1;
   const before = start + (WORD_BEFORE.exec(t.slice(start, nameEnd))?.[0].length ?? 0);
-  const last = WORD_AFTER.exec(t.slice(domain, end));
-  const after = last ? domain + last.index + last[0].length : end;
+  const after = Array.from(t.slice(domain, end).matchAll(WORD_AFTER), (m) => domain + m.index + m[0].length).slice(0, MAX_CUTS);
+  const isDash = (i: number) => t[i] === "-" && p.cuts.has(i);
   // The whole first: a key that two of them share is of the first.
   const names = [start, ...(before > start ? [before] : []), ...(apostrophe ? [start + apostrophe] : []), ...cuts(between(start, nameEnd).reverse())].map((s) => ({
-    place: s === before && s > start ? s : undefined,
+    place: isDash(s) ? s + 1 : s === before && s > start ? s : undefined,
     text: t.slice(s, nameEnd).normalize("NFC").toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "").replace(/\+.*$/, "").replace(/[^\p{L}\p{N}]+$/u, ""),
   }));
-  const domains = [end, ...(after < end ? [after] : []), ...cuts(between(domain, end))].map((e) => ({
-    place: e === after && e < end ? e : undefined,
+  const domains = [end, ...after, ...cuts(between(domain, end))].map((e) => ({
+    place: e < end && (isDash(e) || after.includes(e)) ? e : undefined,
     text: t.slice(domain, e).normalize("NFC").toLowerCase(),
   }));
   const keys = new Map<string, Place>();

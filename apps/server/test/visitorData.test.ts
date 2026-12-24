@@ -334,6 +334,22 @@ describe("details in other characters", () => {
     expect(one("We write to 用户luca@example.com", said("我的luca@example.com, 用户luca@example.com")).text).toBe("We write to [email]");
   });
 
+  it("takes an address for the same beside a long dash, or a full stop and the next sentence, both ways", () => {
+    const address = "luca.verdi@example.com";
+    for (const [before, after] of [["", "—please check"], ["", "–ok"], ["", "——谢谢"], ["", ".Many thanks"], ["", ".谢谢"], ["", "...ok"], ["", "…ok"], ["", ".2 days"], ["Contact—", ""], ["Contact–", "—ok"]] as const) {
+      const name = `${before}@${after}`;
+      expect(one(`It is ${before}${address}${after}.`, said(address)), name).toEqual({ text: `It is ${before}[email]${after}.`, masked: ["email"] });
+      expect(one(`We write to ${address}.`, said(`It is ${before}${address}${after}.`)), name).toEqual({ text: "We write to [email].", masked: ["email"] });
+      expect(one(`It is ${before}${address}${after}.`, said("bea@example.com")).masked, name).toEqual([]);
+    }
+    // Another address, longer or with a hyphen; and one in capitals, whole.
+    for (const other of ["luca.verdi@example.com.br", "luca.verdi@example.com-it.org", "luca.verdi@example.com-thanks"]) {
+      expect(one(`We write to ${other}, or call.`, said(address)).masked, other).toEqual([]);
+      expect(one(`We write to ${address}, or call.`, said(other)).masked, other).toEqual([]);
+    }
+    expect(one("We write to LUCA.VERDI@MAIL.EXAMPLE.COM.", said("luca.verdi@mail.example.com")).text).toBe("We write to [email].");
+  });
+
   it("masks two or three addresses with a word between them as one when they were given so, and else each by itself", () => {
     const [two, three] = ["luca@example.com或bea@example.org", "luca@example.com或bea@example.org或eva@example.net"];
     expect(one(`我们会写信到${two}。`, said(two))).toEqual({ text: "我们会写信到[email]。", masked: ["email"] });
