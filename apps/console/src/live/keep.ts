@@ -6,7 +6,7 @@
  * read is drawn in place by the page, where and when it moves nothing under the person's hand (live/hand.ts).
  */
 import * as React from "react";
-import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { QueryCache, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { ApiError, saidByServer, sessionId } from "../session/api";
 import { seesOf } from "../session/sees";
 import { useQueryKey, useSession } from "../session/session";
@@ -48,6 +48,18 @@ export interface Kept {
 export const notTheirs = (err: unknown): boolean => err instanceof ApiError && [403, 404].includes(err.status) && saidByServer(err);
 /** Refused for good: that, or a session that ended (which is said where every request is, session/api.ts). */
 const refusedForGood = (err: unknown): boolean => notTheirs(err) || (err instanceof ApiError && err.status === 401 && saidByServer(err));
+
+/**
+ * The cache of the console's queries (main.tsx). What a page shows stays when reading it again fails, so it says an error
+ * only with nothing to show (`isError && !data`). Not after the server's own word that it is not there or not theirs:
+ * what was read is dropped here, and no later failure brings it back.
+ */
+export const queryCache = (): QueryCache =>
+  new QueryCache({
+    onError: (err, query) => {
+      if (notTheirs(err)) query.setState({ data: undefined });
+    },
+  });
 
 /** What the person may see now (session/sees.ts): what a page keeps besides its queries goes when it changes. */
 export function useSees(): string | null {
