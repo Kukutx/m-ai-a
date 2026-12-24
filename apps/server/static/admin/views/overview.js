@@ -861,10 +861,14 @@ async function setupCard(models) {
     [usage30.runs > 0, tx("Get the first questions"), tx("Open your site and ask something, or use Try on the widget."), "widgets"],
   ];
   if (steps.every(([done]) => done)) return null;
+  // Once people use it (questions have come), what is left to set up is one line, which opens on the steps (1.0.60).
+  const inUse = usage30.runs > 0;
+  const before = document.querySelector(".page:not(.pending) .setup-card");
+  const title = h("h2", { text: tx("Getting started · {0} of {1} done", steps.filter(([d]) => d).length, steps.length) });
   return h(
-    "div",
-    { class: "card" },
-    h("h2", { text: tx("Getting started · {0} of {1} done", steps.filter(([d]) => d).length, steps.length) }),
+    inUse ? "details" : "div",
+    { class: inUse ? "card fold setup-card" : "card setup-card", open: inUse && before?.open },
+    inUse ? h("summary", {}, title) : title,
     (assistantsList.length && liveWidget) || !allowed("config:write")
       ? null
       : h(
@@ -881,8 +885,8 @@ async function setupCard(models) {
         h(
           "li",
           { class: done ? "done" : "" },
-          h("span", { class: `badge ${done ? "ok" : "warn"}`, text: done ? tx("done") : tx("to do") }),
-          " ",
+          // The mark says it to the eye.
+          srOnly(`${done ? tx("done") : tx("to do")} `),
           view && !done ? h("a", { href: `#/${view}`, text: title }) : h("strong", { text: title }),
           done ? null : h("div", { class: "muted small", text: hint }),
         ),
