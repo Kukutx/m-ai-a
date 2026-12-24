@@ -1,6 +1,7 @@
 /** The route and path parameters of the handler that answered, also read after `next()` in a middleware and where an error is answered. */
 import { Hono, type Context, type Next } from "hono";
 import { describe, expect, it } from "vitest";
+import { param } from "../src/http/define.js";
 import { handlerParam, handlerRoute, trackHandler } from "../src/http/handlerRoute.js";
 
 describe("handler route", () => {
@@ -31,6 +32,13 @@ describe("handler route", () => {
   app.get("/things/:id/broken", () => {
     throw new Error("in the handler");
   });
+  let answered = () => {};
+  let left: Promise<string> = Promise.resolve("");
+  app.get("/things/:id/mail", (c) => {
+    // As a route that writes an e-mail once it has answered.
+    left = new Promise<void>((done) => (answered = done)).then(() => param(c as never, "id"));
+    return c.text(param(c as never, "id"));
+  });
   app.get("/locked/:id", (c) => c.text(read(c)));
   app.get("/late/:id", (c) => c.text(read(c)));
 
@@ -47,6 +55,12 @@ describe("handler route", () => {
   it("is the route that answered, not the last route that matched", async () => {
     expect(await get("/things/export")).toBe("/things/export -");
     expect(seen).toEqual(["/things/export -", "/things/export -"]);
+  });
+
+  it("gives a path parameter to what a handler leaves running after its answer", async () => {
+    expect(await get("/things/t1/mail")).toBe("t1");
+    answered();
+    expect(await left).toBe("t1");
   });
 
   it("is the middleware's route when a middleware answered", async () => {

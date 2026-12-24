@@ -5,6 +5,7 @@
  * Hono puts `c.req.routeIndex` back after `next()`: read there, `routePath(c)` and `c.req.param()` give the
  * middleware's own route (`/v1/admin/*`), and `routePath(c, -1)` gives the last route that matched, not the one
  * that answered (GET /v1/admin/conversations/export also matches /v1/admin/conversations/:id).
+ * What a handler leaves running after its answer (an e-mail, a stream) reads the same.
  * `trackHandler` remembers the deepest handler the request reached; `atHandler` reads as that handler saw it.
  */
 import type { Context } from "hono";
