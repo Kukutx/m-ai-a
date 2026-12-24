@@ -434,10 +434,9 @@ for (const [width, height, text] of [
     expect(await short.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))), "lines").toBe(1);
     const accept = page.getByRole("button", { name: /^Accetta l'elenco più corto/ }).filter({ visible: true }).first();
     if (height === 390) {
-      // Under its row the state has a line of its own: what follows keeps a distance from its button, and stays by a label alone.
-      const air = (last) => last.evaluate((el) => Math.round(el.closest("dl > div").nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom));
-      expect(await air(accept)).toBeGreaterThanOrEqual(10);
-      expect(await air(page.locator("main dd [data-slot=badge]").filter({ hasText: "aggiornata", visible: true }).first())).toBeLessThanOrEqual(6);
+      // The words about the state stand under its row, on lines of their own: what follows keeps a distance from their button.
+      const air = await accept.evaluate((el) => Math.round(el.closest("[data-slot=row-words], dl > div").nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom));
+      expect(air).toBeGreaterThanOrEqual(10);
     }
     await accept.click();
     const file = page.getByRole("dialog").getByRole("listitem").filter({ hasText: FILE });

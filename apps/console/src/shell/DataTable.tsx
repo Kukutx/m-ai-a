@@ -9,6 +9,9 @@
  *   anywhere on that head opens the others under it, as the classic console's lists (static/admin/lib/foldRows.js). A row
  *   whose values all show, or with only one, has nothing to open.
  *
+ * Words that explain a value (`under`: why an update failed) are never squeezed in its column: they stand under the row,
+ * over its whole width, and on a phone under the value they explain.
+ *
  * The first column names the row. A short column (a figure, a date, a badge, the menu) is as wide as its heading or its
  * widest value, each on one line; a column of several parts (`stack`) shares the room with the name, as Linear's,
  * GitHub's and Polaris' tables and the classic console's `fit` tables. A table is as wide as its content, with the page's
@@ -33,6 +36,8 @@ export interface Column<T> {
   line?: boolean;
   /** Not opened on phones, where opening the row's subject says it: a closed row says at most its `glance`. */
   wide?: boolean;
+  /** Words about the value, for the rows that have some: under the row, as wide as it, not in the column. */
+  under?: (row: T) => React.ReactNode;
   /** The row's menu («⋯»): at the row's end, without a heading in sight. */
   corner?: boolean;
   /**
@@ -197,33 +202,45 @@ export function DataTable<T>({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((r) => (
-                <React.Fragment key={rowKey(r)}>
-                  <TableRow part={moved.size ? "first" : undefined}>
-                    {beside.map((c) => (
-                      <TableCell key={c.head} className={cn(c.numeric && "text-right", c.corner ? CORNER : short(c) && "w-px")}>
-                        {content(c, r)}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                  {moved.size ? (
-                    <TableRow part="rest">
-                      <TableCell colSpan={beside.length}>
-                        {/* Its own words never widen the columns above it (contain); every row has the same places. What
-                            stands on a line shares all of it, so no value wraps beside room left empty. */}
-                        <dl className={cn("flex flex-wrap gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
-                          {facts.filter((f) => moved.has(f)).map((f) => (
-                            <div key={f.head} className={cn("flex min-w-0 grow gap-1.5", f.line ? cn("basis-full", AIR) : "basis-56")}>
-                              <dt className="shrink-0 text-muted-foreground">{f.head}</dt>
-                              <dd className={cn("min-w-0", START)}>{f.cell(r)}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      </TableCell>
+              {rows.map((r) => {
+                const words = beside.map((c) => c.under?.(r)).filter(Boolean);
+                return (
+                  <React.Fragment key={rowKey(r)}>
+                    <TableRow part={moved.size || words.length ? "first" : undefined}>
+                      {beside.map((c) => (
+                        <TableCell key={c.head} className={cn(c.numeric && "text-right", c.corner ? CORNER : short(c) && "w-px")}>
+                          {content(c, r)}
+                        </TableCell>
+                      ))}
                     </TableRow>
-                  ) : null}
-                </React.Fragment>
-              ))}
+                    {moved.size || words.length ? (
+                      <TableRow part="rest">
+                        <TableCell colSpan={beside.length}>
+                          {words.length ? (
+                            <div data-slot="row-words" className="mb-2 flex max-w-4xl flex-col gap-1.5 [contain:inline-size] last:mb-0">
+                              {words.map((said, i) => (
+                                <React.Fragment key={i}>{said}</React.Fragment>
+                              ))}
+                            </div>
+                          ) : null}
+                          {/* Its own words never widen the columns above it (contain); every row has the same places. What
+                              stands on a line shares all of it, so no value wraps beside room left empty. */}
+                          {moved.size ? (
+                            <dl className={cn("flex flex-wrap gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
+                              {facts.filter((f) => moved.has(f)).map((f) => (
+                                <div key={f.head} className={cn("flex min-w-0 grow gap-1.5", f.line ? cn("basis-full", AIR) : "basis-56")}>
+                                  <dt className="shrink-0 text-muted-foreground">{f.head}</dt>
+                                  <dd className={cn("min-w-0", START)}>{withWords(f, r)}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                  </React.Fragment>
+                );
+              })}
             </TableBody>
           </Table>
         </div>
@@ -234,6 +251,18 @@ export function DataTable<T>({
 
 /** On a phone, where a row has nothing to open: what the name's button does, the whole row does; its other links stay above. */
 export const WHOLE_ROW = "@max-lg/rows:static @max-lg/rows:[--touch-reach:--spacing(0)] @max-lg/rows:after:absolute @max-lg/rows:after:inset-0 @max-lg/rows:after:rounded-lg";
+
+/** A value where it has a line of its own (under its row, on a phone), followed by the words about it. */
+function withWords<T>(c: Column<T>, r: T): React.ReactNode {
+  const words = c.under?.(r);
+  if (!words) return c.cell(r);
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1.5">
+      {c.cell(r)}
+      {words}
+    </div>
+  );
+}
 
 /** What a closed row says of a column: nothing when it has nothing to say. */
 function glanceOf<T>(c: Column<T>, r: T): React.ReactNode {
@@ -323,7 +352,7 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
             {shown.map((c) => (
               <div key={c.head} className="flex flex-col gap-0.5">
                 <dt className="text-muted-foreground">{c.head}</dt>
-                <dd className={cn("min-w-0", START)}>{c.cell(row)}</dd>
+                <dd className={cn("min-w-0", START)}>{withWords(c, row)}</dd>
               </div>
             ))}
           </dl>

@@ -155,6 +155,23 @@ it("keeps what is open in a value under its row when the same rows are read agai
   expect(why()).not.toBe(first);
 });
 
+it("says why under the row, not in the column, for the rows that have something to say; on a phone under the value", () => {
+  const why = { ...COLUMNS[1]!, under: (r: Row) => (r.state === "off" ? <p>Nobody turned it on yet.</p> : null) };
+  draw([COLUMNS[0]!, why, COLUMNS[2]!, COLUMNS[4]!]);
+  const rows = within(screen.getByRole("table", { name: "Rows" })).getAllByRole("row");
+  // The headings, a row that has nothing to add, a row and its words.
+  expect(rows.length).toBe(4);
+  expect(within(rows[2]!).getByText("off")).toBeTruthy();
+  expect(within(rows[2]!).queryByText("Nobody turned it on yet.")).toBeNull();
+  const said = within(rows[3]!).getByRole("cell");
+  expect(said.getAttribute("colspan")).toBe("4");
+  expect(said.textContent).toBe("Nobody turned it on yet.");
+  cleanup();
+  draw([COLUMNS[0]!, { ...why, glance: undefined }, COLUMNS[2]!]);
+  fireEvent.click(item(1).getByRole("button", { name: /^Second row/ }));
+  expect(item(1).getByText("Nobody turned it on yet.").parentElement!.textContent).toBe("offNobody turned it on yet.");
+});
+
 it("shares the room left in a table of long titles among its columns", () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1000);

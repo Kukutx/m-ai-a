@@ -15,7 +15,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { msg, useI18n } from "@m-ai-a/ui/i18n";
+import { msg, useI18n, type I18n } from "@m-ai-a/ui/i18n";
 import { BookOpen, Check, FileText, Globe, Lock, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { formats } from "../../format";
 import { intoView } from "../../inView";
@@ -209,7 +209,8 @@ type Show = (next: Open, from?: HTMLElement | null) => void;
  * was last read; a tap opens the rest: what its last sync did not do and why, how much it holds, its actions.
  */
 function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   return (
     <DataTable
       label={t("Knowledge sources")}
@@ -225,7 +226,6 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
         },
         {
           head: t("Status"),
-          stack: true,
           line: true,
           glance: (s) => (
             <>
@@ -233,7 +233,8 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
               <StatusBadge source={s} />
             </>
           ),
-          cell: (s) => <StatusCell source={s} show={show} />,
+          cell: (s) => <StatusBadge source={s} />,
+          under: (s) => (s.status === "failed" || partRead(i18n, s).length || s.lastError || shorterList(s) ? <SyncWords source={s} show={show} /> : null),
         },
         { head: t("Documents"), cell: (s) => <DocumentCount source={s} /> },
         {
@@ -322,18 +323,25 @@ function StatusBadge({ source: s }: { source: KnowledgeSource }) {
   );
 }
 
-/** The state of a source and, under it, what its last sync did not do and why, in words, with what to do. */
-function StatusCell({ source: s, show }: { source: KnowledgeSource; show: Show }) {
+/** What a source's last sync left out, in words. */
+function partRead(w: Pick<I18n, "t" | "lang">, s: KnowledgeSource) {
+  const notes = s.syncNotes ?? [];
+  const goneRemoved = notes.some((n) => n.code === "gone_removed");
+  return notes.map((n) => partialRead(w, n.code, s.type, n.params, goneRemoved)).filter((l) => l !== null);
+}
+
+/** The shorter list a source waits to have accepted; none while it is read again. */
+const shorterList = (s: KnowledgeSource) => (s.shorterList && !busy(s) ? s.shorterList : null);
+
+/** What a source's last sync did not do and why, in words, with what to do. */
+function SyncWords({ source: s, show }: { source: KnowledgeSource; show: Show }) {
   const { t, lang } = useI18n();
   const rights = useKnowledgeRights();
   const problem = s.status === "failed" ? syncProblem({ t, lang }, s.syncError, s.type) : null;
-  const notes = s.syncNotes ?? [];
-  const goneRemoved = notes.some((n) => n.code === "gone_removed");
-  const lines = notes.map((n) => partialRead({ t, lang }, n.code, s.type, n.params, goneRemoved)).filter((l) => l !== null);
-  const list = s.shorterList && !busy(s) ? s.shorterList : null;
+  const lines = partRead({ t, lang }, s);
+  const list = shorterList(s);
   return (
     <div className="flex flex-col items-start gap-1.5">
-      <StatusBadge source={s} />
       {s.status === "failed" ? (
         <div className="text-sm">
           {problem ? <p>{sentences(lang, problem.said, problem.todo)}</p> : null}

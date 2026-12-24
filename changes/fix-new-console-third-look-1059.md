@@ -11,6 +11,8 @@
 - **The new console (preview): how a figure of Insights is counted opens over the page.** The «?» opened its words inside
   the narrow figure, in six short lines, and the whole row grew. Now nothing else moves; Escape or a press elsewhere
   closes them.
+- **The new console (preview): in Knowledge, why an update did not go through stands under its row,** as wide as the
+  table. It was squeezed in the column of the state, up to eight lines of a few words.
 
 ## Per i clienti
 
@@ -22,3 +24,5 @@
   e in uscita sotto. Prima due numeri lunghi andavano a capo e rimpicciolivano le altre cifre della riga.
 - **Nuova console (anteprima): in Analisi la spiegazione di una cifra si apre sopra la pagina.** Il «?» la apriva dentro il
   riquadro stretto e tutta la riga si allungava. Ora non si sposta nulla; si chiude con Esc o toccando altrove.
+- **Nuova console (anteprima): nella Base di conoscenza il perché di un aggiornamento non riuscito sta sotto la riga,**
+  largo quanto la tabella. Prima era stretto nella colonna dello stato, fino a otto righe di poche parole.

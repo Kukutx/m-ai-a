@@ -168,3 +168,40 @@ for (const [width, height, text] of [
     await expect(help).toBeFocused();
   });
 }
+
+const at = (days) => new Date(Date.UTC(2026, 10, 28, 9, 41) - days * 86_400_000).toISOString();
+const source = (id, over) => ({ id: `src_room_${id}`, name: "Sito del Comune", type: "website", description: null, url: "https://www.example.org/", access: ["public"], status: "succeeded", lastError: null, syncError: null, documentCount: 1_382, maxPages: 500, syncIntervalHours: 24, config: null, feed: null, shorterList: null, syncNotes: [], lastIngestedAt: at(id), revision: 1, createdAt: at(90), ...over });
+const SOURCES = [
+  source(0, {}),
+  source(1, { name: "Modulistica", status: "failed", lastError: "getaddrinfo ENOTFOUND forms.example.org", syncError: { code: "site_unreachable", params: { url: "https://forms.example.org", reason: "not_found" } } }),
+  source(2, { name: "Deliberazioni", type: "sitemap", shorterList: { id: "list_room", items: 12, lastComplete: 61, held: true, toRemove: 49, titles: ["Orari"], listedBy: "sitemap" } }),
+  source(3, { name: "Raccolta differenziata", syncNotes: [{ code: "page_limit", params: { limit: 500 } }] }),
+];
+
+for (const [width, height, text] of [
+  [1526, 780, 1.25],
+  [1526, 780, 1],
+  [950, 700, 1],
+]) {
+  test(`${width} × ${height}, text at ${text * 100} %: why an update did not go through stands under its row, over the row's width, not in the column of the state`, async ({ page }) => {
+    await page.route(/\/v1\/admin\/sources(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: SOURCES }) : route.fallback()));
+    await open(page, "/console/knowledge", { width, height, text });
+    const table = page.getByRole("table", { name: "Fonti" });
+    await expect(table.getByText("aggiornamento non riuscito")).toBeVisible();
+    const said = table.locator("[data-slot=row-words]");
+    await expect(said).toHaveCount(3);
+    await expect(said.nth(0)).toContainText("Controlla l'indirizzo");
+    await expect(said.nth(1).getByRole("button", { name: /^Accetta l'elenco più corto/ })).toBeVisible();
+    await expect(said.nth(2)).toContainText("numero massimo di pagine");
+    const rows = await said.evaluateAll((all) =>
+      all.map((words) => {
+        const name = words.closest("tr").previousElementSibling.querySelector("[data-slot=row-name]");
+        const p = words.querySelector("p");
+        return { from: Math.round(words.getBoundingClientRect().left - name.getBoundingClientRect().left), lines: Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)) };
+      }),
+    );
+    expect(rows.map((r) => r.from), "they start where the row's name does").toEqual([0, 0, 0]);
+    // A sentence or two in two lines, three on a tablet: eight in the column.
+    expect(Math.max(...rows.map((r) => r.lines)), JSON.stringify(rows)).toBeLessThanOrEqual(width < 1000 ? 3 : 2);
+  });
+}
