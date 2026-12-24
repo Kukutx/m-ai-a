@@ -3,10 +3,11 @@
 - **The new console (preview): on a phone the filters open over the list,** as in the classic console. They pushed it
   down by a third of the screen. Escape, a press elsewhere or leaving the panel closes it, the button says how many
   filters are on, and «Clear filters» in the panel takes them all off.
-- **The new console (preview): a newer version is said in the frame, and nothing on the page moves for it.** With the
-  side menu open it is a row at its foot, «New version», which reloads, with × to put it off; on a phone, and where the
-  menu has no room to spare, an icon with a dot opens a small panel with «Reload» and «Later». In the folded menu it is
-  a badge on the account's picture, and the first entry of the account's menu reloads. On the sign-in it stays a line.
+- **The new console (preview): a newer version is said in the frame, and nothing on the page moves for it.** It
+  was a line at the top, which pushed the page down (1.0.58). With the side menu open it is a row at its foot,
+  «New version», which reloads, with × to put it off; on a phone, and where the menu has no room to spare, an icon with
+  a dot opens a small panel with «Reload» and «Later». In the folded menu it is a badge on the account's picture, and the
+  first entry of the account's menu reloads. On the sign-in it stays a line.
 - **The new console (preview): on a phone the line of the provider's support access is one row,** with the customer's
   name and the way out; a press shows the whole sentence, which screen readers always read. It took a fifth of the
   screen.
@@ -32,9 +33,9 @@
 ### Modifiche
 
 - **Nuova console (anteprima): sul telefono i filtri si aprono sopra l'elenco,** che resta al suo posto.
-- **Nuova console (anteprima): l'avviso di una nuova versione è nella cornice,** in fondo al menu, sull'immagine
-  dell'account quando il menu è ridotto alle icone, o nella barra del telefono, e non sposta più la pagina. «Più tardi»
-  lo rimanda fino alla versione successiva.
+- **Nuova console (anteprima): l'avviso di una nuova versione è nella cornice** e non più in una riga in
+  alto, che spostava la pagina: è in fondo al menu, sull'immagine dell'account quando il menu è ridotto alle icone, o
+  nella barra del telefono. «Più tardi» lo rimanda fino alla versione successiva.
 - **Nuova console (anteprima): sul telefono si apre una conversazione toccando tutta la sua scheda,** e «Esporta» e
   «Prova la ricerca» sono icone accanto al titolo.
 
