@@ -2651,7 +2651,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   let placed = null;
   /**
    * On a phone: the actions after the main one as far as its line has room for them, in their order, the rest behind «⋯» at
-   * the row's end, so that none is out of sight with the messages that scroll. Never a line more than the main one takes.
+   * its end, so that none is out of sight with the messages that scroll. Never a line more than the main one takes, nor a
+   * narrower title.
    */
   let fitted = null;
   const fitHead = (again = false) => {
@@ -2671,22 +2672,20 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     more?.remove();
     for (const b of others) b.hidden = false;
     more = dotsFor(others);
-    actionsBox.after(more);
+    buttons.append(more);
     const css = getComputedStyle(row);
     const gap = parseFloat(getComputedStyle(buttons).columnGap) || 0;
-    const between = parseFloat(css.columnGap) || 0;
-    // A line of their own under the title, which has «⋯» beside it; else what a title of twelve letters leaves them all.
-    const under = css.flexWrap === "wrap";
-    const from = under ? buttons.getBoundingClientRect().left : heading.getBoundingClientRect().left + 12 * parseFloat(getComputedStyle(heading).fontSize) + between;
+    // A line of their own under the title, else what a title of twelve letters leaves them beside it.
+    const from = css.flexWrap === "wrap" ? buttons.getBoundingClientRect().left : heading.getBoundingClientRect().left + 12 * parseFloat(getComputedStyle(heading).fontSize) + (parseFloat(css.columnGap) || 0);
     const room = right - (parseFloat(css.paddingRight) || 0) - from + 0.5;
     const [first, dots, ...rest] = [mainButton, more, ...others].map(size);
-    const takes = (n) => first + rest.slice(0, n).reduce((all, w) => all + gap + w, 0) + (!under && n < rest.length ? between + dots : 0);
+    const takes = (n) => first + rest.slice(0, n).reduce((all, w) => all + gap + w, 0) + (n < rest.length ? gap + dots : 0);
     let n = rest.length;
     while (n > 0 && takes(n) > room) n--;
     others.forEach((b, i) => (b.hidden = i >= n));
     more.remove();
     more = n < others.length ? dotsFor(others.slice(n)) : null;
-    if (more) actionsBox.after(more);
+    if (more) buttons.append(more);
     own.tell();
     // The focus was on one that has gone behind «⋯», or on «⋯» itself.
     if (inMenu || (others.includes(had) && had.hidden)) (more?.querySelector("button") ?? mainButton).focus({ preventScroll: true });
@@ -2702,7 +2701,6 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       buttons.replaceChildren(mainButton, ...others);
       rest.replaceChildren(...present(name));
     } else {
-      more?.remove();
       more = null;
       for (const b of others) b.hidden = false;
       buttons.replaceChildren(...allButtons);

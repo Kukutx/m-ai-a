@@ -665,6 +665,8 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
   .ib-as{text-align:start}
   .ib-actions .btn{padding:6px 12px}
 }
+/* On the narrowest phones the action after the main one keeps its place beside it, with «⋯» after both. */
+@media (max-width:380px){.ib-head-top .ib-actions .btn:not(.icon-btn){padding-inline:8px}.ib-head-top .ib-buttons{gap:4px}}
 /* «Hand back» where the room is short: whole for screen readers, and in its tip what it does. */
 @container ib-pane (max-width:44rem){.ib-long{display:none}.ib-short{display:inline}}
 /* The way back as its arrow alone on a phone, so the title keeps its room; its name stays for screen readers. */

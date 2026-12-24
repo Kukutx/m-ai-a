@@ -48,7 +48,7 @@ async function open(page, cid) {
   return shown;
 }
 const textAt = async (page, px) => (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8125) } });
-/** The row in sight: its buttons by name with their boxes, whether each is whole in it, its height and what it would be with the main action alone. */
+/** The row in sight: its buttons by name with their boxes, whether each is whole in it, and how much taller they make it than the main action alone. */
 const rowOf = (shown) =>
   shown.locator(".ib-head-top").evaluate((row) => {
     const box = (el) => el.getBoundingClientRect();
@@ -150,7 +150,7 @@ test("a second press on an action of the menu counts once: what lies under it do
   const [x, y] = [item.x + item.width / 2, item.y + item.height / 2];
   await page.evaluate(() => {
     window.__heard = 0;
-    document.querySelector("main").addEventListener("click", (e) => e.target.closest("[popover]") || window.__heard++);
+    document.querySelector("main").addEventListener("click", (e) => e.isTrusted && !e.target.closest("[popover]") && window.__heard++);
   });
   await page.mouse.click(x, y);
   await page.waitForTimeout(150);
