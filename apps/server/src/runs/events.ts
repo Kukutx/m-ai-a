@@ -283,15 +283,17 @@ export class RunEventBus {
 
   // ---------------------------------------------------------------- conversation events
 
+  /** `sql`: the transaction it belongs to; followers then hear of it, by the database's notice, once that commits. */
   async appendConversation<T extends ConversationEventType>(
     conversationId: string,
     type: T,
     data: Extract<ConversationEvent, { type: T }>["data"],
+    sql: Sql | import("postgres").TransactionSql<{}> = this.sql,
   ): Promise<number> {
-    const [row] = await this.sql<{ id: string }[]>`
+    const [row] = await sql<{ id: string }[]>`
       INSERT INTO conversation_events (conversation_id, type, data) VALUES (${conversationId}, ${type}, ${this.sql.json(data as never)}) RETURNING id`;
-    this.conversationHeard(conversationId);
-    await this.sql`SELECT pg_notify(${CONV_CHANNEL}, ${conversationId}), pg_notify(${OLD_CONV_CHANNEL}, ${conversationId})`;
+    if (sql === this.sql) this.conversationHeard(conversationId);
+    await sql`SELECT pg_notify(${CONV_CHANNEL}, ${conversationId}), pg_notify(${OLD_CONV_CHANNEL}, ${conversationId})`;
     return Number(row!.id);
   }
 

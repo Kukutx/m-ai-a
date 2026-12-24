@@ -1,7 +1,7 @@
 /**
  * The moments between the visitor, the assistant and a person, on a real database: a question or a message being stored
- * while a person takes the chat over or hands it back. Each order is made certain by a connection that holds
- * the conversation's row until those who want it wait in line for it.
+ * while a person takes the chat over or hands it back, and a move to another group told after somebody joined. Each order
+ * is made certain by a connection that holds the conversation's row until those who want it wait in line for it.
  */
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +18,19 @@ import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
+
+/** What runs before a move's note for the visitor is read (who answers in the new group). */
+const gate = vi.hoisted(() => ({ beforeMovedAway: null as (() => Promise<unknown>) | null }));
+vi.mock("../src/runs/handoff.js", async (original) => {
+  const real = await original<typeof import("../src/runs/handoff.js")>();
+  return {
+    ...real,
+    movedAway: async (...args: Parameters<typeof real.movedAway>) => {
+      await gate.beforeMovedAway?.();
+      return real.movedAway(...args);
+    },
+  };
+});
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://shop.example";
@@ -152,6 +165,7 @@ describe.skipIf(!DB)("between the visitor, the assistant and a person (postgres)
     warned.mockClear();
   });
   afterEach(async () => {
+    gate.beforeMovedAway = null;
     model.first = null;
     await letGo();
   });
@@ -299,6 +313,68 @@ describe.skipIf(!DB)("between the visitor, the assistant and a person (postgres)
       expect(texts(address, "Answer to: Is anyone")).toEqual([]);
       expect(texts(address, EN.channel.busy)).toEqual([]);
       expect(failedPasses()).toEqual([]);
+    });
+  });
+
+  describe("a request moved to another group", () => {
+    type Told = { mode: string; handoffTransfer?: { team?: string | null } | null };
+    let teamId: string;
+    const told = async (id: string, after: number) =>
+      (await sql<{ data: { conversation: Told } }[]>`SELECT data FROM conversation_events WHERE conversation_id = ${id} AND type = 'conversation.updated' AND id > ${after} ORDER BY id`).map((e) => e.data.conversation);
+    const last = async (id: string) => Number((await sql<{ id: string }[]>`SELECT coalesce(max(id), 0) AS id FROM conversation_events WHERE conversation_id = ${id}`)[0]!.id);
+    const waiting = async () => {
+      const { id, visitor } = await conversation();
+      expect((await visitor("POST", "/handoff", { reason: "late parcel" })).status).toBe(200);
+      return { id, from: await last(id) };
+    };
+    const move = (id: string) => admin("POST", `/conversations/${id}/transfer`, { teamId });
+    const take = (id: string) => admin("POST", `/conversations/${id}/assign`, {});
+
+    beforeAll(async () => {
+      teamId = (await admin("POST", "/teams", { name: "Deliveries", description: "", hours: null, contacts: null, memberIds: [] }, 201)).id;
+    });
+
+    it("is not told once somebody of that group has joined", async () => {
+      const { id, from } = await waiting();
+      // They join while the note of the move is read.
+      gate.beforeMovedAway = () => take(id);
+      await move(id);
+      expect((await told(id, from)).map((c) => c.mode)).toEqual(["human"]);
+    });
+
+    it("is not told once it was moved again", async () => {
+      const { id, from } = await waiting();
+      const second = (await admin("POST", "/teams", { name: "Returns", description: "", hours: null, contacts: null, memberIds: [] }, 201)).id;
+      gate.beforeMovedAway = async () => {
+        gate.beforeMovedAway = null;
+        await admin("POST", `/conversations/${id}/transfer`, { teamId: second });
+      };
+      await move(id);
+      expect((await told(id, from)).map((c) => c.handoffTransfer?.team)).toEqual(["Returns"]);
+    });
+
+    it("is told before the person who joins as it is being told", async () => {
+      const { id, from } = await waiting();
+      const append = s.bus.appendConversation.bind(s.bus) as (...args: unknown[]) => Promise<number>;
+      let joined: Promise<unknown> | undefined;
+      const spy = vi.spyOn(s.bus, "appendConversation").mockImplementation((async (...args: unknown[]) => {
+        if (!joined) {
+          let done = false;
+          joined = take(id).finally(() => (done = true));
+          // They wait for the request's row, or have already joined and said so.
+          await waitFor(async () => done || (await waitingInLine()) > 0, "the one who joins");
+        }
+        return append(...args);
+      }) as never);
+      try {
+        await move(id);
+        await joined;
+      } finally {
+        spy.mockRestore();
+      }
+      const events = await told(id, from);
+      expect(events.map((c) => c.mode)).toEqual(["assistant", "human"]);
+      expect(events[0]!.handoffTransfer?.team).toBe("Deliveries");
     });
   });
 });

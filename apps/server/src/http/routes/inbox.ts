@@ -22,7 +22,7 @@ import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { movedAway, operatorName } from "../../runs/handoff.js";
 import { eventCursor, lateEvents, newestEventId } from "../../inbox/eventCursor.js";
 import { greetingFor } from "../../inbox/greeting.js";
-import { heldTeam, logTeamEvent, teamEvents } from "../../inbox/teams.js";
+import { heldTeam, logTeamEvent, teamEvents, type TeamRow } from "../../inbox/teams.js";
 import { queueOperatorAlert } from "../../inbox/alerts.js";
 import { queueEscalation } from "../../inbox/escalation.js";
 import { preferredLanguage } from "../../i18n/messages.js";
@@ -125,10 +125,25 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     }
   }
 
-  async function announce(row: ConversationRow, moved?: Partial<NonNullable<Conversation["handoffTransfer"]>> | null): Promise<void> {
+  async function announce(row: ConversationRow, moved?: Partial<NonNullable<Conversation["handoffTransfer"]>> | null, tx?: Tx): Promise<void> {
     const conversation = toConversation(row);
     if (moved && conversation.handoffTransfer) Object.assign(conversation.handoffTransfer, moved);
-    await s.bus.appendConversation(row.id, "conversation.updated", { conversation });
+    await s.bus.appendConversation(row.id, "conversation.updated", { conversation }, tx);
+  }
+
+  /**
+   * Tells the visitor that their request moved to `team`, and while nobody of it can answer, what movedAway reads, which
+   * takes a moment: only while the request is still as the move left it, with its row held, so that whatever changes it
+   * next is told after this. Changed meanwhile, it was told already, or is about to be.
+   */
+  async function announceMove(row: ConversationRow, team: TeamRow | null): Promise<void> {
+    // The move's own moment: another one after it may leave who handles the request as it was.
+    const asMoved = (r: ConversationRow) => `${assignmentOf(r)} ${r.handoff_transferred_at?.getTime()}`;
+    const moved = await movedAway(sql, row, team);
+    await sql.begin(async (tx) => {
+      const [now] = await tx<ConversationRow[]>`SELECT * FROM conversations WHERE tenant_id = ${row.tenant_id} AND id = ${row.id} FOR SHARE`;
+      if (now && asMoved(now) === asMoved(row)) await announce({ ...row, ...now }, moved, tx);
+    });
   }
 
   /** Take over the locked conversation (409 when someone else handles it, unless `force`). */
@@ -474,7 +489,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       if (conv.mode === "human") await stopRuns(row.id);
       // The visitor reads that it was passed on, and that the wait has no limit now; while nobody of the new group can
       // answer, also that and when someone is back, with its contacts (the widget's leave-a-contact form follows them).
-      await announce(row, await movedAway(sql, row, team));
+      await announceMove(row, team);
       // The new group's members are alerted, as for a new request (not the one who moved it); not once it is taken meanwhile.
       // Its administrators too if nobody takes it in time.
       await queueOperatorAlert(sql, row, "request", s.log, { entry: assignmentOf(row), except: actor.id });
