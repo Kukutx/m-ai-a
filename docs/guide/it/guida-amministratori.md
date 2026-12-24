@@ -17,8 +17,8 @@ Indice: [Prima di cominciare](#prima-di-cominciare) · [Panoramica](#panoramica)
 
 Dall'alto verso il basso trovi:
 
-1. **Primi passi** (solo finché la configurazione non è completa): otto passaggi contrassegnati «da fare» o «completato» e il pulsante **Configurazione rapida**, finché un assistente non ha un widget autorizzato sul tuo sito. Conta solo ciò che è della tua organizzazione: quello che l'installazione ha creato per provare il prodotto ha il contrassegno **Esempio** negli elenchi e diventa tuo quando lo modifichi. Il **Proprietario** può eliminare tutti gli esempi con **Elimina gli esempi**, che prima mostra l'elenco, oppure premere **Tienili**.
-2. **Cinque indicatori principali**, ognuno con il collegamento al dettaglio:
+1. **Primi passi** (per chi può modificare la configurazione, finché non è completa): otto passaggi contrassegnati «da fare» o «completato» e il pulsante **Configurazione rapida**, finché un assistente non ha un widget autorizzato sul tuo sito. Quando i visitatori scrivono già, il riquadro non compare più: ciò che resta da completare è in **Da controllare**. Conta solo ciò che è della tua organizzazione: quello che l'installazione ha creato per provare il prodotto ha il contrassegno **Esempio** negli elenchi e diventa tuo quando lo modifichi, o quando i visitatori lo usano (domande in giorni diversi, oppure una conversazione passata a un operatore). Il **Proprietario** può provarlo con **Prova l'esempio**, eliminare tutti gli esempi con **Elimina gli esempi**, che prima mostra l'elenco, oppure premere **Tienili**: in seguito si eliminano da **Impostazioni → Esempi**.
+2. **Cinque indicatori principali**, ognuno con il collegamento al dettaglio; le prove fatte con gli esempi non contano:
    - **Conversazioni**, con il numero di domande;
    - **Risolte dall'assistente**: la quota di conversazioni con almeno una risposta che l'assistente ha gestito da solo (nessuna richiesta di un operatore, nessuna risposta valutata non utile, l'ultima domanda ha avuto risposta);
    - **Passate a un operatore**;
@@ -215,7 +215,7 @@ Scegli la seconda opzione per gli assistenti che trattano dati personali o servi
 ### Ottenere il codice e provare
 
 - **Incorpora** mostra la riga di codice da inserire nel sito, con il pulsante **Copia**. Vedi [integrazione nel sito](integrazione-sito.md).
-- **Apri la prova** apre una pagina di esempio, ospitata sul server dell'assistente, con questo widget: puoi provarlo prima che il codice sia nel sito. La pagina usa la lingua predefinita del widget o, se non è impostata, quella della console.
+- **Apri la prova** apre una pagina di prova, ospitata sul server dell'assistente, con questo widget: puoi provarlo prima che il codice sia nel sito. La pagina usa la lingua predefinita del widget o, se non è impostata, quella della console.
 
 **Che cosa dovresti vedere.** Ogni widget pubblicato ha almeno un sito autorizzato; **Apri la prova** mostra la chat con l'aspetto scelto e risposte corredate di fonti.
 
@@ -775,6 +775,10 @@ Chi fornisce e gestisce questa installazione, per i documenti che chiedono il DP
 Chiavi per le integrazioni tecniche. **Nuova chiave** apre il modulo. In **Ambito** scegli **Contenuti per strumenti di IA (MCP)**, proposto per primo (permette ad altri strumenti di IA di leggere i tuoi contenuti; **Contenuti che la chiave può leggere** limita che cosa possono leggere), oppure **Accesso completo di amministrazione** (tutta l'interfaccia di amministrazione). Una chiave creata qui legge sempre i contenuti per tutti e, se lo scegli, anche quelli per chi ha effettuato l'accesso o di gruppi indicati; una chiave limitata a un solo gruppo si crea tramite API (`POST /v1/admin/keys`). **Crea la chiave** la mostra una sola volta, nella stessa finestra, finché non la chiudi; se la chiudi prima di **Copia**, ti viene chiesta conferma. **Rinomina** cambia solo il nome (che compare in fondo al menu quando qualcuno accede con quella chiave); la chiave continua a funzionare. **Revoca** la disattiva subito; la chiave con cui hai effettuato l'accesso non si può revocare (accedi prima in un altro modo). Solo un **Proprietario** può creare, rinominare o revocare una chiave con **Accesso completo di amministrazione**; un **Amministratore** vede accanto la scritta «Solo un Proprietario può modificare questa chiave.». Crea chiavi solo su richiesta dell'assistenza tecnica e revoca quelle inutilizzate (controlla **Ultimo utilizzo**).
 
 Le chiavi create prima della versione 1.0.45 iniziano con `ea_admin_` o `ea_mcp_` invece che con `ga_admin_` o `ga_mcp_`: funzionano ancora, ma dalla versione 1.0.48 possono smettere di funzionare. Crea una chiave nuova, passala all'integrazione, poi **Revoca** quella vecchia.
+
+### Esempi
+
+Compare solo al **Proprietario**, finché ci sono esempi creati dall'installazione per provare il prodotto. **Prova l'esempio** apre la sua pagina di prova. **Elimina gli esempi** mostra prima che cosa si elimina e che cosa resta perché in uso; se nel frattempo qualcosa è cambiato non elimina nulla e mostra il nuovo elenco.
 
 ### Cancellare i dati di un visitatore
 
