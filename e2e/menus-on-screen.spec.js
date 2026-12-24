@@ -150,8 +150,66 @@ test("a menu closed by a press on the page, or by its scroll, gives its button t
   expect(await page.evaluate(() => scrollY)).toBe(900);
 });
 
+test("the account's menu closed by a press on the page's text gives its button the focus; a field that is pressed keeps it", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await signIn(page);
+  await go(page, "conversations");
+  const [who, menu] = [page.locator(".side .account>.who"), page.locator(".side .account-menu")];
+  const shown = page.locator("section.page:not(.pending)");
+  for (const [pressed, focused] of [
+    [shown.locator("h1"), who],
+    [shown.getByRole("searchbox"), shown.getByRole("searchbox")],
+  ]) {
+    await who.click();
+    await expect(menu).toBeVisible();
+    await pressed.click();
+    await expect(menu).toBeHidden();
+    await expect(focused).toBeFocused();
+  }
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
+
+  test("an editor's categories closed by a press on its text give their button the focus; a field that is pressed keeps it", async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+    const dialog = page.locator("dialog[open]");
+    const [pick, list] = [dialog.locator(".sf-pick"), dialog.locator(".sf-nav")];
+    const open = async () => {
+      await pick.click();
+      await expect(list.getByRole("tab", { selected: true })).toBeFocused();
+    };
+    // On the window's title, and on the category itself where it has nothing to press.
+    await open();
+    await dialog.locator("h2").first().click();
+    await expect(list).toBeHidden();
+    await expect(pick).toBeFocused();
+    await open();
+    const at = await dialog.evaluate((el) => {
+      const [from, to] = [el.querySelector(".sf-nav").getBoundingClientRect().bottom + 4, el.querySelector(".sf-foot")?.getBoundingClientRect().top ?? innerHeight];
+      for (let y = from; y < to; y += 2)
+        for (let x = 20; x < innerWidth - 20; x += 10) {
+          const on = document.elementFromPoint(x, y);
+          if (on?.closest("[tabindex],label,button,a,input,select,textarea,summary")?.matches(".sf-panel")) return { x, y };
+        }
+      return null;
+    });
+    expect(at, "a place in the category with nothing to press").not.toBeNull();
+    await page.mouse.click(at.x, at.y);
+    await expect(list).toBeHidden();
+    await expect(pick).toBeFocused();
+    await open();
+    const field = await dialog.evaluateHandle((el) => {
+      const under = (r) => r.top > el.querySelector(".sf-nav").getBoundingClientRect().bottom && r.bottom < (el.querySelector(".sf-foot")?.getBoundingClientRect().top ?? innerHeight);
+      return [...el.querySelectorAll(".sf-panel:not([hidden]) :is(input:not([type=checkbox],[type=radio]),textarea,select)")].find((x) => under(x.getBoundingClientRect())) ?? null;
+    });
+    if (field.asElement()) {
+      await field.asElement().click();
+      await expect(list).toBeHidden();
+      expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+    }
+  });
 
   test("«Filters» opens under its row, over the list, which stays put, with each filter on its own line inside the margins", async ({ page }) => {
     await signIn(page);

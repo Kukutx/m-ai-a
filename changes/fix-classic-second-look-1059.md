@@ -24,8 +24,8 @@
   **Answer details** no longer slides sideways for a long code or address.
 - **The buttons of the bar at the top of a phone are as wide as a finger needs**, 44 px instead of 32, their icons where they
   were; and a menu's entry no longer leaves one word alone on its last line.
-- **A menu closed by a press on the page gives the focus back to its button**, for whoever goes on with the keyboard or a
-  screen reader.
+- **A menu closed by a press on the page's text gives the focus back to its button**, for whoever goes on with the keyboard or
+  a screen reader: a row's «⋯», **Export**, the account's menu, an editor's categories on a phone.
 
 ## Per i clienti
 
@@ -42,5 +42,8 @@
 - **Dopo un salvataggio il messaggio in basso non copre più l'elenco di ciò che manca** per pubblicare un widget o un assistente:
   la prima riga dell'elenco dice che cosa è stato salvato e a che ora.
 - **I nomi lunghi si leggono dall'inizio** quando apri un widget o un assistente.
-- **Sul telefono il codice del visitatore si legge per intero** nella finestra di una conversazione.
+- **Sul telefono il codice del visitatore si legge per intero** nella finestra di una conversazione; **Dettagli** e **Correggi
+  questa risposta** stanno su una riga sotto il nome, sottolineati e facili da toccare.
+- **I pulsanti della barra in alto sul telefono si toccano meglio**: sono larghi 44 px invece di 32.
+- **Se chiudi un menu con un clic sul testo della pagina, la tastiera riparte dal pulsante che lo aveva aperto.**
 - **Se accedi alla console sbagliata, la pagina di accesso ti dice dove sei** e che puoi accedere lì.

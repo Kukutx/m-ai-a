@@ -12,7 +12,7 @@ import { mountHelp } from "./lib/help.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
 import { mountSide } from "./lib/side.js";
-import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, focusBack, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { mountUpdate, watchVersion } from "./lib/update.js";
 import { consoleVersion } from "./lib/version.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
@@ -452,7 +452,9 @@ document.addEventListener("keydown", (e) => {
 });
 document.addEventListener("click", (e) => {
   const open = document.querySelector("details.account[open]");
-  if (open && !open.contains(e.target)) open.removeAttribute("open");
+  if (!open || open.contains(e.target)) return;
+  open.removeAttribute("open");
+  focusBack(open, open.querySelector("summary"));
 });
 /**
  * What pages call to be drawn again (lib/nav.js). While the question about leaving is open the address is already that of

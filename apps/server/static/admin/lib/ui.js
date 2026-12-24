@@ -1609,11 +1609,11 @@ export function rowAction(glyph, text, { class: cls = "", danger = false, ...pro
 
 /**
  * `panel`, a popover, has just closed (its `toggle`): the focus goes back to `to`, unless something else has taken it; the
- * page itself (a press on its text) does not count. A precaution: should the press that closed it still be on, it is looked
- * at again at its end; the next press, or a key, is another matter.
+ * page itself (a press on its text, on a dialog's or on that of a form's category) does not count. A precaution: should the
+ * press that closed it still be on, it is looked at again at its end; the next press, or a key, is another matter.
  */
 export function focusBack(panel, to) {
-  const give = () => (panel.contains(document.activeElement) || document.activeElement?.matches("body,main")) && to?.focus({ preventScroll: true });
+  const give = () => (panel.contains(document.activeElement) || document.activeElement?.matches("body,main,dialog,[role=tabpanel]")) && to?.focus({ preventScroll: true });
   const over = new AbortController();
   const once = { capture: true, signal: over.signal };
   addEventListener("mouseup", () => (over.abort(), give()), once);
