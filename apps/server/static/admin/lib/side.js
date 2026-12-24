@@ -94,8 +94,14 @@ export function mountSide() {
   menu.querySelector(".help-entry")?.append(button);
 
   const now = () => column.getBoundingClientRect().width;
+  /** How much lower the account's card is on the rail, as tall as its picture there: the height of its words beyond it. */
+  const measure = () => {
+    const [words, picture] = [".who-text", ".avatar"].map((part) => menu.querySelector(`.account>.who ${part}`));
+    if (words && picture) menu.style.setProperty("--who-gives", `${Math.max(0, words.scrollHeight - picture.offsetHeight)}px`);
+  };
   /** Says how wide the menu is, and what the button does now. */
   const say = (rail = Boolean(kept.rail), width = px("--side-w")) => {
+    measure();
     const value = { now: width, min: px(rail ? "--rail-w" : "--side-least"), max: px("--side-most"), text: rail ? tx("Collapsed") : `${Math.round(width)} px` };
     for (const [name, v] of Object.entries(value)) bar.setAttribute(`aria-value${name}`, typeof v === "number" ? Math.round(v) : v);
     if (button.getAttribute("aria-expanded") === String(!rail)) return;

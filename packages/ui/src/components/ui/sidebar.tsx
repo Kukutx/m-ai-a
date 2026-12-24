@@ -140,6 +140,13 @@ function SidebarProvider({
     void el.offsetWidth
     el.removeAttribute("data-pulling")
   }, [fold])
+  // m-ai-a: on the rail the account's card is as tall as its picture. What its words took stays free over it (--card-gives,
+  // SidebarFooter), so what stands above keeps its place: pressed again there, the same button is under the pointer.
+  React.useLayoutEffect(() => {
+    const card = wrapper.current?.querySelector("[data-sidebar=footer] [data-variant=card]")
+    const [picture, words] = [card?.firstElementChild, card?.lastElementChild]
+    if (picture && words) wrapper.current?.style.setProperty("--card-gives", `${Math.max(0, words.scrollHeight - picture.clientHeight)}px`)
+  }, [open])
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = typeof value === "function" ? value(open) : value
@@ -357,7 +364,7 @@ function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof S
   const name = open ? kitText("Collapse the menu") : kitText("Expand the menu")
   const Icon = open ? FoldIcon : UnfoldIcon
   return (
-    // On the rail it is over what it stands beside: that one stays where it was pressed.
+    // On the rail it is over what it stands beside, which keeps its place.
     <SidebarMenuItem className="group-data-[collapsible=icon]:-order-1">
       <SidebarMenuButton
         type="button"
@@ -469,7 +476,7 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-footer"
       data-sidebar="footer"
-      className={cn("flex shrink-0 grow flex-col justify-end gap-2 px-2 pt-1 pb-2", className)}
+      className={cn("flex shrink-0 grow flex-col justify-end gap-2 px-2 pt-1 pb-2 group-data-[collapsible=icon]:gap-[calc(--spacing(2)+var(--card-gives,0px))]", className)}
       {...props}
     />
   )
@@ -692,6 +699,7 @@ function SidebarMenuButton({
   const button = (
     <Comp
       data-slot="sidebar-menu-button"
+      data-variant={variant}
       data-sidebar="menu-button"
       data-size={size}
       data-active={isActive}
