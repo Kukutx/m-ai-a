@@ -9,6 +9,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const chart = join(dirname(fileURLToPath(import.meta.url)), "..");
+/** What the API says it serves: the kinds the chart renders, by group and version. */
+const KINDS = {
+  v1: ["ConfigMap", "Secret", "Service", "ServiceAccount"],
+  "apps/v1": ["Deployment"],
+  "autoscaling/v2": ["HorizontalPodAutoscaler"],
+  "monitoring.coreos.com/v1": ["ServiceMonitor"],
+  "networking.k8s.io/v1": ["Ingress", "NetworkPolicy"],
+  "policy/v1": ["PodDisruptionBudget"],
+};
+const plural = (kind) => kind.toLowerCase().replace(/y$/, "ie").replace(/ss$/, "sse") + "s";
 let deployments = [];
 const asked = [];
 const api = createServer((req, res) => {
@@ -16,11 +26,18 @@ const api = createServer((req, res) => {
   const send = (body, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
   if (path === "/version") return send({ major: "1", minor: "35", gitVersion: "v1.35.0" });
   if (path === "/api") return send({ kind: "APIVersions", versions: ["v1"] });
-  if (path === "/api/v1") return send({ kind: "APIResourceList", groupVersion: "v1", resources: [] });
-  const version = { groupVersion: "apps/v1", version: "v1" };
-  if (path === "/apis") return send({ kind: "APIGroupList", apiVersion: "v1", groups: [{ name: "apps", versions: [version], preferredVersion: version }] });
-  const verbs = ["get", "list"];
-  if (path === "/apis/apps/v1") return send({ kind: "APIResourceList", apiVersion: "v1", groupVersion: "apps/v1", resources: [{ name: "deployments", singularName: "deployment", namespaced: true, kind: "Deployment", verbs }] });
+  if (path === "/apis") {
+    const groups = Object.keys(KINDS).filter((gv) => gv !== "v1").map((groupVersion) => {
+      const [name, version] = groupVersion.split("/");
+      return { name, versions: [{ groupVersion, version }], preferredVersion: { groupVersion, version } };
+    });
+    return send({ kind: "APIGroupList", apiVersion: "v1", groups });
+  }
+  const groupVersion = path.replace(/^\/apis?\//, "");
+  if (KINDS[groupVersion]) {
+    const resources = KINDS[groupVersion].map((kind) => ({ name: plural(kind), singularName: kind.toLowerCase(), namespaced: true, kind, verbs: ["get", "list"] }));
+    return send({ kind: "APIResourceList", apiVersion: "v1", groupVersion, resources });
+  }
   const [, name] = /^\/apis\/apps\/v1\/namespaces\/[^/]+\/deployments(?:\/([^/]+))?$/.exec(path) ?? [null, null];
   if (path.includes("/deployments")) asked.push(name ? "get" : "list");
   if (path.includes("/deployments") && !name) return send({ apiVersion: "apps/v1", kind: "DeploymentList", metadata: {}, items: deployments });
@@ -46,7 +63,7 @@ const deployment = (name, instance, label, container = "web", env = ["PORT", "RU
   },
 });
 const helm = (...args) => new Promise((done) => {
-  const p = spawn("helm", ["template", "rel", chart, "-f", join(chart, "ci", "full-values.yaml"), "--dry-run=server", "--kubeconfig", kubeconfig, ...args], { stdio: ["ignore", "ignore", "pipe"] });
+  const p = spawn("helm", ["template", "rel", chart, "-f", join(chart, "ci", "full-values.yaml"), "--dry-run=server", "--disable-openapi-validation", "--kubeconfig", kubeconfig, ...args], { stdio: ["ignore", "ignore", "pipe"] });
   let err = "";
   p.stderr.on("data", (d) => { err += d; });
   p.on("close", (status) => done({ status, err }));
