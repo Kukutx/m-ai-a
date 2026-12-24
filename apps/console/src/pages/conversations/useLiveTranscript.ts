@@ -45,7 +45,8 @@ const told = (list: AdminMessageList | undefined) => JSON.stringify(list?.items.
  */
 function pinTop(box: HTMLElement): void {
   if (box.style.top || parseFloat(getComputedStyle(box).top) === 0 || box.offsetHeight >= window.innerHeight) return;
-  const top = Math.round((window.innerHeight - box.offsetHeight) / 2);
+  // Whole pixels, as the middle is drawn: half a pixel would show as one.
+  const top = Math.floor((window.innerHeight - box.offsetHeight) / 2);
   box.style.top = `${top}px`;
   box.style.translate = "-50% 0";
   box.style.maxHeight = `calc(100dvh - ${top}px - 1rem)`;

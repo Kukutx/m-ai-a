@@ -281,7 +281,7 @@ export function ConversationsPage() {
                     (under the phone's bar). */}
                 <div className="sticky top-18 z-10 flex h-0 justify-center side-menu:top-4" role="status">
                   {comeIn ? (
-                    <span className="-mt-4 h-fit rounded-md shadow-md">
+                    <span className="-mt-3.5 h-fit rounded-md shadow-md">
                       <Button type="button" variant="flat" size="sm" onClick={live.bringIn}>
                         <ArrowUp aria-hidden="true" />
                         {comeIn}

@@ -319,12 +319,13 @@ test("a short conversation grows at its foot: what is in it stays where it is", 
   const window_ = page.getByRole("dialog");
   await expect(window_.getByText("Message 2 of")).toBeVisible();
   await page.waitForTimeout(600);
-  const top = async () => Math.round((await window_.getByText("Message 1 of").boundingBox()).y);
+  const top = async () => (await window_.getByText("Message 1 of").boundingBox()).y;
   const before = await top();
   await db((sql) => says(sql, made.at(-1), "user", "One more thing."));
   await expect(window_.getByText("One more thing.")).toBeVisible({ timeout: 9_000 });
   await page.waitForTimeout(300);
-  expect(await top()).toBe(before);
+  // The middle of the screen may be at half a pixel.
+  expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(0.5);
 });
 
 test("a window that asks before a conversation is deleted is left alone, and the list under it", async ({ page, context, request, baseURL }) => {
