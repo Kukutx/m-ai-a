@@ -231,7 +231,7 @@ export class HelpView {
       if (focus) art.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     } catch (err) {
       if (seq !== this.st.seq) return;
-      const again = h("button", { class: "ga-btn", type: "button", text: s.env.t.retry });
+      const again = h("button", { class: "ga-btn ga-end-btn", type: "button", text: s.env.t.retry });
       again.addEventListener("click", () => void this.article(id, from));
       s.body.replaceChildren(h("div", { class: "ga-end" }, again));
       s.banner(errorText(s.env.t, err));

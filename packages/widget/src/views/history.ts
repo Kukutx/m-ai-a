@@ -137,7 +137,7 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
   } catch (err) {
     if (nav.moves !== moves) return;
     // Not a blank panel: the way to ask again stays where the list would be.
-    const again = h("button", { class: "ga-btn", type: "button", text: env.t.retry });
+    const again = h("button", { class: "ga-btn ga-end-btn", type: "button", text: env.t.retry });
     again.addEventListener("click", () => void showHistory(s, chat));
     s.body.replaceChildren(h("div", { class: "ga-end" }, again));
     s.banner(errorText(env.t, err));

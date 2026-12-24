@@ -42,7 +42,7 @@ export const COMPOSER = /* css */ `
 .ga-tray-x{position:absolute;top:-9px;inset-inline-end:-9px;width:24px;height:24px;border-radius:50%;border:2px solid var(--ga-bg);padding:0;display:grid;place-items:center;cursor:pointer;background:var(--ga-fg);color:var(--ga-bg)}
 .ga-tray-x::before{content:"";position:absolute;inset:-10px}
 .ga-tray-x:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-accent));outline-offset:1px}
-.ga-tray-reading{display:grid;place-items:center;color:var(--ga-muted)}
+.ga-tray-reading{display:flex;align-items:center;justify-content:center;color:var(--ga-muted)}
 .ga-tray-reading i{display:inline-block;width:6px;height:6px;margin:0 2px;border-radius:50%;background:currentColor;opacity:.5}
 .ga-tray-busy img,.ga-tray-busy .ga-file-label{opacity:.55}
 .ga-tray-bar{position:absolute;inset-inline:6px;bottom:6px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ga-bg) 70%,transparent);overflow:hidden}
