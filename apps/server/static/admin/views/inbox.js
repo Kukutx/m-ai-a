@@ -85,6 +85,9 @@ const subjectText = (c) => (c.channel ? personText(c.channel) : c.subjectKind ==
 // anything (the button in the chat): said so, in the list and above the conversation alike.
 const titleText = (c) => maskedText(c?.title) || tx("A person asks to talk to someone on the team");
 
+/** Whether a text cut on its line has room for less than a letter and its «…»: a piece of a letter would show (inbox.css). */
+const noRoom = (el) => el.scrollWidth > el.clientWidth + 1 && el.getBoundingClientRect().width < 24;
+
 /**
  * Whether a request's group and its history show (1.0.55): with groups, or when it is in one, or when it had one (the
  * server's `hasTeamHistory`: its group deleted since, or every group gone; the moves stay readable).
@@ -1124,6 +1127,10 @@ export async function inbox(main) {
       el.style.setProperty("--title-lines", of.get(id).title);
       el.style.setProperty("--text-lines", of.get(id).text);
     }
+    // Beside a mark, the text has the room left on the line.
+    const said = rows.map(({ text }) => text.querySelector(".ib-said"));
+    const unseen = said.map(noRoom);
+    said.forEach((el, i) => el.classList.toggle("ib-unseen", unseen[i]));
     // Counted before the fonts were there: counted again with them.
     if (!again && document.fonts?.status === "loading") document.fonts.ready.then(() => ((listLines = null), keepLines()));
   };
@@ -2923,10 +2930,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // The same with no room for the reason beside it. Where they run on over some lines, the wait's last one counts.
     const waitEnd = [...(waitPart?.getClientRects() ?? [])].at(-1);
     const why = reasonPart?.getClientRects()[0];
-    const noRoom = !open && !!why && reasonPart.getBoundingClientRect().width < 24;
-    waitPart?.classList.toggle("alone", !open && !!waitEnd && !!why && (why.top > waitEnd.top + 2 || noRoom));
-    // Cut to less than a letter and its «…», the reason is not drawn: «Show all» has it.
-    reasonPart?.classList.toggle("ib-unseen", noRoom && cut(reasonPart));
+    waitPart?.classList.toggle("alone", !open && !!waitEnd && !!why && (why.top > waitEnd.top + 2 || reasonPart.getBoundingClientRect().width < 24));
+    // «Show all» has it whole.
+    reasonPart?.classList.toggle("ib-unseen", !open && noRoom(reasonPart));
     // In a narrow conversation some parts show only with it (inbox.css), never what one can do.
     const folded = [...header.querySelectorAll(".ib-as, .ib-team-history:not(:empty), .ib-head-from, .ib-head-meta")].some((el) => getComputedStyle(el).display === "none");
     whyAll.hidden = !open && !folded && ![heading, lines, person, fromPart, waitPart, reasonPart].some(cut);

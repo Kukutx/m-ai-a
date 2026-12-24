@@ -199,6 +199,22 @@ test("the reason beside the wait is there with its first letter and its «…»,
   expect(Math.min(seen.drawn, seen.little), `with room and with too little: ${JSON.stringify(seen)}`).toBeGreaterThan(0);
 });
 
+test("beside a mark, what was asked is in a row with its first letter and its «…», or not at all", async ({ page }) => {
+  const me = await signInAs(page, "agent", { lang: "it" });
+  await page.setViewportSize({ width: 1280, height: 790 });
+  const when = new Date(Date.now() - 3 * 60_000);
+  // Names longer by a narrow letter each, so the room left goes from some letters to none.
+  for (let k = 0; k < 16; k++) {
+    const cid = await add("Domanda", 30 - k, { handoff_reason: "Chiede aiuto", mode: "human", assignee_id: me, assignee_name: "Agent", assigned_at: when, handoff_wait_ended_at: when });
+    await withTestDatabase((sql) => sql`INSERT INTO team_events ${sql({ id: id("tev"), tenant_id: made.tenantId, conversation_id: cid, kind: "passed", actor_name: `Marco Ri${"i".repeat(k)}`, to_user_id: me, to_user_name: "Agent", note: "Tocca a te.", created_at: when })}`);
+  }
+  const shown = await inboxAt(page, "#/inbox?tab=mine");
+  await expect(shown.locator(".ib-item .ib-handed")).toHaveCount(16);
+  const texts = await shown.locator(".ib-said").evaluateAll((all) => all.map((el) => ({ room: Math.round(el.getBoundingClientRect().width), drawn: getComputedStyle(el).opacity === "1" })));
+  for (const text of texts) expect(text.drawn, `${text.room} px for what was asked`).toBe(text.room >= 24);
+  expect([texts.some((t) => t.drawn), texts.some((t) => t.room > 1 && t.room < 24)], `with room and with too little: ${texts.map((t) => t.room)}`).toEqual([true, true]);
+});
+
 test("«Invia» ends the row of the reply box, beside its other buttons, at every width; what the row says gives way", async ({ page }) => {
   test.setTimeout(90_000);
   await signInAs(page, "admin", { lang: "it" });

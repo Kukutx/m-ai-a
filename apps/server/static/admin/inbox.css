@@ -238,6 +238,9 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
 .ib-line2>*{flex:none}
 .ib-line2>.ib-no{margin-inline-end:calc(2px + .25em)}
 .ib-line2>.ib-said{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* A text cut to less than a letter and its «…» (inbox.js noRoom), here and beside a request's wait: not drawn, read all the
+   same by a screen reader. */
+.ib-unseen{opacity:0}
 .ib-line2>.ib-by:not(.ib-own){flex-shrink:1000;min-width:0}
 .ib-line2>.ib-mark{flex-shrink:1;max-width:none;min-width:0}
 /* On two lines side by side after the number, else the mark begins the second. */
@@ -332,8 +335,6 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
 /* The reason on a line of its own: no «·» left at the end of the wait's line (hidden, not removed, so its width stays
    and the line cannot wrap back and forth). */
 .ib-head-wait.alone::after{visibility:hidden}
-/* Not drawn, and still read by a screen reader. */
-.ib-head-reason.ib-unseen{opacity:0}
 .ib-head-lines.open .ib-head-meta{display:block;white-space:normal;overflow-wrap:anywhere}
 .ib-head-lines.open .ib-head-meta>span{overflow:visible}
 .ib-head-lines.open .ib-head-why{display:block;white-space:normal;overflow-wrap:anywhere}
