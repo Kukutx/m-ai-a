@@ -179,8 +179,8 @@ test("in a dialog too, a row opens under its title: the dialog keeps its place",
     await page.setViewportSize({ width: 390, height: 844 });
     const items = ["Opening hours", "School canteen"].map((title, i) => ({ id: `doc_${i}`, externalId: `doc_${i}`, title, url: null, updatedAt: "2026-01-20T10:08:00Z", addedAt: "2026-01-20T10:08:00Z", leftOut: null, folder: null, movedFrom: null, citedBy: null, lastCitedAt: null }));
     await page.route(/\/v1\/admin\/sources\/[^/]+\/pages\?/, (route) => route.fulfill({ json: { items, total: 2, pages: 2, leftOut: 0, hasFolders: false, canChange: true, cited: null } }));
-    // Only the list, so that the dialog is less tall than the screen.
-    await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "dialog form{display:none!important}" }))));
+    // Only the list, and as tall as what it holds (this window has one height, 1.0.59), so that the dialog is less tall than the screen.
+    await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "dialog form{display:none!important}dialog[open]{height:auto!important}" }))));
     await signIn(page);
     await goTo(page, "knowledge");
     const source = await openRow(page.locator("section.page:not(.pending) tr", { hasText: sources.manual.name }).first());
