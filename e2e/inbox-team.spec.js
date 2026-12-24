@@ -250,16 +250,21 @@ test("the one waiting longest is a press away also with a request open and on a 
   const inPlace = (count = null, filters = null) =>
     shown.locator(".ib-listhead").evaluate((el, [count, filters]) => {
       const name = el.querySelector("h2");
-      if (count) el.querySelector(".ib-listtitle .muted").textContent = count;
-      const button = el.querySelector(".ib-filters-btn");
-      if (filters) [...button.childNodes].find((n) => n.textContent.trim()).textContent = filters;
+      // Other words for this look only: none given, those of the page again.
+      const say = (node, words) => {
+        if (!node) return;
+        node.own ??= node.textContent;
+        node.textContent = words ?? node.own;
+      };
+      say(el.querySelector(".ib-listtitle .muted"), count);
+      say([...el.querySelector(".ib-filters-btn").childNodes].find((n) => n.textContent.trim()), filters);
       const box = el.getBoundingClientRect();
       const words = document.createRange();
       words.selectNodeContents(name);
       const end = Math.max(box.right, el.querySelector(".ib-bell").getBoundingClientRect().right);
       const all = [...el.querySelectorAll(".ib-listtitle>.btn,.ib-search")].map((b) => b.getBoundingClientRect()).filter((r) => r.width);
       return {
-        // Measured in parts of a pixel: the whole numbers round the two widths differently.
+        // Measured in parts of a pixel.
         name: words.getBoundingClientRect().width <= name.getBoundingClientRect().width + 0.5,
         inside: all.every((r) => r.left >= box.left && r.right <= end + 1),
         apart: all.every((a, i) => all.every((b, j) => i === j || a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1)),
