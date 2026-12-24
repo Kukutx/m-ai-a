@@ -85,6 +85,12 @@ async function open(path: string) {
     );
   });
 }
+/** Reads `key` again and waits until the page knows: it is told in a timer of its own, after the answer. */
+const readAgain = (...key: string[]) =>
+  act(async () => {
+    await client.invalidateQueries({ queryKey: ["ten_platform", "operator:usr_op", "platform", ...key] });
+    await new Promise((told) => setTimeout(told));
+  });
 const at = () => router.history.location.pathname.replace(/\/$/, "");
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 
@@ -153,7 +159,7 @@ describe("asking again who is calling, with a page open", () => {
     await open("/console/platform");
     const page = await heading("Customers");
     server["GET /v1/platform/me"] = refusal(status);
-    await act(() => client.invalidateQueries({ queryKey: ["ten_platform", "operator:usr_op", "platform", "me"] }));
+    await readAgain("me");
     expect(client.getQueryState(["ten_platform", "operator:usr_op", "platform", "me"])?.status).toBe("error");
     expect(page.isConnected).toBe(true);
   });
@@ -163,12 +169,11 @@ describe("asking again who is calling, with a page open", () => {
     server["GET /v1/platform/tenants/ten_1"] = customer;
     await open("/console/platform/customers/ten_1/settings");
     const page = await heading("Example Org");
-    const again = () => act(() => client.invalidateQueries({ queryKey: ["ten_platform", "operator:usr_op", "platform", "customer", "ten_1"] }));
     server["GET /v1/platform/tenants/ten_1"] = refusal(503);
-    await again();
+    await readAgain("customer", "ten_1");
     expect(page.isConnected).toBe(true);
     server["GET /v1/platform/tenants/ten_1"] = refusal(404);
-    await again();
+    await readAgain("customer", "ten_1");
     await heading("Customer not found");
   });
 
