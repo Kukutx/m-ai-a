@@ -56,9 +56,7 @@ export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: 
           {t("I have saved them")}
         </Label>
       </div>
-      <div className="mt-2">
-        <GoOn disabled={!saved} onGo={onDone} />
-      </div>
+      <GoOn apart disabled={!saved} onGo={onDone} />
     </AuthLayout>
   );
 }
