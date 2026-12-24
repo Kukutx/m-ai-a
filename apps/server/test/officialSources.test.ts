@@ -607,7 +607,7 @@ describe("the passages of the pages found", () => {
       expect(leadOf(`${leadIn}\n\n- permesso e passaporto.`, `${words}\n\n- permesso di soggiorno;`, next)).toBeNull();
       expect(leadOf(leadIn, `- cittadini stranieri\n${words}\n- permesso di soggiorno;\nin corso di validità;`, next)).toBeNull();
       // Another section's items say nothing of this one's list.
-      expect(leadsOf([{ heading: "A", content: "- uno;" }, { heading: "B", content: `${words}\n- due;` }, { heading: "B", content: next }])).toEqual([null, null, words]);
+      expect(leadsOf([{ heading: "A", content: "- uno;" }, { heading: "A", content: "- due;" }, { heading: "B", content: `${words}\n- tre;` }, { heading: "B", content: next }])).toEqual([null, null, null, words]);
 
       // On a page: what everybody must attach comes after a group for some.
       const all = (from: number, n: number) => Array.from({ length: n }, (_, i) => `<li><p>documento comune numero ${from + i}, richiesto a tutte le persone che presentano la domanda.</p></li>`).join("");
