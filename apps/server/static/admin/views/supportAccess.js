@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ settings: what the provider can see and when
 import { plural, tx } from "../lib/i18n.js";
-import { api, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, guardUnsaved, h, headRow, helpLine, modal, notice, platformRoleName, present } from "../lib/ui.js";
+import { api, ask, busy, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, guardUnsaved, h, headRow, helpLine, modal, notice, platformRoleName, present } from "../lib/ui.js";
 import { saveBar } from "../lib/form.js";
 import { me } from "../lib/auth.js";
 
@@ -54,9 +54,16 @@ export function supportCard() {
       policy = view.available ? (kept ?? policyForm(view, load, savedAt)) : null;
       const parts = present(draw(view, history.items, load, policy));
       const focused = kept?.contains(document.activeElement) ? document.activeElement : null;
+      const within = card.contains(document.activeElement);
       card.hidden = false;
       card.replaceChildren(...parts);
       focused?.focus({ preventScroll: true });
+      // The button pressed is gone with what it decided: the focus stays on the card, at its title.
+      if (within && !focused) {
+        const title = card.querySelector("h2");
+        title.tabIndex = -1;
+        title.focus({ preventScroll: true });
+      }
     } catch (err) {
       card.hidden = false;
       card.replaceChildren(h("h2", { text: tx("What the provider can see and when") }), errorNotice(err));
@@ -117,7 +124,7 @@ function managementBlock(m, legal, reload) {
     class: "btn",
     type: "button",
     text: tx("Allow entries again"),
-    onclick: async () => {
+    onclick: (e) => busy(e.currentTarget, async () => {
       const question = legal ? ask(tx("Let the operators of {0} enter again without asking each time?"), legal) : tx("Let the provider's operators enter again without asking each time?");
       if (!(await confirmAction(question, tx("Allow")))) return;
       try {
@@ -126,7 +133,7 @@ function managementBlock(m, legal, reload) {
       } catch (err) {
         msg.replaceChildren(errorNotice(err));
       }
-    },
+    }),
   });
   const paused = m.paused
     ? h(
@@ -241,14 +248,14 @@ function pendingBlock(g, reload) {
     class: "btn",
     type: "button",
     text: tx("Deny"),
-    onclick: async () => {
+    onclick: (e) => busy(e.currentTarget, async () => {
       try {
         await api("POST", `/support/${g.id}/deny`);
         await reload();
       } catch (err) {
         msg.replaceChildren(errorNotice(err));
       }
-    },
+    }),
   });
   const approve = h("button", { class: "btn primary", type: "button", text: tx("Approve"), onclick: () => approveDialog(g, reload) });
   return h(
@@ -323,8 +330,8 @@ function activeTable(list, reload) {
             ? h(
                 "div",
                 { class: "row" },
-                h("button", { class: "btn", type: "button", text: tx("Give more time"), onclick: () => send("approve") }),
-                h("button", { class: "btn", type: "button", text: tx("Refuse more time"), onclick: () => send("deny") }),
+                h("button", { class: "btn", type: "button", text: tx("Give more time"), onclick: (e) => busy(e.currentTarget, () => send("approve")) }),
+                h("button", { class: "btn", type: "button", text: tx("Refuse more time"), onclick: (e) => busy(e.currentTarget, () => send("deny")) }),
               )
             : null,
         )
@@ -337,9 +344,9 @@ function activeTable(list, reload) {
       class: "btn danger",
       type: "button",
       text: tx("Revoke"),
-      onclick: async () => {
+      onclick: (e) => busy(e.currentTarget, async () => {
         if (await confirmAction(ask(question, g.operator.name), tx("Revoke"))) await send("revoke");
-      },
+      }),
     });
     return h(
       "tr",

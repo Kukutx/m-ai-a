@@ -270,7 +270,7 @@ function DeleteDocument({
           </div>
         ) : null}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} autoFocus>
+          <Button variant="outline" aria-disabled={remove.isPending || undefined} onClick={() => remove.isPending || onClose()} autoFocus>
             {t("Cancel")}
           </Button>
           <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>

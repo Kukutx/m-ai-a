@@ -120,7 +120,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
   };
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    if (send.disabled) return;
+    if (form.getAttribute("aria-busy") === "true") return;
     const body = { email: email.value.trim(), phone: phone.value.trim(), message: message.value.trim() };
     const problems = contactProblems(t, body.email, body.phone);
     error.hidden = true;
@@ -128,7 +128,8 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
     if (problems.email || problems.phone) return;
     const id = d.chat.conversationId;
     if (!id) return fail(t.contactFormFailed);
-    send.disabled = true;
+    // Not `disabled`: that would take the focus from the button, and a send that fails would leave it nowhere.
+    send.setAttribute("aria-disabled", "true");
     form.setAttribute("aria-busy", "true");
     // The form gives way to a line; the focus stays in the chat (the button it was on is gone), and the line is read out
     // once, by the live region.
@@ -161,7 +162,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
       .withAck(id, () => d.chat.human.sent(id, () => d.client.handoffContact(id, contact), late))
       .then((r) => left(r))
       .catch((err: unknown) => {
-        send.disabled = false;
+        send.removeAttribute("aria-disabled");
         form.removeAttribute("aria-busy");
         // Not acknowledged here (a newer notice, or asked again after some days): its notice shows; the form keeps what was typed.
         if (d.chat.ackRefused(err)) return;

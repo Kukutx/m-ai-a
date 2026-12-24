@@ -35,6 +35,7 @@ import {
   revisionOf,
   sourceFormOf,
   withType,
+  type Sizing,
   type SourceForm,
 } from "./sourceForm";
 import { isFeed, isPushed, nameFromAddress, readsWithHeaders, SOURCE_TYPES, syncChoices, type SourceType } from "./sourceWords";
@@ -72,6 +73,8 @@ export function SourceDialog({
   /** The form's own names of its fields, read when a save is refused, for the sentences about them. */
   const [labels, setLabels] = React.useState<Record<string, string>>({});
   const content = React.useRef<HTMLDivElement>(null);
+  /** Pages and sync as typed for a type that is no feed, for when the type goes to a feed and back. */
+  const site = React.useRef<Sizing | null>(null);
   const dirty = changed(opened, form);
   const guard = useUnsavedGuard(dirty);
   const type = form.type;
@@ -176,7 +179,10 @@ export function SourceDialog({
                   path="type"
                   label={t("Type")}
                   value={type}
-                  onChange={(v) => setForm((f) => withType(f, v))}
+                  onChange={(v) => {
+                    if (!isFeed(form.type)) site.current = { maxPages: form.maxPages, sync: form.sync };
+                    setForm(withType(form, v, site.current));
+                  }}
                   options={SOURCE_TYPES.map(([v, l]) => [v, t(l), readsWithHeaders(v) && !rights.editApi] as const)}
                   aria-describedby={rights.editApi ? undefined : "source-api-note"}
                   hint={typeHints[type]}

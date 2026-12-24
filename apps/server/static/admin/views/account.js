@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ my account
 // The signed-in person's own sign-in: password, second factor, recovery codes and sessions; their alerts on this computer.
 import { isPerson, me } from "../lib/auth.js";
-import { tx } from "../lib/i18n.js";
+import { plural, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
 import { cookieSession } from "../lib/session.js";
@@ -96,7 +96,8 @@ function passwordCard(sec) {
   const next = passwordInput("new-password", "password");
   const again = passwordInput("new-password", "again");
   const msg = h("div");
-  const box = h("input", { type: "checkbox", onchange: () => [current, next, again].forEach((i) => (i.type = box.checked ? "text" : "password")) });
+  const showTyped = () => [current, next, again].forEach((i) => (i.type = box.checked ? "text" : "password"));
+  const box = h("input", { type: "checkbox", onchange: showTyped });
   const form = h(
     "form",
     {
@@ -107,6 +108,8 @@ function passwordCard(sec) {
           try {
             await api("PUT", "/me/password", { current: current.value, password: next.value, ...(strict ? { code: code.value.trim() } : {}) });
             form.reset();
+            // reset() unticks «Show password» without a change event: the fields hide what is typed again.
+            showTyped();
             msg.replaceChildren(notice(tx("Password changed. Your other sessions were signed out.")));
             announce(tx("Password changed."));
           } catch (err) {
@@ -185,7 +188,7 @@ function factorCard(sec) {
       ? h(
           "div",
           { class: "row", style: "justify-content:space-between;margin-top:16px" },
-          h("div", {}, h("strong", { text: tx("Recovery codes") }), h("div", { class: "small muted", text: tx("{0} recovery codes left", sec.recoveryCodesLeft) })),
+          h("div", {}, h("strong", { text: tx("Recovery codes") }), h("div", { class: "small muted", text: plural(sec.recoveryCodesLeft, tx("{0} recovery code left", sec.recoveryCodesLeft), tx("{0} recovery codes left", sec.recoveryCodesLeft)) })),
           h("button", { class: "btn", type: "button", text: tx("Make new recovery codes"), onclick: newCodes }),
         )
       : null,
@@ -247,7 +250,7 @@ function passkeysPart(sec, keepLast, showCodes) {
     h(
       "div",
       { class: "row", style: "justify-content:space-between" },
-      h("div", {}, h("strong", { text: tx("Passkeys") }), h("div", { class: "small muted", text: sec.passkeys.length ? tx("{0} passkeys", sec.passkeys.length) : tx("None yet") })),
+      h("div", {}, h("strong", { text: tx("Passkeys") }), h("div", { class: "small muted", text: sec.passkeys.length ? plural(sec.passkeys.length, tx("{0} passkey", sec.passkeys.length), tx("{0} passkeys", sec.passkeys.length)) : tx("None yet") })),
       passkeysAvailable()
         ? h("button", { class: "btn", type: "button", text: tx("Add a passkey"), onclick: add })
         : h("span", { class: "small muted", text: tx("Passkeys need the console on an https:// address.") }),
@@ -297,7 +300,7 @@ function sessionsCard(sec) {
             text: tx("Sign out other sessions"),
             onclick: safely(async () => {
               const r = await api("DELETE", "/me/sessions");
-              toast(tx("{0} other sessions signed out.", r.ended));
+              toast(plural(r.ended, tx("{0} other session signed out.", r.ended), tx("{0} other sessions signed out.", r.ended)));
               route();
             }),
           }),

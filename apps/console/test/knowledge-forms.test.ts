@@ -118,6 +118,14 @@ describe("the source form", () => {
     expect(withType({ ...newSourceForm(), maxPages: "50", sync: 6 }, "suggestions")).toMatchObject({ maxPages: "50", sync: 6 });
   });
 
+  it("gives a site back its pages and sync after a feed was only passed through", () => {
+    const site = { ...newSourceForm(), maxPages: "500", sync: 168 };
+    const feed = withType(site, "suggestions", site);
+    expect(withType(feed, "sitemap", site)).toMatchObject({ type: "sitemap", maxPages: "500", sync: 168 });
+    // Between two types that are no feed, what is typed stays.
+    expect(withType({ ...site, maxPages: "300" }, "sitemap", site).maxPages).toBe("300");
+  });
+
   it("reads headers only as a JSON object of texts", () => {
     expect(parseHeaders("")).toEqual({ ok: true, value: undefined });
     expect(parseHeaders('{"Authorization":"Bearer x"}')).toEqual({ ok: true, value: { Authorization: "Bearer x" } });

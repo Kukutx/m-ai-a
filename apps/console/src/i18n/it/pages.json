@@ -1,5 +1,7 @@
 {
   "Reload the page": "Ricarica la pagina",
+  "Reload the page; if it keeps happening, tell whoever runs the server.": "Ricarica la pagina; se succede ancora, avvisa chi gestisce il server.",
   "The connection may have dropped, or a newer version of the console was installed meanwhile. Reload the page to try again.": "La connessione potrebbe essersi interrotta, oppure nel frattempo è stata installata una versione più recente della console. Ricarica la pagina per riprovare.",
-  "This page could not be loaded": "Non è stato possibile caricare questa pagina"
+  "This page could not be loaded": "Non è stato possibile caricare questa pagina",
+  "This page stopped working": "Questa pagina ha smesso di funzionare"
 }

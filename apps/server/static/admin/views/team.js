@@ -261,8 +261,9 @@ export async function team(main) {
       role.disabled = true;
       try {
         await api("PATCH", `/users/${u.id}`, { role: role.value });
-        u.role = role.value;
         toast(tx("Role changed."));
+        // The row's other cells follow the role: its sites, its reset links, what the role may do.
+        await backToRow(u.id);
       } catch (err) {
         showError(err);
         route();

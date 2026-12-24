@@ -134,14 +134,21 @@ export function sourceFormOf(s: KnowledgeSource): SourceForm {
   };
 }
 
-/** The form for another type: a feed reads at most 100 items and is never read weekly. */
-export function withType(f: SourceForm, type: SourceType): SourceForm {
+/** How much a source reads and how often, as typed. */
+export type Sizing = Pick<SourceForm, "maxPages" | "sync">;
+
+/**
+ * The form for another type: a feed reads at most 100 items and is never read weekly. `site`: what the form had before it
+ * went to a feed, given back when it leaves it, so passing through a feed cuts nothing without a word.
+ */
+export function withType(f: SourceForm, type: SourceType, site?: Sizing | null): SourceForm {
   const feed = isFeed(type);
+  if (!feed) return { ...f, type, ...(isFeed(f.type) && site ? { maxPages: site.maxPages, sync: site.sync } : {}) };
   return {
     ...f,
     type,
-    maxPages: feed && Number(f.maxPages) > 100 ? "100" : f.maxPages,
-    sync: feed && f.sync > FEED_MAX_SYNC_HOURS ? DEFAULT_SYNC_HOURS : f.sync,
+    maxPages: Number(f.maxPages) > 100 ? "100" : f.maxPages,
+    sync: f.sync > FEED_MAX_SYNC_HOURS ? DEFAULT_SYNC_HOURS : f.sync,
   };
 }
 

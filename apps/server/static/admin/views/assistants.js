@@ -853,7 +853,12 @@ function suggestionsShown(v, a, show) {
                 class: "btn",
                 type: "button",
                 text: x.hidden ? tx("Show again") : tx("Hide"),
-                onclick: safely(async () => show(await api("PATCH", `/assistants/${a.id}/suggestions/${x.itemId}`, { hidden: !x.hidden }))),
+                onclick: safely(async (e) => {
+                  const list = e.currentTarget.closest("table").parentElement;
+                  show(await api("PATCH", `/assistants/${a.id}/suggestions/${x.itemId}`, { hidden: !x.hidden }));
+                  // Drawn again: the focus on the same question's button.
+                  if (document.activeElement === document.body) list.querySelector(`tr[data-id="${x.itemId}"] button`)?.focus();
+                }),
               })
             : null,
         ),

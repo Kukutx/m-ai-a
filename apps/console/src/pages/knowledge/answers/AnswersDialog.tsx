@@ -96,6 +96,10 @@ export function AnswersDialog({
   const latest = React.useRef(draft);
   latest.current = draft;
   const guard = useUnsavedGuard(dirty);
+  /** The search, kept while the editor takes the list's place; null = not typed yet (see initialFilter). */
+  const [search, setSearch] = React.useState<string | null>(null);
+  /** The search it opens with: one answer's first question, for those who only read. */
+  const initialFilter = answerId && !rights.edit ? firstQuestion(answers.data?.find((x) => x.id === answerId)?.question ?? "") : "";
   /** The answer it was opened on, once the answers are read: found (and opened in the editor if it may be changed), or gone. */
   const [onOne, setOnOne] = React.useState<{ answer: VerifiedAnswer | null } | null>(null);
 
@@ -192,8 +196,8 @@ export function AnswersDialog({
                     source={s}
                     items={answers.data ?? []}
                     gone={!!onOne && !onOne.answer}
-                    // Read when the list first shows, with the answers: before the effect above has run.
-                    initialFilter={answerId && !rights.edit ? firstQuestion(answers.data?.find((x) => x.id === answerId)?.question ?? "") : ""}
+                    filter={search ?? initialFilter}
+                    onFilter={setSearch}
                     write={rights.edit}
                     saved={saved}
                     onAdd={() => edit(null)}
@@ -225,7 +229,8 @@ function AnswerList({
   source: s,
   items,
   gone,
-  initialFilter,
+  filter,
+  onFilter,
   write,
   saved,
   onAdd,
@@ -237,8 +242,8 @@ function AnswerList({
   items: VerifiedAnswer[];
   /** The answer the window was opened on was deleted meanwhile. */
   gone: boolean;
-  /** The search it opens with: one answer's first question, for those who only read. */
-  initialFilter: string;
+  filter: string;
+  onFilter: (text: string) => void;
   write: boolean;
   saved: boolean;
   onAdd: () => void;
@@ -247,7 +252,6 @@ function AnswerList({
   onImported: () => Promise<void>;
 }) {
   const { t, lang } = useI18n();
-  const [filter, setFilter] = React.useState(initialFilter);
   const [deleting, setDeleting] = React.useState<VerifiedAnswer | null>(null);
   const q = filter.trim().toLowerCase();
   const shown = q ? items.filter((a) => `${a.question}\n${a.answer}`.toLowerCase().includes(q)) : items;
@@ -265,7 +269,7 @@ function AnswerList({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {/* The search of a list, as Conversations' (GitHub's and Linear's lists): a magnifier, no label above it. */}
         <InputGroup icon={<Search />} className="min-w-0 sm:max-w-72 sm:flex-1">
-          <Input type="search" aria-label={t("Search the answers")} placeholder={t("Search…")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <Input type="search" aria-label={t("Search the answers")} placeholder={t("Search…")} value={filter} onChange={(e) => onFilter(e.target.value)} />
         </InputGroup>
         <div className="flex flex-wrap gap-2 sm:shrink-0 sm:flex-nowrap">
           {write ? (
@@ -552,7 +556,7 @@ function DeleteAnswer({ source: s, answer: a, onClose, onDeleted }: { source: Kn
           </div>
         ) : null}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} autoFocus>
+          <Button variant="outline" aria-disabled={remove.isPending || undefined} onClick={() => remove.isPending || onClose()} autoFocus>
             {t("Cancel")}
           </Button>
           <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>

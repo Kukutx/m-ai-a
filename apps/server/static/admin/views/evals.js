@@ -4,6 +4,7 @@ import { plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, helpLine, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction } from "../lib/ui.js";
 import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { refreshLater, route } from "../lib/nav.js";
+import { onIdentityChange } from "../lib/session.js";
 import { advanced, field, narrow, row } from "../lib/form.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 
@@ -312,6 +313,10 @@ export async function addToSuite(question, { fromVisitor = false } = {}) {
   const dlg = modal(tx("Add to a test set"), form);
 }
 
+/** What was chosen for the next run of a test set, by its id: the page is drawn again while a run goes on. */
+const chosen = new Map();
+onIdentityChange(() => chosen.clear());
+
 async function evalSuite(main, id) {
   const [suite, cases, runs, assistantsList] = await Promise.all([
     api("GET", `/evals/${id}`),
@@ -329,15 +334,32 @@ async function evalSuite(main, id) {
 
   const judge = h("input", { type: "checkbox", checked: true });
   const target = h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.id === suite.assistantId ? tx("{0} (default of the test set)", a.name) : a.name })));
-  target.value = suite.assistantId;
+  const was = chosen.get(id);
+  judge.checked = was?.judge ?? true;
+  target.value = was?.target ?? suite.assistantId;
+  // The assistant chosen was deleted meanwhile: the test set's own.
+  if (!target.value) target.value = suite.assistantId;
+  const keep = () => chosen.set(id, { judge: judge.checked, target: target.value, version: version.value });
   const version = h("select", {}, h("option", { value: "", text: tx("Live") }));
-  const loadVersions = async () => {
-    version.replaceChildren(h("option", { value: "", text: tx("Live") }));
-    const v = await api("GET", `/assistants/${target.value}/versions`).catch(() => ({ items: [] }));
-    version.append(...v.items.slice(1).map((x) => h("option", { value: String(x.version), text: `v${x.version}${x.note ? ` · ${x.note.slice(0, 40)}` : ""}` })));
+  /** Live, and the older versions of the assistant chosen; `pick`: the one chosen before, if it is still there. */
+  const loadVersions = async (pick = "") => {
+    const live = h("option", { value: "", text: tx("Live") });
+    version.replaceChildren(live);
+    const assistant = target.value;
+    const v = await api("GET", `/assistants/${assistant}/versions`).catch(() => ({ items: [] }));
+    // Another assistant was chosen meanwhile: its own answer fills the list.
+    if (target.value !== assistant) return;
+    version.replaceChildren(live, ...v.items.slice(1).map((x) => h("option", { value: String(x.version), text: `v${x.version}${x.note ? ` · ${x.note.slice(0, 40)}` : ""}` })));
+    if (pick && v.items.slice(1).some((x) => String(x.version) === pick)) version.value = pick;
   };
-  target.addEventListener("change", loadVersions);
-  if (canWrite) loadVersions();
+  target.addEventListener("change", () => {
+    version.value = "";
+    keep();
+    loadVersions();
+  });
+  judge.addEventListener("change", keep);
+  version.addEventListener("change", keep);
+  if (canWrite) loadVersions(target.value === was?.target ? was.version : "");
   const runMsg = h("div");
   const start = async () => {
     runMsg.replaceChildren();

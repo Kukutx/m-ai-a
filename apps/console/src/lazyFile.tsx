@@ -42,6 +42,27 @@ export function NotLoaded() {
 }
 
 /**
+ * A page that broke while it was drawn (router.tsx): what happened in the person's language and the way on, in place of
+ * the page, never the fault's own words, which go to the browser's console.
+ */
+export function PageBroke({ error }: { error: unknown }) {
+  const { t } = useI18n();
+  React.useEffect(() => console.error("a page of the console could not be drawn", error), [error]);
+  return (
+    <Alert variant="destructive">
+      <AlertCircle />
+      <AlertTitle>{t("This page stopped working")}</AlertTitle>
+      <AlertDescription>
+        <p>{t("Reload the page; if it keeps happening, tell whoever runs the server.")}</p>
+        <Button variant="outline" size="sm" className="mt-2" onClick={() => window.location.reload()}>
+          {t("Reload the page")}
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+/**
  * The component `load` gives, as one to draw under a Suspense or as a route's (the router waits for `preload` before it
  * leaves the page shown). `whole`: it is the whole screen, not a part inside the console's frame.
  */

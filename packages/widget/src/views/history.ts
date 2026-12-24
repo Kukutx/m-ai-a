@@ -29,8 +29,14 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
     if (nav.moves !== moves) return;
     const t = env.t;
     const own = page.items.filter((c) => client.listed(c.id));
+    /** No conversation left in the list: it says so, where a list drawn empty would be a blank panel. */
+    const none = () => {
+      if (list.querySelector(".ga-history-item, .ga-more")) return null;
+      const empty = h("div", { class: "ga-empty", tabindex: "-1", text: t.noConversations });
+      list.appendChild(empty);
+      return empty;
+    };
     const items = [...own, ...held.filter((c) => !own.some((o) => o.id === c.id))].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-    if (!items.length) list.appendChild(h("div", { class: "ga-empty", text: t.noConversations }));
     /** One conversation's row: open it, save it, delete it. */
     const rowOf = (conv: Conversation) => {
       const open = h(
@@ -41,12 +47,18 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
       );
       // Checked again when pressed: gone from this device meanwhile (another tab), it opens nothing. One under another id
       // becomes the tab's (not while an answer is written in the one on screen).
+      const gone = () => {
+        const had = row.contains((row.getRootNode() as Document | ShadowRoot).activeElement);
+        row.remove();
+        const empty = none();
+        if (had) empty?.focus();
+      };
       open.addEventListener("click", () => {
         if (client.isHeld(conv.id)) {
           if (!chat.answering && client.takeUp(conv.id)) void chat.load(conv.id);
-          else if (!chat.answering) row.remove();
+          else if (!chat.answering) gone();
         } else if (client.listed(conv.id)) void chat.load(conv.id);
-        else row.remove();
+        else gone();
       });
       // Apart from the download beside it (a gap), and asked first: this one deletes on the server, for good.
       const del = h("button", { class: "ga-icon-btn ga-history-del", type: "button", html: I.trash, "aria-label": t.deleteConversation, title: t.deleteConversation });
@@ -64,8 +76,9 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
           const near = opens(row.nextElementSibling) ?? opens(row.previousElementSibling);
           const had = row.contains((row.getRootNode() as Document | ShadowRoot).activeElement);
           row.remove();
+          const empty = none();
           if (chat.conversationId === conv.id) chat.reset(false);
-          if (had && nav.view === "history") (near ?? list.querySelector<HTMLButtonElement>("button"))?.focus();
+          if (had && nav.view === "history") (near ?? list.querySelector<HTMLButtonElement>("button") ?? empty)?.focus();
         } catch (err) {
           s.banner(errorText(env.t, err));
         } finally {
@@ -117,13 +130,18 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
       });
       list.appendChild(more);
     }
+    none();
     s.body.replaceChildren(list);
     if (client.subjectKind === "user") void memories(s, list);
     if (focus) list.querySelector<HTMLButtonElement>("button")?.focus();
   } catch (err) {
     if (nav.moves !== moves) return;
-    s.body.replaceChildren();
+    // Not a blank panel: the way to ask again stays where the list would be.
+    const again = h("button", { class: "ga-btn", type: "button", text: env.t.retry });
+    again.addEventListener("click", () => void showHistory(s, chat));
+    s.body.replaceChildren(h("div", { class: "ga-end" }, again));
     s.banner(errorText(env.t, err));
+    if (focus) again.focus();
   }
 }
 
@@ -137,8 +155,21 @@ async function memories(s: Screen, after: HTMLElement) {
     // Shown while memory is on, and whenever something is stored (so it can always be erased).
     if (!env.cfg?.memory && !page.items.length) return;
     const list = h("ul", { class: "ga-memory-list" });
-    const empty = h("div", { class: "ga-empty", text: t.memoryEmpty });
+    const empty = h("div", { class: "ga-empty", tabindex: "-1", text: t.memoryEmpty });
     const all = h("button", { class: "ga-link-btn", type: "button", text: t.forgetAll });
+    const focused = (el: HTMLElement) => el.contains((el.getRootNode() as Document | ShadowRoot).activeElement);
+    /** One request at a time from a button: a second press would find nothing left to delete and say it failed. */
+    const once = async (button: HTMLElement, run: () => Promise<void>) => {
+      if (button.getAttribute("aria-busy")) return;
+      button.setAttribute("aria-busy", "true");
+      try {
+        await run();
+      } catch (err) {
+        s.banner(errorText(env.t, err));
+      } finally {
+        button.removeAttribute("aria-busy");
+      }
+    };
     const sync = () => {
       empty.hidden = list.childElementCount > 0;
       all.hidden = list.childElementCount === 0;
@@ -146,26 +177,27 @@ async function memories(s: Screen, after: HTMLElement) {
     for (const m of page.items) {
       const del = h("button", { class: "ga-icon-btn", type: "button", html: I.trash, "aria-label": `${t.forget}: ${m.content}`, title: t.forget });
       const row = h("li", { class: "ga-memory-item" }, h("span", { text: m.content }), del);
-      del.addEventListener("click", async () => {
-        try {
+      del.addEventListener("click", () =>
+        once(del, async () => {
           await client.deleteMemory(m.id);
+          const near = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector("button");
+          const had = focused(row);
           row.remove();
           sync();
-        } catch (err) {
-          s.banner(errorText(env.t, err));
-        }
-      });
+          if (had) (near ?? empty).focus();
+        }),
+      );
       list.appendChild(row);
     }
-    all.addEventListener("click", async () => {
-      try {
+    all.addEventListener("click", () =>
+      once(all, async () => {
         await client.deleteAllMemories();
+        const had = focused(all);
         list.replaceChildren();
         sync();
-      } catch (err) {
-        s.banner(errorText(env.t, err));
-      }
-    });
+        if (had) empty.focus();
+      }),
+    );
     sync();
     after.after(h("section", { class: "ga-memory", "aria-label": t.memoryTitle }, h("h3", { text: t.memoryTitle }), h("p", { class: "ga-memory-hint", text: t.memoryHint }), list, empty, all));
   } catch {

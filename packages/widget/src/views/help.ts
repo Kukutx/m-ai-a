@@ -92,13 +92,18 @@ export class HelpView {
     // A search from the box keeps the focus there (1.0.55), drawn again; on a touch screen the view takes it, so the
     // keyboard goes down over the results.
     const root = s.body.getRootNode() as Document | ShadowRoot;
-    const typing = (root.activeElement as HTMLElement | null)?.classList.contains("ga-search-input") ?? false;
+    const at = root.activeElement as HTMLElement | null;
+    const typing = at?.classList.contains("ga-search-input") ?? false;
+    const within = !!at && (s.body.contains(at) || at.dataset.role === "back");
     s.body.replaceChildren(h("div", { class: "ga-help" }, form, list));
     s.body.scrollTop = 0;
     s.chrome();
     if (typing) {
       if (window.matchMedia?.("(pointer: coarse)")?.matches) s.body.focus({ preventScroll: true });
       else form.querySelector("input")!.focus({ preventScroll: true });
+    } else if (within && (!at.isConnected || at.hidden)) {
+      // The row pressed is gone, or Back has nothing to go back to: the focus stays in the chat.
+      s.body.focus({ preventScroll: true });
     }
     const t = s.env.t;
     const empty = () => h("div", { class: "ga-empty", text: t.noArticles });
@@ -163,17 +168,23 @@ export class HelpView {
     const page = await s.client.helpArticles({ collection, cursor });
     if (seq !== this.st.seq) return;
     if (!cursor) list.replaceChildren();
-    list.querySelector(".ga-more")?.remove();
+    const old = list.querySelector<HTMLElement>(".ga-more");
+    const had = !!old && (old.getRootNode() as Document | ShadowRoot).activeElement === old;
+    old?.remove();
     if (!page.items.length && !cursor) list.appendChild(empty());
-    for (const a of page.items) list.appendChild(this.articleRow(a));
+    const rows = page.items.map((a) => this.articleRow(a));
+    list.append(...rows);
+    // From «Show more», gone now, the focus goes to the first article it brought.
+    if (had) (rows[0] ?? s.body).focus();
     if (page.nextCursor) {
       const next = page.nextCursor;
       const more = h("button", { class: "ga-link-btn ga-more", type: "button", text: s.env.t.showMore });
       more.addEventListener("click", () => {
-        more.disabled = true;
+        if (more.getAttribute("aria-busy")) return;
+        more.setAttribute("aria-busy", "true");
         void this.loadArticles(list, collection, next, seq, empty).catch((err) => {
           if (seq !== this.st.seq) return; // superseded
-          more.disabled = false;
+          more.removeAttribute("aria-busy");
           s.banner(errorText(s.env.t, err));
         });
       });
@@ -220,8 +231,11 @@ export class HelpView {
       if (focus) art.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     } catch (err) {
       if (seq !== this.st.seq) return;
-      s.body.replaceChildren();
+      const again = h("button", { class: "ga-btn", type: "button", text: s.env.t.retry });
+      again.addEventListener("click", () => void this.article(id, from));
+      s.body.replaceChildren(h("div", { class: "ga-end" }, again));
       s.banner(errorText(s.env.t, err));
+      if (focus) again.focus();
     }
   }
 }
