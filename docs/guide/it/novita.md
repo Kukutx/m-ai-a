@@ -2,6 +2,79 @@
 
 Che cosa cambia, versione per versione, per chi usa l'assistente: amministratori, redattori dei contenuti e operatori. Per ogni versione trovi, quando serve, che cosa fare prima di aggiornare, poi le novità, le modifiche e le correzioni. L'elenco completo e tecnico, in inglese, è nel [registro delle modifiche](../../../CHANGELOG.md).
 
+## 1.0.58
+
+### Novità
+
+- **Nuova console (anteprima): una riga avvisa degli aggiornamenti.** Se la console viene aggiornata mentre è aperta,
+  una riga in alto lo dice e propone «Ricarica». La pagina non si ricarica mai da sola.
+- **Chi sta rileggendo non viene più spostato quando scrive un operatore.** La posizione resta ferma e un pulsante, per esempio
+  «1 nuovo messaggio», porta a quello che è arrivato.
+- **Una conversazione lunga si può rileggere dall'inizio.** Scorrendo verso l'alto arrivano anche i messaggi più vecchi, senza spostare
+  quello che si sta leggendo.
+- **Le domande fatte in un'altra scheda compaiono quando si torna su questa o si riapre la chat.** Fa eccezione ciò che è stato
+  chiesto prima che intervenisse un operatore: compare ricaricando la pagina.
+- **Una risposta persa mentre la pagina era nascosta compare quando si torna sulla pagina**, al posto dell'errore.
+
+### Modifiche
+
+- **Filtri sul telefono:** Conversazioni, Analisi e Registro delle attività hanno lo stesso pulsante **Filtri** delle
+  Richieste: dice quanti filtri sono attivi e li apre sopra l'elenco, che non si sposta.
+- **Esporta sul telefono:** in Panoramica e in Conversazioni è un'icona accanto al titolo.
+- **Impostazioni del widget e dell'assistente sul telefono:** il nome della categoria compare una volta sola, e le modifiche
+  da salvare in un'altra categoria sono segnalate con il suo nome.
+
+### Correzioni
+
+- **L'avviso di aggiornamento anche nelle schede riaperte.** La riga che propone «Ricarica» dopo un aggiornamento della
+  console compare subito anche nelle schede che il browser riapre da sé.
+- **Indirizzo sbagliato: una pagina leggibile.** Chi apre un indirizzo che non esiste legge una breve pagina in
+  italiano o in inglese, con il collegamento all'accesso, invece di un messaggio tecnico.
+- **La demo e la pagina sicurezza si aprono anche con la barra finale** nell'indirizzo.
+- **Caricamento dei file: se il server è occupato, ora viene detto.** Prima la console poteva indicare come danneggiato un file corretto.
+- **File inviati a un operatore: arrivano anche quando il server è occupato** e non riesce a leggerne subito il testo.
+- **Canali di messaggistica:** chi manda un secondo messaggio vocale, una foto o un file riceve di nuovo la riga che
+  spiega che l'assistente non può leggerli, invece di restare senza risposta. Per più foto inviate di seguito la riga è
+  una sola; se accanto alla foto c'è già una domanda scritta, la riga dice che l'assistente risponde a quanto scritto.
+- **Canali di messaggistica:** dopo una foto o un messaggio vocale si può ancora rispondere con il numero o con le parole
+  dell'opzione a ciò che era stato chiesto prima, per esempio se parlare con una persona. Un «Sì» alla cancellazione dei
+  dati scritto dopo quella riga non cancella nulla: la domanda viene fatta di nuovo.
+- **Richieste sul telefono:** con lo schermo diviso in due la risposta si scrive su tutta la larghezza; una
+  vista vuota dice «Nessuna richiesta.».
+- **Conversazioni sul telefono:** le righe non hanno più uno spazio vuoto sotto il titolo e si aprono toccando un punto
+  qualsiasi.
+- **Panoramica sul telefono:** ogni riga di «Da controllare» si apre toccando un punto qualsiasi.
+- **Server MCP:** il titolo della pagina e l'errore di un server non sono più ripetuti.
+- **Dopo «Torna all'accesso» la pagina resta sull'accesso**, anche quando una risposta arriva in ritardo. Chi la lascia mentre si controlla il primo codice di una nuova app di autenticazione, o mentre si salva la prima passkey, può trovarla già configurata: accede con quella e può creare nuovi codici di recupero in **Il mio account**.
+- **Nella console classica l'accesso aspetta un server occupato**: invece di un errore, la pagina dice che il server non risponde ancora e continua da sola appena risponde.
+- **Il modulo di contatto non si svuota più.** Chi chiude la chat e poi riprende la conversazione ritrova l'e-mail, il telefono e
+  il messaggio che stava scrivendo. Il browser non conserva questi dati, che spariscono con una nuova conversazione.
+- **Toccare due volte «Invia» non interrompe più la risposta.** Il secondo tocco, se arriva entro mezzo secondo, non fa nulla; da lì in
+  poi un tocco sullo stesso pulsante interrompe la risposta.
+- **La pagina non si blocca più dopo un messaggio con molti indirizzi e-mail o numeri di telefono** quando i dati
+  personali vengono mascherati.
+- **La chat non resta più bloccata quando il server non risponde.** Dopo 15 secondi senza parole chi scrive legge che la risposta
+  è ancora attesa; se il server non risponde, dopo poco più di un minuto (in rari casi alcuni minuti) legge una frase chiara con
+  «Riprova». Con un file l'attesa può essere di qualche minuto. La domanda resta visibile e, riprovando, non viene registrata due volte.
+- **«Interrompi la risposta» funziona subito, anche mentre la domanda sta partendo.** Si può scrivere subito la domanda successiva; la
+  risposta a quella interrotta viene fermata anche sul server, appena è raggiungibile.
+- **La domanda scritta mentre la conversazione si sta caricando si vede subito.** Prima spariva finché il caricamento non finiva.
+- **La risposta dell'ufficio arriva anche se la connessione si è interrotta senza segnali.** La chat se ne accorge di solito entro 45
+  secondi, o appena si torna sulla pagina, e mostra anche quello che è stato scritto nel frattempo.
+- **La seconda richiesta di conferma non sparisce più.** Se arrivava subito dopo aver risposto alla prima, a volte scompariva e non si
+  poteva più confermare né rifiutare.
+- **Una conversazione lunga si riapre subito alla fine**, senza scorrere tutti i messaggi.
+- **Una domanda di più righe resta dentro il suo riquadro**: gli angoli non tagliano più la prima e l'ultima riga.
+- **Sui telefoni con lo schermo basso la prima domanda suggerita si legge per intero.** Con l'aspetto istituzionale l'inizio restava
+  tagliato a sinistra.
+- **La chat resta tutta visibile nei siti che ingrandiscono la pagina con lo zoom CSS.**
+- **Chi apre una nuova conversazione mentre aspetta un operatore ritrova quella di prima.** La schermata iniziale mostra «Continua la
+  conversazione precedente», anche quando la cronologia è disattivata.
+- **Il testo selezionato in una risposta che si sta ancora scrivendo resta selezionato.**
+- **Quello che si è scritto non va più perso quando un messaggio torna indietro.** Se il server non accetta un messaggio, il suo
+  testo torna nella casella prima di quello scritto nel frattempo, senza sostituirlo; se tornano due messaggi, ci sono
+  entrambi, nell'ordine in cui erano stati inviati.
+
 ## 1.0.57
 
 ### Prima di aggiornare
