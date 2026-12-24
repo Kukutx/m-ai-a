@@ -86,6 +86,8 @@ const NAMED = {
   // How the provider looks after the organization (1.0.55).
   "tenant.management": tx("Management by the provider changed"),
   "support.management-allow": tx("Entries by the provider's management allowed again"),
+  "conversations.notes": `${tx("Conversation")}: ${tx("internal note")}`,
+  "notes.delete": `${tx("Internal note")}: ${tx("delete")}`,
   "conversations.reply-email": `${tx("Conversation")}: ${tx("reply by e-mail")}`,
 };
 /** A dictionary's own entry ("constructor" is no action), else undefined. */
