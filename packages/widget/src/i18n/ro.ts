@@ -45,6 +45,7 @@ export default {
   thinking: "Pregătesc răspunsul…",
   searching: "Caut în surse…",
   noConversations: "Nu aveți încă nicio conversație.",
+  olderConversations: "Afișați conversațiile mai vechi",
   deleteConversation: "Ștergeți conversația",
   errorGeneric: "A apărut o eroare.",
   errorTryAgain: "A apărut o eroare. Vă rugăm să încercați din nou.",

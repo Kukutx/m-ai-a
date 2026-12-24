@@ -15,6 +15,7 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { menuIcon } from "@m-ai-a/ui/lib/menu-icon";
 import { X } from "lucide-react";
 import { api } from "../session/api";
+import { AnswerText } from "./AnswerText";
 import { ErrorNotice } from "./ErrorNotice";
 
 export const HelpIcon = menuIcon("help");
@@ -30,32 +31,8 @@ const WHY: Record<HelpNoAnswer, string> = {
   empty: msg("The AI model did not answer: these are the parts of the guide that fit."),
 };
 
-/** The widget's Markdown renderer, which builds elements and never reads the text as HTML; loaded once, by its address. */
-type Renderer = { renderMarkdown: (text: string, opts: { citation: (n: number) => Node }) => Node };
-const RENDERER = "/widget/markdown.js";
-let renderer: Promise<Renderer | null> | undefined;
-const loadRenderer = () => (renderer ??= import(/* @vite-ignore */ RENDERER).then((m: Renderer) => m, () => null));
-
-/** A text of the guide or of the model, laid out; plain while the renderer is not there. */
-function Guide({ text }: { text: string }) {
-  const box = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    let here = true;
-    void loadRenderer().then((md) => {
-      if (here && md) box.current?.replaceChildren(md.renderMarkdown(text, { citation: (n) => Object.assign(document.createElement("sup"), { textContent: `[${n}]` }) }));
-    });
-    return () => void (here = false);
-  }, [text]);
-  return (
-    <div
-      ref={box}
-      dir="auto"
-      className="grid gap-2 overflow-x-auto text-sm wrap-anywhere [&_a]:underline [&_ol]:list-decimal [&_ol]:ps-5 [&_sup]:text-muted-foreground [&_td]:border [&_td]:px-2 [&_th]:border [&_th]:px-2 [&_ul]:list-disc [&_ul]:ps-5"
-    >
-      {text}
-    </div>
-  );
-}
+/** A text of the guide or of the model, laid out as an answer. */
+const Guide = ({ text }: { text: string }) => <AnswerText className="overflow-x-auto text-sm [&_sup]:text-muted-foreground">{text}</AnswerText>;
 
 /** Parts of the guide, closed: where each is as its name, its text inside; numbered as the answer cites them. */
 function Parts({ title, parts, numbered = false }: { title: string; parts: readonly HelpGuidePart[]; numbered?: boolean }) {

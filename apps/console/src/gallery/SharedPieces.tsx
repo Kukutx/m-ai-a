@@ -76,6 +76,17 @@ export function SharedPieces() {
           </TabsContent>
         </Tabs>
       </Group>
+      <Group title="Tabs · a row longer than its place">
+        <Tabs defaultValue="Answers">
+          <TabsList>
+            {["Overview", "People", "Websites", "Answers", "Support access", "Conversations", "Notifications", "Settings"].map((x) => (
+              <TabsTrigger key={x} value={x}>
+                {x}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      </Group>
       <Charts />
       <LeavePrompt />
       <Errors />

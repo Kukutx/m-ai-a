@@ -3,13 +3,16 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { ExternalLink, SearchX } from "lucide-react";
+import { ExternalLink, SearchX, ShieldCheck } from "lucide-react";
+import { useSupport } from "../links";
 import type { Page } from "../shell/nav";
 import { PageHeading } from "../shell/PageHeading";
 
 /** The same page in the classic console, in a new tab. */
 export function ClassicConsoleLink({ pageId }: { pageId: string }) {
   const { t } = useI18n();
+  // The provider's support access does not open the classic console.
+  if (useSupport()) return null;
   return (
     <Button variant="outline" asChild>
       <a href={`/admin/#/${pageId}`} target="_blank" rel="noopener">
@@ -35,6 +38,34 @@ export function ClassicPage({ page }: { page: Page }) {
         </EmptyHeader>
         <EmptyContent>
           <ClassicConsoleLink pageId={page.id} />
+        </EmptyContent>
+      </Empty>
+    </>
+  );
+}
+
+/** A page the provider's support access does not open: why, and the way on; asking again would never help. */
+export function ClosedToSupportPage({ page }: { page: Page }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <PageHeading title={t(page.title)} />
+      <Empty variant="outline">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <ShieldCheck aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyTitle>{t("Your support access does not include this page")}</EmptyTitle>
+          <EmptyDescription>
+            {page.noSupport
+              ? t("Only the customer's own people open it.")
+              : t("It is still in the classic console, which support access does not open.")}
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button asChild>
+            <Link to="/">{t("Go to the start")}</Link>
+          </Button>
         </EmptyContent>
       </Empty>
     </>

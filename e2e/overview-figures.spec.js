@@ -201,6 +201,28 @@ test("several are said as several", async ({ page }) => {
   });
 });
 
+test("a few ratings are counted, not shared out, and called neither better nor worse; Insights says the same figures by the same names", async ({ page }) => {
+  await page.route(/\/v1\/admin\/insights\?/, async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), ...FIGURES, satisfaction: 0.75, feedbackUp: 3, feedbackDown: 1, resolution: { engaged: FIGURES.engaged, resolved: FIGURES.resolved, rate: FIGURES.resolved / FIGURES.engaged, handedOff: 0, downvoted: 1, noKnowledge: 0 } } });
+  });
+  await overview(page, { feedbackUp: 3, feedbackDown: 1 });
+  const ratings = page.locator(FIGURE).last();
+  await expect(ratings.locator(".k")).toHaveText("Valutazioni positive");
+  await expect(ratings.locator(".v")).toHaveText("3 su 4");
+  // It says why, as the new console does.
+  await expect(ratings.locator(".delta")).toHaveText("troppo poche valutazioni per un confronto");
+  await expect(ratings.locator(".delta")).not.toHaveClass(/up|down/);
+  const said = await page.locator(FIGURE).evaluateAll((tiles) => Object.fromEntries(tiles.map((t) => [t.querySelector(".k").textContent, t.querySelector(".v").textContent])));
+  await ratings.click();
+  await expect(page).toHaveURL(/#\/insights/);
+  const tiles = page.locator("section.page:not(.pending) .grid>.stat");
+  await expect(tiles.first()).toBeVisible();
+  const read = await tiles.evaluateAll((all) => Object.fromEntries(all.map((t) => [t.querySelector(".k").textContent, t.querySelector(".v").textContent])));
+  // Insights adds the share of the conversations to the number of those handed to a person.
+  for (const [name, value] of Object.entries(said)) expect(read[name], name).toMatch(new RegExp(`^${value.replace(".", "\\.")}( \\(\\d+%\\))?$`));
+});
+
 test("the chart of the days: whole numbers on its lines, a date under its own bar", async ({ page }) => {
   let days = [];
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {

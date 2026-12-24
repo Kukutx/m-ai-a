@@ -10,7 +10,7 @@ import { route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { offerQualityRuns } from "./evals.js";
 import { isStandardText, quickStart, shownText, STANDARD_TEXTS, standardShown, templateLocale } from "./quickstart.js";
-import { choice, disclosure, toastAboveDialog } from "./widgets.js";
+import { choice, disclosure, saidOnce } from "./widgets.js";
 import {
   installation,
   installationLanguage,
@@ -738,20 +738,23 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             saved?.();
             dlg.close();
             done();
-            const said = a ? tx("Assistant “{0}” saved at {1} (version {2}).", out.name, clock(), out.version) : tx("Assistant “{0}” created.", out.name);
-            toast(said);
+            if (!a) toast(tx("Assistant “{0}” created.", out.name));
             // Another model alias: offer to run its quality tests again. Then what its widgets still need, when
             // something blocking is open (a new assistant has no widgets yet), unless the person has left this
             // page meanwhile (a link in the offer opens a test run). An offer that cannot load says why first.
             if (a) {
               const page = currentPage();
               const failed = (err) => new Promise((closed) => showError(err).addEventListener("close", closed, { once: true }));
-              const rerun = out.modelAlias !== a.modelAlias
+              const at = clock();
+              const said = tx("Saved at {0} (version {1})", at, out.version);
+              // The offer says nothing of the save: the message does, at once.
+              const offers = out.modelAlias !== a.modelAlias;
+              if (offers) toast(said);
+              const rerun = offers
                 ? offerQualityRuns([out.id], tx("This assistant now uses the model type {0}, so its answers may change. Run its quality tests to compare with the last results.", typeName(out.modelAlias))).catch(failed)
                 : Promise.resolve();
               rerun
-                .then(() => showReadinessIfOpen({ assistantId: out.id, page }))
-                .then(() => toastAboveDialog(said))
+                .then(() => saidOnce(said, showReadinessIfOpen({ assistantId: out.id, page, said: tx("Assistant saved at {0} (version {1})", at, out.version) }), { told: offers }))
                 .catch(showError);
             }
           } catch (err) {

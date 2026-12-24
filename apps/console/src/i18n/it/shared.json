@@ -103,6 +103,7 @@
   "Filters": "Filtri",
   "Filters ({0})": "Filtri ({0})",
   "For a custom font, write the font names.": "Per un carattere personalizzato, scrivi i nomi dei caratteri.",
+  "For the customer's own people: {0}": "Per le persone del cliente: {0}",
   "Frequency": "Frequenza",
   "Greeting": "Messaggio di benvenuto",
   "Headers (JSON, stored encrypted)": "Intestazioni (JSON, salvate cifrate)",
@@ -271,5 +272,6 @@
   "The current password or code is wrong.": "La password attuale o il codice sono errati.",
   "Your session ended or the key was revoked: sign in again, then try again.": "La sessione è terminata o la chiave è stata revocata: accedi di nuovo, poi riprova.",
   "Your session ended or the key was revoked: sign in again.": "La sessione è terminata o la chiave è stata revocata: accedi di nuovo.",
-  "Your session has ended: sign in again, then add the passkey.": "La sessione è terminata: accedi di nuovo, poi aggiungi la passkey."
+  "Your session has ended: sign in again, then add the passkey.": "La sessione è terminata: accedi di nuovo, poi aggiungi la passkey.",
+  "The customer's own people see to it.": "Se ne occupano le persone del cliente."
 }

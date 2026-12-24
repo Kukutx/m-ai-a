@@ -15,9 +15,16 @@ export const FILES: Record<string, Catalog> = {
   ...Object.fromEntries(Object.entries(import.meta.glob<Catalog>("./*/*.json", { eager: true, import: "default" })).map(([path, c]) => [path.slice(2), c])),
 };
 
+/**
+ * «un'e-mail» never ends a line after its «e-»: a joiner after the hyphen (U+2060: no width, not read out), put here so
+ * that a catalogue is written as it reads. A mark in brackets («[e-mail oscurata]») is saved in an answer's text: it stays
+ * as it is.
+ */
+const whole = (text: string) => text.replace(/(?<=[\s'’(«])e-(?=mail)/g, "e-\u2060");
+
 /** Each language's texts: the kit's, then every file of its folder (a key lives in one file only). */
 export const CATALOGS: Partial<Record<Lang, Catalog>> = {};
 for (const [file, catalog] of Object.entries(FILES)) {
   const lang = file.startsWith("ui/") ? file.slice(3, -".json".length) : file.split("/")[0];
-  if (isLang(lang)) CATALOGS[lang] = { ...CATALOGS[lang], ...catalog };
+  if (isLang(lang)) CATALOGS[lang] = { ...CATALOGS[lang], ...Object.fromEntries(Object.entries(catalog).map(([key, text]) => [key, whole(text)])) };
 }

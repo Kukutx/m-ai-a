@@ -14,9 +14,10 @@ import * as React from "react";
 import { Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 import { lazyFile } from "./lazyFile";
 import { AppShell } from "./shell/AppShell";
-import { homePage, findPage } from "./shell/nav";
+import { useOpens, useSupport } from "./links";
+import { closedToSupport, homePage, findPage } from "./shell/nav";
 import { useSession } from "./session/session";
-import { ClassicPage, NotFoundPage } from "./pages/ClassicPage";
+import { ClassicPage, ClosedToSupportPage, NotFoundPage } from "./pages/ClassicPage";
 import { PageLoader } from "./pages/PageLoader";
 import { pageSearch } from "./period";
 import { customersSearch, grantsSearch, logSearch } from "./platform/search";
@@ -57,8 +58,7 @@ const tenantRoute = createRoute({
 });
 
 function Home() {
-  const { can } = useSession();
-  const home = homePage(can);
+  const home = homePage(useOpens());
   return home ? <Navigate to="/$pageId" params={{ pageId: home.id }} replace /> : <NotFoundPage />;
 }
 
@@ -71,8 +71,10 @@ const supportEntryRoute = createRoute({ getParentRoute: () => tenantRoute, path:
 function PageById() {
   const { pageId } = pageRoute.useParams();
   const { can } = useSession();
+  const support = useSupport();
   const found = findPage(pageId);
   if (!found || !can(found.page.perm)) return <NotFoundPage />;
+  if (support && closedToSupport(found.page)) return <ClosedToSupportPage page={found.page} />;
   return found.page.built ? <PageLoader page={found.page} /> : <ClassicPage page={found.page} />;
 }
 

@@ -90,6 +90,8 @@ export interface CallOptions {
  * is refused, at the sign-in or on their first call; a session of theirs is ended and the page goes to the classic console.
  */
 export const CLASSIC_CONSOLE = "/admin/";
+/** Its sign-in page, which says there where one is (SENT_HERE in its lib/auth.js): a fixed word, the same for everyone refused. */
+export const CLASSIC_SIGN_IN = "/admin/#/sign-in-here";
 export const CONSOLE_PLATFORM_ONLY = "console_platform_only";
 /** Where the page goes; replaced in tests. */
 export const leave = { to: (path: string): void => window.location.replace(path) };
@@ -163,7 +165,7 @@ async function request(path: string, opts: CallOptions, accept: string, again = 
       if (sentFor === current) current = null;
       endSession(sentFor.id);
     }
-    leave.to(CLASSIC_CONSOLE);
+    leave.to(CLASSIC_SIGN_IN);
     // Nothing is drawn for a person this console is not for.
     return never();
   }

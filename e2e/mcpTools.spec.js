@@ -46,6 +46,21 @@ test("an admin key sees the tools waiting, and cannot approve them", async ({ pa
   }
 });
 
+test("a server's tools open at the top: the text of the first is read before its «Ask the visitor»", async ({ page, request }) => {
+  const desk = await helpDesk(request, tools(Array.from({ length: 60 }, (_, i) => `Rule ${i + 1}: find a case by its number.`).join("\n")));
+  try {
+    await signInAs(page, "admin");
+    await openPage(page, "mcp");
+    await page.getByRole("row", { name: /Help desk/ }).getByRole("button", { name: "Tools" }).click();
+    const dialog = page.getByRole("dialog", { name: "Tools of Help desk" });
+    await expect(dialog.getByRole("heading", { name: "Tools of Help desk" })).toBeFocused();
+    await expect(dialog.getByText("Rule 1: find a case")).toBeInViewport();
+    expect(await dialog.locator(".dlg-body").evaluate((el) => [el.scrollTop, el.scrollHeight > el.clientHeight])).toEqual([0, true]);
+  } finally {
+    await desk.remove();
+  }
+});
+
 test("the overview says which server has tools waiting, and its link opens them", async ({ page, request }) => {
   const desk = await helpDesk(request);
   try {

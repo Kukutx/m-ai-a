@@ -45,6 +45,7 @@ export default {
   thinking: "Po përgatis përgjigjen…",
   searching: "Po kërkoj në burime…",
   noConversations: "Nuk keni ende biseda.",
+  olderConversations: "Shfaq bisedat më të vjetra",
   deleteConversation: "Fshi bisedën",
   errorGeneric: "Ndodhi një gabim.",
   errorTryAgain: "Ndodhi një gabim. Ju lutemi provoni sërish.",

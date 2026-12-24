@@ -45,6 +45,7 @@ export default {
   thinking: "جارٍ إعداد الإجابة…",
   searching: "جارٍ البحث في المصادر…",
   noConversations: "لا توجد محادثات بعد.",
+  olderConversations: "عرض المحادثات الأقدم",
   deleteConversation: "حذف المحادثة",
   errorGeneric: "حدث خطأ.",
   errorTryAgain: "حدث خطأ. يرجى المحاولة مرة أخرى.",

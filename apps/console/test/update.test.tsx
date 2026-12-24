@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-// A newer console on the server (src/shell/update.ts, UpdateLine.tsx): when the version is read, when the line shows,
-// and that nothing reloads by itself. In a browser: e2e/console-next-update.spec.js.
+// A newer console on the server (src/shell/update.ts): when the version is read, when the notice shows (UpdateNotice.tsx in
+// the frame, UpdateLine.tsx on the sign-in), and that nothing reloads by itself. In a browser: e2e/console-next-update.spec.js.
 import * as React from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const TEXT = "An updated version of the console is available.";
@@ -24,14 +24,24 @@ const shown = (visible: boolean) => {
     await vi.advanceTimersByTimeAsync(0);
   });
 };
-const line = () => screen.queryByText(TEXT);
+/** What the status region says: the notice, wherever it shows. */
+const line = () => (screen.getAllByRole("status").some((r) => r.textContent!.includes(TEXT)) ? true : null);
+/** The notice's panel, opened from its icon in the bar. */
+const openPanel = async () => {
+  const icon = screen.getByRole("button", { name: "New version" });
+  icon.focus();
+  fireEvent.click(icon);
+  await later(0);
+  return within(screen.getByRole("dialog", { name: TEXT }));
+};
 
-/** The console opened now, on a page that names `own`: the module read afresh, as a page load does, and a page with the line. */
-async function open(closable = true, own: string | null = null) {
+/** The console opened now, on a page that names `own`: the module read afresh, as a page load does, and the frame with its notice, or the sign-in with its line. */
+async function open(frame = true, own: string | null = null) {
   vi.resetModules();
   if (own) document.documentElement.dataset.consoleVersion = own;
   update = await import("../src/shell/update");
   const { UpdateLine } = await import("../src/shell/UpdateLine");
+  const { UpdateInBar, UpdateSaid } = await import("../src/shell/UpdateNotice");
   const { I18nProvider } = await import("@m-ai-a/ui/i18n");
   const { TooltipProvider } = await import("@m-ai-a/ui/components/tooltip");
   const { CATALOGS } = await import("../src/i18n");
@@ -39,8 +49,14 @@ async function open(closable = true, own: string | null = null) {
   render(
     <I18nProvider initial="en" catalogs={CATALOGS}>
       <TooltipProvider>
+        {frame ? (
+          <header>
+            <UpdateSaid />
+            <UpdateInBar />
+          </header>
+        ) : null}
         <main id="main" tabIndex={-1}>
-          <UpdateLine closable={closable} />
+          {frame ? null : <UpdateLine />}
           <button type="button">Elsewhere</button>
         </main>
       </TooltipProvider>
@@ -96,23 +112,25 @@ describe("a newer console on the server", () => {
     await open();
     server = "1.2.4";
     await later(5 * MINUTE);
-    expect(line()!.closest('[role="status"]')).toBeTruthy();
+    expect(line()).toBeTruthy();
     await later(20 * MINUTE);
     expect(reload).not.toHaveBeenCalled();
     // The footer keeps the version this tab runs.
     expect(await update.consoleVersion()).toBe("1.2.3");
-    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    fireEvent.click((await openPanel()).getByRole("button", { name: "Reload" }));
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("× closes it for that version and gives the focus to the page; a later version shows it again", async () => {
+  it("«Later» puts it off for that version and gives the focus to the page; a later version shows it again", async () => {
     await open();
     server = "1.2.4";
     await later(5 * MINUTE);
-    const close = screen.getByRole("button", { name: "Close" });
-    close.focus();
-    fireEvent.click(close);
+    const putOff = (await openPanel()).getByRole("button", { name: "Later" });
+    putOff.focus();
+    fireEvent.click(putOff);
+    await later(500);
     expect(line()).toBeNull();
+    expect(screen.queryByRole("button", { name: "New version" })).toBeNull();
     expect(document.activeElement?.id).toBe("main");
     await later(5 * MINUTE);
     expect(line()).toBeNull();
@@ -121,12 +139,12 @@ describe("a newer console on the server", () => {
     expect(line()).toBeTruthy();
   });
 
-  it("has no × where it is not closable: the sign-in", async () => {
+  it("cannot be put off on the sign-in", async () => {
     await open(false);
     server = "1.2.4";
     await later(5 * MINUTE);
     expect(line()).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Reload", "Elsewhere"]);
   });
 
   it("asks nothing while the tab is hidden, and at once when it comes back, once a minute at most", async () => {
@@ -200,14 +218,14 @@ describe("a newer console on the server", () => {
     await later(5 * MINUTE);
     expect(line()).toBeTruthy();
     // The focus that was in it goes to the page.
-    screen.getByRole("button", { name: "Reload" }).focus();
+    (await openPanel()).getByRole("button", { name: "Reload" }).focus();
     server = "1.2.3";
-    await later(5 * MINUTE);
+    await later(5 * MINUTE + 500);
     expect(line()).toBeNull();
     expect(document.activeElement?.id).toBe("main");
   });
 
-  it("closed on a page, it still shows on the sign-in", async () => {
+  it("put off on a page, it still shows on the sign-in", async () => {
     await open(false);
     server = "1.2.4";
     await later(5 * MINUTE);
@@ -215,18 +233,16 @@ describe("a newer console on the server", () => {
     expect(line()).toBeTruthy();
   });
 
-  it("× pressed with the focus elsewhere leaves the focus there", async () => {
+  it("closing its panel puts nothing off: the icon stays, with the focus", async () => {
     await open();
     server = "1.2.4";
     await later(5 * MINUTE);
-    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
-    elsewhere.focus();
-    // Not even for a moment: React would give it back, and the page would have scrolled or spoken.
-    const toPage = vi.spyOn(document.getElementById("main")!, "focus");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(line()).toBeNull();
-    expect(toPage).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(elsewhere);
+    await openPanel();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await later(500);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "New version" }));
+    expect(line()).toBeTruthy();
   });
 
   it("reads the version a server not ready names", async () => {
