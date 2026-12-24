@@ -12,6 +12,7 @@
  *   views/paused.ts                     paused screen (the widget is paused)
  */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
+import { last } from "./compat.js";
 import { Client, errIs, notTheirs } from "./client.js";
 import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
@@ -2575,8 +2576,8 @@ class App {
   private announce(text: string | Part[], after?: boolean) {
     const said = typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` }));
     const before = after ? this.saying : [];
-    const last = before.at(-1);
-    this.saying = last ? [...before, /[.!?\u2026\u3002\uff01\uff1f\u061f]\s*$/.test(typeof last === "string" ? last : last.textContent!) ? " " : ". ", ...said] : said;
+    const tail = last(before);
+    this.saying = tail ? [...before, /[.!?\u2026\u3002\uff01\uff1f\u061f]\s*$/.test(typeof tail === "string" ? tail : tail.textContent!) ? " " : ". ", ...said] : said;
     this.live.textContent = "";
     clearTimeout(this.announcing);
     this.announcing = window.setTimeout(() => {
