@@ -162,6 +162,7 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
       allowed: o.allowed ?? true,
       minAgeDays: 2,
       platformApi: o.shared ?? false,
+      language: "en",
       mailer,
       log: createLogger("silent"),
       print: (l) => printed.push(l),
@@ -285,6 +286,23 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     expect((await call("PATCH", tokens.owner!, { enabled: true, to: "05:00" })).status).toBe(200);
     expect(await host(["due", "--claim"], { now: "2026-12-24T01:00:00Z", allowed: false })).toBe(3);
     expect(printed.at(-1)).toBe("not due: host_off");
+  });
+
+  it("e-mails in the language chosen in the console, and in the configured one until then", async () => {
+    const outcome = async () => {
+      sent.length = 0;
+      await sql`UPDATE instance_settings SET value = ${sql.json({ version: next, from: version, startedAt: "2026-12-24T01:00:00.000Z", finishedAt: null, outcome: "running", step: null } as never)} WHERE key = 'night-update-run'`;
+      expect(await host(["report", "--outcome", "failed", "--step", "backup"])).toBe(0);
+      return sent[0]!.subject;
+    };
+    try {
+      expect(await outcome()).toContain("the nightly update did not succeed");
+      await sql`INSERT INTO instance_settings (key, value) VALUES ('installation', '{"language": "it"}') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+      expect(await outcome()).toContain("aggiornamento notturno non riuscito");
+    } finally {
+      await sql`DELETE FROM instance_settings WHERE key = 'installation'`;
+    }
+    expect(await outcome()).toContain("the nightly update did not succeed");
   });
 
   it("counts a run that told no outcome within two hours as interrupted, e-mails it and tries the version again", async () => {

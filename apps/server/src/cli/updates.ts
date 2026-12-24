@@ -26,6 +26,7 @@ try {
     allowed: cfg.NIGHT_UPDATE,
     minAgeDays: cfg.NIGHT_UPDATE_MIN_AGE_DAYS,
     platformApi: platformApiOn(cfg),
+    language: cfg.DEFAULT_LANGUAGE,
     mailer: createMailer(cfg),
     log: createLogger(cfg.LOG_LEVEL === "info" ? "warn" : cfg.LOG_LEVEL),
     print: (line) => console.log(line),

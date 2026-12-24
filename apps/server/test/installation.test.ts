@@ -17,13 +17,26 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
 import { defaultLanguage, setDefaultLanguage } from "../src/i18n/messages.js";
-import { readInstallation, useInstallationLanguage } from "../src/lib/installation.js";
+import { followInstallationLanguage, readInstallation, useInstallationLanguage } from "../src/lib/installation.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
 const DB = process.env.TEST_DATABASE_URL;
+
+it("keeps the language in use when the database cannot be read, and says so", async () => {
+  const before = defaultLanguage();
+  const warned: unknown[] = [];
+  setDefaultLanguage("it");
+  try {
+    await followInstallationLanguage((() => Promise.reject(new Error("no database"))) as unknown as Sql, "en", { warn: (...args: unknown[]) => void warned.push(args[1]) } as never);
+    expect(defaultLanguage()).toBe("it");
+    expect(warned).toEqual(["the installation's language could not be read"]);
+  } finally {
+    setDefaultLanguage(before);
+  }
+});
 
 describe.skipIf(!DB)("the installation's language and first run (postgres)", () => {
   let sql: Sql;

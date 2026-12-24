@@ -15,7 +15,9 @@ import type { Logger } from "pino";
 import { mailLanguage, type MailLanguage } from "../auth/mailTexts.js";
 import type { Sql } from "../db/pool.js";
 import { badRequest } from "../lib/errors.js";
+import type { Language } from "../i18n/messages.js";
 import { organizationForPeople } from "../lib/firstRunOrganization.js";
+import { followInstallationLanguage } from "../lib/installation.js";
 import { readInstanceSetting, tenantMayChangeInstance, writeInstanceSetting } from "../lib/instanceSettings.js";
 import { trySend, type Mailer } from "../lib/mail.js";
 import { availableUpdate, BEFORE, readUpdateCheck, type UpdateCheck } from "./releases.js";
@@ -365,6 +367,8 @@ export interface NightCommandDeps {
   /** NIGHT_UPDATE_MIN_AGE_DAYS. */
   minAgeDays: number;
   platformApi: boolean;
+  /** DEFAULT_LANGUAGE: the e-mails' language until one is chosen in the console. */
+  language: Language;
   mailer: Mailer;
   log: Pick<Logger, "warn">;
   print: (line: string) => void;
@@ -393,6 +397,8 @@ export async function nightCommand(argv: string[], d: NightCommandDeps): Promise
     d.print(`${(err as Error).message}\n${NIGHT_USAGE}`);
     return 2;
   }
+  // The e-mails go out from this process, not from the server: in the language chosen in the console, as the server's.
+  await followInstallationLanguage(d.sql, d.language, d.log);
   // Whether this installation's organisation may hear of runs: on a shared one the operator updates it.
   const mayTell = async () => tenantMayChangeInstance(d.sql, d.platformApi);
   if (cmd === "due") {
