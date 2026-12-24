@@ -10,7 +10,7 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createTenant, getSource, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { crawlScope, inScope, normalizeUrl, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
@@ -304,6 +304,26 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
     await sql`UPDATE knowledge_sources SET status = 'succeeded', last_error = NULL WHERE id = ${src.id}`;
     await failSourceSync(sql, tenantId, src.id, STOPPED_ERROR);
     expect(await admin("GET", `/sources/${src.id}`, undefined, 200)).toMatchObject({ status: "succeeded", lastError: null });
+  });
+
+  it("deletes a source while a sync writes one of its pages: after that page, at the first try", async () => {
+    const src = await admin("POST", "/sources", { name: "Read and deleted", type: "url", url: `${base}/setup.md` }, 201);
+    await sql`INSERT INTO source_sync_leases (source_id, holder, expires_at) VALUES (${src.id}, 'a-worker', now() + interval '5 minutes')`;
+    const source = (await getSource(sql, tenantId, src.id))!;
+    let deleted!: Promise<Response>;
+    // As a sync writes a page: its lease, then the source's row.
+    await upsertDocument(s.ingest, source, { externalId: "page", title: "Page", url: null, content: "What the page says." }, async (tx) => {
+      await tx`SELECT 1 FROM source_sync_leases WHERE source_id = ${src.id} FOR SHARE`;
+      deleted = Promise.resolve(app.request(`/v1/admin/sources/${src.id}`, { method: "DELETE", headers: { authorization: `Bearer ${adminKey}` } }));
+      const waits = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0]!.n > 0;
+      for (let i = 0; i < 500 && !(await waits()); i++) await new Promise((r) => setTimeout(r, 10));
+      expect(await waits(), "the delete waits for the page").toBe(true);
+      // It holds nothing the page still needs.
+      await sql`SELECT 1 FROM knowledge_sources WHERE id = ${src.id} FOR SHARE NOWAIT`;
+    });
+    expect((await deleted).status).toBe(204);
+    expect(await sql`SELECT 1 FROM documents WHERE source_id = ${src.id}`).toHaveLength(0);
+    await admin("GET", `/sources/${src.id}`, undefined, 404);
   });
 
   it("leaves a source alone when a job of it fails as stale while another sync of it runs or waits", async () => {

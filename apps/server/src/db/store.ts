@@ -1081,7 +1081,7 @@ export async function retryDeletion<T>(sql: Tx, once: () => Promise<T>): Promise
   }
 }
 
-/** A deletion that takes conversations with it, however many, in one transaction. */
+/** A deletion that takes conversations, or a source's pages, with it, however many, in one transaction. */
 const deleteWithAll = (sql: Tx, remove: (tx: Tx) => Promise<boolean>): Promise<boolean> =>
   retryDeletion(sql, () =>
     inTransaction(sql, async (tx) => {
@@ -2028,11 +2028,15 @@ export async function dueSources(sql: Sql, limit = 50): Promise<{ id: string; te
     LIMIT ${limit}`;
 }
 
-/** Deletes it and takes it off the assistants that use it (a new version of each, by `by`). */
+/**
+ * Deletes it, with all its pages and passages, and takes it off the assistants that use it (a new version of each, by
+ * `by`). While a sync reads it, the page being written comes first: a sync's writes hold its lease, then the source
+ * (knowledge/ingest.ts), and so does this. One that began after the look at the lease can still cross it: tried again.
+ */
 export async function deleteSource(sql: Tx, tenantId: string, id: string, by: string | null = null): Promise<boolean> {
-  return inTransaction(sql, async (tx) => {
-    // The delete takes all the source's pages and passages, however many.
-    await liftStatementLimit(tx);
+  return deleteWithAll(sql, async (tx) => {
+    await tx`
+      SELECT 1 FROM source_sync_leases WHERE source_id = (SELECT id FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ${id}) FOR UPDATE`;
     const [gone] = await tx<{ name: string }[]>`DELETE FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING name`;
     if (gone) await detachFromAssistants(tx, tenantId, "source_ids", id, { by, note: `Removed with the deleted source "${gone.name}"` });
     if (gone) await detachFeed(tx, tenantId, id, { by, note: `Removed with the deleted source "${gone.name}"` });
