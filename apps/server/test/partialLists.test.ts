@@ -79,6 +79,32 @@ describe("crawl order", () => {
     ).rejects.toThrow("lease lost");
     expect(visits).toBe(3);
   });
+
+  it("leaves the server its turn while it sorts the links of a page", async () => {
+    // A site whose rules take a moment for each address: 400 of them, about 800 ms in one go.
+    let sorted = 0;
+    const turnsAt = new Set<number>();
+    const beat = setInterval(() => turnsAt.add(sorted), 5);
+    try {
+      await crawl(
+        ["https://x.example/w/"],
+        {
+          maxPages: 100,
+          accept: () => {
+            sorted++;
+            for (const from = performance.now(); performance.now() - from < 2; );
+            return true;
+          },
+        },
+        async (url) => (url.endsWith("/w/") ? Array.from({ length: 400 }, (_, i) => `/w/p${i}`) : []),
+      );
+    } finally {
+      clearInterval(beat);
+    }
+    expect(sorted).toBeGreaterThanOrEqual(400);
+    // Other work had its turn many times between the first link and the last.
+    expect([...turnsAt].filter((n) => n > 1 && n < 400).length).toBeGreaterThan(5);
+  });
 });
 
 /** What the test site lists and answers now. */
@@ -372,9 +398,9 @@ describe.skipIf(!DB)("partial lists and crawls remove nothing", () => {
     expect(await source(never)).toMatchObject({ status: "failed", lastError: "sitemap contained no URLs", shorterList: null });
     // Only list sources refuse a list.
     site.sections = [0];
-    const web = await create("Not a list", "website", `${base}/w/`);
+    const web = await create("Not a list", "url", `${base}/w/`);
     const refusedType = await admin("POST", `/sources/${web}/sync`, { acceptShorterList: { id: empty.shorterList.id } }, 400);
-    expect(refusedType.error.message).toBe("only api and sitemap sources refuse a shorter list");
+    expect(refusedType.error.message).toBe("only api, sitemap and website sources refuse a shorter list");
     site.sections = [0, 1, 2, 3];
   });
 

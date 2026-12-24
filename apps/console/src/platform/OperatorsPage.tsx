@@ -38,7 +38,7 @@ export function OperatorsPage() {
               <Skeleton key={i} className="h-14 w-full" />
             ))}
           </div>
-        ) : list.isError ? (
+        ) : list.isError && !list.data ? (
           <LoadError title={t("The operators could not be loaded")} error={list.error} retry={() => void list.refetch()} />
         ) : list.data.items.length === 0 ? (
           <Empty variant="outline">

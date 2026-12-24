@@ -1,7 +1,8 @@
 // The console's alerts while no console tab is in front (1.0.55): shows the notification a push carries, a click
 // opens its request, and a subscription the browser replaced is passed on. Nothing else: no fetch handler and no cache, so the console's own files always come from the
 // server (an upgrade is never served old code), and its scope (/admin/alerts/) holds no page. A push carries no visitor
-// text: «New request» or «New message in a request», the site's name and which request it opens.
+// text: what happened («New request», «A colleague passed you a request»), the request's number and the site's name, and
+// which request it opens.
 
 self.addEventListener("install", () => self.skipWaiting());
 
@@ -58,7 +59,8 @@ self.addEventListener("push", (event) => {
   if (!p || p.v !== 1 || typeof p.title !== "string") return;
   event.waitUntil(
     (async () => {
-      const kind = ["request", "message", "test"].includes(p.kind) ? p.kind : "request";
+      const kind = ["request", "message", "passed", "unopened", "taken", "mention", "test"].includes(p.kind) ? p.kind : "request";
+      const view = ["mine", "active"].includes(p.view) ? p.view : "waiting";
       const who = typeof p.who === "string" ? p.who : "";
       const id = typeof p.conversationId === "string" ? p.conversationId : "";
       const about = typeof p.event === "string" ? p.event : "";
@@ -69,7 +71,7 @@ self.addEventListener("push", (event) => {
       // none, so they get one that goes at once, without a sound. A test always shows.
       const front = kind === "test" ? null : await tabInFront(who);
       if (front) {
-        if (who && about) front.postMessage({ type: "m-ai-a-say", alert: { kind, conversationId: id, event: about, who, title: p.title, body } });
+        if (who && about) front.postMessage({ type: "m-ai-a-say", alert: { kind, conversationId: id, event: about, who, title: p.title, body, view } });
         if (self.navigator.userAgentData) return;
         await self.registration.showNotification(p.title, { tag: "m-ai-a-quiet", silent: true });
         for (const n of await self.registration.getNotifications({ tag: "m-ai-a-quiet" })) n.close();
@@ -87,7 +89,7 @@ self.addEventListener("push", (event) => {
         tag,
         renotify: !shown,
         silent: shown,
-        data: { conversationId: id, view: p.view === "mine" ? "mine" : "waiting", kind, at: Date.now(), event: about, who },
+        data: { conversationId: id, view, kind, at: Date.now(), event: about, who },
       });
     })(),
   );
@@ -109,7 +111,7 @@ self.addEventListener("pushsubscriptionchange", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const { conversationId, view, who } = event.notification.data ?? {};
-  const hash = conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox";
+  const hash = conversationId ? `#/inbox?tab=${["mine", "active"].includes(view) ? view : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox";
   event.waitUntil(
     (async () => {
       // An open console comes to the front and goes to the request (the page moves itself: this worker controls no page).

@@ -1,7 +1,7 @@
 // Overview's figures (1.0.56): their words whole and beside their icon, also at 125 % text on a small laptop, where five in
 // a row cut the Italian ones; the numbers of a row on one line whatever the length of their names; the chart's numbers and dates;
 // and one of something said as one.
-import { expect, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
+import { expect, openPage, seed, setupAs, signIn, test, withTestDatabase } from "./helpers.js";
 
 /** The five figures; the page's other tiles (System health) are drawn the same way, with no icon. */
 const TILES = "section.page:not(.pending) .grid>.kpi";
@@ -290,6 +290,8 @@ for (const text of [16, 20]) {
 test("the chart fills its card beside a list up to a height that reads as a chart, a long list goes across under it, and a phone keeps its height", async ({ page }) => {
   let listed = 5;
   let talks = true;
+  // Only the servers below need attention, not that this database's administrator has no account.
+  await setupAs(page, () => true);
   await page.route(/\/v1\/admin\/(readiness|mcp-servers)(\?|$)/, (route) => route.fulfill({ json: route.request().url().includes("readiness") ? { items: [] } : [] }));
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
     const response = await route.fetch();

@@ -11,6 +11,7 @@ import type { Logger } from "pino";
 import type { SiteHealth, TenantHealth, WidgetKind } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { userExtras } from "../auth/console.js";
+import { exampleIdsOf } from "../examples/marks.js";
 import { REPORT_QUERY_WIDTH, fewAtATime } from "../insights/fewAtATime.js";
 import { isoOrNull } from "../lib/time.js";
 import { widgetReadiness, type ReadinessDeps } from "../readiness/readiness.js";
@@ -139,8 +140,12 @@ function peopleOf(sql: Sql, ids: string[]) {
     GROUP BY p.tenant_id`;
 }
 
-/** Each site with today's tokens (UTC day, as the budget counts them) and the budgets it falls back on. */
-function sitesOf(sql: Sql, ids: string[]) {
+/**
+ * Each site with today's tokens (UTC day, as the budget counts them) and the budgets it falls back on. The installation's
+ * examples are no site of the organisation's.
+ */
+async function sitesOf(sql: Sql, ids: string[]) {
+  const examples = [...(await exampleIdsOf(sql, ids))];
   return sql<SiteRow[]>`
     SELECT w.tenant_id, w.id, w.name, w.kind, w.paused_at IS NOT NULL AS paused,
       coalesce(u.input_tokens + u.output_tokens, 0) AS used,
@@ -148,7 +153,7 @@ function sitesOf(sql: Sql, ids: string[]) {
     FROM widgets w
     JOIN tenants t ON t.id = w.tenant_id
     LEFT JOIN usage_ledger u ON u.tenant_id = w.tenant_id AND u.widget_id = w.id AND u.day = (now() AT TIME ZONE 'UTC')::date
-    WHERE w.tenant_id = ANY(${ids})
+    WHERE w.tenant_id = ANY(${ids}) AND w.id <> ALL(${examples}::text[])
     ORDER BY w.tenant_id, w.created_at, w.id`;
 }
 

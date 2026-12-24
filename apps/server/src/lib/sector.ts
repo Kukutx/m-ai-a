@@ -5,6 +5,7 @@
  */
 import type { OrganizationSector } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
+import { examplesOf } from "../examples/marks.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -42,16 +43,17 @@ export function cachedSector(sql: Tx, tenantId: string, now = Date.now()): Promi
 /**
  * An assistant created from a template for one sector (1.0.55, TemplateDef.sector) sets the organization's sector when it is
  * the organization's first assistant and no person chose the sector in Settings (`sector_chosen_at`). Run it in the
- * transaction that creates the assistant: "first" means no other assistant of the organization was saved before this one
+ * transaction that creates the assistant: "first" means no other assistant of the organization, the installation's examples aside, was saved before this one
  * is, so of two created at once each counts as first. Whether it changed: the caller forgets the cached sector after the
  * commit (forgetSector).
  */
 export async function sectorFromTemplate(tx: Tx, tenantId: string, assistantId: string, sector: OrganizationSector | undefined): Promise<boolean> {
   if (!sector) return false;
+  const examples = await examplesOf(tx, tenantId);
   const changed = await tx<{ id: string }[]>`
     UPDATE tenants SET sector = ${sector}
     WHERE id = ${tenantId} AND sector IS DISTINCT FROM ${sector} AND sector_chosen_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM assistants WHERE tenant_id = ${tenantId} AND id <> ${assistantId})
+      AND NOT EXISTS (SELECT 1 FROM assistants WHERE tenant_id = ${tenantId} AND id <> ${assistantId} AND id <> ALL(${[...examples.ids]}::text[]))
     RETURNING id`;
   return changed.length > 0;
 }

@@ -1,7 +1,7 @@
 /**
  * What a crawled source remembers between syncs (knowledge_sources.sync_state): written by the sync
  * (ingest.ts), and partly shown with the source (store.ts). List sources (`api`, `sitemap` for a sitemap.xml
- * or llms.txt) keep the measure of their list and a list a sync refused; every crawled source keeps why its last
+ * or llms.txt, `website`) keep the measure of their list and a list a sync refused; every crawled source keeps why its last
  * sync read it only in part.
  */
 import type { ShorterList, SourceSyncNote } from "@m-ai-a/protocol";
@@ -32,24 +32,35 @@ export interface ApiSyncState {
    * the settings it read with (apiScopeKey).
    */
   partial?: { scope: string; notes: SourceSyncNote[] };
+  /**
+   * Websites: a person corrected the start address and documents were outside the new one (set by the save,
+   * sources.ts). They are removed only once somebody accepts the list, or found again; until then this stays.
+   */
+  outside?: boolean;
+  /** With `outside`: the address those documents were read under. */
+  oldUrl?: string;
+  /** Somebody accepted a shorter list for the last sync, and it removed what is gone: how many documents (also when the list was no longer shorter). */
+  acceptedRemoved?: number;
 }
 
-/** Sources that read a list (an API's items, a sitemap's or llms.txt's pages): the shorter-list guard protects them. */
-export const isListSource = (type: string): boolean => type === "api" || type === "sitemap";
+/** Sources that read a list (an API's items, a sitemap's or llms.txt's pages, the pages a website leads to): the shorter-list guard protects them. */
+export const isListSource = (type: string): boolean => type === "api" || type === "sitemap" || type === "website";
 
 /** An llms.txt index, read as a markdown list of links (a `sitemap` source at such an address). */
 export const isLlmsTxt = (url: string): boolean => /\/llms(-full)?\.txt$/i.test(new URL(url).pathname);
 
-/** What lists a list source's items: an API, a sitemap or an llms.txt index (null for other sources). */
+/** What lists a list source's items: an API, a sitemap, an llms.txt index or the website itself (null for other sources). */
 export function listedBy(source: Pick<SourceRow, "type" | "url">): ShorterList["listedBy"] | null {
   if (source.type === "api") return "api";
   if (source.type === "sitemap") return isLlmsTxt(source.url!) ? "llms_txt" : "sitemap";
-  return null;
+  return source.type === "website" ? "website" : null;
 }
 
-/** The item count of the last good sync is compared only while the address, settings and item limit stay the same. */
-export function apiScopeKey(source: Pick<SourceRow, "url" | "config" | "max_pages">): string {
-  return sha256Hex(JSON.stringify([source.url, source.config, source.max_pages]));
+/** The item count of the last good sync is compared only while the address, settings, item limit and folders left out stay the same. */
+export function apiScopeKey(source: Pick<SourceRow, "url" | "config" | "max_pages" | "left_out_folders">): string {
+  const key = [source.url, source.config, source.max_pages];
+  // Added only when there are some, so what syncs left before 1.0.59 stays valid.
+  return sha256Hex(JSON.stringify(source.left_out_folders?.length ? [...key, [...source.left_out_folders].sort()] : key));
 }
 
 const isCount = (v: unknown) => Number.isInteger(v) && (v as number) >= 0;
@@ -81,7 +92,7 @@ export function listBaseline(state: ApiSyncState | null | undefined, scope: stri
  * refusal whose acceptance a sync applies (its counts and the digest of what it removes: see acceptanceOf) is shown
  * and accepted: one stored without them (by an unreleased build) is none, and the next sync refuses the list again.
  */
-export function refusedState(source: Pick<SourceRow, "type" | "url" | "config" | "max_pages" | "sync_state">): RefusedList | null {
+export function refusedState(source: Pick<SourceRow, "type" | "url" | "config" | "max_pages" | "left_out_folders" | "sync_state">): RefusedList | null {
   if (!isListSource(source.type)) return null;
   const refused = (source.sync_state as ApiSyncState | null | undefined)?.refused;
   if (!refused || refused.scope !== apiScopeKey(source)) return null;
@@ -95,26 +106,28 @@ export function refusedState(source: Pick<SourceRow, "type" | "url" | "config" |
  * settings it was read with), and stays the same when a later sync refuses the same list again.
  */
 export function shorterListId(sourceId: string, refused: RefusedList): string {
-  return sha256Hex(JSON.stringify([sourceId, refused.scope, refused.digest, refused.items, refused.lastComplete, refused.held, refused.toRemove])).slice(0, 32);
+  return sha256Hex(JSON.stringify([sourceId, refused.scope, refused.digest, refused.items, refused.lastComplete, refused.held, refused.toRemove, ...(refused.outside ? [refused.outside] : [])])).slice(0, 32);
 }
 
 /**
  * Why the last sync read the source only in part (pages left unread, or read only in part), while the source is read
  * with the settings that read it and no other sync is queued or under way (those decide again); none otherwise.
  */
-export function syncNotes(source: Pick<SourceRow, "status" | "url" | "config" | "max_pages" | "sync_state">): SourceSyncNote[] {
+export function syncNotes(source: Pick<SourceRow, "status" | "url" | "config" | "max_pages" | "left_out_folders" | "sync_state">): SourceSyncNote[] {
   const partial = (source.sync_state as ApiSyncState | null | undefined)?.partial;
   if (source.status !== "succeeded" || !partial || partial.scope !== apiScopeKey(source) || !Array.isArray(partial.notes)) return [];
   return partial.notes.filter((n) => {
     if (n.code === "sitemap_unread" || n.code === "start_unread") return typeof n.params?.url === "string";
+    if (n.code === "robots_closed") return isCount(n.params?.count) && typeof n.params?.url === "string";
     if (n.code === "pages_unread" || n.code === "pages_cut" || n.code === "gone_removed") return isCount(n.params?.count);
     return (n.code === "page_limit" || n.code === "sitemap_files") && isCount(n.params?.limit);
   });
 }
 
 /** What the source shows of the list the last sync refused (see refusedState). */
-export function refusedList(source: Pick<SourceRow, "id" | "type" | "url" | "config" | "max_pages" | "sync_state">): ShorterList | null {
+export function refusedList(source: Pick<SourceRow, "id" | "type" | "url" | "config" | "max_pages" | "left_out_folders" | "sync_state">): ShorterList | null {
   const refused = refusedState(source);
+  const { oldUrl } = (source.sync_state as ApiSyncState | null | undefined) ?? {};
   return (
     refused && {
       id: shorterListId(source.id, refused),
@@ -123,7 +136,14 @@ export function refusedList(source: Pick<SourceRow, "id" | "type" | "url" | "con
       held: refused.held,
       toRemove: refused.toRemove,
       titles: refused.titles,
+      ...(refused.outside ? { outside: refused.outside, ...(typeof oldUrl === "string" && oldUrl !== source.url ? { oldUrl } : {}) } : {}),
       listedBy: listedBy(source)!,
     }
   );
+}
+
+/** How many documents the last sync removed after somebody accepted its shorter list; null when nobody did or the list could not be applied, and until it ends. */
+export function acceptedRemoved(source: Pick<SourceRow, "status" | "sync_state">): number | null {
+  const n = (source.sync_state as ApiSyncState | null | undefined)?.acceptedRemoved;
+  return source.status === "succeeded" && isCount(n) ? n! : null;
 }

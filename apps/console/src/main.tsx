@@ -9,6 +9,7 @@ import { applyMenuWidth } from "@m-ai-a/ui/lib/menu-width";
 import { applyTheme, askForFonts, savedTheme } from "@m-ai-a/ui/lib/theme";
 import { CATALOGS } from "./i18n";
 import { lazyFile } from "./lazyFile";
+import { queryCache } from "./live/keep";
 import { ThemeProvider } from "./prefs";
 import { router } from "./router";
 import { ApiError } from "./session/api";
@@ -34,6 +35,7 @@ askForFonts();
 watchVersion();
 
 const queryClient = new QueryClient({
+  queryCache: queryCache(),
   defaultOptions: {
     queries: {
       // A refusal is not retried; a network or server error twice.

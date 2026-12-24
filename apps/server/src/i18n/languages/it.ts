@@ -182,10 +182,11 @@ export default {
     greeting: "Come posso essere d'aiuto?",
     disclaimer: "Questo è un assistente basato sull'intelligenza artificiale, che può commettere errori: verificare le informazioni importanti.",
   },
+  earlierSeedSuggestions: [["Come si inserisce l'assistente in un sito?", "Come funzionano gli utenti autenticati?", "Quali modelli di IA sono supportati?"]],
   seed: {
     assistantName: "Assistente",
     greeting: "Salve! Sono qui per rispondere a domande su questo prodotto.",
-    suggestions: ["Come si inserisce l'assistente in un sito?", "Come funzionano gli utenti autenticati?", "Quali modelli di IA sono supportati?"],
+    suggestions: ["Come si inserisce l'assistente in un sito?", "Come fa l'assistente a riconoscere gli utenti autenticati sul sito?", "Quali modelli di IA sono supportati?"],
     disclaimer: "Le risposte sono generate dall'intelligenza artificiale e possono contenere errori. Verificare le informazioni importanti.",
   },
   seedNames: { organization: "La mia organizzazione", widget: "Widget di prova", source: "Guida introduttiva (prova)" },

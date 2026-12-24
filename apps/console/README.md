@@ -82,6 +82,35 @@ What the tests check:
 A page reads its address's parameters with `useSearch({ strict: false })`; `?days=` (the period of a page with
 figures) is checked by the route (`src/period.ts`).
 
+## When reading again fails
+
+What is on the screen stays, with what is being written in it: a page or a dialog says a query's error only when it has
+nothing to show (`isError && !data`, never `isError` alone), and a list with «Load more» says a refused page beside its
+button. The server's own 403 or 404 drops what was read (`queryCache`, `src/live/keep.ts`), so the error shows then too.
+
+## Pages that keep up by themselves
+
+A page that shows what visitors do says so with `useKept` (`src/live/keep.ts`): how to read again what it shows, which
+events of the inbox's stream concern it, and how often to look besides. The rest is the same for every page: one round at
+a time, nothing while the tab is hidden or a press is on its way, one reading when it is seen again, waits that grow
+while the server refuses. Conversations, an open conversation and Overview use it.
+
+- Whether it is on is said by the data (`standingOf`), never by the query's status: a page left open goes on after a failure
+  of any kind, and one that could not be read as it opened is asked again (`useAgain` for a card beside the page's own
+  reading, whenever it failed). Only the server's own 401, 403 or 404 ends it.
+- Between the answer and the drawing, the reading waits for `still()`: nothing moves under a press that began meanwhile.
+- When a person's sites change, `session.tsx` (`readAgain`) reads again or drops every query. What a page keeps in its own
+  state besides (a question in an open dialog) is the page's to drop: `useSees` changes with it. A page that goes on showing
+  its last answer while another period or other filters are read uses `useLastShown`, not the library's
+  `keepPreviousData`, which brings back what was dropped.
+- The tabs of a person share one stream (`src/live/inbox.ts`), those of the classic console too: the name of the lock and
+  of the channel and what is said on it are the same as in `static/admin/lib/waiting.js`. Change them in both, and so that
+  a tab of the version before still understands.
+- What was read is put in the page's own query (`setQueryData`), never read again with `refetch`: a failure leaves the page as
+  it is, and no «loading» state comes back.
+- Rows come and go only while nobody is at them (`handAt`), and the line being read stays where it is (`holdLine`), both in
+  `src/live/hand.ts`.
+
 ## Checks
 
 ```sh

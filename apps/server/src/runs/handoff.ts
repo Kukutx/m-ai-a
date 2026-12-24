@@ -2,10 +2,11 @@ import type { HandoffCard, HandoffContactLeft, HandoffResult, OperatorHours, Pag
 import type { Logger } from "pino";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
-import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, identityClosure, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow, type Owner } from "../db/store.js";
+import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, identityClosure, operatorOnline, requestNumberOf, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow, type Owner } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { tokensGone } from "../platform/tokenCeiling.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
+import { noteUse } from "../examples/marks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
 import { queueEscalation } from "../inbox/escalation.js";
 import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
@@ -334,9 +335,10 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (from) {
-      // The visitor's change (1.0.56): the same request, at its place, in the other group's queue.
+      // The visitor's change (1.0.56): the same request, at its place, in the other group's queue; as after a move by a
+      // person, not closed from a page read before (assignment_rev).
       [row] = await tx<ConversationRow[]>`
-        UPDATE conversations SET team_id = ${group?.id ?? null}, handoff_notified_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, updated_at = now()
+        UPDATE conversations SET team_id = ${group?.id ?? null}, handoff_notified_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, assignment_rev = assignment_rev + 1, updated_at = now()
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (conv.due || p.contact) {
@@ -380,6 +382,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     return { at: (row ?? conv).handoff_at, expires, notify: row ?? null, waiting, taken: false };
   });
   if (state === "none") return null;
+  // What a conversation that went to a person says of its widget outlives it (examples/marks.ts).
+  if (typeof state === "object" && state?.notify) await noteUse(sql, d.widgetId).catch((err: unknown) => deps.log.warn({ err }, "the use of an example could not be noted"));
   const { group, team, hours, status, outside } = d;
   const { assigned, from, stays } = d.to;
   const words = async (): Promise<CardWords> => ({ language: language.language, address: addressOf(p.assistant), sector: await cachedSector(sql, p.tenantId) });
@@ -504,6 +508,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   await emitWebhook(sql, p.tenantId, "handoff.requested", {
     // The conversation's own, as its other webhooks and the Inbox: the site may have another assistant now.
     conversation: { id: p.conversationId, widgetId: open.widget_id, assistantId: open.assistant_id, title: open.title },
+    // Its number in the organization, as colleagues say it.
+    requestNumber: await requestNumberOf(sql, p.conversationId),
     subject: p.subject,
     trigger: p.trigger,
     // The open request's reason and time, also when the team is reminded of it.

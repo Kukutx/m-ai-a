@@ -1,5 +1,7 @@
 import type { Sql } from "../db/pool.js";
 import { DEDUPE_DAYS } from "../channels/timing.js";
+import { eraseWordsLeft } from "./audit.js";
+import { noteUse } from "../examples/marks.js";
 
 /**
  * Permanently delete conversations past their tenant's retention period
@@ -17,6 +19,7 @@ export interface RetentionOptions {
 
 export async function purgeExpired(sql: Sql, defaultDays: number, opts: RetentionOptions = {}): Promise<number> {
   let total = 0;
+  await noteUse(sql);
   for (let i = 0; i < PURGE_BATCHES; i++) {
     // One in use at this moment is left to the next pass: waiting for it with others locked could wait for ever.
     const rows = await sql`
@@ -74,6 +77,16 @@ export async function purgeExpired(sql: Sql, defaultDays: number, opts: Retentio
   // Images uploaded but never sent with a question.
   await sql`DELETE FROM attachments WHERE message_id IS NULL AND created_at < now() - interval '24 hours'`;
   await sql`DELETE FROM jobs WHERE status IN ('succeeded', 'failed') AND updated_at < now() - interval '30 days'`;
+  // A delivery that ended holds no body (jobs.ts): those ended under an earlier version lose it here.
+  for (let i = 0; i < PURGE_BATCHES; i++) {
+    const { count } = await sql`
+      UPDATE jobs SET payload = payload - 'body' WHERE id = ANY(ARRAY(
+        SELECT id FROM jobs WHERE type = 'deliver_webhook' AND status IN ('succeeded', 'failed') AND payload ? 'body'
+        LIMIT ${PURGE_BATCH} FOR UPDATE SKIP LOCKED))`;
+    if (count < PURGE_BATCH) break;
+  }
+  // What earlier versions wrote of a conversation in the audit log goes with it.
+  for (let i = 0; i < PURGE_BATCHES; i++) if ((await eraseWordsLeft(sql, PURGE_BATCH)) < PURGE_BATCH) break;
   // Live events are only needed while clients are connected; the messages themselves stay.
   await sql`DELETE FROM conversation_events WHERE created_at < now() - interval '7 days'`;
   // Channels: incoming rows only stop a provider's repeated call (their text is already in the conversation), and a

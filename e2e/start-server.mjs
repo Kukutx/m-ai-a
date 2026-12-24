@@ -50,19 +50,30 @@ env.GUIDE_DIR = guide;
 // The Mascot style's pictures of this installation (mascot-look.spec.js serves them with page.route).
 for (const [k, file] of [["BUTTON", "button.svg"], ["BUTTON_MOVING", "button-moving.svg"], ["HEADER", "mark.svg"], ["MESSAGE", "mark-small.svg"], ["WELCOME", "welcome.svg"]])
   env[`WIDGET_MASCOT_${k}`] = `https://images.example.test/mascot-${file}`;
+// The address of a server set up as install.sh does it (e2e/preview.js, `installed`): behind https, with the guide and
+// its notes as they are, the seed as it runs there, and the first run still to do.
+const asInstalled = process.env.E2E_AS_INSTALLED;
+if (asInstalled) {
+  Object.assign(env, { PUBLIC_BASE_URL: asInstalled, TRUST_PROXY: "true" });
+  delete env.GUIDE_DIR;
+}
 for (const k of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OLLAMA_BASE_URL", "EMBEDDINGS_BASE_URL", "RERANK_BASE_URL", "LOCAL_EMBEDDINGS", "MODELS_CONFIG"]) delete env[k];
 
-// Without the demo gallery a new installation gets: the tests keep one assistant and widget (demo.spec.js gives the page its sites).
-const seeded = execFileSync(process.execPath, [join(server, "dist", "cli", "seed.js"), "--no-demo-gallery"], { env, encoding: "utf8" });
+// Never the example sites: the tests keep one assistant and widget (demo.spec.js gives the page its sites).
+const seeded = execFileSync(process.execPath, [join(server, "dist", "cli", "seed.js"), ...(asInstalled ? [] : ["--no-demo-gallery"])], { env, encoding: "utf8" });
 const adminKey = /\bga_admin_\S+/.exec(seeded)?.[0];
 const widgetId = /\/demo\?widget=(wgt_\w+)/.exec(seeded)?.[1];
 // The output holds the admin key and widget secrets, so it is not repeated in the error.
 if (!adminKey || !widgetId) throw new Error(`the seed output has no ${adminKey ? "demo widget link" : "admin key"}; check apps/server/src/cli/seed.ts`);
 writeFileSync(join(root, "e2e", `.seed${suffix}.json`), JSON.stringify({ adminKey, widgetId }), { mode: 0o600 });
-// The tests start past the first run, whose card asks the language and the organization's name (the server's tests cover it).
-const db = postgres(url.href, { max: 1, onnotice: () => {} });
-await db`INSERT INTO instance_settings (key, value) VALUES ('installation', '{"setUp": true}') ON CONFLICT (key) DO NOTHING`;
-await db.end();
+// The other tests start past the first day (first-day.spec.js): the first run done, whose card asks the language and the
+// organization's name, and the first setup's assistant, widget and source the organization's own, no longer examples.
+if (!asInstalled) {
+  const db = postgres(url.href, { max: 1, onnotice: () => {} });
+  await db`INSERT INTO instance_settings (key, value) VALUES ('installation', '{"setUp": true}') ON CONFLICT (key) DO NOTHING`;
+  await db`UPDATE instance_settings SET value = value || '{"items": {}}' WHERE key = 'examples'`;
+  await db.end();
+}
 
 const child = spawn(process.execPath, [join(server, "dist", "main.js")], { env, stdio: "inherit" });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));

@@ -495,14 +495,18 @@ function confirmDialog(widgetId, item) {
   });
 }
 
+/** What is open before publishing, in the same words wherever it is said: the check, the end of Quick setup, Getting started. */
+export const leftToPublish = (n) => plural(n, tx("Before publishing, 1 item is left."), tx("Before publishing, {0} items are left.", fmtNumber(n)));
+
 /**
  * The list of one widget's items; `refresh` reloads it after a confirmation. `here`: the page it is shown on (in one of
  * its dialogs), whose items get no link to it: the person is there already. `inPlace(item)`: for an item fixed in the
  * form the list is shown over, { text, go }: its link keeps its address but acts there (go), so nothing typed is lost.
  * `openOnly`: just what holds back publishing (the open blocking items), then how many pieces of advice there are and a
- * link to the whole check, which lists them too (Quick setup, where the code comes after it).
+ * link to the whole check, which lists them too (Quick setup, where the code comes after it). `summary` false: whoever
+ * shows the list says its state itself.
  */
-export function readinessPanel(r, refresh, { here = null, inPlace = null, openOnly = false } = {}) {
+export function readinessPanel(r, refresh, { here = null, inPlace = null, openOnly = false, summary: summed = true } = {}) {
   const canWrite = allowed("config:write");
   const titles = TITLES();
   const pages = PAGES();
@@ -511,7 +515,7 @@ export function readinessPanel(r, refresh, { here = null, inPlace = null, openOn
   const advice = count && !openOnly ? h("span", { class: "rd-note", text: gap() + count }) : null;
   const summary = r.ready
     ? h("p", { class: "rd-summary ok" }, h("strong", { text: tx("Ready: nothing blocking is open.") }), advice)
-    : h("p", { class: "rd-summary bad" }, h("strong", { text: plural(r.open.blocking, tx("Not ready: 1 blocking item is open."), tx("Not ready: {0} blocking items are open.", r.open.blocking)) }), advice);
+    : h("p", { class: "rd-summary bad" }, h("strong", { text: leftToPublish(r.open.blocking) }), advice);
   const row = (item) => {
     const [cls, label] = item.state === "todo" ? states[item.later ? "later" : item.severity] : states[item.state];
     const href = fixHref(item.fix, item.id);
@@ -575,7 +579,7 @@ export function readinessPanel(r, refresh, { here = null, inPlace = null, openOn
   return h(
     "section",
     { class: "readiness", "aria-label": tx("Readiness check") },
-    summary,
+    summed ? summary : null,
     listed.length ? h("ul", { class: "rd-list" }, listed.map(row)) : null,
     openOnly ? h("p", { class: "small" }, count ? count + gap() : null, h("a", { href: `#/widgets?readiness=${encodeURIComponent(r.widgetId)}`, text: tx("See the whole check") })) : null,
     later.length ? laterGroup(later.map(row)) : null,
@@ -597,14 +601,16 @@ function laterGroup(rows) {
 
 /**
  * A box that loads and shows the readiness of one widget, and reloads itself after a confirmation. Its `loaded`
- * settles once the first check (or its error) is shown. `here`, `inPlace`, `openOnly`: as for readinessPanel.
+ * settles once the first check (or its error) is shown. `told(r)`: gets each answer and says its state, which the list
+ * then leaves out. `here`, `inPlace`, `openOnly`: as for readinessPanel.
  */
-export function readinessBox(widgetId, options = {}) {
+export function readinessBox(widgetId, { told = null, ...options } = {}) {
   const box = h("div", { class: "rd-box", "aria-busy": "true" }, h("p", { class: "muted small", text: tx("Checking…") }));
   const load = async () => {
     try {
       const r = await readinessOf(widgetId);
-      box.replaceChildren(readinessPanel(r, load, options));
+      told?.(r);
+      box.replaceChildren(readinessPanel(r, load, { ...options, summary: !told }));
     } catch (err) {
       box.replaceChildren(errorNotice(err));
     } finally {

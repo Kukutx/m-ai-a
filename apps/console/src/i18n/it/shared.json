@@ -95,6 +95,8 @@
   "Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the API in full.": "Vengono eliminati esattamente questi documenti, oppure nessuno: nessuno se a quel punto l'aggiornamento ne eliminerebbe altri, o non riesce a leggere l'API per intero.",
   "Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole list.": "Vengono eliminati esattamente questi documenti, oppure nessuno: nessuno se a quel punto l'aggiornamento ne eliminerebbe altri, o non riesce a leggere l'elenco per intero.",
   "Export CSV": "Esporta CSV",
+  "Example": "Esempio",
+  "Made by the installation to try the product. It becomes yours when you change it.": "Creato dall'installazione per provare il prodotto. Se lo modifichi diventa tuo.",
   "Fast": "Veloce",
   "Files": "File",
   "Files cannot be added here.": "Qui non si possono aggiungere file.",

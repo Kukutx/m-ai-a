@@ -381,6 +381,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         testRun: p.testRun,
         conversationId: null,
         settings: official,
+        sourceIds: a.source_ids,
         alias: officialAlias,
         modelAlias: a.model_alias,
         sources,

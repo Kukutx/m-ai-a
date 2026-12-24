@@ -13,6 +13,7 @@ const conversation = (o: Partial<ExportedConversation> = {}): ExportedConversati
   subjectId: "anon:visitor-1",
   subjectKind: "anonymous",
   title: "Cambio di residenza",
+  requestNumber: 128,
   createdAt: "2026-12-14T09:00:00.000Z",
   messages: [
     { id: "msg_1", role: "user", content: "=1+1 come cambio la residenza?", feedback: null, feedbackComment: null, status: "complete", author: null, createdAt: "2026-12-14T09:00:00.000Z" },
@@ -28,20 +29,20 @@ describe("conversations CSV", () => {
     const rows = conversationCsvRows(conversation(), "comma");
     expect(rows).toHaveLength(3);
     expect(rows[0]).toBe(
-      '"conv_1","Cambio di residenza","2026-12-14T09:00:00.000Z","wgt_1","ast_1","anon:visitor-1","anonymous","msg_1","2026-12-14T09:00:00.000Z","visitor",,"\'=1+1 come cambio la residenza?","complete",,,false',
+      '"conv_1","Cambio di residenza","2026-12-14T09:00:00.000Z","wgt_1","ast_1","anon:visitor-1","anonymous","msg_1","2026-12-14T09:00:00.000Z","visitor",,"\'=1+1 come cambio la residenza?","complete",,,false,128',
     );
     // The assistant's answer, rated not helpful with a comment, that offered a person; a line break stays in its cell.
-    expect(rows[1]).toContain('"assistant",,"Serve il modulo ""A"", poi\nlo consegni.","complete","not_helpful","Manca l\'orario",true');
+    expect(rows[1]).toContain('"assistant",,"Serve il modulo ""A"", poi\nlo consegni.","complete","not_helpful","Manca l\'orario",true,128');
     // A reply a person of the team wrote from the inbox: by name.
-    expect(rows[2]).toContain('"team","Anna Rossi","Ti richiamo io.","complete","helpful",,false');
+    expect(rows[2]).toContain('"team","Anna Rossi","Ti richiamo io.","complete","helpful",,false,128');
     for (const row of rows) expect(row.split('","').length).toBeGreaterThan(1);
   });
 
   it("separates with semicolons for such spreadsheets, and writes no row for a conversation without messages", () => {
     expect(conversationsCsvHead("semicolon")).toBe(CONVERSATIONS_CSV_HEAD.join(";"));
-    const [first] = conversationCsvRows(conversation({ title: null }), "semicolon");
+    const [first] = conversationCsvRows(conversation({ title: null, requestNumber: null }), "semicolon");
     expect(first!.startsWith('"conv_1";;"2026-12-14T09:00:00.000Z";"wgt_1";')).toBe(true);
-    expect(first!.endsWith(';"complete";;;false')).toBe(true);
+    expect(first!.endsWith(';"complete";;;false;')).toBe(true);
     expect(conversationCsvRows(conversation({ messages: [] }), "comma")).toEqual([]);
   });
 
@@ -70,8 +71,8 @@ describe("conversations CSV", () => {
       feedbackComment: formula("rating_comment"),
     };
     const [row] = conversationCsvRows({ ...c, messages: [message] }, "comma");
-    // In the header's order, each cell quoted with the apostrophe that makes it text; the export's own two as they are.
-    expect(row!.split(",")).toEqual(CONVERSATIONS_CSV_HEAD.map((column) => (column === "written_by" ? '"team"' : column === "offered_person" ? "false" : `"'${formula(column)}"`)));
+    // In the header's order, each cell quoted with the apostrophe that makes it text; the export's own three as they are.
+    expect(row!.split(",")).toEqual(CONVERSATIONS_CSV_HEAD.map((column) => (column === "written_by" ? '"team"' : column === "offered_person" ? "false" : column === "request_number" ? "128" : `"'${formula(column)}"`)));
   });
 
   it("keeps every text that starts like a formula from running", () => {

@@ -121,7 +121,7 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
         </DialogHeader>
         {suites.isPending ? (
           <Skeleton className="h-40 w-full" />
-        ) : suites.isError ? (
+        ) : suites.isError && !suites.data ? (
           <LoadError title={t("The test sets could not be loaded")} error={suites.error} retry={() => void suites.refetch()} />
         ) : !list.length ? (
           <p>
@@ -243,7 +243,7 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
         </DialogHeader>
         {assistants.isPending ? (
           <Skeleton className="h-40 w-full" />
-        ) : assistants.isError ? (
+        ) : assistants.isError && !assistants.data ? (
           <LoadError title={t("The assistants could not be loaded")} error={assistants.error} retry={() => void assistants.refetch()} />
         ) : !a ? (
           <p>

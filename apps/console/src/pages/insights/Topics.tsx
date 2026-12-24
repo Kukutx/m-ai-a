@@ -87,7 +87,7 @@ export function Topics({ days }: { days: number }) {
           {analyze.isError ? <ErrorNotice error={analyze.error} /> : null}
           {reports.isPending ? (
             <Skeleton className="h-32 w-full" />
-          ) : reports.isError ? (
+          ) : reports.isError && !reports.data ? (
             <LoadError title={t("The topics could not be loaded")} error={reports.error} retry={() => void reports.refetch()} />
           ) : done ? (
             <Report report={done} days={days} />

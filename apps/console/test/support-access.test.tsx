@@ -27,7 +27,6 @@ const { AnswersDialog } = await import("../src/pages/knowledge/answers/AnswersDi
 const { Topics } = await import("../src/pages/insights/Topics");
 const { AddSuggestionDialog, AddToTestSetDialog } = await import("../src/pages/insights/dialogs");
 const { Transcript } = await import("../src/pages/conversations/Transcript");
-const { SetupCard } = await import("../src/pages/overview/SetupCard");
 const { ReadinessList } = await import("../src/readiness/ReadinessList");
 const { WidgetsPage } = await import("../src/pages/widgets/WidgetsPage");
 const { pagesToPrefetch } = await import("../src/pages/PageLoader");
@@ -73,7 +72,6 @@ const readiness = (over: object) =>
   }) as WidgetReadiness;
 const confirmed = { state: "confirmed", confirmation: { by: "Ada", at, note: null, outdated: true } };
 const widget = { id: "w1", name: "Website", assistantId: "a1", allowedOrigins: [], paused: false };
-const facts = { models: [], sources: [], assistants: [], widgets: [], usage30: { runs: 0 } } as unknown as React.ComponentProps<typeof SetupCard>["facts"];
 const waiting = { id: "c1", title: "A permit", subjectId: "anon:1", subjectKind: "anonymous", mode: "ai", waitingSince: at, createdAt: at, updatedAt: at } as unknown as AdminConversation;
 
 /** `there`: what both see, waited for first; `offered`: the customer's own people only; `said`: the provider's support access only. */
@@ -94,13 +92,11 @@ const TABLE: { name: string; ui: () => React.ReactNode; server?: Record<string, 
     offered: [["button", /^Export CSV$/]],
   },
   { name: "an analysis of the topics", ui: () => <Topics days={7} />, server: { "/v1/admin/insights/topics": { items: [] } }, there: /^No analysis yet\.$/, offered: [["button", /^Analyze the last 7 days$/]] },
-  { name: "the quick setup", ui: () => <SetupCard facts={facts} />, there: /^Getting started/, offered: [["link", /^Quick setup/]], said: "For the customer's own people: Add your site to a widget" },
-  { name: "the way to the first questions", ui: () => <SetupCard facts={facts} />, there: /^Getting started/, offered: [], said: "Open the customer's site and ask something." },
-  { name: "a confirmation", ui: () => <ReadinessList readiness={readiness({ state: "todo", confirmation: null })} />, there: /blocking item is open/, offered: [["button", /^Confirm…$/]] },
+  { name: "a confirmation", ui: () => <ReadinessList readiness={readiness({ state: "todo", confirmation: null })} />, there: /Before publishing, 1 item is left/, offered: [["button", /^Confirm…$/]] },
   {
     name: "a confirmation given again, or withdrawn",
     ui: () => <ReadinessList readiness={readiness(confirmed)} />,
-    there: /blocking item is open/,
+    there: /Before publishing, 1 item is left/,
     offered: [["button", /^Update the confirmation…$/], ["button", /^Withdraw$/]],
   },
   { name: "the first widget", ui: () => <WidgetsPage />, server: { "/v1/admin/widgets": [] }, there: /^No widgets yet$/, offered: [["link", /classic console/]], said: "The customer's own people see to it." },

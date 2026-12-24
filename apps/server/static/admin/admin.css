@@ -330,6 +330,7 @@ label.check.parts > code{overflow-wrap:anywhere}
 /* Under a status: a line that says what it means, and its action (a refused list, a read in part). A variable with a default, for the tokens to come. */
 .status-line{margin-top:var(--space-xs,.375rem)}
 .status-line>div+div{margin-top:var(--space-xs,.375rem)}
+.status-line>.badge+div{margin-top:4px}
 .badge{display:inline-block;padding:1px 8px;border-radius:var(--radius-pill);font-size:.75rem;font-weight:500;background:var(--code);color:var(--muted);white-space:nowrap}
 /* Two in a row never touch; a box that spaces its parts itself (a flex row) does so without this. */
 :is(td,li,p,h1,h2,h3,.chain-name)>.badge:has(+.badge){margin-inline-end:6px}
@@ -398,6 +399,12 @@ dialog>.top{flex:none;margin:0;padding:var(--space-4) var(--space-5) var(--space
 dialog>.top h2{margin:0;min-width:0;overflow-wrap:anywhere}
 dialog>.top>.dlg-close{flex:none}
 .dlg-body{--dlg-pad-t:var(--space-4);--dlg-pad-x:var(--space-5);--dlg-pad-b:var(--space-5);flex:1 1 auto;min-height:0;overflow:auto;padding:var(--dlg-pad-t) var(--dlg-pad-x) var(--dlg-pad-b)}
+/* Its words for screen readers scroll with it: else the window itself could scroll, its title and × out of sight. */
+.dlg-body{position:relative}
+/* A window in the place of the one it was opened from (an answer's details, then a source's document): one dark layer and
+   one ×. The one under it is there again when it closes. */
+dialog[open]:has(~dialog.dlg-alone[open]){visibility:hidden}
+dialog[open]:has(~dialog.dlg-alone[open])::backdrop{display:none}
 /* A field the browser or the console focuses (a refused save) stops with its name above it, not right under the
    dialog's head with its name hidden; a field already in view stays where it is, and a heading brought to the top
    stays at the top. The settings window keeps its own room (sf-main). */
@@ -898,6 +905,13 @@ dialog.xwide{width:min(1240px,calc(100vw - 32px))}
 .thumb-file{display:inline-flex;align-items:center;gap:4px;max-width:260px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--bg);color:inherit;font:inherit;font-size:.8125rem;cursor:pointer}
 .thumb-file b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .steps{margin:0;padding-left:20px;display:grid;gap:8px}.steps li.done{color:var(--muted)}
+/* Getting started: the installation's examples, after the steps, and the list of what goes with them. */
+.examples-offer{margin-top:var(--space-3)}
+.steps+.examples-offer{padding-top:var(--space-3);border-top:1px solid var(--border)}
+.examples-offer p{margin:0 0 var(--space-2)}
+.confirm>.examples-list{margin-bottom:18px}
+.examples-list dl{margin:0 0 var(--space-2)}.examples-list dt{font-weight:600}.examples-list dd{margin:0 0 var(--space-2);color:var(--muted);overflow-wrap:anywhere}
+.confirm>.examples-list p{margin:0 0 var(--space-2)}.examples-list ul{margin:0 0 var(--space-2);padding-inline-start:20px}
 /* overview: outcome tiles, daily chart, what needs a person */
 a.kpi{color:inherit;text-decoration:none;transition:border-color .12s}
 @media (hover:hover){a.kpi:hover{border-color:var(--border-strong)}}
@@ -1098,6 +1112,12 @@ dialog>.top .dlg-sub{margin:2px 0 0;color:var(--muted);font-size:.875rem;line-he
 .row.end{justify-content:flex-end}
 .confirm p{margin:4px 0 18px;line-height:1.5;overflow-wrap:anywhere}
 .confirm .addr wbr{display:inline}
+/* The buttons stay in view under details longer than the window, with a line over them while there is more to read. A
+   sticky box stops at the window's own room below, which these fill: nothing is read under them. The question reaches
+   the window's sides, as the line does: nothing in it is wider than it. */
+.confirm{margin-inline:calc(-1*var(--dlg-pad-x));padding-inline:var(--dlg-pad-x)}
+.confirm>.row.end{position:sticky;bottom:calc(-1*var(--dlg-pad-b));margin:calc(-1*var(--space-3)) calc(-1*var(--dlg-pad-x)) calc(-1*var(--dlg-pad-b));padding:var(--space-3) var(--dlg-pad-x) var(--dlg-pad-b);background:var(--panel);animation:more-above linear both;animation-timeline:scroll(nearest)}
+@keyframes more-above{0%,99%{box-shadow:0 -1px 0 var(--border)}100%{box-shadow:none}}
 /* Under the Resume question: what stays on the start screen (a lead, the notice in a box, other languages' notices),
    then where to remove it; the usual gap above the buttons. */
 .notice-stays{margin-bottom:18px}
@@ -1388,6 +1408,80 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    (1024 and 768 px), and moves up with a larger browser text size. */
 .row-narrow{display:none}
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
+/* A source's documents (views/sourcePages.js): the list, a document's text and the folders of its site in one dialog, which
+   keeps its place and its size from opening to closing, whatever it holds. */
+dialog.sp-dialog{height:min(54rem,calc(100vh - 48px));--sp-under:max(24px,(100vh - 54rem) / 2)}
+.sp-dialog>.dlg-body{scrollbar-gutter:stable}
+.sp{padding-bottom:6rem}
+.sp-top{margin-bottom:var(--space-2)}
+@media (min-width:761px){.sp-filters{display:contents}.sp-filters input[type=search]{flex:1 1 14rem;width:auto;min-width:0}}
+/* «Filters» is as wide as the list. A phone's bars come and go: the window takes the height left. */
+@media (max-width:760px){dialog.sp-dialog{height:calc(100vh - 48px);height:calc(100dvh - 48px);margin-block:var(--space-6) auto;--sp-under:24px}.sp{padding-bottom:8rem}.sp-filters{flex:1 1 100%;min-width:0}.sp-addr a{display:block;padding:3px 0}tr.row-fold .sp-state>.badge{display:none}}
+/* A larger text on a small phone: the notice is as tall as six lines. */
+@media (max-width:20em){.sp{padding-bottom:10rem}}
+.sp:has(>:not([hidden]) form>.row.end){padding-bottom:0}
+/* What the list holds: one line, two on a phone, as tall with nothing to say. */
+.sp-line{margin:0 0 var(--space-2);line-height:1.5}
+.sp-line:focus{outline:none}
+.sp-line .link-btn{position:relative;min-height:0;padding:0}
+@media (pointer:coarse){.sp-line .link-btn::after{content:"";position:absolute;inset:-12px 0}}
+.sp-line>.hint-more{vertical-align:middle;margin:-2px 0 0 6px}
+@media (min-width:761px){.sp-line>span:not(:empty)~.sp-beside:not(:empty)::before{content:"· ";margin-inline-start:.35em}.sp-held{display:none}}
+@media (max-width:760px){.sp-line:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto}.sp-line>span{grid-column:1;min-height:1.5em}.sp-line>.hint-more{grid-area:1/2}
+  .sp-line>.sp-beside{grid-row:2}.sp-held{visibility:hidden}}
+.sp-help{margin:0 0 var(--space-3)}
+.sp-help p{margin:0 0 var(--space-1);max-width:70ch}
+/* The short columns take their content's width and the title the rest: a search that finds little moves none of them. */
+@media (min-width:761px){.sp table.fit>*>tr>:not(:first-child){width:1%}}
+.sp-title{overflow-wrap:anywhere;font-weight:600}
+@media (min-width:761px){.sp-opens{cursor:pointer}.sp-opens:hover{text-decoration:underline;text-underline-offset:3px}}
+/* «Do not use» and «Use again» are as wide as each other: the columns stay where they are. */
+.sp td [data-use]{min-width:7rem}
+.sp-gone{visibility:hidden}
+.sp-addr{overflow-wrap:anywhere}
+.sp-state{display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--space-2);margin-top:4px}
+.sp-back{margin-bottom:var(--space-3)}
+.sp-heading{margin:0 0 var(--space-1);overflow-wrap:anywhere}
+.sp-now{margin-top:var(--space-3)}
+.sp-text{max-width:70ch;margin-top:var(--space-3);padding-top:var(--space-2);border-top:1px solid var(--border);overflow-wrap:anywhere}
+.sp-text h4{margin:var(--space-4) 0 var(--space-1);font-size:1rem}
+.sp-table{overflow-x:auto;margin:var(--space-2) 0}
+.sp-table table{border-collapse:collapse}
+.sp-table table tr>:is(td,th){overflow-wrap:normal;min-width:6rem;padding:3px 6px;border:1px solid var(--border);text-align:start;vertical-align:top}
+.sp-table td p{margin:0}
+.sp-folders{list-style:none;margin:var(--space-2) 0 var(--space-4);padding:0;border-top:1px solid var(--border)}
+.sp-folders>li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-2) 0;border-bottom:1px solid var(--border)}
+.sp-folder{min-width:0;overflow-wrap:anywhere}
+.sp-folders .btn{flex:none}
+.sp-another input{flex:1 1 8rem;min-width:0}
+/* What is wrong with the folder, under the box and its button. */
+.sp-another .hint{order:1;flex-basis:100%}
+.passages{margin:var(--space-2) 0 var(--space-1);font-size:.875rem;font-weight:600}
+:is(.sp,.passage-list,.ks-list) .addr wbr{display:inline}
+/* The way from an answer's details to the text of a document it used (views/conversations.js). */
+.passage-text{margin:var(--space-1) 0 var(--space-3)}
+/* The parts of an answer's details. */
+.trace-part:not(:first-child){margin-top:var(--space-4)}
+.trace-part>h3{margin:0 0 6px}
+.passage-text:focus{outline:none}
+/* A site looked at before it is added (views/siteCheck.js). */
+.sc-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-3)}
+.sc-ask .btn{flex:none}
+.sc-out:not(:empty){margin-top:var(--space-3)}
+.sc-out>:last-child{margin-bottom:0}
+.sc-out ul{margin:var(--space-1) 0 0;padding-inline-start:20px}
+.sc-out .notice .btn{margin-top:var(--space-2)}
+/* How many pages would be read: the two sentences share one place, so a folder ticked moves nothing under it. */
+.sc-limit{display:grid}
+.sc-limit>*{grid-area:1/1;margin-block:0}
+.sc-limit>.sc-within{display:grid;align-content:center}
+.sc-limit>.sc-off{visibility:hidden}
+.dlg-body :is(.sc-out,.sp) .notice{margin-inline:0} /* As wide as what is above it, on a phone too. */
+.sc-within:focus{outline:none}
+.sc-out>.sc-limit:not(:last-child){margin-bottom:var(--space-3)}
+.sc-folders>p{margin:0}
+.sc-list{display:grid;gap:var(--space-1);max-height:15rem;overflow-y:auto;margin:-3px;padding:3px} /* The boxes and their focus ring are not cut at its edge. */
+.in-one{white-space:nowrap}
 /* Knowledge's sources in a narrow card on a tablet or a small laptop (phones have their own cards): the last update under
    the status instead of a column of its own, so the list does not scroll sideways. */
 .ks-when{display:none}
@@ -1591,6 +1685,16 @@ tbody tr td{transition:background-color .1s}
 .toast-close{flex:none;font:inherit;font-size:1.25rem;line-height:1;color:inherit;opacity:.75;background:none;border:0;width:32px;height:32px;border-radius:var(--radius-control);cursor:pointer}
 .toast-action:hover,.toast-close:hover{background:color-mix(in srgb,var(--bg) 16%,transparent);opacity:1}
 .toast-action:focus-visible,.toast-close:focus-visible{outline:2px solid var(--bg);outline-offset:1px}
+/* Over the documents window a wide screen has the notice at the window's start, away from the rows' buttons at its end, and
+   just above the window's own foot. */
+@media (min-width:641px){body:has(dialog[open] .sp) .toast-host{inset-inline:calc((100vw - min(900px,100vw - 32px)) / 2 + var(--space-5)) auto;bottom:calc(var(--sp-under,24px) + var(--space-3));max-width:min(27rem,50vw)}}
+/* The question before documents are deleted: a long list scrolls, the buttons under it stay in sight. */
+.al-dialog>.dlg-body{display:flex;flex-direction:column}
+.al-dialog .confirm{display:flex;flex-direction:column;min-height:0}
+.al-dialog .al-details{display:contents}
+.al-dialog :is(.confirm,.al-details)>*{flex:none}
+.al-dialog .al-details>.al-list{flex:0 1 auto;min-height:4.5rem;overflow-y:auto;margin:0 0 var(--space-3);padding-block:2px}
+.al-dialog .confirm p{margin:0 0 var(--space-3)}
 /* On a page with a save bar, above the bar's place at the bottom of the window also while no bar is there, so it does not
    move when one comes or goes. A bar elsewhere, and an open dialog's buttons: lib/saving.js keepOff. */
 body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-3))}
