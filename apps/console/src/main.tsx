@@ -6,7 +6,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { I18nProvider, initialLang } from "@m-ai-a/ui/i18n";
 import { TooltipProvider } from "@m-ai-a/ui/components/tooltip";
 import { applyMenuWidth } from "@m-ai-a/ui/lib/menu-width";
-import { applyTheme, savedTheme } from "@m-ai-a/ui/lib/theme";
+import { applyTheme, askForFonts, savedTheme } from "@m-ai-a/ui/lib/theme";
 import { CATALOGS } from "./i18n";
 import { lazyFile } from "./lazyFile";
 import { ThemeProvider } from "./prefs";
@@ -27,9 +27,10 @@ const ownWay = () => atSupportEntry() || takeLinkToken() !== null;
 const SupportEntry = lazyFile(() => import("./platform/SupportEntry").then((m) => m.SupportEntry), { whole: true });
 const SupportEnded = lazyFile(() => import("./platform/SupportEntry").then((m) => m.SupportEnded), { whole: true });
 
-// Before the first paint: light or dark as the person chose, and the menu as wide as they left it.
+// Before the first paint: light or dark as the person chose, and the menu as wide as they left it; and its fonts on their way.
 applyTheme(savedTheme());
 applyMenuWidth(MENU_KEPT);
+askForFonts();
 watchVersion();
 
 const queryClient = new QueryClient({
