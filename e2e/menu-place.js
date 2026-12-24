@@ -1291,6 +1291,9 @@ export async function placesDuring(page, selector, act) {
   return page.evaluate(() => { window.placeWatch.on = false; return window.placeWatch.seen; });
 }
 
+/** Once what was just done is on the screen: what follows a new size is set between the layout and the paint. */
+export const painted = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
 /** The page beside a panel that starts at `from`: whether it is wider than the window, or ends under the panel, and what of it to press is past the panel's edge, but where it scrolls by itself (a table). */
 export const pageBeside = (page, main, from) =>
   page.locator(main).evaluate((el, from) => {

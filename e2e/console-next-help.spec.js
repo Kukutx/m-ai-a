@@ -1,5 +1,6 @@
 // The new console's Help (1.0.59): the steps it gives, in the dialog they go on in.
 import { clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
+import { painted } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -48,6 +49,7 @@ test("folding and opening the steps leaves the dialog's top where it is, under t
       for (const now of [!shown, shown, !shown]) {
         await page.mouse.click(at.x + 40, at.y + at.height / 2);
         await expect(list, label).toBeVisible({ visible: now });
+        await painted(page);
         const box = await dialog.boundingBox();
         expect(Math.abs(box.y - from.y), `${label}: its top`).toBeLessThanOrEqual(1);
         expect(box.y + box.height, `${label}: its foot`).toBeLessThanOrEqual(height);

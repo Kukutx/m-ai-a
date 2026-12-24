@@ -2,7 +2,7 @@
 // installed (here without a model connection of the organisation's own, so with the guide's own steps), beside a page that
 // stays usable, on a desktop and on a phone with large text; and the notice of what changed in the version installed, once per person.
 import { expect, expectAccessible, openPage, signInAs, test } from "./helpers.js";
-import { pageBeside } from "./menu-place.js";
+import { pageBeside, painted } from "./menu-place.js";
 
 const ask = async (page, question) => {
   const box = page.locator(".help-panel #help-q");
@@ -112,19 +112,19 @@ test("Help says who does what this person's role cannot, and where they see it: 
   await openPage(page, "hours");
   await page.locator(".side .help-open").click();
   const answer = page.locator(".help-panel .help-turn").last();
-  // On the page open.
+  // How it is now, on the page open: where to see it first.
   await ask(page, "siamo aperti sabato?");
-  await expect(answer.locator("p")).toHaveText(["In questa pagina puoi vedere com'è adesso.", "Per «Impostare gli orari di apertura e i giorni di chiusura» chiedi a chi ha il ruolo Proprietario o Amministratore."]);
+  await expect(answer.locator("p")).toHaveText(["In questa pagina puoi vedere com'è adesso.", "Per cambiare qualcosa, chiedi a chi ha il ruolo Proprietario o Amministratore."]);
   await expect(answer.locator("a, button, details")).toHaveCount(0);
-  // On another they open: the way there first.
+  // How to do it, on another they open: who can first, then the way there.
   await ask(page, "Come cambio il colore della chat?");
-  await expect(answer.locator("p").first()).toHaveText("In Widget puoi vedere com'è adesso.");
+  await expect(answer.locator("h4")).toHaveText("Cambiare i colori della chat");
+  await expect(answer.locator("p:not(.help-question)")).toHaveText(["Il tuo ruolo non può farlo. Chiedi a chi ha il ruolo Proprietario o Amministratore.", "In Widget puoi vedere com'è adesso."]);
   await expect(answer.locator("a")).toHaveText(["Apri Widget"]);
-  await expect(answer.locator(".help-why")).toHaveText("Per «Cambiare i colori della chat» chiedi a chi ha il ruolo Proprietario o Amministratore.");
   // On one they do not.
   await ask(page, "come aggiungo un collega");
   await expect(answer.locator("h4")).toHaveText("Aggiungere un collega");
-  await expect(answer.locator(".help-why")).toHaveText("Il tuo ruolo non può farlo. Chiedi a chi ha il ruolo Proprietario o Amministratore.");
+  await expect(answer.locator("p:not(.help-question)")).toHaveText(["Il tuo ruolo non può farlo. Chiedi a chi ha il ruolo Proprietario o Amministratore."]);
   await expect(answer.locator("a, button, details")).toHaveCount(0);
 });
 
@@ -257,6 +257,7 @@ test("folding and opening those steps leaves the window's top where it is, under
       for (const now of [!shown, shown, !shown]) {
         await page.mouse.click(at.x + 40, at.y + at.height / 2);
         await expect(list, label).toBeVisible({ visible: now });
+        await painted(page);
         const box = await dlg.boundingBox();
         expect(Math.abs(box.y - from.y), `${label}: its top`).toBeLessThanOrEqual(1);
         expect(box.y + box.height, `${label}: its foot`).toBeLessThanOrEqual(height);

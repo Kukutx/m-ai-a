@@ -277,7 +277,7 @@ test("the page moves once as Help opens and once as it closes, in both consoles"
 for (const [frame, lines] of [[true, 2], [false, 2], [false, 3]]) {
   test(`with the frame ${frame ? "on" : "off"} and a card of ${lines} lines, pressed again in the same place Help closes, in both consoles`, async ({ page, request }) => {
     const expectClosedAgain = async (where, console) => {
-      for (const [width, height] of [[1526, 790], [1366, 768]]) {
+      for (const [width, height] of [[1526, 790], [1366, 768], [1526, 900]]) {
         await page.setViewportSize({ width, height });
         const label = `${console}, ${width}x${height}`;
         const [panel, fold] = [page.locator("#help-panel"), page.locator(where.fold)];
@@ -292,7 +292,7 @@ for (const [frame, lines] of [[true, 2], [false, 2], [false, 3]]) {
           await expect(panel, said).toBeVisible({ visible: shown });
           await expect(fold, said).toHaveAttribute("aria-expanded", open);
           // (A window the folded menu has room in.)
-          if (shown && height === 790) expect((await page.locator(where.side).boundingBox()).height, said).toBeLessThanOrEqual(height + 0.5);
+          if (shown && height >= 790) expect((await page.locator(where.side).boundingBox()).height, said).toBeLessThanOrEqual(height + 0.5);
         }
         // Opened by its own button beside Help, the menu has Help where it was too.
         await press();
@@ -301,7 +301,7 @@ for (const [frame, lines] of [[true, 2], [false, 2], [false, 3]]) {
         await expect(fold, label).toHaveAttribute("aria-expanded", "true");
         await expect(panel, label).toBeVisible();
         expect(Math.abs(seen.at(-1) - icon.y), label).toBeLessThanOrEqual(1);
-        if (tall <= height + 1) expect(seen.length, `${label}, the menu opened beside Help: ${seen.map(Math.round).join(" ")}`).toBe(1);
+        expect(seen.length, `${label}, the menu opened beside Help: ${seen.map(Math.round).join(" ")}`).toBeLessThanOrEqual(tall > height + 1 ? 2 : 1);
         await page.locator(where.help).click();
         await expect(panel, label).toBeHidden();
         await page.mouse.move(700, 10);
