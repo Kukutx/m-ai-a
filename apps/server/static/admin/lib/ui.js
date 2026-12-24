@@ -1603,9 +1603,10 @@ export const pageWidth = () => document.documentElement.getBoundingClientRect().
  * Where a menu goes by its button, always whole on the screen and 8 px from its edges, as Floating UI's flip and shift
  * do: under the button (above it when only there it fits), its end on the button's end, or its start on the button's
  * start when that leaves it whole (a button near the start of a phone's screen), else moved just inside the edge.
- * `r`: the button's box; the menu is open (fixed, in the top layer) so it has its size.
+ * `r`: the button's box; the menu is open (fixed, in the top layer) so it has its size. `start`: the button's start comes
+ * first, for one as wide as a field, whose panel begins where it begins.
  */
-export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
+export function placeMenu(menu, r, { gap = 4, edge = 8, start = false } = {}) {
   const w = pageWidth();
   const hgt = innerHeight;
   const m = menu.getBoundingClientRect();
@@ -1614,7 +1615,7 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
   const atStart = rtl ? r.right - m.width : r.left;
   const fits = (x) => x >= edge && x + m.width <= w - edge;
   // Neither end fits (a phone): from the start-aligned place, kept on screen, so the menu stays by its button.
-  const x = fits(atEnd) ? atEnd : fits(atStart) ? atStart : Math.min(Math.max(edge, atStart), Math.max(edge, w - edge - m.width));
+  const x = [start ? atStart : atEnd, start ? atEnd : atStart].find(fits) ?? Math.min(Math.max(edge, atStart), Math.max(edge, w - edge - m.width));
   const below = r.bottom + gap;
   const above = r.top - gap - m.height;
   const y = below + m.height <= hgt - edge || above < edge ? Math.max(edge, Math.min(below, hgt - edge - m.height)) : above;

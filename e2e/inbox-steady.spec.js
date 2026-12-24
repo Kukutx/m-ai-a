@@ -173,6 +173,25 @@ test("a request transferred by whoever handles it, and one taken over with a rep
   answer();
   await moved(shown, "asked before");
 
+  // A second press on «Trasferisci» counts once: what stands there once the dialog has closed does not hear it.
+  shown = await open(page, await add("Trasferita con un doppio clic", 30, taken));
+  send = await choose(shown);
+  const at = await send.boundingBox();
+  const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
+  await page.evaluate(() => {
+    window.__heard = 0;
+    document.querySelector("main").addEventListener("click", () => window.__heard++);
+  });
+  await watch(page, { ...PLACES, notice });
+  await page.mouse.click(x, y);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await page.mouse.click(x, y);
+  expect(await page.evaluate(() => window.__heard), "the second press").toBe(0);
+  await moved(shown, "pressed twice");
+  await page.waitForTimeout(1100);
+  await page.mouse.click(x, y);
+  expect(await page.evaluate(() => window.__heard), "a later press").toBe(1);
+
   // The change is heard before the server answers.
   const two = await add("Ricevuta non arrivata", 29, taken);
   await heardFirst(page, two, "transfer", "assistant");
@@ -737,6 +756,15 @@ test("in a window of 950 px, or of 760, the page is one box, and the availabilit
       await expect(foot).toBeInViewport({ ratio: 1 });
       for (const name of names) await expect(foot.getByText(name, { exact: true }), name).toBeVisible();
       await expect(foot.locator(".ib-foot-link").filter({ has: page.locator(".icon") })).toHaveCount(names.length);
+      // The panel begins where its button does, however wide the button is.
+      for (const width of [size.width, 740, 768, 1000]) {
+        await page.keyboard.press("Escape");
+        await expect(rail).toBeHidden();
+        await page.setViewportSize({ ...size, width });
+        await shown.locator(".ib-views-btn").click();
+        await expect(rail).toBeVisible();
+        expect((await rail.boundingBox()).x - (await shown.locator(".ib-views-btn").boundingBox()).x, `${width} px`).toBeCloseTo(0, 0);
+      }
       await page.keyboard.press("Escape");
       await expect(rail).toBeHidden();
     }

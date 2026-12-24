@@ -13,7 +13,7 @@ beforeAll(async () => {
 });
 
 /** A menu of `width` × 200 px placed for a button at `left`–`right`, on a screen 390 px wide. */
-function place(width: number, left: number, right: number) {
+function place(width: number, left: number, right: number, how = {}) {
   // The page's width is that of its own box (ui.js pageWidth), which this DOM does not lay out.
   document.documentElement.getBoundingClientRect = () => ({ width: 390, height: 844, left: 0, top: 0, right: 390, bottom: 844, x: 0, y: 0 }) as DOMRect;
   Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
@@ -22,7 +22,7 @@ function place(width: number, left: number, right: number) {
   const menu = ui.h("div", {});
   document.body.append(menu);
   menu.getBoundingClientRect = () => ({ width, height: 200, left: 0, top: 0, right: width, bottom: 200, x: 0, y: 0 });
-  ui.placeMenu(menu, { left, right, top: 300, bottom: 340, width: right - left, height: 40 });
+  ui.placeMenu(menu, { left, right, top: 300, bottom: 340, width: right - left, height: 40 }, how);
   return parseFloat(menu.style.left);
 }
 
@@ -30,6 +30,12 @@ describe("console: a row's menu by its button", () => {
   it("opens at its button's end, or its start, where that fits", () => {
     expect(place(200, 300, 340)).toBe(140);
     expect(place(200, 20, 60)).toBe(20);
+  });
+
+  it("begins where a button as wide as a field begins, when asked to", () => {
+    expect(place(200, 20, 340, { start: true })).toBe(20);
+    expect(place(200, 20, 340)).toBe(140);
+    expect(place(200, 300, 340, { start: true })).toBe(140);
   });
 
   it("stays by its button where neither fits, on screen", () => {

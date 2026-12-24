@@ -1409,7 +1409,7 @@ export async function inbox(main) {
     rail.style.maxHeight = "";
     if (!open) return;
     fitChannels();
-    placeMenu(rail, viewsButton.getBoundingClientRect());
+    placeMenu(rail, viewsButton.getBoundingClientRect(), { start: true });
     // The list of every channel opens in its place: the panel grows down to the window's edge, no further, and scrolls inside.
     rail.style.maxHeight = `${Math.floor(innerHeight - 8 - rail.getBoundingClientRect().top)}px`;
     rail.style.visibility = "";
