@@ -411,6 +411,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
 
   const watch = new AnswerWatch(terms);
   let text = "";
+  /** Where the text after the last tool call starts. */
+  let answerStart = 0;
   let deploymentId: string | null = null;
   let model: FirstModel | null = null;
   let quotes = false;
@@ -485,16 +487,21 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       results.push({ callId: call.id, name: call.name, content, isError: false });
     }
     transcript.push({ role: "tool", results });
+    answerStart = text.length;
   }
   if (answerTerm) {
     metrics.guardrails.inc({ result: "blocked", rule: "answer_term" });
     return result({ answer: ownVersion(a, "refusalMessage", spoken) ?? localizedDefault(g.refusalMessage, language, "guardrailRefusal", addressOf(a)), sources, guardrail: { kind: "answer_term", detail: answerTerm }, refused: true, deploymentId, model, handoff });
   }
+  // The model failed after a tool call and the quoting mode answered: the quotes are the answer, without what the model
+  // had written before the call (as a widget answer).
+  if (quotes) text = text.slice(answerStart).trimStart();
   if (refused && !text.trim()) text = messages(language, addressOf(a)).refusal;
   // The widget shows the handoff confirmation on its own; here the answer is all there is.
   else if (handoff && !text.trim()) text = a.handoff.url ? `${confirmation}\n\n${a.handoff.url}` : confirmation;
-  // As a widget answer: an act or article the run did not read, or a number its law passages do not state, goes.
-  if (lawProvider && !handoff && text.trim() && model?.provider !== "builtin-extractive") text = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language }).text;
+  // As a widget answer: an act or article the run did not read, or a number its law passages do not state, goes. Quotes
+  // are the sources' own words.
+  if (lawProvider && !handoff && text.trim() && !quotes) text = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language }).text;
   // A refusal cites nothing, even when the model numbered sources in it.
   // As a widget answer is stored: loose numbers as markers, without markers that name no citation.
   const { text: answer, citations } = citedAnswer(text, cited ?? sources, !refused);
