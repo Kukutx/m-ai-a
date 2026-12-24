@@ -105,7 +105,7 @@ for (const lang of ["it", "en"]) {
           const parts = [...row.children].filter((el) => el.checkVisibility());
           return {
             lines: parts.filter((el) => Math.abs(middle(el) - middle(send)) > 3).length,
-            end: Math.round(r(row).right - parseFloat(getComputedStyle(row).paddingRight) - r(send).right),
+            end: Math.abs(Math.round(r(row).right - parseFloat(getComputedStyle(row).paddingRight) - r(send).right)),
             over: parts.slice(1).filter((el, i) => r(el).left < r(parts[i]).right - 0.5).length,
             out: row.scrollWidth - row.clientWidth,
             inForm: r(row).right <= r(row.closest("form")).right + 0.5,
@@ -132,7 +132,7 @@ for (const lang of ["it", "en"]) {
     expect(Object.values(said), "somewhere the shortcut alone goes").toContain("names");
     // A sentence that says something to whoever writes stays longer than the names, on two lines at most.
     await page.setViewportSize({ width: 1366, height: 790 });
-    await open(page, `#/inbox?tab=mine&c=${mailed}`);
+    await open(page, `#/inbox?tab=mine&c=${plain}`);
     const row = shownAt(page).locator(".ib-tools");
     await row.locator(".ib-hint").evaluate((el) => {
       el.textContent = "Ctrl+Invio per inviare. La persona riceve la tua risposta su WhatsApp.";
