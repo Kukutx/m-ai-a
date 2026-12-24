@@ -50,11 +50,13 @@
   "1 widget not ready (1 item to complete)": "1 widget non pronto (1 punto da completare)",
   "A * on a shared ending such as .co.uk or .github.io would cover anyone's site, so it is ignored.": "Un * su una terminazione condivisa come .co.uk o .github.io coprirebbe i siti di chiunque, quindi viene ignorato.",
   "A model outside your network answers the type \"{0}\" first": "Un modello esterno alla tua rete risponde per primo per il tipo «{0}»",
+  "At this pace, your organization reaches today's token limit at about {0}": "Di questo passo la tua organizzazione raggiungerà il limite di token di oggi verso le {0}",
   "Only models on your network or approved for confidential data": "Solo modelli nella tua rete o autorizzati ai dati riservati",
   "For small tasks: summaries, suggestions": "Per piccoli compiti: riassunti, suggerimenti",
   "A website (start page), a sitemap, files or documents pushed through the API.": "Un sito web (pagina iniziale), una sitemap, file o documenti inviati tramite API.",
   "Accept the shorter list only if the source really lists less now, for example after pages were taken down on purpose; otherwise there is nothing to do.": "Accetta l'elenco più corto solo se la fonte ora elenca davvero meno, per esempio dopo che delle pagine sono state tolte di proposito; altrimenti non serve fare nulla.",
   "Actions whose saved headers cannot be read (their calls fail): {0}": "Azioni con le intestazioni salvate non leggibili (le chiamate non riescono): {0}",
+  "Until {0} the answers of every site are quotes from your knowledge, not written answers.": "Fino al ripristino del limite ({0}) le risposte di tutti i siti sono citazioni tratte dalle tue fonti, non testi scritti dal modello.",
   "What each widget still needs before visitors use it. The customer's own people see to it.": "Cosa manca a ogni widget prima che i visitatori lo usino. Se ne occupano le persone del cliente.",
   "Without a model the assistant answers only with quotes from your knowledge.": "Senza modello, l'assistente risponde solo con citazioni dalle fonti.",
   "Add your knowledge": "Aggiungi le fonti",
@@ -268,5 +270,8 @@
   "Widget paused: {0}": "Widget sospeso: {0}",
   "Widgets not ready": "Widget non pronti",
   "Widgets paused: {0}": "Widget sospesi: {0}",
-  "Widgets whose identity secret cannot be read (signed-in users are refused, actions are not called): {0}": "Widget con il segreto di identità non leggibile (gli utenti autenticati vengono rifiutati e le azioni non vengono chiamate): {0}"
+  "Widgets whose identity secret cannot be read (signed-in users are refused, actions are not called): {0}": "Widget con il segreto di identità non leggibile (gli utenti autenticati vengono rifiutati e le azioni non vengono chiamate): {0}",
+  "Your organization used up today's token limit": "La tua organizzazione ha esaurito il limite di token di oggi",
+  "Your provider sets this limit: ask for a higher one if this happens often.": "Il limite lo decide il fornitore del servizio: se succede spesso, chiedigli di aumentarlo.",
+  "Your provider sets this limit: ask for a higher one, or let your colleagues know that for the rest of the day answers will be quotes only.": "Il limite lo decide il fornitore del servizio: chiedigli di aumentarlo, oppure avvisa i colleghi che per il resto della giornata le risposte saranno solo citazioni."
 }

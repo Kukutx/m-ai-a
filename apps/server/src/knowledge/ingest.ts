@@ -1182,6 +1182,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
           await saveRefusal(tx, sourceId, null);
           if (run) await settleAcceptance(tx, tenantId, sourceId, run, { applied: false, reason: "not_needed", items: null, lastComplete: state?.goodItems ?? null }, 0);
           await setSourceStatus(tx, tenantId, sourceId, "succeeded");
+          await readAgainIfChanged(tx, source);
         });
         if (run) run.settled = true;
         deps.log.info({ sourceId, requests: result.pages?.length }, "ingest: api source unchanged (304 Not Modified)");

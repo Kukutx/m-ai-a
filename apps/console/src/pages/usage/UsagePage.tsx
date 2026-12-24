@@ -6,7 +6,7 @@
 import * as React from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { USAGE_EXPORT_MAX_DAYS, type CapacityBudget, type CapacityDeployment, type CapacityReport, type ModelKind, type UsageBucket, type UsageGroup, type UsageSummary } from "@m-ai-a/protocol";
+import { USAGE_EXPORT_MAX_DAYS, type CapacityBudget, type CapacityCeiling, type CapacityDeployment, type CapacityReport, type ModelKind, type UsageBucket, type UsageGroup, type UsageSummary } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
@@ -94,7 +94,7 @@ export function UsagePage() {
             <LoadError title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
           ) : (
             <>
-              <Budgets budgets={capacity.data.budgets} f={f} />
+              <Budgets budgets={capacity.data.budgets} ceiling={capacity.data.ceiling} f={f} />
               <WhoAnswered report={capacity.data} days={days} f={f} />
               <Storage storage={capacity.data.storage} f={f} />
             </>
@@ -167,33 +167,52 @@ function Figures({ usage: u, cost, f }: { usage: UsageSummary; cost: CapacityRep
   );
 }
 
-/** Each widget's daily token budget: used today, where today's pace leads, and the last week's average. */
-function Budgets({ budgets, f }: { budgets: CapacityBudget[]; f: Formats }) {
+/** One row of the budgets: a widget's own, or the ceiling the provider set for them all (its figures null for a person limited to some sites). */
+type Limit = Pick<CapacityBudget, "usedUp" | "resetsAt" | "runsOutAt"> & { id: string; name: string; limit: number | null; usedToday: number | null; averageDaily: number | null };
+
+/** Each daily token budget, the organization's ceiling first: used today, where today's pace leads, and the last week's average. */
+export function Budgets({ budgets, ceiling, f }: { budgets: CapacityBudget[]; ceiling: CapacityCeiling | null; f: Formats }) {
   const { t } = useI18n();
-  const limited = budgets.filter((b): b is CapacityBudget & { budget: number } => b.budget !== null);
-  const columns: Column<CapacityBudget & { budget: number }>[] = [
-    { head: t("Widget"), cell: (b) => <span className="font-medium">{b.widgetName}</span> },
-    { head: t("Used today"), numeric: true, glance: "label", cell: (b) => t("{0} of {1} ({2})", f.num(b.usedToday), f.num(b.budget), f.share(b.usedToday, b.budget)) },
+  const limited: Limit[] = budgets.filter((b) => b.budget !== null).map((b) => ({ ...b, id: b.widgetId, name: b.widgetName, limit: b.budget }));
+  if (ceiling) limited.unshift({ ...ceiling, id: "", name: t("For the whole organization") });
+  const usedUp = (b: Limit) =>
+    b.usedUp ? (
+      <span className="font-medium text-destructive">{t("Used up until {0}", f.when(b.resetsAt))}</span>
+    ) : ceiling?.usedUp ? (
+      // Past the ceiling, a widget with tokens left answers with quotes too.
+      <span className="font-medium text-destructive">{t("Quotes only until {0}", f.when(b.resetsAt))}</span>
+    ) : null;
+  const columns: Column<Limit>[] = [
+    { head: t("Widget"), cell: (b) => <span className="font-medium">{b.name}</span> },
+    {
+      head: t("Used today"),
+      numeric: true,
+      glance: "label",
+      cell: (b) => (b.limit === null || b.usedToday === null ? "—" : t("{0} of {1} ({2})", f.num(b.usedToday), f.num(b.limit), f.share(b.usedToday, b.limit))),
+    },
     {
       head: t("At this pace"),
-      glance: (b) => (b.usedUp ? <span className="font-medium text-destructive">{t("Used up until {0}", f.when(b.resetsAt))}</span> : null),
+      glance: usedUp,
       cell: (b) =>
-        b.usedUp ? (
-          <span className="font-medium text-destructive">{t("Used up until {0}", f.when(b.resetsAt))}</span>
-        ) : b.runsOutAt ? (
+        usedUp(b) ??
+        (b.runsOutAt ? (
           t("Runs out at about {0}", f.clock(b.runsOutAt))
         ) : (
           t("Lasts the day")
-        ),
+        )),
     },
-    { head: t("Last 7 days, on average"), numeric: true, cell: (b) => `${f.num(Math.round(b.averageDaily))} (${f.share(b.averageDaily, b.budget)})` },
+    {
+      head: t("Last 7 days, on average"),
+      numeric: true,
+      cell: (b) => (b.limit === null || b.averageDaily === null ? "—" : `${f.num(Math.round(b.averageDaily))} (${f.share(b.averageDaily, b.limit)})`),
+    },
   ];
   return (
     <Section
       title={t("Daily token budget by widget")}
       description={limited.length ? t("The count starts again every day at {0}.", f.clock(limited[0]!.resetsAt)) : t("No daily limit.")}
     >
-      {limited.length ? <DataTable label={t("Daily token budget by widget")} rows={limited} rowKey={(b) => b.widgetId} columns={columns} /> : null}
+      {limited.length ? <DataTable label={t("Daily token budget by widget")} rows={limited} rowKey={(b) => b.id} columns={columns} /> : null}
     </Section>
   );
 }

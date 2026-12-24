@@ -18,6 +18,7 @@ import { createLogger } from "../src/lib/log.js";
 import { newId } from "../src/lib/ids.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { OpenAICompatibleChat } from "../src/models/openaiCompatible.js";
+import { tokenCeilingReached } from "../src/platform/tokenCeiling.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
@@ -104,6 +105,24 @@ describe("capacity (unit)", () => {
     expect(early.runsOutAt?.toISOString()).toBe("2026-12-07T04:06:00.000Z");
     expect(budgetForecast({ budget: 1000, usedToday: 1000, lastDays: [], now })).toMatchObject({ usedUp: true, runsOutAt: null });
     expect(budgetForecast({ budget: null, usedToday: 5000, lastDays: [10, 20], now })).toMatchObject({ usedUp: false, runsOutAt: null, averageDaily: 15, averageShare: null });
+  });
+
+  it("says when the provider's ceiling is used up, or will be today, before any site's own budget", () => {
+    const resetsAt = "2026-12-08T00:00:00.000Z";
+    const sites = [budget({ widgetId: "w1", widgetName: "A", usedToday: 1000, usedUp: true }), budget({ widgetId: "w2", widgetName: "B", usedToday: 500, runsOutAt: "2026-12-07T20:00:00.000Z" })];
+    const codes = (ceiling: AlertInput["ceiling"]) => capacityAlerts(input({ budgets: sites, ceiling }), thresholds).map((a) => a.code);
+    const ceiling = { limit: 2000, usedToday: 1500, usedUp: false, resetsAt, runsOutAt: "2026-12-07T17:00:00.000Z", averageDaily: 100 };
+    expect(codes(null)).toEqual(["budget_used_up", "budget_runs_out_today"]);
+    expect(codes({ ...ceiling, runsOutAt: null })).toEqual(["budget_used_up", "budget_runs_out_today"]);
+    expect(codes(ceiling)).toEqual(["budget_used_up", "ceiling_runs_out_today", "budget_runs_out_today"]);
+    // Past it no site uses tokens any more: B's own budget lasts.
+    expect(codes({ ...ceiling, usedToday: 2000, usedUp: true, runsOutAt: null })).toEqual(["ceiling_used_up", "budget_used_up"]);
+    expect(capacityAlerts(input({ ceiling }), thresholds)).toEqual([
+      { code: "ceiling_runs_out_today", severity: "warning", params: { ceiling: 2000, used: 1500, runsOutAt: "2026-12-07T17:00:00.000Z", resetsAt }, target: null },
+    ]);
+    expect(capacityAlerts(input({ ceiling: { limit: null, usedToday: null, usedUp: true, resetsAt, runsOutAt: null, averageDaily: null } }), thresholds)).toEqual([
+      { code: "ceiling_used_up", severity: "critical", params: { ceiling: null, used: null, resetsAt }, target: null },
+    ]);
   });
 
   it("raises each alert above its threshold, most urgent first", () => {
@@ -386,6 +405,32 @@ describe.skipIf(!DB)("capacity (postgres)", () => {
     expect(r.current.cost).toBeNull();
     expect(r.storage).toMatchObject({ attachmentBytes: 0, sources: 0 });
     await admin("b", "GET", "/capacity?days=0", undefined, 400);
+  });
+
+  it("tells of the ceiling the provider set for every site together, as answers are held to it", async () => {
+    const read = () => admin("b", "GET", "/capacity?days=7&tz=UTC", undefined, 200);
+    const set = (ceiling: number | null) => sql`UPDATE tenants SET daily_token_ceiling = ${ceiling} WHERE id = ${tenants.b}`;
+    expect((await read()).ceiling).toBeNull();
+    const [one, two] = [await widget("b", "First of two", null), await widget("b", "Second of two", null)];
+    await run("b", one, { dep: "ollama", inp: 300, out: 200 });
+    await run("b", two, { dep: "ollama", inp: 100 });
+    try {
+      await set(100_000_000);
+      const below = await read();
+      // The seven days before are the previous test's: 4000 a day on each of two sites.
+      expect(below.ceiling).toMatchObject({ limit: 100_000_000, usedToday: 600, usedUp: false, runsOutAt: null, averageDaily: 8000 });
+      expect(below.alerts.map((a: { code: string }) => a.code).filter((x: string) => x.startsWith("ceiling"))).toEqual([]);
+      await set(600);
+      const reached = await read();
+      expect(reached.ceiling).toMatchObject({ limit: 600, usedToday: 600, usedUp: true, runsOutAt: null });
+      expect(reached.alerts[0]).toMatchObject({ code: "ceiling_used_up", severity: "critical", params: { ceiling: 600, used: 600, resetsAt: reached.ceiling.resetsAt }, target: null });
+      // Held to the same count.
+      expect(await tokenCeilingReached(sql, tenants.b)).toEqual({ ceiling: 600, used: 600 });
+      // The other organization has none.
+      expect((await admin("a", "GET", "/capacity?days=7&tz=UTC", undefined, 200)).ceiling).toBeNull();
+    } finally {
+      await set(null);
+    }
   });
 
   it("warns when the knowledge search used keyword matches only in the last hour", async () => {

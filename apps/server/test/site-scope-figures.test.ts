@@ -175,6 +175,29 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     expect([all.current.failovers, all.previous.answers]).toEqual([1, 1]);
   });
 
+  it("tells them of the organization's ceiling only once it is used up, without its figures", async () => {
+    const seen = async (token: string) => {
+      const r = await get(token, "/capacity?days=7");
+      return [r.ceiling, r.alerts.find((a: { code: string }) => a.code.startsWith("ceiling"))?.params ?? null];
+    };
+    try {
+      await sql`UPDATE tenants SET daily_token_ceiling = 100000000 WHERE id = ${tenantId}`;
+      expect((await seen(whole))[0]).toMatchObject({ limit: 100_000_000, usedUp: false });
+      expect(await seen(limited)).toEqual([null, null]);
+      // Site B alone uses it up: the answers of the limited person's site are quotes too.
+      await sql`UPDATE tenants SET daily_token_ceiling = 9000 WHERE id = ${tenantId}`;
+      const [all, told] = await seen(whole);
+      expect(all).toMatchObject({ limit: 9000, usedUp: true });
+      expect(told).toMatchObject({ ceiling: 9000, used: all.usedToday });
+      expect(await seen(limited)).toEqual([
+        { limit: null, usedToday: null, usedUp: true, resetsAt: all.resetsAt, runsOutAt: null, averageDaily: null },
+        { ceiling: null, used: null, resetsAt: all.resetsAt },
+      ]);
+    } finally {
+      await sql`UPDATE tenants SET daily_token_ceiling = NULL WHERE id = ${tenantId}`;
+    }
+  });
+
   it("exports the usage of their sites only", async () => {
     const from = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
     const rows = async (token: string, by: string) => (await get(token, `/usage/export?format=json&bucket=month&by=${by}&from=${from}`)).items;
@@ -219,6 +242,10 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     expect((await raw(nowhere, "GET", `/conversations/${b!.id}/messages`)).status).toBe(404);
     expect((await raw(whole, "GET", `/conversations/${b!.id}/messages`)).status).toBe(200);
     expect(JSON.parse((await raw(nowhere, "GET", "/insights/topics")).text).error.details).toMatchObject({ reason: "site_scope" });
+    // The organization's ceiling counts every site: its figures are not theirs.
+    expect(JSON.parse((await raw(nowhere, "GET", "/usage/ceiling")).text).error.details).toMatchObject({ reason: "site_scope" });
+    expect((await call(limited, "/usage/ceiling", 403)).error.details).toMatchObject({ reason: "site_scope" });
+    expect(await get(whole, "/usage/ceiling")).toHaveProperty("dailyTokenCeiling");
     const erase = await raw(nowhere, "DELETE", "/subjects/anon:x");
     expect([erase.status, JSON.parse(erase.text).error.details]).toEqual([403, expect.objectContaining({ reason: "site_scope" })]);
   });

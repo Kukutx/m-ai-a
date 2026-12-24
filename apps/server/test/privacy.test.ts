@@ -901,9 +901,10 @@ describe("console", () => {
 
   it("shows the overview in UTC when the server does not know the browser's time zone", () => {
     // Checked in a real browser too (a refused zone, before and after); this keeps the fallback in place.
-    const source = readFileSync(join(import.meta.dirname, "..", "static", "admin", "views", "overview.js"), "utf8");
-    expect(source).toContain('(d) => d.reason === "time_zone"');
-    expect(source).toContain('await load(zone).catch((err) => (unknownZone(err) ? load("UTC") : Promise.reject(err)))');
+    const read = (...file: string[]) => readFileSync(join(import.meta.dirname, "..", "static", "admin", ...file), "utf8");
+    expect(read("lib", "zone.js")).toContain('(d) => d.reason === "time_zone"');
+    expect(read("lib", "zone.js")).toContain('unknown(err) ? read("UTC") : Promise.reject(err)');
+    for (const page of ["overview.js", "insights.js"]) expect(read("views", page), page).toMatch(/\bwithZone\((?:load|read)\)/);
   });
 
   it("tells the admin to ask whoever manages the server when a server deployment is left out of private", () => {

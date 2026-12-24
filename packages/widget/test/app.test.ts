@@ -1009,6 +1009,12 @@ describe("focus", () => {
     ]);
   });
 
+  it("shows every argument, and the whole of a long one: what is allowed is what is sent (1.0.59)", async () => {
+    const text = `${"The street lamp in front of the school has been off for a week. ".repeat(15)}\nThank you.`;
+    const input = { text, ...Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`field${i}`, `value ${i}`])) };
+    expect(await cardRows(input, undefined)).toEqual(Object.entries(input));
+  });
+
   it("shows an empty list as a dash too, as an empty text: a list to be emptied shows", async () => {
     expect(await cardRows({ id: 12, tags: [] }, undefined)).toEqual([
       ["id", "12"],

@@ -524,9 +524,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .ks-list>tbody>tr{height:var(--row-was,auto)}
   table.ks-list>*>tr>:nth-child(3){width:12.5rem;white-space:normal}
   table.ks-list>*>tr>:nth-child(4){width:7.5rem}
-  table.ks-list>*>tr>:nth-child(5){width:9.5rem}
+  table.ks-list>*>tr>:nth-child(5){width:10.5rem}
   @container (min-width:50rem){table.ks-list>*>tr>:nth-child(3){width:28%}}
-  @container (min-width:60rem){table.ks-list>thead>tr>th{white-space:nowrap}}
 }
 /* A help line's «?» right after its last word, not at the end of its longest line, and never alone on a line of its own
    (1.0.55): the text keeps the «?»'s room at its end (its gap and width), which goes to the next line with the last word,
