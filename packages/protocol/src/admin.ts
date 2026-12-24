@@ -2028,6 +2028,8 @@ export const ShorterList = z.object({
   toRemove: z.number().int(),
   /** Titles of a few of them (at most 5, numbers in them in order: "n. 4" before "n. 10"). */
   titles: z.array(z.string()),
+  /** `website`: how many of them are outside the start address, which a person changed; left out when none is (1.0.59). */
+  outside: z.number().int().optional(),
   /**
    * What lists them: an API (`api`), a sitemap (`sitemap`), an llms.txt index (`llms_txt`) or, from 1.0.59, a website's own
    * pages (`website`); clients word the list with it.
@@ -2281,9 +2283,10 @@ export type KnowledgeSourcePatch = z.infer<typeof KnowledgeSourcePatch>;
 /**
  * A source as saved by a patch (1.0.59). `reread`: the address or a setting a read uses changed, so the source is read
  * again: `queued`, at once; `after_current`, when the read running now ends (it began with the old settings). Null when
- * nothing a read uses changed.
+ * nothing a read uses changed. `outside`: documents of a website outside its new address; they stay in use until they are
+ * found again, or somebody accepts the list the next read offers (`shorterList`).
  */
-export const KnowledgeSourceSaved = KnowledgeSource.extend({ reread: z.enum(["queued", "after_current"]).nullable() });
+export const KnowledgeSourceSaved = KnowledgeSource.extend({ reread: z.enum(["queued", "after_current"]).nullable(), outside: z.number().int() });
 export type KnowledgeSourceSaved = z.infer<typeof KnowledgeSourceSaved>;
 
 /**

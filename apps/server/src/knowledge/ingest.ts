@@ -23,6 +23,7 @@ import { toSearchText, withoutLinkTargets } from "./tokenize.js";
 import { pageErrorOf, SyncFailure, syncErrorOf } from "./syncErrors.js";
 import { MIN_PAGE_TEXT } from "./pageSignals.js";
 import { dropFolderDocuments, followMark, holdForSync, inFolder, leftOutNow, type LeftOutBy, marksInTurn, pageFingerprint, putBackMeanwhile, refreshMark, settleSource } from "./leftOut.js";
+import { heldPages, type MayLose, pagesToLose } from "./startAddress.js";
 
 export interface IngestDeps {
   sql: Sql;
@@ -895,7 +896,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
   /** List sources (api, sitemap, llms.txt, website): a shorter list the admin accepted for this sync. */
   const accept = run?.accept;
   /** List sources: the list this sync refused (shorter than half, or empty), kept for the console. */
-  let refusal: Pick<RefusedList, "items" | "lastComplete" | "held" | "scope"> | null = null;
+  let refusal: Pick<RefusedList, "items" | "lastComplete" | "held" | "scope" | "outside"> | null = null;
   /** List sources: what became of the accepted shorter list (audited when the sync ends; set by `decide`). */
   let outcome = null as AcceptanceOutcome | null;
   /** List sources: how their list is named in lastError. */
@@ -963,7 +964,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       deps.log.warn({ sourceId, note: "pages_cut", count: cut, url: cutUrl }, "ingest: pages too large to read whole were read in part");
     };
     /** List sources: what the read listed (different items), and what it is measured against (set by judgeList). */
-    let listed = null as { items: number; baseline: ListBaseline | null; scope: string; partial: string | null; alone: boolean } | null;
+    let listed = null as { items: number; baseline: ListBaseline | null; scope: string; partial: string | null; alone: boolean; outside: number } | null;
     /** List sources: decides again as an ordinary sync, when another run of the job used the acceptance (see takeAcceptance). */
     let ordinary: (() => void) | null = null;
     /** Why the accepted shorter list was not applied, for the source's lastError. */
@@ -975,7 +976,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
      */
     const refuse = (because: string | null) => {
       const l = listed!;
-      if (!l.partial && l.baseline?.count) refusal = { items: l.items, lastComplete: l.baseline.count, held: l.baseline.held, scope: l.scope };
+      if (!l.partial && l.baseline?.count) refusal = { items: l.items, lastComplete: l.baseline.count, held: l.baseline.held, scope: l.scope, ...(l.outside && !l.alone ? { outside: l.outside } : {}) };
       if (l.items === 0) {
         // No item read before a page failed: whether items follow is unknown. The sync fails as any other (its job
         // tries again, with its acceptance), rather than refusing a list.
@@ -985,8 +986,13 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       keepAll = true;
       const b = l.baseline!;
       const measure = b.held ? `the ${b.count} documents the source holds` : `the ${b.count} of the last complete sync`;
-      const found = l.alone ? `the start page led to no other page, and the source holds ${b.count} documents` : `${words!.returned} ${l.items} ${words!.unit}, less than half of ${measure}`;
-      const note = `${found}, so nothing was removed (${because ?? `if ${words!.really}, accept the shorter list`})`;
+      const found = l.alone
+        ? `the start page led to no other page, and the source holds ${b.count} documents`
+        : l.outside
+          ? `${l.outside} of the ${b.count} documents the source holds are outside its new address`
+          : `${words!.returned} ${l.items} ${words!.unit}, less than half of ${measure}`;
+      const really = l.outside && !l.alone ? "the new address is right" : words!.really;
+      const note = `${found}, so nothing was removed (${because ?? `if ${really}, accept the shorter list`})`;
       notes.push(note);
       deps.log.warn({ sourceId, items: l.items, baseline: b.count, held: b.held }, `ingest: ${note}`);
     };
@@ -995,10 +1001,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
      * (pages, files or items left unread; null when complete), `failed` whether items or pages failed so that an
      * accepted list cannot be applied. Measures the list against the last complete sync and decides, with the
      * acceptance or without, what the sync does with it. The one place every list source is measured and judged. A
-     * website brings its own measure: `held`, the pages it may lose (see pagesToLose), and `alone`, its start page led
-     * to no other page (then it loses none without a confirmation, however few they are).
+     * website brings its own measure: `held`, the pages it may lose, and `outside`, those of them outside an address a
+     * person corrected (see pagesToLose), and `alone`, its start page led to no other page. Of the last two it loses none
+     * without a confirmation, however few they are.
      */
-    const judgeList = async (items: number, partial: string | null, failed: boolean, website?: { held: number; alone: boolean }) => {
+    const judgeList = async (items: number, partial: string | null, failed: boolean, website?: MayLose & { alone: boolean }) => {
       // Pages left out one by one that the list no longer has are not lost: nobody misses them in the answers.
       const goneLeftOut = website ? 0 : await leftOutNotIn(deps.sql, sourceId, [...seen, ...kept]);
       // A much shorter list than last time (a list answered with 200 but cut short), or an empty one, removes nothing
@@ -1012,8 +1019,9 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       // whose pages are all in folders left out, when the source holds no other.
       const empty = items === 0 && baseline?.count !== 0 && !(baseline === null && skippedByFolder > 0);
       const alone = !!website?.alone && !!baseline && items < baseline.count;
-      const shorter = empty || (!partial && !!baseline?.count && (alone || items < baseline.count * SHRINK_LIMIT));
-      listed = { items, baseline, scope, partial, alone };
+      const outside = partial ? 0 : (website?.outside ?? 0);
+      const shorter = empty || outside > 0 || (!partial && !!baseline?.count && (alone || items < baseline.count * SHRINK_LIMIT));
+      listed = { items, baseline, scope, partial, alone, outside };
       // An accepted list is removed down to what the list holds, but only under the settings it was accepted with,
       // after a complete read (no page or item failed, no limit reached) that lists at least what the admin accepted;
       // and (checked when removing) only when it removes exactly the documents the refusal counted.
@@ -1286,7 +1294,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (seen.size) {
         const blocked = skipped > attempted * 0.5 ? "most of the linked pages" : null;
         const alone = visited === 1;
-        await judgeList(seen.size, keepAll ? "the whole site" : blocked, false, { held: pagesToLose(heldBefore, scope, new Set([...seen, ...kept]), gone, alone), alone });
+        const mayLose = pagesToLose(heldBefore, source.url!, new Set([...seen, ...kept]), gone, { alone, corrected: !!apiState?.outside });
+        await judgeList(seen.size, keepAll ? "the whole site" : blocked, false, { ...mayLose, alone });
       }
     } else {
       let pages: string[];
@@ -1396,14 +1405,16 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       }
       // Why this read was partial, while the source keeps the settings it read with.
       const partial = partialNotes.length ? { scope: apiScopeKey(source), notes: partialNotes } : null;
+      // Documents outside a corrected address wait for a confirmation until a read with that address removed what is gone.
+      const corrected = await addressCorrected(tx, source, prune);
       if (listed) {
         // The item count of a sync that removed what was gone is the next syncs' measure; other syncs keep the one there was.
         const previous = apiState?.goodItems !== undefined ? { goodItems: apiState.goodItems, scope: apiState.scope } : null;
         const good = prune ? { goodItems: listed.items, scope: apiScopeKey(source) } : previous;
         const refused = refusal ? { ...refusal, ...(await removable(tx, sourceId, keep)) } : null;
         // Validators for the next sync only after a complete, clean read whose documents are all stored.
-        await saveApiState(tx, sourceId, apiKey && apiPages && prune && !failures ? { key: apiKey, pages: apiPages } : null, good, refused, partial);
-      } else await saveApiState(tx, sourceId, null, null, null, partial);
+        await saveApiState(tx, sourceId, apiKey && apiPages && prune && !failures ? { key: apiKey, pages: apiPages } : null, good, refused, partial, corrected);
+      } else await saveApiState(tx, sourceId, null, null, null, partial, corrected);
       if (run && mine && outcome) await auditAcceptance(tx, tenantId, sourceId, run.accept, { ...outcome, applied: outcome.applied && prune }, removed);
       // api sources count their failed items among the notes; crawled pages that failed come first.
       const note = (source.type === "api" ? notes : [...(failures ? [`${failures} page(s) failed`] : []), ...notes]).join("; ").slice(0, 1000) || null;
@@ -1672,40 +1683,6 @@ async function heldDocuments(sql: Sql, sourceId: string): Promise<number> {
   return row?.n ?? 0;
 }
 
-/** A document a website holds before a sync, with the addresses its page was read at. */
-interface HeldPage {
-  external_id: string;
-  url: string | null;
-  read_at: string[];
-  left_out: string | null;
-}
-
-/** The documents a source holds, without those of the folders left out. */
-async function heldPages(sql: Sql, sourceId: string): Promise<HeldPage[]> {
-  return sql<HeldPage[]>`
-    SELECT d.external_id, d.url, d.left_out, coalesce(v.urls, '{}') AS read_at
-    FROM documents d
-    LEFT JOIN (SELECT external_id, array_agg(url) AS urls FROM page_validators WHERE source_id = ${sourceId} GROUP BY 1) v USING (external_id)
-    WHERE d.source_id = ${sourceId} AND d.left_out IS DISTINCT FROM 'folder'`;
-}
-
-/**
- * What a website's pages are measured against (the shorter-list guard): the documents it held before the read (after a
- * site was made again at new addresses, the new ones are no loss), without those that may go unasked: on the same site
- * outside the start address in use now (a person narrowed it), and, of the ones not found again, those left out of the
- * answers and those the site itself says are gone. A page the site names at another address counts where it was read.
- * Those of another site do count (its address was changed: a wrong one may answer too), and all of them when the start
- * page led nowhere (`alone`).
- */
-function pagesToLose(before: HeldPage[], scope: ReturnType<typeof crawlScope>, found: Set<string>, gone: Set<string>, alone: boolean): number {
-  const counts = (d: HeldPage) => {
-    const at = [d.external_id, ...d.read_at].filter((u) => URL.canParse(u));
-    if (at.some((u) => inScope(u, scope))) return true;
-    return at.length > 0 && (alone || !(d.read_at.length ? d.read_at : at).some((u) => new URL(u).origin === scope.origin));
-  };
-  return before.filter((d) => counts(d) && (found.has(d.external_id) || (d.left_out === null && !(d.url && gone.has(d.url))))).length;
-}
-
 /** How many of the pages left out one by one are not among `ids` (the pages this read found). */
 async function leftOutNotIn(sql: Sql, sourceId: string, ids: string[]): Promise<number> {
   const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE source_id = ${sourceId} AND left_out = 'page' AND NOT (external_id = ANY(${ids}))`;
@@ -1748,6 +1725,12 @@ async function documentsDigest(sql: Tx, sourceId: string): Promise<string> {
   return row?.digest ?? "";
 }
 
+/** Whether documents of the source still wait outside a corrected address (ApiSyncState.outside) after a read that `removed` what was gone. */
+async function addressCorrected(tx: Tx, source: Pick<SourceRow, "id" | "url">, removed: boolean): Promise<boolean> {
+  const [now] = await tx<{ url: string | null; outside: boolean }[]>`SELECT url, coalesce(sync_state ? 'outside', false) AS outside FROM knowledge_sources WHERE id = ${source.id}`;
+  return !!now?.outside && !(removed && now.url === source.url);
+}
+
 /** What a sync that succeeded leaves for the next ones (see ApiSyncState): replaces the whole state. */
 async function saveApiState(
   tx: Tx,
@@ -1756,6 +1739,7 @@ async function saveApiState(
   good: { goodItems: number; scope: string | undefined } | null,
   refused: ApiSyncState["refused"] | null,
   partial: ApiSyncState["partial"] | null = null,
+  outside = false,
 ): Promise<void> {
   // Without validators from the API there is nothing to ask next time.
   const useful = validators?.pages.some((p) => p.etag || p.lastModified);
@@ -1764,6 +1748,7 @@ async function saveApiState(
     ...(good ? { goodItems: good.goodItems, ...(good.scope ? { scope: good.scope } : {}) } : {}),
     ...(refused ? { refused } : {}),
     ...(partial ? { partial } : {}),
+    ...(outside ? { outside } : {}),
   };
   await tx`UPDATE knowledge_sources SET sync_state = ${Object.keys(saved).length ? tx.json(saved as never) : null} WHERE id = ${sourceId}`;
 }

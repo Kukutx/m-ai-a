@@ -69,7 +69,7 @@ export async function knowledge(main) {
   const badge = (src) => {
     const s = src.status;
     // Synced, but it kept what it did not reach: amber, as Overview says (the line under it says why and what to do).
-    const held = s === "succeeded" ? (src.shorterList ? tx("list to accept") : readInPart(src) ? tx("updated in part") : null) : null;
+    const held = s === "succeeded" ? (src.shorterList ? (src.shorterList.outside ? tx("to confirm") : tx("list to accept")) : readInPart(src) ? tx("updated in part") : null) : null;
     if (held) return h("span", { class: "badge warn", text: held });
     return h("span", { class: `badge ${s === "succeeded" ? "ok" : s === "failed" ? "bad" : s === "idle" ? "" : "warn"}`, text: SOURCE_STATUS[s] ?? s });
   };
@@ -276,6 +276,13 @@ function syncNotes(s) {
 export function listWords(l) {
   const n = (v) => fmtNumber(v);
   if (l.listedBy === "website") {
+    const exactly = () => tx("Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site.");
+    // Its address was corrected: what is outside the new one goes only when somebody says so.
+    if (l.outside) {
+      const lists = (l) => plural(l.outside, tx("The address was changed and 1 document is outside it: nothing was removed."), tx("The address was changed and {0} documents are outside it: nothing was removed.", n(l.outside)));
+      const now = (l) => plural(l.outside, tx("The address was changed and 1 document is outside it. The next sync removes the documents of the pages it no longer finds."), tx("The address was changed and {0} documents are outside it. The next sync removes the documents of the pages it no longer finds.", n(l.outside)));
+      return { lists, none: lists, now, nowNone: now, why: () => tx("Confirm only if the new address is right. If it is wrong or covers too little, correct it with Edit: the documents stay."), exactly };
+    }
     // Always measured against the documents the source holds, and never empty: a site without pages is a failed sync.
     const lists = (l) => plural(l.items, tx("1 page was found on the site; the source holds {0} documents: nothing was removed.", n(l.lastComplete)), tx("{0} pages were found on the site; the source holds {1} documents: nothing was removed.", n(l.items), n(l.lastComplete)));
     const now = (l) => plural(l.items, tx("1 page was found on the site; the source holds {0} documents. The next sync removes the documents of the pages it no longer finds.", n(l.lastComplete)), tx("{0} pages were found on the site; the source holds {1} documents. The next sync removes the documents of the pages it no longer finds.", n(l.items), n(l.lastComplete)));
@@ -285,7 +292,7 @@ export function listWords(l) {
       now,
       nowNone: now,
       why: () => tx("Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. If its address was changed, check that it is the right one. Accept only if the site really has fewer pages now."),
-      exactly: () => tx("Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site."),
+      exactly,
     };
   }
   if (l.listedBy === "llms_txt") {
@@ -371,7 +378,7 @@ function shorterList(s) {
     "div",
     { class: "status-line" },
     h("div", { class: "small", text: said }),
-    canEdit() ? h("button", { class: "btn small status-line", type: "button", text: tx("Accept the shorter list"), onclick: () => acceptShorterList(s) }) : null,
+    canEdit() ? h("button", { class: "btn small status-line", type: "button", text: l.outside ? tx("Confirm the removal") : tx("Accept the shorter list"), onclick: () => acceptShorterList(s) }) : null,
   );
 }
 
@@ -396,6 +403,7 @@ function acceptShorterList(s) {
     shown = l;
     const w = listWords(l);
     headline.textContent = l.items ? w.now(l) : w.nowNone(l);
+    act.textContent = l.outside ? tx("Remove and sync") : tx("Accept and sync");
     details.replaceChildren(
       h("p", { text: plural(l.toRemove, tx("1 document will be removed."), tx("{0} documents will be removed.", fmtNumber(l.toRemove))) }),
       l.titles.length ? h("ul", { class: "small" }, l.titles.map((t) => h("li", { dir: "auto", text: t })), l.toRemove > l.titles.length ? h("li", { class: "muted", text: more(l.toRemove - l.titles.length) }) : null) : "",
@@ -441,7 +449,7 @@ function acceptShorterList(s) {
     dlg.close();
   };
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
-  const act = h("button", { class: "btn danger-solid", type: "button", text: tx("Accept and sync"), onclick: safely(accept) });
+  const act = h("button", { class: "btn danger-solid", type: "button", onclick: safely(accept) });
   const buttons = h("div", { class: "row end" }, cancel, act);
   msg.id = `${id}-msg`;
   show(shown);
@@ -1071,10 +1079,20 @@ function syncSelect(current, feed = false) {
   return sel;
 }
 
-/** What a save did: a new address or reading setting has the source read again, at once or after the read running now (1.0.59). */
+/**
+ * What a save did: a new address or reading setting has the source read again, at once or after the read running now, and
+ * a website's new address may leave documents outside, which are removed only once somebody confirms (1.0.59).
+ */
 function savedWords(saved, name) {
-  if (saved.reread === "queued") return tx("Saved. The source is being read again.");
-  if (saved.reread === "after_current") return tx("Saved. The new read starts when the one running now ends.");
+  const outside = saved.outside
+    ? plural(
+        saved.outside,
+        tx("1 document is outside the new address: it stays in use, and is removed only if you confirm it here after the read."),
+        tx("{0} documents are outside the new address: they stay in use, and are removed only if you confirm it here after the read.", fmtNumber(saved.outside)),
+      )
+    : null;
+  if (saved.reread === "queued") return sentences(tx("Saved. The source is being read again."), outside);
+  if (saved.reread === "after_current") return sentences(tx("Saved. The new read starts when the one running now ends."), outside);
   return tx("Source “{0}” saved at {1}.", name, clock());
 }
 
@@ -1111,7 +1129,7 @@ function sourceEdit(s) {
             if (!saved) return;
             dlg.close();
             route();
-            toast(savedWords(saved, body.name));
+            toast(savedWords(saved, body.name), saved.outside ? { tone: "warn" } : {});
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

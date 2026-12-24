@@ -105,6 +105,14 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
   const save = (id: string, body: Record<string, unknown>) => admin("PATCH", `/sources/${id}`, body);
   const get = (id: string) => admin("GET", `/sources/${id}`);
   const docs = async (id: string) => (await sql<{ external_id: string }[]>`SELECT external_id FROM documents WHERE source_id = ${id} ORDER BY 1`).map((d) => d.external_id.replace(base, ""));
+  /** After a new address: accepts the list the read offers, whose documents outside it go. The documents then. */
+  const confirmed = async (id: string, outside: number) => {
+    const { shorterList } = await get(id);
+    expect(shorterList).toMatchObject({ outside, toRemove: outside, listedBy: "website" });
+    await admin("POST", `/sources/${id}/sync`, { acceptShorterList: { id: shorterList.id } }, 202);
+    expect(await readAll()).toBe(1);
+    return docs(id);
+  };
   /** Waits until another connection waits for a lock. */
   const someoneWaits = async () => {
     for (let i = 0; i < 400; i++) {
@@ -179,22 +187,38 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     }
   });
 
-  it("is read at its new address by itself, and keeps the old pages until that read ends well", async () => {
+  it("is read at its new address by itself, and keeps the old pages until somebody confirms that they go", async () => {
     site.answers = { ...pages("/a/", 3), ...pages("/b/", 3) };
     const id = await create({ url: `${base}/a/` });
-    expect(await save(id, { url: `${base}/b/` })).toMatchObject({ reread: "queued", status: "queued", url: `${base}/b/` });
+    expect(await save(id, { url: `${base}/b/` })).toMatchObject({ reread: "queued", outside: 4, status: "queued", url: `${base}/b/` });
     expect(await waiting(id)).toEqual([true]);
     expect(await docs(id)).toEqual(["/a/", "/a/p1", "/a/p2", "/a/p3"]);
     expect(await readAll()).toBe(1);
-    expect(await docs(id)).toEqual(["/b/", "/b/p1", "/b/p2", "/b/p3"]);
+    expect(await docs(id)).toEqual(["/a/", "/a/p1", "/a/p2", "/a/p3", "/b/", "/b/p1", "/b/p2", "/b/p3"]);
+    expect(await confirmed(id, 4)).toEqual(["/b/", "/b/p1", "/b/p2", "/b/p3"]);
     expect(await get(id)).toMatchObject({ status: "succeeded", shorterList: null });
+  });
+
+  it("asks nothing when the site only has another name: its pages are found again at the same paths", async () => {
+    site.answers = pages("/a/", 3);
+    const id = await create({ url: `${base}/a/` });
+    expect(await save(id, { url: `${other}/a/` })).toMatchObject({ reread: "queued", outside: 4 });
+    expect(await readAll()).toBe(1);
+    expect(await get(id)).toMatchObject({ status: "succeeded", shorterList: null, documentCount: 4 });
+    expect((await docs(id)).every((d) => d.startsWith(other))).toBe(true);
+    // Nor do the next reads, whatever goes from the site then.
+    delete site.answers["/a/p3"];
+    site.answers["/a/"] = { links: ["/a/p1", "/a/p2"] };
+    await admin("POST", `/sources/${id}/sync`, undefined, 202);
+    expect(await readAll()).toBe(1);
+    expect(await get(id)).toMatchObject({ status: "succeeded", shorterList: null, documentCount: 3 });
   });
 
   it("is not read again for a name, a description, who reads it or how often, nor for the same settings sent again", async () => {
     site.answers = { ...pages("/a/", 1), "/api": items("one"), "/api/v2": items("one") };
     const id = await create({ url: `${base}/a/` });
     for (const body of [{ name: "New name" }, { description: "Opening hours of the offices" }, { access: ["staff"] }, { syncIntervalHours: 168 }, { url: `${base}/a/`, maxPages: 50, name: "Again" }]) {
-      expect(await save(id, body), JSON.stringify(body)).toMatchObject({ reread: null, status: "succeeded" });
+      expect(await save(id, body), JSON.stringify(body)).toMatchObject({ reread: null, outside: 0, status: "succeeded" });
     }
     // The settings of an API as the console sends them, with the headers typed again: the stored ones are sealed.
     const config = { itemsPath: "items", fields: { id: "id", title: "title", body: "body" }, pagination: { type: "none" }, headers: { "X-Key": "one", "X-Unit": "office" } };
@@ -224,9 +248,9 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     expect(await get(id)).toMatchObject({ name: "Site", url: `${base}/`, status: "succeeded" });
     expect(await waiting(id)).toEqual([]);
     await admin("DELETE", `/sources/${id}/left-out?folder=/old/`);
-    expect(await save(id, { url: `${base}/old/` })).toMatchObject({ reread: "queued" });
+    expect(await save(id, { url: `${base}/old/` })).toMatchObject({ reread: "queued", outside: 3 });
     expect(await readAll()).toBe(1);
-    expect(await docs(id)).toEqual(["/old/", "/old/p1", "/old/p2"]);
+    expect(await confirmed(id, 3)).toEqual(["/old/", "/old/p1", "/old/p2"]);
   });
 
   it("is read once after many saves in a row", async () => {
@@ -236,7 +260,8 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     await Promise.all([save(id, { maxPages: 41 }), save(id, { maxPages: 42 }), save(id, { maxPages: 43 })]);
     expect(await waiting(id)).toEqual([true]);
     expect(await readAll()).toBe(1);
-    expect(await docs(id)).toHaveLength(6);
+    // Read at the address and with the limit saved last.
+    expect((await docs(id)).filter((d) => d.startsWith("/b/"))).toHaveLength(6);
   });
 
   it("is read once more, at the end, when it changes while it is read", async () => {
@@ -257,7 +282,8 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     expect(await waiting(id)).toEqual([true]);
     expect(await docs(id)).toEqual(["/a/", "/a/p1", "/a/p2", "/a/p3"]);
     expect(await readAll()).toBe(1);
-    expect(await docs(id)).toEqual(["/b/", "/b/p1", "/b/p2", "/b/p3"]);
+    // The read that ended with the old address did not forget that the new one leaves pages outside.
+    expect(await confirmed(id, 4)).toEqual(["/b/", "/b/p1", "/b/p2", "/b/p3"]);
     // A change taken back before the read ended leaves nothing to read.
     await admin("POST", `/sources/${id}/sync`, undefined, 202);
     const again = hold("/b/p2");
@@ -267,7 +293,7 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     await save(id, { url: `${base}/b/` });
     again.release();
     await second;
-    expect(await get(id)).toMatchObject({ status: "succeeded" });
+    expect(await get(id)).toMatchObject({ status: "succeeded", shorterList: null });
     expect(await waiting(id)).toEqual([]);
   });
 
@@ -289,7 +315,7 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     await running;
     expect(await waiting(id)).toEqual([true]);
     expect(await readAll()).toBe(1);
-    expect(await docs(id)).toEqual(["/b/", "/b/p1", "/b/p2", "/b/p3"]);
+    expect(await confirmed(id, 4)).toEqual(["/b/", "/b/p1", "/b/p2", "/b/p3"]);
 
     // The read is ending, its last write not in yet, when the save arrives: the save waits for it, and queues the read.
     site.answers["/b/"] = { links: ["/b/p1", "/b/p2"] };
@@ -305,10 +331,10 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
       await new Promise((ok) => setTimeout(ok, 200));
     });
     await ending;
-    expect(await saved).toMatchObject({ reread: "queued", status: "queued" });
+    expect(await saved).toMatchObject({ reread: "queued", outside: 3, status: "queued" });
     expect(await waiting(id)).toEqual([true]);
     expect(await readAll()).toBe(1);
-    expect(await docs(id)).toEqual(["/a/", "/a/p1", "/a/p2", "/a/p3"]);
+    expect(await confirmed(id, 3)).toEqual(["/a/", "/a/p1", "/a/p2", "/a/p3"]);
   });
 
   it("is read again also when another server takes the next read before the first one has let the source go", async () => {
@@ -332,7 +358,7 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     await dueNow(id);
     expect(await readAll()).toBe(1);
     expect(await get(id)).toMatchObject({ status: "succeeded" });
-    expect(await docs(id)).toEqual(["/b/", "/b/p1", "/b/p2", "/b/p3"]);
+    expect(await confirmed(id, 4)).toEqual(["/b/", "/b/p1", "/b/p2", "/b/p3"]);
 
     // «Sync now» in the same moment; however often it has to wait, no attempt is used up.
     await admin("POST", `/sources/${id}/sync`, undefined, 202);
@@ -378,12 +404,12 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     expect(await readAll()).toBe(1);
     expect(await get(id)).toMatchObject({ status: "succeeded", shorterList: { items: 1, lastComplete: 4, toRemove: 4, listedBy: "website" } });
     expect((await docs(id)).filter((d) => d.startsWith("/a/"))).toEqual(old);
-    // The right one, with as many pages, takes their place without asking.
+    // The right one, with as many pages at other paths, still asks before the old ones go.
     Object.assign(site.answers, pages("/", 3));
     await admin("POST", `/sources/${id}/sync`, undefined, 202);
     expect(await readAll()).toBe(1);
-    expect(await get(id)).toMatchObject({ status: "succeeded", shorterList: null, documentCount: 4 });
-    expect((await docs(id)).filter((d) => d.startsWith("/a/"))).toEqual([]);
+    expect(await get(id)).toMatchObject({ status: "succeeded", shorterList: { items: 4, outside: 4, toRemove: 4 }, documentCount: 8 });
+    expect((await confirmed(id, 4)).filter((d) => d.startsWith("/a/"))).toEqual([]);
   });
 
   it("is read at the new address at once when the read of the old one fails", async () => {

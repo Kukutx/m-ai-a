@@ -26,6 +26,7 @@ import { badRequest, forbidden } from "../lib/errors.js";
 import { FEED_KEEP_DAYS, FEED_MAX_SYNC_HOURS, FEED_SYNC_HOURS } from "../suggestions/feed.js";
 import { openHeaders, sealHeaders, storedSettings } from "./connectors/jsonApi.js";
 import { hasFolders, holdsStart, parseFolder } from "./leftOut.js";
+import { heldPages, outsideStart } from "./startAddress.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -97,14 +98,15 @@ function sameHeaders(w: SourceWriter, before: SourceRow, headers: Record<string,
 
 /**
  * Changes a source with the admin API's patch, with its rules, and has it read again when what a sync reads it with
- * changed (`reread`: at once, or after the read running now). Null when there is no such source; `before` is as it was.
+ * changed (`reread`: at once, or after the read running now). `outside`: how many documents of a website are outside its
+ * new address; a sync removes them only once somebody confirms. Null when there is no such source; `before` is as it was.
  */
 export async function updateSourceChecked(
   sql: Tx,
   w: SourceWriter,
   id: string,
   body: KnowledgeSourcePatch,
-): Promise<{ before: SourceRow; source: SourceRow; reread: "queued" | "after_current" | null } | null> {
+): Promise<{ before: SourceRow; source: SourceRow; reread: "queued" | "after_current" | null; outside: number } | null> {
   return inTransaction(sql, async (tx) => {
     // Held from here: what changed is told against the row as this save finds it, and no read ends in between.
     await tx`SELECT 1 FROM knowledge_sources WHERE tenant_id = ${w.tenantId} AND id = ${id} FOR UPDATE`;
@@ -112,10 +114,18 @@ export async function updateSourceChecked(
     if (!before) return null;
     const saved = await updateSource(tx, w.tenantId, id, checkedPatch(w, before, body));
     if (!saved) return null;
-    if (isPushedSource(saved.type) || readSettings(saved) === readSettings(before)) return { before, source: saved, reread: null };
+    if (isPushedSource(saved.type) || readSettings(saved) === readSettings(before)) return { before, source: saved, reread: null, outside: 0 };
+    const outside = saved.type === "website" && saved.url !== before.url ? await leftOutside(tx, saved) : 0;
     const reread = await queueReread(tx, saved);
-    return { before, source: (await getSource(tx, w.tenantId, id)) ?? saved, reread };
+    return { before, source: (await getSource(tx, w.tenantId, id)) ?? saved, reread, outside };
   });
+}
+
+/** Counts a website's documents outside the address just saved, and has the syncs ask before they remove them (ApiSyncState.outside). */
+async function leftOutside(tx: Tx, source: SourceRow): Promise<number> {
+  const outside = outsideStart(await heldPages(tx, source.id), source.url!).length;
+  if (outside) await tx`UPDATE knowledge_sources SET sync_state = coalesce(sync_state, '{}'::jsonb) || '{"outside": true}'::jsonb WHERE id = ${source.id}`;
+  return outside;
 }
 
 /** The patch as stored, once its rules hold. */

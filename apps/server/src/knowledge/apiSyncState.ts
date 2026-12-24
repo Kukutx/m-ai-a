@@ -32,6 +32,11 @@ export interface ApiSyncState {
    * the settings it read with (apiScopeKey).
    */
   partial?: { scope: string; notes: SourceSyncNote[] };
+  /**
+   * Websites: a person corrected the start address and documents were outside the new one (set by the save,
+   * sources.ts). They are removed only once somebody accepts the list, or found again; until then this stays.
+   */
+  outside?: boolean;
 }
 
 /** Sources that read a list (an API's items, a sitemap's or llms.txt's pages, the pages a website leads to): the shorter-list guard protects them. */
@@ -97,7 +102,7 @@ export function refusedState(source: Pick<SourceRow, "type" | "url" | "config" |
  * settings it was read with), and stays the same when a later sync refuses the same list again.
  */
 export function shorterListId(sourceId: string, refused: RefusedList): string {
-  return sha256Hex(JSON.stringify([sourceId, refused.scope, refused.digest, refused.items, refused.lastComplete, refused.held, refused.toRemove])).slice(0, 32);
+  return sha256Hex(JSON.stringify([sourceId, refused.scope, refused.digest, refused.items, refused.lastComplete, refused.held, refused.toRemove, ...(refused.outside ? [refused.outside] : [])])).slice(0, 32);
 }
 
 /**
@@ -126,6 +131,7 @@ export function refusedList(source: Pick<SourceRow, "id" | "type" | "url" | "con
       held: refused.held,
       toRemove: refused.toRemove,
       titles: refused.titles,
+      ...(refused.outside ? { outside: refused.outside } : {}),
       listedBy: listedBy(source)!,
     }
   );

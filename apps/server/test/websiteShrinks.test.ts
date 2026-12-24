@@ -1,6 +1,7 @@
 /**
  * A website whose pages suddenly shrink keeps them until someone confirms (1.0.59), as a sitemap or an API does: a start
- * page that answers with a notice and leads nowhere, or a read that finds less than half of the pages, removes nothing.
+ * page that answers with a notice and leads nowhere, a read that finds less than half of the pages, or an address a person
+ * corrected that leaves pages outside, removes nothing.
  * Against Postgres (TEST_DATABASE_URL, whose schema is dropped and recreated) and a test site on this machine.
  */
 import { createServer, type Server } from "node:http";
@@ -15,6 +16,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { ingestJob } from "../src/knowledge/ingest.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
+import { type HeldPage, outsideStart, pagesToLose } from "../src/knowledge/startAddress.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -36,6 +38,45 @@ const linked = (n: number, prefix = "/", from = 1): Record<string, Page> => {
   const paths = Array.from({ length: n }, (_, i) => `${prefix}p${from + i}`);
   return { [prefix]: { links: paths }, ...Object.fromEntries(paths.map((p) => [p, {}])) };
 };
+
+describe("the pages outside a start address", () => {
+  const held = (...urls: string[]): HeldPage[] => urls.map((url) => ({ external_id: url, url, read_at: [url], left_out: null }));
+  const S = "https://www.site.example";
+  const none = new Set<string>();
+
+  it("are those read at no address in its folder, however the site is written", () => {
+    const pages = held(`${S}/it/`, `${S}/it/news/a`, `${S}/en/`, "https://other.example/it/a");
+    const at = (start: string) => outsideStart(pages, start).map((d) => d.url);
+    expect(at(`${S}/it/`)).toEqual([`${S}/en/`, "https://other.example/it/a"]);
+    expect(at("http://site.example/it/")).toEqual(at(`${S}/it/`));
+    expect(at(`${S}/it/home.html`)).toEqual(at(`${S}/it/`));
+    expect(at(`${S}/`)).toEqual(["https://other.example/it/a"]);
+    // Read inside, though it names an address elsewhere as its own; and one left out of the answers, which nobody misses.
+    expect(outsideStart([{ external_id: "https://other.example/x", url: "https://other.example/x", read_at: [`${S}/it/x`], left_out: null }, { ...held(`${S}/en/`)[0]!, left_out: "page" }], `${S}/it/`)).toEqual([]);
+    expect(outsideStart(held("file:x"), `${S}/`)).toHaveLength(1);
+  });
+
+  it("wait for a confirmation only when a person corrected the address and they are not found again", () => {
+    const pages = held(`${S}/it/`, `${S}/it/a`, `${S}/en/`, `${S}/en/b`);
+    const lose = (start: string, found: string[], o: { corrected?: boolean; gone?: Set<string>; from?: HeldPage[] } = {}) =>
+      pagesToLose(o.from ?? pages, start, new Set(found), o.gone ?? none, { alone: false, corrected: o.corrected ?? true });
+    expect(lose(`${S}/it/`, [`${S}/it/`, `${S}/it/a`])).toEqual({ held: 4, outside: 2 });
+    // More pages than before do not make up for them.
+    expect(lose(`${S}/it/`, [`${S}/it/`, ...Array.from({ length: 50 }, (_, i) => `${S}/it/n${i}`)])).toEqual({ held: 4, outside: 2 });
+    // Found again, said to be gone by the site, or left out of the answers: nothing to ask.
+    expect(lose(`${S}/it/`, pages.map((d) => d.external_id))).toEqual({ held: 4, outside: 0 });
+    expect(lose(`${S}/it/`, [`${S}/it/`], { gone: new Set([`${S}/en/`, `${S}/en/b`]) })).toEqual({ held: 2, outside: 0 });
+    expect(lose(`${S}/it/`, [`${S}/it/`], { from: pages.map((d) => (d.url!.includes("/en/") ? { ...d, left_out: "page" } : d)) }).outside).toBe(0);
+    // Another name of the site, with the same paths; with one missing, they all wait.
+    const N = "https://new-name.example";
+    expect(lose(`${N}/`, ["/it/", "/it/a", "/en", "/en/b/"].map((p) => N + p)).outside).toBe(0);
+    expect(lose(`${N}/`, ["/it/", "/it/a", "/en"].map((p) => N + p)).outside).toBe(4);
+    // On the site itself another path is another page.
+    expect(lose(`${S}/new/`, ["/new/", "/new/a"].map((p) => S + p)).outside).toBe(4);
+    // Nobody corrected it: as before, those outside go unasked.
+    expect(lose(`${S}/it/`, [`${S}/it/`, `${S}/it/a`], { corrected: false })).toEqual({ held: 2, outside: 0 });
+  });
+});
 
 describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
   let server: Server;
@@ -237,7 +278,8 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
     site.pages = linked(1);
     expect(await sync(second)).toMatchObject({ status: "succeeded", documentCount: 2, shorterList: null });
 
-    // Of the pages in use a site may still lose too many.
+    // Of the pages in use a site may still lose too many. (The marks of the first two would hold here too.)
+    for (const s of [id, second]) await admin("DELETE", `/sources/${s}`, undefined, 204);
     site.pages = linked(5);
     const third = await create("Third site");
     await admin("POST", `/sources/${third}/left-out`, { documentId: (await pages(third)).find((x) => x.url.endsWith("/p5"))!.id });
@@ -245,14 +287,68 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
     expect(await sync(third)).toMatchObject({ documentCount: 6, shorterList: { items: 2, lastComplete: 5, toRemove: 3 } });
   });
 
-  it("asks nothing when the person narrowed the start address, and knows the pages a site names at another address", async () => {
+  it("asks before the pages outside an address a person corrected go, and says at the save how many they are", async () => {
     site.pages = { ...linked(6), ...linked(1, "/office/") };
     site.pages["/"]!.links!.push("/office/");
     const id = await create("Site");
     expect(await docs(id)).toHaveLength(9);
-    await admin("PATCH", `/sources/${id}`, { url: `${base}/office/` });
-    expect(await sync(id)).toMatchObject({ status: "succeeded", documentCount: 2, shorterList: null });
+    const save = async (path: string) => {
+      const saved = await admin("PATCH", `/sources/${id}`, { url: `${base}${path}` });
+      await runJobs();
+      return { saved, now: await admin("GET", `/sources/${id}`) };
+    };
+    const narrowed = await save("/office/");
+    expect(narrowed.saved).toMatchObject({ reread: "queued", outside: 7 });
+    expect(narrowed.now).toMatchObject({ status: "succeeded", documentCount: 9, shorterList: { items: 2, lastComplete: 9, held: true, toRemove: 7, outside: 7, listedBy: "website" } });
+    expect(narrowed.now.lastError).toBe("7 of the 9 documents the source holds are outside its new address, so nothing was removed (if the new address is right, accept the shorter list)");
+    // The next reads ask the same, and Overview says so; a read in part forgets nothing.
+    expect((await sync(id)).shorterList).toEqual(narrowed.now.shorterList);
+    const { alerts } = await admin("GET", "/capacity?days=7&tz=UTC");
+    expect(alerts.filter((a: { code: string }) => a.code === "source_list_refused")).toMatchObject([{ params: { source: "Site", listedBy: "website", items: 2, outside: 7 } }]);
+    site.pages["/office/p1"] = { status: 500 };
+    expect(await sync(id)).toMatchObject({ documentCount: 9, shorterList: null, syncNotes: [{ code: "pages_unread" }] });
+    site.pages["/office/"] = { status: 500 };
+    expect(await sync(id)).toMatchObject({ status: "failed", documentCount: 9 });
+    Object.assign(site.pages, linked(1, "/office/"));
+    expect((await sync(id)).shorterList).toEqual(narrowed.now.shorterList);
 
+    // Corrected back: nothing is outside, and nothing was lost meanwhile.
+    expect(await save("/")).toMatchObject({ saved: { outside: 0 }, now: { status: "succeeded", documentCount: 9, shorterList: null, lastError: null } });
+    // The address was right: once somebody confirms, those pages go, and the next reads ask nothing.
+    const again = await save("/office/");
+    expect(await accept(id, again.now.shorterList)).toMatchObject({ status: "succeeded", documentCount: 2, shorterList: null });
+    expect(await docs(id)).toEqual(["/office/", "/office/p1"]);
+    expect(await sync(id)).toMatchObject({ status: "succeeded", documentCount: 2, shorterList: null, lastError: null });
+    expect(await sql`SELECT coalesce(sync_state ? 'outside', false) AS waits FROM knowledge_sources WHERE id = ${id}`).toEqual([{ waits: false }]);
+    // A wider address leaves nothing outside.
+    expect(await save("/")).toMatchObject({ saved: { outside: 0 }, now: { documentCount: 9, shorterList: null } });
+  });
+
+  it("asks also when the new address has more pages than the old one, and does not count what is left out", async () => {
+    site.pages = { ...linked(3, "/a/"), ...linked(9, "/b/") };
+    const id = await create("Site", "/a/");
+    await admin("POST", `/sources/${id}/left-out`, { externalId: `${base}/a/p3` });
+    expect(await admin("PATCH", `/sources/${id}`, { url: `${base}/b/` })).toMatchObject({ outside: 3 });
+    await runJobs();
+    const asked = await admin("GET", `/sources/${id}`);
+    expect(asked).toMatchObject({ status: "succeeded", documentCount: 14, shorterList: { items: 10, outside: 3 } });
+    expect((await docs(id)).filter((d) => d.startsWith("/a/"))).toHaveLength(4);
+    expect(await accept(id, asked.shorterList)).toMatchObject({ documentCount: 10, shorterList: null });
+  });
+
+  it("shows in Overview what a source with folders left out refused", async () => {
+    site.pages = { ...linked(5), ...linked(2, "/old/") };
+    site.pages["/"]!.links!.push("/old/");
+    const id = await create("Site");
+    await admin("POST", `/sources/${id}/left-out`, { folder: "/old/" });
+    await sync(id);
+    site.pages = { "/": { text: "Checking your browser before you reach the site: please wait." } };
+    expect((await sync(id)).shorterList).toMatchObject({ items: 1, lastComplete: 6 });
+    const { alerts } = await admin("GET", "/capacity?days=7&tz=UTC");
+    expect(alerts.filter((a: { code: string }) => a.code === "source_list_refused")).toMatchObject([{ params: { source: "Site", listedBy: "website", items: 1, lastComplete: 6 } }]);
+  });
+
+  it("knows the pages a site names at another address", async () => {
     // Pages whose own address is on another host still belong to the site read.
     const paths = ["/", "/p1", "/p2", "/p3"];
     site.pages = Object.fromEntries(paths.map((p) => [p, { canonical: `https://www.site.example${p}`, links: p === "/" ? paths.slice(1) : [] }]));
