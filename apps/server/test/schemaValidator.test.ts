@@ -38,6 +38,8 @@ describe("a schema that cannot be read", () => {
       [{ $ref: "https://example.com/code.json" }, "$ref"],
       [{ $ref: "#/$defs/none" }, "$ref"],
       [{ $ref: 1 }, "$ref"],
+      [{ type: "number", divisibleBy: 2 }, "divisibleBy"],
+      [{ disallow: "string" }, "disallow"],
     ] as const) {
       const said = JSON.stringify(x);
       expect(unread(x), said).toMatch(new RegExp(`^properties\\.x\\.${place.replace(/[.$]/g, "\\$&")}`));
@@ -56,13 +58,26 @@ describe("a schema that cannot be read", () => {
     expect(unread({ type: "string" }, { $defs: { a: { $id: "https://example.com/a" }, b: { $id: "https://example.com/a" } } })).toBe("$id, $ref");
     expect(unread({ $id: "https://example.com/b/", $ref: "#/$defs/t" }, { $defs: { t: { type: "string" } } })).toMatch(/\$ref$/);
     expect(unread({ $ref: "http://" })).toBe("$id, $ref");
+    // A name that would pass for a place, and one given twice.
+    const t = { type: "string", maxLength: 1 };
+    expect(unread({ $ref: "#/$defs/t" }, { $defs: { t, z: { $anchor: "/$defs/t" } } })).toBe("$defs.z.$anchor");
+    expect(unread({ $ref: "#/$defs/t" }, { $defs: { t, z: { $id: "#/$defs/t" } } })).toBe("$defs.z.$id");
+    expect(unread({ $ref: "#t" }, { $defs: { t: { ...t, $anchor: "t" }, z: { $anchor: "t" } } })).toBe("$defs.t.$anchor");
+    expect(valid({ $ref: "#t" }, "ab", { $defs: { t: { ...t, $anchor: "t" } } })).toBe(false);
+  });
+
+  it("where a reference leads outside what the standard knows", () => {
+    const x = { $ref: "#/x-kinds/t" };
+    expect(unread(x, { "x-kinds": { t: { type: "string", maxLength: "3" } } })).toBe("properties.x.$ref.maxLength");
+    expect(valid(x, "abcd", { "x-kinds": { t: { type: "string", maxLength: 3 } } })).toBe(false);
+    expect(unread({ type: "string" }, { "x-kinds": { t: { maxLength: "3" } } }), "nothing leads there: no schema").toBeNull();
   });
 
   it("nested without end", () => {
     let deep: Json = {};
     for (let i = 0; i < 20_000; i++) deep = { not: deep };
-    expect(unread(deep)).toBe("depth");
-    expect(validateArguments(of(deep), { x: 1 })).toContain("(depth)");
+    expect(readSchema(of(deep))).toEqual({ unread: "depth" });
+    expect(validateArguments(of(deep), { x: 1 })).toContain("the tool was not called");
   });
 
   it("the place is cut: a name may be as long as its author likes", () => {
@@ -116,6 +131,15 @@ describe("what is read", () => {
     expect(valid({ type: ["integer", "null"], maximum: 1e30 }, 2 ** 53)).toBe(false);
     expect(valid({ type: "integer", minimum: 3 }, 2), "its own limit still counts").toBe(false);
     expect(valid({ type: "number" }, 1e21)).toBe(true);
+  });
+
+  it("what this server asks beyond the standard lets in nothing under a `not`", () => {
+    for (const [x, value] of [
+      [{ not: { type: "integer" } }, 2 ** 53],
+      [{ not: { format: "email" } }, '"a b"@example.com'],
+      [{ not: { format: "uri-reference" } }, "1:b"],
+      [{ oneOf: [{ type: "string" }, { format: "date-time" }] }, "2027-01-14T10:30:00z"],
+    ] as const) expect(valid(x, value), JSON.stringify(x)).toBe(false);
   });
 
   it("the schema given is not changed", () => {
@@ -176,6 +200,12 @@ describe("patterns", () => {
     }
   });
 
+  it("two that become the same both count", () => {
+    const patternProperties = { "^\\-a": { minLength: 3 }, "^-a": { type: "string" } };
+    expect(valid({ patternProperties }, { "-ab": "abc" })).toBe(true);
+    for (const v of ["ab", 1]) expect(valid({ patternProperties }, { "-ab": v })).toBe(false);
+  });
+
   it("one that would mean something else with it is not read", () => {
     for (const p of ["^\\p{Lu}\\-$", "^\\u{61}\\-$", "^\\8$", "(?<a>.)\\k<b>"]) {
       expect(unicodePattern(p), p).toBe(p);
@@ -222,6 +252,14 @@ describe("what is said of a value", () => {
     expect(issues({ oneOf: [{ type: "number" }, { type: "integer" }] }, 1)).toMatchObject([{ code: "invalid_union" }]);
     expect(issues({ propertyNames: { maxLength: 1 } }, { ab: 1 })).toMatchObject([{ code: "invalid_key", path: ["x"] }]);
     expect(issues(false, 1)).toEqual([{ code: "custom", path: ["x"], message: "is not allowed" }]);
+  });
+
+  it("what the standard asks and what this server asks beside it are told together, each once", () => {
+    const schema = { type: "object", properties: { a: { type: "integer" }, b: { type: "string", format: "date" }, c: { type: "string", format: "email" } } };
+    const said = argumentIssues(schema, { a: 2 ** 53, b: "x", c: "x" }, undefined, undefined, 100)!;
+    expect(said.map((i) => i.path.join(".")).sort()).toEqual(["a", "b", "c"]);
+    expect(said.map((i) => i.message)).toContain('does not match format "email"');
+    expect(said.find((i) => i.path[0] === "c")!.format).toBe("email");
   });
 
   it("a long limit is cut", () => {

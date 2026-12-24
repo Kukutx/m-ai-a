@@ -4,8 +4,8 @@ import { readSchema, type ArgumentIssue, type Check, type Unread } from "./schem
 /**
  * How long the checks of tools' schemas and arguments may take, in ms. A schema can come from anywhere (an action, an
  * MCP server, the visitor's page), and it decides how long reading it and checking a value against it takes. The checks
- * run on the server's one thread. A good check of a schema already read takes well under a millisecond, reading an
- * ordinary schema a few, one of the largest a page may send (16,000 characters) about 10 to 25.
+ * run on the server's one thread. A good check of a schema already read takes well under a millisecond, and so does
+ * reading an ordinary schema; reading one of the largest a page may send (16,000 characters) about 5.
  */
 export const CHECK_LIMITS = {
   /** One schema read, or one call's arguments checked: far above a good one, so that a loaded machine refuses none. */

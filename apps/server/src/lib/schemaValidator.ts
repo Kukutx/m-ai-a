@@ -5,6 +5,7 @@
  * (test/schemaSuite.test.ts). How long all this may take: lib/jsonSchema.ts.
  */
 import { dereference, format as FORMATS, validate, type OutputUnit, type Schema } from "@cfworker/json-schema";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 
 type Json = Record<string, unknown>;
@@ -27,18 +28,19 @@ export interface ArgumentIssue {
 
 // ------------------------------------------------------------------------------------------------------------- formats
 
-/** Checked by zod too: the standard leaves some of these wider, and does not know the others. */
+/** Checked by zod: the standard leaves some of these wider (then both must pass, see `plain`), and does not know the others. */
 const ZOD_FORMATS =
   "email uri uuid guid date-time date time duration hostname ipv4 ipv6 mac cidr cidr-v6 base64 base64url e164 credit_card iban jwt emoji nanoid cuid cuid2 ulid xid ksuid";
+const NARROW = "narrow ";
 for (const name of ZOD_FORMATS.split(" ")) {
-  const standard = FORMATS[name];
   const known = z.fromJSONSchema({ type: "string", format: name });
-  FORMATS[name] = (s) => known.safeParse(s).success && (!standard || standard(s));
+  const passes = (s: string) => known.safeParse(s).success;
+  FORMATS[FORMATS[name] ? NARROW + name : name] = passes;
 }
 // The validator's own `url` refuses addresses inside a company's network.
 FORMATS.url = FORMATS.uri!;
-const reference = FORMATS["uri-reference"]!;
-FORMATS["uri-reference"] = (s) => reference(s) && (!/^[^/?#]*:/.test(s) || FORMATS.uri!(s));
+FORMATS[`${NARROW}url`] = FORMATS[`${NARROW}uri`]!;
+FORMATS[`${NARROW}uri-reference`] = (s) => !/^[^/?#]*:/.test(s) || FORMATS[`${NARROW}uri`]!(s);
 
 // ------------------------------------------------------------------------------------------------------------ keywords
 
@@ -64,14 +66,16 @@ const READABLE = {
     items: { anyOf: [any, { type: "array", items: any }] },
     dependentRequired: { type: "object", additionalProperties: names },
     dependencies: { type: "object", additionalProperties: { anyOf: [any, names] } },
+    $id: { type: "string", pattern: "^[^#]*(#([A-Za-z_][A-Za-z0-9._-]*)?)?$" },
+    $anchor: { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9._-]*$" },
     ...each("$ref format", { type: "string" }),
     ...each("minimum maximum exclusiveMinimum exclusiveMaximum", { type: "number" }),
     ...each("minLength maxLength minItems maxItems minContains maxContains minProperties maxProperties", { type: "integer", minimum: 0 }),
     ...each("allOf anyOf oneOf prefixItems", { type: "array", items: any }),
     ...each("$defs definitions properties dependentSchemas", byName),
     ...each("additionalItems additionalProperties contains else if not propertyNames then unevaluatedItems unevaluatedProperties", any),
-    // Known to the standard, not to the validator.
-    ...each("$dynamicRef $recursiveRef", false),
+    // Known to one of the drafts, not to the validator.
+    ...each("$dynamicRef $recursiveRef disallow divisibleBy extends", false),
   },
 } as unknown as Schema;
 const READABLE_PLACES = dereference(READABLE);
@@ -100,13 +104,17 @@ export function unicodePattern(p: string): string {
   );
 }
 
-/** One schema in the form the validator reads, changed in place. */
-function plain(s: Json): void {
+/**
+ * One schema in the form the validator reads, changed in place. `narrow`: where this server asks more than the standard,
+ * that instead. A value must pass both readings: under a `not` the narrower limit is the wider one.
+ */
+function plain(s: Json, narrow: boolean): void {
   // `id` is no keyword since draft-06, but the validator takes it for `$id`; the other is a note of its own.
   if (typeof s.id === "string") delete s.id;
   Reflect.deleteProperty(s, "__absolute_ref__");
   // The validator would find the names every object has among its formats.
   if (typeof s.format === "string" && !Object.hasOwn(FORMATS, s.format)) delete s.format;
+  if (narrow && Object.hasOwn(FORMATS, `${NARROW}${s.format}`)) s.format = `${NARROW}${s.format}`;
   // In draft-04 these say that the limit itself is out.
   for (const [out, limit] of [["exclusiveMinimum", "minimum"], ["exclusiveMaximum", "maximum"]] as const) {
     if (typeof s[out] !== "boolean") continue;
@@ -116,12 +124,17 @@ function plain(s: Json): void {
   }
   // Beyond these a number is no longer the one that was written.
   const types = [s.type].flat();
-  if (types.includes("integer") && !types.includes("number")) {
+  if (narrow && types.includes("integer") && !types.includes("number")) {
     if (typeof (s.minimum ?? 0) === "number") s.minimum = Math.max(Number(s.minimum ?? -Infinity), Number.MIN_SAFE_INTEGER);
     if (typeof (s.maximum ?? 0) === "number") s.maximum = Math.min(Number(s.maximum ?? Infinity), Number.MAX_SAFE_INTEGER);
   }
   if (typeof s.pattern === "string") s.pattern = unicodePattern(s.pattern);
-  if (isObject(s.patternProperties)) s.patternProperties = Object.fromEntries(Object.entries(s.patternProperties).map(([p, x]) => [unicodePattern(p), x]));
+  if (isObject(s.patternProperties)) {
+    // Two may be written the same now: the limits of both count.
+    const all = new Map<string, unknown[]>();
+    for (const [p, x] of Object.entries(s.patternProperties)) all.set(unicodePattern(p), [...(all.get(unicodePattern(p)) ?? []), x]);
+    s.patternProperties = Object.fromEntries([...all].map(([p, xs]) => [p, xs.length > 1 ? { allOf: xs } : xs[0]]));
+  }
 }
 
 /** The schema's first keyword that is not read, as a place in the schema (`properties.code.pattern`). */
@@ -141,19 +154,47 @@ export function readSchema(schema: Json): Check | Unread {
     return { unread: err instanceof RangeError ? "depth" : "$id, $ref" };
   }
 }
+/** Where a schema is not in the shape of READABLE: the deepest of the places at fault, below `at`. */
+function misshapen(s: unknown, at: string[] = []): Unread | null {
+  const { valid, errors } = validate(s, READABLE, "2020-12", READABLE_PLACES, false);
+  return valid ? null : { unread: [...at, ...errors.map((e) => steps(e.instanceLocation)).reduce((a, b) => (b.length > a.length ? b : a))].join(".") };
+}
 function readWhole(schema: Json): Check | Unread {
-  const first = clone(schema);
-  for (const s of Object.values(dereference(first, undefined, undefined, "", false))) if (isObject(s)) plain(s);
-  const root = clone(first) as Schema;
-  const shape = validate(root, READABLE, "2020-12", READABLE_PLACES, false);
-  if (!shape.valid) return { unread: steps(shape.errors.reduce((a, b) => (steps(b.instanceLocation).length > steps(a.instanceLocation).length ? b : a)).instanceLocation).join(".") };
+  const [root, narrow] = [false, true].map((n) => {
+    const copy = clone(schema);
+    for (const s of Object.values(dereference(copy, undefined, undefined, "", false))) if (isObject(s)) plain(s, n);
+    return clone(copy) as Schema;
+  }) as [Schema, Schema];
+  const wrong = misshapen(root);
+  if (wrong) return wrong;
   const places = dereference(root);
-  // An `$id` beside it moves what a reference means in some drafts and not in others.
-  const open = Object.entries(places).find(([, s]) => isObject(s) && s.$ref !== undefined && (places[s.__absolute_ref__ as string] === undefined || (s.$id !== undefined && s !== root)));
-  if (open) return { unread: [...steps(open[0].split("#")[1] ?? ""), "$ref"].join(".") };
+  const targets = new Map<unknown, string[]>();
+  const named = new Set(Object.entries(places).flatMap(([uri, s]) => (/#[^/]/.test(uri) ? [s] : [])));
+  for (const [uri, s] of Object.entries(places)) {
+    if (!isObject(s)) continue;
+    const at = steps(uri.split("#")[1] ?? "");
+    // Of two with the same name only the last has it.
+    if ((s.$anchor !== undefined || /#./.test(String(s.$id))) && !named.has(s as Schema)) return { unread: [...at, "$anchor"].join(".") };
+    if (s.$ref === undefined) continue;
+    const target = places[s.__absolute_ref__ as string];
+    // An `$id` beside it moves what a reference means in some drafts and not in others.
+    if (target === undefined || (s.$id !== undefined && s !== root)) return { unread: [...at, "$ref"].join(".") };
+    targets.set(target, at);
+  }
+  // A reference may lead to where the standard knows no schema, which was not looked at yet.
+  for (const [target, at] of targets) {
+    const there = misshapen(target, [...at, "$ref"]);
+    if (there) return there;
+  }
+  const readings = [[root, places] as const, ...(isDeepStrictEqual(root, narrow) ? [] : [[narrow, dereference(narrow)] as const])];
   return (value, most) => {
-    const r = validate(value, root, "2020-12", places, false);
-    return r.valid ? null : issues(r.errors, value, root, places, most);
+    // What both find is told once.
+    const found = new Map<string, ArgumentIssue>();
+    for (const [s, at] of readings) {
+      const r = validate(value, s, "2020-12", at, false);
+      if (!r.valid) for (const i of issues(r.errors, value, s, at, most)) found.set(JSON.stringify([i.path, i.message]), i);
+    }
+    return found.size ? [...found.values()].slice(0, most) : null;
   };
 }
 
@@ -210,10 +251,10 @@ function issue(u: OutputUnit, before: OutputUnit | undefined, value: unknown, ro
   // The name stands at the end of the sentence, in quotes.
   if (keyword === "required") return { code: "invalid_type", path: [...path, u.error.slice(u.error.indexOf('"') + 1, -2)], message: "is required" };
   const limit = steps(u.keywordLocation).reduce<unknown>((s, k) => (k === "$ref" && typeof (s as Schema).$ref === "string" ? places[(s as Schema).__absolute_ref__ as string] : (s as Json | undefined)?.[k]), root);
-  const said = JSON.stringify(limit) ?? "";
+  const said = (JSON.stringify(limit) ?? "").replace(NARROW, "");
   const out: ArgumentIssue = { code: CODES[keyword] ?? "custom", path, message: ALONE[keyword] ?? `does not match ${keyword}${!said ? "" : ` ${said.length > LIMIT_CHARS ? `${said.slice(0, LIMIT_CHARS)}…` : said}`}` };
   if (keyword === "type") out.expected = limit;
-  if (out.code === "invalid_format") out.format = keyword === "format" ? String(limit) : "regex";
+  if (out.code === "invalid_format") out.format = keyword === "format" ? String(limit).replace(NARROW, "") : "regex";
   const bound = /^(exclusiveM|m)(in|ax)(?:imum|Length|Items|Properties)$/i.exec(keyword);
   if (bound) {
     const low = bound[2] === "in";
