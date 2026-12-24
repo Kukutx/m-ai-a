@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Folds the change notes of changes/ into CHANGELOG.md and, for customers, into the Italian
-// release notes, at release. Node 22+, no dependencies.
+// release notes, at release. Node 24+, no dependencies.
 //
 //   node scripts/fold-changes.mjs --dry-run    shows the result and writes nothing
 //   node scripts/fold-changes.mjs              folds the notes and deletes them

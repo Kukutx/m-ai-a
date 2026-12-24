@@ -4,7 +4,7 @@
  *
  * Two implementations give the same output, so a database moves between servers: Node's own
  * `crypto.argon2` (OpenSSL, Node 24.7 and later), else hash-wasm's WebAssembly argon2id in one worker
- * thread (Node 22), which would otherwise stop the whole server while it runs. No native module.
+ * thread (Node 24.0 to 24.6), which would otherwise stop the whole server while it runs. No native module.
  *
  * Hashes wait in a short queue (Node: 2 at a time, 50 waiting; WebAssembly: 1, 10 waiting); beyond it the
  * server answers 503 busy with Retry-After: the server is at capacity, not the client at fault.

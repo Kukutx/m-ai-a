@@ -24,7 +24,7 @@ jobs:
         # Node.js the Docker image runs with the newest pgvector and Postgres. Pinned tags, so an
         # upstream release cannot turn main red overnight; db-canary.yml tries the moving tags.
         include:
-          - node: 22
+          - node: 24
             db: pgvector/pgvector:0.8.7-pg16-bookworm
           - node: 26
             db: pgvector/pgvector:1.0.0-pg18-trixie
@@ -186,7 +186,7 @@ jobs:
           want=$(pinned docker-compose.yml)
           [ -n "$want" ] || { echo "docker-compose.yml names no default database image"; exit 1; }
           [ "$(pinned deploy/single-server/docker-compose.yml)" = "$want" ] || { echo "the two compose files pin different database images"; exit 1; }
-          grep -qxF "            db: $want" .github/workflows/ci.yml || { echo "test (22) does not run on $want: update ci.yml"; exit 1; }
+          grep -qxF "            db: $want" .github/workflows/ci.yml || { echo "test (24) does not run on $want: update ci.yml"; exit 1; }
           grep -qxF "        image: $want" .github/workflows/ci.yml || { echo "the browser tests do not run on $want: update ci.yml"; exit 1; }
 
   helm:

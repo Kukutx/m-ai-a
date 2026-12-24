@@ -1,6 +1,6 @@
 /**
  * Console passwords: argon2id in the PHC string format from Node's crypto.argon2 and from the WebAssembly
- * fallback (Node 22), which must give the same strings; the queue in front of them; the rules for new passwords.
+ * fallback (Node 24.0 to 24.6), which must give the same strings; the queue in front of them; the rules for new passwords.
  */
 import * as nodeCrypto from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -45,7 +45,7 @@ describe("password hashing", () => {
     });
   }
 
-  it("verifies the strings made on Node 26 with the WebAssembly implementation (Node 22)", async () => {
+  it("verifies the strings made on Node 26 with the WebAssembly implementation (Node 24.0 to 24.6)", async () => {
     for (const [password, phc] of FIXED) {
       expect(await wasm.verify(phc, password)).toBe(true);
       expect(await wasm.verify(phc, `${password}!`)).toBe(false);
