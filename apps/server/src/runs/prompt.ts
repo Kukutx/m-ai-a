@@ -497,6 +497,15 @@ function withOfficialSite(title: string, official: string | undefined): string {
   return site && !title.toLowerCase().includes(site) ? `${title} · ${site}` : title;
 }
 
+/**
+ * A passage's address as a source shows it: in a PDF, at the passage's page (1.0.59), where Chrome, Edge and Firefox on a
+ * computer open the file; others, and most phones, open it at its start. An address with a fragment of its own keeps it.
+ */
+export function sourceUrl(s: Pick<SourcePassage, "url" | "heading">): string | null {
+  const page = s.url && !s.url.includes("#") ? pdfPageOf(s.heading) : null;
+  return page === null ? s.url : `${s.url}#page=${page}`;
+}
+
 export function toCitation(s: SourcePassage): Citation {
   // A verified answer's passage starts with its question, which is already the citation's title. The snippet is plain
   // text (a tooltip, a preview): a link in the passage shows as its text, without its address.
@@ -508,7 +517,7 @@ export function toCitation(s: SourcePassage): Citation {
     documentId: s.documentId,
     // An official website outside the organisation's own: its host stays in sight under the answer.
     title: withOfficialSite(title, s.official),
-    url: s.url,
+    url: sourceUrl(s),
     snippet: snippet.length > 240 ? `${snippet.slice(0, 240)}…` : snippet,
     ...(s.modified || s.published ? { date: s.modified ?? s.published ?? null } : {}),
     ...(s.verified ? { verified: true } : {}),

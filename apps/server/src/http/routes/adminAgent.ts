@@ -540,7 +540,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (platformApi) throw forbidden("the platform operator manages the theme of this installation", { reason: "platform_operator" });
       const saved = await writeConsoleTheme(sql, body, { name: actorName(c), tenantId: tid(c) });
       if (!saved) throw forbidden("the theme is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
-      forgetConsoleTheme();
+      forgetConsoleTheme(saved.name);
       return c.json(consoleThemeView(saved, true, tid(c)));
     });
 

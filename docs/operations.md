@@ -119,7 +119,7 @@ results for a monitoring job. It checks that:
 - HTTPS works, with a `Strict-Transport-Security` header from the proxy (the
   [single-server Caddyfile](../deploy/single-server/Caddyfile) has the line);
 - `loader.js` and the chat UI file it loads come as JavaScript that other
-  sites may load, and the loader is not cached for long (the server sends
+  sites may load, and the loader is today's and not cached for long (the server sends
   `no-cache` for the widget's files without a hash, so browsers ask on every
   load whether they changed and get a 304 while they have not, and
   `immutable` for the hashed bundles);
