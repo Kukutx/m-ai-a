@@ -4,7 +4,7 @@
   the reply box's text only where that gives it room. A single quick reply with a long title gets that room too.
 - **Requests ticked stay ticked after one's own action on the open one**, and after «Show the latest»; what was just handled
   together does not. On a touch screen a colleague's change no longer ends «Select» before anything is ticked.
-- **Under the notice of a new version a request open on a phone keeps its distance** from it.
+- **Under the notice that a version is installed a request open on a phone keeps its distance** from it.
 - **On a phone a notice inside a card ends where the boxes around it end**, and its words keep the width.
 - **In a narrow window with a mouse** the line that offers the alerts is as low as the controls under it, the offices in the
   panel of the views start at the height of the views, and the bell and «Help» say their name in the console's own hint.
@@ -24,7 +24,7 @@
 - **That a request is over its time is said by a sign too**, with its words for a screen reader and in the tip, not by the
   colour alone.
 - **A double click on the button of the views opens their panel once.** The second click used to close it.
-- **Under the notice of a new version the Inbox ends inside the window**, with its reply box whole.
+- **Under the notice that a version is installed the Inbox ends inside the window**, with its reply box whole.
 - **A request with one button has it beside its title**, which takes two lines, and the facts under it are whole.
 - **The reply box is as tall as what is written**, up to a third of the window (six lines on a phone), then it scrolls by whole
   lines. The newest message stays right over it.
@@ -37,6 +37,8 @@
   buttons: one shows under the row in sight once the messages go under it.
 - **On a phone every action of an open request stays in sight**: «Transfer to…» beside «Take over» or «Resolve», the others behind
   «⋯» after them. They went out of sight with the messages, and only the one that closes the request was left.
+- **After «Hand back to assistant» the focus goes to the request's title**, as after a transfer: with the keyboard or a screen
+  reader one goes on from there. It was nowhere.
 - **On a phone the reply box of a request open stands at the end of the screen from the first message on**: it used to go down
   with each message of a short conversation, under the finger of who was writing.
 - **«Details» and «Correct this answer» are underlined with a mouse too**, and their words end where the answer does.
@@ -58,6 +60,6 @@
 - **L'elenco delle richieste non ha più righe vuote** e, se non attende nessuno, lo dice una volta sola.
 - **Nell'elenco un simbolo segnala chi aspetta oltre il limite**, non più solo il colore.
 - **La casella di risposta cresce con il testo** e, quando è piena, scorre per righe intere.
-- **La casella di risposta è sempre intera nella finestra**, anche sotto l'avviso di una nuova versione.
+- **La casella di risposta è sempre intera nella finestra**, anche sotto l'avviso di una versione appena installata.
 - **Sul telefono la casella di risposta resta ferma** mentre arrivano i messaggi.
 - **«Dettagli» e «Correggi questa risposta» si riconoscono come pulsanti**: sono sempre sottolineati.

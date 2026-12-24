@@ -5,6 +5,7 @@
 // page. What moves is read on every frame, once painted: a still picture cannot show it.
 import { randomBytes } from "node:crypto";
 import { expect, expectAccessible, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { pressAction } from "./request-actions.js";
 
 const MIN = 60_000;
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
@@ -290,6 +291,20 @@ for (const [size, name, then] of [
     }
   });
 }
+
+test("after «Restituisci all'assistente» the focus is on the request's title, on a laptop and on a phone", async ({ page }) => {
+  const mine = await signInAs(page, "agent", { lang: "it" });
+  for (const size of [LAPTOP, PHONE]) {
+    await page.setViewportSize(size);
+    const cid = await add("Restituita all'assistente", 30, { mode: "human", assignee_id: mine, assignee_name: "Agent", assigned_at: new Date() });
+    const shown = await open(page, cid);
+    await expect(shown.locator(".ib-head-top .ib-main"), `${size.width} px`).toHaveText("Segna come risolta");
+    await pressAction(shown, "Restituisci all'assistente");
+    await expect(shown.locator(".ib-head-top .ib-main"), `${size.width} px`).toHaveText("Prendi in carico", { timeout: 15_000 });
+    await expect(shown.locator(".ib-head-top h2"), `${size.width} px`).toBeFocused();
+    expect((await state(cid)).mode, `${size.width} px`).toBe("assistant");
+  }
+});
 
 for (const [size, name] of [
   [LAPTOP, "a laptop"],

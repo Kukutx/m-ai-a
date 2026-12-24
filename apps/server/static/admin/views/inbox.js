@@ -2553,7 +2553,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         "aria-label": tx("Hand back to assistant"),
         "data-other": tx("Take over"),
         title: tx("The assistant answers again and the request goes back to Waiting, for a colleague to pick up."),
-        onclick: (e) => press(e.currentTarget, release(false), "waiting"),
+        // The buttons are others then: the focus goes to the request's title, as after a transfer.
+        onclick: (e) => press(e.currentTarget, async () => ((await release(false)()) === false ? false : wantFocus("heading")), "waiting"),
       },
       h("span", { class: "ib-long", text: tx("Hand back to assistant") }),
       h("span", { class: "ib-short", text: tx("To assistant") }),
