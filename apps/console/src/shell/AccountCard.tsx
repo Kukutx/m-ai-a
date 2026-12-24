@@ -7,6 +7,7 @@ import * as React from "react";
 import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
 import { SidebarMenuButton, SidebarWords } from "@m-ai-a/ui/components/sidebar";
 import { ChevronUp, UserRound } from "lucide-react";
+import { LongText } from "./LongText";
 
 interface Who {
   name: string;
@@ -49,7 +50,7 @@ export function AccountDetails({ name, email }: { name: string; email?: string |
   return (
     <span className="grid leading-tight wrap-anywhere">
       <span>{name}</span>
-      {email && email !== name ? <span className="text-xs font-normal text-muted-foreground">{email}</span> : null}
+      {email && email !== name ? <span className="text-xs font-normal text-muted-foreground"><LongText>{email}</LongText></span> : null}
     </span>
   );
 }
@@ -65,7 +66,7 @@ export function AccountCard({ name, role, state, place, icon, ...props }: Who & 
         <Avatar className="size-8">
           <AvatarFallback variant="soft">{icon ?? (name.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}</AvatarFallback>
         </Avatar>
-        {state ? <span className="absolute -right-px -bottom-px hidden size-2.5 rounded-pill bg-warning ring-2 ring-(--menu-ground) group-data-[collapsible=icon]:block" /> : null}
+        {state ? <span data-slot="state-dot" className="absolute -right-px -bottom-px hidden size-2.5 rounded-pill bg-warning ring-2 ring-(--menu-ground) group-data-[collapsible=icon]:block" /> : null}
       </span>
       <AccountText name={name} role={role} state={state} place={place} />
     </SidebarMenuButton>

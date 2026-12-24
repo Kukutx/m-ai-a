@@ -586,16 +586,27 @@ for (const [size, text] of [[1366, 1], [1366, 1.25], [390, 1.25]]) {
       const address = page.locator(STEPS.code.who[which]);
       await expect(address).toHaveText(who);
       const seen = await address.evaluate((el) => {
-        const lines = (node) => {
+        // The lines its letters from one to another stand on, whatever elements each console writes the address in.
+        const lines = (from, to) => {
+          const tops = new Set();
+          const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
           const range = document.createRange();
-          range.selectNodeContents(node);
-          return new Set([...range.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top))).size;
+          for (let start = 0; texts.nextNode(); start += texts.currentNode.data.length) {
+            const [a, b] = [Math.max(from - start, 0), Math.min(to - start, texts.currentNode.data.length)];
+            if (a >= b) continue;
+            range.setStart(texts.currentNode, a);
+            range.setEnd(texts.currentNode, b);
+            for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+          }
+          return tops.size;
         };
-        return { cut: el.scrollWidth - el.clientWidth, parts: [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map(lines) };
+        const [at, end] = [el.textContent.indexOf("@"), el.textContent.length];
+        return { cut: el.scrollWidth - el.clientWidth, parts: [lines(0, at), lines(at, end)], whole: lines(0, end) };
       });
       expect(seen.cut, `${path}: px of the address out of sight`).toBeLessThanOrEqual(0);
       // At a computer it breaks before its "@" only.
       if (size !== 390) expect(seen.parts, `${path}: the lines of the name and of the domain`).toEqual([1, 1]);
+      if (size !== 390) expect(seen.whole, `${path}: the lines of the address`).toBe(2);
       if (process.env.SIGN_IN_SHOTS) await page.screenshot({ path: join(process.env.SIGN_IN_SHOTS, `long-address-${size}-${text * 100}-${which ? "console" : "admin"}.png`) });
       both.push(await read(page, STEPS.code, which));
       await context.close();

@@ -102,6 +102,20 @@ export function StatusBadge({ customer, stacked = false }: { customer: Customer;
   );
 }
 
+/** A share of a budget as a short bar and, right after it, its figure: every bar as long as the others, whatever its figure. */
+export function BudgetShare({ share, figure, title }: { share: number; figure: string; title?: string }) {
+  return (
+    <span className="flex items-center gap-2 text-sm text-muted-foreground">
+      <span className="w-14 shrink-0">
+        <ShareBar share={share} />
+      </span>
+      <span className="tabular-nums" title={title}>
+        {figure}
+      </span>
+    </span>
+  );
+}
+
 /** A share of a budget as a short bar (decoration: the figure beside it says it). */
 export function ShareBar({ share }: { share: number }) {
   const pct = Math.max(0, Math.min(100, Math.round(share * 100)));

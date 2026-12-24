@@ -35,13 +35,13 @@ async function visitor(request, title) {
   return { id, asks: () => post(`/v1/conversations/${id}/handoff`, { reason: "Vorrei parlare con una persona" }, token), writes: (content) => post(`/v1/conversations/${id}/messages`, { content }, token) };
 }
 /** Requests waiting already, `minutes` ago, so that a list is long; written to the database, which tells no one. */
-async function waitingAlready(n, { handoff = true, minutes = 600 } = {}) {
+async function waitingAlready(n, { handoff = true, minutes = 600, now = false } = {}) {
   const ids = [];
   await withTestDatabase(async (sql) => {
     const [w] = await sql`SELECT w.id, w.tenant_id, w.assistant_id FROM widgets w WHERE w.id = ${seed().widgetId}`;
     for (let i = 0; i < n; i++) {
       const id = `conv_E2ELIVE${Date.now().toString(36)}${i}`.toUpperCase().replace("CONV", "conv");
-      const at = new Date(Date.now() - (minutes - i) * 60_000);
+      const at = new Date(Date.now() - (now ? 0 : (minutes - i) * 60_000));
       await sql`INSERT INTO conversations ${sql({ id, tenant_id: w.tenant_id, assistant_id: w.assistant_id, widget_id: w.id, subject_id: `anon:${id}`, subject_kind: "anonymous", title: `Richiesta in lista ${i + 1}`, created_at: at, updated_at: at, ...(handoff ? { handoff_at: at, handoff_notified_at: at, handoff_reason: "Chiede una persona" } : {}) })}`;
       made.push(id);
       ids.push(id);
@@ -997,7 +997,8 @@ test.describe("Conversations", () => {
     await open(page);
     // Read again once its stream is open; and what was read less than two seconds ago is not read again when looked at.
     await page.waitForTimeout(2200);
-    await waitingAlready(120, { handoff: false, minutes: 200 });
+    // Newer than any other there, as in use: a conversation of an earlier test file may be newer than an hour.
+    await waitingAlready(120, { handoff: false, now: true });
     const more = shownIn(page).getByRole("button", { name: "Load more" });
     const listed = async () => (await rows(page).locator(".cv-title").allTextContents()).filter((t) => t.startsWith("Richiesta in lista")).length;
     // Looked at until it has read: on a slow machine the reading before may have ended less than two seconds ago.
@@ -1029,5 +1030,25 @@ test.describe("Conversations", () => {
     const listed = all.filter((t) => t.startsWith("Richiesta in lista"));
     expect(new Set(listed).size).toBe(70);
     expect(listed).toHaveLength(70);
+  });
+
+  test("«Load more» goes on when somebody else deleted the last row, after the list kept up by itself", async ({ page, request }) => {
+    const ids = await waitingAlready(70, { handoff: false });
+    await signInAs(page, "agent");
+    await open(page);
+    const v = await visitor(request, "Arrivata prima di altre");
+    await v.asks();
+    await expect(rows(page).first()).toContainText("Arrivata prima di altre", { timeout: SOON + 4000 });
+    const number = (text) => Number(/^Richiesta in lista (\d+)/.exec(text)?.[1]);
+    const last = number(await rows(page).last().locator(".cv-title").textContent());
+    expect(last).toBeGreaterThan(1);
+    // In the database, so that no event tells of it.
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${ids[last - 1]}`);
+    await shownIn(page).getByRole("button", { name: "Load more" }).click();
+    const missing = async () => {
+      const here = new Set((await rows(page).locator(".cv-title").allTextContents()).map(number));
+      return ids.map((_, i) => i + 1).filter((n) => n !== last && !here.has(n));
+    };
+    await expect.poll(missing).toEqual([]);
   });
 });

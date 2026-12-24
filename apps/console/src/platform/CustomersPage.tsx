@@ -23,8 +23,9 @@ import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
 import { LoadError } from "../shell/ErrorNotice";
+import { LongText } from "../shell/LongText";
 import { FilterBar, type SelectFilter } from "../sites";
-import { type Customer, ShareBar, StatusBadge, signals, stopped } from "./health";
+import { BudgetShare, type Customer, StatusBadge, signals, stopped } from "./health";
 import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, MANAGEMENT_ORDER, ManagementBadge } from "./management";
 import { NewCustomerButton } from "./NewCustomer";
 import { PlatformHeading } from "./PlatformHeading";
@@ -321,12 +322,14 @@ function CustomerCard({ customer: c }: { customer: Customer }) {
       </CardHeader>
       <CardContent className="grow">{h ? <SignalLines h={h} customer={c} /> : null}</CardContent>
       <CardFooter>
-        <div className="@container/foot flex w-full flex-wrap items-end justify-between gap-x-4 gap-y-2 text-sm">
-          {h ? <Activity h={h} /> : <span />}
-          {/* On the right beside the activity; under it, on a narrow card, aligned with it. */}
-          <div className="flex flex-col items-start text-muted-foreground @sm/foot:items-end">
-            <span>{counted(i18n, c.usage.conversations, msg("{0} conversation"), msg("{0} conversations"))}</span>
-            <span>{h ? t("{0} tokens today", compact(lang, h.tokensToday)) : t("{0} tokens", compact(lang, c.usage.inputTokens + c.usage.outputTokens))}</span>
+        <div className="@container/foot w-full">
+          {/* The use on the right of the activity; under it and aligned with it, in every card alike, where the longest would not fit beside it. */}
+          <div className="flex flex-col gap-x-4 gap-y-2 text-sm @md/foot:flex-row @md/foot:items-end @md/foot:justify-between">
+            {h ? <Activity h={h} /> : <span />}
+            <div className="flex flex-col items-start text-muted-foreground @md/foot:shrink-0 @md/foot:items-end">
+              <span>{counted(i18n, c.usage.conversations, msg("{0} conversation"), msg("{0} conversations"))}</span>
+              <span>{h ? t("{0} tokens today", compact(lang, h.tokensToday)) : t("{0} tokens", compact(lang, c.usage.inputTokens + c.usage.outputTokens))}</span>
+            </div>
           </div>
         </div>
       </CardFooter>
@@ -340,7 +343,7 @@ function Labels({ customer }: { customer: Customer }) {
   if (!customer.externalId && !labels.length) return null;
   return (
     <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-      {customer.externalId ? <span className="font-mono wrap-anywhere">{customer.externalId}</span> : null}
+      {customer.externalId ? <span className="font-mono wrap-anywhere"><LongText>{customer.externalId}</LongText></span> : null}
       {labels.slice(0, 3).map(([k, v]) => (
         <span key={k} className="wrap-anywhere">
           {k}: {v}
@@ -387,12 +390,7 @@ function Today({ h }: { h: TenantHealth }) {
     <div className="flex min-w-24 flex-col gap-1">
       <span>{t("{0} tokens", compact(lang, h.tokensToday))}</span>
       {h.budgetUsedToday !== null ? (
-        <span className="flex items-center gap-2 text-sm text-muted-foreground">
-          <ShareBar share={h.budgetUsedToday} />
-          <span className="shrink-0" title={t("The fullest site's share of its daily budget")}>
-            {f.share(h.budgetUsedToday, 1)}
-          </span>
-        </span>
+        <BudgetShare share={h.budgetUsedToday} figure={f.share(h.budgetUsedToday, 1)} title={t("The fullest site's share of its daily budget")} />
       ) : (
         <span className="text-sm text-muted-foreground">{t("No daily budget")}</span>
       )}
