@@ -89,6 +89,13 @@ test("the check says what stands in the way, what to use instead and what would 
   await add.getByRole("button", { name: "Check the site" }).click();
   // With the name to write there, for whoever runs the site.
   await expect(add.getByText(/The site asks automatic programs not to read its pages .+ Ask whoever runs the site to allow this assistant in that file, where its name is m-ai-a\./)).toBeVisible();
+  // The name to copy is never cut in two.
+  const [name, was] = [add.getByText("m-ai-a", { exact: true }), page.viewportSize()];
+  for (let width = 360; width <= 440; width += 5) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await name.evaluate((el) => el.getClientRects().length), `the lines of the name at ${width}`).toBe(1);
+  }
+  await page.setViewportSize(was);
   // What was found is about the address looked at: it goes as soon as that changes.
   await url.fill("https://site.example/");
   await expect(add.getByText(/The site asks automatic programs/)).toHaveCount(0);
@@ -159,6 +166,8 @@ test("ticking folders moves nothing under the hand, and says how many pages are 
       return [...el.querySelectorAll(".sc-out .notice, .sc-folders")].filter((x) => x.getBoundingClientRect().left < form.left - 1 || x.getBoundingClientRect().right > form.right + 1).map((x) => x.className);
     });
     expect(out, `boxes wider than the form at ${width}`).toEqual([]);
+    const cut = await add.locator(".sc-list").evaluate((el) => [...el.querySelectorAll("input")].filter((x) => x.getBoundingClientRect().left < el.getBoundingClientRect().left + 1).length);
+    expect(cut, `boxes to tick cut at the list's edge at ${width}`).toBe(0);
     await add.getByRole("textbox", { name: "URL", exact: true }).fill("");
     await add.locator(".dlg-close").click();
   }

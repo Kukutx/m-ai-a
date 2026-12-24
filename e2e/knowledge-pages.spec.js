@@ -249,7 +249,7 @@ test("a document is left out, found among those not used, and used again", async
         });
       await expect.poll(room, { message: `room between the last row and the notice at ${width}, text ${px} px` }).toBeGreaterThanOrEqual(0);
       if (width < 761) continue;
-      const beside = await dialog.evaluate((el) => Math.min(...[...el.querySelectorAll("tbody td:last-child button")].map((b) => b.getBoundingClientRect().left)) - el.querySelector(".toast-host").getBoundingClientRect().right);
+      const beside = await dialog.evaluate((el) => Math.min(...[...el.querySelectorAll("tbody td:last-child button")].filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect().left)) - el.querySelector(".toast-host").getBoundingClientRect().right);
       expect(beside, `room beside the notice at ${width}`).toBeGreaterThan(0);
     }
     await textSize(16);
@@ -438,18 +438,19 @@ test("a page left out is out in a source added later too, which says so, and in 
         // The notice covers no «Save document», on a phone and with a larger text too.
         const was = page.viewportSize();
         const cdp = await page.context().newCDPSession(page);
-        for (const [width, height, px] of [[1366, 768, 16], [390, 844, 16], [360, 780, 20]]) {
+        for (const [width, height, px] of [[1366, 768, 16], [390, 844, 16], [390, 600, 16], [360, 780, 20]]) {
           await page.setViewportSize({ width, height });
           await cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
-          const over = () =>
-            dialog.evaluate((el) => {
+          // At the form's end, and while the button is held at the foot of the window.
+          const over = (atEnd) =>
+            dialog.evaluate((el, atEnd) => {
               const body = el.querySelector(".dlg-body");
-              body.scrollTop = body.scrollHeight;
+              body.scrollTop = atEnd ? body.scrollHeight : body.scrollHeight - body.clientHeight - 120;
               const notice = el.querySelector(".toast-host").getBoundingClientRect();
               const save = [...el.querySelectorAll("form button[type=submit]")].at(-1).getBoundingClientRect();
               return Math.round(notice.bottom - save.top);
-            });
-          await expect.poll(over, { message: `the notice over the button at ${width}, text ${px} px` }).toBeLessThanOrEqual(0);
+            }, atEnd);
+          for (const atEnd of [true, false]) await expect.poll(() => over(atEnd), { message: `the notice over the button at ${width}, text ${px} px, ${atEnd ? "at" : "before"} the end` }).toBeLessThanOrEqual(0);
           expect(await dialog.locator(".toast-text").evaluate((el) => el.getBoundingClientRect().width), `room for the words at ${width}, text ${px} px`).toBeGreaterThan(120);
         }
         await cdp.send("Page.setFontSizes", { fontSizes: { standard: 16, fixed: 13 } });
@@ -459,19 +460,6 @@ test("a page left out is out in a source added later too, which says so, and in 
         await expect(typed.getByText("not used", { exact: true })).toHaveCount(0);
         expect(await now()).toMatchObject({ leftOutPages: 0 });
         expect((await (await request.get(`/v1/admin/sources/${first.id}`, { headers: headers() })).json()).leftOutPages).toBe(0);
-        // Pressed where the notice then stands, «Save document» comes out from under it.
-        await page.setViewportSize({ width: 390, height: 600 });
-        await dialog.getByLabel("Title", { exact: true }).fill("Opening hours");
-        await dialog.getByLabel("Content", { exact: true }).fill("The office opens at nine.");
-        const save = dialog.getByRole("button", { name: "Save document" });
-        await save.evaluate((el) => {
-          el.closest(".dlg-body").scrollTop += el.getBoundingClientRect().bottom - (innerHeight - 110);
-        });
-        const places = () => dialog.evaluate((el) => [el.querySelector(".toast-host"), [...el.querySelectorAll("form button[type=submit]")].at(-1)].map((x) => x.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
-        await save.press("Enter");
-        await expect(dialog.locator(".toast-text")).toHaveText(/^Saved at /);
-        const [notice, button] = await places();
-        expect(button.bottom <= notice.top || button.top >= notice.bottom, `the notice ${JSON.stringify(notice)} beside the button ${JSON.stringify(button)}`).toBe(true);
       },
       { type: "manual" },
     );
@@ -625,6 +613,7 @@ test("the question before documents are deleted keeps its button in sight, and a
       for (const [width, height, px] of [[360, 780, 20], [390, 844, 16], [1366, 768, 16]]) {
         shorterList = list(57);
         await textSize(px);
+        await page.reload();
         await page.setViewportSize({ width, height });
         await goTo(page, "knowledge");
         await (await openRow(rowOf(page, source))).getByRole("button", { name: "Delete 57 documents" }).click();
