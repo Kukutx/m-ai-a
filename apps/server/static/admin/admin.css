@@ -1520,7 +1520,7 @@ tbody tr td{transition:background-color .1s}
    bar above the page keeps its height with the taller menu button. */
 @media (pointer:coarse){
   .btn,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.sf-tab,.account>.who,label.check{min-height:44px}
-  .btn.icon-btn{min-width:44px;justify-content:center}
+  .btn.icon-btn,.mobilebar .update-open{min-width:44px;justify-content:center}
   .row-menu-item{min-height:44px}
   input[type=checkbox],input[type=radio]{width:20px;height:20px}
   .hint-more{position:relative}

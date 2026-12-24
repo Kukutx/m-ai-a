@@ -574,9 +574,10 @@ function traceDialog(t) {
   const section = (title, content) => h("div", { style: "margin-top:16px" }, h("h3", { style: "margin:0 0 6px", text: title }), content);
   modal(
     tx("Answer details"),
+    // An address or the run's code longer than a phone's line goes on to the next one.
     h(
       "div",
-      {},
+      { style: "overflow-wrap:break-word" },
       h(
         "div",
         { class: "grid" },

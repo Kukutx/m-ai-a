@@ -22,6 +22,7 @@
   goes on at its end.
 - **In a conversation's window on a phone the visitor's code stays whole**, on as many lines as it needs, and **Details** and
   **Correct this answer** beside an answer are words, underlined under a finger, as in the Inbox.
+  **Answer details** no longer slides sideways for a long code or address.
 
 ## Per i clienti
 

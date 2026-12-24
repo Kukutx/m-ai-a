@@ -33,6 +33,14 @@ for (const width of [360, 390]) {
   test(`a conversation at ${width} px: the visitor's code whole, and the actions beside the answer words of 44 px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await larger(page);
+    // An answer whose run and source have the widest codes there can be: how wide a real one is changes with its letters.
+    await page.route("**/v1/admin/conversations/*/runs", async (route) => {
+      const response = await route.fetch();
+      const traces = await response.json();
+      const wide = "W".repeat(40);
+      for (const t of traces.items) Object.assign(t, { runId: `run_${wide}`, sources: [{ title: "Hours", url: `https://example.org/${wide}`, snippet: "Monday" }] });
+      await route.fulfill({ response, json: traces });
+    });
     await signIn(page);
     const question = `Until when is the office open? ${Date.now()}`;
     await conversation(page, question);
@@ -55,6 +63,12 @@ for (const width of [360, 390]) {
       expect((await word.boundingBox()).height).toBeGreaterThanOrEqual(44);
       expect(await word.evaluate((el) => ((s) => [s.borderTopWidth, s.backgroundColor, s.textDecorationLine])(getComputedStyle(el))), name).toEqual(["0px", "rgba(0, 0, 0, 0)", "underline"]);
     }
+    // What the answer was made with: nothing to the side there either.
+    await dialog.getByRole("button", { name: "Details" }).first().click();
+    const details = page.locator("dialog[open]").last();
+    await expect(details).toContainText("run_WWW");
+    await expect(details).toContainText("https://example.org/WWW");
+    expect(await details.locator(".dlg-body").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   });
 }
 
