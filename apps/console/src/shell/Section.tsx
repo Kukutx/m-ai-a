@@ -9,7 +9,7 @@ export function Section({ title, description, children }: { title: string; descr
         <h2 id={id} className="font-heading text-lg font-semibold text-heading">
           {title}
         </h2>
-        {description ? <div className="max-w-prose text-sm text-muted-foreground">{description}</div> : null}
+        {description ? <div className="text-sm text-muted-foreground">{description}</div> : null}
       </div>
       {children}
     </section>

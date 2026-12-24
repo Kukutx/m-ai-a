@@ -66,7 +66,7 @@ export function PageHeading({ title, description, period, actions, aside }: { ti
           {title}
         </h1>
         {/* On a phone the content comes first: the line is for who listens. */}
-        {description ? <p className="max-w-prose text-sm text-muted-foreground max-sm:sr-only">{description}</p> : null}
+        {description ? <p className="text-sm text-muted-foreground max-sm:sr-only">{description}</p> : null}
       </div>
       {period || actions || aside ? (
         <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 max-sm:contents">

@@ -24,6 +24,7 @@ import { useQueryKey } from "../../session/session";
 import { loadRenderer } from "../../shell/AnswerText";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
+import { FoldSummary } from "../../shell/FoldSummary";
 import { HeadingAction, PageHeading } from "../../shell/PageHeading";
 import { LongText } from "../../shell/LongText";
 import { Status } from "../../shell/Status";
@@ -182,7 +183,7 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
           ),
           cell: (s) => (
             <div className="flex min-w-0 flex-col items-start gap-0.5">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 @4xl/rows:flex-nowrap">
                 <StatusBadge source={s} />
                 <AcceptList source={s} show={show} />
               </div>
@@ -260,7 +261,8 @@ function DocumentCount({ source: s }: { source: KnowledgeSource }) {
   return (
     <span className="tabular-nums">
       {formats(lang).num(s.documentCount)}
-      {isFeed(s.type) ? <span className="block text-sm whitespace-normal text-muted-foreground">{t("suggested questions")}</span> : null}
+      {/* The line under the name says it already. */}
+      {isFeed(s.type) ? <span className="sr-only"> {t("suggested questions")}</span> : null}
     </span>
   );
 }
@@ -271,7 +273,7 @@ function AcceptList({ source: s, show }: { source: KnowledgeSource; show: Show }
   const rights = useKnowledgeRights();
   if (!shorterList(s) || !rights.edit) return null;
   return (
-    <Button type="button" variant="link" size="inline" wrap onClick={(e) => show({ kind: "accept", source: s }, e.currentTarget)}>
+    <Button type="button" variant="link" size="inline" wrap className="@4xl/rows:min-w-max" onClick={(e) => show({ kind: "accept", source: s }, e.currentTarget)}>
       {t("Accept the shorter list")}
     </Button>
   );
@@ -309,8 +311,8 @@ function Why({ source: s }: { source: KnowledgeSource }) {
   if (!failed && !lines.length && !list && !s.lastError) return null;
   return (
     <details open={open} className="text-sm">
-      <summary className="relative touch-target touch-icon cursor-pointer">{problem?.said ?? t("Why it is so")}</summary>
-      <div className="flex max-w-prose flex-col items-start gap-1.5 py-1 text-muted-foreground">
+      <FoldSummary>{problem?.said ?? t("Why it is so")}</FoldSummary>
+      <div className="flex max-w-prose flex-col items-start gap-1.5 py-1 ps-4.5 text-muted-foreground">
         {problem?.todo ? <p>{problem.todo}</p> : null}
         {problem?.url ? <p className="wrap-anywhere"><LongText>{problem.url}</LongText></p> : null}
         {failed ? (

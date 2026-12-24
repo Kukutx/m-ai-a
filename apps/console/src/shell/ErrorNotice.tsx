@@ -9,16 +9,17 @@ import { AlertCircle } from "lucide-react";
 import { ApiError } from "../session/api";
 import { useSessionIfAny } from "../session/session";
 import { errorWords } from "./errorWords";
+import { FoldSummary } from "./FoldSummary";
 
 export { changedMeanwhile, errorWords, type ErrorWords } from "./errorWords";
 
-/** The server's own words, folded away. The line that opens them answers a finger over 44 px round its middle (touch-icon). */
+/** The server's own words, folded away. */
 export function TechnicalDetails({ text }: { text: string | null | undefined }) {
   const { t } = useI18n();
   if (!text) return null;
   return (
     <details className="mt-1 text-sm">
-      <summary className="relative touch-target touch-icon cursor-pointer text-muted-foreground">{t("Technical details")}</summary>
+      <FoldSummary className="text-muted-foreground">{t("Technical details")}</FoldSummary>
       <code className="mt-1 block font-mono text-xs break-words whitespace-pre-wrap">{text}</code>
     </details>
   );

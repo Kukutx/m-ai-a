@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@m-ai-a/ui/components/
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Check, Circle } from "lucide-react";
 import { PageLink, useSupport } from "../../links";
+import { FoldSummary } from "../../shell/FoldSummary";
 import { useTiles } from "../../shell/TileGrid";
 import { api } from "../../session/api";
 import { useHeld } from "../../session/held";
@@ -142,9 +143,7 @@ export function SetupCard({ facts }: { facts: SetupFacts | null }) {
     return (
       <Card size="sm">
         <details className="group/setup">
-          <summary className="relative touch-target touch-icon cursor-pointer px-4.5">
-            <span className="inline-block align-middle">{title}</span>
-          </summary>
+          <FoldSummary className="mx-4.5">{title}</FoldSummary>
           <div className="pt-4">{content}</div>
         </details>
       </Card>

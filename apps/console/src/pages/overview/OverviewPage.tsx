@@ -24,6 +24,7 @@ import { api, ApiError } from "../../session/api";
 import { coming, useHeld, useOnce } from "../../session/held";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
+import { FoldSummary } from "../../shell/FoldSummary";
 import { PageHeading } from "../../shell/PageHeading";
 import { PeriodRow, UPDATING } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
@@ -643,7 +644,7 @@ function ModelAliases({ held }: { held: boolean }) {
   const name = (d: ModelAliasInfo["deployments"][number]) => (d.model === "extractive" ? t("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
   return (
     <details className="group flex flex-col gap-3">
-      <summary className="relative touch-target touch-icon cursor-pointer font-heading text-lg font-semibold text-heading">{t("Model types")}</summary>
+      <FoldSummary className="font-heading text-lg font-semibold text-heading">{t("Model types")}</FoldSummary>
       <div className="mt-3 flex flex-col gap-3">
         <p className="max-w-prose text-sm text-muted-foreground">{t("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.")}</p>
         <DataTable
