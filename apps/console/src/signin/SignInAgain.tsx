@@ -18,18 +18,23 @@ import { SignIn } from "./SignIn";
  *
  * What arrives while it is open (a dialog, a menu or a message of the page, portalled to <body>) is out of reach
  * too, and nothing hides the sign-in from screen readers (a modal layer that opens sets aria-hidden on the rest).
+ * What is out of reach is on no sheet either when the page is printed or saved as a PDF (data-covered, app.css).
  * The sign-in itself portals nothing; a layer of its own would have to open inside it.
  */
 export function inertOthers(content: HTMLElement | null) {
   if (!content) return;
   const made: Element[] = [];
+  const covered: Element[] = [];
   const body = content.ownerDocument.body;
   const path: Element[] = [];
   for (let at: Element = content; at !== body && at.parentElement; at = at.parentElement) path.push(at);
   const take = (node: Node) => {
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const other = node as Element;
-    if (path.includes(other) || other.hasAttribute("inert") || other.hasAttribute("data-radix-focus-guard")) return;
+    if (path.includes(other) || other.hasAttribute("data-covered") || other.hasAttribute("data-radix-focus-guard")) return;
+    other.setAttribute("data-covered", "");
+    covered.push(other);
+    if (other.hasAttribute("inert")) return;
     other.setAttribute("inert", "");
     made.push(other);
   };
@@ -51,6 +56,7 @@ export function inertOthers(content: HTMLElement | null) {
   return () => {
     watch.disconnect();
     made.forEach((el) => el.removeAttribute("inert"));
+    covered.forEach((el) => el.removeAttribute("data-covered"));
   };
 }
 

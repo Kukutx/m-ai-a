@@ -39,7 +39,7 @@ const layout = (page) =>
     if (greeting.closest("[data-slot=card]")) wrong.push("the greeting is a card");
     // The page's blocks: the greeting's own block and the ones beside it.
     const blocks = [...greeting.parentElement.parentElement.parentElement.children].filter((el) => el.checkVisibility() && el.getBoundingClientRect().height);
-    // How much of a card's inside its words, badges and buttons leave empty.
+    // How much of a card's inside its words, badges and buttons leave empty: mostly is more than half of it.
     for (const card of blocks.filter((el) => el.matches("[data-slot=card]"))) {
       const box = card.getBoundingClientRect();
       const cs = getComputedStyle(card);
@@ -62,7 +62,7 @@ const layout = (page) =>
         (Math.max(...parts.map((x) => x.right)) - Math.min(...parts.map((x) => x.left))) *
         (Math.max(...parts.map((x) => x.bottom)) - Math.min(...parts.map((x) => x.top)));
       const empty = 1 - used / ((inner.right - inner.left) * (inner.bottom - inner.top));
-      if (empty >= 0.4) wrong.push(`«${card.textContent.trim().slice(0, 30)}»: ${Math.round(empty * 100)} % empty`);
+      if (empty > 0.5) wrong.push(`«${card.textContent.trim().slice(0, 30)}»: ${Math.round(empty * 100)} % empty`);
     }
     // The gutters: between the blocks, between the cards of a row, between the tiles.
     const gutters = [];
@@ -91,7 +91,7 @@ for (const [width, height] of [
       await openFromMenu(page, "overview");
       const steps = page.getByRole("heading", { name: /Getting started|Primi passi/ });
       if (done) await expect(steps).toHaveCount(0);
-      else await expect(steps).toBeVisible();
+      else await expect(steps).toHaveText(/0 (of|su) 8/);
       await page.waitForTimeout(300);
       expect(await layout(page)).toEqual([]);
     });

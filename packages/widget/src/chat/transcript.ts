@@ -7,7 +7,7 @@ import type { Message } from "@m-ai-a/protocol";
 import type { Client } from "../client.js";
 import { maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
-import { citationNumbers, collapseCitations, plainText } from "../markdown.js";
+import { begun, citationNumbers, collapseCitations, plainText } from "../markdown.js";
 import type { Env } from "../state.js";
 import { fromMessage, type ViewMessage } from "./model.js";
 
@@ -54,7 +54,7 @@ const CLOSE = "\uE011";
  */
 function answerText(t: Strings, m: ViewMessage, cite: boolean): { text: string; sources: string[] } {
   const known = new Set(m.citations.map((c) => c.index));
-  const md = m.role === "assistant" && !m.author ? collapseCitations(m.content) : m.content;
+  const md = m.role === "assistant" && !m.author ? collapseCitations(m.status === "cancelled" ? begun(m.content, true).replace(/\s+\*\*$/, "**") : m.content) : m.content;
   const shown = m.role === "assistant" && cite ? citationNumbers(md, known) : new Map<number, number>();
   const marked = shown.size ? md.replace(/\[(\d{1,2})\](?!\()/g, (all, n: string) => (shown.has(Number(n)) ? `${OPEN}${shown.get(Number(n))}${CLOSE}` : all)) : md;
   const text = plainText(maskedData(t, marked), { urls: true }).replace(new RegExp(`${OPEN}(\\d+)${CLOSE}`, "g"), "[$1]");

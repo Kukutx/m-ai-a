@@ -6,9 +6,9 @@ export default {
   englishName: "Spanish",
   address: { default: "informal", formal: { takeoverGreeting: "Buenos días, soy {operator}. ¿En qué puedo ayudarle?" } },
   messages: {
-    extractiveIntro: "Esto es lo que he encontrado en la documentación:",
+    extractiveIntro: "Esto es lo que he encontrado en las fuentes disponibles:",
     extractiveNothing:
-      "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Puede servir reformular la pregunta o contactar con el equipo de soporte.",
+      "No he encontrado nada sobre este tema en las fuentes que puedo consultar. Puede servir reformular la pregunta o contactar directamente con la organización.",
     refusal: "Lo siento, no puedo ayudar con esa solicitud.",
     failed: {
       model_error: "El servicio de IA no está disponible en este momento. Inténtalo de nuevo en unos instantes.",
@@ -33,8 +33,8 @@ export default {
     draftNoVisitor: "El visitante aún no ha escrito nada.",
     draftNothingNew: "El visitante no ha escrito nada desde la última respuesta del equipo.",
     draftFailed: "El modelo no ha devuelto un borrador. Inténtalo de nuevo o revisa el modelo en Modelos de IA.",
-    teamName: "Equipo de atención",
-    searchStep: "Buscando en la base de conocimiento",
+    teamName: "Operador",
+    searchStep: "Buscando en la información del sitio",
     pageStep: "Leyendo la página",
     handoffStep: "Contactando con el equipo",
     playbookStep: "Consultando la guía",
@@ -146,8 +146,10 @@ export default {
       leaveRequestSent: "Gracias: un operador te responderá aquí lo antes posible.",
     },
   },
-  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  // For a public administration (ServerLanguage.publicSector).
   publicSector: {
+    extractiveNothing:
+      "No he encontrado nada sobre este tema en las fuentes que puedo consultar. Puede servir reformular la pregunta o dirigirse a la oficina competente.",
     handoffLine: "La solicitud llega al personal de la oficina.",
     channelQueued: "Una persona de la oficina te responderá aquí, en este chat, lo antes posible. Puedes cerrar la app: la respuesta llegará aquí.",
   },

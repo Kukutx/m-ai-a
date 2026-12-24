@@ -70,6 +70,8 @@ export interface Strings {
   thinking: string;
   searching: string;
   noConversations: string;
+  /** Under the list of conversations when it holds only the latest ones. */
+  olderConversations: string;
   deleteConversation: string;
   /** The general error: one sentence, where a Retry button beside it says the rest (a failed answer). */
   errorGeneric: string;
@@ -202,8 +204,10 @@ export interface Strings {
   handoffRequested: string;
   /** Header subtitle while waiting for a person. */
   handoffWaiting: string;
-  /** `{name}`: the person answering. */
+  /** `{name}`: the person answering; the header's title, the name seen and the sentence read out. */
   handoffWith: string;
+  /** Under that name in the header, where there is room (1.0.59): a person of the team, in the words of `personFooter`. */
+  personTeam: string;
   /** Start-screen section titles. */
   faqTitle: string;
   /** The links' title for a public administration (config `sector`). */

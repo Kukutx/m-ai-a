@@ -5,6 +5,8 @@
  * found nothing and no guardrail stopped the question.
  */
 import type { Sql } from "../db/pool.js";
+import { textLanguage } from "../i18n/messages.js";
+import { saysSourcesLack } from "./sourcesLack.js";
 
 /**
  * SQL, true when the run aliased `r` counts as a question with its answer: not one whose answer only offered the
@@ -39,6 +41,11 @@ export interface AnswerFacts {
   otherMaterial: boolean;
   /** The question is only a greeting, a thank-you, a goodbye or an acknowledgement (onlyCourtesy): nothing to answer. */
   courtesy?: boolean;
+  /**
+   * What a model wrote and cites, without the server's own lines; absent for a quotes-only answer, whose opening is the
+   * server's. `language`: the one it was asked to answer in, for a text whose own language is unclear.
+   */
+  answer?: { text: string; citations: readonly { official?: string | undefined; verified?: boolean | undefined }[]; language?: string } | undefined;
 }
 
 /** Lower case without accents: how a message's words are compared with the word lists. */
@@ -86,10 +93,16 @@ export function onlyCourtesy(text: string): boolean {
   return COURTESY_PHRASES.test(text.normalize("NFC").replace(/[\s\p{P}\p{S}]+/gu, ""));
 }
 
+/** The answer opens by saying that the sources lack what was asked, and neither an official website nor the team's own answer gives it. */
+function admitsLack({ text, citations, language = "" }: NonNullable<AnswerFacts["answer"]>): boolean {
+  return !citations.some((c) => c.official || c.verified) && saysSourcesLack(text, textLanguage(text, language || null) ?? language);
+}
+
 /**
  * A question without an answer: the search found nothing (for a short follow-up, nothing but the earlier topic, which the
  * answer does not cite), or the model, answering only from the sources, searched
- * again and its answer still cites none of them (it says it does not know). Never only because nothing is cited: a
+ * again and its answer still cites none of them (it says it does not know), or the answer opens by saying that the
+ * sources lack what was asked, whatever it cites beside that (1.0.59, sourcesLack.ts). Never only because nothing is cited: a
  * greeting or a thank-you cites nothing too, and neither does an answer from a tool, a file or a remembered fact. A
  * message that is only a greeting or a thank-you is never one, nor is a guardrail's refusal (counted as such).
  */
@@ -98,6 +111,7 @@ export function unansweredAnswer(f: AnswerFacts): boolean {
   if (f.guardrail || f.courtesy) return false;
   // Nothing found, or for a short follow-up only the earlier topic's passages, none of them cited.
   if (f.passages - (f.earlier ?? 0) <= 0 && f.cited === 0) return true;
-  if (f.refused || f.cited > 0) return false;
-  return f.grounded && f.searched && !f.otherMaterial;
+  if (f.refused || f.otherMaterial) return false;
+  if (f.answer && admitsLack(f.answer)) return true;
+  return f.cited === 0 && f.grounded && f.searched;
 }

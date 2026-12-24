@@ -63,11 +63,11 @@ export const onlyIn = (s) => [
 ];
 
 /**
- * A long notice up to its last whole word within 80 characters when that keeps at least half of them, else its first
- * 80 characters, never half of an emoji (see cut() in src/mcp/approval.ts); without the punctuation the cut ends on,
+ * A long notice, or title, up to its last whole word within 80 characters when that keeps at least half of them, else
+ * its first 80 characters, never half of an emoji (see cut() in src/mcp/approval.ts); without the punctuation the cut ends on,
  * so it reads "lunedì…", not "lunedì.…".
  */
-const shortNotice = (s) => {
+export const shortNotice = (s) => {
   if (s.length <= 80) return s;
   const space = s.lastIndexOf(" ", 80);
   const out = s.slice(0, space >= 40 ? space : 80);
@@ -627,8 +627,9 @@ export function readinessBox(widgetId, { told = null, ...options } = {}) {
  * as they were does not show them again, an item open for another reason does, and so does one open again after
  * the widget was ready (Embed and the overview always show them). Nothing is shown when they are ready, for
  * roles that cannot read it, or once the person has left `page`, the page of the save (it stays to show later).
+ * `said`: what was saved and when, the dialog's first line.
  */
-export async function showReadinessIfOpen({ widgetId, assistantId, page = currentPage() }) {
+export async function showReadinessIfOpen({ widgetId, assistantId, page = currentPage(), said = null }) {
   const list = widgetId
     ? [await readinessOf(widgetId)]
     : (await api("GET", `/readiness?assistantId=${encodeURIComponent(assistantId)}&tz=${encodeURIComponent(viewerZone())}`)).items;
@@ -643,11 +644,12 @@ export async function showReadinessIfOpen({ widgetId, assistantId, page = curren
   if (!open.length) return;
   // After an assistant's save, the widgets listed are other objects: the first line says why they are shown.
   const intro = widgetId
-    ? tx("Saved. Before visitors use the chat, complete these items. You can come back to this list from Widgets → Embed.")
+    ? tx("Before visitors use the chat, complete these items. The list stays in Widgets → Embed.")
     : open.length > 1
-      ? tx("Saved. {0} widgets that use this assistant are not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.", open.length)
-      : tx("Saved. The widget “{0}”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.", open[0].widgetName);
-  const body = h("div", {}, h("p", { class: "muted", dir: "auto", text: intro }));
+      ? tx("{0} widgets that use the assistant are not ready for visitors yet: complete these items. The list stays in Widgets → Embed.", open.length)
+      : tx("This widget uses the assistant and is not ready for visitors yet: complete these items. The list stays in Widgets → Embed.");
+  // The arrow never begins a line.
+  const body = h("div", {}, said ? h("p", { class: "rd-said" }, h("span", { class: "toast-mark" }), h("span", { text: said })) : null, h("p", { class: "muted", text: intro.replaceAll(" →", "\u00a0→") }));
   for (const r of open) {
     const box = h("div", { class: "rd-widget" }, open.length > 1 ? h("h3", { dir: "auto", text: r.widgetName }) : null);
     const reload = async () => box.lastChild.replaceWith(readinessPanel(await readinessOf(r.widgetId), reload));

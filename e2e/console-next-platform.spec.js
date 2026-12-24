@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
 import { moving, movingWhilePressed } from "./still.js";
+import { upgradable } from "./upgrade.js";
 
 const test = base.extend({
   // The browser's own text size, 1.25 for 125 % (as console-next-devices.spec.js).
@@ -84,7 +85,8 @@ test("with CONSOLE_PREVIEW=platform, a customer's session left on this browser i
   await page.reload();
   await page.waitForURL(/\/admin\//);
   expect(ended).toEqual([expect.stringMatching(/^ses_/)]);
-  await expect.poll(async () => (await context.cookies()).map((c) => c.name)).not.toContain("ga_console");
+  // What is left of the cookie opens nothing.
+  await expect.poll(async () => (await context.request.get("/auth/console-session", { headers: { "x-m-ai-a-console": "1" } })).json()).toEqual({ session: null });
 });
 
 // --- The platform API's answers for an operator (example data only) ---
@@ -482,6 +484,33 @@ test.describe("an operator's way in", () => {
     await expect(page).toHaveURL(CUSTOMERS_URL);
   });
 
+  test("the line under the provider's name is one, and the customers' filters never end a little before the customers, with the menu open and folded", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await expect(page.getByRole("searchbox", { name: "Cerca i clienti per nome" })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    // On a very wide page the search has its largest width, and the row ends well before the customers.
+    for (const [width, height, folded] of [[1366, 768, "with them"], [1526, 790, "with them"], [1920, 1080, "well before"]]) {
+      await page.setViewportSize({ width, height });
+      for (const [form, ends] of [["open", "with them"], ["folded", folded]]) {
+        const seen = () =>
+          page.evaluate(() => {
+            const right = (el) => el.getBoundingClientRect().right;
+            const line = [...document.querySelectorAll("[data-sidebar=header] [data-slot=sidebar-words]")].at(-1);
+            const bar = document.querySelector('#main [class*="@container/filters"]');
+            const fields = [...bar.querySelectorAll("[data-slot=input-group], [data-slot=native-select-wrapper]")].filter((el) => el.getClientRects().length);
+            const short = Math.round(right(bar) - Math.max(...fields.map(right)));
+            return { lines: Math.round(line.getBoundingClientRect().height / parseFloat(getComputedStyle(line).lineHeight)), ends: short === 0 ? "with them" : short >= 160 ? "well before" : `${short} px before` };
+          });
+        await expect.poll(seen, { message: `${width}x${height}, ${form}` }).toEqual({ lines: 1, ends });
+        await page.locator('[data-slot="sidebar-fold"]').click();
+        await expect(page.locator('[data-slot="sidebar"]:not([data-mobile])')).toHaveAttribute("data-state", form === "open" ? "collapsed" : "expanded");
+        // The menu and the page beside it have moved.
+        await page.waitForTimeout(300);
+      }
+    }
+  });
+
   test("once shown, the menu stays on the screen: on the way to the customers, and when a page opens for the first time", async ({ page }) => {
     await page.addInitScript(() => {
       let seen = false;
@@ -828,6 +857,124 @@ test.describe("the customers on a phone, text at 125 %", () => {
   });
 });
 
+/** A customer's row of tabs: its lines, whether each end says that there is more, and whether the chosen tab is clear of the ends. */
+const tabRow = (page) =>
+  page.locator('main [data-slot="tabs-row"]').evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    const tabs = [...row.querySelectorAll('[role="tab"]')];
+    const [before, after] = ["start", "end"].map((side) => row.querySelector(`[data-slot="tabs-more"][data-side="${side}"]`)?.getBoundingClientRect());
+    const chosen = tabs.find((tab) => tab.getAttribute("aria-selected") === "true");
+    const at = chosen.getBoundingClientRect();
+    return {
+      lines: new Set(tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))).size,
+      before: Boolean(before),
+      after: Boolean(after),
+      chosen: chosen.textContent,
+      inSight: at.left >= (before?.right ?? box.left) - 0.5 && at.right <= (after?.left ?? box.right) + 0.5,
+      tall: Math.round(box.height),
+    };
+  });
+
+test.describe("a customer's tabs on a phone, text at 125 %", () => {
+  test.use({ ...SIZES.find(([s]) => s === "phone-390-125")[1], locale: "it-IT" });
+
+  test("they are one row that scrolls sideways, the chosen one in sight, and each end that hides more says so", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    const row = page.locator('main [data-slot="tabs-row"]');
+    const more = (side) => row.locator(`[data-slot="tabs-more"][data-side="${side}"]`);
+    // Opened by its address on the last tab: it is in sight at once.
+    await go(page, "/console/platform/customers/ten_e2e_1/settings");
+    await expect(row).toBeVisible();
+    await expect.poll(() => tabRow(page)).toMatchObject({ lines: 1, before: true, after: false, chosen: "Impostazioni", inSight: true });
+    await go(page, "/console/platform/customers/ten_e2e_1/overview");
+    await expect.poll(() => tabRow(page)).toMatchObject({ lines: 1, before: false, after: true, chosen: "Panoramica", inSight: true });
+    const { tall } = await tabRow(page);
+    expect(tall, "one row of tabs, a finger's height and the groove round it").toBeLessThan(60);
+    // Only the row scrolls sideways, never the page.
+    await fits(page, "the customer's page");
+    await step(page, "phone-tabs");
+
+    // The arrow shows the tabs that follow, and chooses none; it takes no focus.
+    const [size, first] = [await more("end").boundingBox(), page.getByRole("tab", { name: "Panoramica" })];
+    expect(Math.min(size.width, size.height), "a finger's room for the arrow").toBeGreaterThanOrEqual(44);
+    // The words the end cuts are gone a few pixels before the arrow.
+    const clear = await more("end").evaluate((el) => {
+      const [box, arrow] = [el.getBoundingClientRect(), el.querySelector("svg").getBoundingClientRect()];
+      return (box.width * parseFloat(getComputedStyle(el).getPropertyValue("--tw-gradient-from-position"))) / 100 - (box.right - arrow.left);
+    });
+    expect(clear, "from the arrow to where the shade begins to clear").toBeGreaterThanOrEqual(6);
+    await first.focus();
+    await more("end").click();
+    await expect(more("start")).toBeVisible();
+    await expect(first).toBeFocused();
+    expect((await tabRow(page)).chosen).toBe("Panoramica");
+
+    // The keyboard as before: one stop, the arrow keys, Home and End; what is chosen comes in sight, and the page stays.
+    const scrolled = () => page.evaluate(() => scrollY);
+    const from = await scrolled();
+    for (const [key, name] of [["ArrowRight", "Persone"], ["End", "Impostazioni"], ["ArrowLeft", "Accesso di assistenza"], ["Home", "Panoramica"]]) {
+      await page.keyboard.press(key);
+      await expect(page.getByRole("tab", { name })).toBeFocused();
+      await expect.poll(() => tabRow(page), key).toMatchObject({ chosen: name, inSight: true });
+    }
+    expect(await scrolled()).toBe(from);
+
+    // A tab chosen while the row is still on its way elsewhere: the row does not go on, and take it out of sight.
+    await more("end").evaluate(async (arrow) => {
+      const list = document.querySelector('main [data-slot="tabs-list"]');
+      const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+      arrow.click();
+      for (let n = 0; n < 120 && list.scrollLeft < 2; n++) await frame();
+      [...list.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "Persone").focus({ preventScroll: true });
+      // Until it stands still.
+      for (let still = 0, was = -1; still < 10; was = list.scrollLeft, await frame()) still = list.scrollLeft === was ? still + 1 : 0;
+    });
+    await expect.poll(() => tabRow(page), "chosen on the way").toMatchObject({ chosen: "Persone", inSight: true });
+    await page.keyboard.press("Home");
+    await expect.poll(() => tabRow(page)).toMatchObject({ chosen: "Panoramica", inSight: true });
+
+    // For who does not see it, seven tabs and no arrow.
+    await expect(row.getByRole("tab")).toHaveCount(7);
+    await expect(row.getByRole("button")).toHaveCount(0);
+
+    // The router puts back what was scrolled on a page, but never this row: it would hide the chosen tab. A tab pressed
+    // while the row stands far from it, then Back to a page left with the row moved.
+    const toTheEnd = async () => {
+      while (await more("end").count()) await more("end").click({ timeout: 1_000 }).catch(() => undefined);
+    };
+    await toTheEnd();
+    await expect.poll(() => tabRow(page)).toMatchObject({ before: true, after: false, chosen: "Panoramica", inSight: false });
+    await page.getByRole("tab", { name: "Persone" }).dispatchEvent("mousedown", { button: 0 });
+    await expect(page).toHaveURL(/\/people$/);
+    await expect.poll(() => tabRow(page), "a press").toMatchObject({ chosen: "Persone", inSight: true });
+    await toTheEnd();
+    await go(page, "/console/platform/customers/ten_e2e_1/settings");
+    await expect.poll(() => tabRow(page)).toMatchObject({ before: true, chosen: "Impostazioni", inSight: true });
+    await page.goBack();
+    await expect.poll(() => tabRow(page), "Back").toMatchObject({ chosen: "Persone", inSight: true });
+  });
+});
+
+test.describe("a customer's tabs on a laptop", () => {
+  test.use({ viewport: { width: 1526, height: 780 }, locale: "it-IT" });
+
+  test("all of them fit: no arrow; in a narrow window with a mouse an arrow shows the others", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_1/overview");
+    const row = page.locator('main [data-slot="tabs-row"]');
+    await expect(row).toBeVisible();
+    expect(await tabRow(page)).toMatchObject({ lines: 1, before: false, after: false, inSight: true });
+    await page.setViewportSize({ width: 560, height: 780 });
+    await expect.poll(() => tabRow(page)).toMatchObject({ lines: 1, before: false, after: true });
+    await row.locator('[data-slot="tabs-more"][data-side="end"]').click();
+    await expect.poll(() => tabRow(page)).toMatchObject({ before: true, after: false });
+    await page.getByRole("tab", { name: "Impostazioni" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+  });
+});
+
 for (const [size, text] of [["1366", 1], ["phone-390-125", 1.25], ["phone-390-125", 1.5]]) {
   test.describe(`the customers looked for, ${size}, text at ${text * 100} %`, () => {
     test.use({ ...SIZES.find(([s]) => s === size)[1], textScale: text, locale: "it-IT" });
@@ -1031,6 +1178,323 @@ test.describe("the provider console's customers", () => {
     expect(await outside(), "open").toEqual([]);
   });
 
+  test("on a phone held sideways, text at 125 %, an operator's two kinds of verification stand whole inside their label", async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/operators");
+    const badge = page.getByRole("table", { name: "Operatori del fornitore" }).locator("[data-slot=badge]").filter({ hasText: "App di autenticazione, Passkey" });
+    await expect(badge).toBeVisible();
+    // Every line of it inside the label's own margin.
+    const past = await badge.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents([...el.childNodes].findLast((n) => n.nodeType === Node.TEXT_NODE));
+      const [box, style] = [el.getBoundingClientRect(), getComputedStyle(el)];
+      return [...range.getClientRects()].map((r) => Math.round(r.right - (box.right - parseFloat(style.paddingRight)))).filter((n) => n > 0);
+    });
+    expect(past).toEqual([]);
+  });
+
+  for (const [width, height] of [
+    [1366, 700],
+    [844, 390],
+    [390, 844],
+  ])
+    test(`${width} px, text at 125 %: an operator's address breaks before its «@», and is copied and read as it is`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await asOperator(page);
+      // Names of many lengths: on every screen some addresses are longer than their line, with room for a part of the domain beside the name.
+      const emails = ["ada", "protocollo", "servizi.sociali", "affari.generali.uffici", "ufficio.relazioni.pubblico"].map((name) => `${name}@servizi.comune.example.org`);
+      const items = emails.map((email, i) => operator(`usr_long${i}`, email, i % 2 ? null : "Operatrice di esempio", "viewer", {}));
+      await page.route("**/v1/platform/operators", (route) => route.fulfill({ json: { items } }));
+      await signIn(page, "/console/");
+      await go(page, "/console/platform/operators");
+      if (width === 390) {
+        // A closed row shows the name alone.
+        const openers = page.getByRole("list", { name: "Operatori del fornitore" }).locator("button[aria-expanded]");
+        await expect(openers).toHaveCount(emails.length);
+        for (const opener of await openers.all()) await opener.click();
+      }
+      await expect(page.getByText(emails[0], { exact: true }).filter({ visible: true })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const seen = await page.locator("main").evaluate((main, emails) => {
+        const range = document.createRange();
+        return emails.map((email) => {
+          const el = [...main.querySelectorAll("*")].filter((e) => e.textContent === email && e.checkVisibility()).at(-1);
+          // Its letters, line by line.
+          const lines = new Map();
+          const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          while (texts.nextNode())
+            for (let i = 0; i < texts.currentNode.data.length; i++) {
+              range.setStart(texts.currentNode, i);
+              range.setEnd(texts.currentNode, i + 1);
+              const top = Math.round(range.getBoundingClientRect().top);
+              lines.set(top, (lines.get(top) ?? "") + texts.currentNode.data[i]);
+            }
+          getSelection().selectAllChildren(el);
+          return { copied: String(getSelection()), lines: [...lines.values()] };
+        });
+      }, emails);
+      expect(seen.map((s) => s.copied)).toEqual(emails);
+      const broken = seen.map((s) => s.lines).filter((lines) => lines.length > 1);
+      expect(broken.length, "addresses longer than their line").toBeGreaterThan(0);
+      // On a phone a long domain may go on after a sign too.
+      for (const lines of broken)
+        if (width === 390) expect(lines.slice(1).every((line, i) => line.startsWith("@") || /[._-]$/.test(lines[i])), lines.join(" | ")).toBe(true);
+        else expect(lines).toEqual([lines.join("").split("@")[0], "@servizi.comune.example.org"]);
+      // A row that opens on a phone is named by what it shows, the address too.
+      const { root } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: "main" });
+      const { nodes } = await cdp.send("Accessibility.queryAXTree", { nodeId, role: "button" });
+      const named = nodes.map((n) => n.name?.value ?? "").filter((name) => name.includes("@"));
+      if (width === 390) expect(named.length, "buttons named by an address").toBeGreaterThan(0);
+      for (const name of named) expect(emails.some((email) => name.includes(email)), name).toBe(true);
+    });
+
+  test("on a phone a window with a form takes the whole screen, and one that only asks for a yes stays a card", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    const customer = (id, tab) => `/console/platform/customers/${id}/${tab}`;
+    for (const [path, opener, whole] of [
+      [customer("ten_e2e_1", "overview"), "Entra nella console", true],
+      [customer("ten_e2e_1", "overview"), "Cambia gestione", true],
+      [customer("ten_e2e_1", "usage"), "Modifica", true],
+      [customer("ten_e2e_1", "settings"), "Sospendi", true],
+      [customer("ten_e2e_5", "settings"), "Programma l'eliminazione", true],
+      [customer("ten_e2e_5", "settings"), "Riattiva", false],
+      ["/console/platform/settings", "Modifica", true],
+    ]) {
+      await go(page, path);
+      await page.locator("main").getByRole("button", { name: opener, exact: true }).first().click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await settled(page);
+      const { x, y, width, height } = await dialog.boundingBox();
+      expect(x === 0 && y === 0 && width === 390 && height === 844, `${path}, «${opener}»: ${[x, y, width, height].map(Math.round).join(", ")}`).toBe(whole);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+
+  test("on a phone a customer in order says so with its tick on the first line of the words", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_5/overview");
+    const words = page.getByText(/^Tutto in ordine: /);
+    await expect(words).toBeVisible();
+    const at = await words.evaluate((p) => {
+      const range = document.createRange();
+      range.selectNodeContents([...p.childNodes].findLast((n) => n.nodeType === Node.TEXT_NODE));
+      const [tick, first] = [p.querySelector("svg").getBoundingClientRect(), range.getClientRects()[0]];
+      return { lines: range.getClientRects().length, off: Math.abs(tick.top + tick.height / 2 - (first.top + first.height / 2)) };
+    });
+    expect(at.lines).toBeGreaterThan(1);
+    expect(at.off).toBeLessThan(1.5);
+  });
+
+  test.describe("text at 125 %", () => {
+    test.use({ textScale: 1.25 });
+
+    for (const [width, height] of [
+      [950, 700],
+      [1366, 768],
+      [1526, 780],
+    ])
+      test(`${width} px: a customer's use stands beside its activity or under it, alike in every card and aligned with it`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await asOperator(page);
+        await signIn(page, "/console/");
+        await go(page, "/console/platform");
+        await expect(page.getByText("Ultimo accesso alla console 29 giorni fa")).toBeVisible();
+        const feet = await page.locator("main [data-slot=card-footer]").evaluateAll((all) =>
+          all.map((foot) => {
+            const use = [...foot.querySelectorAll("span")].find((s) => /^[\d.]+ conversazioni$/.test(s.textContent)).parentElement;
+            const [words, activity] = [[...use.children].map((s) => s.getBoundingClientRect()), use.previousElementSibling.getBoundingClientRect()];
+            const under = words[0].top >= activity.bottom - 1;
+            return { under, apart: Math.round(under ? Math.max(...words.map((r) => Math.abs(r.left - activity.left))) : Math.abs(words[0].right - words[1].right)) };
+          }),
+        );
+        expect(feet).toHaveLength(CUSTOMERS.length);
+        expect(new Set(feet.map((x) => x.under)).size, JSON.stringify(feet)).toBe(1);
+        expect(Math.max(...feet.map((x) => x.apart)), JSON.stringify(feet)).toBeLessThanOrEqual(1);
+      });
+
+    for (const width of [950, 1366, 1526])
+      test(`${width} px: the bars of today's use are as long as one another, each with its figure right after it`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 780 });
+        // One customer uses many times its budget: a figure of four digits.
+        await asOperator(page, { customers: CUSTOMERS.map((c) => (c.health.budgetUsedToday === 0.92 ? { ...c, health: { ...c.health, budgetUsedToday: 12.5 } } : c)) });
+        await signIn(page, "/console/");
+        await go(page, "/console/platform?view=list");
+        await expect(page.getByText(/^1\.?250%$/).filter({ visible: true }).first()).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        const shares = await page.locator("main [aria-hidden=true]:has(> [style*='--bar'])").filter({ visible: true }).evaluateAll((all) =>
+          all.map((bar) => {
+            const range = document.createRange();
+            range.selectNodeContents(bar.closest(".flex").lastElementChild);
+            const words = range.getClientRects();
+            return { bar: Math.round(bar.getBoundingClientRect().width), gap: Math.round(words[0].left - bar.getBoundingClientRect().right), lines: words.length };
+          }),
+        );
+        expect(shares.length).toBeGreaterThan(3);
+        expect(new Set(shares.map((s) => s.bar)).size, JSON.stringify(shares)).toBe(1);
+        expect(shares.filter((s) => s.gap < 6 || s.gap > 13 || s.lines > 1), JSON.stringify(shares)).toEqual([]);
+      });
+
+    test("1366 px: the figures under a customer's row share the whole row, and none of them wraps beside empty room", async ({ page }) => {
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform?view=list");
+      await expect(page.getByText("108%").filter({ visible: true }).first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const rows = await page.locator("main dl").filter({ visible: true }).evaluateAll((all) =>
+        all.map((dl) => {
+          const words = [...dl.querySelectorAll("*")].find((el) => !el.children.length && /^[\d.]+ conversazioni$/.test(el.textContent));
+          const range = document.createRange();
+          range.selectNodeContents(words);
+          const facts = [...dl.children].filter((f) => f.getBoundingClientRect().top === dl.children[0].getBoundingClientRect().top);
+          return { lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size, empty: Math.round(dl.getBoundingClientRect().right - facts.at(-1).getBoundingClientRect().right) };
+        }),
+      );
+      expect(rows).toHaveLength(CUSTOMERS.length);
+      expect(rows.filter((r) => r.lines > 1 || r.empty > 1), JSON.stringify(rows)).toEqual([]);
+    });
+
+    test("1526 px: a customer's figures stand on one line, however long the name of one", async ({ page }) => {
+      await page.setViewportSize({ width: 1526, height: 780 });
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform/customers/ten_e2e_1/overview");
+      const values = page.locator("main [data-slot=card-title][data-variant^=figure]");
+      await expect(values).toHaveCount(4);
+      await page.evaluate(() => document.fonts.ready);
+      const tops = await values.evaluateAll((all) => all.map((v) => Math.round(v.getBoundingClientRect().top)));
+      expect(new Set(tops).size, JSON.stringify(tops)).toBe(1);
+    });
+
+    test("360 px, text at 125 %: a newer version is an icon in the bar, and only the bar's name gives it room", async ({ page }) => {
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await page.setViewportSize({ width: 360, height: 780 });
+      const server = await upgradable(page);
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform");
+      const bar = page.locator("header").first();
+      const held = [bar, bar.getByRole("button").first(), page.getByRole("heading", { level: 1 })];
+      const places = () => Promise.all(held.map((l) => l.boundingBox()));
+      const before = await places();
+      server.version = "99.0.0";
+      await server.later();
+      const icon = bar.getByRole("button", { name: "Nuova versione" });
+      await expect(icon).toBeInViewport({ ratio: 1 });
+      expect(await places()).toEqual(before);
+      if (SHOTS) await page.screenshot({ path: join(SHOTS, "provider-360-version.png") });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await icon.click();
+      await expect(page.getByRole("dialog", { name: "È disponibile una versione aggiornata della console." }).getByRole("button", { name: "Più tardi" })).toBeInViewport({ ratio: 1 });
+    });
+
+    test("360 px: the use of a customer's daily ceiling keeps off the pencil beside it", async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 780 });
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform/customers/ten_e2e_1/usage");
+      const used = page.getByText("32% usato oggi");
+      await expect(used).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const [words, pencil] = [await used.boundingBox(), await page.locator("main").getByRole("button", { name: "Modifica" }).boundingBox()];
+      expect(pencil.x - words.x - words.width).toBeGreaterThanOrEqual(10);
+    });
+
+    for (const [width, height] of [
+      [390, 844],
+      [844, 390],
+    ])
+      test(`${width} px: why an access was asked for is read whole, no room left empty beside it`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await asOperator(page);
+        const reason = `${"Il sito non risponde alle domande sui tributi e sulle scadenze. ".repeat(6)}Fine del motivo.`;
+        await page.route("**/v1/platform/support-grants?*", (route) => route.fulfill({ json: { items: [{ ...GRANTS[0], reason }], nextCursor: null } }));
+        await signIn(page, "/console/");
+        await go(page, "/console/platform/access");
+        if (width < 640) await page.getByRole("button", { name: "Comune di esempio" }).click();
+        const words = page.locator("main dd span").filter({ hasText: /Fine del motivo\.$/ }).filter({ visible: true }).first();
+        await expect(words).toBeVisible();
+        const read = await words.evaluate((el) => {
+          const [fact, list] = [el.closest("dd").parentElement.getBoundingClientRect(), el.closest("dl")];
+          const line = [...list.children].map((f) => f.getBoundingClientRect()).filter((r) => Math.abs(r.top - fact.top) < 1);
+          return { hidden: el.scrollHeight - el.clientHeight, empty: Math.round(list.getBoundingClientRect().right - Math.max(...line.map((r) => r.right))) };
+        });
+        expect(read.hidden, JSON.stringify(read)).toBeLessThanOrEqual(1);
+        expect(read.empty, JSON.stringify(read)).toBeLessThanOrEqual(1);
+      });
+
+    test("390 px: an operator without two-step verification says so in a label of one line, its name before it", async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform/operators");
+      const badges = page.getByRole("list", { name: "Operatori del fornitore" }).locator("[data-slot=badge]").filter({ hasText: "Non attivata" });
+      await expect(badges.first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const seen = await badges.evaluateAll((all) =>
+        all.map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const lines = new Set([...range.getClientRects()].filter((r) => r.width > 10).map((r) => Math.round(r.top))).size;
+          return { lines, words: el.textContent.trim(), before: el.parentElement.textContent.replace(el.textContent, "").trim() };
+        }),
+      );
+      for (const one of seen) expect(one).toEqual({ lines: 1, words: "Non attivata", before: "Verifica in due passaggi:" });
+    });
+
+    test("360 px: an address among the provider's details breaks after a sign", async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 780 });
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform/settings");
+      const address = page.getByRole("definition").filter({ hasText: "www.example.org/sicurezza" });
+      await expect(address).toBeVisible();
+      const lines = await address.evaluate((dd) => {
+        const texts = document.createTreeWalker(dd, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        while (texts.nextNode()) {
+          const at = texts.currentNode.data.indexOf("sicurezza");
+          if (at < 0) continue;
+          range.setStart(texts.currentNode, at);
+          range.setEnd(texts.currentNode, at + "sicurezza".length);
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        }
+        return 0;
+      });
+      expect(lines).toBe(1);
+    });
+  });
+
+  test("the operators' roles come with the list above them, which never pushes them down", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    let answer;
+    const held = new Promise((go) => (answer = go));
+    await page.route("**/v1/platform/operators", async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await go(page, "/console/platform/operators");
+    const roles = page.getByRole("heading", { name: "Ruoli" });
+    await expect(page.locator('main [role="status"][aria-label]')).toBeVisible();
+    await expect(roles).toHaveCount(0);
+    answer();
+    await expect(page.getByRole("table", { name: "Operatori del fornitore" })).toBeVisible();
+    await expect(roles).toBeVisible();
+  });
+
   test("on a phone a customer's name passes under the bar at the top of the page", async ({ page }) => {
     // A short window (a phone with its keyboard open), so the page scrolls whatever the list holds.
     await page.setViewportSize({ width: 390, height: 420 });
@@ -1201,9 +1665,11 @@ test.describe("how the provider looks after each customer", () => {
     const tab = await opened;
     await expect(tab.getByRole("region", { name: "Accesso di assistenza" })).toContainText("Comune di esempio");
     expect(await tab.evaluate(() => window.opener)).toBeNull();
-    // The session ends while the tab is open (unused for a while, or revoked): the tab says so, and signs nobody in.
+    // The session ends while the tab is open (unused for a while, or revoked): the tab says so, and signs nobody in. Its page
+    // has opened by then; what it still reads may be refused first, so the move after it waits for no heading.
+    await expect(tab.getByRole("heading", { level: 1 })).toBeVisible();
     ended = true;
-    await go(tab, "/console/knowledge");
+    await tab.evaluate(() => history.pushState({}, "", "/console/knowledge"));
     const over = tab.getByRole("dialog", { name: "La sessione di assistenza è terminata" });
     await expect(over).toBeVisible();
     await expect(over.getByRole("button", { name: "Chiudi questa scheda" })).toBeVisible();
@@ -1336,7 +1802,7 @@ test.describe("a refused code, on a phone with the text at 125 %", () => {
       ["entering a customer's console", "ten_e2e_1/overview", "Entra nella console", "Entra", {}],
       ["suspending", "ten_e2e_2/settings", "Sospendi", "Sospendi", {}],
       ["scheduling a deletion", "ten_e2e_5/settings", "Programma l'eliminazione", "Programma l'eliminazione", { "Scrivi il nome del cliente per confermare": "Ente parco di esempio", Motivo: "Contratto terminato" }],
-      ["starting a recovery", "ten_e2e_2/people", "Avvia un recupero", "Avvia il recupero", { "Indirizzo e-mail": "proprietaria@example.org", Motivo: "Nessun proprietario riesce ad accedere", Ticket: "T-1" }],
+      ["starting a recovery", "ten_e2e_2/people", "Avvia un recupero", "Avvia il recupero", { "Indirizzo e-\u2060mail": "proprietaria@example.org", Motivo: "Nessun proprietario riesce ad accedere", Ticket: "T-1" }],
     ]) {
       test(`${name}: a wrong code is read above the buttons`, async ({ page }) => {
         await asOperator(page);
@@ -1432,5 +1898,69 @@ test.describe("a customer's lifecycle", () => {
         await shot(page, "people-recovery");
       });
     });
+  }
+});
+
+test("the provider's settings: nothing on the page moves when its answers come", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 2_400 });
+  await asOperator(page);
+  let answer;
+  const asked = new Promise((ok) => (answer = ok));
+  await page.route(/\/v1\/platform\/(vendor|sign-in-policy\/floor)$/, async (route) => {
+    await asked;
+    await route.fallback();
+  });
+  await signIn(page, "/console/");
+  await go(page, "/console/platform/settings");
+  await expect(page.getByRole("heading", { name: "Platform keys" })).toBeVisible();
+  const places = () => page.locator("main h2").evaluateAll((all) => all.map((h) => ({ name: h.textContent, top: Math.round(h.getBoundingClientRect().top) })));
+  const before = await places();
+  expect(before.length).toBeGreaterThan(1);
+  answer();
+  await expect(page.getByText(VENDOR.vendor.address)).toBeVisible();
+  await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
+  const after = await places();
+  expect(after.map((h, i) => ({ ...h, moved: Math.abs(h.top - before[i].top) > 4 })).filter((h) => h.moved)).toEqual([]);
+});
+
+test("a window that only asks for a yes has no empty room between its words and its buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await asOperator(page);
+  await signIn(page, "/console/");
+  for (const [id, opener, leave] of [
+    ["ten_e2e_5", "Reactivate", "Cancel"],
+    // «Cancel» beside «Cancel the deletion» would say either.
+    ["ten_e2e_6", "Cancel the deletion", "Close"],
+  ]) {
+    await go(page, `/console/platform/customers/${id}/settings`);
+    await page.locator("main").getByRole("button", { name: opener, exact: true }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await settled(page);
+    // The room between the two, as the window is and as it would be without its form, which asks nothing.
+    const [is, without] = await dialog.evaluate((el) => {
+      const [words, buttons, form] = ["[data-slot=dialog-description]", "[data-slot=dialog-footer]", "form"].map((part) => el.querySelector(part));
+      const room = () => Math.round(buttons.getBoundingClientRect().top - words.getBoundingClientRect().bottom);
+      const now = room();
+      const next = form.nextSibling;
+      form.remove();
+      const bare = room();
+      el.insertBefore(form, next);
+      return [now, bare];
+    });
+    expect(is, opener).toBe(without);
+    // The two buttons on one line of words each: as tall as each other, the one with an edge too, where they stand side by side.
+    await page.setViewportSize({ width: 1526, height: 780 });
+    const buttons = dialog.locator("[data-slot=dialog-footer] button");
+    await expect(buttons).toHaveText([leave, opener]);
+    await expect
+      .poll(async () => {
+        const [a, b] = await buttons.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()));
+        return [a.top - b.top, a.height - b.height];
+      }, opener)
+      .toEqual([0, 0]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
   }
 });

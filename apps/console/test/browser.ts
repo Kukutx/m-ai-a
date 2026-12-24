@@ -57,7 +57,7 @@ export interface Browser {
   /** The server does not answer at all. */
   offline: boolean;
   info: (c?: Cookie | null) => ConsoleSessionInfo;
-  /** The server signs someone in: the browser's cookie is theirs from now on, and what came before is over. */
+  /** The server signs someone in: the browser's cookie is theirs from now on, and what came before is over; the same person's support session goes on beside it. */
   signIn: (who: Who) => ConsoleSessionInfo;
   paths: () => string[];
 }
@@ -81,8 +81,11 @@ export function browser(answers: Answers = () => null): Browser {
       };
     },
     signIn: (who) => {
-      if (b.cookie) b.over.add(b.cookie.id);
+      const before = b.cookie;
+      const inside = before?.who === who && !b.over.has(before.id) && b.support?.of === before.id;
+      if (before) b.over.add(before.id);
       b.cookie = { who, id: `ses_${who}${++made}` };
+      if (inside) b.support = { of: b.cookie.id };
       return b.info();
     },
     paths: () => calls.map((c) => `${c.method} ${c.path}`),
@@ -109,6 +112,7 @@ export function browser(answers: Answers = () => null): Browser {
       if (path === "/v1/admin/session/keep-alive") return new Response(null, { status: 204 });
       if (path === "/v1/admin/logout") {
         if (inside) b.support = null;
+        else if (headers["X-M-AI-A-Keep-Cookie"] === "1") b.over.add(live.id);
         else b.cookie = null;
         return new Response(null, { status: 204 });
       }

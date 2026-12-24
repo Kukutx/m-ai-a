@@ -42,10 +42,12 @@ import {
   handoffResult,
   handoffToolFor,
   HANDOFF_TOOL,
+  PAST_STEP_CALLS,
   proposalResult,
   maskedArgumentRefusal,
   SEARCH_TOOL,
   searchToolDef,
+  STEP_CALLS,
   stringifyOutput,
   toolFacts,
   toolVersion,
@@ -54,6 +56,7 @@ import {
 } from "./tools.js";
 import { argsMac, bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import { callsForOthers, HELD, NOT_REPEATED, pageDoesNotKnow, unknownOutcome, type ToolOutcome } from "./outcome.js";
+import { interruptedNote, stepsLine, withoutStepsLine, writesNote, type ToolLogEntry } from "./steps.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
 import {
@@ -245,28 +248,6 @@ export function answerTextLanguage(
   return mode === "model" ? (textLanguage(question, ...locales) ?? language) : language;
 }
 
-/** One tool call of an answer, as saved on its message (`tool_calls`). */
-interface ToolLogEntry {
-  name: string;
-  isError: boolean;
-  declined?: true;
-  /** For calls that act elsewhere (an action, an MCP tool, a page tool). */
-  outcome?: ToolOutcome;
-  /** The step as the visitor saw it, for calls that act elsewhere and do not only read. */
-  title?: string;
-  /** Beside `title`: its arguments, as a keyed digest (argsMac), to know the same call in a later answer. */
-  args?: string;
-  /**
-   * Beside `args`: a model has finished an answer that knew of this call, this one or one to the same question sent again,
-   * so that answer tells the person; whether it reached them is not known. Missing in answers older versions saved: read as not told (callsBefore).
-   */
-  told?: true;
-  /** While such a call is under way (left when the run ended first): it holds the conversation (ask.ts), and its step has no end yet. */
-  callId?: string;
-  /** On the last entry: the server's line on the steps (stepsLine), as it stands at the end of the answer's text. */
-  line?: string;
-}
-
 /** Elsewhere: an action, an MCP tool, a page tool. */
 const actsElsewhere = (tool: RunTool): boolean => tool.kind === "action" || tool.kind === "mcp" || tool.kind === "client";
 
@@ -392,42 +373,6 @@ const markTold = (sql: Tx, tenantId: string, messageIds: string[]) => sql`
   UPDATE messages SET tool_calls = (
     SELECT jsonb_agg(CASE WHEN c ? 'args' THEN c || '{"told": true}'::jsonb ELSE c END ORDER BY n) FROM jsonb_array_elements(tool_calls) WITH ORDINALITY AS x(c, n))
   WHERE tenant_id = ${tenantId} AND id = ANY(${messageIds}) AND jsonb_array_length(tool_calls) > 0`;
-
-const outcomesOf = (calls: readonly ToolLogEntry[]): string => {
-  const names = (o: ToolOutcome) => [...new Set(calls.filter((c) => c.outcome === o).map((c) => c.name))].join(", ");
-  const done = names("done");
-  const unknown = names("unknown");
-  return (done ? ` Already done: ${done}.` : "") + (unknown ? ` Outcome unknown, so not to be repeated by itself: ${unknown}.` : "");
-};
-
-/** For the model, in place of an answer cut short after it acted elsewhere: what it did, and what may have been done. */
-export const interruptedNote = (calls: readonly ToolLogEntry[]): string => `[This answer was cut short before it was finished.${outcomesOf(calls)}]`;
-
-/** An answer's text without the server's line on the steps at its end. */
-export function withoutStepsLine(text: string, calls: readonly ToolLogEntry[]): string {
-  const line = calls.at(-1)?.line;
-  return line && text.endsWith(line) ? text.slice(0, -line.length).trimEnd() : text;
-}
-
-/** For the model, after an earlier complete answer: its calls that write. The text may not say them (quotes or a refusal in its place). */
-export function writesNote(calls: readonly ToolLogEntry[]): string {
-  const outcomes = outcomesOf(calls.filter((c) => c.title));
-  return outcomes && `[Calls of this answer to other systems.${outcomes}]`;
-}
-
-/**
- * For the visitor, under an answer that no model finished after it acted elsewhere: the steps done, and those that may
- * have been. Empty when there are none.
- */
-export function stepsLine(t: Pick<Messages, "stepsDone" | "stepsUnknown" | "stepsAgain">, calls: readonly ToolLogEntry[]): string {
-  const line = (outcome: ToolOutcome, text: string) => {
-    // A title is plain text: nothing in it is read as Markdown (a link, say).
-    const titles = calls.flatMap((c) => (c.outcome === outcome && c.title ? [c.title.replace(/[[\]<>*_`\\]+/g, " ").replace(/\s+/g, " ").trim()] : []));
-    return titles.length ? [text.replace("{steps}", () => [...new Set(titles)].join(", "))] : [];
-  };
-  const said = [...line("done", t.stepsDone), ...line("unknown", t.stepsUnknown)];
-  return said.length ? [...said, t.stepsAgain].join(" ") : "";
-}
 
 /** `text`, then the line on the steps (stepsLine) when there is one. */
 const withSteps = (text: string, line: string, gap = "\n\n"): string => (line && text.trim() ? `${text}${gap}${line}` : line || text);
@@ -1543,7 +1488,7 @@ export class RunExecutor {
         const lastStep = step === MAX_TOOL_STEPS - 1;
         let stepText = "";
         const calls: ToolCall[] = [];
-        let raw: { provider: string; content: unknown } | undefined;
+        let raw: { provider: string; deployment: string; content: unknown } | undefined;
         const sep = text && !text.endsWith("\n") ? "\n\n" : "";
         let sepSent = false;
         for await (const { deploymentId: dep, builtin: quotes, chunk } of models.stream(a.model_alias, {
@@ -1598,7 +1543,7 @@ export class RunExecutor {
           } else if (chunk.type === "tool_call") {
             calls.push(chunk.call);
           } else if (chunk.type === "raw") {
-            raw = { provider: chunk.provider, content: chunk.content };
+            raw = { provider: chunk.provider, deployment: dep, content: chunk.content };
           } else if (chunk.type === "sources") {
             cited = chunk.sources;
           }
@@ -1610,7 +1555,12 @@ export class RunExecutor {
         marks = streamedMarks(() => cited ?? sources);
         transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
         const results: ToolResult[] = [];
-        for (const call of calls) {
+        if (calls.length > STEP_CALLS) this.log.warn({ run: job.runId, deployment: deploymentId, calls: calls.length }, "more tool calls in one step than are run");
+        for (const [n, call] of calls.entries()) {
+          if (n >= STEP_CALLS) {
+            results.push({ callId: call.id, name: call.name, content: PAST_STEP_CALLS, isError: true });
+            continue;
+          }
           const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, { unknownCalls, before, mayBeDone: t.stepMaybeDone, journal });
           const tool = tools.get(call.name);
           const title = tool && actsElsewhere(tool) && !tool.reads ? tool.title : undefined;
@@ -1660,6 +1610,8 @@ export class RunExecutor {
       // as markers and without markers that name no citation (message.completed replaces the streamed text).
       const cleaned = citedAnswer(text, cited ?? sources, !(refused || guardrail));
       text = cleaned.text;
+      // What the model wrote, before the server's own lines below: read for the "unanswered" rule.
+      const written = text;
       // A PDF's pages named in the answer's language («Pagina 4»).
       const citations = cleaned.citations.map((c) => ({ ...c, title: withPageNames(c.title, language) }));
       // A model's answer (not a refusal, quotes or an offer alone): the note it opened with, and under it the language
@@ -1704,6 +1656,7 @@ export class RunExecutor {
         searched: used.searched,
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
         courtesy: onlyCourtesy(visitor.question),
+        answer: builtin ? undefined : { text: written, citations, language },
       });
       answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
       // In list mode the model was told the listed language chosen for this run (runLanguage), whatever the question's.
@@ -1782,7 +1735,7 @@ export class RunExecutor {
               }
               const [ended] = await tx`
                 UPDATE runs SET status = ${status}, finished_at = now(), error_code = ${code},
-                  error_message = ${(err as Error).message?.slice(0, 1000) ?? null}, deployment_id = ${deploymentId},
+                  error_message = ${(err as Error).message ? maskSecrets((err as Error).message).slice(0, 1000) : null}, deployment_id = ${deploymentId},
                   input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens}, first_token_ms = ${firstTokenMs},
                   timings = ${tx.json(timings as never)}
                 WHERE id = ${job.runId} AND finished_at IS NULL RETURNING id`;

@@ -12,7 +12,7 @@ import type { Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
-import { ConsoleLogin, ConsoleUser, ConsoleUserInput, ConsoleUserPatch, Me, PublicNameInput, SignInBrand, SsoConfig, SsoConfigInput } from "@m-ai-a/protocol";
+import { CONSOLE_KEEP_COOKIE_HEADER, ConsoleLogin, ConsoleUser, ConsoleUserInput, ConsoleUserPatch, Me, PublicNameInput, SignInBrand, SsoConfig, SsoConfigInput } from "@m-ai-a/protocol";
 import {
   createLoginCode,
   createUser,
@@ -44,8 +44,8 @@ import {
   wouldLeaveNoSsoOwner,
 } from "../../auth/localPasswords.js";
 import { authorizationUrl, checkResponseIssuer, completeLogin, discover, expectedIssuer, newAuthRequest, OidcError, SSO_SETTINGS_CHANGED, type AuthRequest, type ExpectedIssuer } from "../../auth/oidc.js";
-import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
-import { newConsoleOn } from "../../config.js";
+import { can, canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
+import { isHttps, newConsoleOn } from "../../config.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
@@ -60,6 +60,7 @@ import { defaultLanguage } from "../../i18n/messages.js";
 import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { visitorNameOf } from "../../runs/handoff.js";
 import { peopleAlerts, toldOfAlerts } from "../../inbox/alertsState.js";
+import { eligible } from "../../inbox/eligible.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { handlerRoute } from "../handlerRoute.js";
@@ -97,7 +98,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   // A sign-in started on a server before 1.0.45 signed its state with the old HKDF salt: alias until 1.0.48.
   const oldStateKey = new Uint8Array(oldSaltKey(stateKeys)!);
   const redirectUri = ssoRedirectUri(cfg.PUBLIC_BASE_URL);
-  const secure = cfg.PUBLIC_BASE_URL.startsWith("https://");
+  const secure = isHttps(cfg.PUBLIC_BASE_URL);
   const state = secure ? { name: HOST_STATE_COOKIE, path: "/" } : { name: STATE_COOKIE, path: STATE_PATH };
   const allowPrivate = cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS;
   const consoleUrl = (fragment: Record<string, string>) => `${cfg.PUBLIC_BASE_URL.replace(/\/+$/, "")}/admin/#/login?${new URLSearchParams(fragment)}`;
@@ -344,9 +345,10 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         shownFrame(a.tenantId),
         sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`,
         a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
-        sql<{ label: "groups" | "offices" | null; count: number; mine: number }[]>`
+        sql<{ label: "groups" | "offices" | null; count: number; mine: number; colleagues: boolean }[]>`
           SELECT (SELECT label FROM team_settings WHERE tenant_id = ${a.tenantId}) AS label, (SELECT count(*)::int FROM teams WHERE tenant_id = ${a.tenantId}) AS count,
-            (SELECT count(*)::int FROM team_members WHERE tenant_id = ${a.tenantId} AND user_id = ${a.id}) AS mine`,
+            (SELECT count(*)::int FROM team_members WHERE tenant_id = ${a.tenantId} AND user_id = ${a.id}) AS mine,
+            ${can(a, "conversations:reply") ? sql`EXISTS (SELECT 1 FROM console_users u WHERE u.tenant_id = ${a.tenantId} AND u.id <> ${a.id} AND ${eligible(sql, "u", null)})` : sql`false`} AS colleagues`,
         providerConsole(c),
       ]);
       return c.json({
@@ -355,6 +357,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         tenantName: t?.name ?? "", tenantNameFromSetup: t ? await hasFirstRunName(sql, { id: a.tenantId, name: t.name }) : false, widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
         brand: { ...orgBrand, theme: theme.name, page: signInPageFor(signInPage, a.tenantId), frame },
         teams: { label: g?.label ?? "groups", count: g?.count ?? 0, mine: g?.mine ?? 0 },
+        colleagues: g?.colleagues ?? false,
         // Where the new console signs in: the classic one opens the provider's console there for its staff.
         ...(provider ? { providerConsole: provider } : {}),
       });
@@ -385,13 +388,14 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session",
       description:
         "A session in the browser's cookie (the new console) ends in every tab and its cookie is cleared; from a tab inside a customer's console, only that " +
-        "support session ends. An admin key in Authorization is not affected.",
+        "support session ends. An admin key in Authorization is not affected. With the header `x-m-ai-a-keep-cookie: 1` (1.0.59) the session ends and " +
+        "the answer leaves the browser's cookie alone: for a sign-out asked again in the background, while someone else may have signed in.",
       auth: "admin", response: { status: 204 },
     },
     async (c) => {
       const token = c.get("consoleToken");
       if (token) await endSession(sql, token);
-      if (c.get("cookieSession")) clearSessionCookie(c, cfg);
+      if (c.get("cookieSession") && c.req.header(CONSOLE_KEEP_COOKIE_HEADER) !== "1") clearSessionCookie(c, cfg);
       return c.body(null, 204);
     });
 

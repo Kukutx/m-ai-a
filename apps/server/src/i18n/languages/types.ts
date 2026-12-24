@@ -321,9 +321,8 @@ export interface ServerLanguage {
   address: LanguageAddress;
   messages: Messages;
   /**
-   * The texts written for a public administration (1.0.55), for an organization whose sector is `public`: what every
-   * organization read before 1.0.55, word for word. `messages` holds the neutral words of every other organization;
-   * a language whose text was already neutral leaves it out.
+   * The texts written for a public administration (1.0.55), for an organization whose sector is `public`: they name its
+   * office. `messages` holds the neutral words of every other organization; a text that names none leaves it out.
    */
   publicSector: PublicSectorTexts;
   /** Texts a new assistant in the console starts with. */

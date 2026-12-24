@@ -186,30 +186,49 @@ organisation if it works with any accent; the contrast test runs every pair with
   A design may change how focus looks, as long as it stays at 3:1 against what is around it.
 - **A Windows contrast theme** drops fills and the brand's colours too. What a fill says is said there with the theme's
   own colours and a shape: what is on, pressed, chosen or open is filled with `Highlight`, a switch shows its knob, a
-  button that is not plain text has a border, as have a tooltip and the box of a chart's day, a bar is a frame filled
-  as far as its share goes, and a chart's second line is dashed, with its mark in the legend
-  (`packages/ui/src/styles.css`, same test). A new control whose state is only a fill or a colour needs the same.
-- **What floats over the page** (a tooltip, a menu) is light: the panel's colour with the page showing through a little,
-  blurred and evened out, a thin edge and the theme's large shadow, the same in the classic console (`float-surface` in
-  `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind
+  button that is not plain text has a border, as have a menu, a tooltip and the box of a chart's day, a bar is a frame
+  filled as far as its share goes, a share's ring a thin circle that is thick that far, and a chart's second line is
+  dashed, with its mark in the legend, while the grid is faint and solid (`packages/ui/src/styles.css`, same test). A
+  new control whose state is only a fill or a colour needs the same. The browser leaves the colours of an SVG drawing
+  alone: they are the console's own light or dark, which may be the opposite of the contrast theme's, so a drawing that
+  says something takes the theme's (`CanvasText`, `Canvas`), and every icon the colour of the words beside it, whatever colour
+  a component or a page gives it. A state is in a word or a shape as well as in a colour.
+- **A trend's marks** (`SeriesMark` in `chart.tsx`, the same in the legend and in a day's box) say which series of the chart
+  a name or a figure is, by its shape as well as its colour, printed too: a filled block for the area, a line as thick as
+  the chart's for the line. A figure the chart does not draw has none, only the room of one: all start on one line. A
+  mark stands with the first line of its name, and the legend has the card's whole width under the title
+  (`e2e/console-next-trend.spec.js`).
+- **What floats over the page** (a tooltip, a menu, the box of a chart's day) is light: the panel's colour with the page
+  showing through a little, blurred and evened out, a thin edge and the theme's large shadow, the same in the classic
+  console (`float-surface` in `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind
   it, by the tokens' test and on the screen (`e2e/console-next-float.spec.js`). It is solid where the browser cannot
   blur and where the person asks for less transparency, more contrast or a contrast theme.
 - **A finger's 44 px** (`targetTouch` in the tokens; `pointer: coarse` only, nothing changes with a mouse; the same at
   every text size, a finger does not grow with it, and never less than the control itself; on the sign-in pages it grows
   as on the classic ones): a button with
   words, a field, a menu's entry, a tab and a row of choice are that tall (the sign-in's «Later» only answers over that
-  much: it is drawn as tall as the classic console's); an icon keeps its look and answers over
-  44 × 44 px round its middle (`touch-icon`), so its neighbours leave it that room; a tick box, a radio or a switch answers over
+  much: it is drawn as tall as the classic console's); an icon, and the button inside a field («Show»), keep their look and
+  answer over 44 × 44 px round their middle (`touch-icon`), so their neighbours leave them that room, and so does what folds
+  a part away and stands alone («Advanced settings», «Technical details», «Other ways to sign in») and a line of text that
+  is a control of its own («Show all», a line of «Needs attention»: the button's size `line`; `inline` is for a link in a
+  sentence); a tick box, a radio or a switch answers over
   its whole row (`touch-option` on the row that holds it and its label). `e2e/console-next-touch.spec.js` counts the
   pixels of each control and sees that no two areas meet.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
   switches with the room (cards or a table, a title beside its actions or above them) reads the page's own width
-  (a container query, or a wrapping row), not the screen's, so the side menu and the text size count. Words people
-  typed (a visitor's question, a name that is an address) break anywhere (`wrap-anywhere`; `break-words` does not
-  narrow a column), and a grid names its columns (`grid-cols-1`), so one long word never widens a card, a table or
-  the page.
+  (a container query, or a wrapping row), not the screen's, so the side menu and the text size count. A word longer
+  than its line goes on under it everywhere (the body's `overflow-wrap`); a shorter one is never cut, by a hyphen
+  either (no `hyphens-auto`; «e-mail» stays in one piece, `src/i18n/index.ts`); where such a word sets the width of a column (a
+  table, a row, a grid's track), words people typed also say `wrap-anywhere`, which narrows it, and a grid names its
+  columns (`grid-cols-1`), so one long word never widens a card, a table or the page. A text that may hold a file's
+  name, an address or another name without spaces goes through `LongText` (`src/shell/LongText.tsx`): it goes
+  whole to the next line where it fits there; a longer one breaks first after a `/ . _ -`, an e-mail address before its
+  `@` (its domain stays in one piece at a computer, as in the classic console; on a phone a long one breaks after a sign
+  too). Beside a row's actions (`AroundEnd`) it starts by them. What is copied and what a screen reader has is the text
+  as it is. A link that opens a new tab has its sign after its last word (`PageLink`, and `SiteLink` for a page of the
+  customer's website, `src/links.tsx`).
 - **Fonts ship with the console** or are the system's: nothing is loaded from another site (the page rule forbids it).
 - **No emoji in the interface.** Gradients, the mascot and logos belong to a theme or an installation, never to a
   component: each can be off, and every screen still looks finished.
@@ -227,6 +246,7 @@ organisation if it works with any accent; the contrast test runs every pair with
 | An operator without an authenticator app: the password again, the set-up, the recovery codes, then the customers | `src/platform/SecondFactorSetup.tsx` |
 | Recovery codes, shown once | `src/signin/RecoveryCodes.tsx` |
 | The frame of the console: side menu by category with the organisation's mark, a bar on phones that opens it as a sheet, account menu | `src/shell/AppShell.tsx`, menu entries in `src/shell/nav.ts` |
+| A newer version of the console, said where nothing moves for it: a row at the foot of the open menu, or an icon beside "Help" with no room for the row; in the folded menu a badge on the account's picture and the first entry of its menu; on a phone an icon in the bar; on the sign-in a line | `src/shell/UpdateNotice.tsx`, the badge in `src/shell/AccountCard.tsx`, the sign-in's in `src/shell/UpdateLine.tsx` |
 | Page title, the line above it (its group in the menu), description | `src/shell/PageHeading.tsx` |
 | Widgets (read-only list; cards on phones, a table on computers) | `src/pages/widgets/WidgetsPage.tsx` |
 | A page not moved yet ("still in the classic console"), page not found | `src/pages/ClassicPage.tsx` |
@@ -279,7 +299,48 @@ beside the actions and as wide as the row below them; a line that would wrap mor
 `w-max max-w-full` and goes under them. From 24rem of the row's own width the actions stand beside all of it; under 8rem
 (320 px with the text at 200 %) they go under the text. Insights' three
 lists of questions share one row: the question across, then a line with the date, the count and the actions at its end; in
-a wide list the actions stand beside the question and take half of the row at most.
+a wide list the actions stand beside the question.
+
+**What is the same is drawn by one piece.** A page or a part that could not be read is `LoadError`, a refused action
+`ErrorNotice` (`apps/console/src/shell/ErrorNotice.tsx`): the sentence for that error, the server's words folded, and
+Try again. The period of a page with figures is `PeriodRow`: its buttons, or a list of choices where they have no room
+side by side. While another period (or site) is read, the figures shown stay where they are, dimmed (`UPDATING`), and a
+ring turns in the row of the period, in room that is there already: after its buttons, or in the place of a list's
+arrow (`NativeSelect`, `busy`); a screen reader is told in words. A ring that draws a share is there only with a share:
+beside «—» or «3 of 4» it would read as 0 %. In a list with bars every bar starts and ends at the same place, so their
+lengths compare: the figure beside one has its own column, or the bar one length (`BudgetShare`). A part above others
+comes with them, not after them: what would push the page down, or change what is above, is waited for, a second at
+most and never when it fails (`useHeld`), or keeps its place: a list of facts shows its names while the values are read
+(`FactListLoading`), and a filter whose names could not be read stays where it was and says so.
+
+**A row of tabs is one row** (`tabs.tsx`), wherever it stands. One longer than its place scrolls sideways, and only it:
+the chosen tab is in sight from the start, whenever another is chosen and on the way Back (the router, which puts back
+what was scrolled on a page, never finds this row again), and each end that hides more has a shade over the tab it
+cuts, whose words are gone before they reach the arrow that shows the next ones. The arrows are for the pointer and the
+finger; the keyboard (one stop, arrow keys, Home and End) and screen readers have the tabs themselves.
+
+**No card is half empty beside a longer one.** Two cards side by side end on one line only when they are about as tall as
+each other; else each ends with its own content, and what follows them on the page comes up under the shorter one
+(Overview's chart and «Needs attention», `useTaller`; Insights' two columns, `CardColumns`). A chart is not stretched to
+fill a hole.
+
+**One left edge, one width.** The words of a notice, of a list of facts, of a table's first column and of a small card
+start at the same distance from their frame (`px-4`, `sm:px-4.5`), and a table is as wide as the other parts of its
+page at every width (`DataTable`); only one in a narrow card can be as wide as its content (`snug`). A column goes
+under the rows only when a name wrapped down to 10rem leaves it no room; names that are titles, or have lines under
+them, keep 14rem (`titles`). The values that stand under a table's row start where a column of the table does, when one
+is near. A button that starts a line has an edge or a ground: a `ghost` one looks further in than the words above it. A
+window that asks nothing keeps no room for fields.
+
+**A window says which button leaves things as they are.** «Cancel» does, but where the step itself cancels something (a
+deletion, a recovery) it would say either: there it is «Close». Two buttons side by side are as tall as each other and
+their words stand on one line, with an edge or without, with `wrap` or without.
+
+**An explanation has room for its words.** The «?» of a field opens it under the field, over the field's whole width;
+the «?» of a figure in a tile opens it over the page (`popover.tsx`, `modal={false}`), so the tile, its row and what
+follows stay where they are and can still be read and scrolled. Those words stay in the page's column (`within`) and
+stand on an opaque ground, since what they cover is words too; what is said of a table's row (an update that failed)
+goes on a line of its own under the row, as wide as the row.
 
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
@@ -304,6 +365,7 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
   and an action in it (`InputGroupButton`, such as "Show").
 - `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap) and `variant="strong"`
   (a field's name on the sign-in pages: semibold, in the heading colour).
+- `RadioGroup`: `inline` puts a few options of one short word each side by side, on a row that wraps.
 - `Alert`: `variant="warning"` (a session that ended: her warning colour with a line at the start) and
   `variant="info"` (the tint, text in the primary).
 - `Badge`: `variant="eyebrow"` (the line above the sign-in page's title: the primary, upper case, label tracking).
@@ -315,6 +377,9 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
   the group is a segmented choice, a groove (`track`) with rounded items; the chosen one is a raised card with its
   text in the primary and a primary border, which stands at 3:1 and more against the groove (WCAG 1.4.11), so the
   choice rests neither on the white fill (about 1.2:1) nor on the hue alone.
+- `Spinner`: `quiet` (beside what is read again: the quiet colour, still under `prefers-reduced-motion`); `NativeSelect`:
+  `busy` (such a ring in the place of its arrow); `PopoverContent`: `solid` (an opaque ground, for sentences) and `within`
+  (the page's column it stays in).
 - `Badge`: status labels `success`, `warning`, `attention`, `neutral` (text on its soft surface), with `BadgeDot`
   before the text; `count`, a counter (a solid dot with its number).
 - `Switch`: 34 × 20 with a 16 knob; on, the main buttons' fill; off, the controls' border colour (3:1).
@@ -351,10 +416,20 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   `DialogContent`: the scroll padding finds it with `has-[>[data-slot=dialog-footer]]`, and its margins assume the
   dialog's `gap-4` and `p-6`. A footer inside a `<form>` would lose the scroll padding and overlap the last field:
   keep it after the form and link its submit button with `form="…"`.
+- A footer with one button, the «Close» of a window opened to read, stays in view only on a screen with room for the
+  header too (`roomy`, 30rem); on a lower one it stands at the end of what is read, and the × at the top closes too.
+- In every window the × is on the title's first line and its icon ends where the content does. `DialogContent` finds its
+  `DialogHeader` among its children, in a fragment too; a window without one has the × in the same place. Only the title
+  keeps clear of it: the words under the title are as wide as the window's content.
+- A window opens at its start, its name in sight (`lib/open-focus.ts`): on a low screen the focus that its first field
+  would take goes to the title when the field is further down. Only a window opened to type (`autoFocus`) opens on the
+  field.
 - On a phone every window with a form or a list takes the whole screen (`DialogContent size="reader"`); only a
   confirmation and a one-field form (an upload) stay cards in the middle.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
+- `popover.tsx`: ours: a few words or a choice of one or two, over the page (a newer version, the support access's
+  sentence). On a phone it is solid and as wide as the screen between its margins.
 - `tooltip.tsx`: on the light floating surface, without an arrow (a blurred one shows its seam). One provider for the
   page: the first tooltip waits 400 ms under the pointer, the neighbour's and the keyboard's come at once. It stays
   while the pointer is on its button or on it, and goes at once anywhere else, with Escape and with a press, so the only
@@ -371,9 +446,12 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   folded, and how wide it is, stay in the browser's storage (`packages/ui/src/lib/menu-width.ts`), one choice for both
   consoles.
 - `sidebar.tsx`: the menu's edge (`SidebarEdge`, in place of `SidebarRail`) is pulled, or moved with the arrow keys, from
-  12.5 to 20rem; well under the smallest it folds to a rail of icons, as `SidebarFold`, the button beside Help, does
+  13.125 to 20rem; well under the smallest it folds to a rail of icons, as `SidebarFold`, the button beside Help, does
   without any pulling. On the rail the rows keep their height and their name (for screen readers, and in a tooltip beside
-  the icon), a group's name is a line, a counter stands at its icon's corner. As the classic console's (`lib/side.js`).
+  the icon), a group's name is a line, a counter stands at its icon's corner. From one form to the other Help and the
+  account's card go straight to their new places (`packages/ui/src/lib/menu-foot.ts`); beside a page that has moved the
+  menu keeps its foot where it is in the window and its top goes (`moving-menu.ts`); and the second press of a double
+  click goes nowhere (`only-once.ts`). As the classic console's (`lib/side.js`, `lib/menu.js`).
 - `sidebar.tsx`: its widths are tokens; the phone drawer is at most 85 % of the screen wide
   (`min(var(--sidebar-width-mobile), 85vw)`), so it can be closed by tapping beside it at 130 % text on a 320 px
   phone.

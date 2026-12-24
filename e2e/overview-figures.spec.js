@@ -1,7 +1,7 @@
 // Overview's figures (1.0.56): their words whole and beside their icon, also at 125 % text on a small laptop, where five in
 // a row cut the Italian ones; the numbers of a row on one line whatever the length of their names; the chart's numbers and dates;
 // and one of something said as one.
-import { expect, openPage, signIn, test } from "./helpers.js";
+import { expect, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
 
 /** The five figures; the page's other tiles (System health) are drawn the same way, with no icon. */
 const TILES = "section.page:not(.pending) .grid>.kpi";
@@ -143,6 +143,44 @@ test("on a phone a figure with nothing to compare with ends under its last line,
   expect(new Set(under).size, `room under the last line: ${under}`).toBe(1);
 });
 
+for (const [width, height, text] of [
+  [1366, 768, 16],
+  [768, 1024, 20],
+  [390, 844, 20],
+])
+  test(`«Model types» says in a word which model is not configured, and a long name stays in its card: ${width} px, text at ${text} px`, async ({ page }) => {
+    const model = (id, over) => ({ id, provider: "openai", model: id, available: true, vision: false, connected: true, ...over });
+    await page.route(/\/v1\/admin\/models$/, async (route) => {
+      const res = await route.fetch();
+      const [first, ...rest] = await res.json();
+      const deployments = [model("model-ready", { vision: true }), model("model-without-key", { available: false }), model("a-made-up-publisher/a-model-with-a-long-name-and-a-date-2026-01-01", { available: false, vision: true })];
+      await route.fulfill({ response: res, json: [{ ...first, deployments }, ...rest] });
+    });
+    await page.setViewportSize({ width, height });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+    await signIn(page, { lang: "it" });
+    const table = page.locator("section.page:not(.pending) table.model-types");
+    await table.evaluate((el) => {
+      el.closest("details").open = true;
+      for (const b of el.querySelectorAll("button.row-head[aria-expanded=false]")) b.click();
+    });
+    const marks = table.locator("tbody>tr").first().locator("td:last-child>.badge");
+    await expect(marks).toHaveText([
+      "model-ready · supporta le immagini, disponibile",
+      "model-without-key · non configurato",
+      "a-made-up-publisher/a-model-with-a-long-name-and-a-date-2026-01-01 · supporta le immagini · non configurato",
+    ]);
+    // Seen, not only read aloud: all but the state of the one that works, which is as before.
+    expect(await marks.nth(1).evaluate((el) => el.querySelectorAll("*").length)).toBe(0);
+    await expect(marks.nth(1)).toBeVisible();
+    const card = await table.evaluate((el) => {
+      const box = el.closest("details");
+      const edge = box.getBoundingClientRect().right;
+      return { sideways: box.scrollWidth - box.clientWidth, out: [...el.querySelectorAll(".badge")].filter((b) => b.getBoundingClientRect().right > edge).length };
+    });
+    expect(card).toEqual({ sideways: 0, out: 0 });
+  });
+
 test("one conversation, one question and one rating are said as one", async ({ page }) => {
   await overview(page, { conversations: 1, engaged: 1, resolved: 1, handoffs: 0, questions: 1, unanswered: 1, feedbackUp: 1, feedbackDown: 0 });
   expect(await details(page)).toEqual({
@@ -161,6 +199,28 @@ test("several are said as several", async ({ page }) => {
     "Domande senza risposta": "1 su 9 domande senza risposta",
     "Valutazioni positive": "Utili: 2 · non utili: 1",
   });
+});
+
+test("a few ratings are counted, not shared out, and called neither better nor worse; Insights says the same figures by the same names", async ({ page }) => {
+  await page.route(/\/v1\/admin\/insights\?/, async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), ...FIGURES, satisfaction: 0.75, feedbackUp: 3, feedbackDown: 1, resolution: { engaged: FIGURES.engaged, resolved: FIGURES.resolved, rate: FIGURES.resolved / FIGURES.engaged, handedOff: 0, downvoted: 1, noKnowledge: 0 } } });
+  });
+  await overview(page, { feedbackUp: 3, feedbackDown: 1 });
+  const ratings = page.locator(FIGURE).last();
+  await expect(ratings.locator(".k")).toHaveText("Valutazioni positive");
+  await expect(ratings.locator(".v")).toHaveText("3 su 4");
+  // It says why, as the new console does.
+  await expect(ratings.locator(".delta")).toHaveText("troppo poche valutazioni per un confronto");
+  await expect(ratings.locator(".delta")).not.toHaveClass(/up|down/);
+  const said = await page.locator(FIGURE).evaluateAll((tiles) => Object.fromEntries(tiles.map((t) => [t.querySelector(".k").textContent, t.querySelector(".v").textContent])));
+  await ratings.click();
+  await expect(page).toHaveURL(/#\/insights/);
+  const tiles = page.locator("section.page:not(.pending) .grid>.stat");
+  await expect(tiles.first()).toBeVisible();
+  const read = await tiles.evaluateAll((all) => Object.fromEntries(all.map((t) => [t.querySelector(".k").textContent, t.querySelector(".v").textContent])));
+  // Insights adds the share of the conversations to the number of those handed to a person.
+  for (const [name, value] of Object.entries(said)) expect(read[name], name).toMatch(new RegExp(`^${value.replace(".", "\\.")}( \\(\\d+%\\))?$`));
 });
 
 test("the chart of the days: whole numbers on its lines, a date under its own bar", async ({ page }) => {
@@ -312,4 +372,30 @@ test("Needs attention says a failing source and MCP server in the person's langu
   expect(text).not.toContain(sourceError);
   expect(text).not.toContain(mcpError);
   expect(text).not.toMatch(/ENOTFOUND|could not be reached|does not answer|nothing changed/);
+});
+
+// The server's own answer (1.0.59), nothing stubbed: why the MCP server does not connect is one sentence, on Overview as on
+// the page it leads to.
+test("Needs attention says why an MCP server does not connect, as its page does", async ({ page, request }) => {
+  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const title = `Agenda ${Date.now().toString(36)}`;
+  const made = await request.post("/v1/admin/mcp-servers", { headers, data: { name: `agenda${Date.now() % 100000}`, title, url: "http://127.0.0.1:9/mcp" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id } = await made.json();
+  try {
+    await signIn(page, { lang: "it" });
+    const shown = page.locator("section.page:not(.pending)");
+    for (const [code, why] of [
+      ["timeout", "Il server di destinazione non ha risposto in tempo."],
+      ["tls", "La connessione sicura non è riuscita: il certificato del server di destinazione non è valido."],
+    ]) {
+      await withTestDatabase((sql) => sql`UPDATE mcp_servers SET last_error_code = ${code} WHERE id = ${id}`);
+      await openPage(page, "mcp");
+      await expect(shown.locator("tr", { hasText: title }).locator(".bad").first()).toContainText(why);
+      await openPage(page, "overview");
+      await expect(shown.locator(".attention>li", { hasText: title })).toContainText(why);
+    }
+  } finally {
+    await request.delete(`/v1/admin/mcp-servers/${id}`, { headers });
+  }
 });

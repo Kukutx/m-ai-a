@@ -250,7 +250,8 @@ export function Advanced({ refused = false, children }: { refused?: boolean; chi
         onClick={() => {
           asked.current = true;
         }}
-        className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-primary outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+        // As tall as a finger needs by itself: at a window's foot the actions that stay in view cover what is just under it.
+        className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-primary outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 pointer-coarse:min-h-(--target-touch) [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open/advanced:rotate-90" />
         {t("Advanced settings")}
       </summary>

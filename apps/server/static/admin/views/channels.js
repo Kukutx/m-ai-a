@@ -162,6 +162,10 @@ export const eventLine = (items, cls, opts) =>
     deliveryLine(items, opts),
   );
 
+/** Until when a reply reaches the person, on a channel whose window is open; else null. */
+export const windowUntil = (provider, w) =>
+  w && windowOpen(w) ? tx("Replies reach the person {0} until {1}, {2} hours after their last message.", onChannel(provider), fmtDate(w.closesAt), fmtNumber(w.hours)) : null;
+
 /**
  * The reply window and what waits or was not delivered, in one short line; the whole sentence under «Details».
  * `counts`: the replies the thread shows as waiting (`kept`) and not delivered (`failed`); the channel's own lines show
@@ -173,7 +177,7 @@ export function windowBar(provider, w, counts) {
   let closed = false;
   if (w && windowOpen(w)) {
     parts.push(tx("Window open: {0} left", fmtElapsed(Date.parse(w.closesAt) - Date.now())));
-    full = tx("Replies reach the person {0} until {1}, {2} hours after their last message.", onChannel(provider), fmtDate(w.closesAt), fmtNumber(w.hours));
+    full = windowUntil(provider, w);
   } else if (w) {
     closed = true;
     parts.push(tx("Window closed · replies go when the person writes again"));
@@ -1186,7 +1190,7 @@ function findPerson() {
                           type: "button",
                           text: tx("Erase this person's data"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Erase every conversation of this person and their number? This cannot be undone."), tx("Erase")))) return;
+                            if (!(await confirmAction(ask(tx("Erase every conversation of {0} and their number? This cannot be undone."), t.displayName || addressText(t.provider, t.address) || t.subjectId), tx("Erase")))) return;
                             await api("DELETE", `/subjects/${encodeURIComponent(t.subjectId)}`);
                             await search();
                           }),
