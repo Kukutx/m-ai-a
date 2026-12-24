@@ -86,6 +86,19 @@ const rowUnder = (page, point) =>
     return row ? (row.querySelector("strong") ?? row.cells[0]).textContent : null;
   }, point);
 
+/** Brings a control to the lower edge of what its window shows, where a notice comes. */
+const atLowerEdge = (control) =>
+  control.evaluate((el) => {
+    const body = el.closest(".dlg-body");
+    body.scrollTop += el.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom + 2;
+  });
+/** How far the notice stands below this control, and below the head of what scrolls: negative where it is over one of them. */
+const belowIt = (control) =>
+  control.evaluate((el) => {
+    const top = el.closest("dialog").querySelector(".toast-host").getBoundingClientRect().top;
+    return Math.min(top - el.getBoundingClientRect().bottom, top - el.closest(".dlg-body").getBoundingClientRect().top - 100);
+  });
+
 /** Where the documents window stands: its place, its size and that of its search. */
 const frameOf = (dialog) =>
   dialog.evaluate((el) => {
@@ -267,8 +280,23 @@ test("a document is left out, found among those not used, and used again", async
       const beside = await dialog.evaluate((el) => Math.min(...[...el.querySelectorAll("tbody td:last-child button")].filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect().left)) - el.querySelector(".toast-host").getBoundingClientRect().right);
       expect(beside, `room beside the notice at ${width}`).toBeGreaterThan(0);
     }
+    // Pressed where the notice comes, a row's button goes up from under it, and the notice stays low: the list goes by under it.
+    for (const [width, height, px] of [[390, 560, 16], [360, 640, 20]]) {
+      await page.setViewportSize({ width, height });
+      await textSize(px);
+      const use = (await openRow(dialog.locator("tbody tr", { hasText: "Archive 2020" }))).getByRole("button", { name: /^(Do not use|Use again)/ });
+      for (const text of [/no longer use “Archive 2020”/, /use “Archive 2020” again/]) {
+        await atLowerEdge(use);
+        await use.press("Enter");
+        await expect(said).toHaveText(text);
+        await expect.poll(() => belowIt(use), { message: `the button and the notice at ${width}, text ${px} px` }).toBeGreaterThanOrEqual(0);
+      }
+    }
     await textSize(16);
     await page.setViewportSize(was);
+    await fees.getByRole("button", { name: /^Use again/ }).press("Enter");
+    await fees.getByRole("button", { name: /^Do not use/ }).press("Enter");
+    await expect(said).toHaveText("The answers no longer use “Fees”.");
     expect(await now()).toMatchObject({ documentCount: 5, leftOutPages: 1 });
     await dialog.getByRole("button", { name: "Undo" }).click();
     await expect(fees.getByText("not used", { exact: true })).toHaveCount(0);
@@ -979,6 +1007,14 @@ test("a folder left out or used again keeps its row: the next press is on the sa
           await expect(row.getByRole("button", { name: /^Do not use/ })).toBeFocused();
           expect(await names()).toEqual(again);
           expect([null, folder], `under the pointer at ${width}`).toContain(await rowUnder(page, point));
+        }
+        // Pressed where the notice comes, the button goes up from under it here too.
+        const services = dialog.locator(".sp-folders li", { hasText: "/town/services/" });
+        for (const count of width < 761 ? [1, 0] : []) {
+          await atLowerEdge(services.getByRole("button"));
+          await services.getByRole("button").press("Enter");
+          await expect(services.getByText("not in use", { exact: true })).toHaveCount(count);
+          await expect.poll(() => belowIt(services.getByRole("button")), { message: `the folder's button and the notice at ${width}` }).toBeGreaterThanOrEqual(0);
         }
         expect(await now()).toMatchObject({ leftOutFolders: [] });
         await dialog.getByRole("button", { name: "All documents" }).click();
