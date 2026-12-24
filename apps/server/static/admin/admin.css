@@ -1443,7 +1443,6 @@ dialog.sp-dialog{height:min(54rem,calc(100vh - 48px));--sp-under:max(24px,(100vh
 /* What is wrong with the folder, under the box and its button. */
 .sp-another .hint{order:1;flex-basis:100%}
 .passages{margin:var(--space-2) 0 var(--space-1);font-size:.875rem;font-weight:600}
-.passage-list{overflow-wrap:anywhere}
 :is(.sp,.passage-list,.ks-list) .addr wbr{display:inline}
 /* The way from an answer's details to the text of a document it used (views/conversations.js). */
 .passage-text{margin:var(--space-1) 0 var(--space-3)}
