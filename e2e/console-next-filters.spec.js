@@ -275,7 +275,11 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
     const closedFill = await filters.evaluate((b) => getComputedStyle(b).backgroundColor);
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
-    const open = await filters.evaluate((b) => ({ fill: getComputedStyle(b).backgroundColor, image: getComputedStyle(b).backgroundImage, shadow: getComputedStyle(b).boxShadow }));
+    // Its colours as they are once they have changed: they change over a moment.
+    const open = await filters.evaluate(async (b) => {
+      await Promise.all(b.getAnimations().map((x) => x.finished.catch(() => {})));
+      return { fill: getComputedStyle(b).backgroundColor, image: getComputedStyle(b).backgroundImage, shadow: getComputedStyle(b).boxShadow };
+    });
     expect(open.fill).not.toBe(closedFill);
     expect(open.image).toBe("none");
     expect(open.shadow).toBe("none");
