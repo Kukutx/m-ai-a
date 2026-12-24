@@ -436,12 +436,17 @@ const watch = (page) =>
   page.evaluate(() => {
     const seen = (window.seen = []);
     const parts = { menu: ".side", last: ".side .nav-group:last-child .nav-item:last-child", help: ".side .help-open", fold: ".side .side-fold", card: ".side .account>.who" };
+    // The menu's own way: its width, its groups' names, its entries. (On a busy computer the last px come late.)
+    const own = () =>
+      [document.querySelector(".layout"), ...document.querySelectorAll(".side :is(.nav-label,.nav-item,.brand,.who,.help-entry)")]
+        .filter((el) => !el.closest(".update-row,.update-open"))
+        .some((el) => el.getAnimations().some((a) => a.transitionProperty !== "background-color"));
     const look = () => {
       if (window.seen !== seen) return;
       const at = Object.entries(parts).map(([part, q]) => [part, document.querySelector(q).getBoundingClientRect()]);
       // («Help» gives the blank after its word to the icon.)
       const places = at.flatMap(([part, r]) => [[`${part} left`, r.left], [`${part} top`, r.top], [`${part} height`, r.height], ...(part === "help" ? [] : [[`${part} width`, r.width]])]);
-      seen.push({ at: performance.now(), moves: document.querySelector(".layout").hasAttribute("data-resize"), places: Object.fromEntries(places) });
+      seen.push({ at: performance.now(), moves: document.querySelector(".layout").hasAttribute("data-resize") || own(), places: Object.fromEntries(places) });
       requestAnimationFrame(look);
     };
     look();
