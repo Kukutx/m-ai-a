@@ -458,10 +458,16 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   }
 
   // ---------------------------------------------------------------- boot
+  /** Half the time until the settings are asked again, in ms; its first value also says that nothing failed yet. */
+  let wait = 2500;
   const boot = () => {
     // Destroyed before the page was ready: no host, no request.
     if (refused) return;
     (container ?? document.body).appendChild(host);
+    configure();
+  };
+  const configure = () => {
+    if (refused) return; // destroyed while waiting to ask again
     // Prefetch public config (HTTP-cached) to theme the launcher and confirm the site is allowed. A design the page asks
     // for is asked of the server too, which resolves its parts (the mascot's pictures, 1.0.55); the chat UI asks the same.
     fetch(`${options.apiBase}/v1/widgets/${encodeURIComponent(options.widgetId)}/config${options.preset ? `?preset=${options.preset}` : ""}`, { credentials: "omit" })
@@ -507,7 +513,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
             // Not loaded within 3 seconds: the button as without the styles (a file that comes later is ignored).
             .catch(teaser)
             .finally(() => hide || (launcher!.hidden = false));
-        if (options.open || options.inline) api.open();
+        // Not opened over what the visitor has been reading for a while, when the settings came only after more failures.
+        if (options.inline || (options.open && wait < 1e4)) api.open();
         else if (!look) teaser();
         // A request for a person still open (set by the chat UI): it loads now to follow the replies (unread badge).
         if (stored("handoff")) void loadApp();
@@ -522,7 +529,11 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
           host.remove();
           drop(refused);
         }
-        emit("error", { code: "config_failed", message: err.message });
+        // Said at the first failure, and when it is refused.
+        if (refused || wait == 2500) emit("error", { code: "config_failed", message: err.message });
+        // The button shows with the settings: a page opened while the server restarts asks again after 5, 10, 20 … seconds,
+        // for about 5 minutes.
+        if (!refused && wait < 1e5) setTimeout(configure, (wait *= 2));
       });
   };
   if (document.body) boot();

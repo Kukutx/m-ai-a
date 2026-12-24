@@ -435,7 +435,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // name of who answers.
 // App 314 KB (2026-12-24, 1.0.59; measured 321,104 B): in an answer being written the stars of a note ("22 €*") told from an
 // italic's, one sign inside the other, a table right under a line of text.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 314 * 1024, look: 27.5 * 1024 };
+// Loader gzip 9 KB (2026-12-24, 1.0.59; measured 9,170 B with the hash, 58 B more): the settings asked again when the
+// server did not answer (a restart), so the button comes by itself.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 9 * 1024, app: 314 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

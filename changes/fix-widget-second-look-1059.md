@@ -11,6 +11,10 @@
 
 ### Fixes
 
+- **A page opened while the server restarts gets its chat button.** The widget asked for its settings once, so a page opened in
+  those seconds stayed without the button until it was loaded again. It now asks again after 5, 10, 20 … seconds, for about
+  5 minutes, and the button comes by itself. A site the widget does not allow is asked once, as before. The page's `error`
+  event comes once, then `ready`.
 - **«Yes, talk to a person» and «No» no longer make the conversation jump.** The card went first and the notice came after,
   so the conversation dropped by the card's height, the round button «latest messages» flashed and the text scrolled back.
   Both now change in one frame, with the end held.
@@ -19,12 +23,14 @@
 - **«New conversation» is in view when the office closes the request**, for whoever is at the end of the conversation; it was
   just below it. Whoever reads further up is not moved.
 - **The words of the menu start on one line.**
-- The chat's file is 4.5 KB larger (its limit is 314 KB).
+- The chat's file is 4.5 KB larger (its limit is 314 KB), the loader 58 B (its limit is 9 KB gzip).
 
 ## Per i clienti
 
 ### Correzioni
 
+- **Il pulsante della chat compare da solo anche se la pagina è stata aperta mentre il servizio si riavviava.** Prima
+  bisognava ricaricarla.
 - **La risposta si legge già ordinata mentre viene scritta.** Grassetti, elenchi e collegamenti non mostrano più i loro segni
   (per esempio i doppi asterischi), nemmeno se si interrompe la risposta. Gli asterischi che rimandano a una nota
   («22 €*») restano.
