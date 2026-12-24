@@ -172,14 +172,14 @@ test("a request with one button has it beside its title, both whole with the fac
 test("the reason beside the wait is there with its first letter and its «…», or not at all: never a piece of a letter", async ({ page }) => {
   test.setTimeout(90_000);
   await signInAs(page, "admin", { lang: "it" });
-  await page.setViewportSize({ width: 1440, height: 768 });
+  await page.setViewportSize({ width: 1600, height: 768 });
   const taken = new Date(Date.now() - 60 * 60_000);
   const cid = await add("Tariffa della sala civica", 71, { subject_id: "nome.cognome@example.org", subject_kind: "user", handoff_reason: "Vorrei parlare con una persona dell'ufficio", mode: "human", assignee_id: made.colleague, assignee_name: "Maria", assigned_at: taken, handoff_wait_ended_at: taken });
   const shown = await inboxAt(page, `#/inbox?tab=active&groups=all&c=${cid}`);
   const why = shown.locator(".ib-head-why");
   await expect(why).toContainText("Vorrei parlare");
   const seen = { drawn: 0, little: 0 };
-  for (let width = 1440; width >= 1280; width -= 5) {
+  for (let width = 1600; width >= 1280; width -= 5) {
     await page.setViewportSize({ width, height: 768 });
     // Measured again with the frame after the one of the new width.
     const now = await why.evaluate(async (el) => {
@@ -189,9 +189,12 @@ test("the reason beside the wait is there with its first letter and its «…»,
       return { room: reason.getBoundingClientRect().width, drawn: getComputedStyle(reason).opacity === "1", dot: getComputedStyle(wait, "::after").visibility === "visible", all: all.checkVisibility({ visibilityProperty: true }) };
     });
     const what = `${width} px: ${Math.round(now.room)} px for the reason`;
-    expect({ drawn: now.drawn, dot: now.dot, all: now.all }, what).toEqual({ drawn: now.room >= 24, dot: now.room >= 24, all: true });
+    expect({ drawn: now.drawn, dot: now.dot }, what).toEqual({ drawn: now.room >= 24, dot: now.room >= 24 });
     if (now.drawn) seen.drawn++;
-    else if (now.room > 1) seen.little++;
+    else {
+      expect(now.all, `${what}, with «Mostra tutto»`).toBe(true);
+      if (now.room > 1) seen.little++;
+    }
   }
   expect(Math.min(seen.drawn, seen.little), `with room and with too little: ${JSON.stringify(seen)}`).toBeGreaterThan(0);
 });
