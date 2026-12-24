@@ -509,6 +509,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   :is(.card,.dlg-body) :is(fieldset.box,fieldset.aliases)>legend{padding-inline:0 8px}
   /* Its colour already sets a notice apart: it reaches a little past the text, whose width it keeps. */
   :is(.card,.dlg-body) .notice{margin-inline:-8px;padding-inline:min(var(--space-3),12px)}
+  /* So does the coloured line beside a warning of Overview. */
+  .health>li{margin-inline-start:-8px;padding-inline-start:10px}
   /* Overview. Getting started: a line between the steps, each pressed as a whole; the empty circle says «to do», the ticked one «done». */
   .page[data-route^="#/overview"] .steps{gap:0}
   .page[data-route^="#/overview"] .kpi{padding-inline:var(--box-pad)}

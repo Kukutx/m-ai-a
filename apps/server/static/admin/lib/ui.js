@@ -43,6 +43,8 @@ export const fmtDateText = (s) => (s ? new Date(s).toLocaleString(LANG, { year: 
  * spaces, as «17/12/2026», does not break on its own).
  */
 export const fmtDate = (s) => fmtDateText(s).replace(/ /g, "\u00a0");
+/** The same for a list that is short of width: the date may leave its time to the next line, each of them whole. */
+export const fmtDateTwoLines = (s) => fmtDate(s).replace("\u00a0", " ");
 /** A time in few characters, as in mail lists: the time today, the day this year, else the date. */
 export function fmtShortWhen(s) {
   if (!s) return "—";
