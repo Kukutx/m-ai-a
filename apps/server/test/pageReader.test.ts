@@ -746,7 +746,7 @@ describe("forms", () => {
 <input list="servizi" name="s"><datalist id="servizi">suggerimenti<option value="Anagrafe"></option></datalist>
 <div contenteditable="true">Scrivi qui il messaggio</div><p contenteditable="false">Testo fisso.</p>
 <div role="textbox">Casella di testo</div><div role="searchbox">Cerca un servizio</div><div role="combobox">Scegli un ufficio</div>
-<ul role="listbox"><li role="option">Anagrafe</li><li role="option">Tributi</li></ul><div role="spinbutton">1</div>
+<ul role="listbox">Uffici <li role="option">Anagrafe</li><li role="option">Tributi</li></ul><div role="spinbutton">1</div>
 <option>Strade</option><div role="option">Rifiuti</div><div role="radio" aria-checked="true">Residente</div><div role="checkbox">Accetto</div><div role="switch">Avvisi attivi</div><div role="slider">Raggio 5 km</div>`;
     // A fieldset that holds no field is content; a field outside the forms is not a form's.
     const orari = `<fieldset class="orari"><legend>Orari</legend><p>Lunedì e giovedì dalle 9 alle 12.</p></fieldset>`;
@@ -783,6 +783,9 @@ describe("forms", () => {
     // Around most of the text of a page without one; a group of fields inside it goes.
     const group = `<fieldset><legend>Filtra per anno</legend><input name="anno"></fieldset>`;
     expect(read(inOneForm(`<main><fieldset>${home}${group}${search}</fieldset></main>`))).toBe(homeText);
+    // Measured without the fields: a long list of choices makes no content of the fieldset around it.
+    const offices = `<fieldset><legend>Filtra per ufficio</legend><select name="ufficio">${Array.from({ length: 90 }, (_, i) => `<option>Ufficio numero ${i}</option>`).join("")}</select></fieldset>`;
+    expect(read(inOneForm(`<main>${home}${offices}</main>`))).toBe(homeText);
   });
 
   it("reads a page inside one form whatever the case of its tags, and one whose form is never closed", () => {
@@ -806,9 +809,13 @@ describe("forms", () => {
     const bar = `<!doctype html><html><body><div class="barra"><form action="/cerca"><h1>Comune di Esempio</h1><label for="q">Cerca</label><input id="q" name="q"><button>Cerca</button></form></div>
 <div class="contenuto">${home}</div></body></html>`;
     expect(read(bar)).toBe(homeText);
+    // The same with a long notice in it: enough text for a page, but less than half of this one's.
+    const notice = `<p>${"Il sito usa solo cookie tecnici e non raccoglie dati di chi lo visita. ".repeat(10)}</p>`;
+    const twice = `${home}<h2>Avvisi</h2><p>${homeMore}</p>`;
+    expect(read(bar.replace("</h1>", `</h1>${notice}`).replace(home, twice))).toBe(`${homeText}\n\n## Avvisi\n\n${homeMore}`);
     // A contact form with its own <h1>, holding most of the text but not nearly all.
-    const contact = `<!doctype html><html><body><h1>Contatti</h1><p>Scrivi all'ufficio.</p><form action="/scrivi" method="post"><h1>Modulo di contatto</h1><p>${"Compila tutti i campi obbligatori del modulo. ".repeat(3)}</p><label for="m">Messaggio</label><textarea id="m" name="m"></textarea><button>Invia</button></form></body></html>`;
-    expect(read(contact)).toBe("# Contatti\n\nScrivi all'ufficio.");
+    const contact = `<!doctype html><html><body><h1>Contatti</h1><p>${tariMore.slice(0, 152)}</p><form action="/scrivi" method="post"><h1>Modulo di contatto</h1><p>${"Compila tutti i campi obbligatori del modulo. ".repeat(18)}</p><label for="m">Messaggio</label><textarea id="m" name="m"></textarea><button>Invia</button></form></body></html>`;
+    expect(read(contact)).toBe(`# Contatti\n\n${tariMore.slice(0, 152)}`);
   });
 
   it("reads the main landmark inside a form, alone and without its fields; and a form inside the main landmark that holds its content", () => {
@@ -957,8 +964,8 @@ describe("reading time", () => {
     const nested = page(`${"<form>".repeat(2000)}${repeat(50000, () => "<p>x</p>")}${"</form>".repeat(2000)}`);
     expect(ms(() => (text = extractPage(nested, `${site}/p`).text))).toBeLessThan(2000);
     expect(text).toBe(Array.from({ length: 50000 }, () => "x").join("\n\n"));
-    // The form's text is measured, to judge it, in one pass without recursion, and its fields' blocks are found so too.
-    const deep = `<!doctype html><html><head>${head}</head><body><main><p>Testo.</p><form>${"<div>".repeat(30000)}${"<label>x</label><input>".repeat(25000)}${"</div>".repeat(30000)}</form></main></body></html>`;
+    // The form's text is measured, to judge it, in one pass without recursion, and its fields' blocks and the headings around its buttons are found so too.
+    const deep = `<!doctype html><html><head>${head}</head><body><main><p>Testo.</p><form>${"<div><h2>".repeat(15000)}${"<label>x<button></button></label><input>".repeat(25000)}${"</h2></div>".repeat(15000)}</form></main></body></html>`;
     expect(ms(() => (text = extractPage(deep, `${site}/p`).text))).toBeLessThan(2000);
     expect(text).toBe("Testo.");
   });
