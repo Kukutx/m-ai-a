@@ -40,7 +40,7 @@ export async function setupCard() {
           { class: "row", style: "margin:4px 0 12px" },
           // One Quick setup at a time, also on a double click during a slow read (see opener).
           h("button", { class: "btn primary", type: "button", onclick: opener((e, signal) => quickStart(signal)), text: tx("Quick setup") }),
-          h("span", { class: "muted small", text: tx("Template, website and embed code in one step.") }),
+          h("span", { class: "muted small", text: tx("Website, assistant and embed code in one step.") }),
         ),
     h("ol", { class: "steps" }, steps.map((s) => stepRow(s, words[s.id]))),
     offer,

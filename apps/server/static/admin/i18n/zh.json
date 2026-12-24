@@ -1556,7 +1556,7 @@
 "It did not work: {0}": "没有成功：{0}",
 "Without a model the assistant answers only with quotes from your knowledge.": "没有模型时，助手只用知识库中的引文回答。",
 "Quick setup": "快速设置",
-"Template, website and embed code in one step.": "一步完成模板、网站和嵌入代码。",
+"Website, assistant and embed code in one step.": "一步完成网站、助手和嵌入代码。",
 "Something else": "其他用途",
 "Start with plain instructions and write your own.": "从简单的指令开始，自己来写。",
 "That does not look like a web address. Try something like https://www.example.com.": "这看起来不像网址。请填写类似 https://www.example.com 的地址。",
