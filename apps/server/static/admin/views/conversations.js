@@ -1,12 +1,13 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
+import { announce, api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDateTwoLines, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
-import { filterField } from "../lib/filters.js";
+import { besideTitle, filterField, filterPanel } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
+import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 
 /** Visitor kinds and answer states as the API names them. */
@@ -69,7 +70,9 @@ export async function conversations(main) {
   const more = h("button", { class: "btn", type: "button", text: tx("Load more"), hidden: true });
   let cursor = null;
   /** Conversations in the list, each with its table row (a deleted one's row is no longer in the table). */
-  const loaded = [];
+  let loaded = [];
+  // What the page shows is asked for from here on.
+  const from = Date.now();
   // Site, assistant and search (1.0.51) go to the server, in the URL, so a filtered list can be shared and reloaded;
   // the period filters what is loaded.
   const f = urlFilters();
@@ -103,11 +106,13 @@ export async function conversations(main) {
     }
     empty.hidden = shown > 0;
     emptyCell.textContent = rows.length || f.query ? tx("No conversation matches.") : tx("No conversations yet.");
-    status.textContent = !days
+    const text = !days
       ? ""
       : `${tx("Conversations shown: {0} of {1}", fmtNumber(shown), fmtNumber(rows.length))}${cursor ? ` ${tx("Use Load more to search older ones.")}` : ""}`;
+    // Said again to a screen reader only when it changes.
+    if (status.textContent !== text) status.textContent = text;
   };
-  const row = (c) =>
+  const row = (x, c = x.c) =>
     h(
       "tr",
       {
@@ -115,7 +120,7 @@ export async function conversations(main) {
         // a click on a button or a menu in it does what that one does.
         onclick: (e) => {
           if (e.target.closest("button, a, input, select, textarea, [popover], [role=menu]") || getSelection()?.toString()) return;
-          transcript(c);
+          transcript(x.c);
         },
       },
       h(
@@ -125,7 +130,7 @@ export async function conversations(main) {
         h(
           "div",
           { class: "cv-title" },
-          h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
+          h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(x.c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
           c.handoffRequestedAt ? [" ", h("span", { class: endedText(c) || c.mode !== "human" ? endedBadge(c) : "badge", text: requestText(c) })] : null,
         ),
         // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
@@ -138,7 +143,7 @@ export async function conversations(main) {
       // The count alone under its column's name; in a phone's one line under the title, with its word.
       h("td", { "data-label": tx("Messages") }, h("span", { class: "cv-count", text: fmtNumber(c.messageCount) }), h("span", { class: "cv-count-words", text: plural(c.messageCount, tx("{0} message", fmtNumber(c.messageCount)), tx("{0} messages", fmtNumber(c.messageCount))) })),
       // The date may leave its time to the next line, only in a narrow card (look.css).
-      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDate(c.updatedAt).replace("\u00a0", " ") }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
+      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDateTwoLines(c.updatedAt) }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
       h(
         "td",
         { class: "row" },
@@ -155,6 +160,7 @@ export async function conversations(main) {
                     if (!(await confirmAction(tx("Delete this conversation permanently?"), tx("Delete")))) return;
                     try {
                       await deleteItem(`/conversations/${c.id}`);
+                      deleted.add(c.id);
                       const next = [tr.nextElementSibling, tr.previousElementSibling].find((x) => x && !x.hidden && x.querySelector(".cell-btn"));
                       tr.remove();
                       filter();
@@ -169,26 +175,162 @@ export async function conversations(main) {
           : null,
       ),
     );
+  const readPage = (after, background = null, limit = 50) => api("GET", `/conversations?limit=${limit}${f.query ? `&${f.query}` : ""}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, false, background);
+  /** A conversation with its row. */
+  const entry = (c) => {
+    const x = { c };
+    x.row = row(x);
+    return x;
+  };
   const load = async () => {
-    const page = await api("GET", `/conversations?limit=50${f.query ? `&${f.query}` : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
-    for (const c of page.items) {
-      const tr = row(c);
-      loaded.push({ c, row: tr });
-      table.append(tr);
+    let added = 0;
+    // Past the ones already here: one that changed since goes to the top, and the next ones are asked for from there.
+    for (let i = 0; i < 5 && !added; i++) {
+      const after = cursor;
+      const page = await readPage(after);
+      // The list started again meanwhile (comeIn): from its end, then.
+      if (cursor !== after) continue;
+      if (!after) top = page.items[0] ?? null;
+      for (const c of page.items) {
+        if (deleted.has(c.id) || loaded.some((x) => x.c.id === c.id)) continue;
+        const x = entry(c);
+        loaded.push(x);
+        table.append(x.row);
+        added++;
+      }
+      cursor = page.nextCursor;
+      if (!cursor) break;
     }
-    cursor = page.nextCursor;
     more.hidden = !cursor;
     filter();
   };
+  /** The newest one when the list was last put in place: the list is whole from it down. Null: there was none. */
+  let top = null;
+  /** Deleted here: a list asked for before does not bring them back. */
+  const deleted = new Set();
   more.onclick = safely(load);
+
+  // ---- the list keeps up by itself (1.0.58, lib/live.js)
+  /** The first page as last read, with what is not in the list yet or stands elsewhere in it. `meets`: nothing is missing between it and the list. */
+  let latest = null;
+  /** Whether a first page reaches down to where the list is whole. One of the list on it says nothing: it may have changed since. */
+  const meets = ({ items, nextCursor }) => !nextCursor || (!!top && (Date.parse(items.at(-1).updatedAt) < Date.parse(top.updatedAt) || items.some((c) => c.id === top.id && c.updatedAt === top.updatedAt)));
+  const newPill = h("button", { class: "btn cv-new", type: "button", hidden: true, onclick: () => comeIn(true) });
+  /** Those of the first page not in the list (not one as old as its last, in the place of one deleted). */
+  const newOnes = () => {
+    const last = Math.min(...loaded.map((x) => Date.parse(x.c.updatedAt)));
+    return latest.items.filter((c) => !deleted.has(c.id) && !loaded.some((x) => x.c.id === c.id) && (last === Infinity || Date.parse(c.updatedAt) > last));
+  };
+  /** Those as recent as the first page and not on it: deleted, or no longer one the filters show. */
+  const goneOnes = () => {
+    const ids = new Set(latest.items.map((c) => c.id));
+    const since = latest.nextCursor ? Date.parse(latest.items.at(-1).updatedAt) : -Infinity;
+    return loaded.filter((x) => table.contains(x.row) && !ids.has(x.c.id) && Date.parse(x.c.updatedAt) > since);
+  };
+  let looking = null;
+  /** Someone is at a row: the rows stay where they are. At the top of the list, with nobody at one, they may move. */
+  const atRows = () => {
+    const chosen = getSelection();
+    return (
+      !!document.querySelector("dialog[open]") ||
+      table.getBoundingClientRect().top < 0 ||
+      handAt(table) ||
+      (!!chosen && !chosen.isCollapsed && table.contains(chosen.anchorNode)) ||
+      !!table.querySelector('[aria-expanded="true"]')
+    );
+  };
+  /** What changed in a conversation already in the list, in its row and in its place; the focus stays. */
+  const update = (x, c) => {
+    if (JSON.stringify(x.c) === JSON.stringify(c)) return;
+    const titled = x.c.title !== c.title;
+    x.c = c;
+    const next = row(x);
+    [...x.row.cells].forEach((cell, i) => {
+      // The row's own menu is the same, unless its name changed.
+      if (cell.isEqualNode(next.cells[i]) || (cell.matches(".row") && (!titled || cell.contains(document.activeElement)))) return;
+      const focused = cell.contains(document.activeElement);
+      cell.replaceChildren(...next.cells[i].childNodes);
+      if (focused) cell.querySelector("button")?.focus({ preventScroll: true });
+    });
+  };
+  /** The latest first page takes its place at the top; until it may (atRows), a button says how many are new. `asked`: pressed. */
+  const comeIn = (asked) => {
+    clearTimeout(looking);
+    if (!latest || !table.isConnected) return;
+    const fresh = newOnes();
+    const lost = goneOnes();
+    for (const x of loaded) {
+      x.row.classList.toggle("is-gone", lost.includes(x));
+      if (lost.includes(x)) x.row.title = tx("No longer in this list");
+      else x.row.removeAttribute("title");
+    }
+    if (asked !== true && atRows()) {
+      const n = fresh.length;
+      const said = `${fmtNumber(n)}${latest.meets ? "" : "+"}`;
+      if (n && newPill.hidden) announce(plural(n, tx("{0} new conversation in this list.", said), tx("{0} new conversations in this list.", said)));
+      newPill.hidden = !n;
+      // Under the page's own heading, which stays at the top while one scrolls (not on a phone).
+      const head = main.closest(".page")?.querySelector(".page-head");
+      newPill.parentElement.style.setProperty("--head-h", head && getComputedStyle(head).position === "sticky" ? `${head.offsetHeight}px` : "0px");
+      if (n) newPill.textContent = plural(n, tx("{0} new conversation ↑", said), tx("{0} new conversations ↑", said));
+      // As soon as nobody is at a row any more.
+      looking = setTimeout(comeIn, HAND_LOOK);
+      return;
+    }
+    const here = new Map(loaded.filter((x) => table.contains(x.row)).map((x) => [x.c.id, x]));
+    const first = latest.items.filter((c) => !deleted.has(c.id)).map((c) => here.get(c.id) ?? entry(c));
+    for (const x of lost) x.row.remove();
+    // The others after them; not when some between were never read: the list starts again from here, and «Load more» goes on.
+    const others = [...here.values()].filter((x) => !first.includes(x) && table.contains(x.row));
+    if (!latest.meets) for (const x of others) x.row.remove();
+    loaded = latest.meets ? [...first, ...others] : first;
+    let at = table.firstElementChild;
+    for (const { row: tr } of loaded) {
+      if (tr === at) at = at.nextElementSibling;
+      else table.insertBefore(tr, at);
+    }
+    // The older ones go on after the last row.
+    if (!latest.meets) cursor = latest.nextCursor;
+    else if (cursor) cursor = loaded.at(-1)?.c.id ?? null;
+    top = latest.items[0] ?? null;
+    more.hidden = !cursor;
+    latest = null;
+    newPill.hidden = true;
+    filter();
+    const rows = first.filter((x) => fresh.includes(x.c)).map((x) => x.row);
+    for (const tr of rows) {
+      tr.classList.add("cv-fresh");
+      tr.addEventListener("animationend", () => tr.classList.remove("cv-fresh"), { once: true });
+    }
+    if (asked !== true) return;
+    scrollTo({ top: 0 });
+    (rows[0]?.querySelector(".cell-btn") ?? search).focus({ preventScroll: true });
+  };
+  const readAgain = async ({ current, signal }) => {
+    let page = await readPage(null, { signal });
+    // More came than a page holds, as in a tab nobody saw for hours: once more, for up to 200 of them.
+    if (!meets(page)) {
+      const { items, nextCursor } = await readPage(page.nextCursor, { signal }, 200);
+      const ids = new Set(page.items.map((c) => c.id));
+      page = { items: [...page.items, ...items.filter((c) => !ids.has(c.id))], nextCursor };
+    }
+    if (!current()) return false;
+    latest = { ...page, meets: meets(page) };
+    for (const x of loaded) {
+      const c = page.items.find((y) => y.id === x.c.id);
+      if (c) update(x, c);
+    }
+    comeIn();
+    filter();
+  };
   const exportBusy = (fn) => (e) => busy(e.currentTarget, () => fn().catch((err) => showError(err.status !== undefined ? errorText(err) : err.message)));
   const exportNdjson = () => download("/conversations/export?days=30", "conversations.ndjson");
-  // On a phone (admin.css), as in the Inbox: the search, then «Filters» with the channel, the assistant and the period
-  // inside (it says how many are on), and one «Export» with the formats inside; the list starts on the first screen.
-  // Wider screens keep everything on the toolbar's row.
+  // On a phone (admin.css), as in the Inbox: the search and «Filters» beside it, with the channel, the assistant and the
+  // period inside, and at the end of the title's line one «Export» with the formats inside; the list starts on the first
+  // screen. Wider screens keep everything on the toolbar's row.
   const filtersBox = h(
     "div",
-    { class: "cv-filters", id: "cv-filters" },
+    { class: "filter-panel cv-filters" },
     ...sourceSelects(src, f, go, { channels: true }),
     filterField(tx("Last activity"), period),
     // Always there, unseen while nothing is on (admin.css .cv-clear): a mark on a wide screen, words in the phone's panel.
@@ -200,20 +342,8 @@ export async function conversations(main) {
     ),
   );
   const filtersOn = () => [f.site, f.assistant, period.value].filter(Boolean).length;
-  const filtersButton = h("button", {
-    class: "btn cv-filters-btn",
-    type: "button",
-    "aria-expanded": "false",
-    "aria-controls": "cv-filters",
-    onclick: (e) => e.currentTarget.setAttribute("aria-expanded", String(filtersBox.classList.toggle("open"))),
-  });
-  const filtersLabel = () => {
-    const n = filtersOn();
-    filtersButton.textContent = n ? tx("Filters ({0})", fmtNumber(n)) : tx("Filters");
-    filtersButton.classList.toggle("on", n > 0);
-  };
-  filtersLabel();
-  period.addEventListener("change", filtersLabel);
+  const filtersControl = filterPanel(filtersBox, { page: "conversations", count: filtersOn() });
+  period.addEventListener("change", () => filtersControl.setCount(filtersOn()));
   const canExport = allowed("conversations:export");
   // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
   await load();
@@ -224,7 +354,7 @@ export async function conversations(main) {
       "div",
       { class: `row toolbar filters cv-toolbar${none ? " none" : ""}`, style: "margin-bottom:12px" },
       filterField(tx("Search titles and people"), search, { short: true }),
-      filtersButton,
+      filtersControl.button,
       filtersBox,
       canExport
         ? [
@@ -243,21 +373,10 @@ export async function conversations(main) {
                 onclick: exportBusy(exportNdjson),
               }),
             ),
-            h(
-              "span",
-              { class: "cv-export-menu" },
-              menuButton(
-                tx("Export the last 30 days:").replace(/:$/, ""),
-                [
-                  { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
-                  { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
-                ],
-                { text: tx("Export"), head: tx("Export the last 30 days:") },
-              ),
-            ),
           ]
         : null,
     ),
+    h("div", { class: "cv-new-at" }, newPill),
     h(
       "div",
       { class: "card" },
@@ -266,6 +385,21 @@ export async function conversations(main) {
       h("div", { class: "cv-foot" }, more, status),
     ),
   );
+  if (canExport && !none)
+    besideTitle(
+      main,
+      menuButton(
+        tx("Export the last 30 days:").replace(/:$/, ""),
+        [
+          { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
+          { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
+        ],
+        { text: tx("Export"), glyph: "download", head: tx("Export the last 30 days:") },
+      ),
+    );
+  filtersControl.listen();
+  // The requests' changes come by the stream, a conversation with the assistant alone with the slow check: often enough.
+  keepCurrent(table, readAgain, { from, every: () => [30_000, 30_000], messages: () => true });
 }
 
 async function transcript(c) {
