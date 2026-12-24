@@ -9,6 +9,7 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
+import { composes } from "./lib/filters.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
 import { mountSide } from "./lib/side.js";
@@ -125,7 +126,8 @@ async function route() {
   loading.remove();
   page.removeAttribute("aria-busy");
   const finish = async () => {
-    while (leaving) await leaving.catch(() => {});
+    // Nor under the characters an input method puts together in a search: drawn now, the page would break them off.
+    while (leaving || composes()) await (leaving?.catch(() => {}) ?? new Promise((r) => setTimeout(r, 50)));
     if (seq === routeSeq) show();
     else if (!shown) page.remove();
   };
@@ -201,16 +203,16 @@ function keepDrafts(oldPages, page) {
 }
 
 // A search or a period that is part of the page's address (data-again) opens the page again as another route: the same control
-// of the new page takes the focus. In a search (data-again: the words it was drawn with) who goes on typing does so there, with
-// what was typed since and the cursor. (The Inbox does this by itself, views/inbox.js.)
+// of the new page takes the focus. In a search (data-again: the words it was drawn with, or looked for since) who goes on
+// typing does so there, with what was typed since and the cursor. (The Inbox does this by itself, views/inbox.js.)
 function keepAgain(oldPages, page) {
   const el = document.activeElement;
   const old = el?.matches("[data-again]") && oldPages.find((p) => p.contains(el));
   const next = old && counterpart(el, old, page);
   if (!next) return;
   const typed = el.matches("input");
-  // Nothing typed since the old page was drawn (Back): the words are those of the new address.
-  if (typed && el.value.trim() !== el.dataset.again) next.value = el.value;
+  // Nothing typed since then, and the address has other words (Back): those.
+  if (typed && (el.value !== el.dataset.again || el.value.trim() === next.dataset.again)) next.value = el.value;
   if (take(next) && typed) next.setSelectionRange(el.selectionStart, el.selectionEnd, el.selectionDirection);
 }
 

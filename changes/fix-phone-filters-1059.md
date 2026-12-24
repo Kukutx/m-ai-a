@@ -14,7 +14,7 @@
 - Console: choosing 7, 30 or 90 days in Overview and Insights keeps the keyboard's focus on the choice, and in Overview the
   «Usage and performance» part stays open with the choices of its export.
 - Console: the searches of Conversations and of the Inbox wait for an input method (Chinese, say) to put its characters
-  together; the list drawn meanwhile broke them off.
+  together; the list drawn meanwhile broke them off. Not on Android, whose keyboards write every word that way.
 - Console: «Clear filters» of Conversations and Insights keeps the «Filters» panel open on a phone, with the focus on the first filter.
 - Console on a phone: MCP servers with long names that begin alike are shown with their whole names.
 - Console: an alert that comes by itself no longer covers the buttons of an open window.

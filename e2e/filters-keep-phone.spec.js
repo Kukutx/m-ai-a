@@ -254,10 +254,24 @@ test("who goes on typing in the search of Conversations does so in the list draw
       await page.keyboard.press("End");
       await page.keyboard.type(" long");
       await page.keyboard.press("Enter");
+      expect(await asked(), "before the wait of what is typed is over").toBe("request that waits long");
       await drawnWith("request that waits long");
       await page.waitForTimeout(700);
       expect(await asked()).toBe("request that waits long");
       await expect(search()).toBeFocused();
+      // Back while the list looked for is still being read: the words of the list on screen again.
+      await open(page, "overview");
+      await open(page, "conversations");
+      const slow = await held(page, "**/v1/admin/conversations?*");
+      await search().click();
+      await page.keyboard.type("nobody");
+      await slow.asked("nobody");
+      await page.goBack();
+      await expect.poll(asked).toBe("");
+      await slow.release();
+      await drawnWith("");
+      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      await expect(search()).toHaveValue("");
     }
   } finally {
     await waiting.remove();
@@ -293,32 +307,89 @@ test("Overview: another number of days keeps the focus on it, and the usage part
   await expect(shown(page).getByRole("button", { name: "90 days", exact: true })).toBeFocused();
 });
 
-test("characters still being put together by an input method are not searched before they are there", async ({ page }) => {
-  await phone(page);
-  const waiting = await oneRequest();
-  try {
-    await signIn(page);
+test.describe("what an input method writes in a search", () => {
+  const asked = (page) => page.evaluate(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("q") ?? "");
+  const box = (page) => shown(page).getByRole("searchbox");
+  /** The search of `view` open with «A» typed (after `ready`), and what puts characters together in it. */
+  const start = async (page, view, ready) => {
     const keys = await page.context().newCDPSession(page);
-    const asked = () => page.evaluate(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("q") ?? "");
-    for (const view of ["conversations", "inbox"]) {
-      await open(page, view);
-      const search = shown(page).getByRole("searchbox");
-      await search.click();
-      await page.keyboard.type("A");
-      await keys.send("Input.imeSetComposition", { text: "bei", selectionStart: 3, selectionEnd: 3 });
-      await expect(search).toHaveValue("Abei");
-      // Longer than the wait after the last key.
-      await page.waitForTimeout(900);
-      expect(await asked(), `${view}: still being put together`).toBe("");
-      await keys.send("Input.insertText", { text: "北" });
-      await expect.poll(asked, view).toBe("A北");
-      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
-      await expect(shown(page).getByRole("searchbox")).toHaveValue("A北");
-      await expect(shown(page).getByRole("searchbox"), view).toBeFocused();
+    await open(page, "overview");
+    await open(page, view);
+    await box(page).click();
+    await ready?.();
+    await page.keyboard.type("A");
+    return {
+      together: (text) => keys.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length }),
+      there: (text) => keys.send("Input.insertText", { text }),
+    };
+  };
+  const drawnWith = async (page, view, q) => {
+    await expect.poll(() => asked(page), view).toBe(q);
+    await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+    await expect(shown(page)).toHaveAttribute("data-route", new RegExp(`q=${encodeURIComponent(q)}`));
+    await expect(box(page), view).toHaveValue(q);
+    await expect(box(page), view).toBeFocused();
+  };
+
+  // On Android the keyboard writes every word of every language like this: nobody would find anything before a space.
+  test("on an Android phone a word is searched while the keyboard still holds it", async ({ page }) => {
+    await phone(page);
+    const waiting = await oneRequest();
+    try {
+      await signIn(page);
+      for (const view of ["conversations", "inbox"]) {
+        const input = await start(page, view);
+        await input.together("nna");
+        await drawnWith(page, view, "Anna");
+      }
+    } finally {
+      await waiting.remove();
     }
-  } finally {
-    await waiting.remove();
-  }
+  });
+
+  test.describe("on a computer", () => {
+    test.use({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
+
+    test("characters still being put together are not searched before they are there", async ({ page }) => {
+      const waiting = await oneRequest();
+      try {
+        await signIn(page);
+        for (const view of ["conversations", "inbox"]) {
+          const input = await start(page, view);
+          await input.together("bei");
+          await expect(box(page)).toHaveValue("Abei");
+          // Longer than the wait after the last key.
+          await page.waitForTimeout(900);
+          expect(await asked(page), `${view}: still being put together`).toBe("");
+          await input.there("北");
+          await drawnWith(page, view, "A北");
+        }
+      } finally {
+        await waiting.remove();
+      }
+    });
+
+    test("a list read meanwhile is drawn once they are there", async ({ page }) => {
+      const waiting = await oneRequest();
+      try {
+        await signIn(page);
+        for (const view of ["conversations", "inbox"]) {
+          let list;
+          const input = await start(page, view, async () => (list = await held(page, "**/v1/admin/conversations?*")));
+          await list.asked("q=A");
+          const first = await box(page).elementHandle();
+          await input.together("bei");
+          await list.release();
+          await page.waitForTimeout(900);
+          expect(await first.evaluate((el) => el === document.activeElement && el.value), `${view}: the same box`).toBe("Abei");
+          await input.there("北");
+          await drawnWith(page, view, "A北");
+        }
+      } finally {
+        await waiting.remove();
+      }
+    });
+  });
 });
 
 test("filters chosen one after the other while the list is still being read are all kept, in the page and in its address", async ({ page }) => {

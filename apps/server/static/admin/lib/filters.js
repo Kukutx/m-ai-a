@@ -27,14 +27,21 @@ export function filterAddress(page, drawn, change) {
   return `#/${page}${p.size ? `?${p}` : ""}`;
 }
 
+/** Android's keyboards write every word of every language as an input method does, up to the space after it. */
+const WORDS = /Android/.test(navigator.userAgent);
+/** The search where an input method puts characters together. */
+let composing = null;
+/** It does so now: a list read meanwhile is drawn once they are there (admin.js). */
+export const composes = () => !!composing && document.activeElement === composing;
+
 /**
  * A search that draws its list again: `soon` as something is typed, `now` at Enter. Not while an input method puts characters
  * together (Chinese, say): a list drawn again would break them off, so what waits is called off (`stop`) until they are there.
  */
 export function onTyped(search, { soon, now, stop }) {
-  search.addEventListener("input", (e) => e.isComposing || soon());
-  search.addEventListener("compositionstart", () => stop());
-  search.addEventListener("compositionend", () => soon());
+  search.addEventListener("input", (e) => (e.isComposing && !WORDS) || soon());
+  if (!WORDS) search.addEventListener("compositionstart", () => (stop(), (composing = search)));
+  search.addEventListener("compositionend", () => ((composing = null), soon()));
   // 229: the Enter that ends the characters, where the browser no longer counts it as theirs.
   search.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && now());
 }

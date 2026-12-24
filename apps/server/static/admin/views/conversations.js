@@ -83,6 +83,7 @@ export async function conversations(main) {
   const go = (change) => {
     // What is typed goes with it.
     clearTimeout(typing);
+    search.dataset.again = search.value;
     location.hash = address(change);
   };
   // The words searched are part of the address: who goes on typing does so in the page drawn with them (admin.js keepAgain).
