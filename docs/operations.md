@@ -1066,8 +1066,7 @@ names tenants and connections: keep its output out of logs that others can read.
 `READYZ_TIMEOUT_MS`, asked on a connection of its own so a busy pool does not
 hold the check back, and not shutting down) for probes; `/metrics` in Prometheus format. Without
 `METRICS_TOKEN`, `/metrics` is public (in production a warning is logged at
-start): set the token, or block the path at the proxy. Every metric is named `ga_*` (the names
-before 1.0.45 are no longer served). Useful alerts:
+start): set the token, or block the path at the proxy. Every metric is named `ga_*`. Useful alerts:
 
 | Signal | Metric |
 | --- | --- |

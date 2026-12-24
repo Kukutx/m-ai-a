@@ -2,7 +2,7 @@
 
 Come inserire la chat in un sito web e provarla prima che la vedano i visitatori. È pensata per chi gestisce il sito: il gruppo web, un redattore che può modificare i modelli di pagina, oppure il fornitore del sito. Quasi tutto si fa con un copia e incolla; le parti che richiedono uno sviluppatore sono segnalate.
 
-Indice: [Che cosa serve](#che-cosa-serve) · [Inserire il codice](#1-inserire-il-codice) · [Siti in PHP](#siti-in-php) · [Opzioni](#opzioni-nella-pagina) · [Contesto della pagina](#contesto-della-pagina) · [Utenti autenticati](#utenti-autenticati) · [Content Security Policy](#content-security-policy) · [Banner dei cookie, livello e posizione](#banner-dei-cookie-livello-e-posizione) · [Prove prima della pubblicazione](#prove-prima-della-pubblicazione) · [Codice precedente](#pagine-con-il-codice-di-una-versione-precedente) · [Rimozione](#rimozione)
+Indice: [Che cosa serve](#che-cosa-serve) · [Inserire il codice](#1-inserire-il-codice) · [Siti in PHP](#siti-in-php) · [Opzioni](#opzioni-nella-pagina) · [Contesto della pagina](#contesto-della-pagina) · [Utenti autenticati](#utenti-autenticati) · [Content Security Policy](#content-security-policy) · [Banner dei cookie, livello e posizione](#banner-dei-cookie-livello-e-posizione) · [Prove prima della pubblicazione](#prove-prima-della-pubblicazione) · [Rimozione](#rimozione)
 
 ## Che cosa serve
 
@@ -192,20 +192,6 @@ Prova prima su un sito di prova o di collaudo il cui indirizzo sia tra i **Siti 
 9. Con **Solo chi ha effettuato l'accesso**: senza accesso compare il messaggio di accesso; dopo l'accesso si può usare la chat; dopo l'uscita il messaggio ricompare.
 
 Comunica poi all'amministratore della console la data di pubblicazione, perché nei primi giorni segua con attenzione **Panoramica** e **Richieste all'operatore**.
-
-## Pagine con il codice di una versione precedente
-
-Prima della 1.0.45 i nomi erano diversi. Dalla 1.0.56 quelli vecchi non funzionano più: una pagina, un foglio di stile o un backend che ne usa ancora uno deve passare al nome nuovo.
-
-| Prima della 1.0.45 | Ora |
-|---|---|
-| `window.EmbedAssistant`, `window.EmbedAssistantConfig`, l'evento `embed-assistant:loaded` | `window.MAiA`, `window.MAiAConfig`, `m-ai-a:loaded` |
-| `[data-embed-assistant]`, `data-ea-*`, `--ea-*` nel foglio di stile del sito | `[data-m-ai-a]`, `data-ga-*`, `--ga-*` ([temi](../../theming.md)) |
-| `embed_assistant.php` e `ea_widget(...)` | `m_ai_a.php` e `ga_widget(...)` |
-| `EA-Signature`, `EA-User-Id`... controllati dal vostro backend | `GA-Signature`, `GA-User-Id`... ([strumenti](../../tools.md)) |
-| Classi dentro la chat (`ea-*`) usate da uno script o da un test end-to-end | `ga-*` (dalla 1.0.45). Non erano un'interfaccia documentata; per lo stile della chat usa i token `--ga-*` e le varianti `data-ga-*` ([temi](../../theming.md)) |
-
-L'indirizzo `/widget/loader.js` e le opzioni `data-*` del tag script non sono cambiati.
 
 ## Rimozione
 

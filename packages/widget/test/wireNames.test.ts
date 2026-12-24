@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 // Names that sites embed: the snippet, the page API, the attributes, the CSS tokens, the storage keys. Sites are not
-// updated with the server. Since 1.0.45 the names are m-ai-a (short name ga); the old ones (EmbedAssistant,
-// embed-assistant, ea) were read as aliases until 1.0.55 and are no longer read since 1.0.56 (CHANGELOG): the tests of
-// the old names check that a page written for them gets nothing.
+// updated with the server. The names are m-ai-a (short name ga) since 1.0.45; no file writes the ones before
+// (scripts/old-names.mjs, checked in CI), so nothing here can read them.
 // Every expected value is written out here on purpose: never derive it from the code under test.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -46,7 +45,7 @@ afterEach(() => {
   } catch {
     /* not installed */
   }
-  for (const k of ["MAiA", "MAiAConfig", "EmbedAssistant", "EmbedAssistantConfig", "__mAiAMount"]) delete g[k];
+  for (const k of ["MAiA", "MAiAConfig", "__mAiAMount"]) delete g[k];
   document.head.innerHTML = "";
   document.body.innerHTML = "";
   localStorage.clear();
@@ -148,36 +147,6 @@ describe("the embed snippet", () => {
     expect(opened).toHaveBeenCalled();
   });
 
-  it("no longer answers to the page API's names before 1.0.45: window.EmbedAssistant, its queue, embed-assistant:loaded", async () => {
-    const loaded = vi.fn();
-    const opened = vi.fn();
-    window.addEventListener("embed-assistant:loaded", loaded);
-    const queued = [["on", "open", opened]];
-    g.EmbedAssistant = queued;
-    await embed({ "data-widget-id": "wgt_1" });
-    window.removeEventListener("embed-assistant:loaded", loaded);
-    expect(loaded).not.toHaveBeenCalled();
-    expect(g.EmbedAssistant).toBe(queued);
-    api().open();
-    await vi.waitFor(() => expect(mounted).toBeDefined());
-    mounted!.emit("open");
-    expect(opened).not.toHaveBeenCalled();
-  });
-
-  it("no longer takes window.EmbedAssistantConfig", async () => {
-    g.EmbedAssistantConfig = { widgetId: "wgt_3", locale: "en" };
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await embed({});
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith("[m-ai-a] missing data-widget-id");
-  });
-
-  it("marks its host element only with data-m-ai-a (no data-embed-assistant)", async () => {
-    await embed({ "data-widget-id": "wgt_1" });
-    expect(document.querySelector("[data-m-ai-a]")).not.toBeNull();
-    expect(document.querySelector("[data-embed-assistant]")).toBeNull();
-  });
-
   it("writes its messages for the site's developer under [m-ai-a]", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await embed({});
@@ -194,14 +163,6 @@ describe("what the browser keeps", () => {
     localStorage.setItem("m-ai-a:wgt_1:handoff", JSON.stringify({ c: "conv_1", t: Date.now() }));
     await embed({ "data-widget-id": "wgt_1" });
     await vi.waitFor(() => expect(mounted).toBeDefined());
-  });
-
-  it("no longer reads what it kept under embed-assistant: before 1.0.45", async () => {
-    localStorage.setItem("embed-assistant:wgt_1:conversation", "conv_old");
-    sessionStorage.setItem("embed-assistant:teaser:wgt_1", "1");
-    await embed({ "data-widget-id": "wgt_1" });
-    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
-    expect(sessionStorage.getItem("m-ai-a:teaser:wgt_1")).toBeNull();
   });
 
   it("keeps the other names it uses in the page", () => {
@@ -227,33 +188,19 @@ describe("what sites style", () => {
     expect(host.getAttribute("data-ga-scheme")).toBe("dark");
   });
 
-  it("no longer sets the data-ea-* variants or reads the --ea-* tokens of before 1.0.45", () => {
-    const host = document.createElement("div");
-    const root = host.attachShadow({ mode: "open" });
-    applyTheme(root, { preset: "default", accent: "#2563eb", dark: true, zIndex: DEFAULT_Z_INDEX, zIndexOpen: DEFAULT_Z_INDEX_OPEN });
-    expect([...host.attributes].map((a) => a.name).filter((n) => n.startsWith("data-ea-"))).toEqual([]);
-    const css = [...root.adoptedStyleSheets].flatMap((s) => [...s.cssRules].map((r) => r.cssText)).join("\n") + [...root.querySelectorAll("style")].map((s) => s.textContent).join("\n");
-    expect(css).toContain("--ga-accent");
-    expect(css).not.toContain("--ea-");
-    // Nor the page's brand colour under its old name, for accent "auto".
-    expect(sources()).not.toContain("--ea-");
-  });
-
   it("still reads every documented --ga-* token", () => {
     const src = sources();
     for (const t of TOKENS) expect(src.includes(`var(${t}`) || src.includes(`var(${t},`), t).toBe(true);
   });
 
-  it("still has every ga-* class our tests and theming.md select (ea-* before 1.0.45, no alias: CHANGELOG)", () => {
+  it("still has every ga-* class our tests and theming.md select", () => {
     const src = sources();
     for (const p of PARTS) expect(new RegExp(`\\.${p}(?![\\w-])`).test(src), p).toBe(true);
   });
 
-  it("serves its type declarations as m-ai-a.d.ts, without the names of before 1.0.45", () => {
+  it("serves its type declarations as m-ai-a.d.ts", () => {
     const build = readFileSync(join(import.meta.dirname, "..", "build.mjs"), "utf8");
     expect(build).toContain('"dist/m-ai-a.d.ts"');
-    const types = build.slice(build.indexOf('"dist/m-ai-a.d.ts"'));
-    expect(types.slice(0, types.indexOf("\n`,"))).not.toContain("EmbedAssistant");
   });
 });
 
@@ -279,7 +226,7 @@ const TOKENS = [
   "--ga-launcher-bg", "--ga-launcher-fg", "--ga-launcher-radius", "--ga-launcher-pill-radius", "--ga-launcher-border", "--ga-launcher-shadow",
 ];
 
-/** The widget's class names inside its shadow root (ea-* before 1.0.45): our end-to-end tests and theming.md examples select them. */
+/** The widget's class names inside its shadow root: our end-to-end tests and theming.md examples select them. */
 const PARTS = (
   "ga-ack ga-ack-btn ga-ack-text ga-action ga-actions ga-actions-text ga-ai ga-article ga-article-ask ga-article-date ga-ask ga-ask-go " +
   "ga-ask-text ga-attach ga-attach-hint ga-author-dot ga-avatar ga-avatar-img ga-badge ga-banner ga-banner-text ga-body ga-btn " +

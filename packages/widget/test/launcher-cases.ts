@@ -1,6 +1,7 @@
 /**
  * Widgets without the button settings of 1.0.47, and how their button and hint are on the page (markup, host
- * attributes, styles): those of 1.0.46 are in fixtures/loader-1.0.46.json, written from these cases on that code.
+ * attributes, styles): those of 1.0.46 are in fixtures/loader-1.0.46.json, written from these cases on that code (its
+ * names of before 1.0.45, gone since 1.0.59, taken out).
  */
 export const OLD_CASES: Record<string, { theme: Record<string, unknown>; attrs?: Record<string, string>; defaultLocale?: string | null; texts?: Record<string, unknown> }> = {
   defaults: { theme: { accentColor: "#2563eb", position: "bottom-right" } },

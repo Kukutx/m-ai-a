@@ -288,7 +288,7 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // language choice shared with the chat UI (the button's label and teaser follow the visitor's language), the language
 // file fetched beside the chat UI so it opens in that language, and a 3-second limit on that fetch.
 // Loader 20.0 / 8.3 KB (2026-12-09, 1.0.45; measured 20,198 / 8,468 B, 1,028 / 411 B more than 19,170 / 8,057 after the
-// rename): the old names the widget still read after the rename, gone since 1.0.56.
+// rename): the old names the widget still read after the rename, gone since 1.0.59.
 // Loader, same budgets (2026-12-09, 1.0.45; measured 19,351 / 8,256 B, 872 / 229 B less than 20,223 / 8,485 with the pause): room
 // for the next widget changes. 95 B gzip: what only the open chat needs left for the chat UI (the button's close cross, the
 // panel's stacking and print rule); the rest runs before the first open. 126 B: `?.` kept as written (the loader's build).

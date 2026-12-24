@@ -309,23 +309,22 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     expect((await call(again, "GET", "/me")).status).toBe(401);
   });
 
-  it("refuses sessions and keys stored under the prefixes before 1.0.45, even when their hash is known", async () => {
+  it("refuses sessions and keys stored under another prefix, even when their hash is known", async () => {
     await signIn({ sub: "u1", email: "ed@acme.test", email_verified: true });
     const [user] = await sql<{ id: string }[]>`SELECT id FROM console_users WHERE email = 'ed@acme.test'`;
-    const oldSession = `ea_cs_${"s".repeat(43)}`;
-    await sql`INSERT INTO console_sessions (token_hash, user_id, expires_at) VALUES (${sha256(oldSession)}, ${user!.id}, now() + interval '1 hour')`;
-    expect((await call(oldSession, "GET", "/me")).status).toBe(401);
-    const oldKey = `ea_admin_${"k".repeat(43)}`;
-    await insertAdminKey(sql, tenantId, "made before the rename", sha256(oldKey), oldKey.slice(0, 15));
-    expect((await call(oldKey, "GET", "/me")).status).toBe(401);
-    // The same shapes under today's prefixes are accepted.
+    const otherSession = `xa_cs_${"s".repeat(43)}`;
+    await sql`INSERT INTO console_sessions (token_hash, user_id, expires_at) VALUES (${sha256(otherSession)}, ${user!.id}, now() + interval '1 hour')`;
+    expect((await call(otherSession, "GET", "/me")).status).toBe(401);
+    const otherKey = `xa_admin_${"k".repeat(43)}`;
+    await insertAdminKey(sql, tenantId, "another prefix", sha256(otherKey), otherKey.slice(0, 15));
+    expect((await call(otherKey, "GET", "/me")).status).toBe(401);
+    // The same shapes under the right prefixes are accepted.
     const session = `ga_cs_${"s".repeat(43)}`;
     await sql`INSERT INTO console_sessions (token_hash, user_id, expires_at) VALUES (${sha256(session)}, ${user!.id}, now() + interval '1 hour')`;
     expect((await call(session, "GET", "/me")).body).toMatchObject({ type: "user", email: "ed@acme.test" });
     const key = `ga_admin_${"k".repeat(43)}`;
-    await insertAdminKey(sql, tenantId, "made after the rename", sha256(key), key.slice(0, 15));
+    await insertAdminKey(sql, tenantId, "the right prefix", sha256(key), key.slice(0, 15));
     expect((await call(key, "GET", "/me")).status).toBe(200);
-    expect((await call(`xa_admin_${"k".repeat(43)}`, "GET", "/me")).status).toBe(401);
   });
 
   it("auto-provisions allowed domains and limits admins", async () => {
@@ -439,10 +438,10 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     nextToken = (c) => ({ ...c, nonce: "replayed" });
     expect((await signIn({ sub: "ad1", email: "adm@acme.test" })).error).toMatch(/nonce/);
     nextToken = (c) => c;
-    // A state signed under the key before 1.0.45 (HKDF salt "embed-assistant") is refused; the same one signed under
-    // the current key works, so it is the key that is refused.
+    // A state signed under another key is refused; the same one signed under the server's works, so it is the key that
+    // is refused.
     const stateKey = (salt: string) => new Uint8Array(hkdfSync("sha256", "test-secret-key-0123456789abcdefghijkl", salt, "oidc-state", 32));
-    expect((await signIn({ sub: "ad1", email: "adm@acme.test" }, { resign: stateKey("embed-assistant") })).error).toMatch(/sign-in expired/);
+    expect((await signIn({ sub: "ad1", email: "adm@acme.test" }, { resign: stateKey("another-salt") })).error).toMatch(/sign-in expired/);
     expect((await signIn({ sub: "ad1", email: "adm@acme.test" }, { resign: stateKey("m-ai-a") })).error).toBeUndefined();
     const noCookie = await app.request("/auth/oidc/callback?code=x&state=y");
     expect(new URL(noCookie.headers.get("location")!).hash).toMatch(/error=/);

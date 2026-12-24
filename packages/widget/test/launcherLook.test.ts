@@ -37,28 +37,9 @@ const withoutHoverMedia = (s: string) => {
   expect(s).toMatch(HOVER);
   return s.replace(HOVER, "$1");
 };
-/**
- * And (1.0.55) the names of before 1.0.45 that 1.0.46 still set are gone: the host's data-embed-assistant and data-ea-*
- * attributes, and the var(--ea-x, v) around each token's value (v stays). They are taken out of the 1.0.46 side.
- */
-function without146Names(s: string): string {
-  s = s.replace(/ data-(?:embed-assistant|ea-[\w-]+)=[^\s]+/g, "");
-  let out = "";
-  const open: boolean[] = [];
-  for (let i = 0; i < s.length; i++) {
-    const m = s[i] === "(" && s.slice(i - 3, i) === "var" ? /^\(--ea-[\w-]+, ?/.exec(s.slice(i, i + 64)) : null;
-    if (s[i] === "(") open.push(!!m);
-    if (m) {
-      out = out.slice(0, -3);
-      i += m[0].length - 1;
-    } else if (!(s[i] === ")" && open.pop())) out += s[i];
-  }
-  return out;
-}
 const sameAs146 = (now: string, old: string) => {
   for (const x of SCALED) expect(now).toContain(x);
-  expect(now).not.toMatch(/data-embed-assistant|data-ea-|--ea-/);
-  expect(withoutSizes(withoutAuto(withoutHoverMedia(now)))).toBe(withoutSizes(without146Names(old)));
+  expect(withoutSizes(withoutAuto(withoutHoverMedia(now)))).toBe(withoutSizes(old));
 };
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 /** Lets the config request, the styles' file and the promises after them run (real time, also with fake timers). */

@@ -1,12 +1,10 @@
 // Names on the wire: sites, their backends, MCP clients, monitoring and installed servers use them, and they are
-// not updated with this server. Since 1.0.45 they carry the new names (m-ai-a, short name ga); the old ones
-// (embed-assistant, ea) were read as aliases until 1.0.55 and are no longer read since 1.0.56 (CHANGELOG), except
-// where a test or row below says why. Every expected value is written out on purpose: never derive it from the code.
-// Refusals tested where they work: old keys, sessions and the sign-in state (sso.test.ts), a database of 1.0.44
-// (startup.test.ts), old metric names (api.test.ts), the old type declarations address (smoke.test.ts), an install
-// made before 1.0.45 (upgradeScript.test.ts).
+// not updated with this server. The names are m-ai-a (short name ga) since 1.0.45; no file writes the ones before
+// (scripts/old-names.mjs, checked in CI), so nothing here can read or send them. Every expected value is written out on
+// purpose: never derive it from the code. Refused, and tested where that happens: a database last used by 1.0.44
+// (startup.test.ts), an install made before 1.0.45 (upgradeScript.test.ts).
 // The widget's names (page API, data-* attributes, CSS tokens, classes, storage keys) are in packages/widget/test/wireNames.test.ts.
-import { createHmac, hkdfSync } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { WebhookEventType } from "@m-ai-a/protocol";
@@ -20,7 +18,7 @@ import { loadConfig } from "../src/config.js";
 import { CRAWLER_AGENT, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
 import { extractPage } from "../src/knowledge/html.js";
 import { DEFAULT_USER_AGENT, type SafeFetchOptions } from "../src/knowledge/safeFetch.js";
-import { decrypt, deriveKey, encrypt, keyring, previousKeys } from "../src/lib/crypto.js";
+import { deriveKey } from "../src/lib/crypto.js";
 import { metrics } from "../src/lib/metrics.js";
 import { maskSecrets } from "../src/lib/secrets.js";
 import { McpClient } from "../src/mcp/client.js";
@@ -65,13 +63,10 @@ describe("session tokens", () => {
       .sign(key);
   };
 
-  it("are accepted only from m-ai-a for m-ai-a:chat: those of the name before 1.0.45 are refused", async () => {
+  it("are accepted only from m-ai-a for m-ai-a:chat", async () => {
     const key = new Uint8Array(32).fill(7);
     const signer = new SessionSigner(key, 600);
     await expect(signer.verify(await tokenOf(key, "m-ai-a", "m-ai-a:chat"))).resolves.toMatchObject({ tenantId: "ten_1", widgetId: "wgt_1" });
-    await expect(signer.verify(await tokenOf(key, "embed-assistant", "embed-assistant:chat"))).rejects.toThrow();
-    await expect(signer.verify(await tokenOf(key, "embed-assistant", "m-ai-a:chat"))).rejects.toThrow();
-    await expect(signer.verify(await tokenOf(key, "m-ai-a", "embed-assistant:chat"))).rejects.toThrow();
     await expect(signer.verify(await tokenOf(key, "someone-else", "m-ai-a:chat"))).rejects.toThrow();
     await expect(signer.verify(await tokenOf(key, "m-ai-a", "someone-else:chat"))).rejects.toThrow();
   });
@@ -97,7 +92,7 @@ describe("action calls", () => {
     updated_at: new Date(),
   };
 
-  it("are signed with GA-Signature over <t>.<METHOD>.<url>.<GA-User-Id>.<body> and carry the GA-User-* headers, not the old EA- names", async () => {
+  it("are signed with GA-Signature over <t>.<METHOD>.<url>.<GA-User-Id>.<body> and carry the GA-User-* headers, no other", async () => {
     const secret = "ga_whs_wire_names_test_secret";
     await callAction(action, { order: "A-42" }, {
       key: Buffer.alloc(32),
@@ -116,8 +111,8 @@ describe("action calls", () => {
     });
     const [, t, mac] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(h["ga-signature"] ?? "")!;
     expect(mac).toBe(createHmac("sha256", secret).update(`${t}.POST.${url}.user_7.${opts.body}`).digest("hex"));
-    // The ea- copies of these headers, sent for sites built before 1.0.45, ended with the other old names.
-    expect(Object.keys(h).filter((k) => /^ea-/i.test(k))).toEqual([]);
+    // Each value once, under its ga- name only.
+    expect(Object.keys(h).sort()).toEqual(["content-type", "ga-conversation-id", "ga-signature", "ga-user-email", "ga-user-groups", "ga-user-id", "ga-user-name"]);
     expect(opts.userAgent).toBe("m-ai-a-action/1.0");
   });
 });
@@ -161,28 +156,15 @@ describe("keys and secrets", () => {
     expect(maskSecrets("echo ga_admin_abcdef123456 and ga_mcp_abcdef123456")).toBe("echo [hidden] and [hidden]");
   });
 
-  it("with the prefixes before 1.0.45 (ea_admin_, ea_mcp_, ea_cs_) are refused: the alias ended", () => {
-    expect([isApiKey("ga_admin_abc"), isApiKey("ga_mcp_abc"), isApiKey("ea_admin_abc"), isApiKey("ea_mcp_abc"), isApiKey("xa_admin_abc")]).toEqual([true, true, false, false, false]);
-    expect([hasKeyPrefix("ga_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("ea_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("ga_admin_abc", CONSOLE_SESSION_PREFIX)]).toEqual([true, false, false]);
+  it("with any other prefix are refused", () => {
+    expect([isApiKey("ga_admin_abc"), isApiKey("ga_mcp_abc"), isApiKey("xa_admin_abc"), isApiKey("xa_mcp_abc")]).toEqual([true, true, false, false]);
+    expect([hasKeyPrefix("ga_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("xa_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("ga_admin_abc", CONSOLE_SESSION_PREFIX)]).toEqual([true, false, false]);
   });
 
   it("derive the same keys from SECRET_KEY, so stored secrets stay readable", () => {
     // HKDF over SECRET_KEY with the salt "m-ai-a" (since 1.0.45, computed on 2026-12-09).
     const key = deriveKey(SECRET_KEY, "session");
     expect(key.toString("hex")).toBe("b6c4941a07830107841eee7a208fcc88ff9aff3c4c260790af1b28bafc760417");
-  });
-
-  it("no longer read what the key of before 1.0.45 (HKDF salt embed-assistant) wrote: stored secrets and chat sessions", async () => {
-    const before1045 = (purpose: string) => Buffer.from(hkdfSync("sha256", SECRET_KEY, "embed-assistant", purpose, 32));
-    const secrets = deriveKey(SECRET_KEY, "widget-secret-encryption");
-    expect(decrypt(secrets, encrypt(secrets, "stored"))).toBe("stored");
-    expect(() => decrypt(secrets, encrypt(before1045("widget-secret-encryption"), "stored"))).toThrow();
-    // As services.ts builds the signer: the key, and those of SECRET_KEY_PREVIOUS (none here).
-    const signer = new SessionSigner(deriveKey(SECRET_KEY, "session-token"), 600, previousKeys(keyring(deriveKey(SECRET_KEY, "session-token"), [])));
-    const claims = { tenantId: "ten_1", widgetId: "wgt_1", assistantId: "ast_1", subjectId: "anon_1", subjectKind: "anonymous" as const, subjectName: null, access: ["public"] };
-    const { token } = await new SessionSigner(new Uint8Array(before1045("session-token")), 600).sign(claims);
-    await expect(signer.verify(token)).rejects.toThrow();
-    await expect(signer.verify((await signer.sign(claims)).token)).resolves.toMatchObject({ tenantId: "ten_1" });
   });
 });
 
@@ -192,13 +174,6 @@ describe("crawling", () => {
     expect(robotsAllows(parseRobots("User-agent: *\nAllow: /\n\nUser-agent: m-ai-a\nDisallow: /private"), "/private/a")).toBe(false);
     expect(extractPage('<html><head><meta name="m-ai-a" content="noindex"></head><body><p>x</p></body></html>', "https://www.example.com/").noindex).toBe(true);
     expect(DEFAULT_USER_AGENT).toBe("m-ai-a-ingest/1.0 (+https://github.com/kukutx/m-ai-a)");
-  });
-
-  it("no longer follows rules written for the name before 1.0.45: the group for m-ai-a, else *", () => {
-    const both = parseRobots("User-agent: *\nDisallow: /\n\nUser-agent: m-ai-a\nDisallow: /a\n\nUser-agent: embed-assistant\nDisallow: /b");
-    expect([robotsAllows(both, "/a"), robotsAllows(both, "/b"), robotsAllows(both, "/c")]).toEqual([false, true, true]);
-    expect(robotsAllows(parseRobots("User-agent: *\nAllow: /\n\nUser-agent: embed-assistant\nDisallow: /private"), "/private/a")).toBe(true);
-    expect(extractPage('<html><head><meta name="embed-assistant" content="noindex"></head><body><p>x</p></body></html>', "https://www.example.com/").noindex).toBe(false);
   });
 });
 
@@ -299,9 +274,8 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/static/admin/theme.js", 'sessionStorage.getItem("m-ai-a-admin-key")', "console sign-in, read before the page paints"],
   ["apps/server/static/admin/lib/waiting.js", "`m-ai-a-admin-waiting:${", "console inbox waiting state per tenant and person"],
   ["apps/server/static/admin/views/inbox.js", "`m-ai-a-admin-visitor-name:${", "console visitor names per person"],
-  // Installed servers and releases (each old name next to its new one, the alias's row says until when): the image they
-  // pull, the database and compose project they made, the version line, folders, cron, logs and backups of the kits,
-  // the deploy-gate actions, the Oracle Cloud resources, the HKDF salt.
+  // Installed servers and releases: the image they pull, the database and compose project they made, the version line,
+  // folders, cron, logs and backups of the kits, the deploy-gate actions, the Oracle Cloud resources, the HKDF salt.
   ["docker-compose.yml", "image: ghcr.io/kukutx/m-ai-a:${M_AI_A_VERSION:-latest}", "image of the compose install"],
   ["deploy/single-server/docker-compose.yml", "image: ghcr.io/kukutx/m-ai-a:${M_AI_A_VERSION:-latest}", "image of the single-server install"],
   ["deploy/helm/m-ai-a/values.yaml", "repository: ghcr.io/kukutx/m-ai-a", "image of the Helm chart"],
