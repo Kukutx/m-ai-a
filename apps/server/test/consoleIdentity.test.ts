@@ -464,7 +464,7 @@ describe("the keep-alive, when the tab is looked at again", () => {
     session.useSession(A);
     lookAgain();
     session.changeIdentity();
-    keepAlive()[0]!.answer({ status: 401, body: {} });
+    keepAlive()[0]!.answer({ status: 401, body: { error: { code: "unauthorized", details: { reason: "session_ended" } } } });
     await tick();
     expect(gone).toBe(0);
     lookAgain();
@@ -476,7 +476,7 @@ describe("the keep-alive, when the tab is looked at again", () => {
     expect(keepAlive()).toHaveLength(0);
   });
 
-  it("a refused code of an authenticator app is its own error, not the end of the session; any other 401 is", async () => {
+  it("a refused code of an authenticator app is its own error, not the end of the session; nor is a page with 401 in the place of the answer; any other 401 is", async () => {
     const ended: unknown[] = [];
     ui.onSessionEnd((key: unknown) => (ended.push(key), true));
     for (const reason of ["code_wrong", "code_used"]) {
@@ -485,13 +485,18 @@ describe("the keep-alive, when the tab is looked at again", () => {
       const { error } = (await outcome(p)) as { error: { status: number; details: { reason: string } } };
       expect([error.status, error.details.reason]).toEqual([401, reason]);
     }
+    for (const body of [undefined, { error: "denied" }]) {
+      const p = ui.api("GET", "/me");
+      last().answer({ status: 401, body });
+      expect(((await outcome(p)) as { error: { status: number; code?: string } }).error).toMatchObject({ status: 401, code: undefined });
+    }
     expect(ended).toEqual([]);
-    for (const body of [{ error: { code: "unauthorized", details: { reason: "session_ended" } } }, { error: { code: "unauthorized", message: "missing or invalid credentials" } }, undefined]) {
+    for (const body of [{ error: { code: "unauthorized", details: { reason: "session_ended" } } }, { error: { code: "unauthorized", message: "missing or invalid credentials" } }]) {
       const p = ui.api("GET", "/me");
       last().answer({ status: 401, body });
       expect(((await outcome(p)) as { error: { code: string } }).error.code).toBe("session_ended");
     }
-    expect(ended).toHaveLength(3);
+    expect(ended).toHaveLength(2);
   });
 
   it("a page's refresh waits while this tab is signed out under it, and goes on once signed in again", async () => {

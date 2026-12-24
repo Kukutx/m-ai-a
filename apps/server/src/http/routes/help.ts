@@ -6,9 +6,9 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { HelpArticle, HelpArticleList, HelpCollectionList, type HelpArticleSummary } from "@m-ai-a/protocol";
-import { getAssistant, widgetPausedNow } from "../../db/store.js";
+import { getAssistant, textCursor, textPlace, widgetPausedNow } from "../../db/store.js";
 import { retrieve } from "../../knowledge/retrieve.js";
-import { notFound, widgetPaused } from "../../lib/errors.js";
+import { badRequest, notFound, widgetPaused } from "../../lib/errors.js";
 import { redactPii } from "../../lib/pii.js";
 import { requireAckBefore } from "../../lib/privacyAck.js";
 import { forModel } from "../../runs/visitorText.js";
@@ -23,11 +23,11 @@ const ArticleQuery = z.object({
   /** The version of the widget's privacy notice the visitor acknowledged (1.0.46); needed to search where the widget asks for it before a search. */
   privacyAckVersion: z.string().min(1).max(64).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(30),
-  cursor: z
-    .string()
-    .regex(/^\d{1,6}$/)
-    .optional(),
+  cursor: z.string().max(8192).optional(),
 });
+
+/** A cursor given before 1.0.59: how many articles came before, not a place in the list. */
+const COUNT_CURSOR = /^\d{1,6}$/;
 
 const SNIPPET = 180;
 
@@ -130,7 +130,7 @@ export function helpRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "get", path: "/v1/help/articles", tag: "Help center", summary: "Browse or search articles",
       description:
-        "Without `q`: the articles of all collections (or of `collection`) by title, in pages. With `q`: at most `limit` best matching " +
+        "Without `q`: the articles of all collections (or of `collection`) by title, in pages: `cursor` is the `nextCursor` of the page before, a place in the list (1.0.59; a number is still accepted). With `q`: at most `limit` best matching " +
         "articles (up to 20), first the query's own, then, in the places they leave free, those that only the organization's search " +
         "glossary finds, each with the passage that matched (no AI answer; searches count in Insights). Where the widget asks for its privacy " +
         "acknowledgement before a search (`theme.privacyAck.alsoBefore` holds `search`), a search without the current `privacyAckVersion` " +
@@ -174,19 +174,25 @@ export function helpRoutes(app: Hono<AppEnv>, s: Services): void {
         return c.json({ items, nextCursor: null } satisfies HelpArticleList);
       }
 
-      const offset = Number(query.cursor ?? 0);
-      const rows = await sql<{ id: string; source_id: string; title: string; url: string | null; date: string | null; first: string | null }[]>`
-        SELECT d.id, d.source_id, d.title, d.url, coalesce(d.modified_at, d.published_at) AS date,
+      // The place where the page before ended, so an article added or removed meanwhile moves none of the others. It is
+      // only compared with the visitor's own articles: a cursor made up shows nothing else.
+      const count = query.cursor && COUNT_CURSOR.test(query.cursor) ? Number(query.cursor) : null;
+      const after = query.cursor && count === null ? textPlace(query.cursor) : null;
+      if (query.cursor && count === null && !after) throw badRequest("cursor must be the nextCursor of the page before");
+      const rows = await sql<{ id: string; source_id: string; title: string; place: string; url: string | null; date: string | null; first: string | null }[]>`
+        SELECT d.id, d.source_id, d.title, lower(d.title) AS place, d.url, coalesce(d.modified_at, d.published_at) AS date,
                (SELECT k.content FROM chunks k WHERE k.document_id = d.id AND k.access && ${sc.access}::text[] ORDER BY k.ord LIMIT 1) AS first
         FROM documents d
         WHERE d.tenant_id = ${sc.tenantId} AND d.source_id IN ${sql(ids)}
           AND EXISTS (SELECT 1 FROM chunks k WHERE k.document_id = d.id AND k.access && ${sc.access}::text[])
+          ${after ? sql`AND (lower(d.title), d.id) > (${after.text}::text, ${after.id}::text)` : sql``}
         ORDER BY lower(d.title), d.id
-        LIMIT ${query.limit + 1} OFFSET ${offset}`;
-      const more = rows.length > query.limit;
+        LIMIT ${query.limit + 1} ${count === null ? sql`` : sql`OFFSET ${count}`}`;
+      const page = rows.slice(0, query.limit);
+      const last = rows.length > query.limit ? page.at(-1) : undefined;
       const body: HelpArticleList = {
-        items: rows.slice(0, query.limit).map((r) => ({ id: r.id, collectionId: r.source_id, title: r.title, url: r.url, date: r.date, snippet: previewText(r.first ?? "", SNIPPET, r.title) })),
-        nextCursor: more ? String(offset + query.limit) : null,
+        items: page.map((r) => ({ id: r.id, collectionId: r.source_id, title: r.title, url: r.url, date: r.date, snippet: previewText(r.first ?? "", SNIPPET, r.title) })),
+        nextCursor: last ? textCursor({ id: last.id, text: last.place }) : null,
       };
       return c.json(body);
     });

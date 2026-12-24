@@ -1709,7 +1709,7 @@ export const MAX_SITEMAP_FILES = 50;
  * that answers an error fails the read; with `skipGone`, one the site no longer has (404, 410) lists nothing instead.
  * With `accept`, only the pages it takes are listed and counted against `max`.
  */
-async function collectSitemapUrls(
+export async function collectSitemapUrls(
   root: string,
   max: number,
   opts: { allowPrivate: boolean },

@@ -367,10 +367,10 @@ export function lexicalRecall(answer: string, reference: string): number {
  * Whether the assistant answered: not refused, not handed over and, for an assistant with knowledge to search
  * (`knowledge`), not a question without an answer as Insights count one (insights/unanswered.ts: its search found
  * nothing and it cites nothing, or, answering only from its sources (`grounded`), it searched again and still cites
- * none). What a case with no checks is scored by.
+ * none, or a model's answer opens by saying that the sources lack what was asked). What a case with no checks is scored by.
  */
 export function answered(
-  r: Pick<AnswerResult, "answer" | "sources" | "citations" | "guardrail" | "refused" | "handoff"> & Partial<Pick<AnswerResult, "cited" | "facts">>,
+  r: Pick<AnswerResult, "answer" | "sources" | "citations" | "guardrail" | "refused" | "handoff"> & Partial<Pick<AnswerResult, "cited" | "facts" | "model">>,
   knowledge: boolean,
   grounded = false,
 ): boolean {
@@ -386,6 +386,7 @@ export function answered(
     searched: r.facts?.searched ?? false,
     otherMaterial: r.facts?.otherMaterial ?? false,
     courtesy: r.facts?.courtesy ?? false,
+    answer: r.model && r.model.provider !== "builtin" ? { text: r.answer, citations: r.citations } : undefined,
   });
 }
 

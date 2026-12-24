@@ -1,4 +1,4 @@
-import type { McpApprovedTool, McpRemoteTool, McpServer, McpServerInput } from "@m-ai-a/protocol";
+import type { McpApprovedTool, McpRemoteTool, McpServer, McpServerErrorCode, McpServerInput, Overview } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { detachFromAssistants, inTransaction } from "../db/store.js";
 import { encrypt } from "../lib/crypto.js";
@@ -76,6 +76,22 @@ export async function listMcpServers(sql: Tx, tenantId: string, ids?: string[]):
     SELECT * FROM mcp_servers WHERE tenant_id = ${tenantId}
     ${ids ? sql`AND id = ANY(${ids})` : sql``}
     ORDER BY created_at`;
+}
+
+/**
+ * The enabled servers that do not connect, for Overview (1.0.59): `code` as `GET /v1/admin/mcp-servers` gives it to the same
+ * people (`lastErrorCode`, and `secret_unreadable` while the stored headers cannot be read). One whose "cannot be read" no
+ * longer holds is not listed, as it shows no error there. `key` reads the stored headers; without it the code stays as stored.
+ */
+export async function failedMcpServers(sql: Tx, tenantId: string, key: Buffer | null): Promise<Overview["attention"]["failedMcpServers"]> {
+  const rows = await sql<Pick<McpServerRow, "id" | "title" | "headers" | "last_error" | "last_error_code">[]>`
+    SELECT id, title, headers, last_error, last_error_code FROM mcp_servers
+    WHERE tenant_id = ${tenantId} AND enabled AND last_error IS NOT NULL ORDER BY title`;
+  return rows.flatMap((r) => {
+    const unreadable = key !== null && isUnreadable(key, r.headers);
+    if (key !== null && !unreadable && r.last_error_code === SECRET_UNREADABLE) return [];
+    return [{ id: r.id, name: r.title, error: r.last_error, code: (unreadable ? SECRET_UNREADABLE : (r.last_error_code ?? null)) as McpServerErrorCode | null }];
+  });
 }
 
 export async function getMcpServer(sql: Tx, tenantId: string, id: string): Promise<McpServerRow | null> {

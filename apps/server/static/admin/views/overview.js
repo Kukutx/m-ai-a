@@ -1,9 +1,12 @@
 import { registering } from "../lib/alerts.js";
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, rowAction, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
+import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, rowAction, showError, srOnly, technicalDetails, typeName, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
 import { besideTitle, filterField } from "../lib/filters.js";
+import { keepCurrent, livePart } from "../lib/live.js";
+import { pausedUntil } from "../lib/pause.js";
+import { route } from "../lib/nav.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
@@ -12,12 +15,17 @@ import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
 import { connectProblem } from "./mcp.js";
 
+/** How often the whole page is drawn again while it stays open. */
+const WHOLE_EVERY = 10 * 60_000;
+
 export async function overview(main) {
   const days = [7, 30, 90].includes(Number(hashParam("days"))) ? Number(hashParam("days")) : 7;
   // The browser's IANA zone; the server refuses UTC offsets ("+02:00"), so anything else counts as UTC.
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The zone the page counts days in (the last one loaded): the export uses it too.
   let shownZone = "UTC";
+  // What the page shows is asked for from here on.
+  const from = Date.now();
   const load = (tz) => {
     shownZone = tz;
     return Promise.all([
@@ -50,7 +58,6 @@ export async function overview(main) {
       ])
     : [[], []];
   const toApprove = servers.filter((x) => x.enabled && x.pendingTools > 0);
-  const { current: cur, previous: prev } = ov;
   const rate = (n, d) => (d ? n / d : null);
   const pct = (r) => (r === null ? "—" : new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 }).format(r));
   /** Change against the previous period: relative for counts, in points for rates. `better` is +1, -1 or 0 (neutral). */
@@ -84,22 +91,49 @@ export async function overview(main) {
     );
   const sat = (p) => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
   const can = (perm) => allowed(perm);
-  const attention = (nobodyAlerted) => attentionCard({ ...ov.attention, nobodyAlerted }, days, notReady, toApprove);
-  let unheard = !!ov.attention.nobodyAlerted && !joining;
-  let needs = attention(unheard);
+  let shown = ov.attention;
+  let unheard = !!shown.nobodyAlerted && !joining;
+  const attention = () => attentionCard({ ...shown, nobodyAlerted: unheard }, days, notReady, toApprove);
+  const needs = livePart(attention());
+  const readFigures = (background = null) => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`, undefined, { background });
   /** Read again once this computer is registered, or could not be; and again while it still tries. */
   const readAlerted = async () => {
     const still = registering();
-    const now = await api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`).catch(() => null);
-    if (!now || !needs.isConnected) return;
-    if (!!now.attention.nobodyAlerted !== unheard) {
-      const before = needs;
-      needs = attention((unheard = !unheard));
-      before.replaceWith(needs);
-    }
+    const now = await readFigures().catch(() => null);
+    if (!now || !needs.el.isConnected) return;
+    shown = now.attention;
+    unheard = !!shown.nobodyAlerted;
+    needs.put(attention());
     if (unheard) void still?.then(readAlerted);
   };
   if (ov.attention.nobodyAlerted) void joining?.then(readAlerted);
+  const tilesOf = ({ current: cur, previous: prev }) => [
+    kpi(tx("Conversations"), fmtNumber(cur.conversations), plural(cur.questions, tx("{0} question", fmtNumber(cur.questions)), tx("{0} questions", fmtNumber(cur.questions))), delta(cur.conversations, prev.conversations), can("conversations:read") ? "#/conversations" : null),
+    kpi(
+      tx("Resolved by the assistant"),
+      pct(rate(cur.resolved, cur.engaged)),
+      plural(cur.engaged, tx("{0} of 1 conversation with an answer", fmtNumber(cur.resolved)), tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged))),
+      delta(rate(cur.resolved, cur.engaged), rate(prev.resolved, prev.engaged), { points: true, better: 1 }),
+      `#/insights?days=${days}`,
+    ),
+    kpi(
+      tx("Handed to a person"),
+      fmtNumber(cur.handoffs),
+      tx("{0} of conversations", pct(rate(cur.handoffs, cur.conversations))),
+      delta(rate(cur.handoffs, cur.conversations), rate(prev.handoffs, prev.conversations), { points: true, better: -1 }),
+      can("conversations:read") ? "#/inbox" : null,
+    ),
+    kpi(
+      tx("Questions without an answer"),
+      pct(rate(cur.unanswered, cur.questions)),
+      plural(cur.questions, tx("{0} of 1 question without an answer", fmtNumber(cur.unanswered)), tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions))),
+      delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
+      `#/insights?days=${days}`,
+    ),
+    kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
+  ];
+  const tiles = tilesOf(ov);
+  const chart = livePart(dailyChart(ov.daily), { hold: true });
   const wholeExport = (props) => exportButton(tx("Download the figures of these {0} days as a spreadsheet (CSV), one row per day: conversations, questions, tokens and estimated cost.", days), () => ({ ...exportFrom, bucket: "day", by: "organisation" }), props);
   // On a phone at the end of the title's line, as an icon, as in Conversations: alone it took a row of its own.
   besideTitle(main, wholeExport({ glyph: "download" }));
@@ -114,36 +148,32 @@ export async function overview(main) {
       ),
       update,
       setup,
-      figures(
-        kpi(tx("Conversations"), fmtNumber(cur.conversations), plural(cur.questions, tx("{0} question", fmtNumber(cur.questions)), tx("{0} questions", fmtNumber(cur.questions))), delta(cur.conversations, prev.conversations), can("conversations:read") ? "#/conversations" : null),
-        kpi(
-          tx("Resolved by the assistant"),
-          pct(rate(cur.resolved, cur.engaged)),
-          plural(cur.engaged, tx("{0} of 1 conversation with an answer", fmtNumber(cur.resolved)), tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged))),
-          delta(rate(cur.resolved, cur.engaged), rate(prev.resolved, prev.engaged), { points: true, better: 1 }),
-          `#/insights?days=${days}`,
-        ),
-        kpi(
-          tx("Handed to a person"),
-          fmtNumber(cur.handoffs),
-          tx("{0} of conversations", pct(rate(cur.handoffs, cur.conversations))),
-          delta(rate(cur.handoffs, cur.conversations), rate(prev.handoffs, prev.conversations), { points: true, better: -1 }),
-          can("conversations:read") ? "#/inbox" : null,
-        ),
-        kpi(
-          tx("Questions without an answer"),
-          pct(rate(cur.unanswered, cur.questions)),
-          plural(cur.questions, tx("{0} of 1 question without an answer", fmtNumber(cur.unanswered)), tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions))),
-          delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
-          `#/insights?days=${days}`,
-        ),
-        kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
-      ),
-      h("div", { class: "split" }, dailyChart(ov.daily), needs),
+      figures(...tiles),
+      h("div", { class: "split" }, chart.el, needs.el),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
       usageDetails(usage, models, days, exportFrom),
     ),
   );
+  // Its figures, the chart and what needs attention follow what happens (1.0.58), each in its place; the rest of the page
+  // (health, usage, what is still to set up) is drawn again now and then, when nobody is at it.
+  let drawn = from;
+  const drawWhole = () => {
+    const inUse = document.activeElement !== document.body || main.querySelector("details[open]") || getSelection()?.toString();
+    // Not while the server refuses: the page stays as it is.
+    if (inUse || pausedUntil() || Date.now() - drawn < WHOLE_EVERY) return;
+    drawn = Date.now();
+    void route();
+  };
+  const readAgain = async ({ current, signal }) => {
+    const now = await readFigures({ signal });
+    if (!current()) return false;
+    tilesOf(now).forEach((next, i) => next.isEqualNode(tiles[i]) || tiles[i].replaceChildren(...next.childNodes));
+    chart.put(dailyChart(now.daily));
+    shown = now.attention;
+    unheard = !!shown.nobodyAlerted && !registering();
+    needs.put(attention());
+  };
+  keepCurrent(main, readAgain, { from, every: () => [60_000, 60_000], gap: 10_000, redraw: drawWhole });
   // A link from the new console's Getting started (#/overview?open=quick-setup) opens Quick setup at once, once, as
   // the assistants' links open an assistant.
   if (hashParam("open") === "quick-setup") {
@@ -354,8 +384,8 @@ const UNREADABLE = {
   ],
   channel_connection: (names) => [
     tx("Channels whose saved tokens cannot be read (they neither receive nor answer): {0}", names),
-    tx("Open Channels and enter the tokens of each again"),
-    ["channels", tx("Channels"), "config:read"],
+    tx("Open Messaging and enter the tokens of each again"),
+    ["channels", tx("Messaging"), "config:read"],
   ],
   sso: () => [tx("The client secret of single sign-on cannot be read (nobody can sign in with it)"), tx("Enter the client secret again in Team and sign-in"), ["team", tx("Team and sign-in"), "security:manage"]],
   console_user: (names) => [
@@ -456,28 +486,28 @@ function alertText(a, days) {
       };
     case "private_alias_missing":
       return {
-        title: tx("Assistants on the alias \"{0}\" have no model that keeps the data in-house", p.alias),
+        title: tx("Assistants with the model type \"{0}\" have no model that keeps the data in-house", typeName(p.alias)),
         meaning: tx("They answer with quotes from your knowledge only, so nothing leaves your network."),
-        action: tx("Connect a model on your network for this alias, or ask whoever manages the server to configure one."),
+        action: tx("Connect a model on your network for this type, or ask whoever manages the server to configure one."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "alias_missing":
       return {
-        title: tx("No model serves the alias \"{0}\": its assistants use the standard models", p.alias),
+        title: tx("No model serves the type \"{0}\": its assistants use the models of the type \"{1}\"", typeName(p.alias), typeName("standard")),
         meaning: p.count > 5 ? plural(p.count - 5, tx("Used by {0} and 1 more.", p.assistants), tx("Used by {0} and {1} more.", p.assistants, num(p.count - 5))) : tx("Used by {0}.", p.assistants),
-        action: tx("Connect a model for this alias, or give these assistants another alias. Only the private alias keeps the data on your network."),
+        action: tx("Connect a model for this type, or give these assistants another type. Only the type \"{0}\" keeps the data on your network.", typeName("private")),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "private_outside_only":
       return {
-        title: tx("No model on your network is left to answer the alias \"{0}\"", p.alias),
+        title: tx("No model on your network is left to answer the type \"{0}\"", typeName(p.alias)),
         meaning: tx("Its questions go to the outside services trusted with private data."),
-        action: tx("Connect a model on your network for this alias, or check its order in AI models."),
+        action: tx("Connect a model on your network for this type, or check its order in AI models."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "private_outside_first":
       return {
-        title: tx("A model outside your network answers the alias \"{0}\" first", p.alias),
+        title: tx("A model outside your network answers the type \"{0}\" first", typeName(p.alias)),
         meaning: tx("By the saved order, its questions go first to an outside service trusted with private data."),
         action: tx("To have a model on your network answer first, move it to the top of the order in AI models."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
@@ -485,28 +515,29 @@ function alertText(a, days) {
     case "model_unreachable":
       return {
         title: tx("The model \"{0}\" cannot be called from this server", p.deployment ?? a.target?.name ?? ""),
-        meaning: tx("This server refuses its address, so it never answers, whatever alias it serves."),
+        meaning: tx("This server refuses its address, so it never answers, whatever type it is used for."),
         action:
           p.fix === "address"
             ? tx("This server never calls this address (for example a cloud metadata service): give the model another address in AI models.")
-            : tx("This server does not call addresses on your network: ask whoever manages the server to set OUTBOUND_ALLOW_PRIVATE_NETWORKS=true."),
+            : tx("This server does not call addresses on your network: ask whoever manages the server to allow it."),
+        technical: p.fix === "address" ? null : "OUTBOUND_ALLOW_PRIVATE_NETWORKS=true",
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "private_model_dropped":
       return {
-        title: tx("The model \"{0}\" is not used for the alias \"{1}\"", p.deployment ?? a.target?.name ?? "", p.alias),
-        meaning: tx("It is outside your network and not marked as trusted with private data, so it never gets the questions of this alias."),
+        title: tx("The model \"{0}\" is not used for the type \"{1}\"", p.deployment ?? a.target?.name ?? "", typeName(p.alias)),
+        meaning: tx("It is outside your network and not marked as trusted with private data, so it never gets the questions of this type."),
         action:
           p.source === "server"
-            ? tx("It is set in the server's configuration: ask whoever manages the server to take it off this alias or, if this provider may receive private data, to mark it as trusted with private data.")
-            : tx("Remove the alias from this model or, if this provider may receive private data, mark it as trusted with private data."),
+            ? tx("It is set in the server's configuration: ask whoever manages the server to take it off this type or, if this provider may receive private data, to mark it as trusted with private data.")
+            : tx("Take this type off the model or, if this provider may receive private data, mark it as trusted with private data."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "model_order_ignored":
       return {
-        title: tx("The saved order of the alias \"{0}\" is not used", p.alias),
+        title: tx("The saved order of the type \"{0}\" is not used", typeName(p.alias)),
         meaning: tx("It leaves no model that can answer now (one may have lost its key), so the usual order answers."),
-        action: tx("Open AI models and check the order of this alias."),
+        action: tx("Open AI models and check the order of this type."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "origin_public_suffix":
@@ -521,8 +552,9 @@ function alertText(a, days) {
       const [title, action, [view, page, perm]] = UNREADABLE[p.kind]?.(names) ?? [tx("Saved keys or secrets cannot be read: {0}", names), tx("Enter them again where they are set"), []];
       return {
         title,
-        meaning: tx("Saved with another server key (SECRET_KEY), for example in a restored backup."),
-        action: tx("{0}, or have whoever manages the server add the previous key as SECRET_KEY_PREVIOUS.", action),
+        meaning: tx("Saved with another server key, for example in a restored backup."),
+        action: tx("{0}, or have whoever manages the server add the previous key.", action),
+        technical: "SECRET_KEY, SECRET_KEY_PREVIOUS",
         link: view && allowed(perm) ? [`#/${view}`, page] : null,
       };
     }
@@ -768,7 +800,7 @@ function usageDetails(usage, models, days, exportFrom) {
     h("p", { class: "muted small", text: tx("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.") }),
     h(
       "table",
-      { class: "stacked" },
+      { class: "stacked model-types" },
       headRow(tx("Type"), tx("Models (in the order they take over)")),
       h(
         "tbody",
@@ -778,7 +810,7 @@ function usageDetails(usage, models, days, exportFrom) {
             "tr",
             { "data-id": m.alias },
             h("td", {}, aliasName(m.alias)),
-            h("td", { "data-label": tx("Models (in the order they take over)") }, m.deployments.flatMap((d) => [h("span", { class: `badge as-is ${d.available ? "ok" : ""}`, title: d.available ? tx("available") : tx("not configured"), text: `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}` }), " "])),
+            h("td", { "data-label": tx("Models (in the order they take over)") }, m.deployments.flatMap((d) => [modelMark(d), " "])),
           ),
         ),
       ),
@@ -788,6 +820,15 @@ function usageDetails(usage, models, days, exportFrom) {
 
 /** A model of an alias in words: the quotes-only mode by its meaning, one connected here by its model, others by name and model. */
 const deploymentName = (d) => (d.model === "extractive" ? tx("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
+
+/** A model in its type's row; one that is skipped says why in words, not only by its colour. */
+const modelMark = (d) =>
+  h(
+    "span",
+    { class: `badge as-is${d.available ? " ok" : ""}`, title: d.available ? tx("available") : null },
+    `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}`,
+    d.available ? srOnly(`, ${tx("available")}`) : ` · ${tx("not configured")}`,
+  );
 
 /** Getting started: what is still missing before visitors get good answers. Hidden once everything is done. */
 async function setupCard(models) {

@@ -414,7 +414,7 @@ describe.skipIf(!DB)("second readiness review: API (postgres)", () => {
     // It waits for the delete (without the lock it would store at once).
     const waits = async () => {
       for (let i = 0; i < 150; i++) {
-        const [x] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%INSERT INTO readiness_confirmations%'`;
+        const [x] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%INSERT INTO readiness_confirmations%'`;
         if (x!.n > 0) return "waits";
         await new Promise((r) => setTimeout(r, 20));
       }

@@ -58,7 +58,7 @@ export const GROUPS: readonly Group[] = withBuilt([
     label: msg("Deploy"),
     pages: [
       { id: "widgets", title: msg("Widgets"), icon: menuIcon("widgets"), perm: "config:read" },
-      { id: "channels", title: msg("Channels"), icon: menuIcon("channels"), perm: "config:read" },
+      { id: "channels", title: msg("Messaging"), icon: menuIcon("channels"), perm: "config:read" },
       { id: "webhooks", title: msg("Webhooks"), icon: menuIcon("webhooks"), perm: "config:read" },
     ],
   },

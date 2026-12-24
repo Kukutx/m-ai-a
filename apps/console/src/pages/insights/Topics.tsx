@@ -19,6 +19,7 @@ import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
+import { LongText } from "../../shell/LongText";
 import { actionName, isOne } from "../../words";
 import { ShowAll, useFirstRows } from "./firstRows";
 import { problemTone, reportFor, reportLine, topicName, topicProblems } from "./insightsText";
@@ -118,7 +119,9 @@ function Outline({ points, title }: { points: readonly string[]; title: string }
     <>
       <ul id={id} className="list-disc ps-5 text-sm wrap-anywhere">
         {(all ? points : points.slice(0, FIRST_POINTS)).map((o, j) => (
-          <li key={j}>{o}</li>
+          <li key={j}>
+            <LongText>{o}</LongText>
+          </li>
         ))}
       </ul>
       {points.length > FIRST_POINTS ? (
@@ -179,17 +182,23 @@ function Report({ report: r, days }: { report: TopicReport; days: number }) {
                     {/* No name for roles that cannot read conversations when the name is a visitor's question. Visitors'
                         words break a long one (an address) anywhere, so it never sets the table's width. */}
                     <strong dir="auto" className={topic.name ? "font-semibold wrap-anywhere" : "font-semibold wrap-anywhere text-muted-foreground"}>
-                      {topicName(t, topic, i)}
+                      <LongText>{topicName(t, topic, i)}</LongText>
                     </strong>
                     {topic.examples.length ? (
                       <p dir="auto" className="text-sm wrap-anywhere text-muted-foreground">
-                        {topic.examples
-                          .slice(0, 3)
-                          .map((e) => `“${e}”`)
-                          .join(" · ")}
+                        <LongText>
+                          {topic.examples
+                            .slice(0, 3)
+                            .map((e) => `“${e}”`)
+                            .join(" · ")}
+                        </LongText>
                       </p>
                     ) : null}
-                    {topic.relatedDocuments.length ? <p className="text-sm">{t("Closest docs: {0}", topic.relatedDocuments.map((d) => d.title).join(", "))}</p> : null}
+                    {topic.relatedDocuments.length ? (
+                      <p className="text-sm wrap-anywhere">
+                        <LongText>{t("Closest docs: {0}", topic.relatedDocuments.map((d) => d.title).join(", "))}</LongText>
+                      </p>
+                    ) : null}
                   </div>
                 ),
               },
@@ -222,7 +231,9 @@ function Report({ report: r, days }: { report: TopicReport; days: number }) {
                 cell: ({ topic }) =>
                   topic.suggestion ? (
                     <div dir="auto" className={`flex flex-col gap-1 ${SHARE.article}`}>
-                      <strong className="font-semibold wrap-anywhere">{`${topic.suggestion.action === "update" ? t("Update") : t("Write")}: ${topic.suggestion.title}`}</strong>
+                      <strong className="font-semibold wrap-anywhere">
+                        <LongText>{`${topic.suggestion.action === "update" ? t("Update") : t("Write")}: ${topic.suggestion.title}`}</LongText>
+                      </strong>
                       {topic.suggestion.outline.length ? <Outline points={topic.suggestion.outline} title={topic.suggestion.title} /> : null}
                     </div>
                   ) : (
