@@ -12,7 +12,7 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createSource, createTenant, insertAdminKey } from "../src/db/store.js";
+import { createSource, createTenant, getAssistant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { apiScopeKey } from "../src/knowledge/apiSyncState.js";
@@ -23,7 +23,8 @@ import { articleFromAkn, articleFromHtml, italianLawReferences, linkedRequest, N
 import { messages } from "../src/i18n/messages.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "../src/models/types.js";
+import { ModelError, type ChatChunk, type ChatModel, type ChatRequest, type SourcePassage } from "../src/models/types.js";
+import { answerOnce } from "../src/runs/answer.js";
 import { carryEarlierLaw, earlierLawRequests, LAW_TOOL, lawPassage, lawPassageWhole, lawToolDef, useLawProvider, type EarlierTurn } from "../src/runs/lawArticles.js";
 import { LawHold, lawChecked, lawUnitVerdict } from "../src/runs/lawCheck.js";
 import { createServices } from "../src/services.js";
@@ -804,7 +805,8 @@ describe.skipIf(!DB)("law texts in answers (postgres)", () => {
     const conv = conversation ?? ((await json(req("POST", "/v1/conversations", { token, body: {} }), 201)).id as string);
     const r = await json(req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content } }), 202);
     if (stop) {
-      for (let i = 0; i < 400 && !model.streaming; i++) await new Promise((ok) => setTimeout(ok, 10));
+      for (const end = Date.now() + 15_000; !model.streaming; await new Promise((ok) => setTimeout(ok, 10)))
+        if (Date.now() > end) throw new Error("the model never began its answer");
       await new Promise((ok) => setTimeout(ok, 300));
       await req("POST", `/v1/runs/${r.run.id}/cancel`, { token });
     }
@@ -957,6 +959,45 @@ describe.skipIf(!DB)("law texts in answers (postgres)", () => {
     expect(next.message.citations.some((c) => c.url?.startsWith(PAGE_10BIS))).toBe(true);
     const [row] = await sql<{ law_reads: number }[]>`SELECT law_reads FROM conversations WHERE id = ${first.conv}`;
     expect(row!.law_reads).toBe(1);
+  });
+
+  it("leaves whole what an answer outside a conversation quotes when the model fails, as a widget answer does", async () => {
+    const [{ tenant_id: tenantId }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM assistants WHERE id = ${assistantId}`;
+    const pages = await createSource(sql, tenantId, { name: "Pagine", type: "manual", description: "", url: null, access: ["public"], maxPages: 100 });
+    const words = "Lo sportello del protocollo riceve il martedì mattina. Gli atti pubblicati si leggono su normattiva.it.";
+    await upsertDocument({ sql, log: createLogger("silent"), embeddings: null, allowPrivate: true }, { id: pages.id, tenant_id: tenantId, access: ["public"] }, { externalId: "p", title: "Sportello del protocollo", url: `${ORIGIN}/protocollo`, content: words });
+    const failing = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    /** What the model writes, with a call of a tool, before it fails; "": it fails at once. */
+    let before = "";
+    const down: ChatModel = {
+      id: "down",
+      provider: "test",
+      model: "down",
+      available: () => true,
+      async *stream(req) {
+        if (!before || req.messages.at(-1)!.role === "tool") throw new ModelError("connection refused", true);
+        yield { type: "text", text: before };
+        yield { type: "tool_call", call: { id: "tu_law", name: LAW_TOOL, input: { articles: [{ act_kind: "legge", act_number: "241", act_year: 1990, article: "10-bis" }] } } };
+      },
+    };
+    failing.register(down, ["standard"]);
+    await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [pages.id], lawSources: { ...DEFAULT_LAW_SOURCES, enabled: true } }, 200);
+    try {
+      const assistant = (await getAssistant(sql, tenantId, assistantId))!;
+      const answer = () => answerOnce({ sql, models: failing, log: createLogger("silent") }, { tenantId, assistant, question: "Quando riceve lo sportello del protocollo?", access: ["public"] });
+      const r = await answer();
+      expect(r.quotes).toBe(true);
+      expect(r.answer).toContain(words);
+      // It fails only after a tool call: what it had written, an article nobody read included, is not among the quotes.
+      before = "Secondo l'art. 99 della legge 241/1990 lo sportello riceve entro 30 giorni.";
+      const late = await answer();
+      expect(late.quotes).toBe(true);
+      expect(late.answer).toContain(words);
+      expect(late.answer).not.toContain("art. 99");
+      expect(late.answer).not.toContain("30 giorni");
+    } finally {
+      await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [] }, 200);
+    }
   });
 
   it("shows a follow-up that carries the law the passages found and the carried article, never the lists' totals", async () => {

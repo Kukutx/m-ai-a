@@ -143,7 +143,7 @@ describe.skipIf(!DB)("help center (postgres)", () => {
     // Browsing: by title, in pages.
     const page1 = await json(req("GET", "/v1/help/articles?limit=2", { token }));
     expect(page1.items.map((a: { title: string }) => a.title)).toEqual(["Backups", "Getting started"]);
-    expect(page1.nextCursor).toBe("2");
+    expect(page1.nextCursor).toEqual(expect.any(String));
     const page2 = await json(req("GET", `/v1/help/articles?limit=2&cursor=${page1.nextCursor}`, { token }));
     expect(page2).toEqual({ items: [expect.objectContaining({ title: "Invoices", collectionId: billing })], nextCursor: null });
     const inGuides = await json(req("GET", `/v1/help/articles?collection=${guides}`, { token }));
@@ -175,6 +175,57 @@ describe.skipIf(!DB)("help center (postgres)", () => {
     const row = after.items.find((a: { id: string }) => a.id === id);
     expect(row.snippet).not.toContain("work email");
     expect((await json(req("GET", `/v1/help/articles/${id}`, { token }))).content).not.toContain("work email");
+  });
+
+  it("goes on from where the page ended, also when articles were added or removed meanwhile", async () => {
+    await admin("PATCH", `/widgets/${widgetId}`, { features: { helpCenter: true } });
+    expect((await configOf(true)).features.helpCenter).toBe(true);
+    const token = await session();
+    const { id: assistantId, sourceIds } = (await admin("GET", "/assistants")).find((a: { name: string }) => a.name === "Help");
+    const source = await admin("POST", "/sources", { name: "Paging", type: "manual" }, 201);
+    await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [...sourceIds, source.id] });
+    const put = async (title: string, externalId = title) => (await admin("PUT", `/sources/${source.id}/documents`, { externalId, title, content: `About ${externalId}.` })).id as string;
+    type Page = { items: { id: string; title: string }[]; nextCursor: string | null };
+    const read = (query: string, status = 200): Promise<Page> => json(req("GET", `/v1/help/articles?collection=${source.id}&${query}`, { token }), status);
+    const titles = (p: Page) => p.items.map((a) => a.title);
+    try {
+      for (const t of ["Città", "alfa", "Echo", "Beta", "delta", "Fox"]) await put(t);
+      const first = await read("limit=2");
+      expect(titles(first)).toEqual(["alfa", "Beta"]);
+      // One comes before the page's end; then both of the page are gone: each time the next page is the same.
+      await put("Aaa");
+      expect(titles(await read(`limit=2&cursor=${first.nextCursor}`))).toEqual(["Città", "delta"]);
+      for (const { id } of first.items) await admin("DELETE", `/sources/${source.id}/documents/${id}`, undefined, 204);
+      const second = await read(`limit=2&cursor=${first.nextCursor}`);
+      expect(titles(second)).toEqual(["Città", "delta"]);
+      expect(await read(`limit=2&cursor=${second.nextCursor}`)).toMatchObject({ items: [{ title: "Echo" }, { title: "Fox" }], nextCursor: null });
+      // A count, the cursor given before 1.0.59, still gets a page, and the next ones go on from it.
+      const counted = await read("limit=2&cursor=1");
+      expect(titles(counted)).toEqual(["Città", "delta"]);
+      expect(titles(await read(`limit=2&cursor=${counted.nextCursor}`))).toEqual(["Echo", "Fox"]);
+
+      // The same title, in capitals or not: each article once.
+      const same = [await put("Orari", "one"), await put("ORARI", "two"), await put("orari", "three")].sort();
+      const seen: string[] = [];
+      let at = "";
+      for (let n = 0; n < 20; n++) {
+        const p = await read(`limit=1${at && `&cursor=${at}`}`);
+        seen.push(...p.items.map((a) => a.id));
+        if (!p.nextCursor) break;
+        at = p.nextCursor;
+      }
+      expect(seen).toHaveLength(8);
+      expect(seen.slice(-3)).toEqual(same);
+
+      // A cursor made up is only compared with what the visitor may read: from the very start, nothing of the staff's.
+      const start = await json(req("GET", "/v1/help/articles?limit=50&cursor=.a", { token }), 200);
+      expect(titles(start)).toContain("Getting started");
+      expect(titles(start)).not.toContain("Salary bands");
+      // One that is no cursor (the last names a character no title can have) is refused.
+      for (const wrong of ["next", "1234567", "a.b.c", "AA.doc_x"]) await read(`cursor=${wrong}`, 400);
+    } finally {
+      await admin("DELETE", `/sources/${source.id}`, undefined, 204);
+    }
   });
 
   it("searches at most `limit` articles: the query's own first, the search glossary's only in places left free", async () => {

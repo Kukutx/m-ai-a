@@ -18,14 +18,25 @@ const addMessages = (id, count, { ago = 3600, text = (i) => `Messaggio ${i + 1} 
 
 const bodyOf = (page) => page.locator(".ga-body");
 const scrollTo = (page, top) =>
-  bodyOf(page).evaluate((b, t) => {
-    b.style.scrollBehavior = "auto";
-    b.scrollTop = t;
-  }, top);
+  bodyOf(page).evaluate(
+    (b, t) =>
+      new Promise((done) => {
+        b.style.scrollBehavior = "auto";
+        const before = b.scrollTop;
+        // The chat has seen the scroll too (its listener is older): on a slow machine a message could come before that.
+        b.addEventListener("scroll", () => done(), { once: true, passive: true });
+        b.scrollTop = t;
+        if (b.scrollTop === before) done();
+      }),
+    top,
+  );
 /** How far the end of the conversation is below the view. */
 const belowEnd = (page) => bodyOf(page).evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight);
 /** Where the element that holds `text` starts, on screen. */
 const topOf = (page, text) => page.locator(".ga-msg", { hasText: text }).first().evaluate((e) => Math.round(e.getBoundingClientRect().top));
+
+/** The notice that the team closed the request, in the chat: the same words are read out too, in a line of their own. */
+const closedLine = (panel) => panel.locator(".ga-system").filter({ hasText: "Richiesta chiusa." });
 
 /** The tab left for another one (`hidden`), or shown again. */
 const turn = (page, hidden) =>
@@ -111,10 +122,13 @@ test("a message from the team leaves who reads further up where they are; a butt
   await expect(two).toBeHidden();
   // The visitor's own message goes to the end, from wherever they read.
   await scrollTo(page, 300);
+  const taken = page.waitForResponse((r) => r.request().method() === "POST" && /\/messages$/.test(r.url()));
   await panel.getByRole("textbox").fill("Grazie mille.");
   await panel.getByRole("textbox").press("Enter");
   await expect(panel.locator(".ga-msg-user", { hasText: "Grazie mille." })).toBeInViewport();
   await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  // On the server before the clean-up deletes the conversation.
+  await taken;
 });
 
 test("a long conversation opened again is at its end at once, without running through all of it", async ({ page, request }) => {
@@ -346,26 +360,47 @@ test("what another tab asked shows when this one is shown again, and moves nothi
   await expect(panel.locator(".ga-msg")).toHaveCount(24);
 });
 
+test("two tabs side by side: what one asks shows in the other too, with its answer, and moves nothing there", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await addMessages(id, 20);
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await expect(panel.getByText("Messaggio 20 della")).toBeVisible();
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  const reading = await topOf(page, "Messaggio 20 della");
+  const other = await page.context().newPage();
+  const { panel: there } = await openChat(other, w.widget.id);
+  await expect(there.getByText("Messaggio 20 della")).toBeVisible();
+  await there.getByRole("textbox").fill("Quando apre lo sportello?");
+  await there.getByRole("textbox").press("Enter");
+  const asked = panel.locator(".ga-msg-user", { hasText: "Quando apre lo sportello?" });
+  await expect(asked).toHaveCount(1);
+  await expect(panel.locator(".ga-msg-assistant .ga-meta time").last()).toBeAttached();
+  await expect.poll(async () => (await panel.locator(".ga-msg").last().textContent()) === (await there.locator(".ga-msg").last().textContent())).toBe(true);
+  expect(await topOf(page, "Messaggio 20 della")).toBe(reading);
+});
+
 test("a person answered and closed, then another tab asked the assistant: shown again, this one has it all in the same order", async ({ page, request }) => {
   w = await handoffWidget(request);
-  // What a person writes reaches a tab whose stream is open.
-  const following = (p) => p.waitForResponse(/\/conversations\/[^/]+\/events$/);
-  const here = following(page);
   const { panel, id } = await talk(page, w);
-  await here;
   await turn(page, true);
+  // The person writes after the other tab has read the conversation, before its stream is open.
   const other = await page.context().newPage();
-  const second = following(other);
+  let open;
+  const written = new Promise((r) => (open = r));
+  await other.route("**/v1/conversations/*/events", async (route) => (await written, route.continue()));
   const { panel: there } = await openChat(other, w.widget.id);
-  await second;
+  await expect(there.locator(".ga-msg-assistant")).toBeVisible();
   const say = async (text) => (await there.getByRole("textbox").fill(text), await there.getByRole("textbox").press("Enter"));
   await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, sono dell'ufficio." });
+  open();
   await expect(there.locator(".ga-msg-person")).toBeVisible();
   const taken = page.context().waitForEvent("response", (r) => r.request().method() === "POST" && /\/messages$/.test(r.url()));
   await say("Grazie mille");
   await taken;
   await w.admin("POST", `/conversations/${id}/release`, { resolve: true });
-  await expect(there.getByText("Richiesta chiusa.")).toBeVisible();
+  await expect(closedLine(there)).toBeVisible();
   await say("Quando apre lo sportello?");
   await expect(there.locator(".ga-msg-assistant:not(.ga-msg-person) .ga-meta time")).toHaveCount(2, { timeout: 15_000 });
   await turn(page, false);
@@ -374,6 +409,44 @@ test("a person answered and closed, then another tab asked the assistant: shown 
   expect(stored).toEqual([2, 3, 4, 5, 6]);
   await expect.poll(() => order(panel)).toEqual(stored);
   await expect(panel.locator(".ga-msg")).toHaveCount(8);
+});
+
+test("another tab asked the assistant, then a person answered and closed: shown again, this one has it all in the same order", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await turn(page, true);
+  const other = await page.context().newPage();
+  const { panel: there } = await openChat(other, w.widget.id);
+  await expect(there.locator(".ga-msg-assistant")).toBeVisible();
+  await there.getByRole("textbox").fill("Quando apre lo sportello?");
+  await there.getByRole("textbox").press("Enter");
+  await expect(there.locator(".ga-msg-assistant .ga-meta time")).toHaveCount(2, { timeout: 15_000 });
+  await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, sono dell'ufficio." });
+  await expect(there.locator(".ga-msg-person")).toBeVisible();
+  await w.admin("POST", `/conversations/${id}/release`, { resolve: true });
+  await expect(closedLine(there)).toBeVisible();
+  // How far the end is below the view, at each frame once all of it is here.
+  await bodyOf(page).evaluate((b) => {
+    window.seen = [];
+    const look = () => {
+      if (b.querySelectorAll(".ga-msg").length === 7) window.seen.push(b.scrollHeight - b.scrollTop - b.clientHeight);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await turn(page, false);
+  const order = (p) => p.locator(".ga-msg").allTextContents().then((all) => ["Quando apre lo sportello?", "Risponde ", "Buongiorno, sono", "Richiesta chiusa."].map((x) => all.findIndex((m) => m.includes(x))));
+  expect(await order(there)).toEqual([2, 4, 5, 6]);
+  await expect.poll(() => order(panel)).toEqual([2, 4, 5, 6]);
+  await expect(panel.locator(".ga-msg")).toHaveCount(7);
+  await expect(closedLine(panel)).toBeInViewport();
+  await page.waitForFunction(() => window.seen.length > 30);
+  const seen = await page.evaluate(() => window.seen.map(Math.round));
+  // As after a reload: the same order, the same place, from the first frame.
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await expect.poll(() => order(panel)).toEqual([2, 4, 5, 6]);
+  await expect.poll(async () => [Math.round(await belowEnd(page))]).toEqual([...new Set(seen)]);
 });
 
 test("after a short message of another tab the end is still in view: the team's reply comes into view", async ({ page, request }) => {

@@ -206,9 +206,9 @@ test.describe("the Overview in the new console", () => {
     await page.goBack();
     await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
 
-    // The models behind each alias, folded as in the classic console.
+    // The models behind each type, by the name people see, folded as in the classic console.
     await page.getByText("Model types", { exact: true }).click();
-    await expect(page.getByRole("list", { name: "Model types" }).or(page.getByRole("table", { name: "Model types" })).first()).toContainText("standard");
+    await expect(page.getByRole("list", { name: "Model types" }).or(page.getByRole("table", { name: "Model types" })).first()).toContainText("Standard");
     await expectScreenOk(page);
   });
 

@@ -3,7 +3,7 @@
 // requests; a tab shown again, a connection that is back and a dialog that closes read at once; Overview and Conversations
 // follow in place. Nothing moves under what one reads, types, points at or has the focus on; signed out, nothing is asked,
 // and a server that refuses is asked less and less.
-import { allowConsoleError, expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, openPage, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 test.use({ viewport: { width: 1526, height: 790 } });
 
@@ -35,13 +35,13 @@ async function visitor(request, title) {
   return { id, asks: () => post(`/v1/conversations/${id}/handoff`, { reason: "Vorrei parlare con una persona" }, token), writes: (content) => post(`/v1/conversations/${id}/messages`, { content }, token) };
 }
 /** Requests waiting already, `minutes` ago, so that a list is long; written to the database, which tells no one. */
-async function waitingAlready(n, { handoff = true, minutes = 600 } = {}) {
+async function waitingAlready(n, { handoff = true, minutes = 600, now = false } = {}) {
   const ids = [];
   await withTestDatabase(async (sql) => {
     const [w] = await sql`SELECT w.id, w.tenant_id, w.assistant_id FROM widgets w WHERE w.id = ${seed().widgetId}`;
     for (let i = 0; i < n; i++) {
       const id = `conv_E2ELIVE${Date.now().toString(36)}${i}`.toUpperCase().replace("CONV", "conv");
-      const at = new Date(Date.now() - (minutes - i) * 60_000);
+      const at = new Date(Date.now() - (now ? 0 : (minutes - i) * 60_000));
       await sql`INSERT INTO conversations ${sql({ id, tenant_id: w.tenant_id, assistant_id: w.assistant_id, widget_id: w.id, subject_id: `anon:${id}`, subject_kind: "anonymous", title: `Richiesta in lista ${i + 1}`, created_at: at, updated_at: at, ...(handoff ? { handoff_at: at, handoff_notified_at: at, handoff_reason: "Chiede una persona" } : {}) })}`;
       made.push(id);
       ids.push(id);
@@ -631,6 +631,20 @@ test("a press on a view counts also when its number changes before the button is
   await expect(row(page, id)).toBeVisible();
 });
 
+for (const [what, asks, left] of [["changes", true, "2"], ["goes, nobody waiting any more", false, ""]])
+  test(`a press on the menu's number counts also when it ${what} before the button is let go`, async ({ page, request }) => {
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE handoff_at IS NOT NULL`);
+    const [id] = await waitingAlready(1);
+    await signInAs(page, "agent");
+    await page.goto("/admin/#/conversations");
+    const number = page.locator('.nav [data-view="inbox"] .nav-count > [aria-hidden]');
+    await expect(number).toHaveText("1");
+    await page.waitForTimeout(2200);
+    await pressedMeanwhile(page, number, /\/v1\/admin\/conversations\?.*limit=200/, async () => (asks ? (await visitor(request)).asks() : takenBy(request, id)));
+    await expect(page).toHaveURL(/#\/inbox/);
+    await expect(number).toHaveText(left);
+  });
+
 test("a press on a figure of Overview counts also when it changes before the button is let go", async ({ page, request }) => {
   await waitingAlready(1, { minutes: 90 });
   await signInAs(page, "analyst");
@@ -871,6 +885,30 @@ test("Overview's figures and «Needs attention» follow, in place: nothing else 
   await expect(waiting.getByRole("link")).toBeFocused();
 });
 
+test("Overview is drawn again whole every ten minutes while the focus rests on the menu's button it was opened with, not while it is on the page", async ({ page }) => {
+  await page.clock.install();
+  await signInAs(page, "analyst");
+  await openPage(page, "conversations");
+  await openPage(page, "overview");
+  await expect(page.locator(".nav [data-view=overview]")).toBeFocused();
+  let whole = 0;
+  page.on("request", (r) => /\/v1\/admin\/usage\b/.test(r.url()) && whole++);
+  // In steps shorter than a minute: at every minute the figures alone are read, and the page looks at the rest in between.
+  const minutes = async (n) => {
+    for (let i = 0; i < 3 * n; i++) {
+      await page.clock.fastForward(20_000);
+      await page.waitForTimeout(300);
+    }
+  };
+  await minutes(12);
+  expect(whole).toBeGreaterThan(0);
+  await expect(page.locator(".nav [data-view=overview]")).toBeFocused();
+  await shownIn(page).locator(".figures a.kpi").first().focus();
+  whole = 0;
+  await minutes(12);
+  expect(whole).toBe(0);
+});
+
 test.describe("Conversations", () => {
   const rows = (page) => shownIn(page).locator(".cv-list tbody tr:not([hidden])");
   const open = async (page, hash = "#/conversations") => {
@@ -983,12 +1021,16 @@ test.describe("Conversations", () => {
     await open(page);
     // Read again once its stream is open; and what was read less than two seconds ago is not read again when looked at.
     await page.waitForTimeout(2200);
-    await waitingAlready(120, { handoff: false, minutes: 200 });
-    await page.waitForTimeout(2200);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    // Newer than any other there, as in use: a conversation of an earlier test file may be newer than an hour.
+    await waitingAlready(120, { handoff: false, now: true });
     const more = shownIn(page).getByRole("button", { name: "Load more" });
     const listed = async () => (await rows(page).locator(".cv-title").allTextContents()).filter((t) => t.startsWith("Richiesta in lista")).length;
-    await expect.poll(listed, { timeout: SOON }).toBeGreaterThan(120);
+    // Looked at until it has read: on a slow machine the reading before may have ended less than two seconds ago.
+    const looked = async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      return listed();
+    };
+    await expect.poll(looked, { timeout: SOON + 6000, intervals: [2200] }).toBeGreaterThan(120);
     while (await more.isVisible()) {
       const n = await rows(page).count();
       await more.click();
@@ -1012,5 +1054,25 @@ test.describe("Conversations", () => {
     const listed = all.filter((t) => t.startsWith("Richiesta in lista"));
     expect(new Set(listed).size).toBe(70);
     expect(listed).toHaveLength(70);
+  });
+
+  test("«Load more» goes on when somebody else deleted the last row, after the list kept up by itself", async ({ page, request }) => {
+    const ids = await waitingAlready(70, { handoff: false });
+    await signInAs(page, "agent");
+    await open(page);
+    const v = await visitor(request, "Arrivata prima di altre");
+    await v.asks();
+    await expect(rows(page).first()).toContainText("Arrivata prima di altre", { timeout: SOON + 4000 });
+    const number = (text) => Number(/^Richiesta in lista (\d+)/.exec(text)?.[1]);
+    const last = number(await rows(page).last().locator(".cv-title").textContent());
+    expect(last).toBeGreaterThan(1);
+    // In the database, so that no event tells of it.
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${ids[last - 1]}`);
+    await shownIn(page).getByRole("button", { name: "Load more" }).click();
+    const missing = async () => {
+      const here = new Set((await rows(page).locator(".cv-title").allTextContents()).map(number));
+      return ids.map((_, i) => i + 1).filter((n) => n !== last && !here.has(n));
+    };
+    await expect.poll(missing).toEqual([]);
   });
 });

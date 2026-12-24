@@ -14,6 +14,7 @@ type Failed = NonNullable<Extract<SessionState, { status: "loading" }>["failed"]
 
 const WORDS: Record<Failed, readonly [title: string, text: string]> = {
   open: [msg("The console could not be opened"), msg("Check the connection and try again.")],
+  busy: [msg("The console could not be opened"), msg("The server is busy. Try again in a moment.")],
   "two-sessions": [
     msg("The console could not be opened"),
     msg("This browser holds two console sessions, and the server cannot tell which one is yours. Clear this site's cookies, then try again."),

@@ -5,6 +5,10 @@
 // while it is held. The browser is ahead of this script, so while the page moves the place noted is short of the edge, by as
 // much as the page is fast: a sudden turn holds the menu that much longer, and does not make it jump. Once the page rests,
 // it is exact.
+// A menu that folds to its icons, opens or gets another width (side.js) gets taller or shorter, and so does the page beside
+// it: meanwhile it is held in the window by its foot, where the button and the account are, and its place is worked out anew in
+// every frame, from where its foot was before the first change (holdMenu) and how tall it is now, by nothing else: cut short or
+// turned back at any moment, it is where it has to be.
 // packages/ui/src/lib/moving-menu.ts is the new console's copy.
 // The phone's drawer scrolls by itself, with a shade while there is more of it below (data-more).
 /** The page rests, where the browser does not say so (scrollend): ms without a scroll. */
@@ -13,6 +17,8 @@ const REST = 200;
 const SETTLED = 350;
 /** The blank under the account card. */
 const BLANK = 8;
+/** Held while it folds, opens or gets another width, and until nothing of it has changed for this many frames: the page beside it may follow a little later. */
+const STILL = 6;
 
 const drawer = (menu) => getComputedStyle(menu).position === "fixed";
 
@@ -28,6 +34,10 @@ export function showCurrent() {
   else if (at.bottom > box.bottom - shade) menu.scrollTop += at.bottom - box.bottom + shade;
 }
 
+const between = (least, n, most) => Math.max(least, Math.min(n, most));
+
+/** Called just before the menu's form or width changes: nothing where there is no menu beside the page. */
+export let holdMenu = () => {};
 let stop = null;
 /** Watches the menu just drawn. */
 export function mountMenu() {
@@ -39,42 +49,83 @@ export function mountMenu() {
   const on = (target, type, what) => target.addEventListener(type, what, { passive: true, signal: stop.signal });
   let [rest, last, pace, moves, timer] = [0, scrollY, 0, false, 0];
   let [reached, settled] = [null, 0];
+  /** While it is held: where its foot was in the window before the first change. */
+  let [held, frame, still, size] = [null, 0, 0, ""];
 
-  const put = (at) => {
-    if (Math.abs(at - rest) < 0.5) return;
+  const put = (at, least = 0.5) => {
+    if (Math.abs(at - rest) < least) return;
     rest = at;
     column.style.setProperty("--side-at", `${at}px`);
   };
   /** Notes where the menu is in its column; `step` is the page's last move, 0 at rest. */
   const note = (step) => {
+    if (held !== null) return;
     // The page's speed, step by step; it fades over a few steps, as the browser may be some ahead when the page turns.
     pace = step && Math.max(Math.abs(step), 0.7 * pace);
-    if (!moves) return put(0);
     const [c, { height }, spare] = [column.getBoundingClientRect(), menu.getBoundingClientRect(), 2 * pace];
     let at = rest;
     // Held with its foot at the window's bottom, or with its top at the window's top.
     if (step >= 0) at = Math.max(at, innerHeight - height - c.top - spare);
     if (step <= 0) at = Math.min(at, spare - c.top);
-    put(Math.max(0, Math.min(at, c.height - height)));
+    put(moves ? Math.max(0, Math.min(at, c.height - height)) : 0);
   };
 
+  /**
+   * The menu held in the window, as tall as it is now: its foot stays where it was, never higher than the window's bottom, and
+   * its top goes, never lower than the window's; nor out of its column: at the page's top it is the foot that goes.
+   */
+  const place = (height, c = column.getBoundingClientRect()) => {
+    const top = between(innerHeight - height, held - height, 0);
+    put(between(0, top - c.top, c.height - height), 0);
+    column.style.setProperty("--side-top", `${top}px`);
+  };
   const measure = () => {
     if (drawer(menu)) {
+      letGo();
       moves = false;
       column.removeAttribute("data-moves");
       menu.toggleAttribute("data-more", menu.scrollTop + menu.clientHeight < menu.scrollHeight - BLANK - 1);
       return;
     }
-    const height = menu.getBoundingClientRect().height;
+    const { height } = menu.getBoundingClientRect();
     moves = height > innerHeight + 0.5;
     column.style.setProperty("--side-h", `${height}px`);
     column.toggleAttribute("data-moves", moves);
+    if (held !== null) place(height);
+    else note(0);
+  };
+  const letGo = () => {
+    if (held === null) return;
+    cancelAnimationFrame(frame);
+    held = null;
+    column.removeAttribute("data-turns");
     note(0);
+  };
+  /** One frame of a menu that is held. */
+  const turn = () => {
+    measure();
+    if (held === null) return;
+    const now = `${menu.getBoundingClientRect().height} ${column.getBoundingClientRect().width}`;
+    still = now === size ? still + 1 : 0;
+    size = now;
+    if (still < STILL) frame = requestAnimationFrame(turn);
+    else letGo();
+  };
+  holdMenu = () => {
+    if (drawer(menu)) return;
+    still = 0;
+    if (held !== null) return;
+    held = menu.getBoundingClientRect().bottom;
+    measure();
+    column.toggleAttribute("data-turns", true);
+    frame = requestAnimationFrame(turn);
   };
 
   on(window, "scroll", () => {
-    note(scrollY - last);
+    const step = scrollY - last;
     last = scrollY;
+    if (held !== null) return measure();
+    note(step);
     if ("onscrollend" in window) return;
     clearTimeout(timer);
     timer = setTimeout(note, REST, 0);
@@ -94,6 +145,7 @@ export function mountMenu() {
   };
   on(menu, "focusin", ({ target }) => {
     if (!moves || !target.matches(":focus-visible")) return;
+    letGo();
     scrollTo({ top: scrollY, behavior: "instant" });
     note(0);
     target.scrollIntoView({ block: "nearest", behavior: "instant" });
@@ -105,13 +157,16 @@ export function mountMenu() {
     }, SETTLED);
   });
   // The person moves the page on themselves: it goes where they take it.
-  const letGo = () => void (reached = null);
-  for (const type of ["wheel", "touchstart", "pointerdown"]) on(window, type, letGo);
-  on(window, "keydown", ({ key }) => key === "Tab" || key === "Shift" || letGo());
-  on(window, "resize", measure);
+  const leave = () => void (reached = null);
+  for (const type of ["wheel", "touchstart", "pointerdown"]) on(window, type, leave);
+  on(window, "wheel", letGo);
+  // (A finger that pulls the menu's edge does not move the page.)
+  on(window, "touchmove", () => document.documentElement.hasAttribute("data-pulling") || letGo());
+  on(window, "keydown", ({ key }) => key === "Tab" || key === "Shift" || leave());
+  on(window, "resize", () => (letGo(), measure()));
   on(menu, "scroll", measure);
   const sizes = new ResizeObserver(measure);
   for (const part of [menu, ...menu.children]) sizes.observe(part);
-  stop.signal.addEventListener("abort", () => (sizes.disconnect(), clearTimeout(timer), clearTimeout(settled)));
+  stop.signal.addEventListener("abort", () => (sizes.disconnect(), cancelAnimationFrame(frame), clearTimeout(timer), clearTimeout(settled), (holdMenu = () => {})));
   measure();
 }

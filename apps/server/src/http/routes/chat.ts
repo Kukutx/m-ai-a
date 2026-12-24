@@ -38,6 +38,7 @@ import {
   getOwnedConversation,
   listMessages,
   listOwnedConversations,
+  pageCursor,
   notClosedAway,
   revokeIdentity,
   setFeedback,
@@ -55,7 +56,7 @@ import { metrics } from "../../lib/metrics.js";
 import { pageUrlOnly, redactPii } from "../../lib/pii.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, privacyAckRequired, requireAckBefore } from "../../lib/privacyAck.js";
 import { lostRunMessage, lostRunSteps, pausedRunMessage, type EndedRun } from "../../runs/executor.js";
-import { postVisitorMessage, recordAck, startAnswer } from "../../runs/ask.js";
+import { nobodyJoined, postVisitorMessage, recordAck, startAnswer } from "../../runs/ask.js";
 import { RunEventInbox } from "../../runs/events.js";
 import { answerQuestion } from "../../runs/inputs.js";
 import { handoffTaken, requestHandoff } from "../../runs/handoff.js";
@@ -325,7 +326,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const items = rows.slice(0, query.limit);
       const body: ConversationList = {
         items: items.map(toConversation),
-        nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null,
+        nextCursor: rows.length > query.limit ? pageCursor(items.at(-1)!) : null,
       };
       return c.json(body);
     },
@@ -450,7 +451,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       // rows are oldest-first; an extra row means there is an older page.
       const hasMore = rows.length > query.limit;
       const items = hasMore ? rows.slice(1) : rows;
-      const body: MessageList = { items: items.map(toMessage), nextCursor: hasMore ? (items[0]?.id ?? null) : null };
+      const body: MessageList = { items: items.map(toMessage), nextCursor: hasMore ? pageCursor(items[0]!) : null };
       return c.json(body);
     },
   );
@@ -1087,7 +1088,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const sess = c.get("session");
       const conv = await ownedConversationOr404(c, param(c, "id"));
       requireAck(c, conv);
-      if (conv.mode !== "human") throw conflictBecause("nobody from the team has joined; ask with POST /v1/conversations/{id}/runs", "assistant_mode", { mode: "assistant" });
+      if (conv.mode !== "human") throw nobodyJoined();
       if (body.attachmentIds?.length && c.get("widget").features.attachmentsToPerson !== true) {
         throw new ApiError(ErrorCode.FilesUnavailable, "files to a person are not enabled for this widget");
       }

@@ -143,6 +143,31 @@ export async function endCookieSessions(tx: Tx, tokens: string[]): Promise<void>
   if (hashes.length) await tx`DELETE FROM console_sessions WHERE carrier = 'cookie' AND token_hash IN ${tx(hashes)}`;
 }
 
+/**
+ * A person's new cookie session, in place of those whose cookies the request carried (`replaces`): they end with this one.
+ * One of the same person, still alive, leaves it the customers' consoles opened from it: whoever writes in one goes on.
+ * They open with the new cookie alone from now on, and never last longer than before nor than the new session.
+ */
+export async function replaceCookieSession(
+  tx: Tx,
+  replaces: string[],
+  userId: string,
+  o: Parameters<typeof createCookieSession>[2] & { idleMinutes: number },
+): Promise<NewCookieSession> {
+  const created = await createCookieSession(tx, { userId }, o);
+  for (const token of replaces) {
+    const before = await findCookieSession(tx, token, o.idleMinutes);
+    if (before?.userId !== userId) continue;
+    // A customer's console being opened on it at this moment is waited for, and moves too.
+    await tx`SELECT 1 FROM console_sessions WHERE token_hash = ${before.tokenHash} FOR UPDATE`;
+    await tx`
+      UPDATE support_sessions SET operator_session = ${sha256(created.token)}, expires_at = LEAST(expires_at, ${created.expiresAt}::timestamptz)
+      WHERE operator_session = ${before.tokenHash} AND operator_id = ${userId}`;
+  }
+  await endCookieSessions(tx, replaces);
+  return created;
+}
+
 /** What a bearer session hands over: the person, and the expiry, method and factor the cookie session inherits. */
 export interface HandedOver {
   userId: string;

@@ -297,11 +297,11 @@ test("Channels: “typing…” in typographic quotes, Save at the dialog's foot
     const text = await form.textContent();
     expect(text).toContain("“typing…”");
     expect(text).not.toMatch(/"typing/);
-    // Its readiness lists the channel's own item (not connected yet), with no «Open Channels»: this is Channels.
+    // Its readiness lists the channel's own item (not connected yet), with no «Open Messaging»: this is Messaging.
     const box = form.locator(".rd-box");
     await expect(box).not.toHaveAttribute("aria-busy", "true");
     await expect(box.locator('[data-check="channel"]')).toBeVisible();
-    await expect(box.getByRole("link", { name: "Open Channels" })).toHaveCount(0);
+    await expect(box.getByRole("link", { name: "Open Messaging" })).toHaveCount(0);
     // Save last, at the foot, after the readiness check.
     expect(await form.evaluate((f) => [...f.children].filter((c) => c.getClientRects().length).at(-1).className)).toContain("form-actions");
     expect(await form.evaluate((f) => !!(f.querySelector(".rd-box").compareDocumentPosition(f.querySelector(".form-actions")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);

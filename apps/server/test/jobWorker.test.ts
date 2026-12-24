@@ -2,7 +2,7 @@
  * The job queue against Postgres: a job that runs long, in a worker whose other lanes keep ticking, runs once and
  * ends as it should; its lock is renewed while it runs, up to the longest run time, when it is left behind.
  */
-import { connect, createServer, type AddressInfo, type Socket } from "node:net";
+import { connect, createServer, type Socket } from "node:net";
 import type { Logger } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createSql, type Sql } from "../src/db/pool.js";
@@ -14,6 +14,8 @@ import { purgeExpired } from "../src/lib/retention.js";
 import { putJobBack } from "./fixtures/finishedJob.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+/** The door to the database, shut and opened again: a port of this file's own, which nothing takes meanwhile. */
+const DOOR_PORT = Number(process.env.JOB_WORKER_TEST_PORT ?? 8934);
 const log = createLogger(process.env.TEST_LOG ?? "silent");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -122,15 +124,14 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
         a.pipe(b);
       }
     });
-    const listen = (at: number) => new Promise<void>((ok) => server.listen(at, "127.0.0.1", ok));
-    await listen(0);
-    const own = (server.address() as AddressInfo).port;
+    const reopen = () => new Promise<void>((ok) => server.listen(DOOR_PORT, "127.0.0.1", ok));
+    await reopen();
     url.hostname = "127.0.0.1";
-    url.port = String(own);
+    url.port = String(DOOR_PORT);
     const through = createSql(url.toString(), 3);
     await through`SELECT 1`;
     const shut = () => (server.close(), open.forEach((s) => s.destroy()));
-    return { through, shut, reopen: () => listen(own), end: async () => (await through.end({ timeout: 1 }).catch(() => {}), shut()) };
+    return { through, shut, reopen, end: async () => (await through.end({ timeout: 1 }).catch(() => {}), shut()) };
   };
   /** A logger that keeps its warnings: what is said, with the fields. */
   const keeping = () => {

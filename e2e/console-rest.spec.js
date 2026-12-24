@@ -58,7 +58,11 @@ test("the audit log on a phone with larger text: closed, an entry says what was 
     await page.setViewportSize({ width: 390, height: 844 });
     await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     const shown = page.locator("section.page:not(.pending)");
+    // The whole list has the same entry first: what follows must act on the search's own.
+    const found = page.waitForResponse((r) => new URL(r.url()).searchParams.get("q") === `Mensa scolastica ${t}`);
     await shown.getByRole("searchbox", { name: "Name or ID of what was changed" }).fill(`Mensa scolastica ${t}`);
+    await found;
+    await expect(shown.locator(".card[aria-busy]")).toHaveCount(0);
     const row = shown.locator("tbody tr").first();
     await expect(row).toContainText(`Mensa scolastica ${t}`);
     // Closed, its title says what was done to what kind of thing, and the line under it which one and when (of today: the
