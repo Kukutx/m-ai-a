@@ -1,9 +1,9 @@
 // A read asked again when the server was too busy to take it, or the connection was lost before its answer.
-// 503 and 508 from what stands in front of the application (a proxy, a shared host with a limit of requests at once) come
-// as a page, not as the API's JSON: the request never reached the application and a moment later it does. An error of the
-// application itself, in JSON, is an answer and is never asked again.
+// 503 and 508 come from what stands in front of the application (a proxy, a shared host with a limit of requests at once):
+// the request never reached the application and a moment later it does. 508 always does, in JSON too (deploy/unavailable).
+// A 503 in JSON is an answer and is never asked again: the application's own, or that of a front that has waited already.
 const WAITS_MS = [400, 1200, 2500];
-const busy = (res) => (res.status === 503 || res.status === 508) && !/json/i.test(res.headers.get("content-type") ?? "");
+const busy = (res) => res.status === 508 || (res.status === 503 && !/json/i.test(res.headers.get("content-type") ?? ""));
 
 /**
  * fetch() for a GET, asked again up to three times while the server is too busy or cannot be reached; the last answer, or

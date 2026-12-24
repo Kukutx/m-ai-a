@@ -121,9 +121,10 @@ export function fetchOnce(url, init, left = null) {
 }
 /**
  * Of a refusal, by its `error`: the server's own, which names its code, and not a page in the place of its answer (a
- * proxy's, a firewall's). Nothing else ends a sign-in.
+ * proxy's, a firewall's), nor `busy`, which refuses nothing: with a 404 it is said for a server that is off
+ * (deploy/unavailable). Nothing else ends a sign-in.
  */
-export const saidByServer = (error) => !!error?.code;
+export const saidByServer = (error) => !!error?.code && error.code !== "busy";
 /** An answer that says nothing of what was asked: the server is busy, or fails. */
 const notNow = (res) => Object.assign(new Error(`HTTP ${res.status}`), { retryAfter: retryAfter(res) });
 
