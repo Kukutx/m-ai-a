@@ -234,7 +234,7 @@ describe("Conversations: one deleted", () => {
   const remove = async (answer: Response) => {
     const real = await vi.importActual<typeof import("../src/session/api")>("../src/session/api");
     const others = api.getMockImplementation()!;
-    api.mockImplementation((path: string, opts?: { method?: string }) => (opts?.method === "DELETE" ? real.api(path, opts) : others(path, opts)));
+    api.mockImplementation((path: string, opts?: Parameters<typeof real.api>[1]) => (opts?.method === "DELETE" ? real.api(path, opts) : others(path, opts)));
     vi.stubGlobal("fetch", vi.fn(async () => answer));
     listed = [conversation({})];
     show(<ConversationsPage />, "/console/conversations");
