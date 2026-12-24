@@ -187,6 +187,17 @@ test.describe("on a phone", () => {
     expect(gap).toBeGreaterThanOrEqual(4);
   });
 
+  for (const text of [1, 1.25])
+    test(`a finger just beside a card's menu still means the menu, the text at ${text * 100} %`, async ({ page }) => {
+      await open(page, "/console/conversations", PHONE, text);
+      const beside = await card(page).getByRole("button", { name: /^More actions/ }).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        return [[x, r.top - 1], [x, r.bottom + 1], [r.left - 1, y], [r.right + 1, y]].map(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+      });
+      expect(beside).toEqual([true, true, true, true]);
+    });
+
   test("the whole card opens its conversation, the menu stays its own, and Export is an icon beside the title", async ({ page }) => {
     await open(page, "/console/conversations", PHONE, 1.25);
     const heading = page.getByRole("heading", { level: 1 });
@@ -208,13 +219,6 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
-    // Just beside its edge, on each side, it is still the menu.
-    const beside = await menu.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
-      return [[x, r.top - 1], [x, r.bottom + 1], [r.left - 1, y], [r.right + 1, y]].map(([x, y]) => el.contains(document.elementFromPoint(x, y)));
-    });
-    expect(beside).toEqual([true, true, true, true]);
     // The card's corner, far from its title.
     const box = await card(page).boundingBox();
     await card(page).click({ position: { x: box.width - 12, y: box.height - 8 } });
