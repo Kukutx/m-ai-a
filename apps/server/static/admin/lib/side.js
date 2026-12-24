@@ -249,8 +249,10 @@ export function mountSide() {
     for (const [name, room] of [["--who-gives", over], ["--names-give", high - tall(now) - over], ["--side-tall", high]]) menu.style.setProperty(name, `${Math.max(0, room)}px`);
   };
   const fold = () => {
+    const was = lent;
     choose({ rail: kept.rail ? undefined : true });
-    settle();
+    // Folded for the help it opens as it was folded, and «Help» stays there.
+    was ? atOnce() : settle();
   };
 
   // ---------------------------------------------------------------- pulled
