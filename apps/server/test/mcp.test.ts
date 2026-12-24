@@ -25,6 +25,8 @@ import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+/** Where the app is served: its address is in its configuration before it listens. */
+const SERVER_PORT = Number(process.env.MCP_TEST_PORT ?? 8936);
 const ORIGIN = "https://app.example";
 const V = "2026-07-28";
 
@@ -154,13 +156,7 @@ describe.skipIf(!DB)("MCP (postgres)", () => {
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const port = await new Promise<number>((resolve) => {
-      const probe = createServer().listen(0, "127.0.0.1", () => {
-        const p = (probe.address() as AddressInfo).port;
-        probe.close(() => resolve(p));
-      });
-    });
-    base = `http://127.0.0.1:${port}`;
+    base = `http://127.0.0.1:${SERVER_PORT}`;
     const cfg = loadConfig({
       SECRET_KEY: "test-secret-key-0123456789abcdefghijkl",
       DATABASE_URL: DB,
@@ -175,7 +171,7 @@ describe.skipIf(!DB)("MCP (postgres)", () => {
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
     await s.bus.listen();
     app = createApp(s);
-    http = serve({ fetch: app.fetch, hostname: "127.0.0.1", port });
+    http = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: SERVER_PORT });
 
     const tenantId = await createTenant(sql, "MCP");
     const k = generateAdminKey();
@@ -324,6 +320,9 @@ describe.skipIf(!DB)("MCP (postgres)", () => {
     await admin("POST", "/mcp-servers", { name: "kb", title: "dup", url: legacyUrl }, 409);
     const broken = await admin("POST", "/mcp-servers", { name: "down", title: "Down", url: "http://127.0.0.1:1/mcp" }, 201);
     expect(broken.lastError).toBeTruthy();
+    // Overview says why with the same code (1.0.59): only the server that does not connect, only what the MCP page has too.
+    expect(broken.lastErrorCode).toBe("unreachable");
+    expect((await admin("GET", "/overview?days=7", undefined, 200)).attention.failedMcpServers).toEqual([{ id: broken.id, name: "Down", error: broken.lastError, code: broken.lastErrorCode }]);
     expect((await admin("POST", `/mcp-servers/${wx.id}/test`, { tool: "get_weather", arguments: { city: "Paris" } }, 200)).output).toBe("Sunny in Paris");
     // A person approves the tools as listed; get_weather, which the server marks read-only, set to run without asking.
     const approve = async (id: string, tools: { name: string; digest: string }[], confirm = true) => {

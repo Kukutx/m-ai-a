@@ -99,7 +99,7 @@ describe("the menu", () => {
       [null, ["overview: Overview"]],
       ["Activity", ["inbox: Inbox", "hours: Operator hours", "teams: Groups", "conversations: Conversations", "insights: Insights"]],
       ["Build", ["assistants: Assistants", "models: AI models", "knowledge: Knowledge", "actions: Actions", "playbooks: Playbooks", "mcp: MCP servers", "evals: Quality tests"]],
-      ["Deploy", ["widgets: Widgets", "channels: Channels", "webhooks: Webhooks"]],
+      ["Deploy", ["widgets: Widgets", "channels: Messaging", "webhooks: Webhooks"]],
       ["Administration", ["team: Team and sign-in", "audit: Audit log", "usage: Usage", "settings: Settings"]],
     ]);
   });

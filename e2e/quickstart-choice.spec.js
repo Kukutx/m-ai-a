@@ -44,7 +44,7 @@ test("Quick setup chooses no template, can be cancelled, and keeps the focus aft
   await expect(choices.first()).toHaveAttribute("required", "");
   // Create without a choice creates nothing: the browser asks for one.
   await dialog.getByRole("button", { name: "Create" }).click();
-  await expect(dialog).not.toContainText("Your assistant is ready.");
+  await expect(dialog).not.toContainText("Assistant created. Before you publish it");
   expect(await choices.first().evaluate((r) => r.validity.valueMissing)).toBe(true);
   // Cancel closes it, as in every other dialog.
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -60,7 +60,7 @@ test("Quick setup chooses no template, can be cancelled, and keeps the focus aft
     const body = (await sent).postDataJSON();
     expect(body.name).toBe(name);
     expect(body.nameIsSuggestion).toBeUndefined();
-    const ready = dialog.getByText("Your assistant is ready.");
+    const ready = dialog.getByText(/^Assistant created. Before you publish it/);
     await expect(ready).toBeVisible();
     await expect(ready).toBeFocused();
   } finally {
@@ -106,7 +106,7 @@ test("Quick setup names a second assistant of one template apart, and «Fine-tun
     if (createdRes.ok()) ours.push((await createdRes.json()).id);
     expect(createdRes.request().postDataJSON()).toMatchObject({ name: stem, nameIsSuggestion: true });
     expect((await createdRes.json()).name).toBe(second);
-    await expect(dialog.getByText("Your assistant is ready.")).toBeVisible();
+    await expect(dialog.getByText(/^Assistant created. Before you publish it/)).toBeVisible();
     // Without a website its widget has the assistant's name as the server gave it, number included.
     expect(await widgetNames(page, (await createdRes.json()).id)).toEqual([second]);
     // «Fine-tune the assistant» opens the assistant just made, not the list behind the dialog.
@@ -159,7 +159,7 @@ test("Quick setup creates at once with a suggestion the server makes free, also 
     expect(res.request().postDataJSON()).toMatchObject({ name: stem, nameIsSuggestion: true });
     // Not a second assistant of that name: the server took the first free number.
     expect(made.name).toBe(fresh);
-    await expect(dialog.getByText("Your assistant is ready.")).toBeVisible();
+    await expect(dialog.getByText(/^Assistant created. Before you publish it/)).toBeVisible();
     await expect(dialog).toContainText(`Assistant "${fresh}"`);
     expect(await widgetNames(page, made.id)).toEqual([fresh]);
   } finally {

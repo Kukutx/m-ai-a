@@ -336,6 +336,48 @@ for (const frame of [true, false]) {
   });
 }
 
+for (const colorScheme of ["light", "dark"])
+  test(`in a contrast theme (${colorScheme}) the menu's edge in use has the theme's colour, and the rail shows who is away`, async ({ page, request }) => {
+    await setFrame(request, false);
+    await page.emulateMedia({ forcedColors: "active", colorScheme });
+    await page.route("**/v1/admin/me/presence", (route) => route.fulfill({ json: { answers: true, away: true, awaySince: "2026-01-01T09:00:00.000Z" } }));
+    await signInAs(page, "admin");
+    const theme = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.forcedColorAdjust = "none";
+      const read = (name) => ((probe.style.color = name), getComputedStyle(probe).color);
+      const all = { rest: read("ButtonBorder"), use: read("Highlight"), words: read("CanvasText"), ground: read("Canvas") };
+      probe.remove();
+      return all;
+    });
+    expect(theme.words).not.toBe(theme.ground);
+    expect(theme.use).not.toBe(theme.rest);
+    // The grip in the middle and the line along the edge.
+    const drawn = () => edge(page).evaluate((el) => [el, el.parentElement].map((one) => getComputedStyle(one, "::before").backgroundColor));
+    const used = [theme.use, theme.use];
+    await page.mouse.move(900, 300);
+    await expect.poll(async () => (await drawn())[0], "at rest").toBe(theme.rest);
+    await edge(page).hover();
+    await expect.poll(drawn, "under the pointer").toEqual(used);
+    await page.mouse.move(900, 300);
+    await expect.poll(async () => (await drawn())[0], "at rest again").toBe(theme.rest);
+    await page.locator(CLASSIC.card).focus();
+    await page.keyboard.press("Tab");
+    await expect(edge(page)).toBeFocused();
+    await expect.poll(drawn, "with the keyboard on it").toEqual(used);
+    await pull(page, 290, { hold: true });
+    await expect(page.locator("[data-pulling]")).toHaveCount(1);
+    await expect.poll(drawn, "pulled").toEqual(used);
+    await page.mouse.up();
+    // On the rail the dot on the person's picture stands out from its ground, with a ring of the ground around it.
+    await button(page).click();
+    expect(await width(page)).toBe(RAIL);
+    await expect(page.locator(".side .who-away")).toHaveText(/Away/);
+    const dot = await page.locator(CLASSIC.card).locator(".avatar").evaluate((el) => (({ content, backgroundColor, boxShadow, width }) => ({ content, fill: backgroundColor, ring: boxShadow, wide: parseFloat(width) }))(getComputedStyle(el, "::after")));
+    expect(dot).toMatchObject({ content: '""', fill: theme.words, wide: 10 });
+    expect(dot.ring).toContain(theme.ground);
+  });
+
 test("at the smallest width, in every language, no word of the menu breaks, and only the brand's and the account's may end in «…»", async ({ page, request }) => {
   await setFrame(request, false);
   await withWaiting(page, 150);

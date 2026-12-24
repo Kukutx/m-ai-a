@@ -185,6 +185,62 @@ describe("on a touch screen, a dialog that opens", () => {
   });
 });
 
+describe("a dialog taller than its screen", () => {
+  // No layout here: the focus scrolls the dialog as a browser does, and each box is where a phone held sideways has it.
+  const low = (where: { top: number; bottom: number }) => {
+    const focus = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+      focus.call(this);
+      const box = this.closest<HTMLElement>('[role="dialog"]');
+      if (box && this.dataset.slot !== "dialog-title") box.scrollTop = 120;
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const { top, bottom } = this.getAttribute("role") === "dialog" ? { top: 20, bottom: 370 } : where;
+      return { top, bottom, height: bottom - top, y: top, left: 0, right: 0, x: 0, width: 0, toJSON: () => null };
+    });
+  };
+  const opens = (props?: Partial<React.ComponentProps<typeof DialogContent>>) =>
+    render(
+      <Dialog open>
+        <DialogContent aria-describedby={undefined} {...props}>
+          <DialogTitle>Export</DialogTitle>
+          <select aria-label="One row per" />
+          <DialogFooter>
+            <button type="button" id="cancel">
+              Cancel
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>,
+    );
+
+  it("opens at its start: the title takes the focus from a field below the screen", async () => {
+    low({ top: 380, bottom: 420 });
+    opens();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Export" })));
+    expect(screen.getByRole("dialog").scrollTop).toBe(0);
+  });
+
+  it("leaves the focus on a field in sight from the start", async () => {
+    low({ top: 140, bottom: 180 });
+    opens();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "One row per" })));
+    expect(screen.getByRole("dialog").scrollTop).toBe(0);
+  });
+
+  it("opens at its start too where the page puts the focus itself, on a button of the footer that stays in view", async () => {
+    low({ top: 310, bottom: 350 });
+    opens({
+      onOpenAutoFocus: (e) => {
+        e.preventDefault();
+        document.getElementById("cancel")!.focus();
+      },
+    });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" })));
+    expect(screen.getByRole("dialog").scrollTop).toBe(0);
+  });
+});
+
 describe("a dialog opened on a list", () => {
   it("focuses its title, not the list's filter (no keyboard over the list on a phone)", async () => {
     render(
@@ -285,6 +341,9 @@ describe("a dialog's header and its close button", () => {
     expect(close.parentElement).toBe(header);
     expect(close.className).toMatch(/\bcol-start-2\b/);
     expect(close.className).toMatch(/\brow-start-1\b/);
+    // Only the title keeps clear of it: what is under the title has both columns.
+    expect(header.className).toContain("[&>:first-child]:col-start-1");
+    expect(header.className).toContain("[&>:not(:first-child,[data-slot=dialog-close])]:col-span-full");
     // Centred on the title's first line: as tall as one line of the title's text, whatever the text size.
     expect(close.className).toContain("-my-[calc((--spacing(8)_-_1lh)/2)]");
     expect(close.className).toContain("text-lg");
@@ -314,11 +373,38 @@ describe("a dialog's header and its close button", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" })));
   });
 
-  it("without a header of its own, keeps the close button in the dialog's corner", () => {
+  it("without a header of its own, has the close button on the first line all the same, ending where the content does", () => {
+    titled(true);
+    const inHeader = screen.getByRole("button", { name: "Close" }).className.split(" ");
+    cleanup();
     titled(false);
     const close = screen.getByRole("button", { name: "Close" });
     expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
     expect(close.parentElement).toBe(screen.getByRole("dialog"));
+    // The dialog's padding (p-6), then the same line, size and look as in a header.
+    expect(close.className.split(" ").filter((c) => !inHeader.includes(c))).toEqual(["absolute", "top-6", "right-6"]);
+    expect(inHeader.filter((c) => !close.className.split(" ").includes(c)).toSorted()).toEqual(["col-start-2", "relative", "row-start-1", "self-start"]);
+  });
+
+  it("finds its header in a fragment too: a dialog that shows one thing or another keeps the close button on the title's line", () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <>
+            <DialogHeader>
+              <DialogTitle>Please confirm</DialogTitle>
+              <DialogDescription>Three documents go.</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <button type="button">Cancel</button>
+            </DialogFooter>
+          </>
+        </DialogContent>
+      </Dialog>,
+    );
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    expect(close.parentElement).toBe(screen.getByRole("dialog").querySelector('[data-slot="dialog-header"]'));
   });
 
   it("leaves 16 px at each side even where a page allows a wider dialog than the screen", () => {

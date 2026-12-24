@@ -76,11 +76,15 @@ describe.skipIf(!DB)("last owner (postgres)", () => {
   async function afterAnotherChange(meanwhile: (tx: any) => Promise<unknown>, request: () => Promise<{ status: number }>) {
     let release!: () => void;
     const released = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
     const holder = t.sql.begin(async (tx) => {
       await tx`SELECT 1 FROM tenants WHERE id = ${t.tenantId} FOR NO KEY UPDATE`;
+      locked();
       await released;
       await meanwhile(tx);
     });
+    await isLocked;
     const r = request();
     try {
       await lockWaiters(t.sql, 1);
@@ -123,10 +127,14 @@ describe.skipIf(!DB)("last owner (postgres)", () => {
     // Hold both rows so each request gets past its check before either change is written.
     let release!: () => void;
     const released = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
     const holder = t.sql.begin(async (tx) => {
       await tx`SELECT id FROM console_users WHERE id IN (${a.id}, ${b.id}) FOR UPDATE`;
+      locked();
       await released;
     });
+    await isLocked;
     const first = t.call(a.token, "PATCH", `/users/${b.id}`, { role: "admin" });
     const second = t.call(b.token, "PATCH", `/users/${a.id}`, { role: "admin" });
     try {
@@ -145,10 +153,14 @@ describe.skipIf(!DB)("last owner (postgres)", () => {
     const b = await t.user("owner");
     let release!: () => void;
     const released = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
     const holder = t.sql.begin(async (tx) => {
       await tx`SELECT id FROM console_users WHERE id IN (${a.id}, ${b.id}) FOR UPDATE`;
+      locked();
       await released;
     });
+    await isLocked;
     const first = t.call(a.token, "DELETE", `/users/${b.id}`);
     const second = t.call(b.token, "DELETE", `/users/${a.id}`);
     try {

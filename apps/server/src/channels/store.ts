@@ -355,6 +355,9 @@ export async function saveLearned(sql: Tx | Conn, widgetId: string, learned: Rec
   await sql`UPDATE channel_connections SET settings = settings || ${sql.json(learned as never)}, updated_at = now() WHERE widget_id = ${widgetId}`;
 }
 
+/** The kind of a line that never goes (1.0.59): that nothing is said of an unfinished answer was decided (cutLine, core.ts). Not among the outgoing texts. */
+export const SILENT = "silent";
+
 /**
  * For a `joined:` line `j` («X is answering you»): no reply of X's (kept or waiting) follows it before the next such line.
  * A line kept for the person's next message goes out only with a reply: one left without is withdrawn too. `besides`:
