@@ -31,8 +31,10 @@ describe("the languages of the widget, the loader, the server and the console", 
           check(child, (value as Record<string, unknown>)?.[key], path + "." + key);
       }
     }
+    // What earlier versions wrote is a record, not a text to translate: only a language whose words changed since has it.
+    const { earlierSeedSuggestions: _record, ...required } = LANGUAGE_FILES.en;
     for (const code of LANGUAGES) {
-      check(LANGUAGE_FILES.en, LANGUAGE_FILES[code], code);
+      check(required, LANGUAGE_FILES[code], code);
       expect(PRIVACY_ACK_TEXTS[code], code).toBe(STRINGS[code].privacyAckText);
     }
   });
