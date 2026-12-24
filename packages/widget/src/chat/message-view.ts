@@ -11,7 +11,7 @@ import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, patch, scroll
 import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { webUrl } from "../links.js";
-import { begun, breakable, citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
+import { begun, breakable, citationNumbers, collapseCitations, holdsTable, plainText, renderMarkdown, safeUrl } from "../markdown.js";
 import { RTL } from "../rtl.js";
 import { safeImageUrl, type MountContext } from "../shared.js";
 import { sectorTexts, tabsOn, type Env, type Nav } from "../state.js";
@@ -1107,7 +1107,7 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
  */
 function copyAnswer(md: string): Promise<void> {
   const text = plainText(md, { urls: true });
-  if (!/\|.*\n\s*\|?\s*:?-{2,}/.test(md) || typeof ClipboardItem !== "function" || !navigator.clipboard.write) return navigator.clipboard.writeText(text);
+  if (!holdsTable(md) || typeof ClipboardItem !== "function" || !navigator.clipboard.write) return navigator.clipboard.writeText(text);
   const doc = h("div");
   doc.appendChild(renderMarkdown(md.replace(/[ \t]*\[\d{1,2}\](?!\()/g, ""), { link: () => {} }));
   // The tables' scrolling boxes have names for screen readers only: the copy keeps the tables.
