@@ -337,6 +337,17 @@ The chat's color is set in the widget, and is the same on a computer and on a ph
 2. In **Appearance**, choose the **Accent color**.
 3. Look at the **Preview** and press **Save**.
 
+### Change the chat's style and font
+
+A style changes fonts, shapes and layout together; the font can also be chosen by itself.
+
+1. In **Widgets**, press **Edit** (the pencil) on the chat's row.
+2. In **Appearance**, choose the **Style**; for a dark chat, change the **Theme**.
+3. For the font alone, open **Advanced settings** and choose the **Font**: with **As on the site** the chat uses your site's own.
+4. Look at the **Preview** and press **Save**.
+
+For corners more or less round, change the **Corner radius** in the same settings: it applies to the **Default** style.
+
 ### Put your logo in the chat
 
 The logo can show on the chat's button and at the top of its window.
@@ -353,8 +364,8 @@ To take it away, choose for example **Chat bubble** in **Icon**.
 If the chat is too small or covers something, change its size or move it.
 
 1. In **Widgets**, press **Edit** (the pencil) on the chat's row.
-2. In **Appearance**, choose the **Text size**.
-3. In **Button and hint**, choose the **Button size** and the **Position**.
+2. In **Appearance**, open **Advanced settings** and choose the **Text size**.
+3. In **Button and hint**, open **Advanced settings** and choose the **Button size** and the **Position**.
 4. Look at the **Preview** and press **Save**.
 
 ### See the chat before it is on the website

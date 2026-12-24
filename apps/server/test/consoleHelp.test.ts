@@ -163,11 +163,31 @@ describe("the shipped guide", () => {
     for (const s of [...shipped.sections.it, ...shipped.sections.en]) expect((leadOf(s, null).match(/\*\*/g)?.length ?? 0) % 2, s.id).toBe(0);
   });
 
+  it("shows first what the part says of the thing asked about: its row, the sentence with its name, or how the part opens", () => {
+    const lead = (q: string, page: string, lang: "it" | "en" = "it") => {
+      const found = findParts(shipped, q, lang, { page });
+      return { fit: found.fit, id: found.hits[0]?.section.id, lead: found.hits[0]?.lead ?? "" };
+    };
+    // A thing with a row of its own in a table: its name, what it is and what else the row says, by the column's name.
+    expect(lead("che cos'è un token", "overview")).toMatchObject({ fit: "clear", id: "it/per-iniziare#parole-da-conoscere" });
+    expect(lead("che cos'è un token", "overview").lead).toMatch(/^\*\*Token\*\*\. L'unità/);
+    expect(lead("what is a widget", "overview", "en").lead).toMatch(/^\*\*Widget\*\*\. The chat window[^|]*\n\nWhere it is: \*\*Widgets\*\*$/);
+    expect(lead("la chiave API è stata rifiutata", "models").lead).toMatch(/^«la chiave API è stata rifiutata»\. La chiave è sbagliata[^|]*Che cosa fare: Crea una nuova chiave/);
+    // Never one row of many the question says little of, nor a sentence it shares one word with.
+    expect(lead("significato avvisi panoramica", "account").lead).toMatch(/^È pensato per chi segue/);
+    expect(lead("what should I check every week", "account", "en")).toEqual({ fit: "clear", id: "en/admin-guide#a-weekly-routine", lead: "" });
+    expect(lead("che cos'è una fonte", "knowledge").lead).toMatch(/^Raccoglie le fonti/);
+    // A name far into the passage: the sentence that has it.
+    expect(lead("what does \"to watch\" mean", "overview", "en").lead).toContain("**to watch**");
+    // A list is shown from its first point on, not by that one alone.
+    expect(lead("come fa a rispondere", "account").lead).toMatch(/^1\. .*\n2\. /);
+  });
+
   it("gives the lines of a long part that fit, not all of it", () => {
-    const hit = searchGuide(shipped, "Come cambio lo sfondo della schermata iniziale?", "it", { page: "widgets" })[0]!;
+    const hit = searchGuide(shipped, "Come metto dei link nella schermata iniziale?", "it", { page: "widgets" })[0]!;
     expect(hit.section.content.length).toBeGreaterThan(10_000);
     expect(hit.excerpt.length).toBeLessThanOrEqual(2_600);
-    expect(hit.excerpt.toLowerCase()).toContain("sfondo");
+    expect(hit.excerpt.toLowerCase()).toContain("link");
     expect(hit.lead.length).toBeLessThanOrEqual(600);
   });
 

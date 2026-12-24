@@ -844,6 +844,9 @@ manca l'ufficio anagrafe nell'elenco degli uffici
 inserire un nuovo reparto
 
 [find]
+cerco cosa ha scritto una persona
+che cosa ha scritto ieri un utente
+cerco una conversazione di ieri
 come vedo le domande dei cittadini
 dove leggo che cosa chiedono le persone
 dove vedo che cosa scrivono i visitatori
@@ -2141,6 +2144,13 @@ rimuovere una pagina dalle risposte
 cancellare un file caricato
 
 [colors]
+chat di un altro colore
+come personalizzo la chat
+come cambio l'aspetto della chat
+come rendo la chat più bella
+come cambio la grafica della chat
+cambiare l'aspetto della chat
+personalizzare la grafica della chat
 come si cambia il colore della chat
 come cambio i colori
 la finestrella è blu e noi siamo verdi
@@ -5499,24 +5509,12 @@ a chi chiedo aiuto
 contattare l'assistenza
 
 [look]
-come cambio il font
-come cambio il carattere della chat
-posso usare il nostro carattere nella chat
-che caratteri si possono usare
-come personalizzo la chat
-come cambio l'aspetto della chat
-come cambio lo stile della chat
-come rendo la chat più bella
-come arrotondo gli angoli della chat
-come metto la chat in tema scuro
-vorrei una chat scura
-come cambio la grafica della chat
-come cambio lo sfondo della chat
+come cambio la forma del pulsante
+il pulsante della chat può essere quadrato
+come cambio lo stile del pulsante
 come tolgo il messaggio di invito accanto al pulsante
 icona del pulsante tondo
 mettere una mascotte sul bottone della chat
-stesso carattere del sito
-angoli meno arrotondati
 fotina accanto alle risposte del bot
 scritta «hai domande?» vicino al bottone
 il fumetto di invito salta fuori troppo presto, dopo quanti secondi compare?
@@ -5529,12 +5527,10 @@ link nella schermata iniziale
 nome dell'ente sotto il titolo della finestrella
 vorrei che rispondesse soltanto in italiano e in inglese, non in tutte le lingue
 prima di scrivere il visitatore deve cliccare confermo sulla privacy
-versione scura della chat
 far scorrere le domande suggerite accanto al bottone
 mostrare la foto del nostro edificio nell'intestazione della chat
 scrivere un disservizio in cima alla chat
 il bottone deve mostrare la scritta solo quando ci passo sopra
-stile istituzionale per la finestra sul sito
 il personaggio sopra il saluto
 spegnere l'animazione del pulsante
 sei link utili nella prima schermata
@@ -5547,7 +5543,6 @@ riga che avvisa quando sta rispondendo una persona
 sotto una risposta in inglese dire che il testo ufficiale è in italiano
 l'ufficio comunicazione vuole un invito diverso accanto al pulsante
 scegliere in quali lingue risponde
-cambiare l'aspetto della chat
 cambiare icona della chat
 cambiare l'immagine sul pulsante
 mettere lo stemma sul pulsante della chat
@@ -5555,17 +5550,9 @@ avatar dell'assistente
 mettere un'immagine all'assistente
 foto di chi risponde nella chat
 immagine di sfondo della chat
-sfondo della chat
 immagine nella prima schermata della chat
-cambiare il carattere della chat
-font della chat
 grandezza delle scritte nella chat
-arrotondare gli angoli
-stile della finestra
-tema scuro per la chat
 mettere un testo accanto al pulsante
-personalizzare la grafica della chat
-la chat deve somigliare al nostro sito
 titolo e sottotitolo in cima alla chat
 schermata di partenza della chat, che cosa ci si può mettere
 aggiungere pulsanti alla schermata iniziale
@@ -7151,6 +7138,55 @@ testo da mandare dopo un attacco
 hanno violato il sistema, cosa scrivo
 relazione finale sull'incidente
 segnalare una vulnerabilità
+
+[style]
+come personalizzo la chat
+come cambio l'aspetto della chat
+come rendo la chat più bella
+come cambio la grafica della chat
+cambiare l'aspetto della chat
+personalizzare la grafica della chat
+come cambio il font della chat
+come cambio lo stile
+come cambio il carattere
+come cambio le scritte della chat
+dove cambio il font
+dove scelgo lo stile
+la chat può essere in stile istituzionale
+voglio un altro carattere
+vorrei un font diverso
+il font della chat non è quello del nostro sito
+come faccio la chat con gli angoli dritti
+la chat si può avere scura
+modalità scura della chat
+dark mode della chat
+passare la chat al tema scuro
+cambiare font
+cambiare stile alla chat
+stile della chat
+carattere della chat
+tipo di carattere delle risposte
+la chat stona con il sito, voglio un altro stile
+come cambio il font
+come cambio il carattere della chat
+posso usare il nostro carattere nella chat
+che caratteri si possono usare
+come cambio lo stile della chat
+come arrotondo gli angoli della chat
+come metto la chat in tema scuro
+vorrei una chat scura
+come cambio lo sfondo della chat
+stesso carattere del sito
+angoli meno arrotondati
+versione scura della chat
+stile istituzionale per la finestra sul sito
+cambiare il carattere della chat
+font della chat
+arrotondare gli angoli
+stile della finestra
+tema scuro per la chat
+sfondo della chat
+la chat deve somigliare al nostro sito
 
 [chat-logo]
 come cambio l'icona della chat

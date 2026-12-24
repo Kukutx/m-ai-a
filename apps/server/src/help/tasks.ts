@@ -67,6 +67,7 @@ const ROWS: readonly (readonly [key: string, page: string, need: Permission | nu
   ["update", "knowledge", WRITE, "aggiornare-informazioni-vecchie-o-cambiate", "update-old-or-changed-information", "T#una-fonte-non-si-aggiorna-o-mancano-delle-pagine", "t#a-source-is-not-updating-or-misses-pages"],
   ["remove", "knowledge", WRITE, "togliere-una-pagina-o-una-fonte-dalle-risposte", "remove-a-page-or-a-source-from-the-answers", "A#base-di-conoscenza", "a#knowledge"],
   ["colors", "widgets", SET, "cambiare-i-colori-della-chat", "change-the-chats-colors", "A#aspetto-e-schermata-iniziale", "a#look-and-start-screen"],
+  ["style", "widgets", SET, "cambiare-lo-stile-e-il-carattere-della-chat", "change-the-chats-style-and-font", "A#aspetto-e-schermata-iniziale", "a#look-and-start-screen"],
   ["chat-logo", "widgets", SET, "mettere-il-vostro-logo-nella-chat", "put-your-logo-in-the-chat", "A#aspetto-e-schermata-iniziale", "a#look-and-start-screen"],
   ["size", "widgets", SET, "cambiare-la-dimensione-e-la-posizione-della-chat", "change-the-size-and-position-of-the-chat", "A#aspetto-e-schermata-iniziale", "a#look-and-start-screen"],
   ["preview", "widgets", "config:read", "vedere-la-chat-prima-di-metterla-sul-sito", "see-the-chat-before-it-is-on-the-website", "A#ottenere-il-codice-e-provare", "a#get-the-code-try-it"],

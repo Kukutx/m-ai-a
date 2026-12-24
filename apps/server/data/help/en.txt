@@ -498,6 +498,8 @@ add the school office
 new department
 
 [find]
+I'm looking for what someone wrote
+what did a visitor write yesterday
 where do I see what people ask
 how do I see the visitors' questions
 where do I see the conversations
@@ -1239,6 +1241,12 @@ take a page out of the answers
 stop using a page
 
 [colors]
+make the chat another color
+make the chat green
+how do I customize the chat
+how do I make the chat look nicer
+change how the chat looks
+customise the design of the chat
 how do I change the colors
 how do I change the chat's color
 the bubble should be green like our site
@@ -3412,21 +3420,13 @@ call technical support
 who do I ask for help
 
 [look]
-how do I change the font
-can I use our own font in the chat
-how do I customize the chat
-how do I change the look of the chat
-how do I change the chat's style
-how do I make the chat look nicer
-how do I round the chat's corners
-how do I make the chat dark
-how do I change the chat's background
+how do I change the shape of the button
+how do I change the button's style
 how do I remove the invitation beside the button
 mascot on the button
 small round photo beside each answer
 headset icon, not the bubble
 picture above the greeting
-same font as our website
 the little invitation that pops up next to the button is annoying, show it later or drop it
 write "ask us" on the button
 animated image for the button
@@ -3442,11 +3442,9 @@ question mark on the button in place of the bubble
 ask visitors to confirm the privacy notice again after six months
 name the language of the official text under a translated answer
 line under the writing box while one of us is answering
-the chat should follow the visitor's dark mode
 subtitle at the top of the chat with our institution's full name
 the suggested questions should take turns next to the button
 the header should show our logo, the button the mascot
-change how the chat looks
 change the chat icon
 picture on the button
 put our crest on the chat button
@@ -3454,12 +3452,7 @@ avatar for the assistant
 photo of the assistant
 background picture of the chat
 image on the first screen of the chat
-change the font of the chat
-rounded corners
-dark theme for the chat
 text next to the button
-customise the design of the chat
-make the chat look like our website
 title and subtitle at the top of the chat
 add buttons to the start screen
 logo in the chat header
@@ -4612,6 +4605,39 @@ line telling visitors that answers may contain errors, for the privacy page
 draft with data, purpose, recipients, retention
 a whole example on the chatbot that our school can publish under privacy
 sample privacy text
+
+[style]
+how do I customize the chat
+how do I change the look of the chat
+how do I make the chat look nicer
+change how the chat looks
+customise the design of the chat
+how do I change the chat's font
+how do I change the style
+where do I change the font
+where do I choose the style
+I want another font
+can the chat have square corners
+can the chat be dark
+dark mode for the chat
+switch the chat to the dark theme
+change font
+chat style
+chat font
+typeface of the answers
+pick another style for the chat
+how do I change the font
+can I use our own font in the chat
+how do I change the chat's style
+how do I round the chat's corners
+how do I make the chat dark
+how do I change the chat's background
+same font as our website
+the chat should follow the visitor's dark mode
+change the font of the chat
+rounded corners
+dark theme for the chat
+make the chat look like our website
 
 [chat-logo]
 how do I change the chat's icon

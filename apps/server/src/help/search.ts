@@ -6,7 +6,7 @@
 import { foldLanguage, isTopicWord, searchTokens, stripAccents } from "../knowledge/tokenize.js";
 import { askedFor, NOT_ABOUT, type Likely } from "./asked.js";
 import type { Guide, GuideLanguage, GuideSection } from "./guide.js";
-import { labelled } from "./labels.js";
+import { hasName, opensWith, thingAsked } from "./labels.js";
 import { HELP_PAGES, helpPage, mayRead, neededFor, namesOf, pageTitles, partOfPage, type Asker, type HelpPage } from "./pages.js";
 import { PARTS } from "./parts.js";
 import { rootOf } from "./roots.js";
@@ -174,14 +174,15 @@ interface Scored {
   score: number;
   /** How much of the question its heading holds, by weight, from 0 to 1. */
   headed: number;
-  /** Each passage's own score. */
+  /** Each passage's own score, and how much of the question it holds, as for the heading. */
   passages: number[];
+  holds: number[];
 }
 
 /** The parts by the question's words in them: those rare in the guide count more, those of the heading twice. */
 function scored(index: Index, terms: string[]): Scored[] {
   const n = index.entries.length;
-  const out = index.entries.map((entry): Scored => ({ entry, score: 0, headed: 0, passages: entry.passages.map(() => 0) }));
+  const out = index.entries.map((entry): Scored => ({ entry, score: 0, headed: 0, passages: entry.passages.map(() => 0), holds: entry.passages.map(() => 0) }));
   let total = 0;
   for (const root of terms) {
     const inPart = index.entries.map((e) => [...e.words].filter((w) => isForm(root, w)));
@@ -194,13 +195,16 @@ function scored(index: Index, terms: string[]): Scored[] {
       if (words.some((w) => s.entry.head.has(w))) s.headed += value;
       s.entry.counts.forEach((counts, p) => {
         const tf = words.reduce((x, w) => x + (counts.get(w) ?? 0), 0);
-        if (tf) s.passages[p]! += (value * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * s.entry.sizes[p]!) / index.average));
+        if (!tf) return;
+        s.passages[p]! += (value * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * s.entry.sizes[p]!) / index.average));
+        s.holds[p]! += value;
       });
     });
   }
   for (const s of out) {
     s.score = Math.max(0, ...s.passages) + 2 * s.headed;
     s.headed = total ? s.headed / total : 0;
+    s.holds = s.holds.map((x) => (total ? x / total : 0));
   }
   return out;
 }
@@ -250,24 +254,52 @@ const LABEL = /^\*\*(?:A che cosa serve|What it is for)\.\*\* /;
 /** A passage stands out from this much more than the next, in a part whose heading says less than this of the question. */
 const STANDS_OUT = 1.3;
 const HEADING_SAYS = 0.5;
+/** It holds at least this much of the question (one word of several is no sign: «how do I change the font?»), and a row of a table this much: one cause among several. */
+const PASSAGE_SAYS = 0.25;
+const ROW_SAYS = 0.55;
 
 /**
- * What to show of a part before the rest: all of a «How to»; of another, how it opens, or the passage the question is
- * about when `fits` says so (its heading does not). A row of a table is no answer by itself (one cause among several):
- * nothing then, the part is one click away.
+ * What to show of a part before the rest: all of a «How to»; of another, the passage about the thing on the screen
+ * called `name`, or about the question when `fits` says so (its heading does not), or with `mentions` the first that
+ * names the thing; otherwise how it opens. Nothing of one that opens with a table: it is one click away.
  */
-export function leadOf(section: GuideSection, fits: number[] | null): string {
+export function leadOf(section: GuideSection, fits: { score: number; holds: number }[] | null, name: string | null = null, mentions = true): string {
   if (taskOf(section.id) || section.content.length <= LEAD_CHARS) return section.content.replace(LABEL, "");
   const passages = passagesOf(section.content);
-  const [first, second] = (fits ?? []).map((score, at) => ({ score, at })).sort((x, y) => y.score - x.score);
-  const found = first && first.score > (second?.score ?? 0) * STANDS_OUT && !passages[first.at]!.lead;
-  const { text, lead } = passages[found ? first.at : 0]!;
+  const says = (sentence: string) => name !== null && hasName(sentence, name);
+  const named = name === null ? undefined : passages.find((x) => opensWith(x.text, name));
+  if (named) return named.lead ? rowOf(named) : opening(named.text, says);
+  const [first, second] = (fits ?? []).map(({ score, holds }, at) => ({ passage: passages[at]!, score, holds })).sort((x, y) => y.score - x.score);
+  if (first && first.score > (second?.score ?? 0) * STANDS_OUT && first.holds >= (first.passage.lead ? ROW_SAYS : PASSAGE_SAYS)) {
+    return first.passage.lead ? rowOf(first.passage) : opening(first.passage.text, says);
+  }
+  const naming = mentions ? passages.find((x) => !x.lead && says(x.text)) : undefined;
+  if (naming) return opening(naming.text, says);
+  const { text, lead } = passages[0]!;
+  // A list is not begun by its first point alone.
+  let points = ITEM.test(text) ? 1 : 0;
+  while (points && passages[points]?.join === "\n" && passages.slice(0, points + 1).reduce((x, y) => x + y.text.length, 0) <= LEAD_CHARS) points++;
+  return lead ? "" : points > 1 ? passages.slice(0, points).map((x) => x.text).join("\n") : opening(text);
+}
+
+/** A row of a table by itself: its name, what it is, and what else the row says under its column's name. */
+function rowOf({ text, lead }: Passage): string {
+  const cells = (row: string) => row.split(/(?<!\\)\|/).slice(1, -1).map((x) => x.trim());
+  const [name, what, ...rest] = cells(text);
+  const heads = cells(lead.split("\n")[0]!).slice(2);
+  return [`${name}. ${what}`, ...rest.map((x, i) => (x ? `${heads[i]}: ${x}` : ""))].filter(Boolean).join("\n\n");
+}
+
+/** How a passage begins, by whole sentences; from the first one that `says` it, when that comes later than what is shown. */
+function opening(text: string, says?: (sentence: string) => boolean): string {
   // A point or a step alone, without its mark.
-  const own = (ITEM.test(text) ? text.replace(ITEM, "").replace(/\s+/g, " ") : text).replace(LABEL, "");
-  if (lead || own.includes("```")) return "";
+  const own = (ITEM.test(text) ? text.replace(ITEM, "").replace(/^\[[ x]\] /, "").replace(/\s+/g, " ") : text).replace(LABEL, "");
+  if (own.includes("```")) return "";
   let out = "";
   const sentences = own.split(SENTENCE);
   if (sentences.at(-1)!.endsWith(":")) sentences.pop();
+  const at = says ? sentences.findIndex(says) : 0;
+  if (at > 0 && sentences.slice(0, at + 1).join(" ").length > LEAD_CHARS) sentences.splice(0, at);
   for (const sentence of sentences) {
     if (out && out.length + sentence.length > LEAD_CHARS && !openBold(out)) break;
     out += (out ? " " : "") + sentence;
@@ -373,8 +405,13 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     if (!section || list.length >= limit || !readable(section) || list.some((h) => h.section === section)) return;
     const s = wordsOf.get(index.byId.get(section.id)!)!;
     const fits = s.score ? s.passages : null;
-    list.push({ section, p, excerpt: excerptOf(section, fits, EXCERPT_CHARS[list.length ? 1 : 0]), lead: leadOf(section, s.headed < HEADING_SAYS ? fits : null) });
+    const said = s.headed < HEADING_SAYS && s.score ? s.passages.map((score, i) => ({ score, holds: s.holds[i]! })) : null;
+    list.push({ section, p, excerpt: excerptOf(section, fits, EXCERPT_CHARS[list.length ? 1 : 0]), lead: leadOf(section, said, name, !whatIs) });
   };
+  /** The thing on the screen the question names, once known. */
+  let name: string | null = null;
+  /** What it is is asked in people's own words for it: what the part is about says it, not where the name comes up. */
+  let whatIs = false;
   /** The list, filled with the chapter that says more of the first one, what else the words say and what the page open is for. */
   const found = (fit: Fit, others: GuideSection | null = null): Found => {
     const offered = Math.min(list.length, MAX_OFFERED);
@@ -420,15 +457,19 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   const likely = goesOn && !(alone[0] && alone[0].p >= SURE) ? both(ways(`${opts.before} ${question}`), terms.length ? alone : []) : alone;
   const top = likely[0];
   // A thing on the screen, by the name it has there («what is History for?»): the parts that speak of it, those that explain it first.
-  const speak = goesOn || clock || top?.whole ? null : labelled(guide.sections[language], question, !top?.section || top.p < SURE);
-  if (speak?.size && !(top?.section && top.p >= KNOWN && speak.has(top.section.id))) {
-    const all = [...speak].map(([id, explains]) => ({ entry: index.byId.get(id)!, explains })).filter((x) => readable(x.entry.section));
+  const thing = goesOn || clock ? null : thingAsked(guide.sections[language], question, !top?.section || top.p < SURE);
+  name = thing?.name ?? null;
+  whatIs = Boolean(top?.whole) && WHAT_IS.test(question);
+  // What people surely mean is one of those parts; of what a thing is, only when that part explains it.
+  const says = top?.section && top.p >= KNOWN ? thing?.parts.get(top.section.id) : undefined;
+  if (thing && !top?.whole && !(says || (says === false && !WHAT_IS.test(question)))) {
+    const all = [...thing.parts].map(([id, explains]) => ({ entry: index.byId.get(id)!, explains })).filter((x) => readable(x.entry.section));
     // Of a name many parts have, those that explain it and those of the page open; never what goes wrong with something else.
     const many = all.length > MAX_SPEAK;
     const close = many ? all.filter((x) => aboutPage(x.entry.section) || (x.explains && !TROUBLE.test(x.entry.section.id))) : all;
     if (close.length) {
-      const says = (x: (typeof close)[number]) => wordsOf.get(x.entry)!.score + (x.explains ? EXPLAINS : 0) + aboutPage(x.entry.section);
-      close.sort((x, y) => says(y) - says(x));
+      const weight = (x: (typeof close)[number]) => wordsOf.get(x.entry)!.score + (x.explains ? EXPLAINS : 0) + aboutPage(x.entry.section);
+      close.sort((x, y) => weight(y) - weight(x));
       const one = !many && (close.length === 1 || close.filter((x) => x.explains).length === 1);
       const meant = likely.find((x) => x.section && readable(x.section) && x.p >= (many ? LEAST : KNOWN));
       if (many && meant && meant.p >= KNOWN) add(meant.section, meant.p);

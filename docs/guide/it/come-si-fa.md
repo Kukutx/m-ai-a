@@ -337,6 +337,17 @@ Il colore della chat si cambia nel widget ed è lo stesso su computer e telefono
 2. In **Aspetto** scegli il **Colore principale**.
 3. Guarda l'**Anteprima** e premi **Salva**.
 
+### Cambiare lo stile e il carattere della chat
+
+Lo stile cambia insieme caratteri, forme e disposizione; il carattere si può scegliere anche da solo.
+
+1. In **Widget** premi **Modifica** (la matita) sulla riga della chat.
+2. In **Aspetto** scegli lo **Stile**; per una chat scura cambia il **Tema**.
+3. Per il solo carattere apri **Impostazioni avanzate** e scegli il **Carattere**: con **Come nel sito** la chat usa quello del tuo sito.
+4. Guarda l'**Anteprima** e premi **Salva**.
+
+Per angoli più o meno tondi, nelle stesse impostazioni cambia il **Raggio degli angoli**: vale per lo stile **Predefinito**.
+
 ### Mettere il vostro logo nella chat
 
 Il logo può comparire sul pulsante della chat e in cima alla sua finestra.
@@ -353,8 +364,8 @@ Per toglierlo, in **Icona** scegli per esempio **Fumetto**.
 Se la chat è troppo piccola o copre qualcosa, cambia le misure o spostala.
 
 1. In **Widget** premi **Modifica** (la matita) sulla riga della chat.
-2. In **Aspetto** scegli la **Dimensione del testo**.
-3. In **Pulsante e invito** scegli la **Dimensione del pulsante** e la **Posizione**.
+2. In **Aspetto** apri **Impostazioni avanzate** e scegli la **Dimensione del testo**.
+3. In **Pulsante e invito** apri **Impostazioni avanzate** e scegli la **Dimensione del pulsante** e la **Posizione**.
 4. Guarda l'**Anteprima** e premi **Salva**.
 
 ### Vedere la chat prima di metterla sul sito

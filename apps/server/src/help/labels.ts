@@ -14,9 +14,17 @@ const OPENS = /^(?:[-*|]\s*|\d+\.\s+)?\*\*([^*\n]+)\*\*/;
 
 /** The parts that have a name, by their ids, and whether each explains the thing: otherwise it only says it, as a step that presses it. */
 export type Labelled = ReadonlyMap<string, boolean>;
+export interface Thing {
+  name: string;
+  parts: Labelled;
+}
 
 const kept = new WeakMap<readonly GuideSection[], Map<string, Map<string, boolean>>>();
 const nameOf = (text: string): string => plain(text).replace(ARTICLE, "");
+
+/** Whether a piece of the guide opens with a name, or else has it. */
+export const opensWith = (text: string, name: string): boolean => nameOf(OPENS.exec(text)?.[1] ?? "") === name;
+export const hasName = (text: string, name: string): boolean => [...text.matchAll(/\*\*([^*\n]+)\*\*/g)].some(([, bold]) => bold!.split("→").some((x) => nameOf(x) === name));
 
 function labelsOf(sections: readonly GuideSection[]): ReadonlyMap<string, Labelled> {
   const ready = kept.get(sections);
@@ -39,13 +47,14 @@ function labelsOf(sections: readonly GuideSection[]): ReadonlyMap<string, Labell
 }
 
 /**
- * The parts that speak of the thing a question names and asks nothing else about; none for any other question. `unsure`:
- * nothing else says surely what is asked; then the name alone counts too, and what to do with it.
+ * The thing a question names and asks nothing else about, with the parts that speak of it; null for any other question.
+ * `unsure`: nothing else says surely what is asked; then the name alone counts too, and what to do with it.
  */
-export function labelled(sections: readonly GuideSection[], question: string, unsure: boolean): Labelled {
+export function thingAsked(sections: readonly GuideSection[], question: string, unsure: boolean): Thing | null {
   const labels = labelsOf(sections);
   const asked = question.trim();
   const bare = asked.replace(NAMED_THING, "").trim();
-  if (!unsure && (bare === asked || TO_DO.test(asked))) return new Map();
-  return [asked, bare, bare.replace(THING, "")].map((text) => labels.get(nameOf(text))).find(Boolean) ?? new Map();
+  if (!unsure && (bare === asked || TO_DO.test(asked))) return null;
+  const name = [asked, bare, bare.replace(THING, "")].map(nameOf).find((x) => labels.has(x));
+  return name === undefined ? null : { name, parts: labels.get(name)! };
 }
