@@ -119,7 +119,13 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-listhead{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 14px 12px;border-bottom:1px solid var(--border)}
 .ib-listtitle{display:flex;align-items:center;gap:8px;min-width:0}
 .ib-listtitle h2{margin:0;font-size:.96875rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ib-listtitle>.btn{margin-left:auto;padding:4px 10px}
+.ib-listtitle>.btn{padding:4px 10px}
+/* The view's name and its count at the start, the buttons at the row's end, whichever of them there are; the bell's picture
+   ends where the search does. */
+@media (width>=1280px) and (width>=75em){
+  .ib-listtitle>:is(h2:has(+[hidden]),h2+:not([hidden])){margin-inline-end:auto}
+  .ib-listtitle>.ib-bell{margin-inline-end:-8px}
+}
 .ib-listtitle>.btn.on{color:var(--active-fg);background:var(--fill-active)}
 /* «Open the one waiting longest»: before the bell and «Filters», which stay at the row's end with it and without it. */
 .ib-listtitle>.ib-next{padding:4px 6px;margin-inline-end:-4px}
@@ -758,7 +764,6 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 @media (max-width:900px){.ib-team-events>summary{padding:10px 0}}
 /* Alerts (1.0.55): the bell in the list's title row, and the offer above the list until they are on: one line, its button
    and × at its end, and under it why the browser refused. */
-.ib-listtitle>.btn~.btn{margin-left:0}
 .ib-listtitle>.ib-bell{padding:4px 8px;color:var(--muted)}
 .ib-listtitle>.ib-bell.on{background:none;color:var(--accent)}
 :is(.ib-bell,.ib-pick,.ib-next) .icon{width:18px;height:18px}

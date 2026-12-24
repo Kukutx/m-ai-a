@@ -39,6 +39,7 @@
   with each message of a short conversation, under the finger of who was writing.
 - **«Details» and «Correct this answer» are underlined with a mouse too**, and their words end where the answer does.
 - **A row at the foot of the Inbox's views is as tall as a view**; on two lines it has room over and under its words.
+- **The bell stands at the end of the row over the list, with «Filters» and without it**, over the end of the search.
 
 ## Per i clienti
 

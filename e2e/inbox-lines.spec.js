@@ -3,7 +3,7 @@
 // phone one line parts the head from the messages; «Invia» ends the reply box's row at every width; and under the notice of
 // a new version the Inbox still ends inside the window. That a request is late is said by a sign with its words.
 import { randomBytes } from "node:crypto";
-import { expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { expect, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
 const FRAME = { enabled: true, bandLogo: LOGO, bandLogoName: "Example City", footerText: "A project of", footerLogo: LOGO, footerLogoName: "Example Foundation", legalName: "Example S.r.l. - VAT 00000000000" };
@@ -184,13 +184,15 @@ test("«Invia» ends the row of the reply box, beside its other buttons, at ever
     for (const width of [950, 1100, 1200, 1280, 1366, 1375, 1400, 1441, 1509, 1600, 1680, 1920]) {
       const what = `${hash === resolved ? "resolved" : "waiting"}, ${width} px, menu ${folded ? "folded" : "open"}`;
       await page.setViewportSize({ width, height: 768 });
-      const seen = await at(page).locator(".ib-tools").evaluate((row) => {
+      const seen = await at(page).locator(".ib-tools").evaluate(async (row) => {
+        // The longest it says, of a reply on a messaging channel, where it says a sentence; the row makes its room before it is drawn.
+        const sentence = row.querySelector(".ib-hint.ib-sentence");
+        if (sentence) sentence.textContent = "Ctrl+Invio per inviare. La persona riceve la tua risposta su WhatsApp.";
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
         const middle = (el) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
         const parts = [...row.children].filter((el) => el.checkVisibility());
         const send = row.querySelector("[type=submit]");
         const hint = row.querySelector(".ib-hint");
-        // The longest it says, of a reply on a messaging channel, where it says a sentence.
-        if (hint.classList.contains("ib-sentence")) hint.textContent = "Ctrl+Invio per inviare. La persona riceve la tua risposta su WhatsApp.";
         // Two lines of what the row says are as tall as its buttons.
         const tall = hint?.checkVisibility() ? Math.round(hint.getBoundingClientRect().height / parseFloat(getComputedStyle(hint).lineHeight)) : 0;
         return {
@@ -202,6 +204,41 @@ test("«Invia» ends the row of the reply box, beside its other buttons, at ever
       expect(seen, what).toEqual({ lines: false, end: 0, cut: false });
     }
   }
+});
+
+test("the bell stands at the end of the head's row, over the end of the search, with «Filters» and without; what comes before it moves nothing", async ({ page }) => {
+  const me = await signInAs(page, "agent", { lang: "it" });
+  const mine = { mode: "human", assignee_id: me, assignee_name: "Agent", assigned_at: new Date(Date.now() - 3 * 60_000) };
+  const first = await add("Orari della palestra", 5, mine);
+  await add("Passo carrabile", 30, mine);
+  await add("Avviso TARI", 4);
+  const answer = (cid) => withTestDatabase((sql) => sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: "assistant", author_name: "Agent", content: "Fatto.", status: "complete", created_at: new Date() })}`);
+  for (const filters of [true, false]) {
+    if (!filters) for (const [list, one] of [["widgets", made.widgets[0]], ["assistants", made.assistant]]) await page.route(`**/v1/admin/${list}`, (route) => route.fulfill({ json: [one] }));
+    for (const [width, height] of [[1280, 720], [1366, 768], [1526, 790], [1920, 1080]]) {
+      const what = `${width} px, ${filters ? "with" : "without"} «Filters»`;
+      await page.setViewportSize({ width, height });
+      for (const tab of ["mine", "waiting"]) {
+        const shown = await inboxAt(page, `#/inbox?tab=${tab}`);
+        await expect(shown.locator(".ib-filters-btn"), what).toHaveCount(filters ? 1 : 0);
+        const seen = await shown.locator(".ib-listtop").evaluate((el) => {
+          const r = (s) => el.querySelector(s)?.getBoundingClientRect();
+          const next = el.querySelector(".ib-next")?.checkVisibility() ? r(".ib-next") : null;
+          return { bell: Math.round(r(".ib-bell .icon").right - r(".ib-search").right), next: next ? next.right <= r(".ib-filters-btn,.ib-bell").left + 1 && next.left >= r("h2").right : null };
+        });
+        expect(seen, `${what}, ${tab}`).toEqual({ bell: 0, next: tab === "mine" ? true : null });
+      }
+    }
+  }
+  // Nobody waits any more: the clock goes, the bell stays.
+  await page.setViewportSize({ width: 1526, height: 790 });
+  const shown = await inboxAt(page, "#/inbox?tab=mine");
+  const bell = await box(shown.locator(".ib-bell"));
+  await withTestDatabase((sql) => sql`SELECT id FROM conversations WHERE assignee_id = ${me}`).then((rows) => Promise.all(rows.map((r) => answer(r.id))));
+  await expect(shown.locator(`.ib-item[data-id="${first}"]`)).toBeVisible();
+  await readAgain(page);
+  await expect(shown.locator(".ib-next")).toBeHidden();
+  expect(await box(shown.locator(".ib-bell"))).toBe(bell);
 });
 
 test("under the notice of a new version the Inbox ends inside the window, «Invia» in sight; put away, it takes the room back", async ({ page, request }) => {
