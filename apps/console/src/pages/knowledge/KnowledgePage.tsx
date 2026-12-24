@@ -2,21 +2,19 @@
  * Knowledge: the sources assistants answer from, their state and their last sync, and everything the classic page
  * does with them (views/knowledge.js): add and change each kind of source, sync it and follow the sync, accept a
  * much shorter list, read and delete its documents, upload files, open its verified answers, try a search. The
- * designer's look (her knowledge-sources screen): figures on top, then the sources (a table, a list on phones).
+ * sources first (a table, a list on phones), a row on two lines: one state, with what to do about it.
  */
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Assistant, KnowledgeSource } from "@m-ai-a/protocol";
-import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
-import { Card } from "@m-ai-a/ui/components/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
 import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n, type I18n } from "@m-ai-a/ui/i18n";
-import { BookOpen, Check, FileText, Globe, Lock, Plus, RefreshCw, Search, Users } from "lucide-react";
+import { BookOpen, Lock, Plus, Search, Users } from "lucide-react";
 import { formats } from "../../format";
 import { intoView } from "../../inView";
 import { partialRead, listWords } from "../../knowledge/syncWords";
@@ -26,10 +24,11 @@ import { useQueryKey } from "../../session/session";
 import { loadRenderer } from "../../shell/AnswerText";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
-import { MomentText } from "../../shell/MomentText";
 import { HeadingAction, PageHeading } from "../../shell/PageHeading";
 import { LongText } from "../../shell/LongText";
-import { actionName, dateTime, sentences } from "../../words";
+import { Status } from "../../shell/Status";
+import { When } from "../../shell/When";
+import { actionName, dateTime, sentences, shortTime } from "../../words";
 import { AnswersDialog } from "./answers/AnswersDialog";
 import { AcceptListDialog } from "./AcceptListDialog";
 import { DocumentsDialog } from "./DocumentsDialog";
@@ -37,7 +36,7 @@ import { useKnowledgeRights } from "./rights";
 import { SearchDialog } from "./SearchDialog";
 import { SourceDialog } from "./SourceDialog";
 import { UploadDialog } from "./UploadDialog";
-import { accessChoice, accessText, busy, isFeed, isPushed, readsWithHeaders, shortWhen, statusBadge, syncInterval, syncProblem, typeLabel } from "./sourceWords";
+import { accessChoice, accessText, busy, isFeed, isPushed, readsWithHeaders, statusBadge, syncInterval, syncProblem, typeLabel } from "./sourceWords";
 
 /** How often a list with a sync under way is read again (the classic page's 3 seconds). */
 const POLL_MS = 3000;
@@ -100,7 +99,6 @@ export function KnowledgePage() {
       />
       {sources.isPending ? (
         <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
-          <Skeleton className="h-24 w-full" />
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-16 w-full" />
           ))}
@@ -126,10 +124,7 @@ export function KnowledgePage() {
           ) : null}
         </Empty>
       ) : (
-        <div className="flex flex-col gap-6">
-          <Figures sources={sources.data} />
-          <SourceList sources={sources.data} show={show} />
-        </div>
+        <SourceList sources={sources.data} show={show} />
       )}
 
       {open?.kind === "add" || open?.kind === "edit" ? (
@@ -151,54 +146,6 @@ export function KnowledgePage() {
       {open?.kind === "delete" ? <DeleteDialog source={open.source} onClose={close} onCloseAutoFocus={returnFocus} /> : null}
       {open?.kind === "search" && assistants.data ? <SearchDialog assistants={assistants.data} onClose={close} onCloseAutoFocus={returnFocus} /> : null}
     </>
-  );
-}
-
-/** The four figures of the designer's screen: sources, documents, how they keep in sync, the last update. */
-function Figures({ sources }: { sources: KnowledgeSource[] }) {
-  const { t, plural, lang } = useI18n();
-  const f = formats(lang);
-  // A feed's items are suggested questions, not documents.
-  const documents = sources.filter((s) => !isFeed(s.type)).reduce((n, s) => n + s.documentCount, 0);
-  const crawled = sources.filter((s) => !isPushed(s.type));
-  const intervals = [...new Set(crawled.map((s) => s.syncIntervalHours ?? 0))];
-  const sync =
-    crawled.length === 0 ? t("Manual") : intervals.length === 1 ? syncInterval({ t, lang }, intervals[0]) : t("Varies by source");
-  const last = sources.map((s) => s.lastIngestedAt).filter((x): x is string => Boolean(x)).sort().at(-1) ?? null;
-  const lastText = shortWhen(lang, last);
-  const items: { icon: typeof BookOpen; value: string; label: string }[] = [
-    { icon: BookOpen, value: f.num(sources.length), label: plural(sources.length, "source", "sources") },
-    { icon: FileText, value: f.num(documents), label: plural(documents, "document", "documents") },
-    { icon: RefreshCw, value: sync, label: t("update") },
-    // A figure starts with a capital, as in her screen ("Oggi, 09:45").
-    { icon: Check, value: lastText.charAt(0).toLocaleUpperCase(lang) + lastText.slice(1), label: t("last update") },
-  ];
-  return (
-    // By the page's own width: four across where each keeps its words on one line (a laptop beside the side menu, @5xl),
-    // else two by two, so a phone shows them without a long scroll. Where two would not hold their longest word
-    // («aggiornamento»: a phone at 125 % text, under @xs) they are one under the other, each a line with its icon beside
-    // its words, as on a wider screen.
-    <div className="@container/summary">
-      <ul className="grid grid-cols-1 gap-3 @xs/summary:grid-cols-2 @5xl/summary:grid-cols-4" aria-label={t("Summary")}>
-        {items.map((it) => (
-          <li key={it.label} className="@container/figure">
-            <Card size="sm" className="h-full">
-              <div className="flex items-center gap-3 px-4 @xs/summary:max-sm:flex-col @xs/summary:max-sm:items-stretch sm:px-4.5">
-                <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
-                  <it.icon className="size-5" />
-                </span>
-                <div className="min-w-0">
-                  <p className="font-heading text-xl leading-tight font-bold break-words text-heading tabular-nums">
-                    <MomentText>{it.value}</MomentText>
-                  </p>
-                  <p className="text-sm text-muted-foreground">{it.label}</p>
-                </div>
-              </div>
-            </Card>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
 
@@ -226,15 +173,22 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
         },
         {
           head: t("Status"),
-          line: true,
+          stack: true,
           glance: (s) => (
             <>
               <span className="sr-only">{t("Status")}: </span>
               <StatusBadge source={s} />
             </>
           ),
-          cell: (s) => <StatusBadge source={s} />,
-          under: (s) => (s.status === "failed" || partRead(i18n, s).length || s.lastError || shorterList(s) ? <SyncWords source={s} show={show} /> : null),
+          cell: (s) => (
+            <div className="flex min-w-0 flex-col items-start gap-0.5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <StatusBadge source={s} />
+                <AcceptList source={s} show={show} />
+              </div>
+              <Why source={s} />
+            </div>
+          ),
         },
         { head: t("Documents"), cell: (s) => <DocumentCount source={s} /> },
         {
@@ -244,20 +198,25 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
             s.lastIngestedAt && !busy(s) ? (
               <>
                 <span className={s.status === "succeeded" ? "sr-only" : undefined}>{t("Last update")}: </span>
-                <LastUpdate source={s} />
+                {shortTime(i18n.lang, s.lastIngestedAt)}
               </>
             ) : null,
-          cell: (s) => <LastUpdate source={s} />,
+          cell: (s) => (
+            <>
+              {busy(s) ? t("under way") : <When at={s.lastIngestedAt} />}
+              {/* How often, when the server does it by itself. */}
+              {!isPushed(s.type) && s.syncIntervalHours ? <span className="block text-sm text-muted-foreground">{syncInterval(i18n, s.syncIntervalHours)}</span> : null}
+            </>
+          ),
         },
-        { head: t("Frequency"), cell: (s) => <Frequency source={s} /> },
         { head: t("Actions"), corner: true, cell: (s) => <SourceActions source={s} show={show} /> },
       ]}
     />
   );
 }
 
-/** "https://www.example.com/help/" → "www.example.com/help/". */
-const shortAddress = (url: string) => url.replace(/^https?:\/\//, "");
+/** "https://www.example.com/help/" → "www.example.com/help". */
+const shortAddress = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
 function SourceName({ source: s }: { source: KnowledgeSource }) {
   const { t } = useI18n();
@@ -271,13 +230,17 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
       </span>
       <span className="text-sm wrap-anywhere text-muted-foreground">
         <LongText>{s.url ? `${typeLabel(t, s.type)} · ${shortAddress(s.url)}` : typeLabel(t, s.type)}</LongText>
+        {/* Who can read it, when not everyone. */}
+        {isFeed(s.type) ? null : access === "public" ? (
+          <span className="sr-only"> · {accessText(t, s.access)}</span>
+        ) : (
+          <>
+            {" · "}
+            {access === "users" ? <Lock aria-hidden="true" className="me-1 inline-block size-3.5 align-text-bottom" /> : <Users aria-hidden="true" className="me-1 inline-block size-3.5 align-text-bottom" />}
+            {accessText(t, s.access)}
+          </>
+        )}
       </span>
-      {isFeed(s.type) ? null : (
-        <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          {access === "public" ? <Globe aria-hidden="true" className="size-3.5 shrink-0" /> : access === "users" ? <Lock aria-hidden="true" className="size-3.5 shrink-0" /> : <Users aria-hidden="true" className="size-3.5 shrink-0" />}
-          <span className="break-words">{accessText(t, s.access)}</span>
-        </span>
-      )}
       {readsWithHeaders(s.type) && rights.edit && !rights.editApi ? <span className="text-sm text-muted-foreground">{t(rights.apiReason(msg("Only the Owner and Admin roles can change it.")))}</span> : null}
       {headersUnreadable(s) ? <HeadersUnreadable /> : null}
     </div>
@@ -295,32 +258,28 @@ function HeadersUnreadable() {
 function DocumentCount({ source: s }: { source: KnowledgeSource }) {
   const { t, lang } = useI18n();
   return (
-    <span className="font-semibold text-heading tabular-nums">
+    <span className="tabular-nums">
       {formats(lang).num(s.documentCount)}
       {isFeed(s.type) ? <span className="block text-sm whitespace-normal text-muted-foreground">{t("suggested questions")}</span> : null}
     </span>
   );
 }
 
-function LastUpdate({ source: s }: { source: KnowledgeSource }) {
-  const { t, lang } = useI18n();
-  return <span className="whitespace-nowrap" title={s.lastIngestedAt ? dateTime(lang, s.lastIngestedAt) : undefined}>{busy(s) ? t("under way") : shortWhen(lang, s.lastIngestedAt)}</span>;
-}
-
-function Frequency({ source: s }: { source: KnowledgeSource }) {
-  const { t, lang } = useI18n();
-  return <>{isPushed(s.type) ? t("Manual") : syncInterval({ t, lang }, s.syncIntervalHours)}</>;
+/** The way out of a shorter list, beside the state that waits for it. */
+function AcceptList({ source: s, show }: { source: KnowledgeSource; show: Show }) {
+  const { t } = useI18n();
+  const rights = useKnowledgeRights();
+  if (!shorterList(s) || !rights.edit) return null;
+  return (
+    <Button type="button" variant="link" size="inline" wrap onClick={(e) => show({ kind: "accept", source: s }, e.currentTarget)}>
+      {t("Accept the shorter list")}
+    </Button>
+  );
 }
 
 function StatusBadge({ source: s }: { source: KnowledgeSource }) {
   const { t } = useI18n();
-  const badge = statusBadge(t, s);
-  return (
-    <Badge variant={badge.tone}>
-      {busy(s) ? <Spinner aria-hidden="true" /> : <BadgeDot />}
-      {badge.text}
-    </Badge>
-  );
+  return <Status {...statusBadge(t, s)} busy={busy(s)} />;
 }
 
 /** What a source's last sync left out, in words. */
@@ -333,49 +292,49 @@ function partRead(w: Pick<I18n, "t" | "lang">, s: KnowledgeSource) {
 /** The shorter list a source waits to have accepted; none while it is read again. */
 const shorterList = (s: KnowledgeSource) => (s.shorterList && !busy(s) ? s.shorterList : null);
 
-/** What a source's last sync did not do and why, in words, with what to do. */
-function SyncWords({ source: s, show }: { source: KnowledgeSource; show: Show }) {
+/** On a phone the row was opened to read what is in it. */
+const onPhone = () => typeof matchMedia === "function" && matchMedia("(max-width: 40rem)").matches;
+
+/**
+ * Why a source is as it is, folded under one word: what its last sync did not do and why, with what to do and the address.
+ * What stopped it altogether is said whole on the line: whoever looks after the source needs it now.
+ */
+function Why({ source: s }: { source: KnowledgeSource }) {
   const { t, lang } = useI18n();
-  const rights = useKnowledgeRights();
-  const problem = s.status === "failed" ? syncProblem({ t, lang }, s.syncError, s.type) : null;
+  const [open] = React.useState(onPhone);
+  const failed = s.status === "failed";
+  const problem = failed ? syncProblem({ t, lang }, s.syncError, s.type) : null;
   const lines = partRead({ t, lang }, s);
   const list = shorterList(s);
+  if (!failed && !lines.length && !list && !s.lastError) return null;
   return (
-    <div className="flex flex-col items-start gap-1.5">
-      {s.status === "failed" ? (
-        <div className="text-sm">
-          {problem ? <p>{sentences(lang, problem.said, problem.todo)}</p> : null}
-          {problem?.url ? <p className="wrap-anywhere text-muted-foreground"><LongText>{problem.url}</LongText></p> : null}
-          <p className="text-muted-foreground">
+    <details open={open} className="text-sm">
+      <summary className="relative touch-target touch-icon cursor-pointer">{problem?.said ?? t("Why it is so")}</summary>
+      <div className="flex max-w-prose flex-col items-start gap-1.5 py-1 text-muted-foreground">
+        {problem?.todo ? <p>{problem.todo}</p> : null}
+        {problem?.url ? <p className="wrap-anywhere"><LongText>{problem.url}</LongText></p> : null}
+        {failed ? (
+          <p>
             {s.lastIngestedAt
               ? t("Assistants use the copy read on {0}.", dateTime(lang, s.lastIngestedAt))
               : t("Nothing has been read from this source yet: assistants have no content from it.")}
           </p>
-        </div>
-      ) : null}
-      {lines.map((l) => (
-        <div key={l.said} className="text-sm">
-          <p>{sentences(lang, l.said, l.todo)}</p>
-          {l.url ? (
-            <p className="wrap-anywhere text-muted-foreground">
-              {l.urlLabel ? `${l.urlLabel}${l.urlLabel.endsWith("：") ? "" : " "}` : null}
-              <LongText>{l.url}</LongText>
-            </p>
-          ) : null}
-        </div>
-      ))}
-      {list ? (
-        <div className="flex flex-col items-start gap-1.5 text-sm">
-          <p>{list.items ? listWords({ t, lang }, list).lists() : listWords({ t, lang }, list).none()}</p>
-          {rights.edit ? (
-            <Button variant="outline" size="sm" wrap onClick={(e) => show({ kind: "accept", source: s }, e.currentTarget)}>
-              {t("Accept the shorter list")}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      <TechnicalDetails text={s.lastError} />
-    </div>
+        ) : null}
+        {lines.map((l) => (
+          <div key={l.said}>
+            <p>{sentences(lang, l.said, l.todo)}</p>
+            {l.url ? (
+              <p className="wrap-anywhere">
+                {l.urlLabel ? `${l.urlLabel}${l.urlLabel.endsWith("：") ? "" : " "}` : null}
+                <LongText>{l.url}</LongText>
+              </p>
+            ) : null}
+          </div>
+        ))}
+        {list ? <p>{list.items ? listWords({ t, lang }, list).lists() : listWords({ t, lang }, list).none()}</p> : null}
+        <TechnicalDetails text={s.lastError} />
+      </div>
+    </details>
   );
 }
 
