@@ -1,8 +1,8 @@
 ### Before you upgrade
 
-- **Migration 114** adds a column to the conversations (the summary of a request): no row is written again, and the
-  previous version ignores it. After a rollback nothing is lost: the summaries stay with their requests, and those written
-  for a request begun meanwhile are not shown for another.
+- **Migration 114** adds a table (the summary of each conversation's latest request), empty at first; it takes an instant
+  and the previous version goes on working beside it. After a rollback the summaries stay with their conversations and are
+  deleted with them; one of a request before is not shown for a request begun meanwhile.
 
 ### New
 

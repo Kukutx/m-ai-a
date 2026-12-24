@@ -322,14 +322,14 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET handoff_at = now(), handoff_reason = ${p.reason}, handoff_resolved_at = NULL, handoff_resolved_by = NULL, handoff_released_at = NULL,
           handoff_notified_at = now(), handoff_wait_ended_at = NULL, handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END,
-          handoff_contact = ${contact}, handoff_summary = NULL, team_id = ${group?.id ?? null}, handoff_transferred_at = NULL
+          handoff_contact = ${contact}, team_id = ${group?.id ?? null}, handoff_transferred_at = NULL
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (conv.released) {
       // Back in the queue from the hand-back time, as the inbox shows it; the visitor waits from now (handoff_asked_at).
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET handoff_at = handoff_released_at, handoff_released_at = NULL, handoff_notified_at = now(), handoff_wait_ended_at = NULL,
-          handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, handoff_contact = COALESCE(${contact}, handoff_contact), handoff_summary = NULL,
+          handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, handoff_contact = COALESCE(${contact}, handoff_contact),
           team_id = ${p.teamId !== undefined ? (group?.id ?? null) : tx`COALESCE(${group?.id ?? null}, team_id)`}, handoff_transferred_at = NULL
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
@@ -346,6 +346,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     }
+    // The summary of the request before is not this one's; this one's is written below.
+    if (conv.fresh || conv.released) await tx`DELETE FROM request_summaries WHERE conversation_id = ${conv.id}`;
     // A new wait (a new request, or back in the queue): with the limit, unless nobody of the team can answer now or a contact
     // is with the request (also one left before a hand-back, which the visitor is told of).
     let waiting: ConversationRow | null = null;
@@ -506,7 +508,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     },
   }).catch(() => null);
   const summary = written?.text ?? null;
-  if (written?.also) await keepSummary(sql, open, { points: summaryPoints(written.also), lang: consoleLanguage }).catch((err: unknown) => deps.log.warn({ err }, "request summary not kept"));
+  if (written?.also) await keepSummary(sql, open, summaryPoints(written.also), consoleLanguage).catch((err: unknown) => deps.log.warn({ err }, "request summary not kept"));
 
   await emitWebhook(sql, p.tenantId, "handoff.requested", {
     // The conversation's own, as its other webhooks and the Inbox: the site may have another assistant now.
@@ -528,12 +530,13 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
 }
 
 /** Keeps the summary with the request it is about, unless the conversation was deleted or asked for a person anew meanwhile. */
-async function keepSummary(sql: Sql, open: ConversationRow, s: { points: string[]; lang: Language }): Promise<void> {
-  if (!s.points.length) return;
-  const request = open.handoff_at!.toISOString();
+async function keepSummary(sql: Sql, open: ConversationRow, points: string[], language: Language): Promise<void> {
+  if (!points.length) return;
   await sql`
-    UPDATE conversations SET handoff_summary = ${sql.json({ ...s, at: new Date().toISOString(), request } as never)}
-    WHERE tenant_id = ${open.tenant_id} AND id = ${open.id} AND date_trunc('milliseconds', handoff_at) = ${request}::timestamptz`;
+    INSERT INTO request_summaries (conversation_id, tenant_id, request_at, points, lang)
+    SELECT id, tenant_id, handoff_at, ${points}::text[], ${language}::text FROM conversations
+    WHERE tenant_id = ${open.tenant_id} AND id = ${open.id} AND date_trunc('milliseconds', handoff_at) = ${open.handoff_at!}
+    ON CONFLICT (conversation_id) DO UPDATE SET request_at = excluded.request_at, points = excluded.points, lang = excluded.lang, created_at = now()`;
 }
 
 /**

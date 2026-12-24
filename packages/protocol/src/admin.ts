@@ -2917,9 +2917,9 @@ export const AdminConversation = z.object({
    */
   handoffContact: HandoffContactLeft.optional(),
   /**
-   * What the model wrote for the team about the latest request (1.0.60), where one conversation is read; absent: in a
-   * list, and when none was written (no model, the day's tokens used up, a paused widget) or it is not there yet: it comes
-   * some seconds after the request.
+   * What the model wrote for the team about the latest request (1.0.60), with `GET /v1/admin/conversations/{id}`
+   * only; absent when none was written (no model, the day's tokens used up, a paused widget) or it is not there yet: it
+   * comes some seconds after the request.
    */
   handoffSummary: HandoffSummary.optional(),
   /** How the latest request ended, as the visitor's Conversation says it (1.0.47: also `expired` and `cancelled`); null while waiting, handled or none. */

@@ -4,11 +4,13 @@
  * in the export of a person's data, and gone with the conversation.
  * Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
-import { migrate } from "../src/db/migrate.js";
+import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
 import { createTenant, getAssistant, insertAdminKey, type AssistantRow } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
@@ -76,6 +78,7 @@ describe.skipIf(!DB)("the summary kept with a request (postgres)", () => {
     return text;
   };
   const read = async (id: string) => JSON.parse(await admin("GET", `/conversations/${id}`));
+  const kept = async (id: string) => (await sql`SELECT 1 FROM request_summaries WHERE conversation_id = ${id}`).length;
   const webhook = async (on: boolean) => void (await sql`UPDATE webhooks SET enabled = ${on} WHERE tenant_id = ${tenantId}`);
   const conversation = async (question: string, subject = "anon:x") => {
     const id = newId("cnv");
@@ -162,7 +165,7 @@ describe.skipIf(!DB)("the summary kept with a request (postgres)", () => {
   it("is not there without a model, with none left today, or when the model gives nothing usable", async () => {
     const nothing = async (id: string) => {
       expect(await read(id)).not.toHaveProperty("handoffSummary");
-      expect((await sql`SELECT handoff_summary FROM conversations WHERE id = ${id}`)[0]!.handoff_summary).toBeNull();
+      expect(await kept(id)).toBe(0);
     };
     const without = await conversation(IT);
     expect((await request(without, { withModel: false })).webhook).toBeNull();
@@ -204,7 +207,7 @@ describe.skipIf(!DB)("the summary kept with a request (postgres)", () => {
     await close();
     await request(id, { withModel: false });
     expect(await read(id)).not.toHaveProperty("handoffSummary");
-    expect((await sql`SELECT handoff_summary FROM conversations WHERE id = ${id}`)[0]!.handoff_summary).toBeNull();
+    expect(await kept(id)).toBe(0);
 
     // Handed back and asked for again: it waits from the hand-back, as another request.
     model.text = null;
@@ -229,7 +232,7 @@ describe.skipIf(!DB)("the summary kept with a request (postgres)", () => {
     const id = await conversation(IT);
     model.during = () => sql`UPDATE conversations SET handoff_at = now() + interval '1 second' WHERE id = ${id}`;
     await request(id);
-    expect((await sql`SELECT handoff_summary FROM conversations WHERE id = ${id}`)[0]!.handoff_summary).toBeNull();
+    expect(await kept(id)).toBe(0);
     const gone = await conversation(IT);
     model.during = () => sql`DELETE FROM conversations WHERE id = ${gone}`;
     await request(gone);
@@ -246,5 +249,21 @@ describe.skipIf(!DB)("the summary kept with a request (postgres)", () => {
     expect(list.find((c) => c.id === id)).not.toHaveProperty("handoffSummary");
     await admin("DELETE", "/subjects/anon:person-1");
     expect(await sql`SELECT 1 FROM conversations WHERE id = ${id}`).toHaveLength(0);
+    expect(await kept(id)).toBe(0);
+  });
+
+  it("leaves the statements a server of the version before has prepared on conversations as they are", async () => {
+    const old = createSql(DB!, 1);
+    try {
+      const id = await conversation(IT);
+      // As a take-over writes it: inside a transaction, where the driver cannot prepare a statement again.
+      const takeOver = () => old.begin((tx) => tx`UPDATE conversations SET mode = 'human' WHERE id = ${id} RETURNING *`);
+      await sql`DROP TABLE request_summaries`;
+      await takeOver();
+      await sql.begin((tx) => tx.unsafe(readFileSync(join(MIGRATIONS_DIR, "114_request_summary.sql"), "utf8")));
+      expect(await takeOver()).toHaveLength(1);
+    } finally {
+      await old.end({ timeout: 5 });
+    }
   });
 });
