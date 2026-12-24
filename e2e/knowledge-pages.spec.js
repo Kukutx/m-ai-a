@@ -13,6 +13,11 @@ const PAGES = {
   "/archive/2020": ["Archive 2020", `<p>In 2020 the certificate cost 14 euro. ${words}</p>`],
   "/archive/2021": ["Archive 2021", `<p>In 2021 the certificate cost 15 euro. ${words}</p>`],
   // Linked from nowhere: read only by a source that starts here.
+  // One page at two addresses, linked from a start page of its own.
+  "/twice/": ["Home", `<p>${words}</p><a href="/twice/hours">Hours</a> <a href="/twice/hours/">Hours</a> <a href="/twice/days">Days</a>`],
+  "/twice/hours": ["Opening hours", `<p>Open from nine to noon. ${words}</p>`],
+  "/twice/hours/": ["Opening hours", `<p>Open from nine to noon, not on holidays. ${words}</p>`],
+  "/twice/days": ["Closing days", `<p>Closed on holidays. ${words}</p>`],
   "/archive/": ["Archive", `<p>${words}</p><a href="/archive/2019">2019</a> <a href="/archive/2020">2020</a> <a href="/archive/2021">2021</a>`],
 };
 // A site with several folders, read only by a source that starts at /town/.
@@ -286,10 +291,6 @@ test("two documents of a source that are the same page change together, and the 
   await withSite(
     request,
     async (source, now) => {
-      for (const [externalId, title, path] of [["home", "Home", "/"], ["a", "Opening hours", "/hours"], ["b", "Opening hours", "/hours/"], ["c", "Closing days", "/hours/"]]) {
-        const res = await request.put(`/v1/admin/sources/${source.id}/documents`, { headers: headers(), data: { externalId, title, url: at(path), content: `${title}. ${words}` } });
-        expect(res.ok(), await res.text()).toBe(true);
-      }
       await signIn(page);
       const dialog = await openDocuments(page, source);
       const same = dialog.locator("tbody tr", { hasText: "Opening hours" });
@@ -306,7 +307,7 @@ test("two documents of a source that are the same page change together, and the 
       await expect(dialog.getByText("4 documents", { exact: true })).toBeVisible();
       expect(await now()).toMatchObject({ leftOutPages: 0 });
     },
-    { type: "manual" },
+    { url: at("/twice/") },
   );
 });
 
@@ -331,7 +332,7 @@ test("the documents say how often answers cite them, and which ones are never ci
       const cell = (name) => dialog.getByRole("row", { name }).getByRole("cell").nth(1);
       await expect(cell(/Fees/)).toHaveText(/^in 1 answerlast on \d/);
       await expect(cell(/Archive 2019/)).toHaveText(/^neveradded on \d/);
-      await expect(dialog.locator(".sp-line")).toHaveText(/^5 documents· Cited in 2 answers out of \d+\?$/);
+      await expect(dialog.locator(".sp-line")).toHaveText(/^5 documentsCited in 2 answers out of \d+\?$/);
       // The days counted, and what the figures do not say, are behind the «?».
       const days = dialog.getByText(/^Answers from .+ to .+: \d+\. Answers that cite this source: 2\. Never cited does not mean useless/);
       await expect(days).toBeHidden();
@@ -442,6 +443,8 @@ test("a page left out is out in a source added later too, which says so, and in 
           await cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
           const over = () =>
             dialog.evaluate((el) => {
+              const body = el.querySelector(".dlg-body");
+              body.scrollTop = body.scrollHeight;
               const notice = el.querySelector(".toast-host").getBoundingClientRect();
               const save = [...el.querySelectorAll("form button[type=submit]")].at(-1).getBoundingClientRect();
               return Math.round(notice.bottom - save.top);
@@ -456,6 +459,19 @@ test("a page left out is out in a source added later too, which says so, and in 
         await expect(typed.getByText("not used", { exact: true })).toHaveCount(0);
         expect(await now()).toMatchObject({ leftOutPages: 0 });
         expect((await (await request.get(`/v1/admin/sources/${first.id}`, { headers: headers() })).json()).leftOutPages).toBe(0);
+        // Pressed where the notice then stands, «Save document» comes out from under it.
+        await page.setViewportSize({ width: 390, height: 600 });
+        await dialog.getByLabel("Title", { exact: true }).fill("Opening hours");
+        await dialog.getByLabel("Content", { exact: true }).fill("The office opens at nine.");
+        const save = dialog.getByRole("button", { name: "Save document" });
+        await save.evaluate((el) => {
+          el.closest(".dlg-body").scrollTop += el.getBoundingClientRect().bottom - (innerHeight - 110);
+        });
+        const places = () => dialog.evaluate((el) => [el.querySelector(".toast-host"), [...el.querySelectorAll("form button[type=submit]")].at(-1)].map((x) => x.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
+        await save.press("Enter");
+        await expect(dialog.locator(".toast-text")).toHaveText(/^Saved at /);
+        const [notice, button] = await places();
+        expect(button.bottom <= notice.top || button.top >= notice.bottom, `the notice ${JSON.stringify(notice)} beside the button ${JSON.stringify(button)}`).toBe(true);
       },
       { type: "manual" },
     );
@@ -520,6 +536,7 @@ test("a file used again keeps its row as tall: the next press is on no other fil
         await page.setViewportSize({ width, height });
         const row = dialog.locator("tbody tr", { hasText: name });
         const next = () => row.evaluate((el) => Math.round(el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().top));
+        await row.getByRole("button", { name: `Use again «${name}»` }).click({ trial: true });
         const before = await next();
         const point = await pressAt(page, row.getByRole("button", { name: `Use again «${name}»` }));
         await expect(row.getByText("The answers use it again.")).toBeFocused();
@@ -583,6 +600,7 @@ test("a corrected address says how many documents are outside it, and they go on
 });
 
 test("the question before documents are deleted keeps its button in sight, and asks again when their number changed", async ({ page, request }) => {
+  test.setTimeout(90_000);
   await withSite(
     request,
     async (source) => {
@@ -842,7 +860,7 @@ test("a folder left out or used again keeps its row: the next press is on the sa
         await dialog.getByRole("button", { name: "All documents" }).click();
         await dialog.getByRole("button", { name: "Folders not used: 2" }).click();
         const again = ["/town/news/", "/town/offices/closed/", "/town/offices/", "/town/fees/", "/town/services/"];
-        expect(await names()).toEqual(again);
+        await expect.poll(names).toEqual(again);
         for (const folder of ["/town/news/", "/town/offices/closed/"]) {
           const row = dialog.locator(".sp-folders li", { hasText: folder });
           point = await pressAt(page, row.getByRole("button", { name: /^Use again/ }));

@@ -633,6 +633,15 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     expect(names(await leaveOut(home, { externalId: at("/") }))).toEqual(["Col nome", "Senza barra"]);
     expect(await open(inner)).toEqual(["d1"]);
     for (const x of [home, file, bare, inner]) await drop(x);
+
+    // With «www.» or without it, http or https: one site; another name is another one.
+    const [www, plain, other] = [await create("Con www", "manual", ""), await create("Senza www", "manual", ""), await create("Altro sito", "manual", "")];
+    await push(www, "d1", "Tari", "https://www.comune.example/tari");
+    await push(plain, "d1", "Tari", "http://comune.example/tari/");
+    await push(other, "d1", "Tari", "https://www.altro.example/tari");
+    expect(names(await leaveOut(www, { externalId: "d1" }))).toEqual(["Senza www"]);
+    expect(names(await putBack(plain, { externalId: "d1" }))).toEqual(["Con www"]);
+    for (const x of [www, plain, other]) await drop(x);
   });
 
   it("takes an address written in another way for the same page only under the same title", async () => {

@@ -84,7 +84,7 @@ describe("console words", () => {
     const cases = [
       // A page title with a question in it.
       {
-        template: inEach("Delete \"{0}\"? If it is still at its source, the next syncs read it again. To keep it out of the answers for good, choose «Do not use»."),
+        template: inEach("Delete “{0}”? If it is still at its source, the next syncs read it again. If the answers should never use it, choose «Do not use»."),
         values: ["How do I renew my ID card? | City of Example"],
       },
       // Questions listed in a message whose question comes last.
@@ -112,8 +112,8 @@ describe("console words", () => {
     }
     // In English, as read.
     expect(askParts(cases[0]!.template.en, cases[0]!.values)).toEqual({
-      title: 'Delete "How do I renew my ID card? | City of Example"?',
-      rest: "If it is still at its source, the next syncs read it again. To keep it out of the answers for good, choose «Do not use».",
+      title: "Delete “How do I renew my ID card? | City of Example”?",
+      rest: "If it is still at its source, the next syncs read it again. If the answers should never use it, choose «Do not use».",
     });
     expect(askParts(cases[1]!.template.en, cases[1]!.values)).toEqual({
       title: "Import the others only?",

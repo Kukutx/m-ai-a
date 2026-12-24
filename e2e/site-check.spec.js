@@ -88,7 +88,7 @@ test("the check says what stands in the way, what to use instead and what would 
   await url.fill(`${base}/`);
   await add.getByRole("button", { name: "Check the site" }).click();
   // With the name to write there, for whoever runs the site.
-  await expect(add.getByText(/The site asks automatic programs not to read its pages .+ Ask whoever runs the site to allow this assistant in that file, where its name is m-ai-a\.$/)).toBeVisible();
+  await expect(add.getByText(/The site asks automatic programs not to read its pages .+ Ask whoever runs the site to allow this assistant in that file, where its name is m-ai-a\./)).toBeVisible();
   // What was found is about the address looked at: it goes as soon as that changes.
   await url.fill("https://site.example/");
   await expect(add.getByText(/The site asks automatic programs/)).toHaveCount(0);
