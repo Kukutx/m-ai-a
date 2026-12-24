@@ -429,6 +429,12 @@ table.fit>*>tr>td.small{white-space:nowrap}
 @container (max-width:39rem){table.fit.cv-list>*>tr>td.small{white-space:normal}}
 /* And the visitor's id, a hint cut short anyway, takes the width its column has instead of asking for its own. */
 @media (min-width:761px){@container (max-width:46rem){table.cv-list .cv-who{display:block;contain:inline-size}}}
+/* People, in the narrowest card with columns (a tablet held upright): seven columns have no room for two actions side by
+   side. They stand one over the other, in a row as tall already for its name and status, and the name gives way a little. */
+@media (min-width:761px){@container (max-width:44rem){
+  .page[data-route^="#/team"] td.row.keep-line{white-space:normal}
+  .page[data-route^="#/team"] table:has(td.row) td:first-child{min-width:7.5rem}
+}}
 table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3){white-space:normal}
 /* ---------------------------------------------------------------- wide screens (1.0.54)
    A page's cards in columns (Settings; lib/columns.js, 1.0.56): each card right under the one before, whatever their
