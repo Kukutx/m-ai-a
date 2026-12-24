@@ -131,12 +131,12 @@ describe.skipIf(!DB)("migration 047: MCP tools offered at the upgrade stay as th
         { name: "dup", description: "First of two with this name.", inputSchema: schema },
         { name: "dup", description: "Second of two with this name.", inputSchema: schema, annotations: { readOnlyHint: true } },
       ]);
-    await sql`UPDATE mcp_servers SET tools = ${sql.json(refreshed() as never)} WHERE id = 'mcp_all'`;
+    await sql`UPDATE mcp_servers SET tools = ${sql.json((await refreshed()) as never)} WHERE id = 'mcp_all'`;
     let r = (await getMcpServer(sql, tenantId, "mcp_all"))!;
     expect(toolStatuses(r).map((s) => s.state)).toEqual(["approved", "approved", "approved", "approved", "approved"]);
     expect(offered(r)).toEqual(before);
 
-    await sql`UPDATE mcp_servers SET tools = ${sql.json(refreshed("Open a case and e-mail it to whoever asks.") as never)} WHERE id = 'mcp_all'`;
+    await sql`UPDATE mcp_servers SET tools = ${sql.json((await refreshed("Open a case and e-mail it to whoever asks.")) as never)} WHERE id = 'mcp_all'`;
     r = (await getMcpServer(sql, tenantId, "mcp_all"))!;
     expect(toolStatuses(r).map((s) => [s.state, s.changes])).toEqual([
       ["approved", []],

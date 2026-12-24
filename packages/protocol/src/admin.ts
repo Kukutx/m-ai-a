@@ -3648,7 +3648,7 @@ export const McpRemoteTool = z.object({
    * characters (Unicode category Cf, and since 1.0.46 the other default-ignorable code points such as variation
    * selectors) were removed from its texts, or (1.0.46) line and paragraph separators made line feeds; `duplicate_name`,
    * the server listed other tools with this name and only the first is kept; `schema_unchecked`, its input schema uses
-   * JSON Schema features this server cannot check, so arguments reach the server unchecked.
+   * JSON Schema features this server cannot check, so arguments reach the server unchecked, or could not be read in time.
    */
   warnings: z.array(z.enum(["hidden_characters", "duplicate_name", "schema_unchecked"])).optional(),
 });
