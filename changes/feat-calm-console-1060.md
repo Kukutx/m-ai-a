@@ -3,8 +3,7 @@
 - **Every page of the console starts sooner and is calmer, in both consoles.** The main action, the search and the period stand
   at the end of the title's row, there is less empty space around, and corners and spacing are the same everywhere. Only
   what opens over the page has a shadow.
-- **Colour is for what needs someone.** The usual state («up to date», «ready») is plain words with a small dot; amber and
-  red stay as marks.
+- **Colour is for what needs someone.** The usual state («up to date», «ready») is in plain words; amber and red stay as marks.
 - **The actions of a list's row are under «⋯», but the one of every day.** For a widget **Edit** stays on the row, and
   **Resume** while it is paused: **Embed**, **Try** and **Pause** are now under «⋯», with **Rotate secret** and **Delete**. For a
   source **Sync** stays (**Upload files** for uploaded documents): **Documents** or **Answers**, **Edit** and **Delete** are
@@ -26,8 +25,8 @@
 
 - **La console è più calma e il contenuto si vede prima.** L'azione principale, la ricerca e il periodo sono sulla riga del
   titolo, c'è meno spazio vuoto e gli angoli e le distanze sono uguali in tutte le pagine.
-- **Il colore resta per ciò che richiede attenzione.** Lo stato normale («aggiornata», «pronta») è scritto in modo
-  semplice, con un punto accanto.
+- **Il colore resta per ciò che richiede attenzione.** Lo stato normale («aggiornata», «pronta») è scritto come il
+  resto della riga; giallo e rosso restano dove serve qualcuno.
 - **Nelle righe degli elenchi resta solo l'azione di ogni giorno; le altre sono nel menu «⋯» in fondo alla riga.** Per un
   widget **Incorpora**, **Apri la prova** e **Sospendi** sono ora in «⋯»; **Modifica** resta sulla riga, e anche **Riprendi** quando il
   widget è sospeso. Per una fonte sono in «⋯» **Documenti** o **Risposte**, **Modifica** ed **Elimina**; **Aggiorna ora** resta sulla
