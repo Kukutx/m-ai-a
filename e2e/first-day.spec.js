@@ -374,9 +374,9 @@ test("once visitors write, both consoles say that nobody has an account of their
   });
   const me = /\/v1\/admin\/me(\?|$)/;
   const mayNot = async (route) => {
-    const response = await route.fetch();
-    const who = await response.json();
-    await route.fulfill({ response, json: { ...who, permissions: who.permissions.filter((x) => x !== "security:manage") } });
+    // Asked here and not through the page: only the browser knows where the installation's address is.
+    const who = await call(request, "GET", "/me");
+    await route.fulfill({ json: { ...who, permissions: who.permissions.filter((x) => x !== "security:manage") } });
   };
   await signIn(page);
   await expect(shown(page).getByRole("link", { name: "Crea il tuo account" })).toHaveAttribute("href", "#/team");
