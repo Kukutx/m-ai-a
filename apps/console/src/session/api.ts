@@ -249,6 +249,9 @@ export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
   return (await res.json().catch(() => null)) as T;
 }
 
+/** The answer of a stream (Server-Sent Events), open: whoever asks reads it, and ends it with `signal`. */
+export const openStream = (path: string, opts: Pick<CallOptions, "signal" | "headers">): Promise<Response> => request(path, opts, "text/event-stream");
+
 /** Who is signed in: on this tab's session, or on another one (`session`). A page in the place of the answer is nobody. */
 export async function whoIs(session?: string): Promise<Me> {
   const me = await api<Me | null>("/v1/admin/me", { session });

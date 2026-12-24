@@ -6,7 +6,7 @@
  * /capacity, /readiness, /mcp-servers, /models (and for getting started /sources, /assistants, /widgets, /usage).
  */
 import * as React from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { CapacityAlert, CapacityReport, McpServer, ModelAliasInfo, Overview, WidgetReadiness } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -19,6 +19,8 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowDown, ArrowUp, CircleCheck, Minus } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { PageLink, type PageRef, useSupport } from "../../links";
+import { aiming, holdLine } from "../../live/hand";
+import { useKept } from "../../live/keep";
 import type { Period } from "../../period";
 import { ReadinessList, useReadinessList } from "../../readiness/ReadinessList";
 import { api, ApiError } from "../../session/api";
@@ -47,19 +49,14 @@ export function OverviewPage() {
   const days: Period = useSearch({ strict: false }).days ?? OVERVIEW_PERIOD;
   const navigate = useNavigate();
   const key = useQueryKey();
-  const { state, can } = useSession();
+  const { can } = useSession();
   const config = can("config:read");
-  const signedIn = state.status === "signed-in" && !state.expired;
 
   // Another period keeps the figures shown until its own arrive, so the page does not jump.
-  const overview = useQuery({
-    queryKey: key("overview", days),
-    queryFn: ({ signal }) => withZone((tz) => api<Overview>(`/v1/admin/overview?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
-    placeholderData: keepPreviousData,
-    // Who waits for a person changes by itself: read again each minute while in view, and when the tab is looked at again.
-    refetchInterval: signedIn && 60_000,
-    refetchOnWindowFocus: signedIn,
-  });
+  const overviewKey = key("overview", days);
+  const readOverview = (signal: AbortSignal) => withZone((tz) => api<Overview>(`/v1/admin/overview?days=${days}&tz=${encodeURIComponent(tz)}`, { signal }));
+  const overview = useQuery({ queryKey: overviewKey, queryFn: ({ signal }) => readOverview(signal), placeholderData: keepPreviousData });
+  useKeptFigures({ on: overview.isSuccess && !overview.isPlaceholderData && !overview.isFetching, queryKey: overviewKey, askedAt: overview.dataUpdatedAt, read: readOverview, data: overview.data });
   const capacity = useQuery({
     queryKey: key("capacity", days),
     queryFn: ({ signal }) => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
@@ -132,6 +129,40 @@ export function OverviewPage() {
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * Who waits for a person changes by itself: the figures are read again as a request changes, each minute besides, and
+ * when the tab is looked at again (live/keep.ts). The other cards say what a person sets, and are read when the page opens.
+ */
+function useKeptFigures({ on, queryKey, askedAt, read, data }: { on: boolean; queryKey: readonly unknown[]; askedAt: number; read: (signal: AbortSignal) => Promise<Overview>; data: Overview | undefined }) {
+  const client = useQueryClient();
+  /** Puts the line being read back where it was: a line more in «Needs attention» moves what is under it. */
+  const line = React.useRef<(() => void) | null>(null);
+  React.useLayoutEffect(() => {
+    line.current?.();
+    line.current = null;
+  }, [data]);
+  useKept(
+    on,
+    JSON.stringify(queryKey),
+    {
+      read: async (_why, signal) => {
+        const next = await read(signal);
+        signal.throwIfAborted();
+        if (JSON.stringify(next) === JSON.stringify(client.getQueryData(queryKey))) return false;
+        line.current = holdLine(null, document.querySelectorAll<HTMLElement>('#main [data-slot="card"], #main section'));
+        client.setQueryData(queryKey, next);
+        return false;
+      },
+      concerns: (event) => event.request !== false,
+      every: [60_000, 60_000],
+      gap: [10_000, 10_000],
+      // Nothing moves under a hand on its way to a link.
+      busy: aiming,
+    },
+    askedAt,
   );
 }
 

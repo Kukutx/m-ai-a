@@ -6,6 +6,7 @@
  * the team on the right on the buttons' colour, each with its time under the text. An assistant's reply that can be
  * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it; one
  * corrected since says when, to everyone who reads the conversation, and links to that answer. An open request for a person links to the Inbox.
+ * It keeps up by itself (useLiveTranscript): what is written while it is open comes in under the rest.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -28,6 +29,7 @@ import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
 import { useSeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
+import { useLiveTranscript } from "./useLiveTranscript";
 import { answerState, correction, handedOver, inboxTab, offeredPerson, questionBefore, visitorKind, waitState } from "./conversationText";
 
 /**
@@ -39,18 +41,44 @@ export function tracesByMessage(items: readonly RunTrace[]): Map<string, RunTrac
   return new Map(items.filter((tr) => tr.answerMessageId || unanswered(tr)).map((tr) => [tr.answerMessageId ?? tr.questionMessageId, tr]));
 }
 
-export function Transcript({ conversation: c, sources, onClose }: { conversation: AdminConversation; sources: Sources; onClose: () => void }) {
+export function Transcript({
+  conversation,
+  sources,
+  onClose,
+  onChanged,
+}: {
+  conversation: AdminConversation;
+  sources: Sources;
+  onClose: () => void;
+  /** The conversation as it is now (its request, its last activity), read again while it is open. */
+  onChanged?: (c: AdminConversation) => void;
+}) {
   const { t, lang } = useI18n();
   const key = useQueryKey();
+  const [c, setNow] = React.useState(conversation);
   const id = encodeURIComponent(c.id);
+  const messagesKey = key("conversation", c.id, "messages");
+  const runsKey = key("conversation", c.id, "runs");
   const messages = useQuery({
-    queryKey: key("conversation", c.id, "messages"),
+    queryKey: messagesKey,
     queryFn: ({ signal }) => api<AdminMessageList>(`/v1/admin/conversations/${id}/messages?limit=200`, { signal }),
   });
   // Without the details the messages still show, as in the classic console.
   const runs = useQuery({
-    queryKey: key("conversation", c.id, "runs"),
+    queryKey: runsKey,
     queryFn: ({ signal }) => api<{ items: RunTrace[] }>(`/v1/admin/conversations/${id}/runs`, { signal }).catch((err: Error) => (err.name === "AbortError" ? Promise.reject(err) : { items: [] })),
+  });
+  const list = useLiveTranscript({
+    id: c.id,
+    on: messages.isSuccess && !messages.isFetching && !runs.isPending,
+    askedAt: messages.dataUpdatedAt,
+    messagesKey,
+    runsKey,
+    data: messages.data,
+    changed: (now) => {
+      setNow(now);
+      onChanged?.(now);
+    },
   });
   const traces = React.useMemo(() => tracesByMessage(runs.data?.items ?? []), [runs.data]);
   const [details, setDetails] = React.useState<RunTrace | null>(null);
@@ -89,12 +117,12 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
               <Skeleton key={i} className="h-16 w-3/4" />
             ))}
           </div>
-        ) : messages.isError ? (
+        ) : !messages.data ? (
           <ErrorNotice title={t("The conversation could not be loaded")} error={messages.error} retry={() => void messages.refetch()} />
         ) : messages.data.items.length === 0 ? (
           <p className="text-muted-foreground">{t("This conversation has no messages.")}</p>
         ) : (
-          <ol className="flex min-w-0 flex-col gap-4" aria-label={t("Messages")}>
+          <ol ref={list} className="flex min-w-0 flex-col gap-4" aria-label={t("Messages")} aria-live="polite" aria-relevant="additions">
             {messages.data.items.map((m, i) => {
               const fix = corrects ? correction(t, messages.data.items, i, traces.get(m.id)) : null;
               return (

@@ -82,6 +82,21 @@ What the tests check:
 A page reads its address's parameters with `useSearch({ strict: false })`; `?days=` (the period of a page with
 figures) is checked by the route (`src/period.ts`).
 
+## Pages that keep up by themselves
+
+A page that shows what visitors do says so with `useKept` (`src/live/keep.ts`): how to read again what it shows, which
+events of the inbox's stream concern it, and how often to look besides. The rest is the same for every page: one round at
+a time, nothing while the tab is hidden or a press is on its way, one reading when it is seen again, waits that grow
+while the server refuses. Conversations, an open conversation and Overview use it.
+
+- The tabs of a person share one stream (`src/live/inbox.ts`), those of the classic console too: the name of the lock and
+  of the channel and what is said on it are the same as in `static/admin/lib/waiting.js`. Change them in both, and so that
+  a tab of the version before still understands.
+- What was read is put in the page's own query (`setQueryData`), never read again with `refetch`: a failure leaves the page as
+  it is, and no «loading» state comes back.
+- Rows come and go only while nobody is at them (`handAt`), and the line being read stays where it is (`holdLine`), both in
+  `src/live/hand.ts`.
+
 ## Checks
 
 ```sh
