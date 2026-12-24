@@ -161,8 +161,8 @@ export function SetupCard({ state }: { state: SetupState }) {
 
 /**
  * The steps: the state in one column and the step in the next, in line whatever the length of the words, two by two
- * where the card has room for it; on a phone the state is a circle beside the title, its words for a screen reader, as in
- * the classic console; on a wide page side by side in even rows (app.css .setup-steps). One at a time: what to do is said,
+ * where the card has room for it; on a phone, as in the classic console, small and with the state as a circle beside the
+ * title, its words for a screen reader; on a wide page side by side in even rows (app.css .setup-steps). One at a time: what to do is said,
  * and marked, for the next one only.
  */
 function Steps({ steps }: { steps: SetupStep[] }) {
@@ -174,7 +174,7 @@ function Steps({ steps }: { steps: SetupStep[] }) {
   useTiles(ref, 1, 16);
   const next = steps.find((s) => !s.done);
   return (
-    <ol ref={ref} className="setup-steps grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3 @4xl/setup:grid-cols-[auto_1fr_auto_1fr]">
+    <ol ref={ref} className="setup-steps grid gap-y-3 max-sm:text-sm sm:grid-cols-[auto_1fr] sm:gap-x-3 @4xl/setup:grid-cols-[auto_1fr_auto_1fr]">
       {steps.map((s) => (
         <li key={s.id} data-step={s.id} className="relative flex items-start gap-x-3 sm:col-span-2 sm:grid sm:grid-cols-subgrid @4xl/setup:odd:pe-6">
           <span aria-hidden="true" className="flex h-lh shrink-0 items-center sm:hidden">

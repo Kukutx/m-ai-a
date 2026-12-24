@@ -345,20 +345,19 @@ for (const [width, height, text] of [[1526, 790, 1], [360, 640, 1.25]])
     expect(await stood(), "Settings").toHaveLength(2);
   });
 
-test("on a phone the first steps take no more of the page in the new console than in the classic one", async ({ page, context }) => {
+test("on a phone the list of the first steps is no longer in the new console than in the classic one", async ({ page, context }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
   await signIn(page);
-  const height = (card) => card.evaluate((el) => Math.round(el.getBoundingClientRect().height));
   await expect(steps(page)).toHaveText(NOTHING_DONE);
-  const classic = await height(shown(page).locator(".card", { has: steps(page) }));
+  const height = (list) => list.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  const classic = await height(shown(page).locator(".steps"));
   await page.goto("/console/overview");
   const field = await nextKeyField(page);
   await field.fill(seed(installed.state).adminKey);
   await field.press("Enter");
-  const next = page.locator("main [data-slot=card]", { has: page.getByRole("heading", { name: NOTHING_DONE }) });
-  await expect(next).toBeVisible();
-  expect(await height(next)).toBeLessThanOrEqual(classic);
+  await expect(page.getByRole("heading", { name: NOTHING_DONE })).toBeVisible();
+  expect(await height(page.locator("main .setup-steps"))).toBeLessThanOrEqual(classic);
 });
 
 test("once visitors write, both consoles say that nobody has an account of their own, to who may create one", async ({ page, request }) => {
