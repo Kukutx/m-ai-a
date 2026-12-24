@@ -1,6 +1,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, shortWhen, srOnly, whenShown } from "../lib/ui.js";
+import { onThisPage } from "../lib/foldRows.js";
 import { titleActions } from "../lib/filters.js";
 import { cardColumns } from "../lib/columns.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
@@ -107,7 +108,7 @@ export async function knowledge(main) {
       { "data-label": tx("Status") },
       h("div", { class: "ks-state" }, state),
       s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null,
-      because(why, [first ? first.hint : unused && h("div", { class: "ks-also" }, unused.mark, unused.act, unused.hint), technicalDetails(s.lastError)].filter(Boolean)),
+      because(s, why, [first ? first.hint : unused && h("div", { class: "ks-also" }, unused.mark, unused.act, unused.hint), technicalDetails(s.lastError)].filter(Boolean)),
     );
   };
   // Test search and the search glossary side by side on a wide screen (lib/columns.js), the sources' list across the
@@ -136,9 +137,9 @@ export async function knowledge(main) {
                     // Its name opens its documents, as a conversation's title opens the conversation.
                     opens(s) ? h("button", { class: "btn cell-btn", type: "button", title: opens(s).label, onclick: opens(s).run }, h("strong", { dir: "auto", text: s.name })) : h("strong", { dir: "auto", text: s.name }),
                     // Who may read it, when not everyone: that is the usual, said to screen readers only.
-                    s.access.includes("public") ? srOnly(` ${tx("Access")}: ${s.access.map(accessLabel).join(", ")}`) : [" ", h("span", { class: "badge as-is" }, tx("Access"), ": ", s.access.map(accessLabel).join(", "))],
+                    s.access.includes("public") ? srOnly(` ${tx("Access")}: ${s.access.map(accessLabel).join(", ")}`) : null,
                     // What it is and its site; the whole address under the pointer, in Edit and in its documents.
-                    h("div", { class: "muted small ks-what", title: s.url ?? null }, h("span", { text: TYPE_NAMES()[s.type] ?? s.type }), s.url ? [" · ", h("bdi", { text: shortAddress(s.url) })] : null),
+                    h("div", { class: "muted small ks-what", title: s.url ?? null }, s.access.includes("public") ? null : [h("span", { class: "badge as-is" }, tx("Access"), ": ", s.access.map(accessLabel).join(", ")), " "], h("span", { text: TYPE_NAMES()[s.type] ?? s.type }), s.url ? [" · ", h("bdi", { text: shortAddress(s.url) })] : null),
                     readsWithHeaders(s) && !canEditApi() ? h("div", { class: "muted small", text: tx("Only the Owner and Admin roles can change it.") }) : null,
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
@@ -147,13 +148,13 @@ export async function knowledge(main) {
                     "td",
                     { "data-label": tx("Documents") },
                     fmtNumber(s.documentCount),
-                    // A feed's items are suggested questions, not documents.
-                    s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
+                    // A feed's items are suggested questions, as its type says beside its name.
+                    s.type === "suggestions" ? srOnly(` ${tx("suggested questions")}`) : null,
                     s.leftOutPages ? h("div", { class: "muted small", text: plural(s.leftOutPages, tx("1 not used"), tx("{0} not used", fmtNumber(s.leftOutPages))) }) : null,
                   ),
                   h(
                     "td",
-                    { class: "small", "data-label": tx("Last update") },
+                    { class: "small", "data-label": tx("Last update"), "data-bare": "" },
                     shortWhen(s.lastIngestedAt),
                     s.syncIntervalHours ? h("div", { class: "muted", title: plural(s.syncIntervalHours, tx("Re-syncs every hour"), tx("Re-syncs every {0} hours", s.syncIntervalHours)), text: plural(s.syncIntervalHours, tx("every hour"), tx("every {0} hours", s.syncIntervalHours)) }) : null,
                   ),
@@ -330,17 +331,29 @@ function syncNotes(s) {
   return notes.map((n) => partialRead(n.code, s.type, n.params, goneRemoved)).filter(Boolean);
 }
 
+/** The sources whose reasons a person opened: still open when the list is drawn again, while one of them is read. */
+let whyOpen;
+
 /**
- * Why a source is as it is, on one line, which opens on the rest: `lines` as syncProblem() and partialRead() say them
- * (`said`, `todo`, the address), the first one's words on the line; `more`: elements under them. On a phone, where the
- * row was opened to read it, it is open.
+ * Why source `s` is as it is, folded under one word: `lines` as syncProblem() and partialRead() say them (`said`, `todo`,
+ * the address), then `more`, elements. What stopped a sync is said whole on the line, whoever looks after the source needs
+ * it now. On a phone, where the row was opened to read it, all of it shows.
  */
-function because(lines, more) {
+function because(s, lines, more) {
   const [first, ...others] = lines;
   const about = (l) => (l.url ? h("div", { class: "muted" }, addressLabel(l.urlLabel), address(l.url)) : null);
   if (!first) return more.length ? h("div", { class: "small ks-more" }, more) : null;
-  const rest = [first.todo ? h("div", {}, ...problemText({ todo: first.todo, reader: first.reader })) : null, about(first), ...others.map((l) => h("div", {}, ...problemText(l), about(l))), ...more].filter(Boolean);
-  return h("details", { class: "small ks-why", open: matchMedia("(max-width:760px)").matches }, h("summary", { title: first.said }, h("span", { text: first.said })), rest.length ? h("div", { class: "ks-more" }, rest) : null);
+  const loud = s.status === "failed";
+  const rest = [loud ? null : h("div", {}, h("span", { text: first.said })), first.todo ? h("div", {}, ...problemText({ todo: first.todo, reader: first.reader })) : null, about(first), ...others.map((l) => h("div", {}, ...problemText(l), about(l))), ...more].filter(Boolean);
+  whyOpen ??= onThisPage();
+  const fold = h(
+    "details",
+    { class: `small ks-why${loud ? " loud" : ""}`, open: whyOpen.has(s.id) || matchMedia("(max-width:760px)").matches },
+    h("summary", {}, h("span", { text: loud ? first.said : tx("Why") })),
+    rest.length ? h("div", { class: "ks-more" }, rest) : null,
+  );
+  fold.addEventListener("toggle", () => whyOpen[fold.open ? "add" : "delete"](s.id));
+  return fold;
 }
 
 /** A site's address without what every one has: «www.example.com/uffici», not «http://www.example.com/uffici/». */
