@@ -2923,7 +2923,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // The same with no room for the reason beside it. Where they run on over some lines, the wait's last one counts.
     const waitEnd = [...(waitPart?.getClientRects() ?? [])].at(-1);
     const why = reasonPart?.getClientRects()[0];
-    waitPart?.classList.toggle("alone", !open && !!waitEnd && !!why && (why.top > waitEnd.top + 2 || reasonPart.getBoundingClientRect().width < 24));
+    const noRoom = !open && !!why && reasonPart.getBoundingClientRect().width < 24;
+    waitPart?.classList.toggle("alone", !open && !!waitEnd && !!why && (why.top > waitEnd.top + 2 || noRoom));
+    // Cut to less than a letter and its «…», the reason is not drawn: «Show all» has it.
+    reasonPart?.classList.toggle("ib-unseen", noRoom && cut(reasonPart));
     // In a narrow conversation some parts show only with it (inbox.css), never what one can do.
     const folded = [...header.querySelectorAll(".ib-as, .ib-team-history:not(:empty), .ib-head-from, .ib-head-meta")].some((el) => getComputedStyle(el).display === "none");
     whyAll.hidden = !open && !folded && ![heading, lines, person, fromPart, waitPart, reasonPart].some(cut);

@@ -26,6 +26,7 @@
 - **A double click on the button of the views opens their panel once.** The second click used to close it.
 - **Under the notice that a version is installed the Inbox ends inside the window**, with its reply box whole.
 - **A request with one button has it beside its title**, which takes two lines, and the facts under it are whole.
+- **The reason beside the wait is never a piece of a letter**: with no room for its first one it is left to «Show all».
 - **The reply box is as tall as what is written**, up to a third of the window (six lines on a phone), then it scrolls by whole
   lines. The newest message stays right over it.
 - **Choosing a filter in the Inbox moves nothing**: «Filters (1)» counts it, as on the other pages. In the panel each filter has
