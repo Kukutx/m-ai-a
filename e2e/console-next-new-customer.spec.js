@@ -320,7 +320,7 @@ for (const device of [LAPTOP, ...(SHOTS ? [PHONE] : [])])
     const op = await operator(page, request);
 
     // The e-mail does not leave: the link is given once, to hand over, and the customer's page and the list say so.
-    const name = `Biblioteca di Montefiore ${device.id}`;
+    const name = `Biblioteca di Vallefinta ${device.id}`;
     await fillCustomer(page, op, { name, kind: "Azienda o altra organizzazione", owner: "Livio Sala", email: `livio.sala@${UNDELIVERABLE}` });
     await send(page);
     await expect(page.getByRole("dialog", { name: "Cliente creato" })).toContainText(name);
