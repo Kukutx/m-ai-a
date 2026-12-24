@@ -96,17 +96,79 @@ test("Help has all its topics one click away, and each gives its steps", async (
   await expect(panel).toBeHidden();
 });
 
-test("Help says who does what this person's role cannot, with no button to a page that refuses them", async ({ page }) => {
+test("Help says who does what this person's role cannot, and where they see it: no button to a page that refuses them", async ({ page }) => {
   await signInAs(page, "agent", { lang: "it" });
-  await openPage(page, "widgets");
+  await openPage(page, "hours");
   await page.locator(".side .help-open").click();
   const answer = page.locator(".help-panel .help-turn").last();
-  for (const [question, what] of [["come aggiungo un collega", "Aggiungere un collega"], ["Come cambio il colore della chat?", "Cambiare i colori della chat"]]) {
-    await ask(page, question);
-    await expect(answer.locator("h4")).toHaveText(what);
-    await expect(answer.locator(".help-why")).toHaveText("Il tuo ruolo non può farlo. Chiedi a chi ha il ruolo Proprietario o Amministratore.");
-    await expect(answer.locator("a, button, details")).toHaveCount(0);
+  // On the page open.
+  await ask(page, "siamo aperti sabato?");
+  await expect(answer.locator("p")).toHaveText(["In questa pagina puoi vedere com'è adesso.", "Per «Impostare gli orari di apertura e i giorni di chiusura» chiedi a chi ha il ruolo Proprietario o Amministratore."]);
+  await expect(answer.locator("a, button, details")).toHaveCount(0);
+  // On another they open: the way there first.
+  await ask(page, "Come cambio il colore della chat?");
+  await expect(answer.locator("p").first()).toHaveText("In Widget puoi vedere com'è adesso.");
+  await expect(answer.locator("a")).toHaveText(["Apri Widget"]);
+  await expect(answer.locator(".help-why")).toHaveText("Per «Cambiare i colori della chat» chiedi a chi ha il ruolo Proprietario o Amministratore.");
+  // On one they do not.
+  await ask(page, "come aggiungo un collega");
+  await expect(answer.locator("h4")).toHaveText("Aggiungere un collega");
+  await expect(answer.locator(".help-why")).toHaveText("Il tuo ruolo non può farlo. Chiedi a chi ha il ruolo Proprietario o Amministratore.");
+  await expect(answer.locator("a, button, details")).toHaveCount(0);
+});
+
+test("the page beside Help stays where it is while somebody writes and reads there", async ({ page }) => {
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signInAs(page, "admin", { lang: "it" });
+  // Real clicks and keys: Playwright's own scroll the page to what they act on.
+  const press = async (el) => {
+    const box = await el.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  // A page with a save bar, and one without: each keeps its own room for the fields it scrolls to.
+  for (const [view, y] of [["settings", 300], ["knowledge", 100]]) {
+    await openPage(page, view);
+    await expect(page.locator("section.page:not([aria-busy])")).toBeVisible();
+    await page.evaluate((to) => scrollTo(0, to), y);
+    const at = await page.evaluate(() => scrollY);
+    expect(at, view).toBeGreaterThan(0);
+    await press(page.locator(".side .help-open"));
+    await expect(page.locator(".help-panel #help-q")).toBeFocused();
+    await page.keyboard.type("come cambio il colore della chat");
+    expect(await page.evaluate(() => scrollY), `${view}, written`).toBe(at);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".help-panel .help-waiting")).toHaveCount(0);
+    await press(page.locator(".help-panel .help-new"));
+    await page.keyboard.type("a");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".help-panel")).toBeHidden();
+    expect(await page.evaluate(() => scrollY), `${view}, closed`).toBe(at);
   }
+});
+
+test("a window opened from the page shows the steps being followed under its title", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signInAs(page, "admin", { lang: "it" });
+  await openPage(page, "team");
+  await page.locator(".side .help-open").click();
+  await ask(page, "come aggiungo un collega");
+  await page.locator("section.page").getByRole("button", { name: "Invita" }).click();
+  const dlg = page.locator("dialog[open]");
+  const steps = dlg.locator(".help-steps");
+  await expect(steps.locator("summary")).toHaveText("Aiuto: Aggiungere un collega");
+  await expect(steps.locator("ol > li").first()).toBeInViewport({ ratio: 1 });
+  // The steps alone, and the form keeps the first place for the keyboard.
+  await expect(steps.locator("ol")).toBeVisible();
+  expect(await steps.locator(".body").evaluate((el) => [...el.children].find((x) => x.checkVisibility()).tagName)).toBe("OL");
+  expect(await dlg.evaluate((el) => el.querySelector(".dlg-body").contains(document.activeElement))).toBe(true);
+  await expectAccessible(page, { include: "dialog[open]" });
+  await steps.locator("summary").click();
+  await expect(steps.locator("ol")).toBeHidden();
+  await dlg.locator(".dlg-close").click();
+  // Closed there, closed in the next one.
+  await page.locator("section.page").getByRole("button", { name: "Invita" }).click();
+  await expect(steps.locator("summary")).toBeVisible();
+  await expect(steps.locator("ol")).toBeHidden();
 });
 
 test.describe("on a phone with large text", () => {
@@ -130,8 +192,25 @@ test.describe("on a phone with large text", () => {
     expect(await out.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     const ask1 = panel.locator(".help-ask .btn");
     expect((await ask1.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    // Closed to go on and opened again, the answer is where it was read.
+    await out.evaluate((el) => (el.scrollTop += 40));
+    const at = await out.evaluate((el) => el.scrollTop);
+    expect(at).toBeGreaterThan(0);
     await panel.locator(".help-close").tap();
     await expect(panel).toBeHidden();
+    await open.tap();
+    expect(await out.evaluate((el) => el.scrollTop)).toBe(at);
+    await panel.locator(".help-pages a").tap();
+    await expect(panel).toBeHidden();
+    // The window of that page has the steps one line away.
+    await expect(page.locator("section.page:not(.pending) #page-title")).toHaveText("Utenti e accesso");
+    await page.locator("section.page").getByRole("button", { name: "Invita" }).tap();
+    const steps = page.locator("dialog[open] .help-steps");
+    await expect(steps.locator("ol")).toBeHidden();
+    expect((await steps.locator("summary").boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await steps.locator("summary").tap();
+    await expect(steps.locator("ol > li").first()).toBeInViewport();
+    expect(await page.locator("dialog[open]").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   });
 });
 

@@ -377,7 +377,7 @@ onConfirmRequired(({ method, path, body, methods }) => {
       h("div", { class: "row end" }, h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() }), h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
     );
     input.addEventListener("input", () => input.removeAttribute("aria-invalid"));
-    const dlg = modal(tx("Confirm it is you"), form);
+    const dlg = modal(tx("Confirm it is you"), form, { steps: false });
     dlg.classList.add("narrow", "confirm-again");
     dlg.addEventListener("close", () => resolve(confirmed));
     input.focus();
@@ -620,7 +620,7 @@ function signInAgain(person = false) {
     );
     if (focus) (password ? password.querySelector('input[autocomplete="current-password"]') : input).focus();
   };
-  const dlg = (againDialog = modal(tx("Sign in again"), body));
+  const dlg = (againDialog = modal(tx("Sign in again"), body, { steps: false }));
   dlg.classList.add("narrow", "sign-in-again");
   typedAgain = new Set();
   dlg.addEventListener("input", (e) => e.isTrusted && typedAgain.add(e.target));

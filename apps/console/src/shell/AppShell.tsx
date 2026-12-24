@@ -6,6 +6,7 @@
 import * as React from "react";
 import { useRouterState } from "@tanstack/react-router";
 import type { Me } from "@m-ai-a/protocol";
+import { DialogNote } from "@m-ai-a/ui/components/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -77,8 +78,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // The help panel, in reach once it was opened: closed and opened again it still has its conversation.
   const [help, setHelp] = React.useState<boolean | null>(null);
   const toggleHelp = React.useCallback(() => setHelp((open) => !open), []);
+  // The steps its last answer gave, for the dialogs opened from the page, which hide the panel.
+  const [steps, setSteps] = React.useState<React.ReactNode>(null);
   const tight = React.useSyncExternalStore(watchTight, () => window.matchMedia(TIGHT).matches);
   if (!me) return null;
+  // The provider's staff inside a customer's organisation have none: a written answer would spend the customer's model.
+  const onHelp = me.type === "support" ? null : toggleHelp;
 
   const shell = (
     // In the frame the box around it (cf-box) sets the height: the menu and the page fill it, not the whole window.
@@ -89,18 +94,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {t("Skip to content")}
       </a>
-      <AppSidebar me={me} help={help === true} onHelp={toggleHelp} />
+      <AppSidebar me={me} help={help === true} onHelp={onHelp} />
       {/* Another person, or another organisation, starts from an empty one. */}
-      {help !== null ? <HelpPanel key={`${me.tenantId}:${me.id}`} open={help} onClose={() => setHelp(false)} /> : null}
+      {help !== null ? <HelpPanel key={`${me.tenantId}:${me.id}`} open={help} onClose={() => setHelp(false)} onSteps={setSteps} /> : null}
       <SidebarInset>
         {me.type === "support" ? <SupportBanner /> : null}
-        <PhoneBar me={me} frame={frame} help={help === true} onHelp={toggleHelp} />
+        <PhoneBar me={me} frame={frame} help={help === true} onHelp={onHelp} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's; what a
               narrower menu gives goes to it. */}
           <div className="mx-auto w-full max-w-[calc(var(--container-page)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
             <UpdateLine closable className="mb-6" />
-            {children}
+            <DialogNote.Provider value={steps}>{children}</DialogNote.Provider>
           </div>
         </main>
       </SidebarInset>
@@ -151,7 +156,7 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
 interface HelpProps {
   /** The help panel is open, and what opens or closes it. */
   help: boolean;
-  onHelp: () => void;
+  onHelp: (() => void) | null;
 }
 
 // Whole words in a plain string, so Tailwind finds each class (side-menu:hidden right before ${…} it would not).
@@ -170,9 +175,11 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
       <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-1" aria-label={t("Open the menu")} />
       <Brand me={me} compact />
       <FrameBarLogo frame={frame} />
-      <IconButton id={HELP_BUTTON} name={t("Help")} className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-expanded={help} onClick={onHelp}>
-        <HelpIcon className="size-4.5" aria-hidden="true" />
-      </IconButton>
+      {onHelp ? (
+        <IconButton id={HELP_BUTTON} name={t("Help")} className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-expanded={help} onClick={onHelp}>
+          <HelpIcon className="size-4.5" aria-hidden="true" />
+        </IconButton>
+      ) : null}
     </header>
   );
 }
@@ -197,21 +204,23 @@ function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
         />
       </SidebarContent>
       <SidebarFooter>
-        <SidebarMenu className="flex-row items-stretch group-data-[collapsible=icon]:flex-col">
-          <SidebarMenuItem className="min-w-0 grow">
-            <SidebarMenuButton
-              type="button"
-              tooltip={t("Help")}
-              aria-expanded={help}
-              onClick={() => {
-                setOpenMobile(false);
-                onHelp();
-              }}
-            >
-              <HelpIcon aria-hidden="true" />
-              <span>{t("Help")}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
+        <SidebarMenu className="flex-row items-stretch justify-end group-data-[collapsible=icon]:flex-col">
+          {onHelp ? (
+            <SidebarMenuItem className="min-w-0 grow">
+              <SidebarMenuButton
+                type="button"
+                tooltip={t("Help")}
+                aria-expanded={help}
+                onClick={() => {
+                  setOpenMobile(false);
+                  onHelp();
+                }}
+              >
+                <HelpIcon aria-hidden="true" />
+                <span>{t("Help")}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
           <SidebarFold />
         </SidebarMenu>
         <AccountMenu me={me} />

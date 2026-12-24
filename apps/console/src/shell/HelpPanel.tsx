@@ -154,6 +154,8 @@ interface Turn {
   /** The guide's parts, while the written answer takes long. */
   early: readonly HelpGuidePart[];
   answer?: HelpAnswer;
+  /** When the answer came. */
+  at?: number;
   error?: unknown;
 }
 
@@ -221,13 +223,24 @@ function Answer({ turn: { question, answer, early, error, page }, topics, onAsk 
         <More label={t("From the guide: {0}", answer.sources.map(nameOf).join(", "))} parts={answer.sources} />
       </>
     );
-  if (answer.other)
-    return (
+  if (answer.other) {
+    const roles = new Intl.ListFormat(lang, { type: "disjunction" }).format(answer.other.roles.map((r) => t(ROLE_NAMES[r])));
+    // Where this person can see it, when they open its page, then who does it.
+    const its = answer.pages.find((p) => p.open);
+    const title = its && findPage(its.page)?.page.title;
+    return title ? (
+      <>
+        <p className="text-sm">{its.page === page ? t("You can see how it is now on this page.") : t("You can see how it is now in {0}.", t(title))}</p>
+        <PageLinks pages={[{ ...its, roles: [] }]} here={page} />
+        <Said>{t("For “{0}”, ask someone with the role {1}.", answer.other.name, roles)}</Said>
+      </>
+    ) : (
       <>
         <h4 className="text-sm font-semibold">{answer.other.name}</h4>
-        <Said>{t("Your role cannot do this. Ask someone with the role {0}.", new Intl.ListFormat(lang, { type: "disjunction" }).format(answer.other.roles.map((r) => t(ROLE_NAMES[r]))))}</Said>
+        <Said>{t("Your role cannot do this. Ask someone with the role {0}.", roles)}</Said>
       </>
     );
+  }
   const why = answer.reason && WHY[answer.reason] ? <Said>{t(WHY[answer.reason]!)}</Said> : null;
   const support = <SupportLine contact={state.status === "signed-in" ? state.me.brand.supportContact : null} />;
   const [first, ...rest] = answer.more;
@@ -265,6 +278,40 @@ function Answer({ turn: { question, answer, early, error, page }, topics, onAsk 
   );
 }
 
+/** The panel stands beside the page from here on (Tailwind's side-menu); narrower it is over it, and closed to go on. */
+const BESIDE = "(width >= 64rem)";
+/** Where the panel was closed to go on, a dialog offers the steps this long: ms. */
+const FOLLOWED = 15 * 60_000;
+
+/** The steps of an answer about the page open, if it gives any, and their name. */
+function stepsOf({ question, answer }: Turn, here: string): { name: string; text: string } | null {
+  if (!answer?.pages.some((p) => p.open && p.page === here)) return null;
+  const first = answer.found === "answer" ? answer.more[0] : undefined;
+  const text = answer.answer ?? first?.lead ?? "";
+  return /^\s*1\.\s/m.test(text) ? { name: answer.answer || !first ? question : nameOf(first), text } : null;
+}
+
+/** Under the title of a dialog opened from that page, which hides the panel: open where the panel stands beside the page, else one line. */
+function DialogSteps({ name, text, at, panel, kept, onToggle }: { name: string; text: string; at: number; panel: boolean; kept: boolean | null; onToggle: (open: boolean) => void }) {
+  const { t } = useI18n();
+  const [{ open, shown }] = React.useState(() => {
+    const beside = window.matchMedia(BESIDE).matches;
+    return { open: kept ?? beside, shown: beside ? panel : Date.now() - at < FOLLOWED };
+  });
+  if (!shown) return null;
+  return (
+    <details open={open} className="rounded-lg border bg-accent/40 text-sm font-normal">
+      <summary dir="auto" className={`px-3 py-2 font-semibold wrap-anywhere pointer-coarse:py-3 ${DISCLOSE}`} onClick={(e) => onToggle(!(e.currentTarget.parentElement as HTMLDetailsElement).open)}>
+        {t("Help: {0}", name)}
+      </summary>
+      {/* The steps alone: what the panel says before them was read there. In a wide dialog they stand side by side. */}
+      <div className="max-h-[min(30dvh,--spacing(60))] overflow-y-auto px-3 pb-3 [&_li]:break-inside-avoid [&_ol]:columns-xs [&_ol]:gap-6 [&_:has(~ol):not(ol,ol~*)]:hidden">
+        <Guide text={text} />
+      </div>
+    </details>
+  );
+}
+
 /** The phone bar's button (AppShell.tsx). */
 export const HELP_BUTTON = "help-button";
 
@@ -283,7 +330,7 @@ function endTalk(talk: React.RefObject<AbortController | null>) {
   talk.current = null;
 }
 
-export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: () => void; onSteps: (steps: React.ReactNode) => void }) {
   const { t, lang } = useI18n();
   const id = React.useId();
   const [text, setText] = React.useState("");
@@ -318,7 +365,7 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
       narrow.removeEventListener("change", cover);
       for (const el of covered) el.removeAttribute("inert");
       const back = opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? opener : document.getElementById(HELP_BUTTON);
-      back?.focus();
+      back?.focus({ preventScroll: true });
     };
   }, [open]);
 
@@ -334,6 +381,17 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
     );
     return () => stop.abort();
   }, [open, fresh, lang, here]);
+
+  // What the dialogs of the page open say of the last answer.
+  const latest = turns.at(-1);
+  // Whether the person opened or closed them in a dialog: so they are in the next one, until another answer.
+  const [kept, setKept] = React.useState<{ turn: number; open: boolean } | null>(null);
+  React.useEffect(() => {
+    const steps = latest && stepsOf(latest, here);
+    if (!steps) return;
+    onSteps(<DialogSteps {...steps} at={latest.at ?? 0} panel={open} kept={kept?.turn === latest.id ? kept.open : null} onToggle={(now) => setKept({ turn: latest.id, open: now })} />);
+    return () => onSteps(null);
+  }, [latest, here, open, kept, onSteps]);
 
   // A question goes to the top of the conversation, so its answer grows under it and nothing moves while it is read. When the
   // button pressed went away with the others, the keyboard goes on from the question.
@@ -367,7 +425,7 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
     signal.addEventListener("abort", () => clearTimeout(slow));
     try {
       const answer = await api<HelpAnswer>("/v1/admin/help/ask", { method: "POST", body: { question, history, ...where }, signal });
-      change({ answer });
+      change({ answer, at: Date.now() });
       if (!signal.aborted) setSaid(answer.found === "nothing" && !answer.other ? t(NOTHING) : answer.found === "near" ? t(NEAR) : t("Answer ready"));
     } catch (error) {
       change({ error });
@@ -386,7 +444,7 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
     endTalk(talk);
     setTurns([]);
     setSaid("");
-    field.current?.focus();
+    field.current?.focus({ preventScroll: true });
   };
 
   return (

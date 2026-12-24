@@ -1455,7 +1455,7 @@ export function readOnly(form) {
  * A dialog with `title` and `content`. `subtitle`: what it is about (a source's or a site's name) on a line under the
  * title, so the title stays the action; a long title or subtitle shows two lines, the rest on hover.
  */
-export function modal(title, content, { wide = false, full = false, subtitle = null } = {}) {
+export function modal(title, content, { wide = false, full = false, subtitle = null, steps = true } = {}) {
   // Where the focus goes back when the dialog closes: the control that opened it, also when it was busy (disabled) meanwhile.
   const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
   // Asks first when a form in it has unsaved changes (see guardUnsaved), or a secret shown once was not copied.
@@ -1470,6 +1470,7 @@ export function modal(title, content, { wide = false, full = false, subtitle = n
     "dialog",
     { "aria-label": subtitle ? `${title}: ${subtitle}` : title, "data-modal": true },
     h("div", { class: "top" }, sub ? h("div", { class: "dlg-title" }, heading, sub) : heading, h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
+    steps && !content?.classList?.contains("confirm") ? stepsNow() : null,
     h("div", { class: "dlg-body" }, content),
   );
   if (wide) dlg.style.width = "min(900px, calc(100vw - 32px))";
@@ -1501,6 +1502,10 @@ export function modal(title, content, { wide = false, full = false, subtitle = n
   for (const attempt of opening) attempt.abort("dialog");
   return dlg;
 }
+
+/** The steps the console's help gave, under the title of a window they go on in (lib/help.js), or null: not in a question, nor where `steps` is false. */
+let stepsNow = () => null;
+export const stepsFrom = (give) => (stepsNow = give);
 
 /** Fields a person can type in or change, as opposed to buttons and read-only text. */
 const EDITABLE = "input:not([type=hidden],[type=button],[type=submit],[type=reset],[type=image],[readonly],:disabled), textarea:not([readonly],:disabled), select:not(:disabled)";

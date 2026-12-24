@@ -67,6 +67,21 @@
 .help-ask textarea{flex:1;min-width:0;min-height:2.75rem;max-height:9.5rem;padding-block:calc(1.375rem - .5lh - var(--control-border));resize:none;field-sizing:content;box-sizing:border-box}
 .help-ask .btn{min-height:2.75rem;flex:none}
 
+/* The page beside the panel stays where it is while somebody writes there: the room a page keeps for its own fields under
+   its top and over a save bar (look.css, form.css) is not for this one. */
+html:root:has(.help-panel:focus-within){scroll-padding:0}
+
+/* The steps being followed, in the window they go on in, under its title: the panel is behind it. */
+.help-steps{--steps-x:var(--space-6);flex:none;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--accent) 5%,var(--panel));font-size:.875rem;line-height:1.5}
+.help-steps>summary{padding:10px var(--steps-x);font-weight:600;overflow-wrap:anywhere;cursor:pointer}
+.help-steps>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;border-radius:var(--radius-control)}
+.help-steps>.help-text{max-height:min(30vh,15rem);overflow:auto;padding:0 var(--steps-x) var(--space-3)}
+/* The steps alone: what the panel says before them was read there. In a wide window they stand side by side. */
+.help-steps .body>:has(~ol):not(ol,ol~*){display:none}
+.help-steps ol{columns:19rem;column-gap:var(--space-6);margin:0}
+.help-steps li{break-inside:avoid}
+@media (max-width:760px){.help-steps{--steps-x:var(--box-pad)}.help-steps>summary{padding-block:12px}}
+
 /* Between a phone and a computer the panel is over the page's end, under the bar; the bar's «?» puts it aside and brings it back. */
 @media (max-width:900px){
   .help-panel{position:fixed;inset:var(--mobilebar-h,3.5rem) 0 0 auto;width:min(400px,100vw);z-index:9;border-right:0;border-left:1px solid var(--border);box-shadow:var(--shadow-xl)}

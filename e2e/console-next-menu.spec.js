@@ -185,6 +185,15 @@ test("Help answers from the guide beside the page, which stays usable, as in the
   // The page beside it stays usable; the panel keeps the conversation and goes on with it.
   await answer.getByRole("link", { name: "Apri Base di conoscenza" }).click();
   await expect(panel).toBeVisible();
+  // The dialog they go on in shows the steps under its title, and starts from its form.
+  await page.getByRole("button", { name: "Aggiungi una fonte" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("summary").filter({ hasText: "Aiuto: Aggiungere un sito alle fonti" })).toBeVisible();
+  await expect(dialog.locator("ol > li").first()).toBeInViewport({ ratio: 1 });
+  expect(await dialog.evaluate((el) => document.activeElement.closest("details") === null && el.contains(document.activeElement))).toBe(true);
+  await expectAccessible(page, { include: '[role="dialog"]' });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await page.locator(APP.side).getByRole("link", { name: "Widget" }).click();
   await expect(page).toHaveURL(/\/console\/widgets/);
   await question.fill("quando scade la tari?");

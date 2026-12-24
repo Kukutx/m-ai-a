@@ -7,8 +7,10 @@
 - **All the topics are one click away**: the titles of what the person's role can do, grouped as in the guide, before
   anything is asked and whenever an answer is not sure.
 - **Help gives the steps first.** The guide has a new chapter, **How to**, with a sentence and two to four steps for each
-  of 42 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
+  of 43 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
   own, with a button to the page they are done on and the guide's chapter one click away.
+- **The steps stay in sight where they go on in a window.** A window opened from the page they are about has them under its
+  title, above its form; on a phone, where Help was closed to go on, in one line that opens.
 - **Troubleshooting has a part on notifications that do not arrive**, step by step, on Windows and Mac too.
 
 ### Changed
@@ -20,8 +22,9 @@
 - **Help says when it is not sure, and when the guide has no answer.** It shows up to three parts to choose from, or
   says it did not find it and offers questions to start again from and all the topics, with the support contact of
   Settings. An answer of the model that rests on none of the guide's parts is not shown.
-- **Help says who can do what the person's role cannot**, with no button to a page that would refuse them. No model is
-  asked for that.
+- **Help says who can do what the person's role cannot**, after where that person can see how it is now, with the button to
+  the page when they open it. No model is asked for that.
+- **The provider's staff can use Help in their own console**: it answers from the provider's guide.
 - **The model also gets the titles of the other topics** and may name one instead of answering: the steps shown are then
   the guide's own. A title that is not in the list is thrown away.
 - **What goes to the model is about two thirds of what it was**, so a written answer comes sooner and costs less.
@@ -48,14 +51,14 @@
   conversazione resta solo nella scheda aperta e sparisce quando esci.
 - **Aiuto risponde con i passaggi da fare.** Prima una frase, poi due o quattro passaggi, con il pulsante che apre la
   pagina giusta e, per chi vuole saperne di più, il capitolo della guida. Gli stessi passaggi sono nel nuovo capitolo
-  della guida **Come si fa**.
+  della guida **Come si fa**. Se continuano in una finestra, li ritrovi in cima alla finestra, sotto il titolo.
 - **Guida: che cosa controllare se le notifiche non arrivano**, passo per passo, anche su Windows e Mac.
 
 ### Modifiche
 
 - **Aiuto dice quando non è sicuro.** Se la domanda può voler dire più cose propone fino a tre argomenti; se non
   la trova nella guida lo dice, e indica da dove ripartire e il contatto di assistenza.
-- **Aiuto dice chi può fare ciò che il tuo ruolo non prevede.**
+- **Aiuto dice chi può fare ciò che il tuo ruolo non prevede**, e prima ancora in quale pagina puoi vedere com'è adesso.
 - **L'avviso delle novità compare solo nella pagina iniziale**, e soltanto con ciò che riguarda le pagine che puoi aprire.
 
 ### Correzioni

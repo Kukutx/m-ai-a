@@ -18,6 +18,9 @@ import { focusOnOpen } from "../../lib/open-focus"
  */
 const HeaderSlot = React.createContext<{ pinned: "dialog" | "reader"; close: boolean } | null>(null)
 
+/** m-ai-a: what the app says under the title of every dialog that can be closed there (the console's help: the steps being followed). Not in a question. */
+const DialogNote = React.createContext<React.ReactNode>(null)
+
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
@@ -135,6 +138,7 @@ function DialogContent({
 
 function DialogHeader({ className, children, ...props }: React.ComponentProps<"div">) {
   const slot = React.useContext(HeaderSlot)
+  const note = React.useContext(DialogNote)
   const ref = React.useRef<HTMLDivElement>(null)
   // m-ai-a: its height on the dialog (--dialog-header-h), for the scroll padding that keeps a focused item below it.
   React.useLayoutEffect(() => {
@@ -183,6 +187,7 @@ function DialogHeader({ className, children, ...props }: React.ComponentProps<"d
           <span className="sr-only">{kitText("Close")}</span>
         </DialogPrimitive.Close>
       ) : null}
+      {slot?.close && note ? <div className="col-span-full">{note}</div> : null}
     </div>
   )
 }
@@ -260,6 +265,7 @@ export {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogNote,
   DialogOverlay,
   DialogPortal,
   DialogTitle,

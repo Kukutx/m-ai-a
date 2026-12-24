@@ -3,7 +3,8 @@
  * The console's Help panel (a conversation since 1.0.59) and notice of what changed (static/admin/lib/help.js), on
  * happy-dom, in English: whoever signs in next (after signing out, switching organization or another person's session) gets an empty panel,
  * never the last person's question and answer; the Help buttons say whether it is open; the focus moves into it and
- * back; the conversation stays with the panel and from page to page; on a phone the page under it is inert; closing or reading the notice leaves the focus on the page.
+ * back; the conversation stays with the panel and from page to page; a window opened from the page shows the steps being followed; on a
+ * phone the page under it is inert; closing or reading the notice leaves the focus on the page.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -11,6 +12,7 @@ type Pending = { url: string; body: unknown; answer: (status: number, json?: unk
 
 let help: any;
 let session: any;
+let ui: any;
 let sent: Pending[] = [];
 /** Every request the page sent, answered at once or not: its method, address and body. */
 let requests: { method: string; url: string; body: unknown }[] = [];
@@ -19,6 +21,8 @@ let auto: Record<string, unknown> = {};
 let phone = false;
 /** The window is wide enough for the panel beside the page, not for the menu's words too. */
 let tight = false;
+/** The window is wide enough for both. */
+let wide = false;
 
 const PART = { id: "en/guide#add-a-website", guide: "Admin guide", path: ["Knowledge", "Add a website"], content: "Press **Add source**.\n\nThe rest of the part.", excerpt: "Press **Add source**.", lead: "Press **Add source**." };
 /** A «How to» entry: all of it is shown first. */
@@ -63,7 +67,9 @@ beforeAll(async () => {
   (window as unknown as Record<string, unknown>).fetch = stub;
   const media = (query: string) => ({
     get matches() {
-      return phone || (tight && /901px|103rem/.test(query));
+      // A phone's screen is not beside anything.
+      if (/901px/.test(query)) return wide || tight;
+      return phone || (tight && /103rem/.test(query));
     },
     media: query,
     addEventListener() {},
@@ -73,6 +79,7 @@ beforeAll(async () => {
   (window as unknown as Record<string, unknown>).matchMedia = media;
   session = await import("../static/admin/lib/session.js");
   help = await import("../static/admin/lib/help.js");
+  ui = await import("../static/admin/lib/ui.js");
 });
 
 /**
@@ -91,6 +98,7 @@ beforeEach(() => {
   requests = [];
   phone = false;
   tight = false;
+  wide = false;
   auto = { "/me/whats-new": { version: "1.0.55", current: null, unseen: [] }, "/help/search": { parts: [PART] }, "/help/starters": { questions: ["How do I add a website?", "What is this page for?"], topics: TOPICS } };
   location.hash = "#/widgets";
   document.body.replaceChildren();
@@ -248,10 +256,20 @@ describe("the conversation in the Help panel", () => {
     await askAndAnswer("How do I change the colors?", written("Change them in **Widgets**.", [{ page: "widgets", open: true, roles: ["owner", "admin"] }]));
     expect($(".help-pages a")).toBeNull();
     expect($(".help-pages p")!.textContent).toBe("Changes there are made by: Owner, Admin.");
-    await askAndAnswer("How do I invite a colleague?", reply({ reason: "other_role", found: "nothing", other: { name: "Add a colleague", roles: ["owner", "admin"] } }));
-    const last = document.querySelector(".help-turn:last-child .help-answer")!;
-    expect([...last.children].map((el) => el.textContent)).toEqual(["Add a colleague", "Your role cannot do this. Ask someone with the role Owner or Admin."]);
-    expect(last.querySelector("a, button")).toBeNull();
+    const last = () => document.querySelector(".help-turn:last-child .help-answer")!;
+    const other = (pages: unknown[]) => reply({ reason: "other_role", found: "nothing", other: { name: "Add a colleague", roles: ["owner", "admin"] }, pages });
+    // Where they can see it comes first, with the way there; then who does it.
+    await askAndAnswer("How do I invite a colleague?", other([{ page: "team", open: true, roles: ["owner", "admin"] }]));
+    expect([...last().children].map((el) => el.textContent)).toEqual(["You can see how it is now in Team.", "Open Team", "For “Add a colleague”, ask someone with the role Owner or Admin."]);
+    expect(last().querySelector("a")!.getAttribute("href")).toBe("#/team");
+    await askAndAnswer("How do I invite a colleague?", other([{ page: "widgets", open: true, roles: ["owner", "admin"] }]));
+    expect([...last().children].map((el) => el.textContent)).toEqual(["You can see how it is now on this page.", "For “Add a colleague”, ask someone with the role Owner or Admin."]);
+    // Of a page they do not open, only who does it: no way to a page that refuses them.
+    for (const pages of [[], [{ page: "team", open: false, roles: ["owner", "admin"] }]]) {
+      await askAndAnswer("How do I invite a colleague?", other(pages));
+      expect([...last().children].map((el) => el.textContent)).toEqual(["Add a colleague", "Your role cannot do this. Ask someone with the role Owner or Admin."]);
+      expect(last().querySelector("a, button")).toBeNull();
+    }
   });
 });
 
@@ -302,17 +320,20 @@ describe("the Help panel for the keyboard and screen readers", () => {
     expect(inert()).toEqual([false, false]);
   });
 
-  it("beside the page in a narrow window folds the menu while it is open", () => {
+  it("beside the page in a narrow window folds the menu once while it is open", () => {
     const folded: boolean[] = [];
     help.mountHelp(VIEWS, "widgets", (on: boolean) => folded.push(on));
     const open = $(".side .help-open")!;
     open.click();
-    expect(folded.at(-1)).toBe(false);
+    expect(folded).toEqual([]);
     tight = true;
     window.dispatchEvent(new Event("resize"));
-    expect(folded.at(-1)).toBe(true);
+    expect(folded).toEqual([true]);
+    // Opened again by hand meanwhile, it is not folded at every size of the window.
+    window.dispatchEvent(new Event("resize"));
+    expect(folded).toEqual([true]);
     $(".help-close")!.click();
-    expect(folded.at(-1)).toBe(false);
+    expect(folded).toEqual([true, false]);
     // Signed out with it open: the next person's menu is as they left it.
     open.click();
     expect(folded.at(-1)).toBe(true);
@@ -366,6 +387,83 @@ describe("the Help panel for the keyboard and screen readers", () => {
     sent = [];
     starters[0]!.click();
     expect((await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent")).body).toMatchObject({ question: "How do I add a website?" });
+  });
+});
+
+describe("a window opened from the page while its steps are followed", () => {
+  const HERE = [{ page: "widgets", open: true, roles: [] }];
+  const guided = (pages: unknown[] = HERE) => reply({ reason: "no_model", more: [STEPS], pages });
+  const steps = (dlg: HTMLElement) => dlg.querySelector(".help-steps") as HTMLDetailsElement | null;
+  /** What a window opened now shows of them; the window closes again. */
+  const inWindow = (content: HTMLElement = document.createElement("form"), options?: unknown) => {
+    const dlg = ui.modal("Invite", content, options) as HTMLDialogElement;
+    const box = steps(dlg);
+    const seen = box && { open: box.open, name: box.querySelector("summary")!.textContent, text: box.querySelector(".help-text")!.textContent!.includes("1. Press **Invite**.") };
+    dlg.close();
+    return seen;
+  };
+  const beside = () => (wide = true);
+  const OPEN = { open: true, name: "Help: Add a colleague", text: true };
+
+  it("shows them under its title beside the page, before the form, and as the person left them", async () => {
+    beside();
+    await askAndAnswer("How do I add a colleague?", guided());
+    const dlg = ui.modal("Invite", document.createElement("form")) as HTMLDialogElement;
+    expect([...dlg.children].map((el) => el.className)).toEqual(["top", "help-steps", "dlg-body"]);
+    dlg.close();
+    expect(inWindow()).toEqual(OPEN);
+    // Closed there, they stay closed in the next window, until another answer.
+    const next = ui.modal("Invite", document.createElement("form")) as HTMLDialogElement;
+    steps(next)!.querySelector("summary")!.click();
+    next.close();
+    expect(inWindow()).toEqual({ ...OPEN, open: false });
+    await askAndAnswer("How do I add a colleague?", guided());
+    expect(inWindow()).toEqual(OPEN);
+    // The answer a model wrote has the question for its name.
+    await askAndAnswer("And how do I invite two?", reply({ answer: "Twice:\n\n1. Press **Invite**.", sources: [PART], pages: HERE }));
+    expect(inWindow()).toEqual({ ...OPEN, name: "Help: And how do I invite two?" });
+  });
+
+  it("shows nothing where they are not about the page, not steps, or asked away", async () => {
+    beside();
+    await askAndAnswer("How do I add a colleague?", guided([{ page: "team", open: true, roles: [] }]));
+    expect(inWindow()).toBeNull();
+    await askAndAnswer("How do I add a website?", reply({ more: [PART], pages: HERE }));
+    expect(inWindow()).toBeNull();
+    await askAndAnswer("How do I add a colleague?", reply({ found: "near", more: [STEPS], pages: HERE }));
+    expect(inWindow()).toBeNull();
+    await askAndAnswer("How do I add a colleague?", guided());
+    // Not in a question, nor in a window of the console's own.
+    expect(inWindow(Object.assign(document.createElement("div"), { className: "confirm" }))).toBeNull();
+    expect(inWindow(undefined, { steps: false })).toBeNull();
+    // The panel closed beside the page: no longer followed.
+    $(".help-close")!.click();
+    expect(inWindow()).toBeNull();
+    $(".side .help-open")!.click();
+    expect(inWindow()).toEqual(OPEN);
+    $(".help-new")!.click();
+    expect(inWindow()).toBeNull();
+    // Nor do they stay for whoever signs in next.
+    await askAndAnswer("How do I add a colleague?", guided());
+    session.changeIdentity();
+    drawShell();
+    help.mountHelp(VIEWS);
+    $(".side .help-open")!.click();
+    expect(inWindow()).toBeNull();
+  });
+
+  it("on a phone, where the panel was closed to go on, offers them in one line for a while", async () => {
+    phone = true;
+    await askAndAnswer("How do I add a colleague?", guided());
+    $(".help-close")!.click();
+    expect(inWindow()).toEqual({ ...OPEN, open: false });
+    const now = Date.now;
+    try {
+      Date.now = () => now() + 16 * 60_000;
+      expect(inWindow()).toBeNull();
+    } finally {
+      Date.now = now;
+    }
   });
 });
 

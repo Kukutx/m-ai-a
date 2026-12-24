@@ -5,7 +5,7 @@
 import { LANG, tx } from "./i18n.js";
 import { answerNode, loadMarkdown } from "./markdown.js";
 import { onIdentityChange } from "./session.js";
-import { announce, api, currentPage, errorText, h, icon, modal, notice, roleName, supportLine } from "./ui.js";
+import { announce, api, currentPage, errorText, h, icon, modal, notice, roleName, stepsFrom, supportLine } from "./ui.js";
 
 const svg = (d) => {
   const el = icon("");
@@ -37,6 +37,8 @@ let panel = null;
 let opener = null;
 /** The conversation: what was asked and answered, oldest first. */
 let turns = [];
+/** The steps of the last answer: its name, its text, the pages it is about, and whether the person opened or closed them in a window. */
+let steps = null;
 /** All that this person's role can do, by the guide's headings (help/topics.ts on the server). */
 let topics = [];
 /** The conversation open: ended by «New question» and by a sign-out, which drop the answers still on their way. */
@@ -51,6 +53,8 @@ let home = null;
 let follows = false;
 /** The page under the panel is out of reach now. */
 let covering = false;
+/** The page lent the menu's room. */
+let lent = false;
 const media = (query) => typeof matchMedia === "function" && matchMedia(query).matches;
 
 const isOpen = () => !!panel?.isConnected && !panel.hidden;
@@ -61,7 +65,9 @@ const isOpen = () => !!panel?.isConnected && !panel.hidden;
  */
 function placePanel() {
   const open = isOpen();
-  lendRoom(open && media(BESIDE) && media(TIGHT));
+  // Only when it changes: a menu the person opens again meanwhile stays open at every size of the window.
+  const little = open && media(BESIDE) && media(TIGHT);
+  if (little !== lent) lendRoom((lent = little));
   const covers = open && media(COVERS);
   if (covers === covering) return;
   covering = covers;
@@ -82,14 +88,37 @@ function closePanel({ focus = true } = {}) {
   panel.hidden = true;
   placePanel();
   syncButtons();
-  if (focus && opener?.isConnected) opener.focus();
+  if (focus && opener?.isConnected) opener.focus({ preventScroll: true });
 }
 
 function endTalk() {
   talk.abort();
   talk = new AbortController();
   turns = [];
+  steps = null;
 }
+
+/** Where the panel was closed to go on (a phone), a window offers them this long: ms. */
+const FOLLOWED = 15 * 60_000;
+function stepsOf(r, md, question) {
+  const text = r.answer ?? (r.found === "answer" ? r.more[0].lead : "");
+  if (!/^\s*1\.\s/m.test(text)) return null;
+  return { name: r.answer ? question : nameOf(r.more[0]), text: answerNode(text, md), pages: r.pages.filter((p) => p.open).map((p) => p.page), at: Date.now() };
+}
+
+/** In a window opened from the page the last answer is about: its steps, which the window hides. Open where the panel stands beside the page, one line where it had to be closed. */
+stepsFrom(() => {
+  const beside = media(BESIDE);
+  if (!steps?.pages.includes(currentPage()) || (beside ? !isOpen() : Date.now() - steps.at > FOLLOWED)) return null;
+  const these = steps;
+  const box = h(
+    "details",
+    { class: "help-steps", open: these.open ?? beside },
+    h("summary", { dir: "auto", text: tx("Help: {0}", these.name), onclick: () => (these.open = !box.open) }),
+    h("div", { class: "help-text" }, these.text.cloneNode(true)),
+  );
+  return box;
+});
 
 /**
  * Removes the panel and the conversation: whoever signs in next (after signing out, switching organization or another
@@ -159,10 +188,19 @@ const topicList = (heading) =>
     : null;
 const starterButtons = (questions) => questions.map((q) => h("button", { class: "btn help-starter", type: "button", onclick: () => void ask(q) }, q));
 
+/** Something another role does: where this person can see it, when they open its page, then who does it. */
+function otherRole({ other, pages }) {
+  const roles = new Intl.ListFormat(LANG, { type: "disjunction" }).format(other.roles.map(roleName));
+  const its = pages.find((p) => p.open && Object.hasOwn(views, p.page));
+  if (!its) return [h("div", { class: "help-first" }, h("h4", { text: other.name })), said(tx("Your role cannot do this. Ask someone with the role {0}.", roles))];
+  const see = its.page === currentPage() ? tx("You can see how it is now on this page.") : tx("You can see how it is now in {0}.", views[its.page].title);
+  return [h("p", { text: see }), pageLinks([{ ...its, roles: [] }]), said(tx("For “{0}”, ask someone with the role {1}.", other.name, roles))];
+}
+
 /** What is under a question: the written answer with its pages and its source, or what the guide says, as sure as it is. */
 function answered(r, md, question) {
   if (r.answer) return [h("div", { class: "help-text" }, answerNode(r.answer, md)), pageLinks(r.pages), sources(r.sources, md)];
-  if (r.other) return [h("div", { class: "help-first" }, h("h4", { text: r.other.name })), said(tx("Your role cannot do this. Ask someone with the role {0}.", new Intl.ListFormat(LANG, { type: "disjunction" }).format(r.other.roles.map(roleName))))];
+  if (r.other) return otherRole(r);
   const why = said(whyNot(r.reason));
   // The support contact of Settings, where the guide has nothing to say.
   if (r.found === "nothing")
@@ -219,6 +257,7 @@ async function ask(question) {
     const [answer, md] = await Promise.all([api("POST", "/help/ask", { question, history, ...where }), loadMarkdown()]);
     r = answer;
     nodes = answered(r, md, question);
+    if (!signal.aborted) steps = stepsOf(r, md, question);
   } catch (err) {
     nodes = [notice(errorText(err), true)];
   } finally {
@@ -258,7 +297,7 @@ function newQuestion() {
   panel.querySelector(".help-new").hidden = true;
   delete panel.querySelector(".help-starters").dataset.page;
   void offer();
-  panel.querySelector("#help-q").focus();
+  panel.querySelector("#help-q").focus({ preventScroll: true });
 }
 
 function buildPanel() {
@@ -346,7 +385,7 @@ export async function showNotes(versions, running) {
     ),
     LANG === "it" ? null : h("p", { class: "muted small", text: tx("The notes for customers are written in Italian.") }),
   );
-  const dlg = modal(tx("What's new in version {0}", running), body, { wide: true });
+  const dlg = modal(tx("What's new in version {0}", running), body, { wide: true, steps: false });
   dlg.classList.add("notes-dialog");
   return dlg;
 }
