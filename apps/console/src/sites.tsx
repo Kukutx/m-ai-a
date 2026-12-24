@@ -149,6 +149,10 @@ export function FilterBar({
   const { open, toggle } = useOver(bar, panel, button);
   // The chips as they were when the panel opened: one that came or went behind it would move the list.
   const [kept, setKept] = React.useState<readonly SelectFilter[]>([]);
+  // The button stood beside the lead when the panel opened: it stays there as its number comes (the lead gives the room),
+  // else it would go to a line of its own and push the panel down.
+  const row = React.useRef<HTMLDivElement>(null);
+  const [beside, setBeside] = React.useState(false);
   const id = React.useId();
   const num = (n: number) => formats(lang).num(n);
   const on = filters.filter(isOn);
@@ -156,93 +160,96 @@ export function FilterBar({
   const width = `w-full ${filters.length > 1 || loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`;
   return (
     <div ref={bar} className="@container/filters relative flex flex-wrap items-center gap-x-3 gap-y-4 @lg/filters:gap-y-2">
-      {lead}
-      {filters.length || loading ? (
-        <>
-          <IconButton
-            ref={button}
-            name={on.length ? t("Filters ({0})", num(on.length)) : t("Filters")}
-            // Open, it is on the accent tone (the outline button's open state: a selected icon button in Material 3).
-            variant="outline"
-            size={on.length ? "default" : "icon"}
-            // As tall as the search beside it, on a touch screen too, and at once as it changes between the two.
-            className={`${on.length ? "h-9" : "size-9 pointer-coarse:size-(--target-touch) pointer-coarse:min-h-(--target-touch)"} @lg/filters:hidden`}
-            aria-expanded={open}
-            aria-controls={`${id}-filters`}
-            onClick={(e) => {
-              setKept(on);
-              toggle(e);
-            }}
-          >
-            <ListFilter aria-hidden="true" />
-            {/* How many are on, beside the icon and inside the button (GitHub's «Filters 2»): information, not an alarm. */}
-            {on.length ? (
-              <Badge variant="tally" aria-hidden="true">
-                {num(on.length)}
-              </Badge>
-            ) : null}
-          </IconButton>
-          {chips.length ? (
-            // Behind the open panel, whose fields say the same, out of reach.
-            <ul aria-label={t("Filters on")} aria-hidden={open || undefined} inert={open} className="flex min-w-0 basis-full flex-wrap gap-2 @lg/filters:hidden">
-              {chips.map((f) => {
-                const text = f.chip ? f.chip(chosen(f)) : chosen(f);
-                return (
-                  <li key={f.key} className="max-w-full">
-                    <Button
-                      type="button"
-                      variant="field"
-                      size="sm"
-                      className="max-w-full"
-                      aria-label={t("Remove the filter “{0}”", text)}
-                      onClick={() => {
-                        f.onChange(f.options[0]![0]);
-                        // The chip goes: the focus goes to the filter button, not to the page's start.
-                        button.current?.focus();
-                      }}
-                    >
-                      <span dir="auto" className="min-w-0 truncate">
-                        {text}
-                      </span>
-                      <X aria-hidden="true" />
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-          {/* Under the first row (the lead and the button, a finger's target tall), a step out at each side, so its fields are as
-              wide as the search and its button. */}
-          <div
-            ref={panel}
-            id={`${id}-filters`}
-            className={`${open ? "flex" : "hidden"} absolute -inset-x-3 top-[calc(--spacing(9)+--spacing(2))] z-15 flex-col gap-3 rounded-lg bg-popover p-3 ring-1 ring-input text-popover-foreground shadow-lg pointer-coarse:top-[calc(max(--spacing(9),var(--target-touch))+--spacing(2))] @lg/filters:contents`}
-          >
-            {loading ? [0, 1].map((i) => <Skeleton key={i} aria-hidden="true" className={`h-9 pointer-coarse:h-(--target-touch) ${width}`} />) : null}
-            {filters.map((f) => (
-              <FilterSelect key={f.key} filter={f} named={named} className={named ? SELECT_NAMED : width} />
-            ))}
-            {shown ? (
-              <div className="sm:hidden">
-                <FilterSelect filter={shown} named className={SELECT_NAMED} />
-              </div>
-            ) : null}
-            {open && on.length ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start @lg/filters:hidden"
-                onClick={() => {
-                  clear();
-                  // It goes with the last filter: the focus stays in the panel.
-                  panel.current?.querySelector("select")?.focus();
-                }}
-              >
-                {t("Clear filters")}
-              </Button>
-            ) : null}
-          </div>
-        </>
+      {/* The first row: the lead and the button, and the panel under it whatever its height; in a wide bar all in the one row. */}
+      <div ref={row} className={`relative flex w-full items-center gap-x-3 gap-y-4 @lg/filters:contents ${open && beside ? "flex-nowrap" : "flex-wrap"}`}>
+        {lead}
+        {filters.length || loading ? (
+          <>
+            <IconButton
+              ref={button}
+              name={on.length ? t("Filters ({0})", num(on.length)) : t("Filters")}
+              // Open, it is on the accent tone (the outline button's open state: a selected icon button in Material 3).
+              variant="outline"
+              size={on.length ? "default" : "icon"}
+              // As tall as the search beside it, on a touch screen too, and at once as it changes between the two.
+              className={`${on.length ? "h-9" : "size-9 pointer-coarse:size-(--target-touch) pointer-coarse:min-h-(--target-touch)"} @lg/filters:hidden`}
+              aria-expanded={open}
+              aria-controls={`${id}-filters`}
+              onClick={(e) => {
+                setKept(on);
+                setBeside(e.currentTarget.offsetTop < (row.current?.firstElementChild?.clientHeight ?? 0));
+                toggle(e);
+              }}
+            >
+              <ListFilter aria-hidden="true" />
+              {/* How many are on, beside the icon and inside the button (GitHub's «Filters 2»): information, not an alarm. */}
+              {on.length ? (
+                <Badge variant="tally" aria-hidden="true">
+                  {num(on.length)}
+                </Badge>
+              ) : null}
+            </IconButton>
+            {/* A step out at each side, so its fields are as wide as the search and its button. */}
+            <div
+              ref={panel}
+              id={`${id}-filters`}
+              className={`${open ? "flex" : "hidden"} absolute -inset-x-3 top-full z-15 mt-2 flex-col gap-3 rounded-lg bg-popover p-3 ring-1 ring-input text-popover-foreground shadow-lg @lg/filters:contents`}
+            >
+              {loading ? [0, 1].map((i) => <Skeleton key={i} aria-hidden="true" className={`h-9 pointer-coarse:h-(--target-touch) ${width}`} />) : null}
+              {filters.map((f) => (
+                <FilterSelect key={f.key} filter={f} named={named} className={named ? SELECT_NAMED : width} />
+              ))}
+              {shown ? (
+                <div className="sm:hidden">
+                  <FilterSelect filter={shown} named className={SELECT_NAMED} />
+                </div>
+              ) : null}
+              {open && on.length ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="self-start @lg/filters:hidden"
+                  onClick={() => {
+                    clear();
+                    // It goes with the last filter: the focus stays in the panel.
+                    panel.current?.querySelector("select")?.focus();
+                  }}
+                >
+                  {t("Clear filters")}
+                </Button>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+      </div>
+      {chips.length ? (
+        // Behind the open panel, whose fields say the same, out of reach.
+        <ul aria-label={t("Filters on")} aria-hidden={open || undefined} inert={open} className="flex min-w-0 basis-full flex-wrap gap-2 @lg/filters:hidden">
+          {chips.map((f) => {
+            const text = f.chip ? f.chip(chosen(f)) : chosen(f);
+            return (
+              <li key={f.key} className="max-w-full">
+                <Button
+                  type="button"
+                  variant="field"
+                  size="sm"
+                  className="max-w-full"
+                  aria-label={t("Remove the filter “{0}”", text)}
+                  onClick={() => {
+                    f.onChange(f.options[0]![0]);
+                    // The chip goes: the focus goes to the filter button, not to the page's start.
+                    button.current?.focus();
+                  }}
+                >
+                  <span dir="auto" className="min-w-0 truncate">
+                    {text}
+                  </span>
+                  <X aria-hidden="true" />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
       ) : null}
       {typeof children === "function" ? children(open) : children}
     </div>

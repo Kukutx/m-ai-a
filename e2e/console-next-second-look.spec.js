@@ -126,6 +126,26 @@ test.describe("on a phone", () => {
     await expect(period).toHaveValue(await period.locator("option").first().getAttribute("value"));
   });
 
+  for (const text of [1.5, 2])
+    test(`the open filters cover neither their button nor its number, and do not move as one is chosen, the text at ${text * 100} %`, async ({ page }) => {
+      await open(page, "/console/conversations", PHONE, text);
+      const button = page.getByRole("button", { name: /^Filters/ });
+      await button.click();
+      const period = page.getByRole("combobox", { name: "Last activity" });
+      const before = await period.boundingBox();
+      const seen = () =>
+        button.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return [r.top + 2, r.top + r.height / 2, r.bottom - 2].every((y) => el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+        });
+      expect(await seen()).toBe(true);
+      await period.selectOption({ index: 1 });
+      await expect(page.getByRole("button", { name: "Filters (1)" })).toBeVisible();
+      expect(await seen()).toBe(true);
+      expect(await period.boundingBox()).toEqual(before);
+      expect(await noSideScroll(page)).toBe(true);
+    });
+
   test("the support line is short: whose console, until when, the way out, and the whole sentence on a press", async ({ page }) => {
     await asSupport(page);
     await open(page, "/console/overview", PHONE, 1.25);
