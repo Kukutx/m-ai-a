@@ -32,6 +32,16 @@ function showChosen(list: HTMLElement, behavior: ScrollBehavior) {
   if (by) list.scrollBy({ left: by, behavior })
 }
 
+/**
+ * A row's name for a router that puts back what was scrolled on a page (TanStack's `scrollRestoration`, by this attribute):
+ * a new one each time a tab is chosen, so none is ever found again. Put back, the row would go where it was before the
+ * choice, on another tab: at once after a press, and on the way Back.
+ */
+let names = Date.now()
+const rename = (list: HTMLElement) => {
+  list.dataset.scrollRestorationId = `tabs-${++names}`
+}
+
 /** Which ends of a row of tabs hide more of it, kept up to date; the chosen tab is in sight from the start. */
 function useEnds(ref: React.RefObject<HTMLElement | null>) {
   const [ends, setEnds] = React.useState({ before: false, after: false })
@@ -48,6 +58,7 @@ function useEnds(ref: React.RefObject<HTMLElement | null>) {
       showChosen(list, "instant")
       mark()
     }
+    rename(list)
     place()
     list.addEventListener("scroll", mark, { passive: true })
     // Another width: of the page, or of the words when their font has come.
@@ -59,6 +70,7 @@ function useEnds(ref: React.RefObject<HTMLElement | null>) {
       typeof MutationObserver === "undefined"
         ? null
         : new MutationObserver(() => {
+            rename(list)
             showChosen(list, "auto")
             mark()
           })

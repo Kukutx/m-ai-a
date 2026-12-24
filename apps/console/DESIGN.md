@@ -314,9 +314,10 @@ most and never when it fails (`useHeld`), or keeps its place: a list of facts sh
 (`FactListLoading`), and a filter whose names could not be read stays where it was and says so.
 
 **A row of tabs is one row** (`tabs.tsx`), wherever it stands. One longer than its place scrolls sideways, and only it:
-the chosen tab is in sight from the start and whenever another is chosen, and each end that hides more has a shade over
-the tab it cuts, whose words are gone before they reach the arrow that shows the next ones. The arrows are for the
-pointer and the finger; the keyboard (one stop, arrow keys, Home and End) and screen readers have the tabs themselves.
+the chosen tab is in sight from the start, whenever another is chosen and on the way Back (the router, which puts back
+what was scrolled on a page, never finds this row again), and each end that hides more has a shade over the tab it
+cuts, whose words are gone before they reach the arrow that shows the next ones. The arrows are for the pointer and the
+finger; the keyboard (one stop, arrow keys, Home and End) and screen readers have the tabs themselves.
 
 **No card is half empty beside a longer one.** Two cards side by side end on one line only when they are about as tall as
 each other; else each ends with its own content, and what follows them on the page comes up under the shorter one

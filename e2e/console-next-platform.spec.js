@@ -923,6 +923,22 @@ test.describe("a customer's tabs on a phone, text at 125 %", () => {
     // For who does not see it, seven tabs and no arrow.
     await expect(row.getByRole("tab")).toHaveCount(7);
     await expect(row.getByRole("button")).toHaveCount(0);
+
+    // The router puts back what was scrolled on a page, but never this row: it would hide the chosen tab. A tab pressed
+    // while the row stands far from it, then Back to a page left with the row moved.
+    const toTheEnd = async () => {
+      while (await more("end").count()) await more("end").click({ timeout: 1_000 }).catch(() => undefined);
+    };
+    await toTheEnd();
+    await expect.poll(() => tabRow(page)).toMatchObject({ before: true, after: false, chosen: "Panoramica", inSight: false });
+    await page.getByRole("tab", { name: "Persone" }).dispatchEvent("mousedown", { button: 0 });
+    await expect(page).toHaveURL(/\/people$/);
+    await expect.poll(() => tabRow(page), "a press").toMatchObject({ chosen: "Persone", inSight: true });
+    await toTheEnd();
+    await go(page, "/console/platform/customers/ten_e2e_1/settings");
+    await expect.poll(() => tabRow(page)).toMatchObject({ before: true, chosen: "Impostazioni", inSight: true });
+    await page.goBack();
+    await expect.poll(() => tabRow(page), "Back").toMatchObject({ chosen: "Persone", inSight: true });
   });
 });
 
@@ -1895,9 +1911,10 @@ test("a window that only asks for a yes has no empty room between its words and 
   await page.setViewportSize({ width: 390, height: 844 });
   await asOperator(page);
   await signIn(page, "/console/");
-  for (const [id, opener] of [
-    ["ten_e2e_5", "Riattiva"],
-    ["ten_e2e_6", "Annulla l'eliminazione"],
+  for (const [id, opener, leave] of [
+    ["ten_e2e_5", "Reactivate", "Cancel"],
+    // «Cancel» beside «Cancel the deletion» would say either.
+    ["ten_e2e_6", "Cancel the deletion", "Close"],
   ]) {
     await go(page, `/console/platform/customers/${id}/settings`);
     await page.locator("main").getByRole("button", { name: opener, exact: true }).first().click();
@@ -1919,7 +1936,7 @@ test("a window that only asks for a yes has no empty room between its words and 
     // The two buttons on one line of words each: as tall as each other, the one with an edge too, where they stand side by side.
     await page.setViewportSize({ width: 1526, height: 780 });
     const buttons = dialog.locator("[data-slot=dialog-footer] button");
-    await expect(buttons).toHaveText([opener === "Riattiva" ? "Annulla" : "Chiudi", opener]);
+    await expect(buttons).toHaveText([leave, opener]);
     await expect
       .poll(async () => {
         const [a, b] = await buttons.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()));
