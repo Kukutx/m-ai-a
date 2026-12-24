@@ -374,6 +374,8 @@ describe("small fixes", () => {
     const masked = maskSecrets(body);
     for (const secret of ["sk-ant-api03-abcdefghijklmnop", "abcdefghijklmn", "AIzaSyA1234", "value-of-the-key"]) expect(masked).not.toContain(secret);
     expect(masked).toContain("&q=1");
+    // This product's API keys, those made before 1.0.45 (two other letters before) included.
+    expect(maskSecrets("401 for ga_admin_0123456789ab, xx_mcp_0123456789ab")).toBe("401 for [hidden], [hidden]");
     expect(maskSecrets("max_tokens: 500, tokens: 12, the password is wrong")).toBe("max_tokens: 500, tokens: 12, the password is wrong");
     expect(new ModelError("upstream 401", false, 401, "bad key sk-proj-abcdefghijklmnopqrstuv").detail).toBe("bad key [hidden]");
     // A JSON Web Token echoed without a name before it.
