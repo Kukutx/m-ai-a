@@ -38,7 +38,7 @@
 - **On a phone the reply box of a request open stands at the end of the screen from the first message on**: it used to go down
   with each message of a short conversation, under the finger of who was writing.
 - **«Details» and «Correct this answer» are underlined with a mouse too**, and their words end where the answer does.
-- **A row at the foot of the Inbox's views is as tall as a view**; on two lines it has room over and under its words.
+- **A name on two lines at the foot of the Inbox's views has room over and under it**: its letters reached the row's edge.
 - **The bell stands at the end of the row over the list, with «Filters» and without it**, over the end of the search.
 - **Where the row under the reply box is full, the tools' words go one at a time from the last tool**, so the first ones read
   the same with a tool more after them. A tool without its word says its name in the console's own hint.

@@ -103,12 +103,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-more-body .check{align-items:flex-start}
 .ib-more-body .check input{margin-top:3px}
 /* The foot (1.0.56): rows of one grid in the size and colour of the views above, an icon, a name and a trailing value or
-   switch, as tall as a view; a name that takes two lines in a narrow column keeps the room over and under it. A word is
-   never broken in two (--rail-word has the room). Poppins sits a pixel high in its line at this size: brought back to the
-   middle of its icon and switch. */
-.ib-foot-link{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;padding:var(--row-pad,6px) 10px;border-radius:var(--radius-control);color:var(--muted);font-weight:500;line-height:1.25;text-decoration:none}
+   switch. One height; a name that takes two lines in a narrow column, and larger or longer words, keep some room over and
+   under them. A word is never broken in two (--rail-word has the room). Poppins sits a pixel high in its
+   line at this size: brought back to the middle of its icon and switch. */
+.ib-foot-link{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:calc(2.5em + 4px);padding:4px 10px;border-radius:var(--radius-control);color:var(--muted);font-weight:500;line-height:1.25;text-decoration:none}
 .ib-foot-link>.icon{width:18px;height:18px}
-.ib-foot-text{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;align-items:last baseline;gap:8px;grid-column:2/-1;min-width:0;padding-block:.125em;overflow-wrap:normal;position:relative;top:1px}
+.ib-foot-text{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;align-items:last baseline;gap:8px;grid-column:2/-1;min-width:0;overflow-wrap:normal;position:relative;top:1px}
 .ib-foot-value{font-size:.75rem;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ib-presence-switch>.ib-foot-text{display:block;grid-column:2}
 .ib-foot-link:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
@@ -484,12 +484,13 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* A lower window (a laptop; the heights are in em, so larger text in the browser counts too): closer rows, as in the side menu (look.css), so the views, the channels with requests waiting
    and the foot are all in sight. */
 @media (width>=1280px) and (width>=75em) and (max-height:51.25em){
-  .ib-rail{--row-pad:4px;gap:12px}
+  .ib-rail{gap:12px}
   .ib-rail .ib-view{padding-block:4px}
+  .ib-rail .ib-foot-link{min-height:calc(2.5em + 1px)}
 }
 /* A small laptop's window (1366 px with the browser's own bars, about 650 px high): closer still. */
 @media (width>=1280px) and (width>=75em) and (max-height:43.75em){
-  .ib-rail{--rail-end:8px;--row-pad:3px;gap:8px}
+  .ib-rail{--rail-end:8px;gap:8px}
   .ib-rail .ib-view{padding-block:3px}
   .ib-rail-foot{gap:0;padding-top:6px}
   .ib-sites>.ib-rail-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -809,11 +810,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-presence{position:relative}
 .ib-presence-hint:not(.error){position:absolute;inset-inline:0;bottom:calc(100% + 4px);z-index:7;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg);visibility:hidden;pointer-events:none}
 .ib-presence-switch:is(:hover,:focus-within)+.ib-presence-hint:not(.error){visibility:visible}
-/* A narrow column (a laptop, or larger text): the value follows the name, as one sentence. */
+/* A narrow column (a laptop, or larger text): the value follows the name, as one sentence. A wide one: the views' height. */
 @media (width>=1280px) and (width>=75em){
   .ib-rail-foot{container:ib-foot/inline-size}
   @container ib-foot (max-width:11.25rem){.ib-foot-link:not(.ib-presence-switch)>.ib-foot-text{display:block}.ib-foot-value{font-size:inherit;white-space:normal}}
 }
+@media (width>=1280px) and (width>=75em) and (hover:hover){@container ib-foot (min-width:14rem){.ib-foot-link{min-height:calc(1.5em + 12px)}}}
 /* No shadow of the box that is not drawn on a phone (look.css sets it again). */
 @media (max-width:900px){.ib-page .ib{box-shadow:none}}
 /* «Filters» and the views' button open a panel under them: the same small arrow as a row's «Details» (admin.css .row-details). */
