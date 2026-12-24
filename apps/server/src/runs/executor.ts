@@ -42,10 +42,12 @@ import {
   handoffResult,
   handoffToolFor,
   HANDOFF_TOOL,
+  PAST_STEP_CALLS,
   proposalResult,
   maskedArgumentRefusal,
   SEARCH_TOOL,
   searchToolDef,
+  STEP_CALLS,
   stringifyOutput,
   toolFacts,
   toolVersion,
@@ -1486,7 +1488,7 @@ export class RunExecutor {
         const lastStep = step === MAX_TOOL_STEPS - 1;
         let stepText = "";
         const calls: ToolCall[] = [];
-        let raw: { provider: string; content: unknown } | undefined;
+        let raw: { provider: string; deployment: string; content: unknown } | undefined;
         const sep = text && !text.endsWith("\n") ? "\n\n" : "";
         let sepSent = false;
         for await (const { deploymentId: dep, builtin: quotes, chunk } of models.stream(a.model_alias, {
@@ -1541,7 +1543,7 @@ export class RunExecutor {
           } else if (chunk.type === "tool_call") {
             calls.push(chunk.call);
           } else if (chunk.type === "raw") {
-            raw = { provider: chunk.provider, content: chunk.content };
+            raw = { provider: chunk.provider, deployment: dep, content: chunk.content };
           } else if (chunk.type === "sources") {
             cited = chunk.sources;
           }
@@ -1553,7 +1555,12 @@ export class RunExecutor {
         marks = streamedMarks(() => cited ?? sources);
         transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
         const results: ToolResult[] = [];
-        for (const call of calls) {
+        if (calls.length > STEP_CALLS) this.log.warn({ run: job.runId, deployment: deploymentId, calls: calls.length }, "more tool calls in one step than are run");
+        for (const [n, call] of calls.entries()) {
+          if (n >= STEP_CALLS) {
+            results.push({ callId: call.id, name: call.name, content: PAST_STEP_CALLS, isError: true });
+            continue;
+          }
           const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, { unknownCalls, before, mayBeDone: t.stepMaybeDone, journal });
           const tool = tools.get(call.name);
           const title = tool && actsElsewhere(tool) && !tool.reads ? tool.title : undefined;
@@ -1728,7 +1735,7 @@ export class RunExecutor {
               }
               const [ended] = await tx`
                 UPDATE runs SET status = ${status}, finished_at = now(), error_code = ${code},
-                  error_message = ${(err as Error).message?.slice(0, 1000) ?? null}, deployment_id = ${deploymentId},
+                  error_message = ${(err as Error).message ? maskSecrets((err as Error).message).slice(0, 1000) : null}, deployment_id = ${deploymentId},
                   input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens}, first_token_ms = ${firstTokenMs},
                   timings = ${tx.json(timings as never)}
                 WHERE id = ${job.runId} AND finished_at IS NULL RETURNING id`;

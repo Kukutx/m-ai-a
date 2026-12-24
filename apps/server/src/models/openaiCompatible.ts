@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Region } from "@m-ai-a/protocol";
 import type { ChatChunk, ChatModel, ChatRequest, ChatTurn, EmbeddingModel } from "./types.js";
 import { ModelError, PromptFiltered, failsOver, isRetryableStatus } from "./types.js";
-import { readSseData } from "./sse.js";
+import { brokenEvent, readSseData } from "./sse.js";
 import { errorText, readText, ResponseTooLarge, responseLimits } from "./limits.js";
 import { callDeadline, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, streamError, type CallDeadline } from "./deadline.js";
 import { injectTraceHeaders } from "../lib/telemetry.js";
@@ -124,7 +124,7 @@ export class OpenAICompatibleChat implements ChatModel {
     try {
       try {
         for await (const data of readSseData(res.body)) {
-          if (data === "[DONE]") {
+          if (data.trim() === "[DONE]") {
             finished = true;
             break;
           }
@@ -144,6 +144,9 @@ export class OpenAICompatibleChat implements ChatModel {
           try {
             parsed = JSON.parse(data);
           } catch {
+            // After the finish reason no event holds words of the answer.
+            const broken = finished ? null : brokenEvent(data, emitted);
+            if (broken) throw broken;
             continue;
           }
           if (parsed.error) {

@@ -45,6 +45,7 @@ export default {
   thinking: "Denke nach…",
   searching: "Suche…",
   noConversations: "Noch keine Unterhaltungen.",
+  olderConversations: "Ältere Unterhaltungen anzeigen",
   deleteConversation: "Unterhaltung löschen",
   errorGeneric: "Etwas ist schiefgelaufen.",
   errorTryAgain: "Etwas ist schiefgelaufen. Bitte erneut versuchen.",

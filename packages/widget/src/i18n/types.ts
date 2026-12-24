@@ -70,6 +70,8 @@ export interface Strings {
   thinking: string;
   searching: string;
   noConversations: string;
+  /** Under the list of conversations when it holds only the latest ones. */
+  olderConversations: string;
   deleteConversation: string;
   /** The general error: one sentence, where a Retry button beside it says the rest (a failed answer). */
   errorGeneric: string;
