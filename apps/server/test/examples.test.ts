@@ -218,6 +218,17 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect(await items()).toEqual(before.filter((x) => !theirs.includes(x)));
   }, 120_000);
 
+  it("example sites that could not all be added are examples as far as they came, and the next run adds the rest", async () => {
+    a = await installed();
+    await a.sql.unsafe("CREATE FUNCTION no_widgets() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''full''; END'; CREATE TRIGGER no_widgets BEFORE INSERT ON widgets FOR EACH ROW EXECUTE FUNCTION no_widgets()");
+    await expect(gallery()).rejects.toThrow("full");
+    const kinds = async () => (await items()).map((x) => x.split(" ")[0]);
+    expect(await kinds()).toEqual(["assistant", "assistant", "source", "source", "widget"]);
+    await a.sql.unsafe("DROP TRIGGER no_widgets ON widgets");
+    await gallery();
+    expect(await kinds()).toHaveLength(3 + 14 * 4);
+  }, 120_000);
+
   it("the first run's language is the installation's own writing: they stay examples", async () => {
     a = await installed();
     const r = await a.admin("PUT", "/settings/installation", { language: "de", organization: "Ente di esempio" });
@@ -307,19 +318,20 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     a = await installed({ args: ["--demo-gallery"] });
     const count = async () => (await a.sql<{ n: number }[]>`SELECT ((SELECT count(*) FROM widgets) + (SELECT count(*) FROM assistants) + (SELECT count(*) FROM knowledge_sources) + (SELECT count(*) FROM eval_suites) + (SELECT count(*) FROM conversations))::int AS n`)[0]!.n;
     const [widgets, assistants, sources, suites] = await Promise.all([list("/widgets"), list("/assistants"), list("/sources"), list("/evals")]);
-    let first: { id: string } | undefined;
+    let second: { id: string } | undefined;
     let handed: { id: string } | undefined;
     const changes: [string, () => Promise<unknown>][] = [
       ["a widget saved", () => a.admin("PATCH", `/widgets/${widgets[1]!.id}`, { name: "Il nostro" })],
       ["an assistant saved", () => a.admin("PATCH", `/assistants/${assistants[2]!.id}`, { greeting: "Buongiorno" })],
       ["a page added", () => a.admin("PUT", `/sources/${sources[3]!.id}/documents`, { externalId: "orari", title: "Orari", content: "Aperto il lunedì." })],
       ["a question changed", () => a.admin("POST", `/evals/${suites[4]!.id}/cases`, { cases: [{ question: "A che ora aprite?" }] })],
-      ["a conversation", async () => (first = await chat(widgets[0]!.id, assistants[0]!.id))],
+      ["a conversation", () => chat(widgets[0]!.id, assistants[0]!.id)],
+      ["a second one", async () => (second = await chat(widgets[0]!.id, assistants[0]!.id, "visitor-000000000002"))],
       [
-        "a conversation in the place of another",
+        "a conversation in the place of the second",
         async () => {
-          await a.sql`DELETE FROM conversations WHERE id = ${first!.id}`;
-          await chat(widgets[0]!.id, assistants[0]!.id, "visitor-000000000002");
+          await a.sql`DELETE FROM conversations WHERE id = ${second!.id}`;
+          await chat(widgets[0]!.id, assistants[0]!.id, "visitor-000000000003");
         },
       ],
       ["a conversation on another example", async () => (handed = await chat(widgets[7]!.id, assistants[7]!.id))],
@@ -499,6 +511,33 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect(done(s)).toEqual([]);
   }, 60_000);
 
+  it("the examples are one organization's: another keeps, deletes and is told nothing of them, and its own list takes the place of theirs", async () => {
+    a = await installed();
+    const { revision } = (await setup()).examples!;
+    const [other] = await a.sql<{ id: string }[]>`INSERT INTO tenants (id, name) VALUES ('ten_other', 'Altro ente') RETURNING id`;
+    const theirs = await a.user("owner", "altro@example.org", other!.id);
+    expect((await setup(theirs.token)).examples).toBeNull();
+    expect((await a.call(theirs.token, "POST", "/examples/keep")).status).toBe(204);
+    expect((await remove(revision, theirs.token)).status).toBe(409);
+    expect((await setup()).examples).toMatchObject({ revision, offered: true });
+    // The first organization was deleted, say, and the example sites were added to the next one.
+    await markExamples(a.sql, other!.id, []);
+    expect((await a.sql<{ value: unknown }[]>`SELECT value FROM instance_settings WHERE key = 'examples'`)[0]!.value).toEqual({ tenantId: other!.id, items: {} });
+    expect(await items()).toEqual([]);
+  }, 60_000);
+
+  it("a site deleted with the examples answers nobody from that moment", async () => {
+    a = await installed();
+    const { widget } = await first();
+    const config = async (origin: string) => (await a.app.request(`/v1/widgets/${widget.id}/config`, { headers: { origin } })).status;
+    const elsewhere = "https://altrove.example.org";
+    const { revision } = (await setup()).examples!;
+    // Read a moment ago, and kept in memory: a site it did not allow would still be told so.
+    expect([await config(HOST), await config(elsewhere)]).toEqual([200, 403]);
+    expect((await remove(revision)).status).toBe(200);
+    expect([await config(HOST), await config(elsewhere)]).toEqual([404, 404]);
+  }, 60_000);
+
   it("a source removed by hand leaves the assistant that listed it an example", async () => {
     a = await installed();
     const [source] = await list("/sources");
@@ -523,7 +562,9 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     await a.sql`UPDATE console_users SET last_login_at = now() WHERE id = ${agent.id}`;
     expect(await steps()).not.toContain("account");
     await a.admin("DELETE", `/users/${agent.id}`);
-    await a.sql`UPDATE console_users SET last_login_at = now() WHERE id = ${owner.id}`;
+    await a.sql`UPDATE console_users SET last_login_at = now(), disabled = true WHERE id = ${owner.id}`;
+    expect(await steps()).toEqual([]);
+    await a.sql`UPDATE console_users SET disabled = false WHERE id = ${owner.id}`;
     expect(await steps()).toEqual(["account"]);
     // Pages of one's own.
     const { body: src } = await a.admin("POST", "/sources", { name: "Orari", type: "manual" });
@@ -576,7 +617,14 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect(await steps()).not.toContain("team");
     expect((await a.admin("PUT", "/handoff-mail", { addresses: ["ufficio@example.org"] })).status).toBe(200);
     expect(await steps()).toContain("team");
+    // The address alone, on a server that sends no mail, tells nobody; nor does a webhook switched off.
+    expect(done(await setupState({ sql: a.sql, publicBaseUrl: HOST, languageModel: () => true, mail: false, readiness: healthDeps(a.s).readiness }, a.tenant, { mayRemove: true, sites: null }))).not.toContain("team");
     await a.admin("PUT", "/handoff-mail", { addresses: [] });
+    await a.sql`INSERT INTO webhooks (id, tenant_id, url, events, secret, enabled) VALUES ('wh_1', ${a.tenant}, 'https://help.example.org/hook', '{handoff.requested}', 'x', false)`;
+    expect(await steps()).not.toContain("team");
+    await a.sql`UPDATE webhooks SET enabled = true`;
+    expect(await steps()).toContain("team");
+    await a.sql`DELETE FROM webhooks`;
     expect(await steps()).not.toContain("team");
     const colleague = await a.user("agent", "collega@example.org", a.tenant);
     expect(await steps()).toContain("team");
@@ -603,6 +651,23 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect([await model("standard"), await model("fast")]).toEqual([false, true]);
     await a.sql`DELETE FROM assistants`;
     expect([await model("standard"), await model("fast")]).toEqual([true, false]);
+  }, 60_000);
+
+  it("a person limited to some sites is sent only to one of theirs", async () => {
+    a = await installed();
+    const { body: own } = await a.admin("POST", "/assistants", { name: "Sportello" });
+    const site = async (name: string, theme = {}) => (await a.admin("POST", "/widgets", { assistantId: own.id, name, allowedOrigins: [`https://${name.toLowerCase()}.example.org`], theme })).body.widget.id as string;
+    const [one, two, linked] = [await site("Uno"), await site("Due"), await site("Tre", { privacyUrl: "https://www.example.org/privacy" })];
+    const limited = await a.user("editor", "editor@example.org", a.tenant);
+    const sent = async (...scope: string[]) => {
+      await a.sql`UPDATE console_users SET widget_scope = ${scope} WHERE id = ${limited.id}`;
+      return Object.fromEntries((await setup(limited.token)).steps.filter((x) => ["website", "privacy"].includes(x.id)).map((x) => [x.id, x.widgetId]));
+    };
+    expect((await setup()).steps.find((x) => x.id === "privacy")!.widgetId).toBe(one);
+    expect(await sent(two, linked)).toEqual({ website: two, privacy: two });
+    // Another's site lacks it: the step is still to do, and names none.
+    expect(await sent(linked)).toEqual({ website: linked, privacy: undefined });
+    expect((await setup(limited.token)).steps.find((x) => x.id === "privacy")!.done).toBe(false);
   }, 60_000);
 
   it("a widget for every site counts once visitors use it, a channel once it is on, and the privacy notice is asked there", async () => {
@@ -690,6 +755,7 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       await a.admin("PATCH", `/widgets/${widgets[1]!.id}`, { name: widgets[1]!.name, dailyTokenBudget: 5000 });
       await a.admin("PATCH", `/assistants/${assistants[1]!.id}`, { instructions: "Rispondi in modo breve." });
       await a.admin("PATCH", `/sources/${sources[1]!.id}`, { access: ["users"] });
+      await a.admin("PATCH", `/sources/${sources[4]!.id}`, { description: "Le nostre pagine" });
       await a.sql`UPDATE documents SET content_hash = 'rewritten', updated_at = now() + interval '1 day' WHERE id = (SELECT id FROM documents WHERE source_id = ${sources[2]!.id} LIMIT 1)`;
       const { body: cases } = await a.admin("GET", `/evals/${suites[0]!.id}/cases`);
       await a.admin("PATCH", `/evals/${suites[0]!.id}/cases/${cases.items[0].id}`, { question: "A che ora chiudete?" });
@@ -699,7 +765,7 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       await a.sql`UPDATE assistants m SET name = s.name, greeting = s.greeting, suggestions = s.suggestions, disclaimer = s.disclaimer, created_at = now() + interval '1 day' FROM assistants s WHERE m.id = ${mine.id} AND s.id = ${assistants[0]!.id}`;
       await markEarlierExamples(a.sql);
       // The third site's assistant reads a page of theirs.
-      const touched = [`assistant ${assistants[0]!.name}`, `widget ${widgets[0]!.name}`, `source ${sources[0]!.name}`, `widget ${widgets[1]!.name}`, `assistant ${assistants[1]!.name}`, `source ${sources[1]!.name}`, `source ${sources[2]!.name}`, `assistant ${assistants[2]!.name}`, `suite ${suites[0]!.name}`, `suite ${suites[1]!.name}`];
+      const touched = [`assistant ${assistants[0]!.name}`, `widget ${widgets[0]!.name}`, `source ${sources[0]!.name}`, `widget ${widgets[1]!.name}`, `assistant ${assistants[1]!.name}`, `source ${sources[1]!.name}`, `source ${sources[2]!.name}`, `assistant ${assistants[2]!.name}`, `source ${sources[4]!.name}`, `assistant ${assistants[4]!.name}`, `suite ${suites[0]!.name}`, `suite ${suites[1]!.name}`];
       expect(await items()).toEqual(recorded.filter((x) => !touched.includes(x)));
     }, 120_000);
 
@@ -736,14 +802,16 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       await drop(7);
       await add(7, "A che ora aprite?");
       await add(8, await drop(8));
+      // One in words of theirs that no save tells: whoever restored it wrote its times too.
+      await a.sql`UPDATE eval_cases SET question = 'A che ora aprite?' WHERE id = (SELECT min(id) FROM eval_cases WHERE suite_id = ${suites[9]!.id})`;
 
-      const touched = [0, 1, 2, 3, 4].flatMap((i) => [`source ${sources[i]!.name}`, `assistant ${assistants[i]!.name}`]).concat([5, 6, 7, 8].map((i) => `suite ${suites[i]!.name}`));
+      const touched = [0, 1, 2, 3, 4].flatMap((i) => [`source ${sources[i]!.name}`, `assistant ${assistants[i]!.name}`]).concat([5, 6, 7, 8, 9].map((i) => `suite ${suites[i]!.name}`));
       await markEarlierExamples(a.sql);
       expect(await items()).toEqual(recorded.filter((x) => !touched.includes(x)));
       // Nothing of theirs goes with what does.
       expect((await remove((await setup()).examples!.revision)).status).toBe(200);
       expect((await a.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE title = 'Orari'`)[0]!.n).toBe(4);
-      expect((await list("/evals")).map((x) => x.id)).toEqual(expect.arrayContaining([5, 6, 7, 8].map((i) => suites[i]!.id)));
+      expect((await list("/evals")).map((x) => x.id)).toEqual(expect.arrayContaining([5, 6, 7, 8, 9].map((i) => suites[i]!.id)));
     }, 180_000);
 
     it("what a person made under the first setup's names is theirs, on its first day or later", async () => {
@@ -765,6 +833,28 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
         expect(await theirs(), `${days} ${instructions}`).toEqual([]);
         expect(await items()).toEqual(recorded);
       }
+      // The first assistant itself, with instructions that no save tells: the installer gives none.
+      await forget();
+      await a.sql`UPDATE assistants SET instructions = 'Rispondi in modo breve.' WHERE id = ${assistant.id}`;
+      await markEarlierExamples(a.sql);
+      expect(await items()).toEqual(recorded.filter((x) => !x.startsWith("assistant ")));
+    }, 60_000);
+
+    it("a description somebody gave to the first source makes it theirs", async () => {
+      const { recorded } = await earlier();
+      const [source] = await list("/sources");
+      expect((await a.admin("PATCH", `/sources/${source!.id}`, { description: "Le nostre pagine" })).status).toBe(200);
+      await markEarlierExamples(a.sql);
+      // With the assistant that reads it.
+      expect(await items()).toEqual(recorded.filter((x) => x.startsWith("widget ")));
+      expect((await list("/sources"))[0]!.example).toBeUndefined();
+    }, 60_000);
+
+    it("is looked for among the customers, not in the provider's own organization", async () => {
+      const { recorded } = await earlier();
+      await a.sql`INSERT INTO tenants (id, name, kind, created_at) VALUES ('ten_provider', 'Fornitore', 'platform', now() - interval '1 year')`;
+      await markEarlierExamples(a.sql);
+      expect(await items()).toEqual(recorded);
     }, 60_000);
 
     it("without a first setup has none, and is not looked at again", async () => {
