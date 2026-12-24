@@ -2498,7 +2498,9 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       w.type("I want to talk to a person");
       await until(() => w.button(RUN_EN.leave));
       w.type("Orari dell'anagrafe?");
-      await until(() => !w.button(RUN_EN.leave) && w.$(".ga-msg-assistant .ga-content"));
+      // The answer written to its end: the next tab changes what the server says.
+      const answered = (t: Tab) => t.$$(".ga-msg-assistant").at(-1)?.querySelector(".ga-actions");
+      await until(() => !w.button(RUN_EN.leave) && answered(w));
       const past = w.$(".ga-msg-assistant .ga-propose")!;
       expect(past.querySelector(".ga-propose-q")!.textContent).toBe(RUN_EN.availability);
       expect(names(past)).toEqual([EN.contactPage, EN.contactCall, EN.contactMail]);
@@ -2510,7 +2512,7 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       v.person()!.click();
       await until(() => v.card());
       v.type("Orari dell'anagrafe?");
-      await until(() => !v.button(AWAY.leave) && v.$(".ga-msg-assistant .ga-content"));
+      await until(() => !v.button(AWAY.leave) && answered(v));
       expect(v.$(".ga-propose .ga-propose-q")!.textContent).toBe(NOBODY);
       expect(v.notices().join(" ")).not.toContain(HO.question);
       // After a reload (the stored message, the settings' texts): its heading, not the question.
