@@ -454,7 +454,8 @@ test("folded with the row in sight, «Help» goes down from where it is to its p
     const tops = [top()];
     document.querySelector(".side .side-fold").click();
     top();
-    const moves = document.querySelector(".layout").getAnimations({ subtree: true });
+    // Those of the clock: the line under the page's head follows the scroll, and has no time to be put at.
+    const moves = document.querySelector(".layout").getAnimations({ subtree: true }).filter((m) => m.timeline === document.timeline);
     for (const m of moves) m.pause();
     for (let t = 0; t <= 180; t += 10) {
       for (const m of moves) m.currentTime = t;
