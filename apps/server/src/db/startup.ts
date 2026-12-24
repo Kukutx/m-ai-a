@@ -79,7 +79,7 @@ export function targetOf(sql: Sql, url: string): DatabaseTarget {
 
 /**
  * The first migration of 1.0.45. A database that has migrations but not this one was last migrated by 1.0.44 or
- * older: its stored secrets are under the key of the name before 1.0.45, which 1.0.45 to 1.0.55 move and this
+ * older: its stored secrets are under the key of the name before 1.0.45, which 1.0.45 to 1.0.58 move and this
  * version no longer reads.
  */
 export const FIRST_MIGRATION_OF_1_0_45 = "046_widget_pause.sql";
@@ -281,7 +281,7 @@ export async function refuseBefore1045(sql: Sql): Promise<void> {
     FROM schema_migrations`;
   if (!row?.applied || row.newer) return;
   throw new DatabaseStartupError(
-    "This database was last used by version 1.0.44 or older, which this version cannot upgrade: its stored secrets (model keys, webhook, widget and single sign-on secrets) are under a key this version no longer reads. Upgrade to 1.0.55 first (any version from 1.0.45 to 1.0.55 does it), keep it running for 10 minutes so that it moves them, then upgrade to this version. Nothing was changed.",
+    "This database was last used by version 1.0.44 or older, which this version cannot upgrade: its stored secrets (model keys, webhook, widget and single sign-on secrets) are under a key this version no longer reads. Upgrade to 1.0.58 first (any version from 1.0.45 to 1.0.58 does it), keep it running for 10 minutes so that it moves them, then upgrade to this version. Nothing was changed.",
     `latest migration applied: ${row.latest}`,
   );
 }

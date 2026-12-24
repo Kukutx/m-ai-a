@@ -40,7 +40,7 @@ function upgrade(env: string, compose = COMPOSE): { status: number | null; err: 
   return { status: r.status, err: r.stderr, env: readFileSync(join(dir, ".env"), "utf8"), calls };
 }
 
-const REFUSED = /^this install was made before 1\.0\.45: upgrade it to 1\.0\.55 first .*: nothing was changed$/m;
+const REFUSED = /^this install was made before 1\.0\.45: upgrade it to 1\.0\.58 first .*: nothing was changed$/m;
 
 describe.skipIf(!hasBash)("upgrade.sh: installs made before 1.0.45", () => {
   it("refuses an install whose .env names no database, before anything changes", () => {

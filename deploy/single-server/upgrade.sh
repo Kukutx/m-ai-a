@@ -23,7 +23,7 @@ fi
 # An install that no script of 1.0.45 or later has prepared (its .env names no database, its compose file reads no
 # M_AI_A_VERSION) was made before 1.0.45: its stored secrets are under a key this version no longer reads.
 if ! grep -q '^POSTGRES_DB=' .env 2>/dev/null || ! grep -q 'M_AI_A_VERSION' docker-compose.yml 2>/dev/null; then
-  echo "this install was made before 1.0.45: upgrade it to 1.0.55 first with the install.sh of 1.0.55 (VERSION=1.0.55), keep it running for 10 minutes, then upgrade to this version: nothing was changed" >&2
+  echo "this install was made before 1.0.45: upgrade it to 1.0.58 first with the install.sh of 1.0.58 (VERSION=1.0.58), keep it running for 10 minutes, then upgrade to this version: nothing was changed" >&2
   exit 2
 fi
 # One upgrade at a time on this host, whoever starts it.

@@ -171,7 +171,7 @@ describe("start-up database errors", () => {
       for (const f of before) await sql`INSERT INTO schema_migrations (version) VALUES (${f})`;
       const err = (await prepareDatabase(sql, DB!, () => {}).catch((e: unknown) => e)) as DatabaseStartupError;
       expect(err).toBeInstanceOf(DatabaseStartupError);
-      expect(err.message).toMatch(/^This database was last used by version 1\.0\.44 or older, .* Upgrade to 1\.0\.55 first .* Nothing was changed\.$/);
+      expect(err.message).toMatch(/^This database was last used by version 1\.0\.44 or older, .* Upgrade to 1\.0\.58 first .* Nothing was changed\.$/);
       expect(err.detail).toBe("latest migration applied: 045_console_accounts.sql");
       // Nothing ran: no migration recorded, no table made.
       expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM schema_migrations`)[0]!.n).toBe(before.length);

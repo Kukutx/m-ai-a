@@ -15,7 +15,7 @@
 # DIR         install directory (default: /opt/m-ai-a).
 #
 # Safe to run again: it keeps the existing .env, database and certificates. An install made before
-# 1.0.45 goes through 1.0.55 first (its install.sh), which moves it to the names of today.
+# 1.0.45 goes through 1.0.58 first (its install.sh), which moves it to the names of today.
 set -euo pipefail
 
 DIR=${DIR:-/opt/m-ai-a}
