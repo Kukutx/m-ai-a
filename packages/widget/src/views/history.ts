@@ -107,7 +107,7 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
           more.before(...rows);
           next = older.nextCursor;
           // From the button the focus goes to the first of them (it would be lost with the button after the last page).
-          if (more.matches(":focus") && (rows.length || !next)) (rows[0] ?? more.previousElementSibling)?.querySelector<HTMLButtonElement>(".ga-history-open")?.focus();
+          if ((more.getRootNode() as Document | ShadowRoot).activeElement === more && (rows.length || !next)) (rows[0] ?? more.previousElementSibling)?.querySelector<HTMLButtonElement>(".ga-history-open")?.focus();
           if (!next) more.remove();
         } catch (err) {
           if (nav.moves === moves) s.banner(errorText(env.t, err));
