@@ -918,14 +918,17 @@ export class Human {
 
   /**
    * The server says that no person has the chat any more: how that came (closed, handed back, moved to another group) is
-   * told by its event, on its way as this answer came, else read; when neither says, only that the assistant is back.
+   * told by its event, on its way as this answer came, else read; when neither says, only that the assistant is back. Told
+   * before the message goes on, so it stands above it.
    */
   private async personGone(id: string) {
     const untold = () => this.mode === "human" && id === this.chat.conversationId;
     for (let i = 0; i < 4 && untold() && !this.held; i++) await new Promise((go) => setTimeout(go, 100));
     if (untold() && this.held) this.release();
-    if (untold()) await this.reread().catch(() => {});
-    if (untold()) this.setMode("assistant", null, true);
+    // Read, and still a person: another one has it meanwhile.
+    const read = !untold() || (await this.reread().then(() => true, () => false));
+    if (!read && untold()) this.setMode("assistant", null, true);
+    await this.waitingNotice;
   }
 
   /** The messages to the person on their way, with their files. */
