@@ -6,6 +6,7 @@
   "Attachments stored": "Allegati archiviati",
   "Background tasks moved to a backup model: {0} (answers not affected)": "Attività di supporto passate a un modello di riserva: {0} (nessun effetto sulle risposte)",
   "background tasks: {0}": "attività di supporto: {0}",
+  "Quotes only until {0}": "Solo citazioni fino al ripristino ({0})",
   "The count starts again every day at {0}.": "Il conteggio riparte ogni giorno alle {0}.",
   "Cloud model": "Modello cloud",
   "Daily token budget by widget": "Limite giornaliero di token per widget",

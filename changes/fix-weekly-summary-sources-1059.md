@@ -1,3 +1,11 @@
+### Changed
+
+- **Overview, and Usage in the new console, show the daily limit the provider set for the whole organization**, with today's use and when it
+  ends at this pace, and alert when it is used up: from then on every site answers with quotes, while the page said that
+  each budget lasted the day. A person limited to some sites is told that it is used up, without its figures.
+  `GET /v1/admin/capacity` gives `ceiling` and the alerts `ceiling_used_up` and `ceiling_runs_out_today`
+  ([alerts](docs/operations.md#capacity-and-forecast)).
+
 ### Fixes
 
 - **Insights' weekly summary leaves out what is written from reserved sources.** A suggested article written from sources
@@ -18,6 +26,10 @@
 - **Audit log: «To» takes in the whole day when the clocks change.**
 
 ## Per i clienti
+
+### Modifiche
+
+- **La Panoramica, e Consumi nella nuova console, mostrano il limite giornaliero di token fissato dal fornitore per tutta l'organizzazione**, quando c'è: quanto ne è stato usato oggi, quando si esaurirà di questo passo e un avviso quando è esaurito.
 
 ### Correzioni
 

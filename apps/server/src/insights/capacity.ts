@@ -4,7 +4,7 @@
  * stable codes that the console puts into plain words. Periods follow the overview (whole
  * calendar days in the viewer's time zone); budgets follow their own UTC days.
  */
-import type { CapacityAlert, CapacityBudget, CapacityDeployment, CapacityPeriod, CapacityReport, ModelAliasProblem, ModelKind, ShorterList, SourceSyncNote } from "@m-ai-a/protocol";
+import type { CapacityAlert, CapacityBudget, CapacityCeiling, CapacityDeployment, CapacityPeriod, CapacityReport, ModelAliasProblem, ModelKind, ShorterList, SourceSyncNote } from "@m-ai-a/protocol";
 import { publicSuffixWildcard } from "../auth/origin.js";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
@@ -101,6 +101,21 @@ export function daysToReach(days: number[], limit: number, horizon = 365): numbe
   return d <= horizon ? d : null;
 }
 
+/**
+ * Where the organization's ceiling stands, from its tokens of each day (0 today, -1 yesterday…). `someSites`: the reader
+ * is limited to some sites, so it is told only that it is used up.
+ */
+function ceilingOf(days: { ceiling: number; day: number | null; tokens: number | null }[], now: Date, someSites: boolean): CapacityCeiling | null {
+  const limit = days[0]?.ceiling;
+  if (!limit) return null;
+  const tokens = new Array<number>(BUDGET_HISTORY_DAYS + 1).fill(0);
+  for (const d of days) if (d.day !== null && d.day <= 0) tokens[d.day + BUDGET_HISTORY_DAYS] = d.tokens ?? 0;
+  const usedToday = tokens[BUDGET_HISTORY_DAYS]!;
+  const f = budgetForecast({ budget: limit, usedToday, lastDays: tokens.slice(0, BUDGET_HISTORY_DAYS), now });
+  if (someSites) return f.usedUp ? { limit: null, usedToday: null, usedUp: true, resetsAt: iso(f.resetsAt), runsOutAt: null, averageDaily: null } : null;
+  return { limit, usedToday, usedUp: f.usedUp, resetsAt: iso(f.resetsAt), runsOutAt: f.runsOutAt ? iso(f.runsOutAt) : null, averageDaily: Math.round(f.averageDaily) };
+}
+
 /** Where one widget's budget stands now and where it is heading. */
 export function budgetForecast(p: { budget: number | null; usedToday: number; lastDays: number[]; now: Date }) {
   const dayStart = Date.UTC(p.now.getUTCFullYear(), p.now.getUTCMonth(), p.now.getUTCDate());
@@ -126,6 +141,8 @@ export interface AlertInput {
   /** The deployment that failed over most often in the period, and its most frequent cause. */
   topFailure: { id: string; name: string; cause: FailoverCause } | null;
   budgets: CapacityBudget[];
+  /** The provider's ceiling for the whole organization. */
+  ceiling?: CapacityCeiling | null;
   storage: CapacityReport["storage"];
   /** `documents`: what the source holds now (0 when nothing was ever read, so answers have nothing from it). */
   failedSources: { id: string; name: string; error: string | null; documents?: number }[];
@@ -153,12 +170,14 @@ const CODE_ORDER: CapacityAlert["code"][] = [
   "private_alias_missing",
   "alias_missing",
   "secret_unreadable",
+  "ceiling_used_up",
   "budget_used_up",
   "storage_high",
   "model_fallbacks",
   "search_keyword_only",
   "vector_index_invalid",
   "failed_answers",
+  "ceiling_runs_out_today",
   "budget_runs_out_today",
   "source_sync_failed",
   "source_sync_partial",
@@ -216,12 +235,16 @@ export function capacityAlerts(i: AlertInput, t: CapacityThresholds): CapacityAl
   if (enough && cur.p95FirstTokenMs !== null && cur.p95FirstTokenMs > t.firstTokenMs) {
     out.push({ code: "slow_first_token", severity: "warning", params: { p95Ms: Math.round(cur.p95FirstTokenMs), thresholdMs: t.firstTokenMs }, target: null });
   }
+  const c = i.ceiling;
+  if (c?.usedUp) out.push({ code: "ceiling_used_up", severity: "critical", params: { ceiling: c.limit, used: c.usedToday, resetsAt: c.resetsAt }, target: null });
+  else if (c?.runsOutAt) out.push({ code: "ceiling_runs_out_today", severity: "warning", params: { ceiling: c.limit, used: c.usedToday, runsOutAt: c.runsOutAt, resetsAt: c.resetsAt }, target: null });
   for (const b of i.budgets) {
     if (b.budget === null) continue;
     const target = { type: "widget" as const, id: b.widgetId, name: b.widgetName };
     const base = { widget: b.widgetName, budget: b.budget, used: b.usedToday };
     if (b.usedUp) out.push({ code: "budget_used_up", severity: "critical", params: { ...base, resetsAt: b.resetsAt }, target });
-    else if (b.runsOutAt) out.push({ code: "budget_runs_out_today", severity: "warning", params: { ...base, runsOutAt: b.runsOutAt, resetsAt: b.resetsAt }, target });
+    // Past the ceiling no site uses tokens any more today: its own budget does not run out.
+    else if (b.runsOutAt && !c?.usedUp) out.push({ code: "budget_runs_out_today", severity: "warning", params: { ...base, runsOutAt: b.runsOutAt, resetsAt: b.resetsAt }, target });
     else if (b.averageShare !== null && b.averageShare * 100 >= t.budgetPercent) {
       out.push({ code: "budget_average_high", severity: "warning", params: { ...base, average: Math.round(b.averageDaily), percent: Math.round(b.averageShare * 100) }, target });
     } else if (b.daysToBudget !== null && b.daysToBudget <= t.budgetDays) {
@@ -358,7 +381,8 @@ const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 /**
  * For a person limited to some sites (`sites`, 1.0.51): their sites' answers, budgets and conversation files; the
  * knowledge base, models and settings are shared, so they stay whole. The organization's file cap and its count of
- * searches by words only are left out: they are about every site.
+ * searches by words only are left out: they are about every site. Of the provider's ceiling they are told once it is
+ * used up, without its figures: their sites' answers are quotes then.
  */
 export async function capacity(d: CapacityDeps, tenantId: string, days: number, timeZone: string, now = new Date(), sites: Sites = null): Promise<CapacityReport> {
   const { sql } = d;
@@ -372,7 +396,7 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
   // Failovers without a phase (before 1.0.42) were answers.
   const isHelper = sql`coalesce(f->>'phase', 'answer') = 'helper'`;
   const dayOf = sql`to_char((created_at AT TIME ZONE ${tz})::date, 'YYYY-MM-DD')`;
-  const [groups, helperGroups, speed, deploymentSpeed, failoverRows, widgets, widgetDays, [store], failedSources, connections, aliasRows, unreadable, partialRows, invalidIndexes] = await fewAtATime(REPORT_QUERY_WIDTH, [
+  const [groups, helperGroups, speed, deploymentSpeed, failoverRows, widgets, widgetDays, [store], failedSources, connections, aliasRows, unreadable, partialRows, invalidIndexes, ceilingDays] = await fewAtATime(REPORT_QUERY_WIDTH, [
     () => sql<RunGroup[]>`
       SELECT cur, day, dep, alias, status, extractive, failed_over, count(*)::int AS n,
         coalesce(sum(inp), 0)::float8 AS inp, coalesce(sum(out), 0)::float8 AS out,
@@ -437,6 +461,16 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
       SELECT id, name, type, status, url, config, max_pages, sync_state FROM knowledge_sources
       WHERE tenant_id = ${tenantId} AND status = 'succeeded' AND (sync_state ? 'partial' OR sync_state ? 'refused') ORDER BY name`,
     () => invalidVectorIndexes(sql, { tenantId }),
+    // The ceiling counts every site, whoever reads (platform/tokenCeiling.ts); no row when the provider set none.
+    () => sql<{ ceiling: number; day: number | null; tokens: number | null }[]>`
+      SELECT t.daily_token_ceiling AS ceiling, u.day, u.tokens
+      FROM tenants t LEFT JOIN LATERAL (
+        SELECT l.day - (${utcToday}::timestamptz AT TIME ZONE 'UTC')::date AS day, sum(l.input_tokens + l.output_tokens)::float8 AS tokens
+        FROM usage_ledger l
+        WHERE l.tenant_id = t.id AND l.day >= (${utcToday}::timestamptz AT TIME ZONE 'UTC')::date - ${BUDGET_HISTORY_DAYS}::int
+        GROUP BY 1
+      ) u ON true
+      WHERE t.id = ${tenantId} AND t.daily_token_ceiling IS NOT NULL`,
   ]);
 
   // Who each deployment is: a console connection, else the server's configuration.
@@ -619,6 +653,8 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
   });
   budgets.sort((a, b) => (b.budget ? b.usedToday / b.budget : -1) - (a.budget ? a.usedToday / a.budget : -1) || a.widgetName.localeCompare(b.widgetName));
 
+  const ceiling = ceilingOf(ceilingDays, now, !!sites);
+
   const storage: CapacityReport["storage"] = {
     attachmentBytes: store?.bytes ?? 0,
     // The organization's cap: compared with every site's files, never with some sites'.
@@ -646,6 +682,7 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
       fallbacks,
       topFailure: top && topCause ? { id: top.id, name: top.name, cause: topCause } : null,
       budgets,
+      ceiling,
       storage,
       failedSources,
       // One alert per reason; the pages found gone that a read in part removed are said in each.
@@ -678,6 +715,7 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
     daily: [...byDay.values()].map((x) => ({ ...x, cost: x.cost === null ? null : round6(x.cost) })),
     deployments: deploymentList,
     budgets,
+    ceiling,
     storage,
     cost,
     alerts,

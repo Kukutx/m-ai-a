@@ -4264,6 +4264,8 @@ export type ModelKind = z.infer<typeof ModelKind>;
 
 /** Stable alert codes; the console turns code and params into plain words. Parameters per code: docs/operations.md. */
 export const CapacityAlertCode = z.enum([
+  "ceiling_used_up",
+  "ceiling_runs_out_today",
   "model_fallbacks",
   "failed_answers",
   "slow_first_token",
@@ -4375,6 +4377,22 @@ export const CapacityBudget = z.object({
 });
 export type CapacityBudget = z.infer<typeof CapacityBudget>;
 
+/** The provider's daily token ceiling for the whole organization, every site together (1.0.59). */
+export const CapacityCeiling = z.object({
+  /** Tokens per UTC day, and today's; null for a person limited to some sites: both count every site. */
+  limit: Count.nullable(),
+  usedToday: Count.nullable(),
+  /** Until `resetsAt` the answers of every site are quotes from the knowledge. */
+  usedUp: z.boolean(),
+  /** Next midnight UTC, when the count starts again. */
+  resetsAt: Timestamp,
+  /** At today's pace, when it is reached; null when it lasts until `resetsAt` or is used up. */
+  runsOutAt: Timestamp.nullable(),
+  /** Average tokens per day over the 7 complete UTC days before today; null as `limit`. */
+  averageDaily: z.number().nullable(),
+});
+export type CapacityCeiling = z.infer<typeof CapacityCeiling>;
+
 /** Health and forecast for the console's overview: what answered, how fast, budgets, storage, cost and alerts. */
 export const CapacityReport = z.object({
   current: CapacityPeriod,
@@ -4397,6 +4415,8 @@ export const CapacityReport = z.object({
   /** Deployments that answered, failed over or served helper calls in `current`, most answers first. */
   deployments: z.array(CapacityDeployment),
   budgets: z.array(CapacityBudget),
+  /** Null when the provider set none, and, for a person limited to some sites, until it is used up. */
+  ceiling: CapacityCeiling.nullable(),
   storage: z.object({
     attachmentBytes: Count,
     /** UPLOAD_STORAGE_PER_TENANT; null when there is no cap. */

@@ -43,6 +43,8 @@ Prima compaiono gli **avvisi**. Ognuno spiega che cosa è successo, che cosa sig
 | «La ricerca per significato non ha funzionato … volte nell'ultima ora» | Il modello di ricerca (embedding) non ha risposto, quindi le risposte hanno cercato solo per parole chiave e possono essere meno precise | Chiedi all'assistenza tecnica di controllare il modello di ricerca nella configurazione del server (non si imposta dalla console) |
 | «Il …% delle risposte non è riuscito» | I visitatori hanno ricevuto un messaggio di errore al posto della risposta | Controlla le risposte non riuscite in **Conversazioni**; se la quota continua a crescere, avvisa l'assistenza tecnica |
 | «Le risposte tardano a partire» | Il 5% più lento delle risposte aspetta troppo prima delle prime parole (oltre 10 secondi, salvo diversa impostazione) | Scegli un modello più veloce, oppure chiedi all'assistenza tecnica di aumentare le risorse |
+| «La tua organizzazione ha esaurito il limite di token di oggi» | Le risposte di tutti i siti sono solo citazioni finché il conteggio non riparte | Il limite lo decide il fornitore del servizio: se capita spesso, chiedigli di aumentarlo |
+| «Di questo passo la tua organizzazione raggiungerà il limite di token di oggi verso le …» | Il limite si esaurirà nel corso della giornata | Chiedi al fornitore di aumentarlo, oppure avvisa i colleghi che per il resto del giorno le risposte saranno solo citazioni |
 | «… ha esaurito il limite di token di oggi» | Quel widget risponde solo con citazioni fino al ripristino del limite | Se capita spesso, alza il limite giornaliero di token del widget |
 | «Di questo passo, … esaurirà il limite di token di oggi verso le …» | Il limite si esaurirà nel corso della giornata | Alza il limite, oppure avvisa i colleghi che per il resto del giorno le risposte saranno solo citazioni |
 | «… usa in media il …% del suo limite giornaliero di token» / «… usa ogni giorno più token» | Negli ultimi 7 giorni il consumo è vicino al limite o cresce verso di esso | Prevedi per tempo un limite più alto, oppure verifica perché le domande aumentano |
@@ -63,7 +65,7 @@ Seguono i **valori** del periodo:
 - **Chi ha risposto**: **Modello cloud**, **Modello locale**, **Solo citazioni** (e **Non più configurato** per i modelli rimossi nel frattempo);
 - **Risposte di riserva**: risposte in cui un modello è andato in errore ed è subentrato il successivo, e risposte con sole citazioni perché nessun modello poteva rispondere o il limite era esaurito; anche le attività di supporto (come i suggerimenti di domande o il riepilogo per l'operatore) passate a un modello di riserva, senza effetti sulle risposte;
 - **Attesa delle prime parole**: l'attesa tipica e quella del 5% più lento;
-- **Limite giornaliero di token**: il consumo di oggi del widget più vicino al suo limite, quando si esaurirà di questo passo e la media degli ultimi 7 giorni;
+- **Limite giornaliero di token**: il consumo di oggi del widget più vicino al suo limite, quando si esaurirà di questo passo e la media degli ultimi 7 giorni; se il fornitore ha fissato un limite per tutta l'organizzazione, compare quello quando è più vicino a esaurirsi;
 - **Allegati archiviati**, con il numero di fonti, documenti ed estratti;
 - **Costo stimato**, solo se hai inserito i prezzi dei modelli (vedi [Modelli di IA](#modelli-di-ia)).
 
