@@ -3,7 +3,7 @@
 // open now.
 import AxeBuilder from "@axe-core/playwright";
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, watchBack } from "./menu-place.js";
+import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, titlePlaces, watchBack } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -244,6 +244,29 @@ test("with a person's own text spacing a long name goes on to a second line, who
   );
   expect(seen.filter((s) => !s.whole)).toEqual([]);
   expect(seen[0].tall).toBeGreaterThan(seen[1].tall * 1.5);
+});
+
+test("the page moves once as Help opens and once as it closes, in both consoles", async ({ page, request }) => {
+  await setFrame(request, false);
+  const sizes = [[1526, 790], [1366, 768], [1920, 1000]];
+  const expectOneMove = async (where, console) => {
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      const label = `${console}, ${width}x${height}`;
+      const help = page.locator(where.help);
+      const opening = await titlePlaces(page, where, () => help.click());
+      expect(opening, `${label}, opening`).toHaveLength(2);
+      const closing = await titlePlaces(page, where, () => page.keyboard.press("Escape"));
+      expect(closing, `${label}, closing`).toEqual(opening.toReversed());
+    }
+  };
+  await signIn(page);
+  await expectOneMove(APP, "new console");
+  await page.goto(`${origin}/admin/`);
+  await page.evaluate((k) => sessionStorage.setItem("m-ai-a-admin-key", k), key());
+  await page.reload();
+  await expect(page.locator("section.page:not(.pending) #page-title")).toBeVisible();
+  await expectOneMove(CLASSIC, "classic console");
 });
 
 test("Help covers the page up to 640 px, and is beside it in a wider window", async ({ page, request }) => {

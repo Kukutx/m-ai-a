@@ -128,6 +128,18 @@ function SidebarProvider({
   const [mine, setMine] = React.useState(false)
   if (!fold && mine) setMine(false)
   const open = openProp ?? (_open && (!fold || mine))
+  // m-ai-a: folded or opened for something beside it, it has its new width at once, without the slide it has under the
+  // person's hand: what came or went moves the page already, and a page that moves twice swings.
+  const beside = React.useRef(fold)
+  React.useLayoutEffect(() => {
+    const el = wrapper.current
+    if (!el || beside.current === fold) return
+    beside.current = fold
+    // As while its edge is pulled (in-data-pulling:), until its new width is worked out.
+    el.setAttribute("data-pulling", "")
+    void el.offsetWidth
+    el.removeAttribute("data-pulling")
+  }, [fold])
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = typeof value === "function" ? value(open) : value

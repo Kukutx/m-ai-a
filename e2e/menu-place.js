@@ -477,6 +477,26 @@ export async function expectPageStays(page, shown, { inSight, list, label }) {
   await at(0);
 }
 
+/** Where the page's title stands from before `act` until it has rested, read at every frame: each place, in order. */
+export async function titlePlaces(page, { main }, act) {
+  // At rest from what came before, a window made wider for one.
+  await page.waitForTimeout(300);
+  await page.evaluate((at) => {
+    const place = () => Math.round(document.querySelector(`${at} h1`).getBoundingClientRect().left);
+    const watch = (window.titleWatch = { on: true, seen: [place()] });
+    const run = () => {
+      if (!watch.on) return;
+      if (place() !== watch.seen.at(-1)) watch.seen.push(place());
+      requestAnimationFrame(run);
+    };
+    run();
+  }, main);
+  await act();
+  // Longer than any of the menu's own moves.
+  await page.waitForTimeout(500);
+  return page.evaluate(() => { window.titleWatch.on = false; return window.titleWatch.seen; });
+}
+
 /** A phone's Back, as Chromium tells a page of it (CloseWatcher): the browser of these tests has no such key. */
 export const watchBack = (page) =>
   page.addInitScript(() => {
