@@ -518,6 +518,8 @@ for (const [width, height, text, frame] of [
     await page.setViewportSize({ width, height });
     await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
     if (frame) await withFrame(page);
+    // A webhook receives the weekly digest: ticking it adds no notice, which would move the form's bar under the message.
+    await page.route("**/v1/admin/webhooks", (route) => route.fulfill({ json: [{ enabled: true, events: ["insights.digest"] }] }));
     // The same answer to every save: the server keeps what it has.
     await page.route("**/v1/admin/operator-hours", (route) => (route.request().method() === "PUT" ? route.fulfill({ json: hours }) : route.fallback()));
     try {
