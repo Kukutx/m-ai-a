@@ -12,6 +12,7 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, Info } from "lucide-react";
 import { formats } from "../../format";
 import { DataTable, type Column } from "../../shell/DataTable";
+import { LongText } from "../../shell/LongText";
 import { dateTime } from "../../words";
 import { GUARDRAIL_LABELS } from "./conversationText";
 
@@ -65,7 +66,7 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
       cell: (x) => (
         <>
           <span className="font-medium">{x.title ?? x.name}</span>
-          <span className="block font-mono text-xs text-muted-foreground">{x.name}</span>
+          <span className="block font-mono text-xs text-muted-foreground"><LongText>{x.name}</LongText></span>
         </>
       ),
     },
@@ -137,11 +138,11 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
               {tr.sources.map((x) => (
                 <li key={`${x.index}-${x.documentId}`}>
                   <span className="font-medium" dir="auto">
-                    {x.title}
+                    <LongText>{x.title}</LongText>
                   </span>
                   {x.url ? (
-                    <a href={x.url} target="_blank" rel="noopener noreferrer" className="block break-all text-primary underline underline-offset-4">
-                      {x.url}
+                    <a href={x.url} target="_blank" rel="noopener noreferrer" className="block wrap-anywhere text-primary underline underline-offset-4">
+                      <LongText>{x.url}</LongText>
                       <span className="sr-only"> {t("(opens in a new tab)")}</span>
                     </a>
                   ) : null}
@@ -167,7 +168,7 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
             {tr.timeline.map((e) => (
               <li key={e.seq} className="flex gap-4">
                 <span className="w-20 shrink-0 text-right tabular-nums">{`+${ms(e.atMs)}`}</span>
-                <span className="break-all">{e.type}</span>
+                <span className="wrap-anywhere"><LongText>{e.type}</LongText></span>
               </li>
             ))}
           </ol>

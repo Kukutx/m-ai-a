@@ -21,7 +21,7 @@ import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 
-/** "cite": cites the first passage; "search": searches again, then apologises; anything else: apologises, citing nothing. */
+/** "cite": cites the first passage; "search": searches again, then answers citing nothing; "plain": answers citing nothing; anything else: says it found nothing. */
 class Scripted implements ChatModel {
   readonly id = "scripted";
   readonly provider = "test";
@@ -35,6 +35,8 @@ class Scripted implements ChatModel {
       yield { type: "tool_call", call: { id: "call_1", name: SEARCH_TOOL, input: { query: "registry office" } } };
     } else if (req.question.startsWith("cite") && req.sources.length) {
       yield { type: "text", text: `The registry office opens on Tuesday at 8 [${req.sources[0]!.index}].` };
+    } else if (/^(?:search|plain)/.test(req.question)) {
+      yield { type: "text", text: "The registry office is on the ground floor." };
     } else {
       yield { type: "text", text: "I'm sorry, I could not find that." };
     }
@@ -101,6 +103,7 @@ describe.skipIf(!DB)("a case with no checks in a run (postgres)", () => {
     expect(
       await run(a.id, [
         "cite: when does the registry office open?",
+        "plain: when does the registry office open?",
         "apology: when does the registry office open?",
         "search again: when does the registry office open?",
         "apology: zxqv wyrmk",
@@ -110,7 +113,9 @@ describe.skipIf(!DB)("a case with no checks in a run (postgres)", () => {
       // Found and cited.
       "cite: when does the registry office open?": true,
       // Found, cites nothing: not by itself a question without an answer (a greeting cites nothing either).
-      "apology: when does the registry office open?": true,
+      "plain: when does the registry office open?": true,
+      // Found, and the answer opens by saying that it is not there (1.0.59).
+      "apology: when does the registry office open?": false,
       // Answering only from its sources, it searched again and still cites none: it did not know.
       "search again: when does the registry office open?": false,
       // Its search found nothing, and it cites nothing.
@@ -120,7 +125,11 @@ describe.skipIf(!DB)("a case with no checks in a run (postgres)", () => {
     });
     // Not only from its sources: searching again and citing nothing is not counted against it.
     const loose = await admin("POST", "/assistants", { name: "Loose", ...own, sourceIds: [src.id], groundedOnly: false, agenticSearch: true }, 201);
-    expect(await run(loose.id, ["search again: when does the registry office open?"])).toEqual({ "search again: when does the registry office open?": true });
+    // Saying that it is not there is.
+    expect(await run(loose.id, ["search again: when does the registry office open?", "apology: when does the registry office open?"])).toEqual({
+      "search again: when does the registry office open?": true,
+      "apology: when does the registry office open?": false,
+    });
   });
 
   it("passes any answer of an assistant without knowledge, which answers from its instructions", async () => {

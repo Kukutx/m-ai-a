@@ -1,6 +1,6 @@
 /**
- * The built-in wording by the organization's sector (1.0.55): `public` keeps every text of before, word for word;
- * `general` (a new organization) uses neutral words.
+ * The built-in wording by the organization's sector (1.0.55): `public` names the office; `general` (a new organization)
+ * uses neutral words. In both, «nothing found» speaks of the sources, never of documentation or a support team.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { LANGUAGES } from "../src/i18n/languages/index.js";
@@ -14,16 +14,16 @@ import { officialNote, officialSearch } from "../src/runs/officialSearch.js";
 import { lawReading } from "../src/runs/lawArticles.js";
 import { createLogger } from "../src/lib/log.js";
 
-/** The handoff card's line and the «nothing found» text every organization read before the setting, in every language. */
-const BEFORE: Record<string, { line: string; nothing: string }> = {
-  en: { line: "Your request goes to the office staff.", nothing: "I couldn't find anything about that in the documentation I have access to. Try rephrasing your question, or contact the support team." },
+/** The handoff card's line and the «nothing found» text a public administration reads, in every language. */
+const PUBLIC: Record<string, { line: string; nothing: string }> = {
+  en: { line: "Your request goes to the office staff.", nothing: "I couldn't find anything on this topic in the sources I can consult. Try rephrasing your question, or contact the relevant office." },
   it: { line: "La richiesta arriva al personale dell'ufficio.", nothing: "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. È possibile riformulare la domanda oppure rivolgersi all'ufficio competente." },
-  zh: { line: "请求将发送给办公室工作人员。", nothing: "在我能查阅的文档中没有找到相关内容。请换一种方式提问，或联系客服团队。" },
-  es: { line: "La solicitud llega al personal de la oficina.", nothing: "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Puede servir reformular la pregunta o contactar con el equipo de soporte." },
-  fr: { line: "La demande est transmise au personnel du bureau.", nothing: "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Il est possible de reformuler la question ou de contacter l'équipe d'assistance." },
-  de: { line: "Die Anfrage geht an die Mitarbeiter des Büros.", nothing: "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Eine andere Formulierung der Frage oder das Support-Team kann weiterhelfen." },
-  ja: { line: "リクエストは窓口の担当者に届きます。", nothing: "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。" },
-  pt: { line: "A solicitação vai para a equipe do escritório.", nothing: "Não encontrei nada sobre isso na documentação que posso consultar. Pode ajudar reformular a pergunta ou entrar em contato com a equipe de atendimento." },
+  zh: { line: "请求将发送给办公室工作人员。", nothing: "在我能查阅的资料中没有找到相关内容。请换一种方式提问，或联系相关部门。" },
+  es: { line: "La solicitud llega al personal de la oficina.", nothing: "No he encontrado nada sobre este tema en las fuentes que puedo consultar. Puede servir reformular la pregunta o dirigirse a la oficina competente." },
+  fr: { line: "La demande est transmise au personnel du bureau.", nothing: "Je n'ai rien trouvé à ce sujet dans les sources que je peux consulter. Il est possible de reformuler la question ou de s'adresser au service compétent." },
+  de: { line: "Die Anfrage geht an die Mitarbeiter des Büros.", nothing: "In den Quellen, die ich einsehen kann, habe ich zu diesem Thema nichts gefunden. Eine andere Formulierung der Frage oder die zuständige Stelle kann weiterhelfen." },
+  ja: { line: "リクエストは窓口の担当者に届きます。", nothing: "参照できる情報源には、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。" },
+  pt: { line: "A solicitação vai para a equipe do escritório.", nothing: "Não encontrei nada sobre este assunto nas fontes que posso consultar. Pode ajudar reformular a pergunta ou procurar o setor responsável." },
   sl: { line: "Zahteva bo posredovana osebju urada.", nothing: "V virih, ki so mi na voljo, o tej temi ni podatkov. Lahko pomaga drugače oblikovano vprašanje ali pristojni urad." },
   ro: { line: "Solicitarea ajunge la personalul biroului.", nothing: "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Se poate reformula întrebarea sau se poate contacta biroul competent." },
   sq: { line: "Kërkesa i shkon stafit të zyrës.", nothing: "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Mund të ndihmojë riformulimi i pyetjes ose zyra përkatëse." },
@@ -33,6 +33,9 @@ const BEFORE: Record<string, { line: string; nothing: string }> = {
 
 /** Words of the public-administration wording that a general organization never reads in these two texts. */
 const OFFICE_WORDS = /ufficio|office|办公室|oficina|bureau|Büro|窓口|escritório|urad|birou|zyr|المكتب|установ|відділ|офіс/i;
+
+/** Words of a product's own help, which a visitor of an office's site cannot place. */
+const PRODUCT_WORDS = /document|dokument|support|soporte|assistance|atendimento|knowledge|wissensdatenbank|conocimiento|connaissances|conhecimento|ドキュメント|サポート|ナレッジ|文档|客服|知识库/i;
 
 /** A chat channel's line while the person waits for someone (new in 1.0.55), as a public administration reads it. */
 const QUEUED_PUBLIC: Record<string, string> = {
@@ -53,24 +56,33 @@ const QUEUED_PUBLIC: Record<string, string> = {
 
 describe("server texts by sector", () => {
   it("lists every language", () => {
-    expect(Object.keys(BEFORE).sort()).toEqual([...LANGUAGES].sort());
+    expect(Object.keys(PUBLIC).sort()).toEqual([...LANGUAGES].sort());
   });
 
-  it.each(Object.keys(BEFORE))("public: %s keeps the texts of before, word for word", (l) => {
+  it.each(Object.keys(PUBLIC))("public: %s names the office", (l) => {
     const t = messages(l, undefined, "public");
-    expect(t.handoffCard.line).toBe(BEFORE[l]!.line);
-    expect(t.extractiveNothing).toBe(BEFORE[l]!.nothing);
+    expect(t.handoffCard.line).toBe(PUBLIC[l]!.line);
+    expect(t.extractiveNothing).toBe(PUBLIC[l]!.nothing);
   });
 
-  it.each(Object.keys(BEFORE))("general: %s names no office", (l) => {
+  it.each(Object.keys(PUBLIC))("general: %s names no office", (l) => {
     for (const t of [messages(l), messages(l, undefined, "general")]) {
-      expect(t.handoffCard.line).not.toBe(BEFORE[l]!.line);
+      expect(t.handoffCard.line).not.toBe(PUBLIC[l]!.line);
       expect(t.handoffCard.line).not.toMatch(OFFICE_WORDS);
       expect(t.extractiveNothing).not.toMatch(OFFICE_WORDS);
     }
   });
 
-  it.each(Object.keys(BEFORE))("a chat channel's waiting line: %s names the office only for public, in every form of address", (l) => {
+  it.each(Object.keys(PUBLIC))("%s speaks of sources and of the site's information, not of documentation, a knowledge base or a support team", (l) => {
+    for (const sector of ["general", "public"] as const) {
+      const t = messages(l, undefined, sector);
+      for (const text of [t.extractiveIntro, t.extractiveNothing, t.searchStep]) expect(text, `${sector}: ${text}`).not.toMatch(PRODUCT_WORDS);
+    }
+    // Who answers after a hand-off, without a name of their own; in Chinese the usual word for a person who answers has 客服 in it.
+    if (l !== "zh") expect(messages(l).teamName).not.toMatch(PRODUCT_WORDS);
+  });
+
+  it.each(Object.keys(PUBLIC))("a chat channel's waiting line: %s names the office only for public, in every form of address", (l) => {
     for (const form of ["default", "formal", "informal"] as const) {
       expect(messages(l, form, "public").channel.more.queued).toBe(QUEUED_PUBLIC[l]);
       expect(messages(l, form).channel.more.queued).not.toMatch(OFFICE_WORDS);

@@ -1,7 +1,7 @@
-import { serve } from "@hono/node-server";
 import { loadConfigOrExit } from "./config.js";
 import { debugLevel, exitOnDatabaseProblem, prepareDatabase, startupProblem, targetOf } from "./db/startup.js";
 import { createApp } from "./http/app.js";
+import { serveHttp } from "./http/listen.js";
 import { embedStale, ingestGaveUp, ingestJob, repairVectorIndexes, scheduleDueSyncs } from "./knowledge/ingest.js";
 import { repairLeftOut } from "./knowledge/leftOut.js";
 import { vectorSupport } from "./knowledge/retrieve.js";
@@ -188,7 +188,7 @@ if (!cfg.METRICS_TOKEN && cfg.NODE_ENV === "production") {
 }
 
 const app = createApp(s);
-const server = serve({ fetch: app.fetch, hostname: cfg.HOST, port: cfg.PORT }, (info) => {
+const http = serveHttp({ fetch: app.fetch, hostname: cfg.HOST, port: cfg.PORT, keepAliveMs: cfg.KEEP_ALIVE_TIMEOUT_MS }, (info) => {
   const models = s.models.describe().map((m) => `${m.alias}=${m.deployments.filter((d) => d.available).map((d) => d.id).join(">")}`);
   log.info({ port: info.port, version: s.version, models }, `m-ai-a listening on ${cfg.PUBLIC_BASE_URL}`);
 });
@@ -206,7 +206,7 @@ async function shutdown(signal: string) {
   log.info({ signal, activeRuns: s.executor.activeCount, graceMs: cfg.SHUTDOWN_GRACE_MS }, "shutting down");
   timers.forEach(clearInterval);
   s.connections.stop();
-  server.close();
+  http.stop();
   await Promise.allSettled([worker?.stop(), s.executor.shutdown(cfg.SHUTDOWN_GRACE_MS), s.channels?.stop()]);
   await closeDatabase(s);
   await telemetry?.shutdown().catch(() => {});

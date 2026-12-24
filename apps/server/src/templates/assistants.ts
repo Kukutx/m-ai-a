@@ -5,7 +5,7 @@
  * English (the model answers in the visitor's language), unless a text has its own for
  * operators who will edit them in that language.
  */
-import { type AssistantTemplate, DEFAULT_HANDOFF_MESSAGE, type TeamLabel, type WidgetInput } from "@m-ai-a/protocol";
+import { type AssistantTemplate, DEFAULT_HANDOFF_MESSAGE, type OrganizationSector, type TeamLabel, type WidgetInput } from "@m-ai-a/protocol";
 
 type Locale = "en" | "it" | "zh";
 type WidgetPreset = WidgetInput["theme"]["preset"];
@@ -586,6 +586,14 @@ export function templateTexts(): { groups: TemplateTextGroup[]; defaults: Record
 /** A template by id, or null. */
 export const templateById = (id: string): TemplateDef | null => TEMPLATES.find((t) => t.id === id) ?? null;
 
-export function listTemplates(locale: Locale = "en"): ListedTemplate[] {
-  return TEMPLATES.map((d) => templateFor(d, locale));
+/**
+ * How the templates are listed: what serves the public first, the most general one at the top, then what serves the
+ * organization's own people. The array above stays as it grew; a template not named here comes last.
+ */
+const LISTED = ["customer-support", "public-services", "online-store", "education", "it-helpdesk", "hr-policies", "developer-docs"];
+
+/** The templates in `locale`; those written for the organization's own sector come first (a public body: public services). */
+export function listTemplates(locale: Locale = "en", sector: OrganizationSector = "general"): ListedTemplate[] {
+  const place = (d: TemplateDef) => (d.sector === sector ? -1 : LISTED.includes(d.id) ? LISTED.indexOf(d.id) : LISTED.length);
+  return [...TEMPLATES].sort((a, b) => place(a) - place(b)).map((d) => templateFor(d, locale));
 }

@@ -63,7 +63,7 @@ test("asks before deleting, in the console's own dialog", async ({ page }) => {
   await expect(page.locator("main")).toContainText("hooks.example.com");
   await page.getByRole("button", { name: "Delete" }).first().click();
   const dialog = page.locator("dialog[open]");
-  await expect(dialog).toHaveAccessibleName("Delete this webhook?");
+  await expect(dialog).toHaveAccessibleName('Delete the webhook "hooks.example.com"?');
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator("main")).toContainText("hooks.example.com");
@@ -1046,7 +1046,8 @@ test("sets up an assistant and its widget in one step", async ({ page, context }
   await expect(choices.first()).toBeFocused();
   expect(await choices.count()).toBeGreaterThan(3);
   await expectAccessible(page, { include: "dialog[open]" });
-  await choices.nth(1).check();
+  // By its name: the order follows the organization's sector, and the public services template also names the groups.
+  await dialog.getByRole("radio", { name: /^Online store/ }).check();
   await dialog.getByLabel(/^Address/).fill("not a web address");
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog.locator(".notice.error")).toContainText("does not look like a web address");
@@ -1054,7 +1055,7 @@ test("sets up an assistant and its widget in one step", async ({ page, context }
   await dialog.getByLabel(/^Address/).fill("");
   await dialog.getByLabel(/^Name/).fill("Quick setup e2e");
   await dialog.getByRole("button", { name: "Create" }).click();
-  await expect(dialog).toContainText("Your assistant is ready.");
+  await expect(dialog).toContainText("Assistant created. Before you publish it");
   await expect(dialog.locator("pre")).toContainText("<script");
   const [demo] = await Promise.all([context.waitForEvent("page"), dialog.getByRole("link", { name: "Try it on a sample page" }).click()]);
   await expect(demo.getByRole("button", { name: "Virtual assistant" })).toBeVisible();

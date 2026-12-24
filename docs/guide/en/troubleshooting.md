@@ -13,7 +13,7 @@ Contents: [Answers](#answers) · [Models and costs](#models-and-costs) · [Knowl
 
 ### The assistant says it found nothing, or does not know
 
-What visitors see: an answer such as "I couldn't find anything about that in the documentation I have access to…", or the assistant saying it has no information.
+What visitors see: an answer such as "I couldn't find anything on this topic in the sources I can consult…", or the assistant saying it has no information.
 
 | Likely cause | What to do |
 | --- | --- |
@@ -45,7 +45,7 @@ What visitors see: "Searching…" or "Thinking…" for a long time before the fi
 
 ### Answers are only quotes
 
-What visitors see: "Here is what I found in the documentation:" followed by passages, instead of a written answer.
+What visitors see: "Here is what I found in the available sources:" followed by passages, instead of a written answer.
 
 | Likely cause | What to do |
 | --- | --- |

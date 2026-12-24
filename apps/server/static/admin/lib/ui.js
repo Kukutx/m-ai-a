@@ -44,6 +44,8 @@ export const fmtDateText = (s) => (s ? new Date(s).toLocaleString(LANG, { year: 
  * spaces, as «17/12/2026», does not break on its own).
  */
 export const fmtDate = (s) => fmtDateText(s).replace(/ /g, "\u00a0");
+/** The same for a list that is short of width: the date may leave its time to the next line, each of them whole. */
+export const fmtDateTwoLines = (s) => fmtDate(s).replace("\u00a0", " ");
 /** A time in few characters, as in mail lists: the time today, the day this year, else the date. */
 export function fmtShortWhen(s) {
   if (!s) return "—";
@@ -114,10 +116,11 @@ export const accessLabel = (tag) => ({ public: tx("Everyone"), users: tx("Anyone
 /**
  * A text with addresses (web addresses, sites, e-mails) or a code name (a tool's, an action's) in a table, with a break
  * point after each run of their punctuation (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `_`, `,`), which only a narrow
- * card uses (admin.css .addr). The text itself, copied or read aloud, stays the same.
+ * card uses (admin.css .addr), and a list's code name of more than 32 characters (`long`) at any width. The text itself,
+ * copied or read aloud, stays the same.
  */
 export const address = (text) =>
-  h("span", { class: "addr" }, String(text).split(/(?<=[/.?&=,_-])(?=[^\s/.?&=,:_-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
+  h("span", { class: String(text).length > 32 ? "addr long" : "addr" }, String(text).split(/(?<=[/.?&=,_-])(?=[^\s/.?&=,:_-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
 
 // ------------------------------------------------------------------ screen readers
 const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
@@ -429,7 +432,7 @@ const CONFLICTS = () => ({
   name_taken: tx("This name is already in use: choose another one."),
   already_handled: tx("Someone else has already handled this. Reload the page to see the current state."),
   not_open: tx("This item is not open any more: it changed meanwhile. Close this window to see the list as it is now."),
-  not_a_channel: tx("This widget is for a website: channels are widgets of their own, under Channels."),
+  not_a_channel: tx("This widget is for a website: messaging channels are widgets of their own, under Messaging."),
   not_connected: tx("Connect the channel before switching it on."),
   missing_fields: tx("Fill in the required fields before switching the channel on."),
   secret_unreadable: tx("The channel's secrets cannot be read on this server: enter them again."),
@@ -819,10 +822,18 @@ function inSight(el) {
   // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
   const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
   const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
-  const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
+  const { name, label, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
   said?.scrollIntoView?.({ block: "nearest" });
+  // A box too tall for its window (a long text), its name and its top in sight already: the window stays where it is.
+  if (!name && scroller) {
+    const view = scroller.getBoundingClientRect();
+    if (starts(el, label, view.top, view.bottom - covered)) return;
+  }
   (name ?? el).scrollIntoView?.({ block: "nearest" });
 }
+
+/** The control's name (`label`) and its top are both in sight, between `top` and `bottom`. */
+const starts = (el, label, top, bottom) => !!label && label.getBoundingClientRect().top >= top && el.getBoundingClientRect().top < bottom;
 
 // Tab into a field of a window half under its head: the browser brings only the field's caret into view, so the field
 // stayed cut and its name hidden (a select, by its box). After that scroll, the name and the field by the least, as a
@@ -840,7 +851,8 @@ document.addEventListener("focusin", (e) => {
  * What of a control to keep in sight as it is shown (its mark, the focus): its message (`said`), and its name above it
  * when the name is its own (a field's label, the legend of a group that is only this field), measures (not one with
  * display:none), and fits with the control and its message in `view` px; otherwise `name` is null and the control and
- * its message win, so that a long group's legend far above never pushes them out of sight. `top`: where that starts.
+ * its message win, so that a long group's legend far above never pushes them out of sight. `label`: the name, fitting or
+ * not. `top`: where that starts.
  */
 function shownPart(el, view) {
   const said = document.getElementById(el.dataset.errorId ?? "");
@@ -851,7 +863,7 @@ function shownPart(el, view) {
   const label = el.closest?.(".fm-field")?.querySelector(".fm-label") ?? el.labels?.[0] ?? el.closest?.("fieldset.field")?.querySelector(":scope>legend") ?? null;
   const at = label?.getBoundingClientRect();
   const name = at?.height && bottom - Math.min(at.top, top) <= view ? label : null;
-  return { name, said, top: name ? Math.min(at.top, top) : top };
+  return { name, label: at?.height ? label : null, said, top: name ? Math.min(at.top, top) : top };
 }
 /** The box a control scrolls in (a dialog's body), or null for the page. */
 function scrollerOf(el) {
@@ -877,7 +889,10 @@ export function clearOfFooter(el, footer = ".sf-foot") {
   const free = foot.getBoundingClientRect().top - 8;
   const start = scroller.getBoundingClientRect().top + 8;
   // Never so far that the control leaves the view at its top (a tall text box), nor its name when it fits with it.
-  const room = shownPart(el, free - start).top - start;
+  const part = shownPart(el, free - start);
+  // Too tall to stand whole over the footer, its name and its top in sight already: it stays, as in inSight.
+  if (!part.name && !said && starts(el, part.label, scroller.getBoundingClientRect().top, free)) return;
+  const room = part.top - start;
   if (bottom > free && room > 0) scroller.scrollBy({ top: Math.min(bottom - free, room) });
 }
 
@@ -2238,6 +2253,8 @@ const ICONS = {
   suggest: "M4 5h16v11H9.5L5 20v-4H4zM12 7.5v6M9 10.5h6",
   open: "M5 12h14M13 6l6 6-6 6",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  // A list with a plus: a question added to a test set.
+  listplus: "M4 6h13M4 12h8M4 18h7M17 12.5v7M13.5 16h7",
   // A tick box: choosing several of a list.
   pick: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 12.2l2.4 2.4 4.6-5",
   plus: "M12 5v14M5 12h14",

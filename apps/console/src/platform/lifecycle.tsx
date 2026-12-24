@@ -28,6 +28,8 @@ import { useQueryKey } from "../session/session";
 import { ErrorNotice, LoadError } from "../shell/ErrorNotice";
 import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
+import { LongText } from "../shell/LongText";
+import { useUnsavedGuard } from "../shell/unsaved";
 import { CodeInput, showProblem, useCodeCall } from "./codeStep";
 import { type Customer, SUSPENSION_REASON, StatusBadge } from "./health";
 import { usePlatformCan } from "./platformSession";
@@ -230,6 +232,8 @@ function StepFrame({
   ready,
   pending,
   destructive,
+  confirms,
+  typed = false,
   children,
   onSubmit,
 }: {
@@ -241,13 +245,19 @@ function StepFrame({
   ready: boolean;
   pending: boolean;
   destructive?: boolean;
+  /** Asks a yes, with a code at most: a card in the middle of a phone, where a form takes the whole screen. */
+  confirms?: boolean;
+  /** Holds something the person typed (a reason, a ticket): every way out but the step itself asks first. */
+  typed?: boolean;
   children: React.ReactNode;
   onSubmit: () => void;
 }) {
   const { t } = useI18n();
+  const guard = useUnsavedGuard(typed);
+  // While it is being sent the window stays: closed, the step would be made all the same, and nobody told how it went.
   return (
-    <Dialog open onOpenChange={(o) => o || onClose()}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open onOpenChange={(o) => o || pending || guard.leave(onClose)}>
+      <DialogContent size={confirms ? "default" : "reader"} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             <span className="wrap-anywhere hyphens-auto">{title}</span>
@@ -265,7 +275,7 @@ function StepFrame({
           {children}
         </form>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" disabled={pending} onClick={() => guard.leave(onClose)}>
             {t("Cancel")}
           </Button>
           <Button wrap type="submit" form={id} variant={destructive ? "destructive" : "default"} disabled={!ready || pending}>
@@ -274,6 +284,7 @@ function StepFrame({
           </Button>
         </DialogFooter>
       </DialogContent>
+      {guard.prompt}
     </Dialog>
   );
 }
@@ -317,6 +328,7 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
       description={t("Its sites stop answering at once, answers in progress end, its people cannot sign in and its keys stop working. Its data is kept, and you can reactivate it at any time.")}
       onClose={onClose}
       submit={t("Suspend")}
+      typed={text.trim() !== ""}
       ready={save.complete}
       pending={save.isPending}
       onSubmit={() => save.submit()}
@@ -346,6 +358,7 @@ function ReactivateDialog({ customer: c, onClose }: { customer: Customer; onClos
   return (
     <StepFrame
       id="reactivate-form"
+      confirms
       title={t("Reactivate {0}", c.name)}
       description={t("Its sites answer again, its people can sign in and its keys work again. The suspension's reason is cleared.")}
       onClose={onClose}
@@ -376,6 +389,7 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
       description={t("The customer and everything it owns are deleted for good after at least 7 days. Until then you can cancel it, and the customer stays suspended. Its owners are told by e-mail.")}
       onClose={onClose}
       submit={t("Schedule deletion")}
+      typed={reason.trim() !== ""}
       ready={ready}
       pending={save.isPending}
       destructive
@@ -405,6 +419,7 @@ function UndeleteDialog({ customer: c, onClose }: { customer: Customer; onClose:
   return (
     <StepFrame
       id="undelete-form"
+      confirms
       title={t("Cancel the deletion of {0}", c.name)}
       description={
         c.deletion
@@ -429,7 +444,7 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
   const [open, setOpen] = React.useState(false);
   const ceiling = c.dailyTokenCeiling;
   return (
-    <span className="flex w-max max-w-full items-center gap-1">
+    <span className="flex w-max max-w-full items-center gap-3">
       <span className="flex min-w-0 flex-col gap-1">
         <span>{ceiling ? t("{0} tokens a day", formats(lang).num(ceiling)) : t("None: each site's own daily budget applies")}</span>
         {ceiling ? used : null}
@@ -457,6 +472,7 @@ export function CeilingDialog({ customer: c, onClose }: { customer: Customer; on
       submit={t("Save")}
       ready={ready}
       pending={save.isPending}
+      typed={limited && value !== "" && tokens !== c.dailyTokenCeiling}
       onSubmit={() => save.mutate()}
     >
       <RadioGroup value={limited ? "on" : "off"} onValueChange={(v) => setLimited(v === "on")} aria-label={t("Daily ceiling for the whole organisation")}>
@@ -538,14 +554,14 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
             <li key={r.id} className="flex flex-col gap-2 p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <RecoveryBadge r={r} />
-                <span className="font-medium wrap-anywhere">{r.email}</span>
+                <span className="font-medium wrap-anywhere"><LongText>{r.email}</LongText></span>
                 {r.newAddress ? <Badge variant="neutral">{t("New address")}</Badge> : null}
               </div>
               <p className="text-muted-foreground wrap-anywhere">
-                {t("Started by {0} on {1}, ticket {2}: {3}", r.requestedBy, day(lang, r.requestedAt), r.ticket, r.reason)}
+                <LongText>{t("Started by {0} on {1}, ticket {2}: {3}", r.requestedBy, day(lang, r.requestedAt), r.ticket, r.reason)}</LongText>
               </p>
               {r.writtenRequest ? <p className="text-muted-foreground wrap-anywhere">{t("Written request: {0}", r.writtenRequest)}</p> : null}
-              {r.cancelledBy ? <p className="text-muted-foreground wrap-anywhere">{t("Cancelled by {0}", r.cancelledBy)}</p> : null}
+              {r.cancelledBy ? <p className="text-muted-foreground wrap-anywhere"><LongText>{t("Cancelled by {0}", r.cancelledBy)}</LongText></p> : null}
               {r.status === "waiting" || r.status === "awaiting_approval" ? (
                 <div className="flex flex-wrap gap-2">
                   {r.status === "awaiting_approval" ? (
@@ -603,6 +619,7 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
       description={t("The link goes by e-mail only, never to you. Every owner is told at once and can cancel it until it is sent.")}
       onClose={onClose}
       submit={t("Start the recovery")}
+      typed={[email, reason, ticket, written].some((v) => v.trim() !== "")}
       ready={ready}
       pending={save.isPending}
       onSubmit={() => save.submit()}
@@ -647,6 +664,7 @@ export function ApproveRecoveryDialog({ recovery: r, onClose }: { recovery: Reco
   return (
     <StepFrame
       id="approve-form"
+      confirms
       title={t("Approve the recovery to {0}", r.email)}
       description={t("Only an operator other than the one who started it approves. The wait starts now; then the address becomes an owner and gets its link.")}
       onClose={onClose}

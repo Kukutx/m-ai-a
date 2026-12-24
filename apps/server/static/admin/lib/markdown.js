@@ -11,6 +11,13 @@ export const loadMarkdown = () => (module ??= import(/* @vite-ignore */ BUNDLE).
 
 const cite = (n) => Object.assign(document.createElement("sup"), { className: "cite", textContent: `[${n}]` });
 
+/**
+ * An answer in plain words, for where a piece of it shows (a list's line, a question's details): without the signs of its
+ * Markdown and its sources' [n], as the widget copies it, nor a mark or an address opened where the piece was cut. As
+ * written while the renderer is not loaded.
+ */
+export const plainAnswer = (text, md = renderer) => (md ? md.plainText(text ?? "").replace(/\*\*(?=\S[^*\n]*$)/, "").replace(/\[([^[\]\n]+)\]\([^()\s]*$/, "$1") : (text ?? ""));
+
 /** A `.body` element with the text rendered, or as plain text while the renderer is not loaded. */
 export function answerNode(text, md = renderer) {
   const body = Object.assign(document.createElement("div"), { className: "body", dir: "auto" });

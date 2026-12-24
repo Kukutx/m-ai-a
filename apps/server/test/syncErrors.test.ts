@@ -25,6 +25,7 @@ import { UnreadableSecretError } from "../src/lib/storedSecrets.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
+import { NOBODY } from "./fixtures/nobody.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 /** Errors as fetch (undici) reports them: a TypeError "fetch failed" with the network error as its cause. */
@@ -122,8 +123,6 @@ describe.skipIf(!DB)("failed syncs store their code (postgres)", () => {
   let app: ReturnType<typeof createApp>;
   let site: Server;
   let base: string;
-  /** An address nothing listens on. */
-  let closed: string;
   let adminKey: string;
   let tenantId: string;
   const admin = async (method: string, path: string, body?: unknown, status?: number) => {
@@ -159,10 +158,6 @@ describe.skipIf(!DB)("failed syncs store their code (postgres)", () => {
     });
     await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
-    const gone = createServer();
-    await new Promise<void>((r) => gone.listen(0, "127.0.0.1", r));
-    closed = `http://127.0.0.1:${(gone.address() as AddressInfo).port}`;
-    await new Promise((r) => gone.close(r));
 
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
@@ -206,7 +201,7 @@ describe.skipIf(!DB)("failed syncs store their code (postgres)", () => {
   });
 
   it("a single page on a server that refuses the connection, one that is gone, and one that asks not to be kept", async () => {
-    expect((await failed({ type: "url", url: `${closed}/page.html` })).syncError).toEqual({ code: "site_unreachable", params: { url: closed, reason: "refused" } });
+    expect((await failed({ type: "url", url: `${NOBODY}/page.html` })).syncError).toEqual({ code: "site_unreachable", params: { url: NOBODY, reason: "refused" } });
     expect((await failed({ type: "url", url: `${base}/gone.html` })).syncError).toEqual({ code: "http_status", params: { status: 404, url: `${base}/gone.html` } });
     // A page that asks not to be indexed says so (1.0.59; before: no pages, none failed).
     expect((await failed({ type: "url", url: `${base}/hidden.html` })).syncError).toEqual({ code: "noindex", params: { pages: 1 } });
@@ -214,9 +209,9 @@ describe.skipIf(!DB)("failed syncs store their code (postgres)", () => {
 
   it("a sitemap and an llms.txt on a server that refuses the connection: the site gave no answer", async () => {
     for (const path of ["sitemap.xml", "llms.txt"]) {
-      const src = await failed({ type: "sitemap", url: `${closed}/${path}` });
+      const src = await failed({ type: "sitemap", url: `${NOBODY}/${path}` });
       expect(src.status).toBe("failed");
-      expect(src.syncError).toEqual({ code: "site_unreachable", params: { url: closed, reason: "refused" } });
+      expect(src.syncError).toEqual({ code: "site_unreachable", params: { url: NOBODY, reason: "refused" } });
     }
   });
 

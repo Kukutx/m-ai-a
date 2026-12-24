@@ -35,7 +35,7 @@ describe("assistant templates", () => {
         // unless a text has its own for operators who edit them in that language.
         expect(t.assistant.greeting).not.toBe(en[i]!.assistant.greeting);
         expect(t.name).not.toBe(en[i]!.name);
-        if (!TEMPLATES[i]!.text[locale].instructions) expect(t.assistant.instructions).toBe(en[i]!.assistant.instructions);
+        if (!TEMPLATES.find((d) => d.id === t.id)!.text[locale].instructions) expect(t.assistant.instructions).toBe(en[i]!.assistant.instructions);
       });
     }
     for (const locale of ["en", "it", "zh"] as const) {
@@ -47,6 +47,14 @@ describe("assistant templates", () => {
         expect(t.widget.teaser?.length ?? 0).toBeGreaterThan(0);
       }
     }
+  });
+
+  it("list what serves the public first, and what is written for the organization's own sector before the others", () => {
+    const ids = (sector?: "general" | "public") => listTemplates("it", sector).map((t) => t.id);
+    // Every template has its place: a new one is put in LISTED (templates/assistants.ts), not left at the end.
+    expect(ids()).toEqual(["customer-support", "public-services", "online-store", "education", "it-helpdesk", "hr-policies", "developer-docs"]);
+    expect(ids("general")).toEqual(ids());
+    expect(ids("public")).toEqual(["public-services", "customer-support", "online-store", "education", "it-helpdesk", "hr-policies", "developer-docs"]);
   });
 
   it("sets up the public services template for an Italian municipality", () => {
@@ -147,8 +155,18 @@ describe.skipIf(!DB)("demo gallery", () => {
     const res = await app.request("/v1/admin/assistant-templates?locale=it", { headers: { authorization: `Bearer ${adminKey}` } });
     expect(res.status).toBe(200);
     const list = await res.json();
-    expect(list.map((t: { id: string }) => t.id)).toEqual(TEMPLATES.map((t) => t.id));
-    expect(list[0].assistant.greeting).toBe(TEMPLATES[0]!.text.it.greeting);
+    expect(list.map((t: { id: string }) => t.id)).toEqual(listTemplates("it").map((t) => t.id));
+    expect(list[0].assistant.greeting).toBe(TEMPLATES.find((t) => t.id === list[0].id)!.text.it.greeting);
+    // A public body finds the template written for it first, once the organization's sector says so.
+    const settings = (body: unknown) => app.request("/v1/admin/settings", { method: "PATCH", headers: { authorization: `Bearer ${adminKey}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect((await settings({ sector: "public" })).status).toBe(200);
+    try {
+      const own = await (await app.request("/v1/admin/assistant-templates?locale=it", { headers: { authorization: `Bearer ${adminKey}` } })).json();
+      expect(own.map((t: { id: string }) => t.id)).toEqual(listTemplates("it", "public").map((t) => t.id));
+      expect(own[0].id).toBe("public-services");
+    } finally {
+      expect((await settings({ sector: "general" })).status).toBe(200);
+    }
     expect((await app.request("/v1/admin/assistant-templates?locale=xx", { headers: { authorization: `Bearer ${adminKey}` } })).status).toBe(400);
     expect((await app.request("/v1/admin/assistant-templates")).status).toBe(401);
   });

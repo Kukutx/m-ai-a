@@ -301,7 +301,7 @@ describe("the server's language files", () => {
       // The same keys as the English file.
       expect(Object.keys(f.messages).sort(), l).toEqual(Object.keys(LANGUAGE_FILES.en.messages).sort());
     }
-    expect(messages("ja").teamName).toBe("サポート担当");
+    expect(messages("ja").teamName).toBe("担当者");
     expect(messages("pt-BR").handoff).toMatch(/atendente/);
   });
 
