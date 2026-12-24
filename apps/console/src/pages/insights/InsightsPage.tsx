@@ -138,10 +138,11 @@ function Loading() {
 /**
  * One figure of the period: its name, the value, a ring for a share, and a line that explains it. `help`: how it is
  * counted, behind «?» after the name. It opens over the page, not in the tile: a tile is too narrow for a sentence, and
- * its row and all that follows would move.
+ * its row and all that follows would move. The page stays in reach beside it.
  */
 function Figure({ title, value, ring, tone, detail, help }: { title: string; value: string; ring?: number | null; tone?: "attention"; detail?: string; help?: string }) {
   const { t } = useI18n();
+  const [open, setOpen] = React.useState(false);
   // The tile is the grid's cell, stretched to its row's height; the card fills it, as Overview's and Usage's.
   return (
     <div className="@container/figure">
@@ -155,11 +156,12 @@ function Figure({ title, value, ring, tone, detail, help }: { title: string; val
             <span className={help ? "pe-6.5 narrow-figure:pe-0" : undefined}>{title}</span>
             {help ? (
               <span className="-ms-5 narrow-figure:absolute narrow-figure:end-0 narrow-figure:top-0 narrow-figure:ms-0 narrow-figure:flex">
-                <Popover>
+                <Popover modal={false} open={open} onOpenChange={setOpen}>
                   <PopoverTrigger asChild>
                     <FieldHelp data-slot="field-help" label={t("More about {0}", title)} />
                   </PopoverTrigger>
-                  <PopoverContent align="start" aria-label={title}>
+                  {/* Nothing in it to press: Tab goes back to the «?», and on from there. */}
+                  <PopoverContent align="start" aria-label={title} onKeyDown={(e) => e.key === "Tab" && setOpen(false)}>
                     <p>{help}</p>
                   </PopoverContent>
                 </Popover>

@@ -9,8 +9,8 @@
   area, with the whole numbers in and out under it. Two long numbers took three lines and made every figure of the row
   smaller.
 - **The new console (preview): how a figure of Insights is counted opens over the page.** The «?» opened its words inside
-  the narrow figure, in six short lines, and the whole row grew. Now nothing else moves; Escape or a press elsewhere
-  closes them.
+  the narrow figure, in six short lines, and the whole row grew. Now nothing else moves and the page still scrolls; Escape
+  or a press elsewhere closes them.
 - **The new console (preview): in Knowledge, why an update did not go through stands under its row,** as wide as the
   table. It was squeezed in the column of the state, up to eight lines of a few words.
 - **The same figure has the same name on Overview and on Insights, in both consoles.** Insights now says **Questions without an answer** (it said **Answered from knowledge**, the other half of the same count), **Handed to a person** and **Helpful ratings** (it said **Satisfaction**), as Overview does. Under ten ratings both pages say how many were helpful («3 of 4») instead of a percentage, and Overview does not call them better or worse than before. The names in the API stay.
@@ -36,7 +36,8 @@
 - **Nuova console (anteprima): in Consumi i token sono una cifra sola e breve** (111,1 Mln), con i numeri interi in entrata
   e in uscita sotto. Prima due numeri lunghi andavano a capo e rimpicciolivano le altre cifre della riga.
 - **Nuova console (anteprima): in Analisi la spiegazione di una cifra si apre sopra la pagina.** Il «?» la apriva dentro il
-  riquadro stretto e tutta la riga si allungava. Ora non si sposta nulla; si chiude con Esc o toccando altrove.
+  riquadro stretto e tutta la riga si allungava. Ora non si sposta nulla e la pagina scorre ancora; si chiude con Esc
+  o toccando altrove.
 - **Nuova console (anteprima): nella Base di conoscenza il perché di un aggiornamento non riuscito sta sotto la riga,**
   largo quanto la tabella. Prima era stretto nella colonna dello stato, fino a otto righe di poche parole.
 - **Panoramica e Analisi chiamano gli stessi dati con lo stesso nome.** In Analisi ora trovi **Domande senza risposta** (prima c'era la quota opposta, **Risposte basate sulle fonti**) e **Valutazioni positive** (prima **Soddisfazione**), come in Panoramica. Con meno di dieci valutazioni vedi quante sono state utili («3 su 4») al posto di una percentuale, che su così poche direbbe poco.

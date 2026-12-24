@@ -8,11 +8,12 @@ import { usePortalContainer } from "../../lib/portal"
 
 /**
  * m-ai-a: a small panel over the page, opened by a button: a few words, or a choice of one or two. Modal, as the menus: the
- * press elsewhere that closes it opens nothing under the finger. Escape closes it too, and the focus returns to its button.
+ * press elsewhere that closes it opens nothing under the finger. `modal={false}` for words that explain what is on the
+ * page: it is read and scrolled beside them. Escape closes either, and the focus returns to its button.
  * Where it lies over most of the page (a phone, a window as narrow) it is solid: the page's words would read through its own.
  */
-function Popover(props: Omit<React.ComponentProps<typeof PopoverPrimitive.Root>, "modal">) {
-  return <PopoverPrimitive.Root data-slot="popover" modal {...props} />
+function Popover({ modal = true, ...props }: React.ComponentProps<typeof PopoverPrimitive.Root>) {
+  return <PopoverPrimitive.Root data-slot="popover" modal={modal} {...props} />
 }
 
 function PopoverTrigger(props: React.ComponentProps<typeof PopoverPrimitive.Trigger>) {

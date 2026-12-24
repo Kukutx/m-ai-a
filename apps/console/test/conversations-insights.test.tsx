@@ -356,7 +356,14 @@ describe("Insights: the figures", () => {
     // Over the page: the tile holds what it held.
     expect(card.contains(words)).toBe(false);
     expect(document.body.textContent!.match(/3 su 4/g)).toHaveLength(1);
+    // The page beside them is still read.
+    expect(card.closest("[aria-hidden]")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Analisi", level: 1 })).toBeTruthy();
     fireEvent.keyDown(words, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Nothing in them to press: Tab closes them too.
+    fireEvent.click(help);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Tab" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

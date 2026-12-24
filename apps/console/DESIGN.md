@@ -328,8 +328,9 @@ a table's row start where a column of the table does, when one is near. A button
 ground: a `ghost` one looks further in than the words above it. A window that asks nothing keeps no room for fields.
 
 **An explanation has room for its words.** The «?» of a field opens it under the field, over the field's whole width; the
-«?» of a figure in a tile opens it over the page (`popover.tsx`), so the tile, its row and what follows stay where they
-are; what is said of a table's row (an update that failed) goes on a line of its own under the row, as wide as the row.
+«?» of a figure in a tile opens it over the page (`popover.tsx`, `modal={false}`), so the tile, its row and what follows
+stay where they are and can still be read and scrolled; what is said of a table's row (an update that failed) goes on a
+line of its own under the row, as wide as the row.
 
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.

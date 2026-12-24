@@ -145,7 +145,10 @@ for (const [width, height, text] of [
   test(`${width} × ${height}, text at ${text * 100} %: how a figure of Insights is counted opens over the page, and nothing under it moves`, async ({ page }) => {
     await answered(page, /\/v1\/admin\/insights\?/, (ins) => ({ ...ins, conversations: 12_480, questions: 31_204, unanswered: 1_406, resolution: { engaged: 9_800, resolved: 7_340, rate: 0.749, handedOff: 712, downvoted: 238, noKnowledge: 1_406 } }));
     await open(page, "/console/insights", { width, height, text });
-    const tiles = page.getByRole("region", { name: "I dati del periodo" }).locator("[data-slot=card]");
+    const region = page.getByRole("region", { name: "I dati del periodo" });
+    // By their place in the document, not by role: found also where the rest of the page is out of a screen reader's reach.
+    const tiles = page.locator("main .tile-grid [data-slot=card]");
+    await expect(region.locator("[data-slot=card]")).toHaveCount(6);
     await expect(tiles).toHaveCount(6);
     const places = () => tiles.evaluateAll((all) => all.map((el) => Object.values(el.getBoundingClientRect().toJSON()).map(Math.round).join(" ")));
     const before = await places();
@@ -163,9 +166,25 @@ for (const [width, height, text] of [
     });
     expect(place.inside).toBe(true);
     expect(place.lines).toBeLessThanOrEqual(5);
+    // The page is still read and scrolled beside them, and they go with their figure.
+    await expect(region).toBeVisible();
+    const apart = async () => Math.round((await words.boundingBox()).y - (await help.boundingBox()).y);
+    const from = await apart();
+    await page.mouse.move(width - 5, height - 5);
+    await page.mouse.wheel(0, 60);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+    await expect.poll(apart).toBe(from);
     await page.keyboard.press("Escape");
     await expect(words).toHaveCount(0);
     await expect(help).toBeFocused();
+    // By keyboard: the words are said at once, and Tab goes back to the «?», then on.
+    await page.keyboard.press("Enter");
+    await expect(words).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(words).toHaveCount(0);
+    await expect(help).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(help).not.toBeFocused();
   });
 }
 
@@ -214,7 +233,14 @@ test("Overview and Insights say the same figures by the same names, and a few ra
   const figures = page.getByRole("region", { name: "I dati del periodo" });
   const read = () =>
     figures.locator("[data-slot=card]").evaluateAll((all) =>
-      Object.fromEntries(all.map((c) => [c.querySelector("[data-slot=card-description] :is(a, span:not([aria-hidden], :has(*)))").textContent.trim(), c.querySelector("[data-slot=card-title]").textContent.trim()])),
+      Object.fromEntries(
+        all.map((c) => {
+          // The name as it is seen: a link says to screen readers where it opens too.
+          const name = c.querySelector("[data-slot=card-description] :is(a, span:not([aria-hidden], :has(*)))").cloneNode(true);
+          for (const el of name.querySelectorAll(".sr-only")) el.remove();
+          return [name.textContent.trim(), c.querySelector("[data-slot=card-title]").textContent.trim()];
+        }),
+      ),
     );
   const ratings = figures.locator("[data-slot=card]").filter({ hasText: "Valutazioni positive" });
   await expect(ratings).toContainText("3 su 4");
