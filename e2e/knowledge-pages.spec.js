@@ -1218,13 +1218,15 @@ test("a read that ends by itself moves neither the columns of the sources nor th
         async (two) => {
           const url = "https://www.servizi.example.com/sportello/documenti/";
           let ended;
+          // As wide as a date gets.
+          const widest = new Date(2026, 11, 28, 22, 8).toISOString();
           await page.route(/\/v1\/admin\/sources$/, async (route) => {
             if (route.request().method() !== "GET") return route.fallback();
             const response = await route.fetch();
             const list = await response.json();
             const says = { type: "website", url, shorterList: { id: "list-7", items: 40, lastComplete: 47, held: true, listedBy: "website", toRemove: 7, outside: 7, oldUrl: "https://www.servizi.example.com/", titles: ["Avviso"] } };
             for (const s of list) s.lastIngestedAt = null; // the first date of the list comes with the end of this read
-            Object.assign(list.find((s) => s.id === one.id), says, ended ? { status: "succeeded", lastIngestedAt: new Date().toISOString(), leftOutPages: 1234 } : { status: "running", lastIngestedAt: null });
+            Object.assign(list.find((s) => s.id === one.id), says, ended ? { status: "succeeded", lastIngestedAt: widest, leftOutPages: 1234 } : { status: "running", lastIngestedAt: null });
             await route.fulfill({ response, json: list });
           });
           await page.route(`**/v1/admin/sources/${one.id}/sync`, (route) => {
