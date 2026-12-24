@@ -450,10 +450,12 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   /** The answer whose question lines a stopped save put in the field with those typed, joined once; `asked`: the first of these, as shown there. */
   let joined = null;
   const showChecks = (stopped = false) => {
-    const kinds = [...new Set(checks.flatMap((c) => c.masked))];
+    // What the texts hold now: a detail hidden earlier may have been taken out since.
+    const texts = `${f.question.value}\n${f.answer.value}`;
+    const kinds = [...new Set(checks.flatMap((c) => c.masked))].filter((k) => texts.includes(maskedText(MARKER[k])));
     hiddenLine.textContent = [
       kinds.length ? tx("Personal data: {0}. It stays hidden when saved.", listed(kinds.map((k) => maskedText(MARKER[k]).slice(1, -1)))) : "",
-      checks.some((c) => c.everyDetail) ? tx("Too many to compare: check what is hidden and the numbers left.") : "",
+      checks.at(-1)?.everyDetail ? tx("Too many to compare: check what is hidden and the numbers left.") : "",
       stopped ? tx("Not saved yet: check the texts, then save.") : "",
     ].filter(Boolean).join(LANG.startsWith("zh") ? "" : " ");
     hiddenLine.hidden = !hiddenLine.textContent;
@@ -522,12 +524,12 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
               const more =
                 now.masked.length ||
                 (now.partial && !checks.some((c) => c.partial)) ||
-                (now.everyDetail && !checks.some((c) => c.everyDetail)) ||
+                (now.everyDetail && !checks.at(-1)?.everyDetail) ||
                 now.unchecked.some((u) => !checks.some((c) => c.unchecked.includes(u)));
               checked = now.texts;
+              checks.push(now);
               if (more) {
                 if (existing && !own) joined = { sourceId: pick.value, id: existing.id, asked: lineAs(merged, now.texts[0], askedNow) };
-                checks.push(now);
                 [f.question.value, f.answer.value] = now.texts.map(maskedText);
                 showMark();
                 msg.replaceChildren(...notDone(unfinished));
@@ -578,6 +580,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
               checked = [saved.question, saved.answer];
               [f.question.value, f.answer.value] = checked.map(maskedText);
               showMark();
+              showChecks();
             }
             savedForm?.();
             const at = clock(new Date(saved.updatedAt));

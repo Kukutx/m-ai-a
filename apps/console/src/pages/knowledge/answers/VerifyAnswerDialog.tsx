@@ -142,7 +142,6 @@ export function VerifyAnswerDialog({
   /** What later saves found to hide in the texts typed here. */
   const [later, setLater] = React.useState<readonly VisitorDataMasked[]>([]);
   const checks = opened.data ? [opened.data, ...later] : later;
-  const hidden = [...new Set(checks.flatMap((c) => c.masked))];
   const notChecked = [
     ...(checks.some((c) => c.partial) ? [NOT_CHECKED.long] : []),
     ...(["images", "actions"] as const).filter((u) => checks.some((c) => c.unchecked.includes(u))).map((u) => NOT_CHECKED[u]),
@@ -167,6 +166,8 @@ export function VerifyAnswerDialog({
   const filled = shown?.answer ?? start.answer;
   const [typed, setTyped] = React.useState<string | null>(null);
   const answer = typed ?? filled;
+  /** The kinds hidden in the texts as they are now: a detail hidden earlier may have been taken out since. */
+  const hidden = [...new Set(checks.flatMap((c) => c.masked))].filter((k) => `${question}\n${answer}`.includes(maskedText(t, MARKER[k])));
   /**
    * The answers whose text this window showed, or that the person agreed to replace, each with the revision it had then:
    * a save goes over no other, and one saved since by someone else is refused (409 `changed`).
@@ -306,15 +307,15 @@ export function VerifyAnswerDialog({
         const more =
           now.masked.length > 0 ||
           (now.partial && !checks.some((c) => c.partial)) ||
-          (now.everyDetail && !checks.some((c) => c.everyDetail)) ||
+          (now.everyDetail && !checks.at(-1)?.everyDetail) ||
           now.unchecked.some((u) => !checks.some((c) => c.unchecked.includes(u)));
         checked.current = { question: now.texts[0]!, answer: now.texts[1]! };
+        setLater((was) => [...was, now]);
         if (more) {
           if (existing && !own) {
             joined.current = { sourceId: target, id: existing.id, asked: lineAs(merged, now.texts[0]!, askedNow) };
             seen.current.set(existing.id, revision!);
           }
-          setLater((was) => [...was, now]);
           setQuestion(maskedText(t, now.texts[0]));
           setTyped(maskedText(t, now.texts[1]));
           setSaving(false);
@@ -510,7 +511,7 @@ export function VerifyAnswerDialog({
                       {sentences(
                         lang,
                         hidden.length ? t("Personal data: {0}. It stays hidden when saved.", listOf(lang, hidden.map((k) => maskedText(t, MARKER[k]).slice(1, -1)))) : null,
-                        checks.some((c) => c.everyDetail) ? t("Too many to compare: check what is hidden and the numbers left.") : null,
+                        checks.at(-1)?.everyDetail ? t("Too many to compare: check what is hidden and the numbers left.") : null,
                         stopped ? t("Not saved yet: check the texts, then save.") : null,
                       )}
                     </p>

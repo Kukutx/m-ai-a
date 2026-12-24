@@ -510,9 +510,22 @@ describe("an answer written from a conversation", () => {
     expect(await screen.findByText(`Too many to compare: check what is hidden and the numbers left. ${NOT_SAVED}`)).toBeTruthy();
     expect(puts).toEqual([]);
     cleanup();
-    server(() => ({ masked: ["phone"], everyDetail: true }));
-    dialog();
+    server(() => ({ everyDetail: true }));
+    dialog({ answer: "Call +39 000 000 0000." });
     expect(await screen.findByText("Personal data: phone number hidden. It stays hidden when saved. Too many to compare: check what is hidden and the numbers left.")).toBeTruthy();
+  });
+
+  it("names what is hidden in the texts as they are now, and too many to compare only for the last check", async () => {
+    const TOO_MANY = "Too many to compare: check what is hidden and the numbers left.";
+    server((n) => ({ everyDetail: n === 1 }), { failing: { cases: true } });
+    dialog({ question: "Write to luca.verdi@example.com", answer: "Call +39 000 000 0000." });
+    expect(await screen.findByText(`Personal data: e-mail hidden and phone number hidden. It stays hidden when saved. ${TOO_MANY}`)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Mornings." } });
+    expect(screen.getByText(`Personal data: e-mail hidden. It stays hidden when saved. ${TOO_MANY}`)).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText("Also add to a test set"), { target: { value: "e1" } });
+    save();
+    expect(await screen.findByText(/^The answer is saved, but it is not yet added/)).toBeTruthy();
+    expect(screen.getByText("Personal data: e-mail hidden. It stays hidden when saved.")).toBeTruthy();
   });
 
   it("does not show the form when the check fails, and tries again", async () => {

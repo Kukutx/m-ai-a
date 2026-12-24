@@ -94,11 +94,24 @@ test("the lines an answer has already are checked with those typed, and more hid
     await dialog.getByLabel("Also add to a test set").selectOption({ label: suite.name });
     await asks.fill(`Quando apre l'anagrafe ${word}?\nScrivete a [e-mail hidden]?`);
 
+    // Too many to compare, a number among them: said as long as it is so of the texts.
+    const checked = (over) => (route) => {
+      const { texts } = route.request().postDataJSON();
+      return route.fulfill({ json: { texts, masked: [], partial: false, unchecked: [], everyDetail: false, ...over(texts) } });
+    };
+    await page.route("**/without-visitor-data", checked(([q]) => ({ texts: [q, "Numero: [phone]."], masked: ["phone"], everyDetail: true })));
+    await answer.fill("Numero: +39 000 333 4444.");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(hidden).toHaveText("Personal data: e-mail hidden and phone number hidden. It stays hidden when saved. Too many to compare: check what is hidden and the numbers left. Not saved yet: check the texts, then save.");
+
     // As if the visitor gave it between the check and the save: the window stays, with the texts as saved.
-    await page.route("**/without-visitor-data", (route) => route.fulfill({ json: { texts: route.request().postDataJSON().texts, masked: [], partial: false, unchecked: [], everyDetail: false } }));
+    await page.route("**/without-visitor-data", checked(() => ({})));
     await answer.fill("Scritto a luca.verdi@example.com.");
     await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(dialog.locator(".form-answer .notice.warn")).toHaveText(/^Verified answer saved at .+ with more personal data hidden: these are the texts as saved\.$/);
+    const more = dialog.locator(".form-answer .notice.warn");
+    await expect(more).toHaveText(/^Verified answer saved at .+ with more personal data hidden: these are the texts as saved\.$/);
+    await expect(more).toBeInViewport({ ratio: 0.99 });
+    await expect(hidden).toHaveText("Personal data: e-mail hidden. It stays hidden when saved.");
     await expect(answer).toHaveValue("Scritto a [e-mail hidden].");
     const saved = await admin(page, "GET", `/sources/${source.id}/answers`);
     expect(saved.map((a) => [a.question, a.answer])).toEqual([[`Quando apre l'anagrafe ${word}?\nScrivete a [email]?`, "Scritto a [email]."]]);
@@ -115,9 +128,11 @@ test("a conversation too long, with a picture and an action's result, says what 
   const conv = await visitorConversation(word, seed().widgetId, undefined, { long: true });
   try {
     const dialog = await correct(page, conv.title);
-    await expect(dialog.locator(".personal-data .notice")).toHaveText(
+    const notChecked = dialog.locator(".personal-data .notice");
+    await expect(notChecked).toHaveText(
       "Not checked: part of the conversation, which is too long, the pictures sent, and the results of the assistant's actions. Check e-mails and numbers too.",
     );
+    await expect(notChecked).toBeVisible();
   } finally {
     await conv.remove();
   }
