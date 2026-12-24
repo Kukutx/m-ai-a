@@ -3,23 +3,16 @@ import { Hono, type Context, type Next } from "hono";
 import { describe, expect, it } from "vitest";
 import { handlerParam, handlerRoute, trackHandler } from "../src/http/handlerRoute.js";
 
-/**
- * `putBack`: each middleware sets the route index back to its own after `next()`, as Hono 5 does, so these tests
- * check on Hono 4 too that nothing reads at the middleware's index.
- */
-describe.each([
-  { putBack: false, name: "index left on the last handler (Hono 4)" },
-  { putBack: true, name: "index put back after next() (Hono 5)" },
-])("handler route, $name", ({ putBack }) => {
+describe("handler route", () => {
   const seen: string[] = [];
   const read = (c: Context) => `${handlerRoute(c)} ${handlerParam(c, "id") ?? "-"}`;
   const after = async (c: Context, next: Next) => {
     const own = c.req.routeIndex;
     await next();
-    if (putBack) c.req.routeIndex = own;
-    const before = c.req.routeIndex;
+    // Hono has put the index back to the middleware's own; the reads leave it there.
+    expect(c.req.routeIndex).toBe(own);
     seen.push(read(c));
-    expect(c.req.routeIndex).toBe(before);
+    expect(c.req.routeIndex).toBe(own);
   };
   const app = new Hono();
   app.onError((_err, c) => c.text(read(c), 500));
