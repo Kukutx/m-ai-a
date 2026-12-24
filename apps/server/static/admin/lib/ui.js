@@ -219,7 +219,9 @@ export function skipLink(id) {
 export class ApiError extends Error {
   constructor(status, body) {
     super(body?.error?.message ?? `HTTP ${status}`);
-    this.status = status;
+    // A 404 that the server did not write (a host whose application is switched off) says nothing of what was asked for,
+    // which may well be there: a 502, the server is away.
+    this.status = status === 404 && !saidByServer(body?.error) ? 502 : status;
     this.code = body?.error?.code;
     this.details = body?.error?.details;
     this.requestId = body?.error?.requestId;

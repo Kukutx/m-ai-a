@@ -15,7 +15,8 @@
   about 2 to 6 seconds. A server already installed gets this, and the page, by running `install.sh` again once
   (`upgrade.sh` alone does not touch Caddy's settings): it replaces a `Caddyfile` that is as it was installed, and beside
   one that was changed it leaves the new one, `Caddyfile.new`, and says which lines to copy.
-- **The consoles keep a person signed in when a server that is off is answered for with a 404**, and try again.
+- **The consoles take a 404 that the server did not write for a server that is away**: whoever is signed in stays so, and
+  nothing is said to be deleted or missing that may still be there.
 
 ## Per i clienti
 

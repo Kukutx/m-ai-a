@@ -132,10 +132,13 @@ async function request(path: string, opts: CallOptions, accept: string, again = 
   if (res.ok) return res;
   const body: unknown = await res.json().catch(() => null);
   const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
+  // A 404 that the server did not write (a host whose application is switched off) says nothing of what was asked for,
+  // which may well be there: a 502, the server is away.
+  const status = res.status === 404 && !saidByServer(e) ? 502 : res.status;
   // A proxy or gateway in front of the server answers without the server's error: its status says what happened. 503 and
   // 508 (a shared host's limit of requests at once) are a busy server's, as in the classic console.
-  const gateway = res.status === 504 ? "timeout" : res.status === 502 ? "unreachable" : res.status === 503 || res.status === 508 ? "busy" : UNNAMED;
-  const err = new ApiError(res.status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText, Number(res.headers.get("retry-after")) || undefined);
+  const gateway = status === 504 ? "timeout" : status === 502 ? "unreachable" : status === 503 || status === 508 ? "busy" : UNNAMED;
+  const err = new ApiError(status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText, Number(res.headers.get("retry-after")) || undefined);
   if (sentFor !== null && sentFor === current) {
     const replaced = res.status === 409 && err.reason === "session_changed" && !isSupportId(named);
     // A mistyped code (setting up the authenticator app in My account) is a 401 too, and the session is still there.

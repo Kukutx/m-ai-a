@@ -5,6 +5,8 @@
 // behind «Show all». A request for a person says how it stands, a reply or a rating that was corrected says when, to
 // everyone who reads it, and an answer is saved with what it is written for. The layout at each width is measured in a
 // browser: e2e/console-next-filters.spec.js, e2e/console-next-insights.spec.js.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -224,6 +226,41 @@ describe("Conversations: a request for a person", () => {
     listed = [conversation({ title })];
     show(<ConversationsPage />, "/console/conversations");
     expect((await screen.findAllByRole("button", { name: title }))[0]!.title).toBe(title);
+  });
+});
+
+describe("Conversations: one deleted", () => {
+  /** «Elimina» on the one conversation listed, confirmed; the request goes through the console's own, and `answer` comes back. */
+  const remove = async (answer: Response) => {
+    const real = await vi.importActual<typeof import("../src/session/api")>("../src/session/api");
+    const others = api.getMockImplementation()!;
+    api.mockImplementation((path: string, opts?: { method?: string }) => (opts?.method === "DELETE" ? real.api(path, opts) : others(path, opts)));
+    vi.stubGlobal("fetch", vi.fn(async () => answer));
+    listed = [conversation({})];
+    show(<ConversationsPage />, "/console/conversations");
+    fireEvent.keyDown((await screen.findAllByRole("button", { name: "Altre azioni per Orari dello sportello?" }))[0]!, { key: "Enter" });
+    await act(async () => void fireEvent.click(await screen.findByRole("menuitem", { name: "Elimina" })));
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => void fireEvent.click(within(dialog).getByRole("button", { name: "Elimina" })));
+    expect(fetch).toHaveBeenCalledWith("/v1/admin/conversations/c1", expect.objectContaining({ method: "DELETE" }));
+  };
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it.each([
+    ["JSON", readFileSync(join(import.meta.dirname, "../../../deploy/unavailable/unavailable.json"), "utf8"), "Il server è occupato. Riprova tra un momento."],
+    ["a page", "<h1>404 Not Found</h1>", "Il server non è raggiungibile. Controlla la connessione e riprova."],
+  ])("is still there when a front says 404 for a server that is off, with %s", async (_, body, words) => {
+    await remove(new Response(body, { status: 404 }));
+    expect((await screen.findByRole("alert")).textContent).toContain(words);
+    expect(screen.queryByText("Conversazione eliminata.")).toBeNull();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Annulla" }));
+    expect((await screen.findAllByRole("button", { name: "Orari dello sportello?" })).length).toBeGreaterThan(0);
+  });
+
+  it("is gone when the server says that it has it no more", async () => {
+    await remove(new Response(JSON.stringify({ error: { code: "not_found", message: "conversation not found" } }), { status: 404 }));
+    await screen.findByText("Conversazione eliminata.");
+    expect(screen.queryByRole("button", { name: "Orari dello sportello?" })).toBeNull();
   });
 });
 

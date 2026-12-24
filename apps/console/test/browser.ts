@@ -100,7 +100,7 @@ export function browser(answers: Answers = () => null): Browser {
       if (b.offline) throw new TypeError("Failed to fetch");
       const live = b.cookie && !b.over.has(b.cookie.id) ? b.cookie : null;
       if (path === "/auth/console-session") return json({ session: live ? b.info(live) : null });
-      if (!path.startsWith("/v1/")) return (await answers(path, ME.A, init)) ?? json({}, 404);
+      if (!path.startsWith("/v1/")) return (await answers(path, ME.A, init)) ?? refusal(404, "not_found");
       if (!live) return refusal(401, "session_ended");
       let who: Person = ME[live.who];
       const inside = named?.startsWith("sps_") ?? false;
@@ -116,7 +116,7 @@ export function browser(answers: Answers = () => null): Browser {
         else b.cookie = null;
         return new Response(null, { status: 204 });
       }
-      return (await answers(path, who, init)) ?? json({}, 404);
+      return (await answers(path, who, init)) ?? refusal(404, "not_found");
     }),
   );
   return b;

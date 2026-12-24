@@ -120,14 +120,20 @@ describe("a tab of the console", () => {
     expect((await open()).session.state).toEqual({ status: "signed-out", ended: false });
   });
 
-  it.each([200, 401, 403, 404])("a page with %s in the place of who is signed in says nothing: the console could not be opened, and nobody is signed out", async (status) => {
+  it.each([
+    [200, "open"],
+    [401, "open"],
+    [403, "open"],
+    // Of a host whose application is switched off: the server is away.
+    [404, "busy"],
+  ])("a page with %s in the place of who is signed in says nothing: the console could not be opened, and nobody is signed out", async (status, failed) => {
     const b = browser();
     b.signIn("A");
     const server = globalThis.fetch;
     let inFront = true;
     vi.stubGlobal("fetch", (path: string, init?: RequestInit) => (inFront ? Promise.resolve(new Response("<h1>Not here</h1>", { status })) : server(path, init)));
     const tab = await open();
-    expect(tab.session.state).toEqual({ status: "loading", failed: "open" });
+    expect(tab.session.state).toEqual({ status: "loading", failed });
     inFront = false;
     await act(() => tab.session.retry());
     expect(tab.session.state).toEqual(signedInAs("A"));
