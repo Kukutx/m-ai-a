@@ -202,10 +202,21 @@ if grep -q '^COMPOSE_PROFILES=.*embeddings' .env; then
   docker compose exec -T embeddings ollama pull "${model:-bge-m3}" >/dev/null
 fi
 # A Caddy that runs already takes the new Caddyfile before the server is replaced, so that what is asked meanwhile waits.
+# One that it cannot read (yours, or a file in sites/) would keep it from starting again, with every site of this server:
+# read first in a container of its own, and if it cannot be read Caddy is left running as it is.
+unread=""
+services=""
 if [ -n "$(docker compose ps -q caddy 2>/dev/null || true)" ]; then
-  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || echo "Caddy keeps the settings it runs with: see docker compose logs caddy"
+  if said=$(docker compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile 2>&1); then
+    docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || echo "Caddy keeps the settings it runs with: see docker compose logs caddy"
+  else
+    # Its last line, a record of its log: what it says there, alone.
+    unread=$(tail -n 1 <<<"$said" | sed -E 's/^\{.*"msg":"(.*)"\}$/\1/')
+    services=$(docker compose config --services | grep -vx caddy)
+  fi
 fi
-docker compose up -d
+# shellcheck disable=SC2086
+docker compose up -d $services
 for _ in $(seq 1 60); do
   docker compose exec -T server node -e "fetch('http://127.0.0.1:8787/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null && break
   sleep 2
@@ -259,13 +270,21 @@ fi
 say "Done"
 echo "Console: https://$DOMAIN/admin/   (first admin key: $DIR/first-run.txt, readable by root only)"
 echo "HTTPS may take a minute on first start while the certificate is issued."
+restart_caddy="docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile && docker compose restart caddy"
 for f in $kept; do
   echo
   echo "You changed $DIR/$f: it stays as it is, and the new one is beside it, $f.new."
   if [ "$f" = Caddyfile ] && ! grep -q unavailable.html Caddyfile; then
     echo "To have visitors wait during an upgrade, and read a page of yours when the server does not answer, copy into your"
-    echo "Caddyfile its part (server), the two lines \"import server\" in the place of your reverse_proxy to the server, and"
-    echo "its block handle_errors, then run in $DIR:"
-    echo "  docker compose restart caddy"
+    echo "Caddyfile its part (m-ai-a-server), the two lines \"import m-ai-a-server\" in the place of your reverse_proxy to the"
+    echo "server, and its block handle_errors, then run in $DIR:"
+    echo "  $restart_caddy"
   fi
 done
+if [ -n "$unread" ]; then
+  echo
+  echo "Caddy goes on with the settings it had, but could not start again: it cannot read $DIR/Caddyfile or a file in sites/."
+  echo "  $unread"
+  echo "Correct it, then run in $DIR:"
+  echo "  $restart_caddy"
+fi

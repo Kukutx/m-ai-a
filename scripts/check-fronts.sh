@@ -96,12 +96,16 @@ docker start "$name-app1" >/dev/null
 docker create --name "$name-caddy" --network "$name" -p 127.0.0.1::80 -e DOMAIN=:80 "$caddy_image" >/dev/null
 mkdir "$work/sites"
 cp deploy/unavailable/unavailable.html deploy/unavailable/unavailable.json "$work/sites/"
+# Another site of the same Caddy, whose file has a part of its own with a name one might give it: a name taken twice keeps
+# Caddy from starting.
+printf '(server) {\n\trespond "another site"\n}\nhttp://other.test {\n\timport server\n}\n' > "$work/sites/other.caddy"
 copy deploy/single-server/Caddyfile "$name-caddy:/etc/caddy/Caddyfile"
 copy "$work/sites" "$name-caddy:/etc/caddy/"
 docker start "$name-caddy" >/dev/null
 base=$(address "$name-caddy")
 for _ in $(seq 1 30); do [ "$(ask "$base" / "$PERSON")" = "200 application 77" ] && break; sleep 1; done
 passes Caddy "$base"
+expect "Caddy, another site of this server" "200 other -" "$base" / "$PERSON" -H "Host: other.test"
 # A request that the server drops may be what stops it: not sent again for as long as the front waits. (Twice: Caddy asks
 # once more by itself when the connection was one kept open, which the server may have closed at that moment.)
 expect "Caddy, a page the server takes and drops" "503 page 5" "$base" /drop "$PERSON"

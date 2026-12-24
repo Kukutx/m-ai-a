@@ -25,9 +25,11 @@ const page = new new Window().DOMParser().parseFromString(html, "text/html");
 
 describe("what is read while the server does not answer", () => {
   it("the page is whole in its file: it loads nothing, asks only whether the service is ready, and is small", () => {
-    const attributes = [...page.querySelectorAll("*")].flatMap((el) => [...el.attributes].map((a) => ({ of: `${el.localName} ${a.name}`, value: a.value })));
+    const attributes = [...page.querySelectorAll("*")].flatMap((el) => [...el.attributes].map((a) => ({ el: el.localName, name: a.name, value: a.value })));
+    const loading = new Set(["link", "img", "image", "iframe", "frame", "object", "embed", "audio", "video", "source", "track", "base", "form", "use"]);
+    const naming = new Set(["href", "src", "srcset", "action", "poster", "style"]);
     // Its only addresses are the two links to where the reader already is.
-    expect(attributes.filter((a) => /^(?:link|img|image|iframe|frame|object|embed|audio|video|source|track|base|form|use) | (?:href|src|srcset|action|poster|style|on\w+)$/.test(a.of))).toEqual([{ of: "a href", value: "" }, { of: "a href", value: "" }]);
+    expect(attributes.filter((a) => loading.has(a.el) || naming.has(a.name) || a.name.startsWith("on"))).toEqual(Array(2).fill({ el: "a", name: "href", value: "" }));
     const own = [...page.querySelectorAll("style, script")].map((el) => el.textContent).join("\n");
     expect(own).toContain("--accent");
     expect(own).toContain("location.reload()");
@@ -113,9 +115,8 @@ describe.skipIf(!hasBash)("install.sh on a server already installed", () => {
     const before = file();
     expect(s.run()).toBe("");
     expect(s.text("Caddyfile")).toBe(NEW);
-    // The same file, written again: a running Caddy has that one, whatever takes its name; and it reads it before the server goes.
+    // The same file, written again: a running Caddy has that one, whatever takes its name.
     expect(file()).toBe(before);
-    expect(read("single-server", "install.sh")).toMatch(/\n +docker compose exec -T caddy caddy reload --config \/etc\/caddy\/Caddyfile [\s\S]*\ndocker compose up -d\n/);
     expect(existsSync(s.at("Caddyfile.new"))).toBe(false);
   });
 
@@ -143,5 +144,45 @@ describe.skipIf(!hasBash)("install.sh on a server already installed", () => {
     expect([named.run(), named.text("sites/unavailable.html")]).toEqual(["sites/unavailable.html", page]);
     expect([plain.run(), plain.text("sites/unavailable.html")]).toEqual(["", `${html}<!-- newer -->\n`]);
     expect(plain.text("Caddyfile")).toBe(`${NEW}# newer\n`);
+  });
+
+  const script = read("single-server", "install.sh");
+  /** Its lines that start everything, and its last words, run with a stand-in for Docker: what that was asked for, and what was said. */
+  function started(caddy: "none yet" | "well" | "unreadable", kept = "") {
+    const start = /\nunread=""\n[\s\S]*?\ndocker compose up -d [^\n]*\n/.exec(script)![0];
+    const last = script.slice(script.indexOf("\nrestart_caddy="));
+    const docker = `docker() {
+      echo "asked: $*" >&3
+      case "$*" in
+        "compose ps -q caddy") [ "$CADDY" = "none yet" ] || echo 0123 ;;
+        *" caddy validate "*) echo "a line before it"; [ "$CADDY" = well ] || { echo '{"level":"error","ts":1.2,"msg":"adapting config using caddyfile: Caddyfile:12: unexpected token"}'; return 1; } ;;
+        "compose config --services") printf "db\\nserver\\ncaddy\\n" ;;
+      esac
+    }`;
+    const r = spawnSync("bash", ["-c", `set -euo pipefail\nexec 3>&2\n${docker}\nDIR=/opt/x kept="$KEPT"\ncd "$AT"\n${start}\n${last}`], { encoding: "utf8", env: { ...process.env, CADDY: caddy, KEPT: kept, AT: slash(SINGLE) } });
+    expect(r.status, r.stderr).toBe(0);
+    return { asked: r.stderr.split("\n").filter((l) => l.startsWith("asked: ")).map((l) => l.slice(7)), said: r.stdout };
+  }
+  const CHECK = "compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile";
+  const RESTART = "docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile && docker compose restart caddy";
+
+  it("gives a Caddy that runs the new Caddyfile before the server is replaced, once it was read without a mistake", () => {
+    const { asked, said } = started("well");
+    expect(asked).toEqual(["compose ps -q caddy", CHECK, "compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile", "compose up -d"]);
+    expect(said).toBe("");
+    expect(started("none yet").asked).toEqual(["compose ps -q caddy", "compose up -d"]);
+  });
+
+  it("leaves Caddy running as it is when it could not read the file, and says at the end what is wrong and what to run", () => {
+    const { asked, said } = started("unreadable");
+    expect(asked).toEqual(["compose ps -q caddy", CHECK, "compose config --services", "compose up -d db server"]);
+    expect(said).toContain("it cannot read /opt/x/Caddyfile");
+    expect(said).toContain("\n  adapting config using caddyfile: Caddyfile:12: unexpected token\n");
+    expect(said.trim().split("\n").at(-1)).toBe(`  ${RESTART}`);
+  });
+
+  it("never tells to restart Caddy on a file that was not read first", () => {
+    for (const text of [script, read("single-server", "README.md"), read("single-server", "Caddyfile")]) for (const before of text.split("docker compose restart caddy").slice(0, -1)) expect(before.endsWith(RESTART.slice(0, -"docker compose restart caddy".length))).toBe(true);
+    expect(script).toContain("docker compose restart caddy");
   });
 });

@@ -1,5 +1,5 @@
-# import server <addresses> <how long they wait for the server>
-(server) {
+# import m-ai-a-server <addresses> <how long they wait for the server>
+(m-ai-a-server) {
 	reverse_proxy {args[0]} server:8787 {
 		# Stream answers (Server-Sent Events) without buffering.
 		flush_interval -1
@@ -19,8 +19,8 @@
 	header Strict-Transport-Security "max-age=31536000"
 	encode zstd gzip
 	# Another site's page has finished loading only once it has this script: that page comes before the chat.
-	import server /widget/loader.js 5s
-	import server * 20s
+	import m-ai-a-server /widget/loader.js 5s
+	import m-ai-a-server * 20s
 	# The server did not answer in that time: a page for a person, JSON for a program (docs/operations.md, "When the
 	# service does not answer"). Only Caddy's own errors come here: what the server answers passes as it is.
 	handle_errors 502 503 504 {

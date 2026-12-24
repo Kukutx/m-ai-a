@@ -93,7 +93,7 @@ use: `/immagini/` is fine; not `/admin/`, `/console/`, `/v1/`, `/auth/`,
 `/widget/`, `/demo`, `/mcp`, `/healthz`, `/readyz` or `/metrics`. With the
 single-server Caddy, mount the folder into the `caddy` service and serve it
 with a `handle_path /immagini/*` block (`root` and `file_server`) before the
-site's `import server` lines. Then check that
+site's `import m-ai-a-server` lines. Then check that
 `curl -I https://<your host>/immagini/logo.png` answers `200` with an image
 type, and save the addresses in the settings. An image that does not load is
 left out of the page.
@@ -324,7 +324,8 @@ change. Two things to know:
 
 - With the application switched off, the site's own address answers 503 (200 on
   a host without `mod_actions`), every other address 404, with the same page or
-  JSON: Apache looks for a file and does not find it, and a rule
+  JSON (a folder that is really there answers as the host has it, with its index,
+  a list or a refusal): Apache looks for a file and does not find it, and a rule
   that turned every such 404 into a 503 would take the application's own
   addresses while it is on. Search engines index neither.
 - An application that does not start (Passenger's own 500) is not in the reach of

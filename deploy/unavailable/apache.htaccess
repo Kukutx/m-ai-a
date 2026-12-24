@@ -9,6 +9,8 @@
 # into that folder, with the path before each of them: /unavailable.html, /unavailable.json, /m-ai-a-off, the '/' of <If>
 # and of the redirect, those in THE_REQUEST, and data-ready in the page. Their RewriteEngine takes the place of the
 # rewrite rules of the folder above (a redirect to https, say): write those here too.
+# LiteSpeed reads <If> from version 6 on, by its release log (not tried here): where it is not read, the site's own
+# address stays the host's refusal while the application is off. OpenLiteSpeed: not known.
 # A folder that something else serves (its .htaccess has PassengerEnabled off) gives the page for its own 404s too, with
 # the application on: "ErrorDocument 404 default" in that .htaccess keeps it out.
 ErrorDocument 404 /unavailable.html
