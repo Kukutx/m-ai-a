@@ -211,6 +211,12 @@
 .page-head>div:first-child{flex:1 1 auto;min-width:0}
 .head-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
 .head-acts>.period{margin-inline-end:0}
+/* A search in the page's list (lib/filters.js titleActions): before the button; on a phone under the title, as wide as the page. */
+.head-acts>.head-search{flex:0 1 16rem;width:16rem;min-width:0;max-width:none}
+@media (max-width:760px){
+  .page-head>.head-acts:has(>.head-search){display:contents}
+  .head-acts>.head-search{order:3;flex:1 0 100%;width:100%}
+}
 /* A card's title with its one action at the end of the line. */
 .card-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-4);margin-bottom:var(--space-3)}
 .card-top>h2{margin:0}

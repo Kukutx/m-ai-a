@@ -161,15 +161,22 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
 }
 
 /**
- * What a page is for, at the end of its title's line (1.0.60, admin.css .head-acts): the period, «Export», the main button
- * last. The content begins right under the title, and every page has them at one place. On a phone they go to a line of
- * their own where they do not fit. Gives "" for the place in the page where a row of them stood.
+ * What a page is for, at the end of its title's line (1.0.60, admin.css .head-acts): a search in its list (an element of
+ * class `head-search`: on a phone under the title, as wide as the page), the period, «Export», the main button last. The
+ * content begins right under the title, and every page has them at one place. On a phone they go to a line of their own
+ * where they do not fit. Gives "" for the place in the page where a row of them stood.
  */
 export function titleActions(main, ...els) {
   const head = main.closest(".page")?.querySelector(".page-head");
-  // A page may draw itself again under the same title.
-  head?.querySelector(".head-acts")?.remove();
   const list = els.flat().filter(Boolean);
-  if (list.length) head?.append(h("div", { class: "head-acts" }, list));
+  // A page may draw itself again under the same title: an element handed in again is not moved, so a search keeps the
+  // cursor and its words.
+  let row = head?.querySelector(".head-acts");
+  if (!list.length) row?.remove();
+  else if (head) {
+    if (!row) head.append((row = h("div", { class: "head-acts" })));
+    list.forEach((el, i) => row.children[i] !== el && row.insertBefore(el, row.children[i] ?? null));
+    while (row.children.length > list.length) row.lastElementChild.remove();
+  }
   return "";
 }
