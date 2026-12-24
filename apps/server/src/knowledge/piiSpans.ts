@@ -25,7 +25,7 @@ function marked(text: string, round: number): string {
   return out;
 }
 const ROUNDS = 6;
-/** The longest detail looked for before anything longer: an address, and one made of digits and a few letters. */
+/** The longest detail looked for before anything longer: an address or a row of numbers, and any other. */
 const DETAIL_CHARS = 400;
 const NUMBER_CHARS = 100;
 
@@ -54,9 +54,15 @@ export function piiSpans(text: string): { start: number; end: number; kind: PiiK
   const after = kept.map((k) => k.length);
   for (let i = after.length - 2; i >= 0; i--) after[i]! += after[i + 1]! + 1;
   const spans: { start: number; end: number; kind: PiiKind }[] = [];
-  /** The last place looked at first for the end of a detail that starts at `at`: an address has one "@". */
+  /**
+   * The last place looked at first for the end of a detail that starts at `at`: an address has one "@"; a row of digits
+   * and marks, with a line break at most, may be masked whole as one number.
+   */
   const farthest = (detail: string, at: number): number => {
-    if (detail !== PII_PLACEHOLDERS.email) return at + NUMBER_CHARS;
+    if (detail !== PII_PLACEHOLDERS.email) {
+      const first = read.slice(at, at + NUMBER_CHARS);
+      return at + (/^[\d ()./\t\r\n+-]*$/.test(first) && first.split("\n").length <= 2 ? DETAIL_CHARS : NUMBER_CHARS);
+    }
     const first = read.indexOf("@", at);
     const second = first === -1 ? -1 : read.indexOf("@", first + 1);
     return second === -1 ? at + DETAIL_CHARS : Math.min(at + DETAIL_CHARS, second);

@@ -336,7 +336,7 @@ describe("details in other characters", () => {
 
   it("takes an address for the same beside a long dash, or a full stop and the next sentence, both ways", () => {
     const address = "luca.verdi@example.com";
-    for (const [before, after] of [["", "—please check"], ["", "–ok"], ["", "——谢谢"], ["", ".Many thanks"], ["", ".谢谢"], ["", "...ok"], ["", "…ok"], ["", ".2 days"], ["Contact—", ""], ["Contact–", "—ok"]] as const) {
+    for (const [before, after] of [["", "—please check"], ["", "–ok"], ["", "——谢谢"], ["", ".Many thanks"], ["", ".谢谢"], ["", "...ok"], ["", "…ok"], ["", ".2 days"], ["Contact—", ""], ["Contact...", ""], ["Contact…", "...ok"], ["to--", ""], ["to﹘", ""], ["Contact–", "—ok"]] as const) {
       const name = `${before}@${after}`;
       expect(one(`It is ${before}${address}${after}.`, said(address)), name).toEqual({ text: `It is ${before}[email]${after}.`, masked: ["email"] });
       expect(one(`We write to ${address}.`, said(`It is ${before}${address}${after}.`)), name).toEqual({ text: "We write to [email].", masked: ["email"] });
@@ -356,6 +356,9 @@ describe("details in other characters", () => {
     expect(one(three, said(three)).text).toBe("[email]");
     expect(one(`我们会写信到${two}。`, said("luca@example.com", "bea@example.org")).text).toBe("我们会写信到[email]或[email]。");
     expect(one(`我们会写信到${two}。`, said("bea@example.org")).text).toBe("我们会写信到luca@example.com或[email]。");
+    for (const mark of ["...", "…", "--"]) {
+      expect(one(["luca@example.com", "bea@example.org", "eva@example.net"].join(mark), said("luca@example.com", "eva@example.net")).text).toBe(`[email]${mark}bea@example.org${mark}[email]`);
+    }
   });
 
   it("finds a number, an IBAN or a tax code against the word before or after an address", () => {
@@ -370,6 +373,14 @@ describe("details in other characters", () => {
       // Always masked, whoever's it is.
       [`税号${taxCode}邮箱${mail}。`, ["Hello"], `税号[tax id]邮箱${mail}。`],
       [`邮箱${mail}税号${taxCode}。`, [mail], "邮箱[email]税号[tax id]。"],
+      [`邮箱${mail}税号RSS MRA 80A00 H501U。`, [mail], "邮箱[email]税号[tax id]。"],
+      [`税号RSS MRA 80A00 H501 U邮箱${mail}。`, [mail], "税号[tax id]邮箱[email]。"],
+      [`CF ${taxCode}…${mail}`, ["Hello"], `CF [tax id]…${mail}`],
+      // Only an invisible character between the two: nothing of the second is left.
+      [`${mail}\u200b${taxCode}.`, [mail], "[email]."],
+      [`${mail}\u200b${taxCode}.`, ["Hello"], `${mail}\u200b[tax id].`],
+      [`${mail}\u200b${iban}.`, [mail, iban], "[iban]."],
+      [`${taxCode}\u200b${mail}.`, ["Hello"], `[tax id]\u200b${mail}.`],
       // Another person's.
       [`电话${phone}邮箱${mail}。`, [mail], `电话${phone}邮箱[email]。`],
       [`电话${phone}邮箱${mail}。`, ["+39 000 111 2222", "bea@example.com"], `电话${phone}邮箱${mail}。`],

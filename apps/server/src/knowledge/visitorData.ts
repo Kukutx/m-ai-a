@@ -13,9 +13,10 @@
  *   phone): see ownDetails.
  *
  * Not recognised: names, postal addresses, dates of birth, document numbers and plates; and a detail written in words
- * ("at"), broken by other words or over two messages, or given in national form and written in international form (or
- * the other way) with a prefix other than +39. The dialogs ask to read the texts before saving (docs/knowledge.md). What
- * counts as a detail is decided by redactPii (lib/pii.ts) alone; here details are only compared.
+ * ("at"), broken by other words or over two messages, given in national form and written in international form (or the
+ * other way) with a prefix other than +39, or with only an invisible character between it and another number or code. The
+ * dialogs ask to read the texts before saving (docs/knowledge.md). What counts as a detail is decided by redactPii
+ * (lib/pii.ts) alone; here details are only compared.
  */
 import { ACCESS_PUBLIC, type PiiKind, type VisitorDataMasked } from "@m-ai-a/protocol";
 import { FILE_TEXT_MAX_CHARS } from "../attachments/attachments.js";
@@ -68,7 +69,7 @@ const NO_CUTS: ReadonlySet<number> = new Set();
 const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?![\t-\r\u0085])\p{Cc}/u;
 const DASH = /[\u2010-\u2015\u2212]/g;
 /** Those written between words. */
-const LONG_DASH = /[\u2012-\u2015]/;
+const LONG_DASH = /[\u2012-\u2015\uFE58\uFE31\uFE32]/;
 const DIGIT = /^\p{Nd}$/u;
 /** The value of a digit of any script: each script keeps its ten digits in a row. */
 function digitValue(c: string): string {
@@ -235,7 +236,7 @@ interface Address {
  * the spaces or line break beside the "@" or marks around it (Markdown's "_"); with invisible characters taken out, also
  * from or up to those nearest to the "@", from its last apostrophe ("all'anna@…" is anna's address or, whole, o'neil's),
  * without a word of another script against it ("到anna@…。" is anna's address or, whole, one in that script), and from or
- * up to a long dash, or the full stop of a sentence, beside it.
+ * up to a long dash, two dots or dashes in a row, or the full stop of a sentence, beside it.
  */
 function emailAt(p: Plain, at: number): Address | null {
   const t = p.text;
@@ -254,12 +255,16 @@ function emailAt(p: Plain, at: number): Address | null {
   const before = start + (WORD_BEFORE.exec(t.slice(start, nameEnd))?.[0].length ?? 0);
   const after = Array.from(t.slice(domain, end).matchAll(WORD_AFTER), (m) => domain + m.index + m[0].length).slice(0, MAX_CUTS);
   const isDash = (i: number) => t[i] === "-" && p.cuts.has(i);
+  /** After the last two dots or dashes in a row. */
+  const marks = start + (/^.*[.-]{2}/s.exec(t.slice(start, nameEnd))?.[0].length ?? 0);
   // The whole first: a key that two of them share is of the first.
-  const names = [start, ...(before > start ? [before] : []), ...(apostrophe ? [start + apostrophe] : []), ...cuts(between(start, nameEnd).reverse())].map((s) => ({
-    place: isDash(s) ? s + 1 : s === before && s > start ? s : undefined,
+  const names = [start, ...(before > start ? [before] : []), ...(marks > start ? [marks] : []), ...(apostrophe ? [start + apostrophe] : []), ...cuts(between(start, nameEnd).reverse())].map((s) => ({
+    at: s,
+    place: isDash(s) ? s + 1 : (s === before || s === marks) && s > start ? s : undefined,
     text: t.slice(s, nameEnd).normalize("NFC").toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "").replace(/\+.*$/, "").replace(/[^\p{L}\p{N}]+$/u, ""),
   }));
   const domains = [end, ...after, ...cuts(between(domain, end))].map((e) => ({
+    at: e,
     place: e < end && (isDash(e) || after.includes(e)) ? e : undefined,
     text: t.slice(domain, e).normalize("NFC").toLowerCase(),
   }));
@@ -270,7 +275,8 @@ function emailAt(p: Plain, at: number): Address | null {
       if (n.text && d.text.includes(".") && !keys.has(key)) keys.set(key, { start: n.place, end: d.place });
     }
   }
-  const core = { start: Math.max(start, ...names.map((n) => n.place ?? start)), end: Math.min(end, ...domains.map((d) => d.place ?? end)) };
+  // Also where only an invisible character stands: what is beyond it is hidden with the address, and may be a detail of its own.
+  const core = { start: Math.max(start, ...names.map((n) => n.place ?? n.at)), end: Math.min(end, ...domains.map((d) => d.at)) };
   return keys.size ? { start, end, keys, core } : null;
 }
 /** Every e-mail address of a text, by its "@". */
@@ -420,7 +426,7 @@ function read(written: string): Read {
   const t = p.text;
   const { spans, sure, details } = numbersOf(t);
   const loose: Span[] = [];
-  /** What stands against an address and holds a digit. */
+  /** What stands against an address. */
   const against: Digits[] = [];
   /** The text without its addresses, up to the last one read. */
   let apart = "";
@@ -428,7 +434,7 @@ function read(written: string): Read {
     const { start, end, core } = e;
     apart += t.slice(apart.length, core.start);
     apart += ",".repeat(Math.max(0, core.end - apart.length));
-    against.push(...[{ start, end: core.start }, { start: core.end, end }].filter((s) => /\d/.test(t.slice(s.start, s.end))));
+    against.push(...[{ start, end: core.start }, { start: core.end, end }].filter((s) => s.start < s.end));
     const span = spans.find((s) => s.start <= e.at && e.at < s.end);
     if (span?.kind === "email") details.push({ ...span, found: true, keys: [...e.keys.keys()], places: e.keys });
     if (span) continue;

@@ -37,6 +37,13 @@ it("masks exactly what redactPii masks, whatever stands around and between the d
   }
 });
 
+it("finds the end of a long row of numbers masked whole, and the places after it", () => {
+  const row = "Tel. 47028/18377 26615/46304-57460 34785 84926 21123 59884 51094/23959 20267 / / 69033 21012/34615 24045 39378 962";
+  const text = `${row}-4111 1111 1111 1111 luca@example.com `;
+  expect(rendered(text)).toBe(redactPii(text));
+  expect(piiSpans(text).map((s) => text.slice(s.start, s.end)).slice(-2)).toEqual(["4111 1111 1111 1111", "luca@example.com"]);
+});
+
 it("gives the places in a long list whose details stand against each other", () => {
   const list = (line: string, details: readonly string[]) => {
     const text = line.repeat(120);
