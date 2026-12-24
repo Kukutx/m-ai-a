@@ -11,7 +11,7 @@
 import { forgetPace } from "./pace";
 import { followInbox, newPlace, type InboxEvent, type Place } from "./stream";
 
-/** Who the stream is for. `onRights`: the server says that what they may see is something else now. */
+/** Who the stream is for. `onRights`: what they may see is something else now, as the server says, or may be, as far as this tab can tell. */
 export interface Follower {
   tenantId: string;
   id: string;
@@ -68,14 +68,20 @@ function start(person: Follower): void {
   const name = sharedName(person);
   const shared = typeof BroadcastChannel !== "undefined" && navigator.locks ? new BroadcastChannel(name) : null;
   signal.addEventListener("abort", () => shared?.close(), { once: true });
+  /** Another tab followed: what it had not told yet is not known here. */
+  let after = false;
   const say = (message: unknown) => {
     if (!signal.aborted) shared?.postMessage(message);
   };
   shared?.addEventListener("message", ({ data }: MessageEvent) => {
     if (signal.aborted) return;
+    after = true;
     const up = (data as { live?: boolean } | null)?.live;
     othersUntil = up === false ? 0 : Date.now() + HEARD_MS;
-    if (up === undefined) tell(data as InboxEvent | null);
+    if (up !== undefined) return;
+    tell(data as InboxEvent | null);
+    // The tab that follows says so also when it was opened for other sites; and does not say which it was.
+    if (data === null) person.onRights();
   });
   const lead = async () => {
     othersUntil = 0;
@@ -87,6 +93,8 @@ function start(person: Follower): void {
           if (resumed) return say({ live: true });
           say(null);
           tell(null);
+          if (after) person.onRights();
+          after = false;
         },
         onEvent: (event) => {
           say(event);
@@ -111,7 +119,10 @@ function start(person: Follower): void {
     // Followed by another tab already: it says so only each minute.
     const held = await navigator.locks.query().then((q) => q.held?.some((l) => l.name === name) ?? false, () => false);
     if (signal.aborted) return;
-    if (held && !own) othersUntil = Math.max(othersUntil, Date.now() + HEARD_MS);
+    if (held && !own) {
+      after = true;
+      othersUntil = Math.max(othersUntil, Date.now() + HEARD_MS);
+    }
     await navigator.locks.request(name, { signal }, lead);
   })().catch(() => undefined);
 }
