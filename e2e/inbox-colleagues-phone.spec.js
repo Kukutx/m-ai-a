@@ -55,7 +55,7 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   expect(await row.locator(".ib-no").textContent()).toMatch(/^n\. \d+$/);
   await expect(row).toContainText("Da leggere");
   await expect(row).toContainText("Attende da");
-  for (const part of [".ib-no", ".ib-unread", ".ib-unanswered"]) {
+  for (const part of [".ib-no", ".ib-unread", ".ib-time"]) {
     expect(await row.locator(part).evaluate((el) => el.scrollWidth <= el.clientWidth + 1 || getComputedStyle(el).display === "inline"), part).toBe(true);
     expect(await inView(row.locator(part)), part).toBe(true);
   }
@@ -82,9 +82,18 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
       return document.elementsFromPoint(b.x + b.width / 2, b.y + b.height / 2).some((x) => el.contains(x));
     });
   const theirs = shownAt(page).locator(`.ib-item[data-id="${passed}"]`);
-  await expect(theirs.locator(".ib-mark")).toHaveText("Non aperta");
-  for (const part of [".ib-no", ".ib-by", ".ib-mark"]) expect(await drawn(theirs.locator(part)), part).toBe(true);
+  // Of a long name, what gives way is the name.
+  await expect(theirs.locator(".ib-mark")).toHaveText("Massimiliano Alessandro non l'ha aperta");
+  expect(await theirs.locator(".ib-mark > span").evaluateAll((els) => els.map((el) => el.scrollWidth <= el.clientWidth + 1))).toEqual([false, true]);
+  for (const part of [".ib-no", ".ib-mark", ".ib-mark > span:last-child", ".ib-time"]) expect(await drawn(theirs.locator(part)), part).toBe(true);
   for (const part of [".ib-no", ".ib-by", ".ib-unread"]) expect(await drawn(row.locator(part)), part).toBe(true);
+  // Opened, and a note on it for me: whose it is and the mark, side by side.
+  await withTestDatabase((sql) => sql`INSERT INTO operator_reads (user_id, conversation_id, tenant_id, read_at) SELECT assignee_id, id, tenant_id, now() FROM conversations WHERE id = ${passed}`);
+  const noted = await page.request.post(`/v1/admin/conversations/${passed}/notes`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { content: "Guarda tu?", mentionIds: [me] } });
+  expect(noted.ok(), await noted.text()).toBe(true);
+  await page.reload();
+  await expect(theirs.locator(".ib-mark")).toHaveText("Nota per te");
+  for (const part of [".ib-no", ".ib-by", ".ib-mark"]) expect(await drawn(theirs.locator(part)), part).toBe(true);
   expect(await fitsWidth(page)).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/#/inbox?tab=mine");
@@ -92,6 +101,11 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   await row.locator(".ib-open").click();
   await expect(shownAt(page).locator(".ib-conv")).toBeVisible();
   expect(await fitsWidth(page)).toBe(true);
+  // Scrolled, the row that stays still says which request it is and whose: two may have the same title.
+  const which = shownAt(page).locator(".ib-head-which");
+  await expect(which).toHaveText(new RegExp(`^${(await row.locator(".ib-no").textContent()).replace(".", "\\.")} · Tu$`));
+  await page.evaluate(() => scrollTo(0, document.scrollingElement.scrollHeight));
+  await expect(which).toBeInViewport({ ratio: 1 });
 
   // A note: its dialog shows the text, some colleagues and its button without scrolling the page.
   const noteButton = shownAt(page).getByRole("button", { name: "Nota interna" });
@@ -114,6 +128,9 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   await expect(note).toHaveCount(0);
   const card = shownAt(page).locator(".ib-internal");
   await expect(card).toContainText("Per Massimiliano Alessandro Quintavalle-Montefeltro");
+  // As tall as a finger.
+  const away = await card.getByRole("button", { name: /^Elimina la nota/ }).boundingBox();
+  expect(Math.min(away.width, away.height)).toBeGreaterThanOrEqual(43.5);
   expect(await fitsWidth(page)).toBe(true);
 
   // Passing it on: the last colleague can be reached, and the button stays in view.
@@ -121,10 +138,12 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   const move = page.getByRole("dialog", { name: "Trasferisci la richiesta" });
   const submit = move.getByRole("button", { name: "Trasferisci" });
   const last = move.getByRole("radio", { name: /^Collega 24/ });
+  // The window scrolls, not a box in it: no name is hidden where nothing says that there is more.
+  expect(await move.locator(".ib-people").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
   expect(await overlapping(move)).toEqual([]);
   await last.scrollIntoViewIfNeeded();
   await last.check();
-  await expect(move).toContainText("Passa subito a Collega 24");
+  await expect(move).toContainText("La richiesta passa subito a Collega 24.");
   expect(await inView(submit)).toBe(true);
   expect(await fitsWidth(page)).toBe(true);
   await expectAccessible(page, { include: "dialog" });

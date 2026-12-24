@@ -6,7 +6,7 @@ import { allowed, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { field } from "../lib/form.js";
 import { clock } from "../lib/saving.js";
-import { announce, api, busy, busySubmit, confirmAction, errorNotice, errorText, fmtDate, fmtElapsed, fmtNumber, formActions, guardUnsaved, h, modal, present, showError } from "../lib/ui.js";
+import { announce, api, busy, busySubmit, confirmAction, errorNotice, errorText, fmtDate, fmtNumber, formActions, guardUnsaved, h, modal, present, showError } from "../lib/ui.js";
 
 const at = (id) => `/conversations/${encodeURIComponent(id)}`;
 /** The most characters of a note, and the most colleagues it names (the server's own limits). */
@@ -71,6 +71,9 @@ export function noteCard(id, note, changed) {
   );
 }
 
+/** What a dialog with a note asks before the note is lost; what is only chosen in it is no change (`data-unsaved`). */
+export const noteLost = () => ({ ask: tx("Throw the note away?"), act: tx("Throw it away"), stay: tx("Keep writing") });
+
 /** «Internal note»: a text for the colleagues, and whom to alert. `done` after it was added. */
 export async function noteDialog(id, done) {
   const colleagues = await colleaguesOf(id).catch(() => []);
@@ -101,41 +104,64 @@ export async function noteDialog(id, done) {
     colleagues.length
       ? h(
           "fieldset",
-          { class: "box" },
+          { class: "box", "data-unsaved": "ignore" },
           h("legend", { text: tx("Alert (optional)") }),
           h("div", { class: "ib-people" }, colleagues.map((p, i) => colleagueOption(boxes[i], p))),
           h("p", { class: "hint", text: tx("Who has alerts on gets one, without the note's text; the others find the request marked in the list.") }),
         )
       : null,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add note") }), { msg }),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add note") }), { msg, saves: false }),
   );
   form.addEventListener("change", () => {
     const full = boxes.filter((b) => b.checked).length >= NOTE_MENTIONS_MAX;
     for (const b of boxes) b.disabled = full && !b.checked;
   });
-  const saved = guardUnsaved(form);
+  const saved = guardUnsaved(form, noteLost());
   const dlg = modal(tx("Internal note"), form);
 }
 
+/** Whether the request is one's own. */
+export const isMine = (c) => !!me?.id && c?.assignee?.id === me.id;
+
 /**
- * The marks of a request on its row, for the person who reads the list, in words: one badge at most (a note that names
- * them, else something they have not read, else one passed on and not opened yet), and how long the visitor has waited for
- * an answer while somebody has it: in minutes, then whole hours and days (the time to the minute is its tip). «Waiting»
- * is about the visitor, «to read» about oneself: of what a colleague has read nothing is said, but for «not opened», which
- * says by itself that nobody answers. They go on the row's second line, so that no mark makes a row taller.
+ * Who has a request, as its row and its header say it: «You», else the name visitors see. Where a colleague goes by the
+ * same name (the server then sends the whole one), with the surname's initial.
  */
-export function rowMarks(c, now = Date.now()) {
-  const HOUR = 3_600_000;
-  const waited = c.unansweredSince ? now - Date.parse(c.unansweredSince) : 0;
-  const since = waited >= 60_000 ? tx("Waiting for an answer since {0}", fmtDate(c.unansweredSince)) : null;
-  const notOpened = !c.mentioned && !c.unread && c.passed && !c.passed.opened;
-  const mark = c.mentioned
-    ? h("span", { class: "badge ib-mark ib-mention", text: tx("Note for you") })
-    : c.unread
-      ? h("span", { class: "badge ib-mark ib-unread", text: tx("To read") })
-      : notOpened
-        ? h("span", { class: "badge ib-mark ib-unopened", title: present(c.passed.by ? tx("Passed by {0}", c.passed.by) : null, since).join(" · "), text: tx("Not opened yet") })
-        : null;
-  const waits = since && !notOpened ? h("span", { class: "ib-unanswered", title: since, text: tx("Waiting for {0}", fmtElapsed(waited < HOUR ? waited : waited - (waited % HOUR))) }) : null;
-  return present(mark, waits);
+export function holderName(c) {
+  const a = c.assignee;
+  if (isMine(c)) return tx("You");
+  if (!a?.name) return tx("person");
+  const said = a.name.toLocaleLowerCase().split(/\s+/);
+  const surname = a.fullName?.split(/\s+/).find((word) => word && !said.includes(word.toLocaleLowerCase()));
+  return surname ? `${a.name} ${[...surname][0].toLocaleUpperCase()}.` : a.name;
+}
+
+/** How long, in ms, the visitor has waited for an answer while somebody has the request; null: nothing waits, or for less than a minute. */
+export function answerWait(c) {
+  const ms = c.unansweredSince ? Date.now() - Date.parse(c.unansweredSince) : 0;
+  return ms >= 60_000 ? ms : null;
+}
+
+/** Whether a colleague has the request from somebody else and has not opened it: its mark then names them. */
+export const notOpened = (c) => !!c.passed && !c.passed.opened;
+
+/**
+ * The mark of a request on its row, for the person who reads the list, in words; null: none. One at most: passed to them
+ * and not opened, a note that names them, something they have not read, or passed to a colleague who has not opened it. Of
+ * what a colleague has read nothing else is said. It goes on the row's second line, so that it makes no row taller.
+ */
+export function rowMark(c) {
+  if (notOpened(c) && isMine(c)) return h("span", { class: "badge ib-mark ib-handed", text: c.passed.by ? tx("Passed by {0}", c.passed.by) : tx("Passed to you") });
+  if (c.mentioned) return h("span", { class: "badge ib-mark ib-mention", text: tx("Note for you") });
+  if (c.unread) return h("span", { class: "badge ib-mark ib-unread", text: tx("To read") });
+  if (!notOpened(c)) return null;
+  // The name gives way where the line is short, never what is said of them.
+  const [before, after] = tx("{0} has not opened it").split("{0}");
+  return h(
+    "span",
+    { class: "badge as-is ib-mark ib-unopened", title: present(c.assignee?.fullName ?? c.assignee?.name, c.passed.by ? tx("Passed by {0}", c.passed.by) : null).join(" · ") },
+    before ? h("span", { text: before }) : null,
+    h("span", { class: "ib-who", dir: "auto", text: holderName(c) }),
+    after ? h("span", { text: after }) : null,
+  );
 }

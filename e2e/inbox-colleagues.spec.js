@@ -89,15 +89,14 @@ test("a request is told by its number, passes to a colleague with a note, and th
     await dialog.getByRole("button", { name: "Trasferisci" }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole("radio", { name: new RegExp(`^${brunoIs}`) }).check();
-    await expect(dialog.getByRole("status")).toContainText(`Passa subito a ${brunoIs}`);
+    await expect(dialog.getByRole("status")).toContainText(`La richiesta passa subito a ${brunoIs}. Chi ha scritto vede il suo nome.`);
     await dialog.getByLabel("Nota (facoltativa)").fill("Ha già il modulo firmato.");
     await expectAccessible(page, { include: "dialog" });
     await dialog.getByRole("button", { name: "Trasferisci" }).click();
 
     // The one who passed it sees whose it is now, and that it is not open yet.
     await expect(page).toHaveURL(/tab=active/);
-    await expect(row.locator(".ib-by")).toHaveText("Bruno");
-    await expect(row.locator(".ib-line2")).toContainText("Non aperta");
+    await expect(row.locator(".ib-line2")).toContainText("Bruno non l'ha aperta");
     // The note among the messages, where the header is short; on a wide screen in the header, said once.
     const [passed, onTop] = [shownAt(page).locator(".ib-thread .ib-passed"), shownAt(page).locator(".ib-team-note:visible")];
     await expect(passed).toContainText(`${annaIs} l'ha passata a ${brunoIs}`);
@@ -109,9 +108,9 @@ test("a request is told by its number, passes to a colleague with a note, and th
     await expect(passed).toBeHidden();
     await page.setViewportSize({ width: 1440, height: 860 });
 
-    // Their own list has it, to read; opened, neither list says so any more.
+    // Their own list says who passed it; opened, neither list says so any more.
     await open(bruno, "#/inbox?tab=mine");
-    await expect(rowOf(bruno, "Rinnovo della carta d'identità").locator(".ib-line2")).toContainText("Da leggere");
+    await expect(rowOf(bruno, "Rinnovo della carta d'identità").locator(".ib-line2")).toContainText(`Passata da ${annaIs}`);
     await expectAccessible(bruno, { include: ".ib-page" });
     const read = bruno.waitForResponse((r) => r.url().endsWith("/v1/admin/me/reads") && r.ok());
     await rowOf(bruno, "Rinnovo della carta d'identità").locator(".ib-open").click();
@@ -120,9 +119,10 @@ test("a request is told by its number, passes to a colleague with a note, and th
     await bruno.bringToFront();
     await read;
     await readAgain(page);
-    await expect(row).not.toContainText("Non aperta");
+    await expect(row).not.toContainText("non l'ha aperta");
+    await expect(row.locator(".ib-by")).toHaveText("Bruno");
     await readAgain(bruno);
-    await expect(rowOf(bruno, "Rinnovo della carta d'identità")).not.toContainText("Da leggere");
+    await expect(rowOf(bruno, "Rinnovo della carta d'identità")).not.toContainText(/Da leggere|Passata da/);
   } finally {
     await other.close();
   }
@@ -240,7 +240,7 @@ test("a request in charge says how long the person has waited for an answer, and
   const row = rowOf(page, "Iscrizione all'asilo nido");
   await expect(row).toContainText("Da leggere");
   await expect(row).toContainText("Attende da 9 min");
-  await expect(row.locator(".ib-unanswered")).toHaveAttribute("title", /^Attende una risposta dal \d/);
+  await expect(row.locator(".ib-time")).toHaveAttribute("title", /^Attende una risposta dal \d/);
   await expect(rowOf(page, "Cambio del medico")).not.toContainText("Attende da");
   await expect(rowOf(page, "Cambio del medico")).not.toContainText("Da leggere");
   // The marks make no row taller.

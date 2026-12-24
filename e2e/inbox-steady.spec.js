@@ -214,7 +214,7 @@ test("what a colleague changes while one writes is said over the messages: the h
     await watch(page, PLACES);
     await change(cid, { mode: "human", assignee_id: made.colleague, assignee_name: "Collega", assigned_at: new Date() });
     const notice = shown.locator(".ib-stale");
-    await expect(notice, `${size.width}`).toContainText("Nel frattempo questa conversazione è cambiata", { timeout: 20_000 });
+    await expect(notice, `${size.width}`).toContainText("Nel frattempo Collega ha preso in carico la richiesta.", { timeout: 20_000 });
     await expect(notice).toBeInViewport({ ratio: 1 });
     await page.waitForTimeout(300);
     const was = await seen(page);

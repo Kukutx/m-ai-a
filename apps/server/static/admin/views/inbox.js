@@ -16,10 +16,11 @@ import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
 import { passedNotes, teamEventsOf, teamHistory, teamWords, transferDialog } from "./teams.js";
-import { noteCard, noteDialog, notesOf, readsNotes, rowMarks } from "./inboxNotes.js";
+import { answerWait, holderName, isMine, noteCard, noteDialog, notesOf, readsNotes, rowMark } from "./inboxNotes.js";
 import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personAddress, personLabel, personText, windowBar, windowOpen, windowUntil } from "./channels.js";
 import { INBOX_LAST, quickReplies } from "./replies.js";
 import { mailReplyButton, mailReplyMark } from "./inboxMailReply.js";
+import { keepSendInRow } from "./inboxTools.js";
 import { onIdentityChange } from "../lib/session.js";
 import { filterPanel } from "../lib/filters.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
@@ -46,6 +47,8 @@ const VIEWS = (hours) => [
 
 /** Conversations per request (the API takes up to 200). */
 const PAGE = 100;
+/** The longest a wait gets before it is told in days (fmtElapsed): the room it keeps on its row. */
+const LONGEST_WAIT = fmtElapsed((23 * 60 + 59) * 60_000);
 
 /** Why no draft could be written (409 `details.reason`). */
 const DRAFT_PROBLEMS = () => ({
@@ -97,11 +100,19 @@ export const repeats = (reason, title) => {
 
 /**
  * What changed in the open conversation while it was shown (1.0.47), said above it. Ended with nobody joining: a reply
- * still reaches the person, on a messaging channel there, on a website while their chat is open. Else someone took it
- * over, handed it back or resolved it.
+ * still reaches the person, on a messaging channel there, on a website while their chat is open. Else the one thing that
+ * happened, with the name of whoever has it now; `before`: the request as the page shows it.
  */
-export function changedText(latest, ended) {
-  if (!ended) return tx("This conversation changed meanwhile: someone took it over, handed it back or resolved it.");
+export function changedText(latest, ended, before = null) {
+  // Closed by somebody on the team: it did not end with nobody joining.
+  if (latest.handoffEnded === "resolved") return latest.handoffResolvedBy ? tx("{0} resolved the request meanwhile.", latest.handoffResolvedBy) : tx("The request was resolved meanwhile.");
+  if (!ended) {
+    if (latest.mode === "human" && isMine(latest)) return tx("The request is in your charge now.");
+    if (latest.mode === "human" && latest.assignee?.name)
+      return before?.mode === "human" ? tx("The request is now in the charge of {0}.", holderName(latest)) : tx("{0} took the request over meanwhile.", holderName(latest));
+    if (latest.waitingSince && before?.mode === "human") return tx("The request is waiting again: nobody is in charge of it.");
+    return tx("This conversation changed meanwhile: someone took it over, handed it back or resolved it.");
+  }
   return latest.channel
     ? tx("The request ended meanwhile with nobody joining. You can still reply {0}.", onChannel(latest.channel.provider))
     : tx("The request ended meanwhile with nobody joining. A reply still reaches the person while their chat is open.");
@@ -521,6 +532,8 @@ export async function inbox(main) {
   const running = { acts: 0, changed: false };
   const own = {
     tell: () => {},
+    // What somebody else changed meanwhile, for the open request's header (conversationPane).
+    now: () => {},
     get acts() {
       return running.acts;
     },
@@ -933,10 +946,17 @@ export async function inbox(main) {
       check.setAttribute("aria-label", tx("Select: {0}", titleText(c)));
       check.disabled = gone.has(c.id);
     }
-    // In the waiting views, how long the request has waited (see waitedSince); elsewhere, the last activity.
+    // In the waiting views, how long the request has waited (see waitedSince); elsewhere, while somebody has it, how long
+    // the person has waited for an answer, else the last activity.
     const since = (view.id === "waiting" || view.id === "unanswered") && c.waitingSince ? waitedSince(c) : null;
-    const age = since ? Date.now() - Date.parse(since) : null;
-    const time = since ? fmtElapsed(age) : shortWhen(c.updatedAt);
+    const waits = since ? null : answerWait(c);
+    const age = since ? Date.now() - Date.parse(since) : waits;
+    const time = age !== null ? fmtElapsed(age) : shortWhen(c.updatedAt);
+    const timeTip = since
+      ? tx("Waiting since {0}", fmtDate(since))
+      : waits
+        ? `${tx("Waiting for an answer since {0}", fmtDate(c.unansweredSince))} · ${tx("Last activity")}: ${fmtDate(c.updatedAt)}`
+        : [fmtDate(c.updatedAt), waitedText(c)].filter(Boolean).join(" · ");
     // In the list's short form (a time today, a day this year), as the row's time: with who closed it, the whole date
     // would be cut; the whole text is its tip.
     const ended = since ? null : endedText(c, shortWhen);
@@ -955,8 +975,12 @@ export async function inbox(main) {
     // Two rows with the same title: who asked before the reason, where it is known.
     const asker = reason && !person && c.subjectKind !== "anonymous" && twins.has(titleText(c)) ? subjectText(c) : null;
     const second = [asker, reason ?? (person ? titleText(c) : subjectText(c))].filter(Boolean).join(" · ");
-    const marks = rowMarks(c);
-    const key = JSON.stringify([c.requestNumber ?? null, marks.map((m) => m.textContent), endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
+    const mark = rowMark(c);
+    // Who handles it, or how it ended while it was open here, before what was asked: on a line of its own it would make the
+    // row taller than the others, and the rows under it would move. Not in Mine, where it is always you, nor beside a mark
+    // that names them.
+    const holder = c.mode === "human" && view.id !== "mine" && !mark?.matches(".ib-unopened") ? holderName(c) : null;
+    const key = JSON.stringify([c.requestNumber ?? null, mark?.textContent, mark?.title, holder, c.assignee?.fullName, timeTip, endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       const line1 = h(
@@ -965,7 +989,13 @@ export async function inbox(main) {
         // Two lines, then «…»: the whole text is its tip.
         // A person on a channel with no name: «Person on Telegram», and their id in the tip.
         h("span", { class: "ib-title", dir: "auto", title: person && personAddress(c.channel) && personAddress(c.channel) !== title ? `${title} · ${personAddress(c.channel)}` : title, text: title }),
-        h("span", { class: `ib-time${age !== null && age > staleMs ? " late" : ""}`, title: since ? tx("Waiting since {0}", fmtDate(since)) : [fmtDate(c.updatedAt), waitedText(c)].filter(Boolean).join(" · "), text: time }),
+        // Where the wait takes the last activity's place, and grows, it keeps the room of the longest one: the title beside
+        // it never wraps anew.
+        h(
+          "span",
+          { class: `ib-time${waits ? " waits" : ""}${age !== null && age > staleMs ? " late" : ""}`, title: timeTip, "data-widest": view.id === "mine" || view.id === "active" ? LONGEST_WAIT : null },
+          waits ? [h("span", { class: "sr-only", text: tx("Waiting for {0}", time) }), h("span", { "aria-hidden": "true", text: time })] : time,
+        ),
       );
       const line2 = h(
         "span",
@@ -973,12 +1003,10 @@ export async function inbox(main) {
         { class: "ib-line2", dir: "auto", title: reason || c.channel || c.subjectKind !== "anonymous" ? second : `${second} · ${c.subjectId}` },
         // Its number, as colleagues say it: first, so that it is never cut.
         c.requestNumber ? [h("span", { class: "ib-no", text: numberText(c.requestNumber) }), " "] : null,
-        // Who handles it, or how it ended while it was open here, before what was asked: on a line of its own it would make
-        // the row taller than the others, and the rows under it would move. Not in Mine, where it is always you.
-        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok as-is ib-by", dir: "auto", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
+        // One's own filled, a colleague's by name: told apart before they are read.
+        holder ? h("span", { class: `badge as-is ib-by ${isMine(c) ? "ib-own" : "ok"}`, dir: "auto", title: c.assignee?.fullName ?? c.assignee?.name ?? holder, text: holder }) : null,
         endsHere ? h("span", { class: `${endedBadge(c)} ib-by`, title: endedText(c), text: ended }) : null,
-        // What waits for me and how long the person has waited, for the same reason (inboxNotes.js).
-        marks.flatMap((m) => [m, m.matches(".badge") ? null : " · "]),
+        mark,
         // The channel's mark before what they asked: the name above keeps the whole width.
         c.channel ? h("span", { class: "ib-chan", text: channelName(c.channel.provider) }) : null,
         second,
@@ -1433,8 +1461,14 @@ export async function inbox(main) {
   // current by the refresh. One link, its address changed in place: the focus stays on it across refreshes.
   const oldestLink = h("a", { class: "btn primary", onclick: () => wantFocus("heading"), text: tx("Open the one waiting longest") });
   const oldestSlot = h("p", { class: "ib-oldest" }, oldestLink);
+  const longestWait = () => {
+    if (view.id === "waiting" || view.id === "unanswered") return items[0];
+    // Requests somebody has go by their last change: here the one whose person waits longest, once the list is read whole.
+    if ((view.id !== "mine" && view.id !== "active") || cursor) return null;
+    return items.filter((c) => !gone.has(c.id) && answerWait(c)).sort((a, b) => Date.parse(a.unansweredSince) - Date.parse(b.unansweredSince))[0];
+  };
   const drawOldest = () => {
-    const oldest = !openId && (view.id === "waiting" || view.id === "unanswered") ? items[0] : null;
+    const oldest = openId ? null : longestWait();
     if (oldest) oldestLink.href = hrefOf({ c: oldest.id });
     oldestSlot.hidden = !oldest;
   };
@@ -1470,6 +1504,7 @@ export async function inbox(main) {
   let stale = null;
   // What the page shows of the request, or was told and put away.
   let told = conv && stateOf(conv);
+  let shownAs = conv;
   /**
    * The open request changed (taken over, handed back, resolved, the wait ended): drawn again when nobody is working on
    * the page, else said above it with a way to the latest. Asked by the list's refresh and, at once, by the open
@@ -1498,7 +1533,8 @@ export async function inbox(main) {
     }
     // Ended with nobody joining (1.0.47): on a website a reply still reaches the person while their chat is open; on
     // a messaging channel it goes out there, as the line above the reply box says.
-    const said = changedText(latest, latest.handoffEnded !== conv.handoffEnded && endedText(latest));
+    const said = changedText(latest, latest.handoffEnded !== conv.handoffEnded && endedText(latest), shownAs);
+    own.now(latest);
     // Under the header, over the messages: nothing on the page moves (inbox.css).
     stale = h(
       "div",
@@ -1514,7 +1550,7 @@ export async function inbox(main) {
           route();
         },
       }),
-      h("button", { class: "ib-x", type: "button", "aria-label": tx("Close"), title: tx("Close"), text: "×", onclick: () => (stale.remove(), (stale = null), (told = stateOf(latest))) }),
+      h("button", { class: "ib-x", type: "button", "aria-label": tx("Close"), title: tx("Close"), text: "×", onclick: () => (stale.remove(), (stale = null), (told = stateOf(latest)), (shownAs = latest)) }),
     );
     (pane.querySelector(".ib-head-top") ?? pane).append(stale);
     return false;
@@ -2229,7 +2265,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     let who = typeof err.details?.assignee === "string" ? err.details.assignee : null;
     // Older servers give no reason: read who has it.
     if (!who && !reason) who = (await api("GET", `/conversations/${id}`)).assignee?.name ?? null;
-    if (!(await confirmAction(ask(tx("{0} is already handling this conversation. Take it over anyway?"), who || tx("Someone else")), tx("Take over anyway"), { danger: false }))) return false;
+    if (!(await confirmAction(ask(tx("{0} is already handling this conversation. Take it over anyway?"), who || tx("Someone else")), tx("Take over anyway"), { advised: false }))) return false;
     await api("POST", `/conversations/${id}/assign`, { force: true });
     return true;
   };
@@ -2243,6 +2279,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const from = fromText(ctx.src, state);
   // Opened from the list or after a send, the focus comes here (focusNext): screen readers start at the heading.
   const heading = h("h2", { dir: "auto", tabindex: "-1", text: titleText(state) });
+  // On a phone the row that stays says also which request it is and whose, as two may have the same title. The lines that
+  // scroll say it too: screen readers read it there.
+  const which = (c) => [c?.requestNumber ? numberText(c.requestNumber) : null, c?.mode === "human" ? holderName(c) : null].filter(Boolean).join(" · ");
+  const whichPart = h("p", { class: "ib-head-which", dir: "auto", "aria-hidden": "true", text: which(state) });
   // Who asks, whole, then where from (channel · assistant); then how long they have waited and why, the wait first:
   // a line each, so the messages keep their room on a laptop; «Show all» opens both whole when either is cut.
   const asker = provider ? personText(state.channel, from) : subjectText(state);
@@ -2251,6 +2291,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // The wait, then the reason in its own direction (an Arabic reason starts at the right and is cut at its end).
   const wait = waitState(state);
   const waitPart = wait ? h("span", { class: "ib-head-wait", text: wait }) : null;
+  const statusPart = h("span", { text: wait });
   const reasonPart = state?.handoffReason ? h("span", { class: "ib-head-reason", dir: "auto", text: maskedText(state.handoffReason) }) : null;
   const whyLine = waitPart || reasonPart ? h("div", { class: "ib-head-why" }, waitPart, waitPart && reasonPart ? " " : null, reasonPart) : null;
   const person = h("span", { class: "ib-head-person", text: asker });
@@ -2308,7 +2349,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       ...detail(tx("Who asks"), asker, address ? h("div", { class: "muted", dir: "ltr", text: address }) : null),
       ...detail(tx("Channel"), siteLabel ? siteDot(state.widgetId) : null, siteLabel),
       ...detail(tx("Assistant"), asstLabel),
-      ...detail(tx("Status"), waitState(state)),
+      ...detail(tx("Status"), wait ? statusPart : null),
       ...(grouped ? detail(teamWords().one, state?.team?.name ?? teamWords().none) : []),
       ...detail(tx("Reason"), state?.handoffReason ? maskedText(state.handoffReason) : null),
     ),
@@ -2324,7 +2365,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     h("button", {
       class: reopens ? "btn" : "btn primary",
       type: "button",
-      "data-other": reopens ? undefined : tx("Hand back"),
+      "data-other": reopens ? undefined : tx("To assistant"),
       text: reopens ? tx("Reopen") : tx("Take over"),
       title: reopens ? tx("The request opens again, handled by you.") : undefined,
       onclick: (e) => {
@@ -2373,7 +2414,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         onclick: (e) => press(e.currentTarget, release(false), "waiting"),
       },
       h("span", { class: "ib-long", text: tx("Hand back to assistant") }),
-      h("span", { class: "ib-short", text: tx("Hand back") }),
+      h("span", { class: "ib-short", text: tx("To assistant") }),
     );
   // Taken over, the conversation stays open (in Mine) with the focus in the reply box, as after a reply. Handled by a
   // person, the main action closes it; waiting, it is taking it over (a request resolved can only be taken over again).
@@ -2400,7 +2441,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       onclick: (e) =>
         busy(e.currentTarget, async () => {
           if (own.acts || own.changed) return;
-          await transferDialog(state, (person) => (checkWaitingNow(), redraw(person ? "active" : "waiting")), moving, provider ? windowUntil(provider, chan?.window) : null);
+          // Moved, the focus goes to the request's title: the button that opened the window is gone.
+          await transferDialog(state, (person) => (checkWaitingNow(), person === undefined || wantFocus("heading"), redraw(person ? "active" : "waiting")), moving, provider ? windowUntil(provider, chan?.window) : null);
         }),
     });
   const moves = canReply && openRequest && (me?.teams?.count || me?.colleagues) ? [transferButton()] : [];
@@ -2415,6 +2457,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // While one's own action is on its way the others would do nothing: off until the page shows what it changed.
   own.tell = () => {
     for (const b of allButtons) if (!b.hasAttribute("aria-busy")) b.disabled = own.acts > 0 || own.changed;
+  };
+  // Somebody else changed it meanwhile, and what is being written here keeps the page as it is (checkOnce): the header says
+  // how it is now, and taking it over is no longer what one is asked to do.
+  own.now = (latest) => {
+    for (const part of [waitPart, statusPart]) if (part && waitState(latest)) part.textContent = waitState(latest);
+    whichPart.textContent = which(latest);
+    taking?.classList.toggle("ib-taken", latest.mode === "human" && !isMine(latest));
   };
   mainButton?.classList.add("ib-main");
   // Under the buttons, who the person will meet before taking over: the name of My account, changed in a dialog
@@ -2433,7 +2482,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       "div",
       { class: "ib-head-top" },
       h("a", { class: "btn ghost ib-back", href: "#", "aria-label": tx("Requests"), onclick: (e) => (e.preventDefault(), ctx.back()) }, icon("back"), h("span", { class: "ib-back-text", text: tx("Requests") })),
-      heading,
+      h("div", { class: "ib-head-title" }, heading, whichPart),
       actionsBox,
     ),
     rest,
@@ -2477,6 +2526,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     class: "btn ghost ib-tool",
     type: "button",
     "aria-label": tx("Draft with AI"),
+    title: tx("Draft with AI"),
     onclick: async () => {
       if (input.value.trim() && !(await confirmAction(tx("Replace what you have written with a draft?"), tx("Replace"), { danger: false }))) return;
       draftButton.disabled = true;
@@ -2600,7 +2650,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         input,
         replies?.picker,
         draftNote,
-        h(
+        keepSendInRow(h(
           "div",
           { class: "ib-tools" },
           replies?.button,
@@ -2621,10 +2671,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             },
           }),
           // For the colleagues, in a dialog of its own: never from this box, whose text goes to the person.
-          h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Internal note"), title: tx("Only colleagues read it, never the person who wrote."), onclick: (e) => busy(e.currentTarget, () => noteDialog(id, noteAdded)) }, icon("document"), h("span", { class: "ib-tool-text", text: tx("Internal note") })),
+          h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Internal note"), title: `${tx("Internal note")}\n${tx("Only colleagues read it, never the person who wrote.")}`, onclick: (e) => busy(e.currentTarget, () => noteDialog(id, noteAdded)) }, icon("document"), h("span", { class: "ib-tool-text", text: tx("Internal note") })),
           sendHint,
           h("button", { class: "btn primary", type: "submit", text: tx("Send") }),
-        ),
+        )),
       )
     : null;
   if (form) {

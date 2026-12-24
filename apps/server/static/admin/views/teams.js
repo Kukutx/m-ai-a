@@ -10,7 +10,7 @@ import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice,
 import { check, field, narrow, row } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { DAY_KEYS, savedRanges, stateOf, weekBox, whenText, zoneSelect } from "./hours.js";
-import { colleagueOption, colleaguesOf } from "./inboxNotes.js";
+import { colleagueOption, colleaguesOf, noteLost } from "./inboxNotes.js";
 
 /** The console's words for groups, by the organization's choice: offices or groups. */
 export function teamWords(label = me?.teams?.label) {
@@ -377,13 +377,30 @@ export async function transferDialog(conv, done, move = (send) => send(), until 
   const queues = [...list.teams.map((t) => ({ id: t.id, name: t.name, open: t.status.open })), { id: null, name: tx("General queue"), open: true }].filter((t) => t.id !== current);
   const colleagues = people.filter((p) => p.id !== conv.assignee?.id);
   const options = [...queues.map((t) => ({ ...t, body: { teamId: t.id } })), ...colleagues.map((p) => ({ ...p, person: true, body: { userId: p.id } }))];
-  // The first group, as before; a colleague is never chosen for one.
-  const radios = options.map((o, i) => h("input", { type: "radio", name: "to", value: String(i), required: true, checked: i === 0 && !o.person }));
+  // None chosen for one: a press too many would send it to the first.
+  const radios = options.map((o, i) => h("input", { type: "radio", name: "to", value: String(i), required: true }));
   const picked = () => options[radios.findIndex((r) => r.checked)];
   const note = h("textarea", { name: "note", rows: 3, maxlength: 500, dir: "auto" });
   const msg = h("div");
-  /** What becomes of the request with the choice made. */
-  const what = h("div");
+  /** What becomes of the request with the choice made; until then, what to do. */
+  const words = (to) =>
+    !to
+      ? tx("Choose who gets it.")
+      : !to.person
+        ? conv.mode === "human"
+          ? tx("The request leaves you and waits in that queue. The person who wrote is told it was passed on.")
+          : tx("The request moves to that queue and goes on waiting.")
+        : present(
+            tx("The request goes to {0} at once. The person who wrote sees their name.", to.name),
+            to.state === "away"
+              ? tx("They show as away now: until they open it, the list says that they have not.")
+              : to.state === "available"
+                ? null
+                : tx("They are not connected now: until they open it, the list says that they have not."),
+          ).join(" ");
+  // The place of the longest one from the start, so that a choice moves neither the note nor the buttons.
+  const longest = [null, ...options].map(words).reduce((a, b) => (b.length > a.length ? b : a));
+  const what = h("div", { class: "ib-outcome" });
   const form = h(
     "form",
     {
@@ -417,7 +434,7 @@ export async function transferDialog(conv, done, move = (send) => send(), until 
     options.length
       ? h(
           "fieldset",
-          { class: "box" },
+          { class: "box", "data-unsaved": "ignore" },
           h("legend", { text: tx("Pass it to") }),
           queues.map((t, i) => h("label", { class: "check" }, radios[i], h("span", {}, h("span", { dir: "auto", text: t.name }), t.open ? null : h("span", { class: "muted small", text: ` · ${tx("Not available now")}` })))),
           // Named only beside groups: alone they need no heading.
@@ -425,22 +442,14 @@ export async function transferDialog(conv, done, move = (send) => send(), until 
         )
       : notice(tx("Nobody else can answer requests of this channel.")),
     field(tx("Note (optional)"), note, tx("For the people who get it, e.g. what was already checked. People who write do not see it.")),
-    what,
+    options.length ? what : null,
     until ? h("p", { class: "hint", text: until }) : null,
-    formActions(h("button", { class: "btn primary", type: "submit", disabled: !options.length, text: tx("Transfer") }), { msg }),
+    formActions(h("button", { class: "btn primary", type: "submit", disabled: !options.length, text: tx("Transfer") }), { msg, saves: false }),
   );
-  const say = () => {
-    const to = picked();
-    const words = to?.person
-      ? [tx("{0} has it at once, and the person who wrote reads who answers now.", to.name), to.state === "available" ? null : tx("They are not at the console now: until they open it, the list says «Not opened yet».")]
-      : to && conv.mode === "human"
-        ? [tx("The request leaves you and waits in that queue. The person who wrote is told it was passed on.")]
-        : [];
-    what.replaceChildren(...(words.length ? [notice(present(...words).join(" "))] : []));
-  };
+  const say = () => what.replaceChildren(h("div", { class: "notice", "aria-hidden": "true", text: longest }), notice(words(picked())));
   form.addEventListener("change", say);
   say();
-  const saved = guardUnsaved(form);
+  const saved = guardUnsaved(form, noteLost());
   const dlg = modal(tx("Transfer the request"), form);
 }
 

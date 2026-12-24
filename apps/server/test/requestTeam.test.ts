@@ -92,7 +92,7 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
     return { id, key: k.key, widgetId: w.widget.id, assistantId: a.id };
   };
   const person = async (name: string, role = "agent", o: { org?: Org; sites?: string[] | null } = {}): Promise<Person> => {
-    const u = await createUser(sql, (o.org ?? org).id, { email: `${name.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}@example.org`, name, role: role as "agent", widgetScope: o.sites ?? null });
+    const u = await createUser(sql, (o.org ?? org).id, { email: `${name.toLowerCase().replace(/\s+/g, "-")}-${Math.random().toString(36).slice(2, 8)}@example.org`, name, role: role as "agent", widgetScope: o.sites ?? null });
     return { id: u!.id, name, token: (await redeemLoginCode(sql, await createLoginCode(sql, u!.id), 1, { ip: null, userAgent: null }))!.token };
   };
   /** Alerts on at this person's computer: their pushes reach the test's push service. */
@@ -826,6 +826,22 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         expect(unansweredSince && Math.round((Date.now() - Date.parse(unansweredSince)) / 36e5)).toBe(hours);
         expect((await listed(v.conv, org.key))!.unansweredSince).toBe(unansweredSince);
       });
+    });
+
+    it("says the whole name of who has it only where a colleague goes by the same one, in the same organization", async () => {
+      const [first, second, anna] = [await person("Marco Rossi"), await person("Marco Bianchi"), await person("Anna Verdi")];
+      const [hers, his] = [await inCharge(anna), await inCharge(first)];
+      for (const read of [(conv: string) => shown(conv), (conv: string) => listed(conv, anna.token)]) {
+        expect((await read(his.conv))!.assignee).toEqual({ id: first.id, name: "Marco", fullName: "Marco Rossi" });
+        expect((await read(hers.conv))!.assignee).toEqual({ id: anna.id, name: "Anna" });
+      }
+      // The name set for visitors counts, not the account's; a colleague who may no longer sign in does not, nor another organization's.
+      await sql`UPDATE console_users SET public_name = 'Sportello' WHERE id = ${second.id}`;
+      expect((await shown(his.conv)).assignee).toEqual({ id: first.id, name: "Marco" });
+      await sql`UPDATE console_users SET public_name = NULL, disabled = true WHERE id = ${second.id}`;
+      expect((await shown(his.conv)).assignee).toEqual({ id: first.id, name: "Marco" });
+      await person("Marco Neri", "agent", { org: await organization("Ente vicino") });
+      expect((await shown(his.conv)).assignee).toEqual({ id: first.id, name: "Marco" });
     });
 
     it("tells only the person who has it that there is something they have not read", async () => {

@@ -2933,8 +2933,11 @@ export const AdminConversation = z.object({
    */
   handoffNotifiedAt: Timestamp.nullable().optional(),
   mode: z.enum(["assistant", "human"]).optional(),
-  /** The person handling the conversation in `human` mode. */
-  assignee: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
+  /**
+   * The person handling the conversation in `human` mode: `name` is the one visitors see, `fullName` the one of their
+   * account, only where a colleague goes by the same `name`.
+   */
+  assignee: z.object({ id: Id.nullable(), name: z.string(), fullName: z.string().optional() }).nullable().optional(),
   /**
    * How the request is handled, as read now (1.0.55): an opaque token that every take-over (forced, by a key, or by the
    * same person again), hand-back, close and new request changes. Send it back as the release's `ifAssignment`.

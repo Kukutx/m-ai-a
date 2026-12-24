@@ -1732,7 +1732,8 @@ export const WAIT_KEPT = `moved_at = now(), waits_since = coalesce(${waitsSince(
 /**
  * What the team sees of a request on conversation `table`: its number (request_number), since when the visitor has waited
  * for an answer while a person handles it (unanswered_since; null: nothing waits), and, when a colleague passed it to that
- * person, who did and whether they opened it or answered since (passed). Never read for visitors.
+ * person, who did and whether they opened it or answered since (passed); and the whole name of who handles it, only where
+ * a colleague goes by the name visitors see (assignee_account): two called Marco. Never read for visitors.
  * The greeting a take-over sends by itself answers nothing.
  */
 export const requestColumns = (table: string) => `
@@ -1743,7 +1744,12 @@ export const requestColumns = (table: string) => `
       EXISTS (SELECT 1 FROM operator_reads o WHERE o.user_id = ${table}.assignee_id AND o.conversation_id = ${table}.id AND o.read_at >= date_trunc('milliseconds', ${table}.assigned_at))
       OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'assistant' AND m.author_name IS NOT NULL AND m.created_at > ${table}.assigned_at))
     FROM team_events e WHERE e.tenant_id = ${table}.tenant_id AND e.conversation_id = ${table}.id AND e.created_at = ${table}.assigned_at AND e.kind = 'passed' AND e.to_user_id = ${table}.assignee_id LIMIT 1
-  ) END AS passed`;
+  ) END AS passed,
+  CASE WHEN ${table}.mode = 'human' THEN (
+    SELECT u.name FROM console_users u WHERE u.tenant_id = ${table}.tenant_id AND u.id = ${table}.assignee_id AND EXISTS (
+      SELECT 1 FROM console_users o WHERE o.tenant_id = u.tenant_id AND o.id <> u.id AND NOT o.disabled
+        AND strpos(' ' || lower(coalesce(nullif(btrim(o.public_name), ''), o.name)) || ' ', ' ' || lower(btrim(${table}.assignee_name)) || ' ') > 0)
+  ) END AS assignee_account`;
 
 /** A request's number in its organization (migration 109); null: no request yet. */
 export async function requestNumberOf(sql: Tx, conversationId: string): Promise<number | null> {
@@ -1777,6 +1783,7 @@ export type RequestColumns = {
   request_number?: number | null;
   unanswered_since?: Date | null;
   passed?: { by: string | null; opened: boolean } | null;
+  assignee_account?: string | null;
   mentioned?: boolean;
   unread?: boolean;
 };
@@ -1820,7 +1827,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffAskedAt: isoOrNull(askedAt(r)),
   handoffNotifiedAt: isoOrNull(r.handoff_notified_at ?? null),
   mode: r.mode,
-  assignee: r.mode === "human" ? { id: r.assignee_id, name: r.assignee_name ?? "" } : null,
+  assignee: r.mode === "human" ? { id: r.assignee_id, name: r.assignee_name ?? "", ...(r.assignee_account ? { fullName: r.assignee_account } : {}) } : null,
   assignment: assignmentOf(r),
   privacyAcknowledgedAt: isoOrNull(r.privacy_ack_at ?? null),
   channel:

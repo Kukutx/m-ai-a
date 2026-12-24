@@ -218,10 +218,21 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* Side by side on one line after the number, also on a phone with larger text: a mark that does not fit whole is not drawn. */
 .ib-line2>.ib-mark{max-width:45%}
 .ib-line2>.ib-by:has(~.ib-mark){max-width:34%}
+.ib-line2>.ib-mark:is(.ib-handed,.ib-unopened){max-width:65%}
+/* One's own request, filled as the main action is: found among the colleagues' without reading. */
+.ib-line2>.ib-own{background:var(--accent);color:var(--accent-fg)}
+/* A colleague who has not opened what was passed to them: their name gives way, not what is said. */
+.ib-line2>.ib-unopened{display:inline-flex;white-space:pre}
+.ib-unopened>span{flex:none}
+.ib-unopened>.ib-who{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* A person on a channel (1.0.52): the channel's mark before what they asked. */
 .ib-chan{display:inline-block;margin-inline-end:6px;font-size:.6875rem;font-weight:600;line-height:1.5;padding:0 6px;border-radius:var(--radius-pill);background:var(--code);color:var(--muted)}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.ib-time.waits{color:var(--fg)}
 .ib-time.late{color:var(--warn);font-weight:600}
+/* The room of the longest wait, kept whatever it says now (views/inbox.js LONGEST_WAIT). */
+.ib-time[data-widest]{display:grid;justify-items:end;white-space:nowrap}
+.ib-time[data-widest]::after{content:attr(data-widest);height:0;overflow:hidden;visibility:hidden;font-weight:600}
 .ib-line2{font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Wraps rather than running past the column (1.0.54): the channel, its mark and name never apart, has a line of its
    own, with the request's group beside it (1.0.56), so a row with a group is as tall as one without; who handles it, how
@@ -266,6 +277,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
    zoom), never over it. */
 .ib-head-top{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 12px;min-width:0;margin-bottom:2px}
 .ib-head-top h2{flex:1 0 12em;min-width:0;margin:4px 0 0;font-size:1rem;overflow-wrap:anywhere}
+.ib-head-title{display:contents}
+.ib-head-which{display:none}
 /* Who asks, then where from (the channel's mark with its name), then the wait and the reason (1.0.54): a line each,
    where from cut before the person; «Show all», beside them, opens both whole. Whole, the «·» ends the person's part,
    so a line that wraps starts with the channel, never with it. */
@@ -364,9 +377,11 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-note{font-size:.78125rem;color:var(--muted)}
 .ib-note:empty{display:none}
 .ib-note .notice{margin:0}
-.ib-tools{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ib-tools{display:flex;align-items:center;gap:4px}
+.ib-tools>.btn{flex:none}
 .ib-tool .icon{width:17px;height:17px}
-.ib-hint{margin-left:auto;font-size:.75rem;color:var(--muted);padding:0 6px}
+/* It takes the room the buttons leave, on two lines when it needs them, and «Send» stays at the row's end. */
+.ib-hint{flex:1 1 0;min-width:0;font-size:.75rem;line-height:1.35;color:var(--muted);padding:0 6px;text-align:end}
 /* A narrow reply box: the actions as icons (their names stay for screen readers and as tips), Send on the same row. */
 @container (max-width:420px){.ib-hint,.ib-tool-text{display:none}.ib-tools{flex-wrap:nowrap}.ib-tool{padding:6px 10px}.ib-tools>[type=submit]{margin-left:auto}}
 .ib-pane{container:ib-pane / inline-size}
@@ -497,8 +512,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   @container ib-pane (max-width:44rem){
     .ib-head{position:relative;padding-block:10px;gap:4px}
     .ib-head>.ib-head-top{gap:6px}
-    .ib-head>.ib-head-top>h2{flex:1 0 100%;box-sizing:border-box;margin:0;padding-inline-end:6.75rem;-webkit-line-clamp:1;line-clamp:1}
-    .ib-head:has(.ib-head-lines.open)>.ib-head-top>h2{display:block;overflow:visible}
+    .ib-head .ib-head-title>h2{flex:1 0 100%;box-sizing:border-box;margin:0;padding-inline-end:6.75rem;-webkit-line-clamp:1;line-clamp:1}
+    .ib-head:has(.ib-head-lines.open) .ib-head-title>h2{display:block;overflow:visible}
     .ib-head .ib-head-whole{display:none}
     .ib-head-info>.ib-head-all{position:absolute;top:12px;inset-inline-end:var(--ib-pad,18px)}
     .ib-head-top>.ib-actions{flex:1 0 100%;max-width:none;align-items:flex-start}
@@ -558,6 +573,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-back{display:inline-flex;flex:none;gap:2px;margin:0 0 0 -4px;padding:4px 8px 4px 4px}
   .ib-back>.icon{width:20px;height:20px}
   .ib-head-top h2{flex:1 1 0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+  .ib-head-title{display:block;flex:1 1 0;min-width:0}
+  .ib-head-which{display:block;margin:0;font-size:.75rem;line-height:1.35;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ib-head-which:empty{display:none}
   .ib-head-top>.ib-actions{flex:none}
   .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px var(--ib-pad) 0}
   .ib-head-rest .ib-buttons{justify-content:flex-start}
@@ -587,6 +605,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
    scrolls away with the rest, and the reply box is one line beside its actions, a few lines once written in. */
 @media (max-height:500px){
   .ib-head-top{position:static}
+  .ib-head-which{display:none}
   .ib-composer{grid-template-columns:minmax(0,1fr) auto;grid-auto-flow:row dense;align-items:end;column-gap:8px}
   .ib-composer>*{grid-column:1/-1}
   .ib-composer>.ib-input{grid-column:1;height:calc(1lh + 16px + 2 * var(--control-border));min-height:0;padding:8px 10px;resize:none}
@@ -620,19 +639,27 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* Groups (1.0.55): a request's group on its row, its latest note and its history in the header or the details; the
    groups page reuses the quick replies' list. The note is for the people who get the request: the console's notice. */
 .ib-line3 .ib-team{color:var(--fg);background:var(--fill-active)}
+/* The row of tools when it is full (views/inboxTools.js): the shortcut is there whole or not at all, a sentence on two lines. */
+.ib-tools{min-width:0}
+.ib-hint:not(.ib-sentence){flex:1 0 auto;white-space:nowrap}
+.ib-hint.ib-sentence{min-width:15rem}
+.ib-tools[data-gone~=hint]>.ib-hint,.ib-tools[data-gone~=words] .ib-tool-text{display:none}
+.ib-tools[data-gone~=words]>.ib-tool{padding:6px 10px}
+.ib-tools>[type=submit]{margin-inline-start:auto}
 /* A team that answers. The request's number, before what was asked and before who asks: a name, never cut. */
 .ib-no{margin-inline-end:2px;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
 .ib-head-meta>.ib-head-no{flex:none;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
 .ib-head-no::after{content:"\00a0\00b7";font-weight:400;color:var(--muted)}
-/* What is for me to read stands out with an outline and a dot, how long the person has waited is plain text beside it:
+/* What is for me to read stands out with an outline and a dot, how long the person has waited is the row's time, above it:
    two things told apart by their words and by their shape, never by colour alone. */
-.ib-line2>:is(.ib-unread,.ib-mention){color:var(--fg);background:transparent;box-shadow:inset 0 0 0 1px var(--border-strong)}
-.ib-unanswered{font-size:.75rem;color:var(--fg)}
-.badge:is(.ib-unread,.ib-mention)::before{content:"";display:inline-block;width:.5em;height:.5em;margin-inline-end:.45em;border-radius:50%;background:var(--accent);vertical-align:.08em}
+.ib-line2>:is(.ib-unread,.ib-mention,.ib-handed){color:var(--fg);background:transparent;box-shadow:inset 0 0 0 1px var(--border-strong)}
+.badge:is(.ib-unread,.ib-mention,.ib-handed)::before{content:"";display:inline-block;width:.5em;height:.5em;margin-inline-end:.45em;border-radius:50%;background:var(--accent);vertical-align:.08em}
 /* A note among colleagues in the thread: across it, dashed, neither the person's side nor the team's, so that nobody takes
    it for something that was sent. */
 .ib-internal{align-self:stretch;display:grid;gap:4px;padding:8px 12px;border:1px dashed var(--border-strong);border-radius:var(--radius-base);background:color-mix(in srgb,var(--warn) 7%,var(--panel))}
 .ib-internal .ib-msg-who b{color:var(--fg)}
+/* As tall as a finger, in the room around it: the note keeps its height. */
+@media (hover:none),(max-width:760px){.ib-internal .ib-msg-acts>.btn{min-width:44px;min-height:44px;margin-block:-10px}}
 /* The note a request was passed on with: among the messages where the header is short or goes by with them (a laptop, a
    phone), so that whoever gets it reads it at once; else only in the header. */
 .ib-passed{display:none}
@@ -641,7 +668,15 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-internal-for{color:var(--muted)}
 /* The colleagues to choose from: many of them scroll in their own box, each as tall as its text. */
 .ib-people{display:grid;grid-auto-rows:max-content;gap:2px;max-height:min(16rem,40vh);overflow:auto;overscroll-behavior:contain}
+/* On a phone the window scrolls, not a box in it that hides names with no sign of more. */
+@media (max-width:34rem){.ib-people{max-height:none;overflow:visible}}
 .ib-people-of{margin:8px 0 2px}
+/* What becomes of the request once passed on: the place of the longest sentence from the start (views/teams.js). */
+.ib-outcome{display:grid}
+.ib-outcome>.notice{grid-area:1/1;margin-bottom:0}
+.ib-outcome>[aria-hidden]{visibility:hidden}
+/* Somebody else has the request now: taking it over is still possible, no longer what one is asked to do. */
+.ib-buttons>.btn.primary.ib-taken{background:var(--panel);border-color:var(--border-strong);color:var(--fg);box-shadow:none}
 .ib-team-history{grid-column:1/-1;display:grid;gap:6px;margin-top:4px;font-size:.8125rem;min-width:0}
 .ib-team-history:empty{display:none}
 .ib-details .ib-team-history{margin-top:12px}
