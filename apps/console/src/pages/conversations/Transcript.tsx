@@ -6,7 +6,8 @@
  * the team on the right on the buttons' colour, each with its time under the text. An assistant's reply that can be
  * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it; one
  * corrected since says when, to everyone who reads the conversation, and links to that answer. An open request for a person links to the Inbox.
- * It keeps up by itself (useLiveTranscript): what is written while it is open comes in under the rest.
+ * It keeps up by itself (useLiveTranscript): what is written while it is open comes in under the rest; deleted, or of a
+ * site that is not the person's any more, nothing of it stays and the window says so.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -18,6 +19,7 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { PageLink, useClosedPage } from "../../links";
+import { notTheirs, standingOf, useSees } from "../../live/keep";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { AnswerText } from "../../shell/AnswerText";
@@ -66,10 +68,13 @@ export function Transcript({
     queryKey: key("conversation", c.id, "runs"),
     queryFn: ({ signal }) => api<{ items: RunTrace[] }>(`/v1/admin/conversations/${id}/runs`, { signal }).catch((err: Error) => (err.name === "AbortError" ? Promise.reject(err) : { items: [] })),
   });
+  const [gone, setGone] = React.useState(false);
+  const lost = gone || notTheirs(messages.error);
   const list = useLiveTranscript({
     id: c.id,
-    on: messages.isSuccess && !messages.isFetching && !runs.isPending,
-    askedAt: messages.dataUpdatedAt,
+    on: lost || messages.isFetching || runs.isPending ? null : standingOf(messages),
+    askedAt: messages.data ? messages.dataUpdatedAt : messages.errorUpdatedAt,
+    gone: () => setGone(true),
     data: messages.data,
     changed: (now) => {
       setNow(now);
@@ -79,6 +84,9 @@ export function Transcript({
   const traces = React.useMemo(() => tracesByMessage(runs.data?.items ?? []), [runs.data]);
   const [details, setDetails] = React.useState<RunTrace | null>(null);
   const { can } = useSession();
+  /** A correction being written stays when the conversation is deleted, not when its site is no longer theirs. */
+  const sees = useSees();
+  const [seen] = React.useState(sees);
   const corrects = can("knowledge:write");
   const inboxClosed = useClosedPage("inbox");
   /** The reply being corrected, and what was saved for the others in this visit (each says so on its button). */
@@ -93,13 +101,13 @@ export function Transcript({
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent size="reader" className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle dir="auto">{c.title ? <LongText>{maskedText(t, c.title)}</LongText> : t("Conversation")}</DialogTitle>
-          <DialogDescription>
-            <LongText>{[fromText(sources, c), visitor].filter(Boolean).join(" · ")}</LongText>
-            {wait ? <span className="block">{`${t("Request for a person")}: ${wait}`}</span> : null}
+          <DialogTitle dir="auto">{c.title && !lost ? <LongText>{maskedText(t, c.title)}</LongText> : t("Conversation")}</DialogTitle>
+          <DialogDescription role={lost ? "status" : undefined}>
+            <LongText>{lost ? t("This conversation is no longer here: it was deleted, or its site is not one of yours any more.") : [fromText(sources, c), visitor].filter(Boolean).join(" · ")}</LongText>
+            {wait && !lost ? <span className="block">{`${t("Request for a person")}: ${wait}`}</span> : null}
           </DialogDescription>
           {/* An open request is handled in the Inbox: one step there, on this request. */}
-          {tab && !inboxClosed ? (
+          {tab && !inboxClosed && !lost ? (
             <p className="text-sm">
               <PageLink pageId="inbox" query={{ tab, c: c.id }} className="text-primary underline underline-offset-4">
                 {t("Open in the Inbox")}
@@ -107,7 +115,7 @@ export function Transcript({
             </p>
           ) : null}
         </DialogHeader>
-        {messages.isPending || runs.isPending ? (
+        {lost ? null : messages.isPending || runs.isPending ? (
           <div className="flex flex-col gap-3" role="status" aria-label={t("Loading…")}>
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-16 w-3/4" />
@@ -136,8 +144,8 @@ export function Transcript({
             })}
           </ol>
         )}
-        {details ? <AnswerDetails trace={details} onClose={() => setDetails(null)} /> : null}
-        {correcting ? (
+        {details && !lost ? <AnswerDetails trace={details} onClose={() => setDetails(null)} /> : null}
+        {correcting && (!lost || sees === seen) ? (
           <VerifyAnswerDialog
             question={correcting.question}
             answer={correcting.answer}

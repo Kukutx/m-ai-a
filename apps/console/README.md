@@ -89,6 +89,12 @@ events of the inbox's stream concern it, and how often to look besides. The rest
 a time, nothing while the tab is hidden or a press is on its way, one reading when it is seen again, waits that grow
 while the server refuses. Conversations, an open conversation and Overview use it.
 
+- Whether it is on is said by the data (`standingOf`), never by the query's status: a page left open goes on after a failure
+  of any kind, and one that could not be read as it opened is asked again (`useAgain` for a card beside the page's own
+  reading). Only the server's own 401, 403 or 404 ends it.
+- Between the answer and the drawing, the reading waits for `still()`: nothing moves under a press that began meanwhile.
+- When a person's sites change, `session.tsx` (`readAgain`) reads again or drops every query. What a page keeps in its own
+  state besides is the page's to drop: `useSees` changes with it.
 - The tabs of a person share one stream (`src/live/inbox.ts`), those of the classic console too: the name of the lock and
   of the channel and what is said on it are the same as in `static/admin/lib/waiting.js`. Change them in both, and so that
   a tab of the version before still understands.

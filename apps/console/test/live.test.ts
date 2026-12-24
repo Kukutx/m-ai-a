@@ -12,6 +12,7 @@ const { inboxLive, onInboxChange, openInbox, sharedName } = await import("../src
 const { keepCurrent } = await import("../src/live/keep");
 const { forgetPace } = await import("../src/live/pace");
 const { parseFrame } = await import("../src/live/stream");
+const { holdLine } = await import("../src/live/hand");
 
 /** The streams asked for, each with what the test writes in it. */
 interface Opened {
@@ -288,6 +289,44 @@ it("other rights: everything is read again and who they are is asked; refused, i
   expect(inboxLive()).toBe(false);
 });
 
+it("a request that never ends: once the person is gone the lock is let go, and theirs is followed again", async () => {
+  // As one that found somebody else's session (session/api.ts).
+  openStream.mockImplementationOnce(() => new Promise(() => undefined));
+  const leave = ended(openInbox(PERSON));
+  ended(onInboxChange(() => undefined));
+  await later(100);
+  expect([...holders.keys()]).toEqual([NAME]);
+  leave();
+  await later(0);
+  expect([...holders.keys()]).toEqual([]);
+  ended(openInbox(PERSON));
+  await later(0);
+  expect(streams).toHaveLength(1);
+});
+
+it("a tab that does not follow asks who the person is when the one that does may have missed something, and when it takes over from it", async () => {
+  let free!: () => void;
+  void locks.request(NAME, { signal: new AbortController().signal }, () => new Promise<void>((r) => (free = r)));
+  const other = new Channel(NAME);
+  await followed();
+  other.postMessage({ live: true });
+  other.postMessage({ id: "e1", conversationId: "c1" });
+  expect(PERSON.onRights).not.toHaveBeenCalled();
+  other.postMessage(null);
+  expect(PERSON.onRights).toHaveBeenCalledTimes(1);
+  other.postMessage({ live: false });
+  free();
+  await later(0);
+  streams[0]!.write(READY);
+  await later(0);
+  expect(PERSON.onRights).toHaveBeenCalledTimes(2);
+});
+
+it("alone from the start, it does not ask again who has just signed in", async () => {
+  await followed();
+  expect(PERSON.onRights).not.toHaveBeenCalled();
+});
+
 // ---- the rounds a page reads
 const EVENT = { conversationId: "c1", request: true };
 /** A page that reads: when each round began, and what it answers. */
@@ -441,4 +480,103 @@ it("ended, or refused for good, it asks for nothing more and gives up what is on
   await later(5_000);
   expect(two.rounds).toHaveLength(1);
   expect(one.rounds).toHaveLength(1);
+});
+
+it("a page in the place of the answer, whatever its status, is a failure like any other; the server's own word ends it, and is said", async () => {
+  for (const status of [401, 403, 404]) {
+    forgetPace();
+    const { rounds, stop } = page({ answer: () => Promise.reject(new ApiError(status, "unknown", undefined, undefined, "a firewall's page")) });
+    await later(65_000);
+    expect([status, rounds.length]).toEqual([status, 3]);
+    stop();
+  }
+  const gone = vi.fn();
+  for (const [status, said] of [[401, 0], [403, 1], [404, 1]] as const) {
+    forgetPace();
+    gone.mockReset();
+    let asked = 0;
+    ended(keepCurrent(() => ({ read: () => (asked++, Promise.reject(new ApiError(status, "x", undefined, undefined, "no"))), concerns: () => true, every: [5_000, 5_000], gap: [1_000, 1_000], gone })));
+    await later(120_000);
+    expect([status, asked, gone.mock.calls.length]).toEqual([status, 1, said]);
+  }
+});
+
+it("what could not be read as the page opened is asked again by itself, after waits that grow, until it is there", async () => {
+  const zero = Date.now();
+  const asked: number[] = [];
+  let up = false;
+  ended(
+    keepCurrent(() => ({ read: async () => (asked.push(Math.round((Date.now() - zero) / 1000)), up ? false : Promise.reject(new ApiError(503, "busy", undefined, undefined, "busy"))), concerns: () => false, every: [60_000, 60_000], gap: [1_000, 1_000] }), { failed: true }),
+  );
+  await later(45_000);
+  expect(asked).toEqual([8, 20, 40]);
+  up = true;
+  await later(41_000);
+  expect(asked).toEqual([8, 20, 40, 80]);
+});
+
+it("between the answer and the drawing it waits while something is pressed or a hand is on its way, and draws nothing for whoever has left", async () => {
+  let hand = false;
+  let here = true;
+  const drawn: number[] = [];
+  const zero = Date.now();
+  ended(
+    keepCurrent(
+      () => ({
+        read: async (_why, _signal, still) => {
+          await new Promise((r) => setTimeout(r, 500));
+          await still();
+          drawn.push(Date.now() - zero);
+          return false;
+        },
+        concerns: () => true,
+        every: [5_000, 5_000],
+        gap: [1_000, 1_000],
+        hand: () => hand,
+      }),
+      { theirs: () => here },
+    ),
+  );
+  const point = (type: string) => document.dispatchEvent(Object.assign(new Event(type), { pointerType: "mouse", buttons: 1 }));
+  await later(5_200);
+  point("pointerdown");
+  await later(1_000);
+  expect(drawn).toEqual([]);
+  point("pointerup");
+  await later(150);
+  expect(drawn).toHaveLength(1);
+  // On its way to a link.
+  await later(3_900);
+  hand = true;
+  await later(2_000);
+  expect(drawn).toHaveLength(1);
+  hand = false;
+  await later(150);
+  expect(drawn).toHaveLength(2);
+  await later(2_800);
+  here = false;
+  await later(60_000);
+  expect(drawn).toHaveLength(2);
+});
+
+it("the browser's own holding of the line is given back after two at once, and after one that is never drawn", async () => {
+  const box = document.createElement("div");
+  const line = box.appendChild(document.createElement("p"));
+  document.body.append(box);
+  Object.defineProperty(box, "scrollTop", { value: 100, writable: true });
+  line.getBoundingClientRect = () => ({ top: 10, bottom: 30, height: 20 }) as DOMRect;
+  box.style.overflowAnchor = "auto";
+  const one = holdLine(box, [line]);
+  expect(box.style.overflowAnchor).toBe("none");
+  one();
+  const two = holdLine(box, [line]);
+  await later(500);
+  expect(box.style.overflowAnchor).toBe("none");
+  two();
+  await later(500);
+  expect(box.style.overflowAnchor).toBe("auto");
+  holdLine(box, [line]);
+  await later(1_500);
+  expect(box.style.overflowAnchor).toBe("auto");
+  box.remove();
 });

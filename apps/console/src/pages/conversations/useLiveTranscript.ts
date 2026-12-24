@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { AdminConversation, AdminMessageList, RunTrace } from "@m-ai-a/protocol";
 import { holdLine } from "../../live/hand";
 import { inboxLive } from "../../live/inbox";
-import { useKept } from "../../live/keep";
+import { useKept, type Standing } from "../../live/keep";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 
@@ -61,12 +61,15 @@ export function useLiveTranscript({
   askedAt,
   data,
   changed,
+  gone,
 }: {
   id: string;
-  on: boolean;
+  on: Standing;
   askedAt: number;
   data: AdminMessageList | undefined;
   changed: (c: AdminConversation) => void;
+  /** It is not there for this person any more. */
+  gone: () => void;
 }): React.RefObject<HTMLOListElement | null> {
   const client = useQueryClient();
   const key = useQueryKey();
@@ -125,7 +128,7 @@ export function useLiveTranscript({
     on,
     id,
     {
-      read: async (why, signal) => {
+      read: async (why, signal, still) => {
         const path = `/v1/admin/conversations/${encodeURIComponent(id)}`;
         const was = client.getQueryData<AdminMessageList>(key("conversation", id, "messages"));
         const whole = why.all || why.request || !inboxLive();
@@ -138,7 +141,7 @@ export function useLiveTranscript({
         const open = now.items.at(-1)?.role === "user" && underWay(now);
         // Without the details the messages still show; those that were there stay.
         const runs = told(was) !== told(now) || open || why.all ? await api<{ items: RunTrace[] }>(`${path}/runs`, { signal }).catch(() => null) : null;
-        signal.throwIfAborted();
+        await still();
         hold(now.items.length > (was?.items.length ?? 0));
         if (runs) client.setQueryData(key("conversation", id, "runs"), runs);
         client.setQueryData(key("conversation", id, "messages"), now);
@@ -152,6 +155,7 @@ export function useLiveTranscript({
         return underWay(now);
       },
       concerns: (event) => event.conversationId === id,
+      gone,
       every: EVERY,
       moving: data !== undefined && underWay(data),
       gap: [1_000, 1_000],

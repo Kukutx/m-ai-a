@@ -14,10 +14,15 @@
 ### Changed
 
 - **All the tabs of a person share one stream, whichever console they show.** A tab of the new console that nobody looks at
-  asks the server for nothing and lets another one follow; it reads once when it is seen again. A server that refuses
-  is asked after waits that grow.
-- **The new console (preview): when a person's sites change, the open pages change with them,** within about 15 seconds, on
-  the pages that keep up by themselves; when their role changes, those pages ask them to sign in again by themselves.
+  reads nothing again and lets another one follow (it only says every few minutes that it is open, so the session does
+  not end); it reads once when it is seen again.
+- **The new console (preview): a page left open goes on after a failure,** of the network, of the server or of «Load more»;
+  Conversations, an open conversation, Overview and its health report that could not be read as they opened are there by
+  themselves. A server that refuses is asked after waits that grow.
+- **The new console (preview): when somebody's sites change, their open pages show only the new ones,** in every tab: within
+  about 15 seconds on the pages that keep up by themselves and in the other tabs in sight, and in a hidden one when it is
+  looked at again. A conversation that is no longer theirs, or was deleted, says so in its window. When their role changes,
+  those pages ask them to sign in again.
 
 ## Per i clienti
 
@@ -28,3 +33,10 @@
   arrivate, ad esempio **2 nuove conversazioni**.
 - **Nuova console (anteprima): anche la conversazione aperta si aggiorna mentre la leggi,** senza far perdere il punto.
 - **Nuova console (anteprima): in Panoramica si vede entro pochi secondi che qualcuno aspetta una persona.**
+
+### Modifiche
+
+- **Nuova console (anteprima): una pagina lasciata aperta riprende da sola dopo un errore,** della rete o del server, senza
+  ricaricarla.
+- **Nuova console (anteprima): quando cambiano i siti assegnati a una persona, le sue pagine aperte mostrano solo quelli
+  nuovi.** Una conversazione che non è più tra i suoi siti, o che è stata eliminata, lo dice nella sua finestra.

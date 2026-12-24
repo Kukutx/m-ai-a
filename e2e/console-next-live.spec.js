@@ -123,6 +123,16 @@ const row = (page, text) => rows(page).filter({ hasText: text });
 /** The button that says how many new ones wait. */
 const news = (page) => page.getByRole("button", { name: /^\d+\+? new conversations?$/ });
 
+/** What `match` asks for gets this in the place of its answer (a proxy's word, a server that starts), until what it returns is called. */
+async function inFront(page, match, answer) {
+  allowConsoleError(page, /status of (403|503) .*\/v1\/admin\//);
+  let there = true;
+  await page.route(match, (route) => (there ? route.fulfill(answer) : route.fallback()));
+  return () => void (there = false);
+}
+const BUSY = { status: 503, contentType: "text/html", body: "<h1>One moment</h1>" };
+const lookedAt = (page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
 /** Conversations open, its stream followed and what it showed read again since; the mouse away from the list. */
 async function open(page, path = "conversations", { followed = true } = {}) {
   const stream = followed && page.waitForResponse((r) => r.url().endsWith("/conversations/events") && r.status() === 200);
@@ -275,6 +285,7 @@ test("the conversation being read: a message, the request's state and a finished
   await row(page, "A long conversation").getByRole("button").first().click();
   const window_ = page.getByRole("dialog");
   await expect(window_.getByText("Message 30,")).toBeVisible();
+  const opened = Date.now();
   const close = window_.getByRole("button", { name: "Close" });
   await close.focus();
   // Scrolled up: the line being read stays.
@@ -304,9 +315,10 @@ test("the conversation being read: a message, the request's state and a finished
   await window_.evaluate((d) => (d.scrollTop = d.scrollHeight));
   await db((sql) => says(sql, v.id, "user", "Thank you, see you tomorrow."));
   await expect(window_.getByText("Thank you, see you tomorrow.")).toBeInViewport({ ratio: 1, timeout: 9_000 });
-  // The list under it is not read meanwhile; it is, once, when the window closes.
+  // The list under it is not read meanwhile, however long the window is open; it is, once, when it closes.
+  expect(Date.now() - opened).toBeGreaterThan(8_000);
+  expect(asked.count("conversations", opened)).toBe(0);
   const at = Date.now();
-  expect(asked.count("conversations", at)).toBe(0);
   await close.click();
   await expect.poll(() => asked.count("conversations", at), { timeout: 3_000 }).toBe(1);
 });
@@ -508,4 +520,226 @@ test("at rest, five tabs ask for no more than the classic page does", async ({ p
   const all = asked.flatMap((a) => a.since(at));
   console.log(`requests in 95 s, five tabs: ${all.length} ${JSON.stringify(all)}`);
   expect(all.length).toBeLessThanOrEqual(8);
+});
+
+test("the network is back before the server: the list, whose reading failed, goes on by itself", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /ERR_INTERNET_DISCONNECTED/);
+  await signedIn(context, request, baseURL);
+  await already(6);
+  await open(page);
+  const back = await inFront(page, /\/v1\/admin\/conversations\?/, BUSY);
+  await context.setOffline(true);
+  await page.waitForTimeout(1_500);
+  await context.setOffline(false);
+  // Longer than the query's own tries.
+  await page.waitForTimeout(6_000);
+  back();
+  await (await visitor(request, baseURL, "Came after the network")).asks();
+  await expect(rows(page).first()).toContainText("Came after the network", { timeout: 40_000 });
+});
+
+test("«Load more» refused: the list goes on by itself, and the page more is there when asked again", async ({ page, context, request, baseURL }) => {
+  await signedIn(context, request, baseURL);
+  const word = `fail${randomUUID().slice(0, 8)}`;
+  await already(70, { name: word });
+  await open(page, `conversations?q=${word}`);
+  const back = await inFront(page, (url) => url.pathname === "/v1/admin/conversations" && url.searchParams.has("cursor"), BUSY);
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(page.locator("#main").getByRole("alert")).toBeVisible({ timeout: 15_000 });
+  back();
+  await page.evaluate(() => (scrollTo(0, 0), document.activeElement.blur()));
+  await page.mouse.move(2, 2);
+  await (await visitor(request, baseURL, `${word} came in`)).asks();
+  await expect(rows(page).first()).toContainText("came in", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(rows(page)).toHaveCount(71);
+});
+
+test("a list and a conversation that could not be read as they opened, a firewall's page in their place, are there by themselves", async ({ page, context, request, baseURL }) => {
+  await signedIn(context, request, baseURL);
+  await already(3, { name: "Behind the firewall", messages: 2 });
+  const refusal = { status: 403, contentType: "text/html", body: "<h1>Blocked</h1>" };
+  const back = await inFront(page, /\/v1\/admin\/conversations\?/, refusal);
+  await page.goto("/console/conversations");
+  await expect(page.getByText("The conversations could not be loaded")).toBeVisible({ timeout: 15_000 });
+  back();
+  await expect(rows(page).first()).toContainText("Behind the firewall", { timeout: 30_000 });
+  const then = await inFront(page, /\/conversations\/conv_\w+\/messages/, refusal);
+  await rows(page).first().getByRole("button").first().click();
+  const window_ = page.getByRole("dialog");
+  await expect(window_.getByText("The conversation could not be loaded")).toBeVisible({ timeout: 15_000 });
+  then();
+  await expect(window_.getByText("Message 2 of")).toBeVisible({ timeout: 40_000 });
+});
+
+test("Overview and its health report, refused as the page opens, are there by themselves; a page in the place of a reading changes nothing", async ({ page, context, request, baseURL }) => {
+  await signedIn(context, request, baseURL, "editor");
+  const back = await inFront(page, /\/v1\/admin\/(overview|capacity)\?/, BUSY);
+  await page.goto("/console/overview");
+  await expect(page.getByText("The overview could not be loaded")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("The health report could not be loaded.")).toBeVisible({ timeout: 15_000 });
+  back();
+  await expect(page.getByText("Conversations per day").first()).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText("The health report could not be loaded.")).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByRole("heading", { name: "Health and forecast" })).toBeVisible();
+  const cards = await page.locator('#main [data-slot="card"]').count();
+  const asked = requests(page);
+  const gone = await inFront(page, /\/v1\/admin\/overview\?/, { status: 200, contentType: "text/html", body: "<h1>One moment</h1>" });
+  await page.waitForTimeout(2_100);
+  await lookedAt(page);
+  await expect.poll(() => asked.count("overview"), { timeout: 15_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1_000);
+  await expect(page.locator('#main [data-slot="card"]')).toHaveCount(cards);
+  gone();
+  const at = Date.now();
+  await expect.poll(() => asked.count("overview", at), { timeout: 30_000 }).toBeGreaterThan(0);
+  await expect(page.locator('#main [data-slot="card"]')).toHaveCount(cards);
+});
+
+test("Overview draws nothing while something is pressed: the click opens what it was meant for", async ({ page, context, request, baseURL }) => {
+  await signedIn(context, request, baseURL, "editor");
+  let later = false;
+  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    const slow = later;
+    json.attention.waitingHandoffs = slow ? 3 : 0;
+    if (slow) await new Promise((go) => setTimeout(go, 600));
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto("/console/overview");
+  await expect(page.getByText("Conversations per day").first()).toBeVisible();
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(3_500);
+  const link = page.locator('#main [data-slot="card"] a').first();
+  later = true;
+  const sent = page.waitForRequest(/\/v1\/admin\/overview\?/);
+  await lookedAt(page);
+  await sent;
+  const before = await link.boundingBox();
+  await page.mouse.move(before.x + 5, before.y + 5);
+  await page.mouse.down();
+  await page.waitForTimeout(900);
+  expect((await link.boundingBox()).y).toBe(before.y);
+  // The hand goes away without a click: now it is drawn.
+  await page.mouse.move(2, 2);
+  await page.mouse.up();
+  await expect(page.getByText("3 visitors are waiting for a person.").first()).toBeVisible({ timeout: 4_000 });
+  expect((await link.boundingBox()).y).toBeGreaterThan(before.y);
+});
+
+test("«1 new conversation» pressed while more are loading brings it in once they are there", async ({ page, context, request, baseURL }) => {
+  await signedIn(context, request, baseURL);
+  const word = `wish${randomUUID().slice(0, 8)}`;
+  await already(110, { name: word });
+  await open(page, `conversations?q=${word}`);
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await (await visitor(request, baseURL, `${word} came in`)).asks();
+  await expect(news(page)).toBeVisible({ timeout: SOON });
+  await page.route((url) => url.searchParams.has("cursor"), async (route) => (await new Promise((go) => setTimeout(go, 2_000)), route.continue()));
+  await page.getByRole("button", { name: "Load more" }).click();
+  await news(page).click();
+  await expect(rows(page).first()).toBeInViewport({ timeout: 6_000 });
+  await expect(rows(page).first()).toContainText("came in");
+  await expect(rows(page).first().getByRole("button").first()).toBeFocused();
+  await expect(rows(page)).toHaveCount(101);
+  await expect(news(page)).toHaveCount(0);
+});
+
+test("other sites, in every tab: the rows of «Load more», another search's and an open conversation go; what is still theirs does not blink", async ({ page, context, request, baseURL }) => {
+  const id = await signedIn(context, request, baseURL, "analyst");
+  const { assistantId } = (await admin(request, "GET", "/widgets")).find((w) => w.id === seed(preview.state).widgetId);
+  const site = (await admin(request, "POST", "/widgets", { assistantId, name: "The site they keep" })).widget.id;
+  try {
+    const word = `w${randomUUID().slice(0, 8)}`;
+    const kept = await already(60, { name: `${word} kept` });
+    await db((sql) => sql`UPDATE conversations SET widget_id = ${site} WHERE id IN ${sql(kept)}`);
+    await already(60, { name: `${word} lost`, ago: 100, messages: 1 });
+    // The first tab follows for all: a search of before, then a longer list.
+    await open(page, `conversations?q=${word}%20lost`);
+    const search = page.getByRole("searchbox");
+    await search.fill(word);
+    await expect(row(page, `${word} kept`)).toHaveCount(50);
+    const more = async (p) => {
+      await p.getByRole("button", { name: "Load more" }).click();
+      await expect(rows(p)).toHaveCount(100);
+      await p.evaluate(() => (scrollTo(0, 0), document.activeElement.blur()));
+      await p.mouse.move(2, 2);
+    };
+    await more(page);
+    // One reads a conversation of the site they lose, one is behind the others.
+    const reader = await context.newPage();
+    await open(reader, `conversations?q=${word}%20lost`, { followed: false });
+    await rows(reader).first().getByRole("button").first().click();
+    const window_ = reader.getByRole("dialog");
+    await expect(window_.getByText("Message 1 of")).toBeVisible();
+    const behind = await context.newPage();
+    await open(behind, `conversations?q=${word}`, { followed: false });
+    await more(behind);
+    await behind.evaluate(() => window.__hide(true));
+    await page.evaluate(() => {
+      window.__least = Infinity;
+      const look = () => ((window.__least = Math.min(window.__least, [...document.querySelectorAll("#main tbody tr")].filter((r) => / kept \d/.test(r.textContent)).length)), requestAnimationFrame(look));
+      look();
+    });
+    await admin(request, "PATCH", `/users/${id}`, { widgetScope: [site] });
+    await expect(row(page, `${word} lost`)).toHaveCount(0, { timeout: 30_000 });
+    await expect(row(page, `${word} kept`)).toHaveCount(60);
+    expect(await page.evaluate(() => window.__least)).toBe(60);
+    await expect(window_).toContainText("This conversation is no longer here", { timeout: 5_000 });
+    await expect(window_).not.toContainText(word);
+    await expect(window_.getByText("Message 1 of")).toHaveCount(0);
+    await window_.getByRole("button", { name: "Close" }).click();
+    await expect(reader.locator("#main").getByText(`${word} lost`)).toHaveCount(0);
+    // Seen again, it shows the same.
+    await behind.evaluate(() => window.__hide(false));
+    await expect(row(behind, `${word} lost`)).toHaveCount(0, { timeout: 5_000 });
+    // The search of before is not shown as it was while it is read.
+    await page.route(/\/v1\/admin\/conversations\?.*lost/, async (route) => (await new Promise((go) => setTimeout(go, 1_500)), route.continue()));
+    const sent = page.waitForRequest(/\/v1\/admin\/conversations\?.*lost/);
+    await search.fill(`${word} lost`);
+    await sent;
+    await page.waitForTimeout(300);
+    await expect(row(page, `${word} lost`)).toHaveCount(0);
+    await expect(page.getByText("No conversation matches.")).toBeVisible();
+  } finally {
+    await db((sql) => sql`DELETE FROM conversations WHERE widget_id = ${site}`);
+    await admin(request, "DELETE", `/widgets/${site}`);
+  }
+});
+
+test("a tab whose stream finds somebody else signed in lets the first person's go: their next tab follows it", async ({ page, context, request, baseURL }) => {
+  test.setTimeout(180_000);
+  allowConsoleError(page, /status of 409 .*\/v1\/admin\//);
+  await signedIn(context, request, baseURL);
+  const person = async (name) => {
+    const email = `live-${randomUUID()}@example.com`;
+    const { id } = await admin(request, "POST", "/users", { email, name, role: "agent" });
+    const link = await admin(request, "POST", `/users/${id}/password-link`, { purpose: "invite", send: false });
+    const token = new URL(link.url.replace("#/set-password", "set-password")).searchParams.get("token");
+    expect((await request.post("/auth/password-link", { headers: { origin: baseURL }, data: { token, password: PW } })).status()).toBe(200);
+    return email;
+  };
+  // In the browser's cookie, with no word to its tabs.
+  const enter = async (email) => {
+    const entered = await context.request.post("/auth/password", { headers: { origin: baseURL }, data: { email, password: PW } });
+    const moved = await context.request.post("/auth/console-session/handover", {
+      headers: { authorization: `Bearer ${(await entered.json()).token}`, origin: baseURL, "x-m-ai-a-console": "1", "content-type": "application/json" },
+      data: {},
+    });
+    expect(moved.status()).toBe(200);
+  };
+  const [first, second] = [await person("Ada First"), await person("Bob Second")];
+  await already(6);
+  await enter(first);
+  await open(page);
+  const locks = () => page.evaluate(async () => (await navigator.locks.query()).held.map((l) => l.name).filter((n) => n.startsWith("m-ai-a-admin-inbox:")));
+  const [theirs] = await locks();
+  expect(theirs).toBeTruthy();
+  // The stream is the first to ask: the list is held.
+  await page.route(/\/v1\/admin\/conversations\?/, () => {});
+  await enter(second);
+  await expect(page.getByRole("button", { name: /Bob Second/ })).toBeVisible({ timeout: 90_000 });
+  await page.waitForTimeout(1_000);
+  expect(await locks()).not.toContain(theirs);
 });

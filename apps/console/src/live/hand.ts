@@ -62,6 +62,28 @@ export function handAt(box: HTMLElement): boolean {
   );
 }
 
+/** Scroll anchoring is off while somebody holds a line in what scrolls: how many do, and what it was before them. */
+const holding = new Map<HTMLElement, { n: number; was: string }>();
+/** What was held is drawn within this; else it was never drawn (the page was left), and is let go. */
+const HOLD_MS = 1_000;
+function anchoringOff(scroller: HTMLElement): () => void {
+  const held = holding.get(scroller) ?? { n: 0, was: scroller.style.overflowAnchor };
+  held.n++;
+  holding.set(scroller, held);
+  scroller.style.overflowAnchor = "none";
+  let over = false;
+  const back = () => {
+    clearTimeout(timer);
+    if (over) return;
+    over = true;
+    if (--held.n) return;
+    holding.delete(scroller);
+    scroller.style.overflowAnchor = held.was;
+  };
+  const timer = setTimeout(back, HOLD_MS);
+  return back;
+}
+
 /** What scrolls, and how far it is: a window's own box, or the page. */
 const scrolls = (box: HTMLElement | null): HTMLElement => box ?? (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
 
@@ -86,14 +108,13 @@ export function holdLine(box: HTMLElement | null, items: Iterable<HTMLElement>, 
   /** Its place in what scrolls: the person may scroll meanwhile. */
   const place = () => held.getBoundingClientRect().top - edge() + scroller.scrollTop;
   const before = place();
-  const anchoring = scroller.style.overflowAnchor;
-  scroller.style.overflowAnchor = "none";
+  const anchoringBack = anchoringOff(scroller);
   return () =>
     void requestAnimationFrame(() => {
       if (held.isConnected) {
         const moved = place() - before;
         if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
       }
-      requestAnimationFrame(() => void (scroller.style.overflowAnchor = anchoring));
+      requestAnimationFrame(anchoringBack);
     });
 }

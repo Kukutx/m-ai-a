@@ -109,9 +109,11 @@ export async function followInbox(place: Place, heard: Heard, signal: AbortSigna
     // Also while it opens: a server that says nothing is not waited for longer.
     const silence = setInterval(() => Date.now() - bytes > SILENT_MS && end(), 5_000);
     let closed = false;
+    // Given up, it is over at once, whatever the request does: one found on somebody else's session never answers (session/api.ts).
+    const given = new Promise<never>((_, reject) => own.signal.addEventListener("abort", () => reject(new DOMException("", "AbortError")), { once: true }));
     try {
       const resumes = place.last !== null && began - place.at < RESUMED_MS;
-      const res = await openStream(PATH, { signal: own.signal, headers: resumes ? { "Last-Event-ID": place.last! } : {} });
+      const res = await Promise.race([openStream(PATH, { signal: own.signal, headers: resumes ? { "Last-Event-ID": place.last! } : {} }), given]);
       if (!res.body || !(res.headers.get("content-type") ?? "").startsWith("text/event-stream")) throw new Error("not the stream");
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       own.signal.addEventListener("abort", () => void reader.cancel().catch(() => undefined), { once: true });

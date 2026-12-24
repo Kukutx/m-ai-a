@@ -5,8 +5,8 @@
  */
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { handAt, holdLine, windowOpen } from "../../live/hand";
-import { useKept } from "../../live/keep";
+import { handAt, holdLine, pressing, windowOpen } from "../../live/hand";
+import { useKept, useSees, type Standing } from "../../live/keep";
 import { useQueryKey } from "../../session/session";
 import { freshIn, inPlace, joined, meets, placed, rowsOf, type ConversationPage, type Loaded, type Top } from "./listKeeps";
 
@@ -30,16 +30,17 @@ export function useLiveList({
 }: {
   /** What the list is filtered by, as in its key; the same object while they are the same. */
   filters: { site: string; assistant: string; q: string };
-  /** What the list shows; `on`: it is its own answer, not another filter's kept meanwhile. */
+  /** What the list shows; `on`: whether it is its own answer (not another filter's kept meanwhile), or could not be read. */
   data: Loaded | undefined;
-  on: boolean;
+  on: Standing;
   askedAt: number;
   read: (cursor: string | null, limit: number | null, signal: AbortSignal) => Promise<ConversationPage>;
   box: React.RefObject<HTMLElement | null>;
 }) {
   const client = useQueryClient();
   const key = useQueryKey();
-  const of = JSON.stringify(filters);
+  // Read for other sites of the person's, what waits to come in is not theirs to see any more.
+  const of = JSON.stringify([filters, useSees()]);
   /** How many are new above, waiting for the hand to go; `more`: at least as many. */
   const [waiting, setWaiting] = React.useState<{ n: number; more: boolean } | null>(null);
   const top = React.useRef<Top>(null);
@@ -52,12 +53,14 @@ export function useLiveList({
   const forgotten = React.useRef(new Set<string>());
   /** Puts the line being read back where it was. */
   const line = React.useRef<(() => void) | null>(null);
+  /** The button was pressed, and what it brings in could not take its place yet. */
+  const wished = React.useRef(false);
   /** Pressed: the first new row takes the focus once it is there. */
   const bring = React.useRef(false);
 
   // Read by the query itself (opened, filtered, signed in again): the list is whole from its first row. A page more under
   // it changes nothing there.
-  if (on && data && data !== before.current) {
+  if (on === "there" && data && data !== before.current) {
     if (data !== mine.current && data.pages[0] !== before.current?.pages[0]) {
       top.current = rowsOf(data)[0] ?? null;
       latest.current = null;
@@ -67,6 +70,7 @@ export function useLiveList({
   React.useEffect(() => {
     setWaiting(null);
     latest.current = null;
+    wished.current = false;
     return () => clearTimeout(looking.current);
   }, [of]);
   React.useLayoutEffect(() => {
@@ -92,15 +96,17 @@ export function useLiveList({
     [box, client, filters, key],
   );
 
-  /** The latest first page takes its place, once nobody is at the list; `asked`: pressed. Returns whether anything changed. */
+  /** The latest first page takes its place, once nobody is at the list, or the button was pressed (`wished`). Returns whether anything changed. */
   const place = React.useCallback(
-    (asked = false): boolean => {
+    (): boolean => {
       clearTimeout(looking.current);
       const now = client.getQueryData<Loaded>(key("conversations", filters));
-      if (!latest.current || !now) return false;
+      const asked = wished.current;
+      if (!latest.current || !now) return (wished.current = false);
       const again = () => void (looking.current = setTimeout(place, LOOK_MS));
       // A page more is on its way: it would put back the list as it was when it was asked for.
       if (client.isFetching({ queryKey: key("conversations", filters), exact: true })) return again(), false;
+      if (!asked && pressing()) return again(), false;
       const { page, whole } = latest.current;
       const next = placed(now, page, whole, forgotten.current);
       const still = inPlace(now, page.items);
@@ -114,6 +120,7 @@ export function useLiveList({
       }
       top.current = page.items[0] ?? null;
       latest.current = null;
+      wished.current = false;
       bring.current = asked && next !== now;
       put(next, now);
       setWaiting(null);
@@ -126,10 +133,15 @@ export function useLiveList({
     on,
     of,
     {
-      read: async (_why, signal) => {
+      read: async (_why, signal, still) => {
         let page = await read(null, null, signal);
+        if (!client.getQueryData(key("conversations", filters))) {
+          await still();
+          client.setQueryData<Loaded>(key("conversations", filters), { pages: [page], pageParams: [null] });
+          return false;
+        }
         if (!meets(page, top.current)) page = joined(page, await read(page.nextCursor, MORE, signal));
-        signal.throwIfAborted();
+        await still();
         latest.current = { page, whole: meets(page, top.current) };
         return place();
       },
@@ -143,7 +155,10 @@ export function useLiveList({
 
   return {
     waiting,
-    bringIn: () => void place(true),
+    bringIn: () => {
+      wished.current = true;
+      place();
+    },
     /** Deleted here: it does not come back with a page asked for before. */
     forget: (id: string) => {
       forgotten.current.add(id);

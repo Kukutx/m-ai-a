@@ -27,6 +27,7 @@ import { cn } from "@m-ai-a/ui/lib/utils";
 import { ArrowUp, Download, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
 import { intoView } from "../../inView";
+import { standingOf } from "../../live/keep";
 import { cleanSearch, type PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
 import { useHeld } from "../../session/held";
@@ -96,8 +97,8 @@ export function ConversationsPage() {
   const live = useLiveList({
     filters,
     data: list.data,
-    on: list.isSuccess && !list.isPlaceholderData,
-    askedAt: list.dataUpdatedAt,
+    on: standingOf(list),
+    askedAt: list.data ? list.dataUpdatedAt : list.errorUpdatedAt,
     read: (cursor, limit, signal) => api<ConversationPage>(`/v1/admin/conversations?${listQuery(filters, cursor, limit ?? undefined)}`, { signal }),
     box: rowsAt,
   });

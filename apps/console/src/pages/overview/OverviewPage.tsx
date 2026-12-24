@@ -20,7 +20,7 @@ import { ArrowDown, ArrowUp, CircleCheck, Minus } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { PageLink, type PageRef, useSupport } from "../../links";
 import { aiming, holdLine } from "../../live/hand";
-import { useKept } from "../../live/keep";
+import { standingOf, useAgain, useKept, type Standing } from "../../live/keep";
 import type { Period } from "../../period";
 import { ReadinessList, useReadinessList } from "../../readiness/ReadinessList";
 import { api, ApiError } from "../../session/api";
@@ -55,17 +55,21 @@ export function OverviewPage() {
   // Another period keeps the figures shown until its own arrive, so the page does not jump.
   const readOverview = (signal: AbortSignal) => withZone((tz) => api<Overview>(`/v1/admin/overview?days=${days}&tz=${encodeURIComponent(tz)}`, { signal }));
   const overview = useQuery({ queryKey: key("overview", days), queryFn: ({ signal }) => readOverview(signal), placeholderData: keepPreviousData });
-  useKeptFigures({ on: overview.isSuccess && !overview.isPlaceholderData && !overview.isFetching, days, askedAt: overview.dataUpdatedAt, read: readOverview, data: overview.data });
+  useKeptFigures({ on: overview.isFetching ? null : standingOf(overview), days, askedAt: overview.data ? overview.dataUpdatedAt : overview.errorUpdatedAt, read: readOverview, data: overview.data });
+  const readCapacity = ({ signal }: { signal: AbortSignal }) => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`, { signal }));
   const capacity = useQuery({
     queryKey: key("capacity", days),
-    queryFn: ({ signal }) => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
+    queryFn: readCapacity,
     placeholderData: keepPreviousData,
     // An older server has no health report (404): the page works without it.
     retry: (n, err) => !(err instanceof ApiError && err.status === 404) && n < 2,
   });
+  useAgain(capacity, ["capacity", days], readCapacity);
   // Widgets not ready and tools waiting for approval: none listed when they cannot be read.
   const readiness = useReadinessList(config);
-  const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: ({ signal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal }), enabled: config });
+  const readMcp = ({ signal }: { signal: AbortSignal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal });
+  const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: readMcp, enabled: config });
+  useAgain(mcp, ["mcp-servers"], readMcp);
   const setup = useSetup(config, overview.isSuccess);
   // What these three say puts a line in «Needs attention» or takes one off: its card would change height, and move what follows.
   const listing = useHeld(coming(readiness) || coming(mcp) || (coming(capacity) && Boolean(overview.data?.attention.failedSources.length)), overview.isSuccess);
@@ -135,7 +139,7 @@ export function OverviewPage() {
  * Who waits for a person changes by itself: the figures are read again as a request changes, each minute besides, and
  * when the tab is looked at again (live/keep.ts). The other cards say what a person sets, and are read when the page opens.
  */
-function useKeptFigures({ on, days, askedAt, read, data }: { on: boolean; days: Period; askedAt: number; read: (signal: AbortSignal) => Promise<Overview>; data: Overview | undefined }) {
+function useKeptFigures({ on, days, askedAt, read, data }: { on: Standing; days: Period; askedAt: number; read: (signal: AbortSignal) => Promise<Overview>; data: Overview | undefined }) {
   const client = useQueryClient();
   const key = useQueryKey();
   /** Puts the line being read back where it was: a line more in «Needs attention» moves what is under it. */
@@ -148,9 +152,9 @@ function useKeptFigures({ on, days, askedAt, read, data }: { on: boolean; days: 
     on,
     String(days),
     {
-      read: async (_why, signal) => {
+      read: async (_why, signal, still) => {
         const next = await read(signal);
-        signal.throwIfAborted();
+        await still();
         if (JSON.stringify(next) === JSON.stringify(client.getQueryData(key("overview", days)))) return false;
         line.current = holdLine(null, document.querySelectorAll<HTMLElement>('#main [data-slot="card"], #main section'));
         client.setQueryData(key("overview", days), next);
@@ -161,6 +165,7 @@ function useKeptFigures({ on, days, askedAt, read, data }: { on: boolean; days: 
       gap: [10_000, 10_000],
       // Nothing moves under a hand on its way to a link.
       busy: aiming,
+      hand: aiming,
     },
     askedAt,
   );
