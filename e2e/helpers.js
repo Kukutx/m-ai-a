@@ -216,11 +216,24 @@ export async function openPage(page, view) {
  * Not for a sign-in that ended: whichever request is refused first, the Inbox asks nothing after it.
  */
 export async function readAgain(page) {
+  // A reading already on its way may have its rows from before: the numbers that count follow a list asked for from now on.
+  let list = false;
+  let numbers = null;
+  const asked = (r) => {
+    const { pathname, searchParams } = new URL(r.url());
+    if (pathname.endsWith("/v1/admin/conversations")) list ||= searchParams.get("limit") !== "200";
+    else if (list && pathname.endsWith("/v1/admin/conversations/counts")) numbers ??= r;
+  };
+  page.on("request", asked);
   let done = false;
-  const read = page.waitForResponse((r) => r.url().includes("/v1/admin/conversations/counts"), { timeout: 20_000 }).then(() => (done = true));
-  while (!done) {
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await Promise.race([read, page.waitForTimeout(500)]);
+  const read = page.waitForResponse((r) => r.request() === numbers, { timeout: 20_000 }).then(() => (done = true));
+  try {
+    while (!done) {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await Promise.race([read, page.waitForTimeout(500)]);
+    }
+  } finally {
+    page.off("request", asked);
   }
 }
 

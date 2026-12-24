@@ -66,7 +66,7 @@ beforeAll(async () => {
   (globalThis as any).fetch = async (url: string, init: { signal?: AbortSignal } = {}) => {
     const u = new URL(String(url), "https://console.example");
     const path = u.pathname.replace("/v1/admin", "");
-    if (path === "/me") return reply({ type: "user", id: "usr_1", name: "Anna", role: "owner", permissions: ["conversations:read", "conversations:reply"], tenantId: "ten_1", brand: {}, teams: { count: 2, mine: [{ id: "team_1", name: "One" }] } });
+    if (path === "/me") return reply({ type: "user", id: "usr_1", name: "Anna", role: "owner", permissions: ["conversations:read", "conversations:reply", "conversations:export"], tenantId: "ten_1", brand: {}, teams: { count: 2, mine: [{ id: "team_1", name: "One" }] } });
     if (path.endsWith("/events")) {
       if (server.full) return { ok: false, status: 503, headers: new Headers(), body: null, json: async () => ({}), text: async () => "" };
       const stream = { open: true };
@@ -111,6 +111,7 @@ async function open(view: (main: HTMLElement) => Promise<void>, hash: string) {
   await new Promise((r) => realTimeout(r, 20));
   const page = document.createElement("div");
   page.className = "page";
+  page.innerHTML = '<div class="page-head"><h1>Page</h1></div>';
   main = document.createElement("div");
   page.append(main);
   document.body.replaceChildren(page);
@@ -182,6 +183,30 @@ describe("Conversations, when more came than one page of the list holds", () => 
     expect(button(/^Load more$/).hidden).toBe(false);
     await loadAll();
     expect(rows()).toEqual(whole());
+  });
+
+  it("opened empty, has its search, filters and export with the first one that comes in by itself, and keeps them", async () => {
+    await open(conversations, "#/conversations");
+    // look.css hides the bar on a phone while it is marked so.
+    const tools = () => [!main.querySelector(".cv-toolbar")!.classList.contains("none"), document.querySelectorAll(".page-head .head-acts button[aria-haspopup]").length];
+    expect(tools()).toEqual([false, 0]);
+    server.all = upTo(1, 4);
+    lookedAt();
+    await pass(3000);
+    expect(rows()).toHaveLength(4);
+    expect(tools()).toEqual([true, 1]);
+    const button = document.querySelector(".page-head .head-acts button[aria-haspopup]");
+    server.all = upTo(1, 5);
+    lookedAt();
+    await pass(3000);
+    expect(rows()).toHaveLength(5);
+    server.all = [];
+    lookedAt();
+    await pass(3000);
+    expect(rows()).toEqual([]);
+    expect(tools()).toEqual([true, 1]);
+    // The same one all along: its menu may be open.
+    expect(document.querySelector(".page-head .head-acts button[aria-haspopup]")).toBe(button);
   });
 
   it("leaves someone at a row where they are, and says that there are more than it counts", async () => {
