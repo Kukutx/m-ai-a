@@ -18,7 +18,8 @@
 ### Changed
 
 - **The audit log and its webhook record a masked change as it was saved**: verified answers, test cases, suggested
-  questions. A person's reply to a visitor is recorded by its length, as a reply by e-mail is.
+  questions. An import of verified answers is recorded by its source and number of rows, and a person's reply to a visitor
+  by its length, as a reply by e-mail is.
 - **Insights offers «Correct this answer» on a rated reply under the rules of a conversation**: only where the assistant
   answered, and starting from the reply only when it cites the knowledge. The API says so with `answered` and `cited`.
 - **`search_official_sources` can no longer be the name of an action**: it is one of the assistant's own tools. An action
@@ -41,7 +42,7 @@
 
 ### Modifiche
 
-- **Registro delle attività: le risposte verificate e le domande di prova compaiono come sono state salvate**, con i dati oscurati. Di una risposta scritta da un operatore resta solo la lunghezza.
+- **Registro delle attività: le risposte verificate e le domande di prova compaiono come sono state salvate**, con i dati oscurati. Di un'importazione di risposte resta solo il numero di righe, di una risposta scritta da un operatore solo la lunghezza.
 - **Analisi: «Correggi questa risposta» compare solo dove l'assistente ha dato una risposta.**
 
 ### Correzioni

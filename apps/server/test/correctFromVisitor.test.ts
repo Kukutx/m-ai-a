@@ -19,6 +19,7 @@ import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
+import { correctedReplies } from "../src/knowledge/answerLinks.js";
 import { toSearchText } from "../src/knowledge/tokenize.js";
 import { VISITOR_DATA_CHECKS_PER_MINUTE } from "../src/knowledge/visitorData.js";
 
@@ -705,6 +706,45 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     // Their own save, naming a reply that is not theirs: nothing of its visitor is told.
     const plain = await call(k.key, "PUT", `/sources/${theirs}/answers`, { question: "Older client", answer: "Call +39 000 000 0000.", origin: { messageId: rated.cited!.msg } });
     expect(plain.answer).toBe("Call +39 000 000 0000.");
+  });
+
+  it("keeps the conversation an answer was written from, also when no reply is named, and marks no reply corrected", async () => {
+    const { conv, msg } = rated.uncited!;
+    const [asked] = await sql<{ id: string }[]>`SELECT id FROM messages WHERE conversation_id = ${conv} AND role = 'user' ORDER BY created_at, id LIMIT 1`;
+    const source = (await admin("POST", "/sources", { name: "Written from a conversation", type: "answers" }, 201)).id;
+    await admin("POST", `/assistants/${assistantId}/sources`, { sourceId: source });
+    const linksOf = (id: string) => sql`SELECT message_id AS message, question_key IS NOT NULL AS question FROM verified_answer_links WHERE answer_id = ${id} ORDER BY question_key NULLS LAST, message_id`;
+    const write = (body: object) => admin("PUT", `/sources/${source}/answers`, { answer: "From 9 to 12.", ...body });
+
+    const alone = await write({ question: "Named by its conversation only", conversationId: conv });
+    expect(alone.origin).toBeUndefined();
+    expect(await linksOf(alone.id)).toEqual([{ message: asked!.id, question: false }]);
+    // Saved again: no second link.
+    await write({ id: alone.id, question: "Named by its conversation only, again", conversationId: conv });
+    expect(await linksOf(alone.id)).toHaveLength(1);
+    const replies = await correctedReplies(sql, tenantId, [{ id: msg, question: ASKED, createdAt: new Date(0), assistantId }]);
+    expect(replies.map((r) => r.answerId)).not.toContain(alone.id);
+
+    // The reply it corrects stands for its conversation; one of another conversation does not.
+    const named = await write({ question: "Named by its reply too", conversationId: conv, origin: { messageId: msg } });
+    expect(await linksOf(named.id)).toEqual([{ message: msg, question: true }]);
+    const two = await write({ question: "Named by another reply", conversationId: conv, origin: { messageId: rated.cited!.msg } });
+    expect(await linksOf(two.id)).toEqual([{ message: rated.cited!.msg, question: true }, { message: asked!.id, question: false }]);
+    // Written from no conversation: nothing to keep.
+    expect(await linksOf((await write({ question: "Written by the team" })).id)).toEqual([]);
+  });
+
+  it("records an import of verified answers by its source and rows, without its words, in the log and its webhook", async () => {
+    const hook = await admin("POST", "/webhooks", { url: "https://siem.example/imports", events: ["audit.recorded"] }, 201);
+    const source = (await admin("POST", "/sources", { name: "Imported answers", type: "answers" }, 201)).id;
+    const items = [{ question: "Asked by Quintilia?", answer: "Write to Quintilia Prova." }, { question: "", answer: "Quintilia" }];
+    expect(await admin("POST", `/sources/${source}/answers/import`, { items })).toMatchObject({ created: 1, skipped: 1 });
+    const rows = await sql`SELECT target_id, changes FROM audit_log WHERE action = 'answers.import'`;
+    expect(rows).toEqual([{ target_id: source, changes: { rows: 2 } }]);
+    const sent = () => sql<{ body: string }[]>`SELECT payload->>'body' AS body FROM jobs WHERE payload->>'event' = 'audit.recorded' AND payload->>'body' LIKE '%answers.import%'`;
+    await expect.poll(async () => (await sent()).length).toBeGreaterThan(0);
+    expect(JSON.stringify(await sent())).not.toContain("Quintilia");
+    await admin("DELETE", `/webhooks/${hook.webhook?.id ?? hook.id}`, undefined, 204);
   });
 
   it("sends the texts as saved to the webhooks that follow the audit log", async () => {

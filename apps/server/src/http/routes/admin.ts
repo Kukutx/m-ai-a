@@ -936,13 +936,14 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       if (!r) throw notFound("answer");
       await setSourceStatus(sql, tid(c), src.id, "succeeded");
       await sourceChanged(sql, tid(c), src.id);
-      if (!origin) return c.json(r.answer);
-      // What it was written for (a reply, a gap), so the console can say it is done. The answer is saved either way; a
-      // link that failed is said, so the console marks nothing and a save again tries again.
-      const linked = await linkAnswer(sql, tid(c), r.answer.id, origin).then(
+      // What it was written for (a reply, a gap), so the console can say it is done, and the conversation it was written
+      // from, so it is found with that person's data. The answer is saved either way; a link that failed is said, so the
+      // console marks nothing and a save again tries again.
+      const linked = !origin && !conversationId ? true : await linkAnswer(sql, tid(c), r.answer.id, origin ?? {}, conversationId).then(
         () => true,
         (err) => (s.log.warn({ err }, "linking a verified answer failed"), false),
       );
+      if (!origin) return c.json(r.answer);
       // Whether the reply now counts as corrected; the answer and its link are stored already, so a failure here leaves
       // it unsaid (the console reads it again) rather than reporting a save that went through as failed.
       const corrected = !origin.messageId
@@ -967,6 +968,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         throw new ApiError(ErrorCode.FileBinary, "the file is not text: save it as CSV and import it again", { index: binary, line });
       }
       const { rows, errors } = checkImportRows(body.items, body.firstLine);
+      // An exported source may hold answers written from conversations: which source and how many rows, no words.
+      c.set("auditChanges", { rows: body.items.length });
       const r = rows.length ? await importAnswers(s.ingest, src, rows, actorName(c)) : { created: 0, updated: 0, unchanged: 0 };
       if (rows.length) await setSourceStatus(sql, tid(c), src.id, "succeeded");
       if (r.created || r.updated) await sourceChanged(sql, tid(c), src.id);
