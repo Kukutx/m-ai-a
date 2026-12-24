@@ -59,6 +59,8 @@ export interface AnswerInput {
   onText?: (piece: string) => void;
   /** A preview or an evaluation (not a visitor's question): its searches of official websites count on their own. */
   testRun?: boolean;
+  /** Answer with quotes of the sources only, without a language model (as RunJob.extractiveOnly). */
+  extractiveOnly?: boolean;
 }
 
 export interface AnswerResult {
@@ -75,6 +77,8 @@ export interface AnswerResult {
   deploymentId: string | null;
   /** The model that wrote the answer, as it was when it answered (registry.ts RoutedChunk.model); null: none. */
   model: FirstModel | null;
+  /** The answer only quotes the sources: the built-in extractive mode wrote it, asked for or for want of a model. */
+  quotes: boolean;
   latencyMs: number;
   /**
    * What Insights read to count a question without an answer (insights/unanswered.ts): the passages found; of those,
@@ -246,7 +250,8 @@ export async function testLocale(sql: Sql, tenantId: string, a: Pick<AssistantRo
 
 export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<AnswerResult> {
   // The tenant's console-connected models first, then the server's.
-  const deps = { ...base, models: base.models.forTenant(p.tenantId) };
+  const own = base.models.forTenant(p.tenantId);
+  const deps = { ...base, models: p.extractiveOnly ? own.extractiveOnly() : own };
   const started = Date.now();
   const signal = p.signal ?? AbortSignal.timeout(120_000);
   const a = p.assistant;
@@ -278,6 +283,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     usage,
     deploymentId: null,
     model: null,
+    quotes: false,
     latencyMs: Date.now() - started,
     ...over,
   });
@@ -407,6 +413,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   let text = "";
   let deploymentId: string | null = null;
   let model: FirstModel | null = null;
+  let quotes = false;
   let handoff = false;
   let refused = false;
   let answerTerm: string | null = null;
@@ -419,7 +426,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     let stepText = "";
     const calls: ToolCall[] = [];
     let raw: { provider: string; content: unknown } | undefined;
-    for await (const { deploymentId: dep, model: by, chunk } of deps.models.stream(a.model_alias, {
+    for await (const { deploymentId: dep, model: by, builtin, chunk } of deps.models.stream(a.model_alias, {
       system,
       messages: transcript,
       question,
@@ -436,6 +443,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     })) {
       deploymentId = dep;
       model = by;
+      quotes = builtin;
       if (chunk.type === "text") {
         const piece = (stepText === "" && text && !text.endsWith("\n") ? "\n\n" : "") + chunk.text;
         stepText += chunk.text;
@@ -495,5 +503,5 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   // As a widget run counts them (runs/executor.ts): the lists' totals are no passages found.
   const passages = withoutListTotals(sources).length;
   const facts = { passages, earlier: Math.min(earlierOnly + (lawCarried?.passages.length ?? 0), passages), ...toolFacts([...called]), courtesy: onlyCourtesy(question) };
-  return result({ answer: answer.trim(), citations: shown, cited: citedPassages(text, cited ?? sources, !refused), sources, handoff, refused, deploymentId, model, facts });
+  return result({ answer: answer.trim(), citations: shown, cited: citedPassages(text, cited ?? sources, !refused), sources, handoff, refused, deploymentId, model, quotes, facts });
 }
