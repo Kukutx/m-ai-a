@@ -196,7 +196,7 @@ export async function refreshMcpServer(d: McpDeps, row: McpServerRow, signal?: A
   const asAsked = d.sql`id = ${row.id} AND url = ${row.url} AND headers IS NOT DISTINCT FROM ${row.headers}`;
   try {
     const client = clientFor(d, row);
-    const tools = cachedTools(await client.listTools(signal ?? AbortSignal.timeout(30_000)));
+    const tools = await cachedTools(await client.listTools(signal ?? AbortSignal.timeout(30_000)));
     const rows = await d.sql<McpServerRow[]>`
       UPDATE mcp_servers SET tools = ${d.sql.json(tools as never)}, protocol_version = ${client.protocolVersion},
         server_name = ${client.serverName}, last_error = NULL, last_error_code = NULL, refreshed_at = now()
