@@ -51,8 +51,8 @@ describe("the pages outside a start address", () => {
     expect(at("http://site.example/it/")).toEqual(at(`${S}/it/`));
     expect(at(`${S}/it/home.html`)).toEqual(at(`${S}/it/`));
     expect(at(`${S}/`)).toEqual(["https://other.example/it/a"]);
-    // Read inside, though it names an address elsewhere as its own; and one left out of the answers, which nobody misses.
-    expect(outsideStart([{ external_id: "https://other.example/x", url: "https://other.example/x", read_at: [`${S}/it/x`], left_out: null }, { ...held(`${S}/en/`)[0]!, left_out: "page" }], `${S}/it/`)).toEqual([]);
+    // Read inside, though it names an address elsewhere as its own. One left out of the answers is outside like any other.
+    expect(outsideStart([{ external_id: "https://other.example/x", url: "https://other.example/x", read_at: [`${S}/it/x`], left_out: null }, { ...held(`${S}/en/`)[0]!, left_out: "page" }], `${S}/it/`).map((d) => d.url)).toEqual([`${S}/en/`]);
     expect(outsideStart(held("file:x"), `${S}/`)).toHaveLength(1);
   });
 
@@ -67,6 +67,9 @@ describe("the pages outside a start address", () => {
     expect(lose(`${S}/it/`, pages.map((d) => d.external_id))).toEqual({ held: 4, outside: 0 });
     expect(lose(`${S}/it/`, [`${S}/it/`], { gone: new Set([`${S}/en/`, `${S}/en/b`]) })).toEqual({ held: 2, outside: 0 });
     expect(lose(`${S}/it/`, [`${S}/it/`], { from: pages.map((d) => (d.url!.includes("/en/") ? { ...d, left_out: "page" } : d)) }).outside).toBe(0);
+    // What would go with a page that is in use is counted with it.
+    expect(lose(`${S}/it/`, [`${S}/it/`], { from: pages.map((d) => (d.url!.endsWith("/en/") ? { ...d, left_out: "page" } : d)) })).toEqual({ held: 4, outside: 2 });
+    expect(lose(`${S}/it/`, [`${S}/it/`], { gone: new Set([`${S}/en/`]) })).toEqual({ held: 4, outside: 2 });
     // The same paths on another site prove nothing: it may be another office's, built alike.
     const N = "https://new-name.example";
     expect(lose(`${N}/`, ["/it/", "/it/a", "/en/", "/en/b"].map((p) => N + p)).outside).toBe(4);
@@ -338,16 +341,24 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
     expect(await save("/a/")).toEqual([5, "/c/"]);
   });
 
-  it("asks also when the new address has more pages than the old one, and does not count what is left out", async () => {
+  it("asks also when the new address has more pages than the old one, and counts every document that would go", async () => {
     site.pages = { ...linked(3, "/a/"), ...linked(9, "/b/") };
     const id = await create("Site", "/a/");
     await admin("POST", `/sources/${id}/left-out`, { externalId: `${base}/a/p3` });
-    expect(await admin("PATCH", `/sources/${id}`, { url: `${base}/b/` })).toMatchObject({ outside: 3 });
+    expect(await admin("PATCH", `/sources/${id}`, { url: `${base}/b/` })).toMatchObject({ outside: 4 });
     await runJobs();
     const asked = await admin("GET", `/sources/${id}`);
-    expect(asked).toMatchObject({ status: "succeeded", documentCount: 14, shorterList: { items: 10, outside: 3 } });
+    expect(asked).toMatchObject({ status: "succeeded", documentCount: 14, shorterList: { items: 10, outside: 4, toRemove: 4 } });
+    expect(asked.lastError).toContain("4 of the 14 documents the source holds are outside its new address");
+    // Left out while the question stands: the same documents go.
+    await admin("POST", `/sources/${id}/left-out`, { externalId: `${base}/a/p2` });
     expect((await docs(id)).filter((d) => d.startsWith("/a/"))).toHaveLength(4);
-    expect(await accept(id, asked.shorterList)).toMatchObject({ documentCount: 10, shorterList: null });
+    expect(await accept(id, asked.shorterList)).toMatchObject({ documentCount: 10, shorterList: null, acceptedRemoved: 4 });
+    // Nobody is asked for documents the answers do not use.
+    for (const d of await docs(id)) await admin("POST", `/sources/${id}/left-out`, { externalId: base + d });
+    expect(await admin("PATCH", `/sources/${id}`, { url: `${base}/a/` })).toMatchObject({ outside: 0 });
+    await runJobs();
+    expect(await admin("GET", `/sources/${id}`)).toMatchObject({ status: "succeeded", documentCount: 4, shorterList: null });
   });
 
   it("shows in Overview what a source with folders left out refused", async () => {

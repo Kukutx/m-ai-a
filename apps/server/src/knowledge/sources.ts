@@ -123,7 +123,9 @@ export async function updateSourceChecked(
 
 /** Counts a website's documents outside the address just saved, and has the syncs ask before they remove them (ApiSyncState.outside). */
 async function leftOutside(tx: Tx, source: SourceRow, oldUrl: string | null): Promise<number> {
-  const outside = outsideStart(await heldPages(tx, source.id), source.url!).length;
+  const pages = outsideStart(await heldPages(tx, source.id), source.url!);
+  // Those left out of the answers go with the others, but nobody is asked for them alone.
+  const outside = pages.some((d) => d.left_out === null) ? pages.length : 0;
   // Corrected once more before anybody confirmed: the documents are still those of the first address, unless it is that one again.
   if (outside)
     await tx`

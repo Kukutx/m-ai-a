@@ -28,10 +28,7 @@ export async function heldPages(sql: Tx, sourceId: string): Promise<HeldPage[]> 
 
 const addressesOf = (d: HeldPage): string[] => [d.external_id, ...d.read_at].filter((u) => URL.canParse(u));
 
-/**
- * The documents outside a start address: read at no address in its folder, whether the site is written with `www.` or
- * `https` or without. Those left out of the answers are not among them: nobody misses them.
- */
+/** The documents outside a start address: read at no address in its folder, whether the site is written with `www.` or `https` or without. */
 export function outsideStart(pages: readonly HeldPage[], start: string): HeldPage[] {
   const to = new URL(start);
   const scope = crawlScope(start);
@@ -39,7 +36,7 @@ export function outsideStart(pages: readonly HeldPage[], start: string): HeldPag
     const u = new URL(address);
     return hostKey(u.host) === hostKey(to.host) && u.pathname.startsWith(scope.prefix);
   };
-  return pages.filter((d) => d.left_out === null && !addressesOf(d).some(inside));
+  return pages.filter((d) => !addressesOf(d).some(inside));
 }
 
 /** What a website may lose with a read: what its pages are measured against, and those of a corrected address that somebody has to confirm. */
@@ -56,8 +53,9 @@ export interface MayLose {
  * all of them when the start page led nowhere (`alone`).
  *
  * `corrected`: a person changed the start address and documents were outside the new one. All count then, and `outside`
- * says how many of them go with this read, which somebody has to confirm: the save said that they stay. The same paths on
- * another site prove nothing, for many sites are built alike.
+ * says how many of them go with this read, which somebody has to confirm: the save said that they stay. Those left out of
+ * the answers go with the others and are counted with them, but nobody is asked for them alone. The same paths on another
+ * site prove nothing, for many sites are built alike.
  */
 export function pagesToLose(before: readonly HeldPage[], start: string, found: ReadonlySet<string>, gone: ReadonlySet<string>, o: { alone: boolean; corrected: boolean }): MayLose {
   const scope = crawlScope(start);
@@ -70,5 +68,7 @@ export function pagesToLose(before: readonly HeldPage[], start: string, found: R
   };
   const held = before.filter((d) => counts(d) && stays(d)).length;
   if (!o.corrected) return { held, outside: 0 };
-  return { held, outside: outsideStart(before, start).filter((d) => stays(d) && !found.has(d.external_id)).length };
+  const outside = outsideStart(before, start).filter((d) => !found.has(d.external_id));
+  if (!outside.some(stays)) return { held, outside: 0 };
+  return { held: o.alone ? held : before.length, outside: outside.length };
 }

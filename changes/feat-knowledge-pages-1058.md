@@ -56,7 +56,7 @@
   when a sync finds less than half of them, or a start page that leads to no other, the source reads *list to accept*.
   `shorterList.listedBy` can be `website`, and `acceptShorterList` works for these sources.
 - **Knowledge: a website whose address is corrected asks before the documents outside the new one are removed.** The save
-  says how many they are, they stay in use, and the source reads *to confirm* until someone confirms or corrects the address
+  says how many they are, they stay, and the source reads *to confirm* until someone confirms or corrects the address
   again. The question says how many documents are deleted and shows both addresses, and a message says how many went. API:
   `outside` in the answer of `PATCH /v1/admin/sources/{id}`; `outside` and `oldUrl` in `shorterList`; `acceptedRemoved`
   on a source.
@@ -109,7 +109,7 @@
 - **Base di conoscenza:** un sito web che all'improvviso mostra molte meno pagine, ad esempio perché è in manutenzione,
   le conserva finché qualcuno conferma, come già le altre fonti.
 - **Base di conoscenza:** quando si cambia l'indirizzo di un sito e alcuni documenti ne sono fuori, il messaggio dice
-  quanti: restano in uso finché qualcuno li elimina o corregge l'indirizzo. La domanda mostra quanti documenti si
+  quanti: restano finché qualcuno li elimina o corregge l'indirizzo. La domanda mostra quanti documenti si
   eliminano, il vecchio e il nuovo indirizzo e i primi titoli.
 - **Base di conoscenza:** dopo aver aggiunto una fonte **Documenti caricati** si apre subito il caricamento dei file.
 

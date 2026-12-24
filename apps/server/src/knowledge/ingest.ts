@@ -1659,16 +1659,17 @@ async function auditAcceptance(tx: Tx, tenantId: string, sourceId: string, accep
 /**
  * The documents of the source not in `keep` (what accepting a refused list removes): how many, a digest of
  * their ids, and a few of their titles in natural order (numbers by value: "n. 4" before "n. 10"). Those left out of
- * the answers go too, uncounted: they are no loss.
+ * the answers are no loss, but they go too: the number is of what is really deleted. (Those of a folder left out go with
+ * every sync.)
  */
 async function removable(tx: Tx, sourceId: string, keep: string[]): Promise<{ toRemove: number; digest: string; titles: string[] }> {
   const [row] = await tx<{ n: number; digest: string }[]>`
     SELECT count(*)::int AS n, md5(coalesce(string_agg(external_id, E'\\n' ORDER BY external_id COLLATE "C"), '')) AS digest
-    FROM documents WHERE source_id = ${sourceId} AND left_out IS NULL AND NOT (external_id = ANY(${keep}))`;
+    FROM documents WHERE source_id = ${sourceId} AND left_out IS DISTINCT FROM 'folder' AND NOT (external_id = ANY(${keep}))`;
   // Each run of digits sorts by its length (leading zeros aside) then its digits; equal titles by id.
   const titles = await tx<{ title: string }[]>`
     SELECT left(d.title, 200) AS title FROM documents d
-    WHERE d.source_id = ${sourceId} AND d.left_out IS NULL AND NOT (d.external_id = ANY(${keep}))
+    WHERE d.source_id = ${sourceId} AND d.left_out IS DISTINCT FROM 'folder' AND NOT (d.external_id = ANY(${keep}))
     ORDER BY (
       SELECT string_agg(CASE WHEN m[1] ~ '^[0-9]' THEN lpad(length(ltrim(m[1], '0'))::text, 3, '0') || ltrim(m[1], '0') ELSE m[1] END, '' ORDER BY n)
       FROM regexp_matches(left(d.title, 200), '[0-9]+|[^0-9]+', 'g') WITH ORDINALITY AS r(m, n)
