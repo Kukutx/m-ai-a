@@ -173,6 +173,14 @@ it("says one value where people look for it: a figure with its name, else the da
   expect(said(now.querySelector("tbody tr")!)).toMatch(/^Signed in Today, \d{1,2}:\d{2}/);
   const files = await draw(["Name", "Updated", ""], tr(td("Name", ui.h("strong", { text: "Hours" })), td("Updated", ui.fmtDate(new Date())), actions(button("Edit"))));
   expect(said(files.querySelector("tbody tr")!)).toMatch(/^Hours Updated: \d{1,2}:\d{2}/);
+  expect(closed(files.querySelector("tbody tr")!)).toContain("Updated");
+  // Where the day or the hour is enough, the row does not open the date a second time; a dash still has nothing to say.
+  const updated = (at: string | null) => tr(td("Name", ui.h("strong", { text: "Site" })), ui.h("td", { "data-label": "Updated", "data-once": "", text: ui.fmtDate(at) }), td("Access", "Everyone"), actions(button("Edit")));
+  const sites = await draw(["Name", "Updated", "Access", ""], updated(PAST), updated(null));
+  const [read, unread] = sites.querySelectorAll<HTMLTableRowElement>("tbody tr");
+  expect(said(read!)).toBe(`Site Updated: ${ui.fmtDate(PAST).split(",")[0]}`);
+  expect(closed(read!)).toEqual(["Access", ""]);
+  expect(said(unread!)).toBe("Site");
 
   const { shortDate } = await import("../static/admin/lib/foldRows.js");
   expect(shortDate(ui.fmtDate(PAST))).not.toMatch(/:/);
@@ -329,6 +337,16 @@ it("keeps the focus when the phone is turned: a row that would hide it opens, a 
   expect(document.activeElement).toBe(head(first!));
   expect(first!.matches(".open")).toBe(false);
   expect(first!.cells[0]!.hasAttribute("tabindex")).toBe(false);
+});
+
+it("says how often a document is cited, in few words, and keeps when it last was among the row's values", async () => {
+  const cited = (short: string, last: string) => ui.h("td", { "data-label": "Cited", "data-short": short }, ui.h("div", { text: short }), ui.h("div", { text: last }));
+  const row = (name: string, cell: any) => tr(td("Title", ui.h("strong", { text: name })), cell, td("Updated", "12/3/2026, 9:15"), actions(button("Read")));
+  const table = await draw(["Title", "Cited", "Updated", ""], row("Fees", cited("in 18 answers", "last on 23/12/2026")), row("News", cited("never", "added on 1/12/2026")));
+  const [fees, news] = table.querySelectorAll("tbody tr");
+  expect(said(fees!)).toBe("Fees Cited: in 18 answers");
+  expect(said(news!)).toBe("News Cited: never");
+  expect(fees!.cells[1]!.matches(".row-said")).toBe(false);
 });
 
 it("leaves a row whole when it is a name and one more fact, and «nothing yet» as it is", async () => {

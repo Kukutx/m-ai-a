@@ -5,8 +5,8 @@
   assistant alone within half a minute. Rows stay where they are while the pointer or the focus is on the list, or one
   is further down in it: a button says how many are new («2 new conversations») and brings them in. The rows loaded with
   «Load more», the filters and the search stay.
-- **The new console (preview): an open conversation keeps up too.** A message, an answer as it is written and finished, and
-  how the request stands come in while one reads. The line being read stays where it is; at the end of the conversation
+- **The new console (preview): an open conversation keeps up too.** A message, an answer as it is written and finished, a
+  colleague's note and how the request stands come in while one reads. The line being read stays where it is; at the end of the conversation
   one is taken along to the new message.
 - **The new console (preview): Overview says within about ten seconds that somebody waits for a person,** instead of within a
   minute.

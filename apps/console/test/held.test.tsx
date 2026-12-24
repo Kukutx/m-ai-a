@@ -59,6 +59,7 @@ beforeEach(() => {
     overview: says(OVERVIEW),
     readiness: says({ items: [] }),
     "mcp-servers": says([]),
+    setup: says({ steps: [], inUse: true, quickSetup: false, examples: null }),
     models: says([{ alias: "standard", deployments: [] }]),
     sources: says([]),
     assistants: says([{ id: "a1", name: "Front desk" }]),

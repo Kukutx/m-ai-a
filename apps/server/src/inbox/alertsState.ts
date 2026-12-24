@@ -7,6 +7,7 @@ import type { HandoffConfig } from "@m-ai-a/protocol";
 import { can, type Actor } from "../auth/permissions.js";
 import type { Config } from "../config.js";
 import { tenantOperatorHours } from "../db/store.js";
+import { examplesOf } from "../examples/marks.js";
 import { mailWorks, type Mailer } from "../lib/mail.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { readHandoffMail } from "../runs/handoffMail.js";
@@ -39,12 +40,14 @@ export async function peopleAlerts(deps: Deps, tenantId: string): Promise<Map<st
 /**
  * Where somebody should hear of a request made now: for each site or channel with requests on and not paused, the general
  * queue (`team` empty) and the groups its assistant offers or requests go to by themselves (`auto`), less those outside
- * their hours: there a message waits for the opening, or only the contacts are shown.
+ * their hours: there a message waits for the opening, or only the contacts are shown. The installation's examples are
+ * no place of the organization's.
  */
 async function takingNow(sql: Deps["sql"], tenantId: string): Promise<{ site: string; team: string }[]> {
+  const examples = await examplesOf(sql, tenantId);
   const sites = await sql<{ id: string; handoff: HandoffConfig }[]>`
     SELECT w.id, a.handoff FROM widgets w JOIN assistants a ON a.id = w.assistant_id AND a.tenant_id = w.tenant_id
-    WHERE w.tenant_id = ${tenantId} AND w.paused_at IS NULL AND (a.handoff->>'enabled')::boolean`;
+    WHERE w.tenant_id = ${tenantId} AND w.paused_at IS NULL AND (a.handoff->>'enabled')::boolean AND w.id <> ALL(${[...examples.ids]}::text[])`;
   if (!sites.length) return [];
   const [general, teams, { choice }] = await Promise.all([tenantOperatorHours(sql, tenantId), listTeams(sql, tenantId), teamSettings(sql, tenantId)]);
   const now = new Date();

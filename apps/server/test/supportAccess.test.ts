@@ -309,6 +309,67 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     });
   });
 
+  it("a page of a source: reads, changes and names only the sources one may open, for support, a person of some sites and an owner", async () => {
+    const at = "https://www.example.org/orari";
+    const source = async (name: string, access: string[]) => {
+      const src = await t.admin("POST", "/sources", { name, type: "manual", access });
+      const doc = await t.admin("PUT", `/sources/${src.body.id}/documents`, { externalId: at, url: at, title: "Orari", content: `Gli orari degli uffici, come li dice ${name}.` });
+      expect([src.status, doc.status]).toEqual([201, 200]);
+      const answers = await t.admin("POST", "/sources", { name: `Risposte di ${name}`, type: "answers", access });
+      expect((await t.admin("PUT", `/sources/${answers.body.id}/answers`, { question: `Quando apre ${name}?`, answer: `Gli orari sono [qui](${at}).` })).status).toBe(200);
+      return { id: src.body.id as string, doc: doc.body.id as string };
+    };
+    const [open, twin, staff] = [await source("Sito", ["public"]), await source("Mappa", ["public"]), await source("Uffici", ["staff"])];
+    const a = await t.admin("POST", "/assistants", { name: "Sportello", sourceIds: [open.id, staff.id] });
+    const w = await t.admin("POST", "/widgets", { assistantId: a.body.id, name: "Sportello", allowedOrigins: ["https://www.example.org"] });
+    const editor = await t.user("editor");
+    await t.sql`UPDATE console_users SET widget_scope = ${[w.body.widget.id as string]} WHERE id = ${editor.id}`;
+
+    const leftOut = async () => {
+      const rows = await t.sql<{ id: string; left_out: string | null }[]>`SELECT id, left_out FROM documents WHERE url = ${at}`;
+      return [open, twin, staff].map((x) => rows.find((r) => r.id === x.doc)!.left_out);
+    };
+    /** Leaves the page of the open source out, or puts it back: the other sources named, by name. */
+    const change = async (token: string, method: "POST" | "DELETE") => {
+      const r = await (method === "POST" ? t.call(token, method, `/sources/${open.id}/left-out`, { documentId: open.doc }) : t.call(token, method, `/sources/${open.id}/left-out?documentId=${open.doc}`));
+      expect([method, r.status]).toEqual([method, 200]);
+      return r.body.alsoIn.map((x: { name: string }) => x.name) as string[];
+    };
+    const reads = async (token: string, src: typeof open) =>
+      Promise.all(["pages", "folders", `documents/${src.doc}`].map(async (p) => (await t.call(token, "GET", `/sources/${src.id}/${p}`)).status));
+    const linked = async (token: string) => (await t.call(token, "GET", `/sources/${open.id}/documents/${open.doc}`)).body.verifiedAnswers;
+
+    const op = await operator();
+    const support = (await session(op, "write")).token;
+    expect([await reads(support, open), await reads(support, twin), await reads(support, staff)]).toEqual([[200, 200, 200], [200, 200, 200], [404, 404, 404]]);
+    expect((await t.call(support, "POST", `/sources/${staff.id}/left-out`, { documentId: staff.doc })).status).toBe(404);
+    expect((await t.call(support, "DELETE", `/sources/${staff.id}/left-out?documentId=${staff.doc}`)).status).toBe(404);
+    expect(await change(support, "POST")).toEqual(["Mappa"]);
+    expect(await leftOut()).toEqual(["page", "page", null]);
+    // The owner sees and changes them all.
+    expect(await change(owner.token, "POST")).toEqual(["Mappa", "Uffici"]);
+    expect(await leftOut()).toEqual(["page", "page", "page"]);
+    expect(await change(support, "DELETE")).toEqual(["Mappa"]);
+    expect(await leftOut()).toEqual([null, null, "page"]);
+    // A person of one site: the sources of its assistant, whoever reads those.
+    expect([await reads(editor.token, open), await reads(editor.token, twin), await reads(editor.token, staff)]).toEqual([[200, 200, 200], [200, 200, 200], [200, 200, 200]]);
+    expect(await change(editor.token, "DELETE")).toEqual(["Uffici"]);
+    expect(await change(editor.token, "POST")).toEqual(["Uffici"]);
+    expect(await leftOut()).toEqual(["page", null, "page"]);
+    expect(await change(owner.token, "POST")).toEqual(["Mappa", "Uffici"]);
+    expect(await change(owner.token, "DELETE")).toEqual(["Mappa", "Uffici"]);
+    expect(await leftOut()).toEqual([null, null, null]);
+    // The verified answers that link to the page are counted in those sources too.
+    expect([await linked(owner.token), await linked(support)]).toEqual([3, 2]);
+
+    // Support for one site only: both limits hold.
+    const second = await operator();
+    const asked = await ask(second, { scope: "conversations", sites: [w.body.widget.id] });
+    expect((await t.call(owner.token, "POST", `/support/${asked.body.id}/approve`, { scope: "conversations" })).status).toBe(200);
+    const limited = (await enter(second, asked.body.id)).body.token as string;
+    expect([await reads(limited, open), await reads(limited, staff)]).toEqual([[200, 200, 200], [404, 404, 404]]);
+  });
+
   it("the rule: standing approves configuration at once, off refuses requests and ends what is open", async () => {
     const standing = await t.call(owner.token, "PATCH", "/support", { mode: "standing_configuration", standingMonths: 1 });
     expect(standing.body).toMatchObject({ mode: "standing_configuration" });

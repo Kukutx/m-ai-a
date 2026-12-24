@@ -27,6 +27,12 @@ const EditRevision = {
   revision: Revision.optional(),
 };
 
+/**
+ * True on what the installation made by itself to try the product (the first setup, the example sites) while nobody
+ * changed it; left out of the first steps, of what is left to do and of the counts. Absent otherwise.
+ */
+const ExampleMark = { example: z.literal(true).optional() };
+
 /** Absolute http(s) URL. Other schemes (javascript:, data:, file:) are rejected everywhere. */
 export const HttpUrl = z
   .string()
@@ -640,28 +646,36 @@ export const TeamOrder = z.object({ ids: z.array(Id).min(1).max(MAX_TEAMS) });
  * `chosen`, the visitor chose `team` (null: the general queue), `proposed` saying whether it was the proposal, or (1.0.56,
  * with `from`) changed to it the group their request had gone to by itself; `assigned` (1.0.56), the request went to `team` by
  * itself (`auto`), `note` being the topic that showed it, if one did; `transferred`, a person (`actor`) moved it from `from` to
- * `team` (null: the general queue) with `note`. Names are as they were then.
+ * `team` (null: the general queue) with `note`; `passed`, a person passed it to colleague `to` with `note`, in the
+ * same group; `returned`, it went back to the queue of `team` by itself, as `to`, who had it, may no longer answer.
+ * Names are as they were then.
  */
 export const TeamEvent = z.object({
   id: Id,
-  kind: z.enum(["proposed", "chosen", "assigned", "transferred"]),
+  kind: z.enum(["proposed", "chosen", "assigned", "transferred", "passed", "returned"]),
   team: z.object({ id: Id, name: z.string() }).nullable(),
   from: z.object({ id: Id, name: z.string() }).nullable(),
   /** With `chosen`: the group proposed then, if any. */
   proposedTeamId: Id.nullable(),
   actor: z.object({ id: Id.nullable(), name: z.string() }).nullable(),
+  /** With `passed` and `returned`: the person it was passed to, or who had it (a person's or a key's id). */
+  to: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
   note: z.string().nullable(),
   at: Timestamp,
 });
 export type TeamEvent = z.infer<typeof TeamEvent>;
 
 /**
- * POST /v1/admin/conversations/{id}/transfer: the open request goes to group `teamId` (null: the general queue), with a
- * note the next group reads. Taken by a person, it leaves them and waits in that group's queue, and the visitor reads that
- * it moved. 409 `not_open` without an open request, 400 `same_team` to its own group.
+ * POST /v1/admin/conversations/{id}/transfer: the open request goes to group `teamId` (null: the general queue) or
+ * to colleague `userId`, with a note whoever gets it reads: one of the two. To a group: taken by a person, it leaves them
+ * and waits in that group's queue, and the visitor reads that it moved. To a colleague: it is theirs at once, in the group
+ * it is in, and the visitor reads that they answer now. 409 `not_open` without an open request, 400 `same_team` to its own
+ * group, `same_person` to who has it, `person_cannot_answer` to somebody who may not answer on its site.
  */
 export const TransferInput = z.object({
-  teamId: Id.nullable(),
+  teamId: Id.nullable().optional(),
+  /** A console user of the organization who may answer on the request's site (GET …/colleagues lists them). */
+  userId: Id.optional(),
   note: z.string().trim().max(TEAM_NOTE_MAX).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")).optional(),
   /**
    * As on release: the console user the caller saw handling it (null: nobody). Someone else handles it now: nothing
@@ -673,7 +687,7 @@ export const TransferInput = z.object({
    * changes, 409 `changed` with the group it is in now (`team`). Left out: no check.
    */
   fromTeamId: Id.nullable().optional(),
-});
+}).refine((v) => (v.teamId === undefined) !== (v.userId === undefined), "give teamId or userId");
 export type TransferInput = z.infer<typeof TransferInput>;
 
 export const DEFAULT_REFUSAL_MESSAGE = "Sorry, I can't help with that. Is there something else I can help you with?";
@@ -886,6 +900,7 @@ export const MUNICIPAL_LAW_ARTICLES: readonly LawArticleRef[] = [
 
 export const Assistant = z.object({
   id: Id,
+  ...ExampleMark,
   name: z.string(),
   instructions: z.string(),
   modelAlias: z.string(),
@@ -1605,6 +1620,7 @@ export type WidgetTextVersion = z.infer<typeof WidgetTextVersion>;
 
 export const Widget = z.object({
   id: Id,
+  ...ExampleMark,
   assistantId: Id,
   name: z.string(),
   /**
@@ -2028,8 +2044,15 @@ export const ShorterList = z.object({
   toRemove: z.number().int(),
   /** Titles of a few of them (at most 5, numbers in them in order: "n. 4" before "n. 10"). */
   titles: z.array(z.string()),
-  /** What lists them: an API (`api`), a sitemap (`sitemap`) or an llms.txt index (`llms_txt`); clients word the list with it. */
-  listedBy: z.enum(["api", "sitemap", "llms_txt"]),
+  /** `website`: how many of them are outside the start address, which a person changed; left out when none is (1.0.59). */
+  outside: z.number().int().optional(),
+  /** With `outside`: the address they were read under. */
+  oldUrl: z.string().optional(),
+  /**
+   * What lists them: an API (`api`), a sitemap (`sitemap`), an llms.txt index (`llms_txt`) or, from 1.0.59, a website's own
+   * pages (`website`); clients word the list with it.
+   */
+  listedBy: z.enum(["api", "sitemap", "llms_txt", "website"]),
 });
 export type ShorterList = z.infer<typeof ShorterList>;
 
@@ -2061,6 +2084,8 @@ export type SourceSyncInput = z.infer<typeof SourceSyncInput>;
  * between tags) were read only up to there (`count`; `url`, when there: the address of the first, 1.0.47); `linked` of
  * them, when there, are pages of a `website` whose links are followed, so the pages linked only from the rest are
  * unknown and nothing was removed (`url` is then one of those); without it the read removed what was gone as usual.
+ * `robots_closed` (1.0.59): the site's robots.txt (`url`) closes to this crawler every page the start page and the
+ * site's sitemaps lead to (`count` of them), so only the start page was read; `reader`: the name to allow there.
  * `gone_removed`, first when there: the read in part removed the documents of pages it found gone (`count`), and
  * nothing else.
  */
@@ -2071,6 +2096,7 @@ export const SourceSyncNote = z.discriminatedUnion("code", [
   z.object({ code: z.literal("pages_unread"), params: z.object({ count: z.number().int() }) }),
   z.object({ code: z.literal("start_unread"), params: z.object({ url: z.string() }) }),
   z.object({ code: z.literal("pages_cut"), params: z.object({ count: z.number().int(), linked: z.number().int().optional(), url: z.string().optional() }) }),
+  z.object({ code: z.literal("robots_closed"), params: z.object({ count: z.number().int(), url: z.string(), reader: z.string().optional() }) }),
   z.object({ code: z.literal("gone_removed"), params: z.object({ count: z.number().int() }) }),
 ]);
 export type SourceSyncNote = z.infer<typeof SourceSyncNote>;
@@ -2096,10 +2122,15 @@ export type SourceNoAnswerReason = z.infer<typeof SourceNoAnswerReason>;
  * - `http_status`: `url` (the sitemap, llms.txt, the single page, the API or the feed) answered HTTP `status`;
  * - `robots_unreachable`: the website's robots.txt at `url` answered HTTP `status` (a server error or 429), so its
  *   rules are unknown and no page was read;
+ * - `robots_closed` (1.0.59): the website's robots.txt at `url` closes to this crawler every page the start page leads
+ *   to, and the start page has no text of its own, so nothing was read; `reader`: the name to allow there;
+ * - `needs_javascript` (1.0.59): the page at `url` shows its content only with JavaScript (a `<noscript>` asks for it,
+ *   or the element its scripts fill is empty), which a sync does not run, and no page gave text;
+ * - `noindex` (1.0.59): `pages` of the pages read ask not to be indexed, and no other gave text;
  * - `throttled`: the API or the feed kept asking to wait (HTTP `status`, 429 or 503) after the sync waited and tried again;
  * - `no_pages`: no page gave a document: `failed` pages failed, for different reasons (when all failed alike, that
  *   cause is the code: `site_unreachable`, `http_status`, `private_network`); 0: the pages read have no text to keep
- *   (too short, marked noindex, or not a document);
+ *   (too short, or not a document; before 1.0.59 also marked noindex);
  * - `not_json`: the API or the feed did not answer JSON; `items_not_found`: no list of items at `path` (empty: the
  *   response itself was to be the list);
  * - `no_text`: `items` of `total` items read have no text in the content fields (a renamed field?): nothing was changed;
@@ -2119,6 +2150,9 @@ export const SourceSyncError = z.discriminatedUnion("code", [
   z.object({ code: z.literal("address_not_allowed"), params: z.object({ reason: z.enum(["credentials", "protocol"]) }) }),
   z.object({ code: z.literal("http_status"), params: z.object({ status: z.number().int(), url: z.string() }) }),
   z.object({ code: z.literal("robots_unreachable"), params: z.object({ status: z.number().int(), url: z.string() }) }),
+  z.object({ code: z.literal("robots_closed"), params: z.object({ url: z.string(), reader: z.string().optional() }) }),
+  z.object({ code: z.literal("needs_javascript"), params: z.object({ url: z.string() }) }),
+  z.object({ code: z.literal("noindex"), params: z.object({ pages: z.number().int() }) }),
   z.object({ code: z.literal("throttled"), params: z.object({ status: z.number().int() }) }),
   z.object({ code: z.literal("no_pages"), params: z.object({ failed: z.number().int() }) }),
   z.object({ code: z.literal("not_json"), params: z.object({}) }),
@@ -2135,8 +2169,40 @@ export const SourceSyncError = z.discriminatedUnion("code", [
 ]);
 export type SourceSyncError = z.infer<typeof SourceSyncError>;
 
+/**
+ * Body of `POST /v1/admin/sources/check-address` (1.0.59): the address of a website, single page or sitemap (or
+ * llms.txt) source, looked at before the source is saved.
+ */
+export const SourceAddressCheckInput = z.object({
+  type: z.enum(["website", "url", "sitemap"]),
+  url: HttpUrl,
+});
+export type SourceAddressCheckInput = z.infer<typeof SourceAddressCheckInput>;
+
+/** What a sync of the address would meet (1.0.59). */
+export const SourceAddressCheck = z.object({
+  /**
+   * What stands in the way, as the codes of a failed sync (SourceSyncError): nothing would be read or, with
+   * `robots_closed`, at most the start page. Empty when the address can be read.
+   */
+  problems: z.array(SourceSyncError),
+  /** `website`: the address to use instead, when the one given leads to another site or folder; what follows is about it. */
+  landed: z.string().nullable(),
+  /** Pages found that a sync may read (listed by a sitemap, or linked from the pages looked at), and whether there may be more. */
+  pages: z.number().int(),
+  more: z.boolean(),
+  /** Pages found that the site's robots.txt closes to this crawler. */
+  closed: z.number().int(),
+  /** The pages looked at: how many, and those with text to keep, with content only with JavaScript, asking not to be indexed. */
+  looked: z.object({ pages: z.number().int(), text: z.number().int(), javascript: z.number().int(), noindex: z.number().int() }),
+  /** The largest folders of the pages found, each of which `leftOutFolders` can leave out; none for a single page. */
+  sections: z.array(z.object({ folder: z.string(), pages: z.number().int() })),
+});
+export type SourceAddressCheck = z.infer<typeof SourceAddressCheck>;
+
 export const KnowledgeSource = z.object({
   id: Id,
+  ...ExampleMark,
   name: z.string(),
   type: SourceType,
   /** What the source holds, in the admin's words; null when not set. */
@@ -2157,20 +2223,34 @@ export const KnowledgeSource = z.object({
   config: ApiSourceSettings.nullable().optional(),
   /** `suggestions` sources (1.0.43): how the feed is read; null for other types. `documentCount` counts its items that can show. */
   feed: SuggestionFeedSettings.nullable().optional(),
-  /** `api` and `sitemap` sources: the list the last sync refused, which can be accepted; null otherwise. Left out before 1.0.45. */
+  /** `api`, `sitemap` and `website` (1.0.59) sources: the list the last sync refused, which can be accepted; null otherwise. Left out before 1.0.45. */
   shorterList: ShorterList.nullable().optional(),
+  /** The documents the last sync removed after somebody accepted its shorter list; null when nobody did, or when the list could not be applied (1.0.59). */
+  acceptedRemoved: z.number().int().nullable().optional(),
   /**
    * Crawled sources: why their last sync read them only in part (nothing was removed); empty when it read them in
    * full, while a sync is queued or running, after a failed sync, and once the address or page limit changes. Left
    * out before 1.0.45.
    */
   syncNotes: z.array(SourceSyncNote).optional(),
+  /** `website` and `sitemap` sources: folders of the site syncs do not read (see LeaveOutInput). Left out before 1.0.59. */
+  leftOutFolders: z.array(z.string()).optional(),
+  /** Documents of `documentCount` that no answer uses: left out one by one, or with their folder. Left out before 1.0.59. */
+  leftOutPages: z.number().int().optional(),
+  /**
+   * Whether an assistant uses the source: to answer, or for a feed's suggested questions. A source nobody uses changes no
+   * answer. With the list of sources and one source; left out before 1.0.59.
+   */
+  inUse: z.boolean().optional(),
   lastIngestedAt: Timestamp.nullable(),
   /** See Revision (1.0.52). Reads (syncs) and their results do not change it. */
   revision: Revision.default(0),
   createdAt: Timestamp,
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
+
+/** A folder of a site as a person writes or pastes it: `/archive/`, `archive`, or its whole address (1.0.59). */
+export const LeftOutFolder = z.string().min(1).max(2000);
 
 export const KnowledgeSourceInput = z
   .object({
@@ -2189,6 +2269,8 @@ export const KnowledgeSourceInput = z
     config: ApiSourceConfig.optional(),
     /** suggestions sources only: how to read the feed at `url` (omitted: the defaults). */
     feed: SuggestionFeedConfig.optional(),
+    /** website and sitemap sources only: folders of the site not to read, from the first sync on (1.0.59, see LeaveOutInput). */
+    leftOutFolders: z.array(LeftOutFolder).max(100).optional(),
   })
   .refine((v) => v.type === "manual" || v.type === "answers" || v.url !== null, {
     message: "url is required for url, sitemap, website, api and suggestions sources",
@@ -2218,6 +2300,15 @@ export const KnowledgeSourcePatch = z
   .partial()
   .extend(EditRevision);
 export type KnowledgeSourcePatch = z.infer<typeof KnowledgeSourcePatch>;
+
+/**
+ * A source as saved by a patch (1.0.59). `reread`: the address or a setting a read uses changed, so the source is read
+ * again: `queued`, at once; `after_current`, when the read running now ends (it began with the old settings). Null when
+ * nothing a read uses changed. `outside`: documents of a website outside its new address; they stay until they are
+ * found again, or somebody accepts the list the next read offers (`shorterList`).
+ */
+export const KnowledgeSourceSaved = KnowledgeSource.extend({ reread: z.enum(["queued", "after_current"]).nullable(), outside: z.number().int() });
+export type KnowledgeSourceSaved = z.infer<typeof KnowledgeSourceSaved>;
 
 /**
  * Read an API with these settings without saving anything (to check the mapping). Without
@@ -2295,6 +2386,8 @@ export const FileUploadResult = z.object({
       documentId: z.string().nullable(),
       title: z.string().nullable(),
       changed: z.boolean(),
+      /** The file was read, but no answer uses it: it was left out earlier, by its name (see LeaveOutInput). Null, or left out, when answers use it (1.0.59). */
+      leftOut: z.enum(["page", "folder"]).nullable().optional(),
       /** A message for people, when the file was not added. */
       error: z.string().nullable(),
       /** Why the file was not added; null when it was. */
@@ -2530,8 +2623,146 @@ export const KnowledgeDocument = z.object({
   url: z.string().nullable(),
   chunkCount: z.number().int(),
   updatedAt: Timestamp,
+  /** Why no answer uses it: left out itself (`page`), or its `folder` is; null when answers use it. Left out before 1.0.59. */
+  leftOut: z.enum(["page", "folder"]).nullable().optional(),
 });
 export type KnowledgeDocument = z.infer<typeof KnowledgeDocument>;
+
+/** A document pushed to a source: its id, whether its content changed, and why no answer uses it (1.0.59, as KnowledgeDocument.leftOut). */
+export const KnowledgeDocumentSaved = z.object({ id: Id, changed: z.boolean(), leftOut: z.enum(["page", "folder"]).nullable() });
+export type KnowledgeDocumentSaved = z.infer<typeof KnowledgeDocumentSaved>;
+
+/**
+ * What the assistant has read of one page (1.0.59): its text as stored, in the order of the page, one entry per section.
+ * Plain text: links keep their words without the address, and nothing of the page's HTML is there.
+ */
+export const KnowledgeDocumentText = KnowledgeDocument.extend({
+  /** The sections, each with the path of its headings (`Fees › Payment`); null before the first heading. */
+  sections: z.array(z.object({ heading: z.string().nullable(), text: z.string() })),
+  /** The page is longer than this route gives (200,000 characters): only its beginning is here. */
+  cut: z.boolean(),
+  /** The dates the page declares, when it does. */
+  publishedAt: z.string().nullable(),
+  modifiedAt: z.string().nullable(),
+  /** The folder that leaves it out, with `leftOut` `folder`. */
+  folder: z.string().nullable(),
+  /** The address it was left out under, when it moved to this one since. */
+  movedFrom: z.string().nullable(),
+  /** Left out by itself when it was stored: the page at its address was left out already. */
+  byAddress: z.boolean(),
+  /** Verified answers whose text links to this page: they stay in use when the page is left out. */
+  verifiedAnswers: z.number().int(),
+  /** The caller may leave it out and put it back. */
+  canChange: z.boolean(),
+});
+export type KnowledgeDocumentText = z.infer<typeof KnowledgeDocumentText>;
+
+const ONE_OF = { message: "give one of documentId, externalId and folder", path: ["documentId"] };
+const oneOf = (v: { documentId?: unknown; externalId?: unknown; folder?: unknown }) => [v.documentId, v.externalId, v.folder].filter((x) => x !== undefined).length === 1;
+
+/**
+ * Leaves one page (`documentId` or `externalId`) or a `folder` of the site out of the answers, for good (1.0.59).
+ * A page left out is still read by the syncs, so that it is current when it is put back. A folder (its address, or its
+ * path such as `/archive/`) is no longer read: its pages are out at once and are removed by the next sync.
+ */
+export const LeaveOutInput = z
+  .object({ documentId: Id.optional(), externalId: z.string().min(1).max(2000).optional(), folder: LeftOutFolder.optional() })
+  .refine(oneOf, ONE_OF);
+export type LeaveOutInput = z.infer<typeof LeaveOutInput>;
+
+/** What became of a page or a folder left out or put back (1.0.59). */
+export const LeftOutResult = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("page"),
+    externalId: z.string(),
+    title: z.string(),
+    /** Why no answer uses the page now; null when answers use it. A page put back stays out while its `folder` is left out. */
+    leftOut: z.enum(["page", "folder"]).nullable(),
+    folder: z.string().nullable(),
+    /** Other sources with the same page, among those the caller may change: it was left out, or put back, there too. */
+    alsoIn: z.array(z.object({ id: Id, name: z.string() })),
+    /** The other documents of this source (their `externalId`) that are the same page, its address written in another way: changed with it. */
+    alsoHere: z.array(z.string()),
+  }),
+  z.object({
+    kind: z.literal("folder"),
+    /** As stored: its path between slashes. */
+    folder: z.string(),
+    /** Pages the source holds in the folder. */
+    pages: z.number().int(),
+    /** Pages of the folder also left out one by one: they stay out when the folder is put back. */
+    oneByOne: z.number().int(),
+  }),
+]);
+export type LeftOutResult = z.infer<typeof LeftOutResult>;
+
+/** Which pages of a source to list: all, those answers use, or those left out. */
+export const SourcePageFilter = z.enum(["all", "used", "left_out", "cited", "never_cited"]);
+export type SourcePageFilter = z.infer<typeof SourcePageFilter>;
+
+/** A page of a source as the list of its pages shows it (1.0.59). */
+export const SourcePage = z.object({
+  /** Null for a page left out that the source no longer holds: its mark stays, and holds when the page comes back. */
+  id: Id.nullable(),
+  externalId: z.string(),
+  title: z.string(),
+  url: z.string().nullable(),
+  /** When it was last read or received; null when the source no longer holds it. */
+  updatedAt: Timestamp.nullable(),
+  /** When it was first read or received; null as `updatedAt`. */
+  addedAt: Timestamp.nullable(),
+  leftOut: z.enum(["page", "folder"]).nullable(),
+  /** The folder that leaves it out. */
+  folder: z.string().nullable(),
+  /** The address it was left out under, when it moved to this one since. */
+  movedFrom: z.string().nullable(),
+  /** Left out by itself when it was stored: the page at its address was left out already. */
+  byAddress: z.boolean(),
+  /** Answers of the period (the list's `cited`) that cite it. Null when none was asked, or the source no longer holds it. */
+  citedBy: z.number().int().nullable(),
+  lastCitedAt: Timestamp.nullable(),
+});
+export type SourcePage = z.infer<typeof SourcePage>;
+
+/** The pages of a source (1.0.59). */
+export const SourcePageList = z.object({
+  items: z.array(SourcePage),
+  /** Pages that match the filter and the search. */
+  total: z.number().int(),
+  /** Pages of the source, and those of them left out, whatever the filter. */
+  pages: z.number().int(),
+  leftOut: z.number().int(),
+  /** Folders of the site can be left out (`website` and `sitemap` sources). */
+  hasFolders: z.boolean(),
+  /** The caller may leave pages and folders out and put them back. */
+  canChange: z.boolean(),
+  /** What `citedBy` counts; null when no period was asked. */
+  cited: z
+    .object({
+      /** The days asked, and the time really counted: from later when conversations are kept for less, or there are none before. */
+      days: z.number().int(),
+      from: Timestamp,
+      to: Timestamp,
+      /** The assistants' finished answers in it, and those of them that cite the source. */
+      answers: z.number().int(),
+      citing: z.number().int(),
+      /** Only the answers given on the sites the caller is limited to. */
+      yourSites: z.boolean(),
+      /** The days conversations are kept, when that is what shortens the period. */
+      keptDays: z.number().int().nullable(),
+    })
+    .nullable(),
+});
+export type SourcePageList = z.infer<typeof SourcePageList>;
+
+/** The folders of a source's site (1.0.59): those left out, and those its pages are in, to choose from. */
+export const SourceFolders = z.object({
+  /** Folders left out: the pages the source still holds there (none after the next sync), and those left out one by one. */
+  leftOut: z.array(z.object({ folder: z.string(), pages: z.number().int(), oneByOne: z.number().int() })),
+  /** The largest folders of the pages the source holds and uses. */
+  sections: z.array(z.object({ folder: z.string(), pages: z.number().int() })),
+});
+export type SourceFolders = z.infer<typeof SourceFolders>;
 
 /** Where a model sends the data: `network` = a server on the operator's own network (or no model at all), `external` = an outside service. */
 export const DataLocation = z.enum(["network", "external"]);
@@ -2929,8 +3160,11 @@ export const AdminConversation = z.object({
    */
   handoffNotifiedAt: Timestamp.nullable().optional(),
   mode: z.enum(["assistant", "human"]).optional(),
-  /** The person handling the conversation in `human` mode. */
-  assignee: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
+  /**
+   * The person handling the conversation in `human` mode: `name` is the one visitors see, `fullName` the one of their
+   * account, only where a colleague goes by the same `name`.
+   */
+  assignee: z.object({ id: Id.nullable(), name: z.string(), fullName: z.string().optional() }).nullable().optional(),
   /**
    * How the request is handled, as read now (1.0.55): an opaque token that every take-over (forced, by a key, or by the
    * same person again), hand-back, close and new request changes. Send it back as the release's `ifAssignment`.
@@ -2953,10 +3187,75 @@ export const AdminConversation = z.object({
    * or every group, was deleted. Absent: none.
    */
   hasTeamHistory: z.boolean().optional(),
+  /**
+   * The request's number in the organization, for colleagues to say which one they mean: from 1, given the first
+   * time a person is asked for or joins, the same for the conversation's life, never given twice. null: no request yet.
+   * Visitors are not told it.
+   */
+  requestNumber: z.number().int().positive().nullable().optional(),
+  /**
+   * While a person handles it: since when the visitor has waited for an answer, from the request until the team answers
+   * it, then from their oldest message nobody has answered. A move, a pass or a return to the queue does not start it
+   * again; moved or returned while nothing waited, it waits from then. The greeting a take-over sends by itself is no
+   * answer; what was asked before the request was last closed no longer waits, nor what the assistant answered after a
+   * hand-back or a wait that ran out (whoever joins then starts afresh). null: nothing waits. Null in other states.
+   */
+  unansweredSince: Timestamp.nullable().optional(),
+  /**
+   * The person handling it got it from a colleague: when, from whom (null: a key without a name), and whether
+   * they have opened it or answered since. Absent: they took it themselves.
+   */
+  passed: z.object({ at: Timestamp, by: z.string().nullable(), opened: z.boolean() }).optional(),
+  /** A note names the caller, and their console has not shown it to them yet (console users). Absent: none. */
+  mentioned: z.literal(true).optional(),
+  /**
+   * The caller handles it and the visitor wrote something their console has not shown them yet (console users;
+   * POST /v1/admin/me/reads). It says what the caller has not seen, `unansweredSince` that the visitor waits. Absent:
+   * nothing, or a colleague's request.
+   */
+  unread: z.literal(true).optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
 export type AdminConversation = z.infer<typeof AdminConversation>;
+
+/** A colleague who may answer a request, for passing it to them or naming them in a note. */
+export const Colleague = z.object({
+  id: Id,
+  /** Their name in the console (with the e-mail address where two have the same), else their e-mail address. */
+  name: z.string(),
+  /** `available`: their console is open and they are not away; `away`: they said so; `offline`: no console open. */
+  state: z.enum(["available", "away", "offline"]),
+  /** How many requests they are handling now. */
+  handling: z.number().int(),
+});
+export type Colleague = z.infer<typeof Colleague>;
+
+/** The longest note among colleagues. */
+export const NOTE_MAX = 2000;
+/** People one note names at most. */
+export const NOTE_MENTIONS_MAX = 20;
+/**
+ * A note colleagues read beside a conversation: never sent to the visitor, to a model, to a webhook or into an
+ * export. Deleted with the conversation.
+ */
+export const ConversationNote = z.object({
+  id: Id,
+  author: z.object({ id: Id, name: z.string() }),
+  content: z.string(),
+  /** The colleagues it names who are still in the team. */
+  mentions: z.array(z.object({ id: Id, name: z.string() })),
+  /** Whether the caller may delete it: their own, or any of them for who changes the settings. */
+  deletable: z.boolean(),
+  createdAt: Timestamp,
+});
+export type ConversationNote = z.infer<typeof ConversationNote>;
+export const ConversationNoteInput = z.object({
+  content: z.string().trim().min(1).max(NOTE_MAX).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")),
+  /** The colleagues it names (their ids; GET …/colleagues lists them), told of it by an alert that never holds the text. */
+  mentionIds: z.array(Id).max(NOTE_MENTIONS_MAX).transform((list) => [...new Set(list)]).default([]),
+});
+export type ConversationNoteInput = z.infer<typeof ConversationNoteInput>;
 
 /** Inbox filter: `waiting` = handoff requested, nobody has joined; `active` = a person is handling it; `resolved`. */
 export const HandoffState = z.enum(["waiting", "active", "resolved", "any"]);
@@ -3358,7 +3657,7 @@ export const McpRemoteTool = z.object({
    * characters (Unicode category Cf, and since 1.0.46 the other default-ignorable code points such as variation
    * selectors) were removed from its texts, or (1.0.46) line and paragraph separators made line feeds; `duplicate_name`,
    * the server listed other tools with this name and only the first is kept; `schema_unchecked`, its input schema uses
-   * JSON Schema features this server cannot check, so arguments reach the server unchecked.
+   * JSON Schema features this server cannot check, so arguments reach the server unchecked, or could not be read in time.
    */
   warnings: z.array(z.enum(["hidden_characters", "duplicate_name", "schema_unchecked"])).optional(),
 });
@@ -4093,13 +4392,78 @@ export type InstallationView = z.infer<typeof InstallationView>;
 /**
  * Sets the installation's language and the organization's name; ends the first run. Texts the first setup (`seed`)
  * wrote in the language before and nobody changed since (the first assistant's, the demo widget's and the demo
- * source's names) are written again in the new one.
+ * source's names, that source's pages) are written again in the new one.
  */
 export const InstallationInput = z.strictObject({
   language: LanguageCode,
   organization: z.string().trim().min(1).max(120),
 });
 export type InstallationInput = z.infer<typeof InstallationInput>;
+
+/** The first steps of an organization, in the order they are shown. */
+export const SETUP_STEPS = ["account", "model", "knowledge", "assistant", "website", "privacy", "team", "questions"] as const;
+export type SetupStepId = (typeof SETUP_STEPS)[number];
+
+const ExampleItem = z.object({ kind: z.enum(["source", "assistant", "widget", "suite"]), id: Id, name: z.string() });
+
+/** The installation's examples as they would be removed now, for who may remove them. */
+export const SetupExamples = z.object({
+  /** What is below, as one mark: DELETE /v1/admin/examples refuses it when anything of it changed since. */
+  revision: z.string(),
+  /** What goes. */
+  remove: z.array(ExampleItem),
+  /** The conversations held on the widgets that go: they go with them. */
+  conversations: z.number().int(),
+  /** When the first of them began; null: there is none. */
+  since: Timestamp.nullable(),
+  /** The past runs of the test sets that go: they go with them. */
+  testRuns: z.number().int(),
+  /**
+   * Examples that stay, being in use: `person`, a widget a person is limited to; `confirmed`, one with a confirmed
+   * readiness item; `used`, tied to something that stays, `by` its name: for an assistant or a source what uses it, for a
+   * widget or a test set the assistant it uses.
+   */
+  stay: z.array(ExampleItem.extend({ reason: z.enum(["person", "confirmed", "used"]), by: z.string().optional() })),
+  /** False once the organization chose to keep them (POST /v1/admin/examples/keep). */
+  offered: z.boolean(),
+});
+export type SetupExamples = z.infer<typeof SetupExamples>;
+
+/** How far an organization's setup is, read from what is there; the installation's examples never count. */
+export const SetupState = z.object({
+  steps: z.array(
+    z.object({
+      id: z.enum(SETUP_STEPS),
+      done: z.boolean(),
+      /** The widget the step is about, when it is one: the first site without a privacy notice, or the first with `left`. */
+      widgetId: Id.optional(),
+      /** `website` and `privacy`: visitors write on a channel (Messaging) and there is no site; `widgetId` is then a channel's. */
+      channel: z.literal(true).optional(),
+      /** `team`, done although nobody was invited and nobody is told: no assistant of the organization's offers a person. */
+      notNeeded: z.literal(true).optional(),
+      /** `website`, done: how many blocking items its readiness check has open, before the code goes into the pages. */
+      left: z.number().int().optional(),
+    }),
+  ),
+  /**
+   * Visitors already write on a site or a channel of the organization's: the consoles no longer show the steps, and what
+   * is left of them is among what the Overview says to check.
+   */
+  inUse: z.boolean(),
+  /** Whether Quick setup is still worth offering: no assistant of the organization's own is on a site yet. */
+  quickSetup: z.boolean(),
+  /** null: none that could go, or this caller may not remove them (owners only). */
+  examples: SetupExamples.nullable(),
+});
+export type SetupState = z.infer<typeof SetupState>;
+
+export const RemoveExamplesQuery = z.object({
+  /** `examples.revision` as it was read (GET /v1/admin/setup): what the person was shown. */
+  revision: z.string().min(1).max(64),
+});
+export type RemoveExamplesQuery = z.infer<typeof RemoveExamplesQuery>;
+export const RemovedExamples = z.object({ removed: z.array(ExampleItem) });
+export type RemovedExamples = z.infer<typeof RemovedExamples>;
 
 const CountedQuestion = z.object({ question: z.string(), count: z.number().int(), lastAskedAt: Timestamp });
 /**
@@ -4782,6 +5146,8 @@ export const Me = z.object({
    * are and how many of them the caller belongs to (`mine`, 1.0.56; none for an API key).
    */
   teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int(), mine: z.number().int().optional() }).optional(),
+  /** Whether somebody else of the organization answers visitors too, so that a request can be passed on also with no group; false for who does not answer. */
+  colleagues: z.boolean().optional(),
   /**
    * The provider's console is at `/console/platform` (1.0.57): only for an operator, where the new console is served; left
    * out for everyone else. `this-sign-in`: it goes on with this sign-in, so the classic console takes the operator there
@@ -5215,6 +5581,7 @@ export type EvalRunDetail = z.infer<typeof EvalRunDetail>;
 
 export const EvalSuite = z.object({
   id: Id,
+  ...ExampleMark,
   name: z.string(),
   description: z.string(),
   assistantId: Id,
@@ -5326,8 +5693,25 @@ export const RunTrace = z.object({
     .nullable(),
   usage: z.object({ inputTokens: z.number().int(), outputTokens: z.number().int() }),
   retrievalQuery: z.string().nullable(),
-  /** Passages given to the model (after extra searches, the final set). */
-  sources: z.array(z.object({ index: z.number().int(), documentId: z.string(), title: z.string(), url: z.string().nullable(), snippet: z.string() })),
+  /**
+   * Passages given to the model (after extra searches, the final set). Since 1.0.59 those of the pages the answer cites
+   * come first, in its order, with `cited`; an answer that only quotes may give a text from another page than the one
+   * found, and that page is listed too.
+   */
+  sources: z.array(z.object({
+    index: z.number().int(),
+    documentId: z.string(),
+    title: z.string(),
+    url: z.string().nullable(),
+    snippet: z.string(),
+    /**
+     * The knowledge source whose document it is, for who may read its text there (1.0.59: `GET
+     * /v1/admin/sources/{id}/documents/{docId}`); null when the document is gone since. Absent otherwise.
+     */
+    sourceId: z.string().nullable().optional(),
+    /** The number the answer cites its page by (1.0.59). Absent when the answer does not cite it. */
+    cited: z.number().int().optional(),
+  })),
   tools: z.array(z.object({
     callId: z.string(),
     name: z.string(),
@@ -5512,6 +5896,7 @@ export type ReadinessItem = z.infer<typeof ReadinessItem>;
 
 export const WidgetReadiness = z.object({
   widgetId: Id,
+  ...ExampleMark,
   widgetName: z.string(),
   /** `website` or `channel`, which has a page of its own in the console (1.0.53; absent before: read it as `website`). */
   widgetKind: WidgetKind.optional(),

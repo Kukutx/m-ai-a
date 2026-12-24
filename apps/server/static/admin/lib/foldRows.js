@@ -17,7 +17,7 @@ const columnKinds = () => ({
   // Said without their column's name: who, where, of what.
   word: [tx("Role"), tx("Channel"), tx("What")],
   // Said with it («Score: 92 %»); the first that has a value.
-  figure: [tx("Rank"), tx("Score"), tx("Used today"), tx("Questions"), tx("Answers"), tx("Times asked")],
+  figure: [tx("Rank"), tx("Score"), tx("Cited"), tx("Used today"), tx("Questions"), tx("Answers"), tx("Times asked")],
   // On: said by their column's name alone («In the console now»).
   on: [tx("In the console now")],
   // Said with it when they hold a figure («Updated: 14:49»), but a day that says itself and «3 steps».
@@ -148,19 +148,22 @@ function glance(row, cells, nameCell, name, kinds) {
     add(c, c.label, "row-head-fact");
     said.add(c.cell);
   }
-  const labelled = (names) => names.map((label) => others.find((c) => c.label === label && !said.has(c.cell) && /\d/.test(textOf(c.cell)))).find(Boolean);
+  const labelled = (names) => names.map((label) => others.find((c) => c.label === label && !said.has(c.cell) && (c.cell.dataset.short || /\d/.test(textOf(c.cell))))).find(Boolean);
   const figure = labelled(kinds.figure);
   const time = figure ? null : labelled(kinds.time);
   if (figure) {
-    add(figure, `${figure.label}: ${textOf(figure.cell)}`, "row-head-fact");
-    said.add(figure.cell);
+    // A cell that says more («in 18 answers», and when the last was) gives its few words for here, and stays.
+    const { short } = figure.cell.dataset;
+    add(figure, `${figure.label}: ${short ?? textOf(figure.cell)}`, "row-head-fact");
+    if (!short) said.add(figure.cell);
   } else if (time) {
-    // A date stays among the row's values too, whole and with its label; «3 steps» says it all.
+    // A date stays among the row's values too, whole and with its label, unless its list needs no more than the day or the
+    // hour (data-once); «3 steps» says it all.
     const own = time.label === tx("When");
     const when = shortDate(textOf(time.cell), own);
     const all = /^\d+ \p{L}{3}/u.test(when);
     add(time, own || all ? when : `${time.label}: ${when}`, "row-head-fact");
-    if (all) once(time.cell, time.cell);
+    if (all || "once" in time.cell.dataset) once(time.cell, time.cell);
   }
   // Short figures of a list without headings («3×», a day): they need no label, so they show here.
   for (const c of others) {

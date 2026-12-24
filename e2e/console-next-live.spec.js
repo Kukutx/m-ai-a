@@ -316,6 +316,9 @@ test("the conversation being read: a message, the request's state and a finished
   await window_.evaluate((d) => (d.scrollTop = d.scrollHeight));
   await db((sql) => says(sql, v.id, "user", "Thank you, see you tomorrow."));
   await expect(window_.getByText("Thank you, see you tomorrow.")).toBeInViewport({ ratio: 1, timeout: 9_000 });
+  // So with a colleague's note, which the stream does not tell of either.
+  await admin(request, "POST", `/conversations/${v.id}/notes`, { content: "They call back on Monday.", mentionIds: [] });
+  await expect(window_.getByText("They call back on Monday.")).toBeInViewport({ ratio: 1, timeout: 9_000 });
   // The list under it is not read meanwhile, however long the window is open; it is, once, when it closes.
   expect(Date.now() - opened).toBeGreaterThan(8_000);
   expect(asked.count("conversations", opened)).toBe(0);

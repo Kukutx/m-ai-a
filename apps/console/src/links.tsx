@@ -19,6 +19,8 @@ export interface PageRef {
   open?: string | null;
   /** Other parameters of the classic address (`readiness`, `tools`, `days`). */
   query?: Record<string, string | number>;
+  /** The classic page, also where the page has moved: what the link is about cannot be done here yet. */
+  classic?: boolean;
 }
 
 /** The classic console's address of a page and its item. */
@@ -33,9 +35,9 @@ export const movedPage = (pageId: string): boolean => Boolean(findPage(pageId)?.
 
 /**
  * Whether the new console opens this link: the page moved, and the link asks for nothing it cannot do yet (an item
- * to open, a list to show). A moved page that cannot open the item sends it to the classic page that can.
+ * to open, a list to show, a change). A moved page that cannot open the item sends it to the classic page that can.
  */
-export const opensHere = ({ pageId, open, query }: PageRef): boolean => movedPage(pageId) && !open && Object.keys(query ?? {}).every((k) => k === "days");
+export const opensHere = ({ pageId, open, query, classic }: PageRef): boolean => !classic && movedPage(pageId) && !open && Object.keys(query ?? {}).every((k) => k === "days");
 
 /** The sign of a link that opens a new tab. Centred on the text's middle: on the baseline it stood higher than the words and,
  * in a button, pushed them down. */
@@ -55,10 +57,10 @@ export function SiteLink({ href, children }: { href: string; children: string })
 type PageLinkProps = PageRef & Omit<React.ComponentPropsWithoutRef<"a">, "href" | "target"> & { children: React.ReactNode };
 
 /** Inline link text to a page (in a sentence, a list, a card); a component's props (asChild) pass through. */
-export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(function PageLink({ pageId, open, query, children, ...rest }, ref) {
+export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(function PageLink({ pageId, open, query, classic, children, ...rest }, ref) {
   const { t } = useI18n();
   const support = useSupport();
-  const here = opensHere({ pageId, open, query });
+  const here = opensHere({ pageId, open, query, classic });
   // Support access opens this console alone, and not all of it: its page without the item where there is one, else the
   // words without a link; a button that would lead nowhere is not there.
   if (useClosedPage(pageId)) return "data-slot" in rest ? null : <span>{children}</span>;

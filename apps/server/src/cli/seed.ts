@@ -4,10 +4,13 @@
  * On an installed server `node dist/cli/seed.js` (with Docker Compose
  * `docker compose exec server node dist/cli/seed.js`), from a source checkout `pnpm seed`:
  *
- *   node dist/cli/seed.js                    # only when the database has no tenant yet; adds the demo sites too
- *   node dist/cli/seed.js --new-admin-key    # issue another admin key for the first tenant
- *   node dist/cli/seed.js --demo-gallery     # add or refresh the multi-industry demo sites on any run (safe to repeat)
- *   node dist/cli/seed.js --no-demo-gallery  # first run without the demo sites (or SEED_DEMO_GALLERY=false)
+ *   node dist/cli/seed.js                  # only when the database has no tenant yet
+ *   node dist/cli/seed.js --new-admin-key  # issue another admin key for the first tenant
+ *   node dist/cli/seed.js --demo-gallery   # add or refresh the multi-industry demo sites too, on any run (safe to
+ *                                          # repeat; or SEED_DEMO_GALLERY=true). Without it they are never added
+ *
+ * What it creates is recorded as an example (examples/marks.ts): the console does not count it as the organization's
+ * work, marks it in the lists and offers to remove it. An assistant whose texts are given is the organization's own.
  *
  * The first assistant's language: --lang (see LANGUAGES), else DEFAULT_LANGUAGE; its texts
  * come from that language's file, and the demo widget speaks it. Each text can be replaced: --assistant-name,
@@ -21,6 +24,8 @@ import { loadConfigOrExit } from "../config.js";
 import { createSql } from "../db/pool.js";
 import { debugLevel, exitOnDatabaseProblem, prepareDatabase } from "../db/startup.js";
 import { createAssistant, createSource, createTenant, createWidget, insertAdminKey, setSourceStatus } from "../db/store.js";
+import { markEarlierExamples } from "../examples/earlier.js";
+import { markExamples } from "../examples/marks.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import { setDefaultLanguage } from "../i18n/messages.js";
 import { upsertDocument } from "../knowledge/ingest.js";
@@ -30,7 +35,7 @@ import { randomToken } from "../lib/ids.js";
 import { loadModelsFile, ModelRegistry } from "../models/registry.js";
 import { installDemoGallery } from "../templates/gallery.js";
 import { commandName } from "./command.js";
-import { DEMO_DOCS } from "./demoDocs.js";
+import { demoDocs } from "./demoDocs.js";
 import { demoOrigins, readSeedOptions, SeedUsageError, type SeedTexts } from "./seedSetup.js";
 import { markFirstRunOrganization } from "../lib/firstRunOrganization.js";
 
@@ -69,10 +74,8 @@ const textProblem = (t: SeedTexts): string | null => {
 
 const sql = createSql(cfg.DATABASE_URL, 2);
 const log = createLogger("warn");
-/** Asked for on this run; otherwise the gallery comes with the first setup only, unless turned off. */
-const galleryAsked = opts.demoGallery === "on";
-let firstRun = false;
 const allowedOrigins = demoOrigins(cfg.PUBLIC_BASE_URL);
+let firstRun = false;
 
 try {
   await prepareDatabase(sql, cfg.DATABASE_URL, console.warn).catch((err: unknown) => exitOnDatabaseProblem(err, debugLevel(cfg.LOG_LEVEL)));
@@ -89,7 +92,7 @@ try {
       process.exitCode = 1;
     }
   } else if (existing[0]) {
-    if (!galleryAsked) console.log(`Already seeded. Use \`${seed} --new-admin-key\` to issue another admin key, or \`${seed} --demo-gallery\` to add the demo sites.`);
+    if (!opts.demoGallery) console.log(`Already seeded. Use \`${seed} --new-admin-key\` to issue another admin key, or \`${seed} --demo-gallery\` to add the demo sites.`);
     if (opts.textsGiven) console.log("Already seeded, so the assistant texts given were not applied: change them in the console (Assistants).");
   } else if (textProblem(opts.texts)) {
     // Checked on the first run only, before anything is written: other runs do not use the texts.
@@ -107,7 +110,7 @@ try {
     const models = new ModelRegistry(loadModelsFile(cfg));
     const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
     const source = await createSource(sql, tenantId, { name: names.source, type: "manual", url: null, access: ["public"], maxPages: 1 });
-    for (const d of DEMO_DOCS) await upsertDocument(deps, source, { externalId: d.slug, title: d.title, url: null, content: d.content });
+    for (const d of demoDocs(opts.language)) await upsertDocument(deps, source, { externalId: d.slug, title: d.title, url: null, content: d.content });
     await setSourceStatus(sql, tenantId, source.id, "succeeded");
 
     const assistant = await createAssistant(sql, tenantId, AssistantInput.parse(assistantInput(opts.texts, [source.id])));
@@ -132,6 +135,8 @@ try {
       encrypt(deriveKey(cfg.SECRET_KEY, "widget-secret-encryption"), secret),
     );
 
+    await markExamples(sql, tenantId, [source.id, widget.id, ...(opts.textsGiven ? [] : [assistant.id])]);
+
     console.log(`
 m-ai-a is ready.
 
@@ -147,12 +152,17 @@ m-ai-a is ready.
 
   Embed on any page:
     <script src="${cfg.PUBLIC_BASE_URL}/widget/loader.js" data-widget-id="${widget.id}" async></script>
-`);
+${opts.demoGallery ? "" : `
+  Example sites (optional, seven fictional organizations in English and in Italian, shown at ${cfg.PUBLIC_BASE_URL}/demo):
+    ${seed} --demo-gallery
+`}`);
     firstRun = true;
   }
 
-  if (!opts.newAdminKey && (galleryAsked || (firstRun && opts.demoGallery === "first-run"))) {
+  if (opts.demoGallery && (firstRun || existing[0]) && !opts.newAdminKey) {
     try {
+      // An installation nothing recorded, whose server has not started since: its own examples first.
+      if (!firstRun) await markEarlierExamples(sql, cfg.DEFAULT_RETENTION_DAYS);
       const [tenant] = await sql<{ id: string }[]>`SELECT id FROM tenants WHERE kind = 'customer' ORDER BY created_at LIMIT 1`;
       const models = new ModelRegistry(loadModelsFile(cfg));
       const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
@@ -168,9 +178,9 @@ Demo gallery (${sites.length} example sites, one per assistant template and lang
 ${sites.map((s) => `\n  ${s.brand.padEnd(22)} /demo?site=${s.template}&lang=${s.lang} widget ${s.widgetId}  eval suite ${s.suiteId}`).join("")}
 `);
     } catch (err) {
-      // Asked for: a failure is the run's. With the first setup: that setup (and its key, printed above) stands.
-      if (galleryAsked) throw err;
-      console.error(`The demo gallery was not added (${(err as Error).message}). Add it later with \`${seed} --demo-gallery\`.`);
+      // With the first setup, that setup (and its key, printed above) stands.
+      if (!firstRun) throw err;
+      console.error(`The example sites were not added (${(err as Error).message}). Add them later with \`${seed} --demo-gallery\`.`);
     }
   }
 } finally {

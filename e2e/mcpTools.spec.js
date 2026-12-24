@@ -21,7 +21,11 @@ async function helpDesk(request, first = tools()) {
   const res = await request.post("/v1/admin/mcp-servers", { headers: headers(), data: { name: `desk${Date.now() % 100000}`, title: "Help desk", url: "http://127.0.0.1:9/mcp" } });
   expect(res.status(), await res.text()).toBe(201);
   const { id } = await res.json();
-  const list = async (t) => withTestDatabase((sql) => sql`UPDATE mcp_servers SET tools = ${sql.json(t)}, last_error = NULL, last_error_code = NULL WHERE id = ${id}`);
+  // `t` as cachedTools gives it: a promise, as the schemas are checked one at a time.
+  const list = async (t) => {
+    const stored = await t;
+    await withTestDatabase((sql) => sql`UPDATE mcp_servers SET tools = ${sql.json(stored)}, last_error = NULL, last_error_code = NULL WHERE id = ${id}`);
+  };
   await list(first);
   const state = async () => (await (await request.get(`/v1/admin/mcp-servers/${id}/tools`, { headers: headers() })).json()).tools;
   return { id, list, state, remove: () => request.delete(`/v1/admin/mcp-servers/${id}`, { headers: headers() }) };

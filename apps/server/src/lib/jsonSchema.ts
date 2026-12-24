@@ -1,13 +1,54 @@
+import vm from "node:vm";
 import { z } from "zod";
+
+/**
+ * How long the checks of tools' schemas and arguments may take, in ms. A schema can come from anywhere (an action, an
+ * MCP server, the visitor's page), and it decides how long reading it and checking a value against it takes. The checks
+ * run on the server's one thread. A good check of a schema already read takes well under a millisecond, reading an
+ * ordinary schema a few, one of the largest a page may send (16,000 characters) about 10 to 25.
+ */
+export const CHECK_LIMITS = {
+  /** One schema read, or one call's arguments checked: far above a good one, so that a loaded machine refuses none. */
+  one: 500,
+  /** The same, once a check against that schema ran out of its own time. */
+  again: 100,
+  /**
+   * All checks of one run's calls to tools that came with the question, which anyone may have written. A question holds
+   * 64 KB: reading that much in ordinary schemas and checking 80 calls against them takes about 100, and up to 270 in
+   * the first answer after a start.
+   */
+  pageTools: 300,
+  /** All checks of one run's calls to actions and MCP tools, which an administrator chose. */
+  otherTools: 1000,
+  /** The schemas of one list of tools from an MCP server, read when the list is. */
+  toolList: 1000,
+  /** Checks that together took longer than this let the thread do other work before the next. */
+  held: 50,
+} as const;
+
+/** What is left, in ms, of a time several checks share. */
+export interface TimeLeft {
+  ms: number;
+}
+
+/** The thread's own time where Node tells it (from 23.9): what a loaded machine makes a check wait is not counted. */
+const spentMs: () => number =
+  typeof process.threadCpuUsage === "function"
+    ? () => {
+        const t = process.threadCpuUsage();
+        return (t.user + t.system) / 1000;
+      }
+    : () => performance.now();
 
 const cache = new WeakMap<object, z.ZodType | null>();
 
 /** Compile a JSON Schema into a validator; null when the schema uses unsupported features. */
-export function compileSchema(schema: Record<string, unknown>): z.ZodType | null {
+function compileSchema(schema: Record<string, unknown>): z.ZodType | null {
   if (cache.has(schema)) return cache.get(schema)!;
   let v: z.ZodType | null = null;
   try {
-    v = z.fromJSONSchema(schema as never);
+    // A registry of its own: zod's global one keeps every schema with an `id` for as long as the server runs.
+    v = z.fromJSONSchema(schema as never, { registry: z.registry() });
   } catch {
     v = null;
   }
@@ -15,23 +56,130 @@ export function compileSchema(schema: Record<string, unknown>): z.ZodType | null
   return v;
 }
 
-/** Validate tool arguments. Returns an error message for the model, or null when valid. */
-export function validateArguments(schema: Record<string, unknown>, input: unknown): string | null {
+/** Schemas a check against which ran out of its own time. */
+const outOfTime = new WeakSet<object>();
+
+/** One context for every check, made once: making one takes longer than a check. */
+const context = vm.createContext(Object.create(null) as { check?: (() => unknown) | undefined });
+const runCheck = new vm.Script("check()");
+
+/** What `check` returns, or null when it did not end in time: the limit also stops a regular expression half way. */
+function inTime<T extends object>(check: () => T, limitMs: number): T | null {
+  context.check = check;
+  try {
+    return runCheck.runInContext(context, { timeout: limitMs }) as T;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") return null;
+    throw err;
+  } finally {
+    context.check = undefined;
+  }
+}
+
+/** `check` of a schema within the limit of one and what is `left`; null when it did not end in time. */
+function checkInTime<T extends object>(schema: object, check: () => T, left?: TimeLeft): T | null {
+  const own = outOfTime.has(schema) ? CHECK_LIMITS.again : CHECK_LIMITS.one;
+  const limit = Math.min(own, left?.ms ?? Infinity);
+  if (limit <= 0) return null;
+  const before = spentMs();
+  const r = inTime(check, Math.ceil(limit));
+  if (left) left.ms -= spentMs() - before;
+  if (!r) {
+    // Not when it was the little that was left of the shared time: that says nothing about this schema.
+    if (limit === own) outOfTime.add(schema);
+    // Stopped half way, so not used again: the next check compiles a new one.
+    cache.delete(schema);
+  }
+  return r;
+}
+
+/** Validate tool arguments. Returns an error message for the model, or null when valid. `onSlow`: the check ran out of time. */
+export function validateArguments(schema: Record<string, unknown>, input: unknown, onSlow?: () => void, left?: TimeLeft): string | null {
   if (input && typeof input === "object" && "__invalid_json" in input) return "arguments were not valid JSON";
-  const issues = argumentIssues(schema, input);
-  if (!issues) return null;
+  const issues = argumentIssues(schema, input, onSlow, left);
+  return issues && issuesText(issues);
+}
+
+/** Problems of tool arguments as one line. */
+export function issuesText(issues: z.core.$ZodIssue[]): string {
   return issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
 }
 
-/** The first five problems of tool arguments, or null when they are valid or the schema cannot be checked. */
-export function argumentIssues(schema: Record<string, unknown>, input: unknown): z.core.$ZodIssue[] | null {
-  const v = compileSchema(schema);
-  if (!v) return null;
-  const r = v.safeParse(input);
-  return r.success ? null : r.error.issues.slice(0, 5);
+/**
+ * The first five problems of tool arguments, or null when they are valid or the schema cannot be checked. A check that
+ * runs out of time is a problem of its own: the call is refused.
+ */
+export function argumentIssues(schema: Record<string, unknown>, input: unknown, onSlow?: () => void, left?: TimeLeft): z.core.$ZodIssue[] | null {
+  const r = checkInTime(
+    schema,
+    () => {
+      const checked = compileSchema(schema)?.safeParse(input);
+      // The list of problems is made when it is first read: here, within the limit.
+      return { issues: !checked || checked.success ? null : checked.error.issues.slice(0, 5) };
+    },
+    left,
+  );
+  if (r) return r.issues;
+  onSlow?.();
+  return [{ code: "custom", path: [], input, message: "the arguments take too long to check against the tool's parameters; the tool was not called" }];
 }
 
-/** True when the schema can be compiled (used to reject bad action definitions early). */
-export function isSupportedSchema(schema: Record<string, unknown>): boolean {
-  return compileSchema(schema) !== null;
+/** True when the schema can be compiled, in time (used to reject bad action definitions early, and to mark MCP tools). */
+export function isSupportedSchema(schema: Record<string, unknown>, left?: TimeLeft): boolean {
+  return checkInTime(schema, () => ({ ok: compileSchema(schema) !== null }), left)?.ok ?? false;
+}
+
+/** What checks held the thread, those of all runs together, since other work last had its turn. */
+let heldMs = 0;
+/** While other work has its turn: the checks that come meanwhile wait for it. */
+let othersTurn: Promise<void> | null = null;
+
+/**
+ * Runs `check` (a check above) when the thread is free for it. All runs share one thread: once checks have held it for
+ * CHECK_LIMITS.held, other work gets its turn before the next check, whichever run that is of. Rejects, with the check
+ * not made, when `signal` was aborted meanwhile.
+ */
+export async function inTurn<T>(check: () => T, signal?: AbortSignal): Promise<T> {
+  // More than one may have waited: the first to go on may have held the thread again.
+  while (othersTurn) await othersTurn;
+  signal?.throwIfAborted();
+  const started = performance.now();
+  try {
+    return check();
+  } finally {
+    heldMs += performance.now() - started;
+    if (heldMs > CHECK_LIMITS.held) {
+      heldMs = 0;
+      // Twice: the first may come before the timers and the network had their turn.
+      othersTurn = new Promise((done) =>
+        setImmediate(() =>
+          setImmediate(() => {
+            othersTurn = null;
+            done();
+          }),
+        ),
+      );
+    }
+  }
+}
+
+/** The checks of the arguments of one run's tool calls: the time they share, and one warning for all of them. */
+export class RunChecks {
+  private readonly page: TimeLeft = { ms: CHECK_LIMITS.pageTools };
+  private readonly other: TimeLeft = { ms: CHECK_LIMITS.otherTools };
+  private warned = false;
+
+  /** `onSlow`: called once, with the first tool a call to which could not be checked in time. */
+  constructor(private readonly onSlow: (tool: string) => void) {}
+
+  /** As validateArguments, in turn with the checks of other runs; `signal`: the run's. */
+  validate(tool: { name: string; parameters: Record<string, unknown>; kind: "builtin" | "action" | "client" | "mcp" }, input: unknown, signal?: AbortSignal): Promise<string | null> {
+    const slow = () => {
+      if (!this.warned) this.onSlow(tool.name);
+      this.warned = true;
+    };
+    // The schemas of built-in tools are ours: they take no time from the others, and are not refused for them.
+    const left = tool.kind === "builtin" ? undefined : tool.kind === "client" ? this.page : this.other;
+    return inTurn(() => validateArguments(tool.parameters, input, slow, left), signal);
+  }
 }

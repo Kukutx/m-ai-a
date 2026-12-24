@@ -102,6 +102,14 @@ it("says of a card whose settings are shown as text what its form would say", as
   expect(line(none!).hidden).toBe(true);
 });
 
+it("says of a card without fields or lists what its view says of it, after what is wrong", async () => {
+  const [examples, wrong] = await draw(
+    card("Examples", ui.h("p", { "data-state-line": "1 widget and 1 assistant", text: "Examples to try the product: 1 widget and 1 assistant." })),
+    card("Examples again", ui.h("p", { "data-state-line": "1 widget", text: "Examples: 1 widget." }), ui.h("p", { class: "bad", text: "The service did not answer." })),
+  );
+  expect([examples, wrong].map((c) => line(c!).textContent)).toEqual(["1 widget and 1 assistant", "The service did not answer."]);
+});
+
 it("says first what is wrong, then what waits, and not what the view hides", async () => {
   const [wrong, waits, asked, ...rest] = await draw(
     card("A", ui.h("p", { class: "notice warn", text: "Kept forever." }), ui.h("p", { class: "small bad", text: "The service did not answer. The last answer is from Monday." })),

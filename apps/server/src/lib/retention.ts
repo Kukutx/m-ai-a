@@ -1,5 +1,7 @@
 import type { Sql } from "../db/pool.js";
 import { DEDUPE_DAYS } from "../channels/timing.js";
+import { eraseWordsLeft } from "./audit.js";
+import { noteUse } from "../examples/marks.js";
 
 /**
  * Permanently delete conversations past their tenant's retention period
@@ -17,6 +19,7 @@ export interface RetentionOptions {
 
 export async function purgeExpired(sql: Sql, defaultDays: number, opts: RetentionOptions = {}): Promise<number> {
   let total = 0;
+  await noteUse(sql);
   for (let i = 0; i < PURGE_BATCHES; i++) {
     // One in use at this moment is left to the next pass: waiting for it with others locked could wait for ever.
     const rows = await sql`
@@ -74,6 +77,16 @@ export async function purgeExpired(sql: Sql, defaultDays: number, opts: Retentio
   // Images uploaded but never sent with a question.
   await sql`DELETE FROM attachments WHERE message_id IS NULL AND created_at < now() - interval '24 hours'`;
   await sql`DELETE FROM jobs WHERE status IN ('succeeded', 'failed') AND updated_at < now() - interval '30 days'`;
+  // A delivery that ended holds no body (jobs.ts): those ended under an earlier version lose it here.
+  for (let i = 0; i < PURGE_BATCHES; i++) {
+    const { count } = await sql`
+      UPDATE jobs SET payload = payload - 'body' WHERE id = ANY(ARRAY(
+        SELECT id FROM jobs WHERE type = 'deliver_webhook' AND status IN ('succeeded', 'failed') AND payload ? 'body'
+        LIMIT ${PURGE_BATCH} FOR UPDATE SKIP LOCKED))`;
+    if (count < PURGE_BATCH) break;
+  }
+  // What earlier versions wrote of a conversation in the audit log goes with it.
+  for (let i = 0; i < PURGE_BATCHES; i++) if ((await eraseWordsLeft(sql, PURGE_BATCH)) < PURGE_BATCH) break;
   // Live events are only needed while clients are connected; the messages themselves stay.
   await sql`DELETE FROM conversation_events WHERE created_at < now() - interval '7 days'`;
   // Channels: incoming rows only stop a provider's repeated call (their text is already in the conversation), and a
@@ -110,6 +123,30 @@ export async function compactRunEvents(sql: Sql): Promise<number> {
       UPDATE runs r SET delta_count = counted.n FROM counted WHERE r.id = counted.id
       RETURNING counted.n`;
     total += rows.reduce((sum, r) => sum + r.n, 0);
+    if (rows.length < COMPACT_BATCH) break;
+  }
+  return total;
+}
+
+/**
+ * Empties the answers to a run's questions (runs/inputs.ts) that are no longer needed: taken by the run, or never taken
+ * and the run has ended (or, whatever became of it, a day has passed). The row stays and says that there was an answer;
+ * an untaken one can no longer be taken. Returns how many rows were emptied.
+ */
+export async function emptyUsedAnswers(sql: Sql): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < 20; i++) {
+    const rows = await sql`
+      WITH due AS (
+        SELECT i.run_id, i.call_id FROM run_inputs i JOIN runs r ON r.id = i.run_id
+        WHERE i.data <> '{}'
+          AND (i.taken_at IS NOT NULL OR r.finished_at IS NOT NULL
+               OR coalesce(i.answered_at, i.created_at) < now() - interval '1 day')
+        LIMIT ${COMPACT_BATCH} FOR UPDATE OF i SKIP LOCKED)
+      UPDATE run_inputs i SET data = '{}', taken_at = coalesce(i.taken_at, now()) FROM due
+      WHERE i.run_id = due.run_id AND i.call_id = due.call_id
+      RETURNING i.call_id`;
+    total += rows.length;
     if (rows.length < COMPACT_BATCH) break;
   }
   return total;

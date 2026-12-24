@@ -36,6 +36,7 @@ import {
   updateSuite,
   type SuiteRow,
 } from "../../evals/evals.js";
+import { examplesOf, withMark } from "../../examples/marks.js";
 import { enqueueJob } from "../../knowledge/jobs.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { redactPii } from "../../lib/pii.js";
@@ -59,7 +60,10 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
   }
 
   route(app, { method: "get", path: "/v1/admin/evals", tag: T, summary: "List evaluation suites", auth: "admin", response: { status: 200, schema: EvalSuiteList } },
-    async (c) => c.json({ items: await listSuites(sql, tid(c)) }));
+    async (c) => {
+      const { ids } = await examplesOf(sql, tid(c));
+      return c.json({ items: (await listSuites(sql, tid(c))).map((x) => withMark(ids, x.id, x)) });
+    });
 
   route(app, {
       method: "post", path: "/v1/admin/evals", tag: T, summary: "Create an evaluation suite",

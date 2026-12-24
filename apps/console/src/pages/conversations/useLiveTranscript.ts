@@ -1,14 +1,15 @@
 /**
- * An open conversation keeps up by itself (live/keep.ts): its messages, the details of its answers and how its request
- * stands. What is new comes in under the rest: the line being read stays where it is on the screen; only somebody at
+ * An open conversation keeps up by itself (live/keep.ts): its messages, the colleagues' notes, the details of its answers
+ * and how its request stands. What is new comes in under the rest: the line being read stays where it is on the screen; only somebody at
  * the end of a long conversation is taken along to the new message.
  */
 import * as React from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import type { AdminConversation, AdminMessageList, RunTrace } from "@m-ai-a/protocol";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
+import type { AdminConversation, AdminMessageList, ConversationNote, RunTrace } from "@m-ai-a/protocol";
 import { holdLine } from "../../live/hand";
 import { inboxLive } from "../../live/inbox";
 import { useKept, type Standing } from "../../live/keep";
+import { useSupport } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 
@@ -73,6 +74,8 @@ export function useLiveTranscript({
 }): React.RefObject<HTMLOListElement | null> {
   const client = useQueryClient();
   const key = useQueryKey();
+  /** The server gives the provider's support no notes. */
+  const support = useSupport();
   const list = React.useRef<HTMLOListElement>(null);
   /** Puts the line being read back in its place, once what was read is drawn. */
   const line = React.useRef<(() => void) | null>(null);
@@ -132,9 +135,12 @@ export function useLiveTranscript({
         const path = `/v1/admin/conversations/${encodeURIComponent(id)}`;
         const was = client.getQueryData<AdminMessageList>(key("conversation", id, "messages"));
         const whole = why.all || why.request || !inboxLive();
-        const [answer, conversation] = await Promise.all([
+        const beside = client.getQueryData<ConversationNote[]>(key("conversation", id, "notes"));
+        const [answer, conversation, notes] = await Promise.all([
           api<AdminMessageList>(`${path}/messages?limit=200`, { signal }),
           whole ? api<AdminConversation>(path, { signal }) : null,
+          // The stream does not tell a note. Those that were there stay when they cannot be read.
+          support ? null : api<ConversationNote[]>(`${path}/notes`, { signal }).catch(() => null),
         ]);
         const now = withOlder(was, answer);
         // A question that ends without an answer says so in its details alone.
@@ -142,9 +148,13 @@ export function useLiveTranscript({
         // Without the details the messages still show; those that were there stay.
         const runs = told(was) !== told(now) || open || why.all ? await api<{ items: RunTrace[] }>(`${path}/runs`, { signal }).catch(() => null) : null;
         await still();
-        hold(now.items.length > (was?.items.length ?? 0));
-        if (runs) client.setQueryData(key("conversation", id, "runs"), runs);
-        client.setQueryData(key("conversation", id, "messages"), now);
+        hold(now.items.length > (was?.items.length ?? 0) || (notes?.length ?? 0) > (beside?.length ?? 0));
+        // Told to the page together, so that it draws once.
+        notifyManager.batch(() => {
+          if (runs) client.setQueryData(key("conversation", id, "runs"), runs);
+          if (notes) client.setQueryData(key("conversation", id, "notes"), notes);
+          client.setQueryData(key("conversation", id, "messages"), now);
+        });
         // After the queries have told the page (in a task of their own): drawn in one go. Also when nothing changed, for what
         // was held is let go then.
         setTimeout(() => {

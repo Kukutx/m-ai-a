@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { Logger } from "pino";
 import { liftStatementLimit, type Sql } from "../db/pool.js";
-import { dueSources, feedSettingsOf, getSource, isPushedSource, queueSourceSync, setSourceStatus, type SourceRow } from "../db/store.js";
-import { isLastAttempt, STOPPED_ERROR, type JobRow } from "./jobs.js";
+import { dueSources, feedSettingsOf, getSource, isPushedSource, queueSourceSync, readSettings, setSourceStatus, type SourceRow } from "../db/store.js";
+import { isLastAttempt, NotYet, STOPPED_ERROR, type JobRow } from "./jobs.js";
 import { apiScopeKey, isListSource, isLlmsTxt, listBaseline, listedBy, type ApiSyncState, type ListBaseline, type RefusedList } from "./apiSyncState.js";
 import type { SourceSyncError, SourceSyncNote } from "@m-ai-a/protocol";
 import { recordAudit } from "../lib/audit.js";
@@ -12,15 +12,18 @@ import { newId } from "../lib/ids.js";
 import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
 import { extractDocument, readLlmsTxt, UnsupportedDocumentError } from "./extract.js";
-import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, pauses, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, RobotsUnreachable, robotsAllows } from "./crawl.js";
+import { crawl, CRAWLER_AGENT, crawlScope, fetchRobots, inScope, normalizeUrl, pauses, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
-import { blockedBy, conditionalHeaders, safeFetch } from "./safeFetch.js";
+import { blockedBy, conditionalHeaders, safeFetch, type SafeFetchOptions } from "./safeFetch.js";
 import { privateNetworkMessage } from "../lib/outbound.js";
 import { sourceChanged, sourceSuggests } from "../suggestions/queue.js";
 import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shownPrint, skippedNote, storeFeedItems, touchFeedItems } from "../suggestions/feed.js";
 import { toSearchText, withoutLinkTargets } from "./tokenize.js";
 import { pageErrorOf, SyncFailure, syncErrorOf } from "./syncErrors.js";
+import { MIN_PAGE_TEXT } from "./pageSignals.js";
+import { dropFolderDocuments, followMark, holdForSync, inFolder, leftOutNow, type LeftOutBy, marksInTurn, pageAddress, pageFingerprint, putBackMeanwhile, refreshMark, refreshUsedAgain, settleSource } from "./leftOut.js";
+import { heldPages, type MayLose, pagesToLose } from "./startAddress.js";
 
 export interface IngestDeps {
   sql: Sql;
@@ -49,7 +52,8 @@ export interface DocumentPayload {
 }
 
 const MAX_HNSW_DIM = 2000;
-const CRAWL_ACCEPT = "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5";
+/** What a crawl asks for: pages first, then the documents it reads. */
+export const CRAWL_ACCEPT = "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5";
 const indexedDims = new Set<number>();
 
 /**
@@ -208,7 +212,9 @@ export async function upsertDocument(
   within?: import("postgres").TransactionSql<{}>,
   /** Chunks and vectors computed beforehand (prepareDocument), used when they match the content. */
   prepared?: PreparedDocument,
-): Promise<{ id: string; changed: boolean; hash: string; vectorDim?: number | null }> {
+  /** The address a crawl asked for, for a page stored for the first time that may be one of its source left out (followMark). */
+  visited?: string,
+): Promise<{ id: string; changed: boolean; hash: string; vectorDim?: number | null; leftOut: LeftOutBy | null }> {
   const sql: Tx = within ?? deps.sql;
   const inTx = <T>(fn: (tx: import("postgres").TransactionSql<{}>) => Promise<T>): Promise<T> =>
     within ? fn(within) : (deps.sql.begin(fn) as Promise<T>);
@@ -219,8 +225,8 @@ export async function upsertDocument(
   // Dates are not part of the hash: a date-only change updates the row without re-chunking or re-embedding.
   const hash = documentHash(doc);
   const model = deps.embeddings?.model ?? null;
-  const existing = await sql<{ id: string; content_hash: string; stale: boolean }[]>`
-    SELECT id, content_hash,
+  const existing = await sql<{ id: string; url: string | null; content_hash: string; left_out: LeftOutBy | null; stale: boolean }[]>`
+    SELECT id, url, content_hash, left_out,
       -- With an embedding model, chunks embedded by another model (or none) must be embedded again.
       (${model}::text IS NOT NULL AND EXISTS (
         SELECT 1 FROM chunks c WHERE c.document_id = documents.id AND c.embedding_model IS DISTINCT FROM ${model}::text)) AS stale
@@ -240,7 +246,7 @@ export async function upsertDocument(
     } else {
       await touch(sql);
     }
-    return { id, changed: false, hash };
+    return { id, changed: false, hash, leftOut: existing[0].left_out };
   }
 
   const ready = prepared && prepared.hash === hash && prepared.model === model ? prepared : null;
@@ -256,24 +262,37 @@ export async function upsertDocument(
 
   return inTx(async (tx) => {
     await fence?.(tx);
+    // Not in a caller's transaction, which holds rows already: verified answers, whose address is a page they link to.
+    const first = !existing[0];
+    const asked = !within && (first ? visited !== undefined || doc.url !== null : pageAddress(doc.url) !== null && pageAddress(doc.url) !== pageAddress(existing[0]!.url));
+    if (asked) await marksInTurn(tx, source.tenant_id, false);
     // The source's current access: it may have changed since the caller read the source.
     // FOR SHARE makes a concurrent access change wait for this write, then update these chunks too.
-    const [current] = await tx<{ access: string[] }[]>`
-      SELECT access FROM knowledge_sources WHERE tenant_id = ${source.tenant_id} AND id = ${source.id} FOR SHARE`;
-    const access = current?.access ?? source.access;
+    const [current] = await tx<{ id: string; tenant_id: string; type: string; access: string[]; left_out_folders: string[] }[]>`
+      SELECT id, tenant_id, type, access, left_out_folders FROM knowledge_sources WHERE tenant_id = ${source.tenant_id} AND id = ${source.id} FOR SHARE`;
+    // A page left out stays out, whatever its new text: its passages are nobody's (see leftOut.ts). The marks are read
+    // after the lock, so one set meanwhile is seen.
+    let leftOut = current ? await leftOutNow(tx, current, doc) : null;
+    if (current && leftOut !== "folder") {
+      const page = { title: doc.title, url: doc.url, fingerprint: pageFingerprint({ title: doc.title, eventStart, eventEnd }, chunks) };
+      if (leftOut) await refreshMark(tx, source.id, doc.externalId, page);
+      else if (!asked) await refreshUsedAgain(tx, source.id, doc.externalId, page);
+      else if (await followMark(tx, current, { externalId: doc.externalId, ...page }, first ? visited : undefined)) leftOut = "page";
+    }
+    const access = leftOut ? [] : (current?.access ?? source.access);
     let id = existing[0]?.id;
     if (id) {
       await tx`UPDATE documents SET title = ${doc.title}, url = ${doc.url}, published_at = ${published}, modified_at = ${modified},
-        event_start = ${eventStart}, event_end = ${eventEnd}, content_hash = ${hash}, updated_at = now() WHERE id = ${id}`;
+        event_start = ${eventStart}, event_end = ${eventEnd}, content_hash = ${hash}, left_out = ${leftOut}, updated_at = now() WHERE id = ${id}`;
       await tx`DELETE FROM chunks WHERE document_id = ${id}`;
     } else {
       id = newId("doc");
       await tx`
-        INSERT INTO documents (id, tenant_id, source_id, external_id, title, url, published_at, modified_at, event_start, event_end, content_hash)
-        VALUES (${id}, ${source.tenant_id}, ${source.id}, ${doc.externalId}, ${doc.title}, ${doc.url}, ${published}, ${modified}, ${eventStart}, ${eventEnd}, ${hash})
+        INSERT INTO documents (id, tenant_id, source_id, external_id, title, url, published_at, modified_at, event_start, event_end, content_hash, left_out)
+        VALUES (${id}, ${source.tenant_id}, ${source.id}, ${doc.externalId}, ${doc.title}, ${doc.url}, ${published}, ${modified}, ${eventStart}, ${eventEnd}, ${hash}, ${leftOut})
         ON CONFLICT (source_id, external_id) DO UPDATE SET title = EXCLUDED.title, url = EXCLUDED.url,
           published_at = EXCLUDED.published_at, modified_at = EXCLUDED.modified_at, event_start = EXCLUDED.event_start, event_end = EXCLUDED.event_end,
-          content_hash = EXCLUDED.content_hash, updated_at = now()`;
+          content_hash = EXCLUDED.content_hash, left_out = EXCLUDED.left_out, updated_at = now()`;
     }
     const docId = id;
     for (let i = 0; i < chunks.length; i++) {
@@ -283,10 +302,10 @@ export async function upsertDocument(
         INSERT INTO chunks (id, tenant_id, source_id, document_id, ord, heading, content, search_text, access,
                             embedding, embedding_model, embedding_dim)
         VALUES (${newId("chk")}, ${source.tenant_id}, ${source.id}, ${docId}, ${i}, ${c.heading}, ${c.content},
-                ${toSearchText(`${doc.title} ${c.heading ?? ""} ${c.content}`)}, ${access},
+                ${toSearchText(`${doc.title} ${c.heading ?? ""} ${c.content}`)}, ${access}::text[],
                 ${vec ? `[${vec.join(",")}]` : null}::vector, ${vec ? deps.embeddings!.model : null}, ${vec ? vec.length : null})`;
     }
-    return { id: docId, changed: true, hash, vectorDim };
+    return { id: docId, changed: true, hash, vectorDim, leftOut };
   });
 }
 
@@ -601,6 +620,8 @@ const tooLarge = HTML_LIMITS_TEXT;
 /** How long a sync's claim on its source lasts unless renewed; a crashed worker's claim lapses after it. */
 const SYNC_LEASE_SECONDS = 300;
 const SYNC_LEASE_RENEW_MS = 60_000;
+/** When a queued sync that found the lease held is tried again. */
+const LEASE_HELD_RETRY_SECONDS = 5;
 
 /** Thrown when a sync could not renew its lease and another one may have taken the source over. */
 class SyncLeaseLost extends Error {}
@@ -663,7 +684,7 @@ export interface SyncAttempt {
 export const ingestJob = (deps: IngestDeps) => (job: Pick<JobRow, "tenant_id" | "payload"> & Partial<Pick<JobRow, "id" | "attempts">>) =>
   ingestSource(deps, job.tenant_id, String(job.payload.sourceId), acceptanceOf(job.payload), {
     jobId: job.id ?? null,
-    last: job.attempts === undefined || isLastAttempt({ type: "ingest_source", attempts: job.attempts }),
+    last: job.attempts === undefined || isLastAttempt({ type: "ingest_source", attempts: job.attempts, payload: job.payload }),
   });
 
 /**
@@ -738,7 +759,9 @@ export const ingestGaveUp = (deps: IngestDeps) => async (job: Pick<JobRow, "id" 
  * row and renews it while it runs, so no database connection is held for the whole run (a pool of one
  * connection keeps working). A sync that finds a live lease leaves the running one to finish, and one that
  * loses its lease stops; one that carries an accepted shorter list not used yet fails instead, so that its
- * job runs again after the other.
+ * job runs again after the other. While the source is queued, the one that holds the lease has ended its read and only
+ * has to let go (or has not begun it): the job goes back for a moment, as nothing else would take the source out of the
+ * queue. That ends with the lease at the latest.
  */
 export async function ingestSource(
   deps: IngestDeps,
@@ -756,10 +779,11 @@ export async function ingestSource(
       WHERE source_sync_leases.expires_at < now()
     RETURNING holder`;
   if (!claim) {
+    const [source] = await deps.sql<{ status: string }[]>`SELECT status FROM knowledge_sources WHERE id = ${sourceId}`;
+    if (source?.status === "queued" && attempt.jobId) throw new NotYet("another sync of this source is about to end", LEASE_HELD_RETRY_SECONDS);
     deps.log.info({ sourceId }, "ingest: a sync of this source is already running (or the source is gone)");
     if (!run) return;
-    const [exists] = await deps.sql`SELECT 1 FROM knowledge_sources WHERE id = ${sourceId}`;
-    if (!exists) return acceptanceFailed(deps, tenantId, sourceId, run, "the source was deleted", true);
+    if (!source) return acceptanceFailed(deps, tenantId, sourceId, run, "the source was deleted", true);
     const busy = new Error("a sync of this source is already running: the accepted shorter list waits for the next attempt");
     await acceptanceFailed(deps, tenantId, sourceId, run, busy.message);
     throw busy;
@@ -823,9 +847,22 @@ export async function ingestSource(
  */
 async function documentsPrint(sql: Sql, tenantId: string, sourceId: string): Promise<string> {
   const [r] = await sql<{ n: number; h: string | null }[]>`
-    SELECT count(*)::int AS n, md5(string_agg(id || ':' || content_hash || ':' || coalesce(published_at::text, '') || ':' || coalesce(event_start, '') || ':' || coalesce(event_end, ''), ',' ORDER BY id)) AS h
+    SELECT count(*)::int AS n, md5(string_agg(id || ':' || content_hash || ':' || coalesce(published_at::text, '') || ':' || coalesce(event_start, '') || ':' || coalesce(event_end, '') || ':' || coalesce(left_out, ''), ',' ORDER BY id)) AS h
     FROM documents WHERE tenant_id = ${tenantId} AND source_id = ${sourceId}`;
   return `${r?.n ?? 0}:${r?.h ?? ""}`;
+}
+
+/**
+ * In the transaction that ends a read, after its status: queues one more when an address or setting it did not read with
+ * was saved meanwhile (whoever saved it found this read running and queued none), or a folder left out was put back. A
+ * save not yet in waits for this transaction and queues the read itself. Returns whether one follows.
+ */
+async function readAgainIfChanged(tx: Tx, source: SourceRow): Promise<boolean> {
+  const now = await getSource(tx, source.tenant_id, source.id);
+  if (!now) return false;
+  const foldersNow = now.left_out_folders ?? [];
+  if (readSettings(now) === readSettings(source) && (source.left_out_folders ?? []).every((f) => foldersNow.includes(f))) return false;
+  return queueSourceSync(tx, source.tenant_id, source.id);
 }
 
 async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: string, lease: LeaseGuard, run: AcceptanceRun | null): Promise<void> {
@@ -833,7 +870,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
   if (!source) return acceptanceFailed(deps, tenantId, sourceId, run, "the source was deleted", true);
   if (run && !isListSource(source.type)) {
     // Only list sources refuse a list (the route accepts none for others): the sync is an ordinary one.
-    await acceptanceFailed(deps, tenantId, sourceId, run, "only api and sitemap sources refuse a shorter list", true);
+    await acceptanceFailed(deps, tenantId, sourceId, run, "only api, sitemap and website sources refuse a shorter list", true);
     run = null;
   }
   if (isPushedSource(source.type)) {
@@ -842,11 +879,23 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
   }
   if (source.type === "suggestions") return syncFeed(deps, source, lease);
   await lease.write((tx) => setSourceStatus(tx, tenantId, sourceId, "running"));
+  // What is left out is out before anything is read, also after an older version ran in between.
+  await settleSource(deps.sql, tenantId, sourceId);
+  /** Folders left out: their pages are not read. The marks of single pages are applied as each is stored (upsertDocument). */
+  const folders = source.left_out_folders ?? [];
+  const leftOut = inFolder(folders);
+  /** Pages listed or found that were not read or not stored, as their folder is left out (one may count twice). */
+  let skippedByFolder = 0;
+  const inLeftOutFolder = (url: string): boolean => {
+    if (leftOut(url) === null) return false;
+    skippedByFolder++;
+    return true;
+  };
   const fetchOpts = { allowPrivate: deps.allowPrivate };
-  /** List sources (api, sitemap, llms.txt): a shorter list the admin accepted for this sync. */
+  /** List sources (api, sitemap, llms.txt, website): a shorter list the admin accepted for this sync. */
   const accept = run?.accept;
   /** List sources: the list this sync refused (shorter than half, or empty), kept for the console. */
-  let refusal: Pick<RefusedList, "items" | "lastComplete" | "held" | "scope"> | null = null;
+  let refusal: Pick<RefusedList, "items" | "lastComplete" | "held" | "scope" | "outside"> | null = null;
   /** List sources: what became of the accepted shorter list (audited when the sync ends; set by `decide`). */
   let outcome = null as AcceptanceOutcome | null;
   /** List sources: how their list is named in lastError. */
@@ -879,6 +928,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let cutLinksUrl: string | null = null;
     /** A page was refused for being on a private network (INGEST_ALLOW_PRIVATE_NETWORKS is off). */
     let privateRefused = false;
+    /** Why pages that answered gave nothing to keep: they ask not to be indexed, or show their content only with JavaScript (the first of those). */
+    let noindexPages = 0;
+    let scriptUrl: string | null = null;
+    /** website: the robots.txt that closes to this crawler every page found from the start page and the site's sitemaps, and how many. */
+    let closedByRobots: { count: number; url: string; reader: string } | null = null;
     /**
      * Why pages failed, by kind (a code and its status or reason; "?" when it cannot be told), with the first of
      * each: a sync that read no page says the one cause when all failed alike (SourceSyncError).
@@ -909,7 +963,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       deps.log.warn({ sourceId, note: "pages_cut", count: cut, url: cutUrl }, "ingest: pages too large to read whole were read in part");
     };
     /** List sources: what the read listed (different items), and what it is measured against (set by judgeList). */
-    let listed = null as { items: number; baseline: ListBaseline | null; scope: string; partial: string | null } | null;
+    let listed = null as { items: number; baseline: ListBaseline | null; scope: string; partial: string | null; alone: boolean; outside: number } | null;
     /** List sources: decides again as an ordinary sync, when another run of the job used the acceptance (see takeAcceptance). */
     let ordinary: (() => void) | null = null;
     /** Why the accepted shorter list was not applied, for the source's lastError. */
@@ -921,7 +975,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
      */
     const refuse = (because: string | null) => {
       const l = listed!;
-      if (!l.partial && l.baseline?.count) refusal = { items: l.items, lastComplete: l.baseline.count, held: l.baseline.held, scope: l.scope };
+      if (!l.partial && l.baseline?.count) refusal = { items: l.items, lastComplete: l.baseline.count, held: l.baseline.held, scope: l.scope, ...(l.outside && !l.alone ? { outside: l.outside } : {}) };
       if (l.items === 0) {
         // No item read before a page failed: whether items follow is unknown. The sync fails as any other (its job
         // tries again, with its acceptance), rather than refusing a list.
@@ -931,7 +985,13 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       keepAll = true;
       const b = l.baseline!;
       const measure = b.held ? `the ${b.count} documents the source holds` : `the ${b.count} of the last complete sync`;
-      const note = `${words!.returned} ${l.items} ${words!.unit}, less than half of ${measure}, so nothing was removed (${because ?? `if ${words!.really}, accept the shorter list`})`;
+      const found = l.alone
+        ? `the start page led to no other page, and the source holds ${b.count} documents`
+        : l.outside
+          ? `${l.outside} of the ${b.count} documents the source holds are outside its new address`
+          : `${words!.returned} ${l.items} ${words!.unit}, less than half of ${measure}`;
+      const really = l.outside && !l.alone ? "the new address is right" : words!.really;
+      const note = `${found}, so nothing was removed (${because ?? `if ${really}, accept the shorter list`})`;
       notes.push(note);
       deps.log.warn({ sourceId, items: l.items, baseline: b.count, held: b.held }, `ingest: ${note}`);
     };
@@ -939,19 +999,28 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
      * A list source's list was read: `items` different items (pages), `partial` why the list itself is incomplete
      * (pages, files or items left unread; null when complete), `failed` whether items or pages failed so that an
      * accepted list cannot be applied. Measures the list against the last complete sync and decides, with the
-     * acceptance or without, what the sync does with it. The one place every list source is measured and judged.
+     * acceptance or without, what the sync does with it. The one place every list source is measured and judged. A
+     * website brings its own measure: `held`, the pages it may lose, and `outside`, those of them outside an address a
+     * person corrected (see pagesToLose), and `alone`, its start page led to no other page. Of the last two it loses none
+     * without a confirmation, however few they are.
      */
-    const judgeList = async (items: number, partial: string | null, failed: boolean) => {
+    const judgeList = async (items: number, partial: string | null, failed: boolean, website?: MayLose & { alone: boolean }) => {
+      // Pages left out one by one that the list no longer has are not lost: nobody misses them in the answers.
+      const goneLeftOut = website ? 0 : await leftOutNotIn(deps.sql, sourceId, [...seen, ...kept]);
       // A much shorter list than last time (a list answered with 200 but cut short), or an empty one, removes nothing
       // unless an admin accepted it for this sync. It is measured against the items of the last good sync with the
       // same settings, or the documents the source holds now, once the read stored what it listed, when they are more
       // (see listBaseline).
       const scope = apiScopeKey(source);
-      const baseline = listBaseline(apiState, scope, await heldDocuments(deps.sql, sourceId));
-      // An empty list again, after a sync that accepted one and with nothing stored since, is no change.
-      const empty = items === 0 && baseline?.count !== 0;
-      const shorter = empty || (!partial && !!baseline?.count && items < baseline.count * SHRINK_LIMIT);
-      listed = { items, baseline, scope, partial };
+      const measure = website ? listBaseline(null, scope, website.held) : listBaseline(apiState, scope, await heldDocuments(deps.sql, sourceId));
+      const baseline = measure && items > 0 ? { ...measure, count: Math.max(0, measure.count - goneLeftOut) } : measure;
+      // An empty list again, after a sync that accepted one and with nothing stored since, is no change; nor is a list
+      // whose pages are all in folders left out, when the source holds no other.
+      const empty = items === 0 && baseline?.count !== 0 && !(baseline === null && skippedByFolder > 0);
+      const alone = !!website?.alone && !!baseline && items < baseline.count;
+      const outside = partial ? 0 : (website?.outside ?? 0);
+      const shorter = empty || outside > 0 || (!partial && !!baseline?.count && (alone || items < baseline.count * SHRINK_LIMIT));
+      listed = { items, baseline, scope, partial, alone, outside };
       // An accepted list is removed down to what the list holds, but only under the settings it was accepted with,
       // after a complete read (no page or item failed, no limit reached) that lists at least what the admin accepted;
       // and (checked when removing) only when it removes exactly the documents the refusal counted.
@@ -1021,12 +1090,18 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         if (!page) return [];
         const externalId = page.canonical ?? res.url;
         let storedHash: string | null = null;
-        if (!page.noindex && page.text.trim().length >= 20) {
+        const hasText = page.text.trim().length >= MIN_PAGE_TEXT;
+        if (page.noindex) noindexPages++;
+        else if (!hasText && page.needsJavaScript) scriptUrl ??= res.url;
+        // A page that turns out to be in a folder left out (a redirect, its canonical address) is not stored; its links count.
+        if (inLeftOutFolder(externalId)) {
+          // Nothing to store.
+        } else if (!page.noindex && hasText) {
           if (seen.has(externalId)) {
             // Another url of this crawl stored the same document (a shared canonical url): point here too.
             storedHash = hashes.get(externalId) ?? null;
           } else {
-            storedHash = (await upsertDocument(deps, source, { externalId, title: page.title, url: externalId, content: page.text, published: page.published, modified: page.modified, eventStart: page.eventStart, eventEnd: page.eventEnd }, lease.fence)).hash;
+            storedHash = (await upsertDocument(deps, source, { externalId, title: page.title, url: externalId, content: page.text, published: page.published, modified: page.modified, eventStart: page.eventStart, eventEnd: page.eventEnd }, lease.fence, undefined, undefined, url)).hash;
             seen.add(externalId);
             hashes.set(externalId, storedHash);
           }
@@ -1107,6 +1182,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
           await saveRefusal(tx, sourceId, null);
           if (run) await settleAcceptance(tx, tenantId, sourceId, run, { applied: false, reason: "not_needed", items: null, lastComplete: state?.goodItems ?? null }, 0);
           await setSourceStatus(tx, tenantId, sourceId, "succeeded");
+          await readAgainIfChanged(tx, source);
         });
         if (run) run.settled = true;
         deps.log.info({ sourceId, requests: result.pages?.length }, "ingest: api source unchanged (304 Not Modified)");
@@ -1148,7 +1224,18 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         throw err;
       });
       if (robots.skipped) deps.log.warn({ sourceId, origin: scope.origin, ...robots.skipped, maxChars: ROBOTS_RULE_MAX_CHARS, maxRules: ROBOTS_MAX_RULES }, "robots.txt has Allow rules past the limits read; those were skipped, every Disallow rule is kept");
-      const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search);
+      /** Pages of the start page's folder found by the crawl or listed by a sitemap: those robots.txt closes, and whether it leaves any open. */
+      const robotsClosed = new Set<string>();
+      let robotsOpen = false;
+      const allowed = (u: string) => {
+        if (!inScope(u, scope)) return false;
+        if (!robotsAllows(robots, new URL(u).pathname + new URL(u).search)) {
+          robotsClosed.add(u);
+          return false;
+        }
+        robotsOpen = true;
+        return !inLeftOutFolder(u);
+      };
       /** Pages a sitemap lists that this crawl may read (in the start page's folder, allowed by robots.txt). */
       const inCrawl = (u: string) => {
         const n = normalizeUrl(u);
@@ -1177,7 +1264,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (filesLeft) readPart(`the sitemap files after the first ${MAX_SITEMAP_FILES} (a sitemap index the site lists has more than a sync reads)`, { code: "sitemap_files", params: { limit: MAX_SITEMAP_FILES } });
       // A site with more pages than the limit is read in part: the pages not read this time may still be there.
       // The same pages are read each time (crawl's order), and none is removed until the limit covers the site.
-      const { more } = await crawl([source.url!, ...fromSitemaps], { maxPages: source.max_pages, accept: (u) => u === normalizeUrl(source.url!) || allowed(u) }, visit);
+      const heldBefore = await heldPages(deps.sql, sourceId);
+      const { visited, more } = await crawl([source.url!, ...fromSitemaps], { maxPages: source.max_pages, accept: (u) => u === normalizeUrl(source.url!) || allowed(u) }, visit);
       if (more || overLimit) {
         readPart(`the pages after the first ${source.max_pages} (the site has more than the page limit: raise "Max pages" or narrow the start address)`, { code: "page_limit", params: { limit: source.max_pages } });
       }
@@ -1195,6 +1283,23 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
           params: { count: cutLinks + cut, linked: cutLinks, ...(cutLinksUrl ? { url: cutLinksUrl } : {}) },
         });
       } else readBeginning();
+      // robots.txt closes every page the site leads to: only the start page was read (the address typed in, as a single
+      // page is), and what the others hold now is unknown.
+      if (!robotsOpen && (robotsClosed.size || !robotsAllows(robots, scope.prefix))) {
+        closedByRobots = { count: robotsClosed.size, url: `${scope.origin}/robots.txt`, reader: CRAWLER_AGENT };
+        if (seen.size && robotsClosed.size) readPart(`the ${closedByRobots.count} page(s) the start page leads to: the site's robots.txt (${closedByRobots.url}) closes them to this crawler`, { code: "robots_closed", params: closedByRobots });
+      }
+      // The pages found are the website's list: a start page that answers with a notice («checking your browser», under
+      // maintenance) leads nowhere, and nothing failed. With most links behind a sign-in nothing is removed anyway.
+      if (seen.size) {
+        const blocked = skipped > attempted * 0.5 ? "most of the linked pages" : null;
+        const alone = visited === 1;
+        // Left out or used again while the site was read: as it is now.
+        const outNow = new Map((await heldPages(deps.sql, sourceId)).map((d) => [d.external_id, d.left_out]));
+        const held = heldBefore.map((d) => ({ ...d, left_out: outNow.has(d.external_id) ? (outNow.get(d.external_id) ?? null) : d.left_out }));
+        const mayLose = pagesToLose(held, source.url!, new Set([...seen, ...kept]), gone, { alone, corrected: !!apiState?.outside });
+        await judgeList(seen.size, keepAll ? "the whole site" : blocked, false, { ...mayLose, alone });
+      }
     } else {
       let pages: string[];
       /** sitemap and llms.txt: why the list is incomplete (null when complete). */
@@ -1209,11 +1314,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         // llms.txt: a markdown index of the pages that matter, often with .md versions.
         const res = await safeFetch(source.url!, { ...fetchOpts, accept: "text/markdown,text/plain,*/*;q=0.5" });
         if (res.status >= 400) throw new SyncFailure(`llms.txt HTTP ${res.status}`, { code: "http_status", params: { status: res.status, url: res.url } });
-        const listedPages = await readLlmsTxt(res.body, res.url);
+        const listedPages = (await readLlmsTxt(res.body, res.url)).filter((u) => !inLeftOutFolder(u));
         pages = listedPages.slice(0, source.max_pages);
         if (listedPages.length > pages.length) pageLimit("llms.txt");
       } else {
-        const sitemap = await collectSitemapUrls(source.url!, source.max_pages, fetchOpts);
+        const sitemap = await collectSitemapUrls(source.url!, source.max_pages, fetchOpts, { accept: (u) => !inLeftOutFolder(u) });
         pages = sitemap.urls;
         if (sitemap.more) pageLimit("the sitemap");
         else if (sitemap.filesLeft) {
@@ -1237,9 +1342,20 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     lease.check(); // a lapsed lease ends the run before pruning or reporting
     // A list source whose empty list got here (accepted, or empty after an accepted empty list) removes what it holds.
     const emptyList = listed?.items === 0;
-    if (seen.size === 0 && !emptyList) {
+    // Every page is in a folder left out, and the source holds no other: there is nothing to read, which is no failure.
+    const allLeftOut = seen.size === 0 && !failures && skippedByFolder > 0 && (await heldDocuments(deps.sql, sourceId)) === 0;
+    // A website's list is judged only when a page was found: the acceptance has its outcome all the same.
+    if (allLeftOut && run && !outcome) outcome = { applied: false, reason: "not_needed", items: 0, lastComplete: 0 };
+    if (seen.size === 0 && !emptyList && !allLeftOut) {
       // One cause when every page failed alike (the site gave no answer, a private address, one HTTP status); else how many failed.
       const [alike] = pageErrors.size === 1 ? [...pageErrors.values()] : [null];
+      if (!failures) {
+        // Every page answered and none gave text: why, when the site or its pages say it.
+        if (closedByRobots)
+          throw new SyncFailure(`the site's robots.txt (${closedByRobots.url}) closes to this crawler every page the start page leads to, and the start page has no text to keep, so nothing was read`, { code: "robots_closed", params: { url: closedByRobots.url, reader: CRAWLER_AGENT } });
+        if (scriptUrl) throw new SyncFailure(`the pages read show their content only with JavaScript, which a sync does not run, so no text was found (${scriptUrl})`, { code: "needs_javascript", params: { url: scriptUrl } });
+        if (noindexPages) throw new SyncFailure(`${noindexPages} page(s) read ask not to be indexed (noindex) and no other has text to keep, so nothing was read`, { code: "noindex", params: { pages: noindexPages } });
+      }
       const why: SourceSyncError = privateRefused ? { code: "private_network", params: { url: source.url! } } : (alike ?? { code: "no_pages", params: { failed: failures } });
       throw new SyncFailure(`no pages could be ingested (${failures} failed)${privateRefused ? `: ${privateNetworkMessage("INGEST_ALLOW_PRIVATE_NETWORKS")}` : ""}`, why);
     }
@@ -1252,12 +1368,17 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     await lease.write(async (tx) => {
       // What is gone from the source goes with all its passages, however many.
       await liftStatementLimit(tx);
-      const keep = [...seen, ...kept];
+      // The source's row before its documents, as whoever leaves a page out takes them: neither waits for the other in turn.
+      const foldersNow = await holdForSync(tx, tenantId, sourceId);
+      // The folders left out go first, whatever this read found: they are no loss to protect from.
+      await dropFolderDocuments(tx, sourceId);
+      const back = await putBackMeanwhile(tx, sourceId, folders, foldersNow);
+      const keep = [...seen, ...kept, ...back];
       // An acceptance is used once: taken off its job first. When another run of the job took it, that run
       // recorded it, and this sync does what it would do without it.
       const mine = run ? await takeAcceptance(tx, run) : false;
       if (run && !mine) {
-        ordinary!();
+        ordinary?.();
         if (keepAll) prune = false;
       }
       if (prune && run && mine && outcome?.applied) {
@@ -1273,32 +1394,37 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (prune) {
         removed = (await tx`DELETE FROM documents WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep}))`).count;
         await tx`DELETE FROM page_validators WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep}))`;
-      } else if (gone.size && healthy && !refusal) {
+      } else if (gone.size && healthy && (!refusal || source.type === "website")) {
         // A read in part still removes the documents of the pages it found gone or now behind a sign-in (a page taken
         // down on purpose, by law), unless another page of this read stored the same document. Not with a list it
-        // refused: accepting that list removes them.
+        // refused: accepting that list removes them. A website's list does not count them (pagesToLose).
         removed = await removeGone(tx, sourceId, [...gone], keep);
         if (removed) {
           // Said first, and the reasons say nothing else went.
           partialNotes.unshift({ code: "gone_removed", params: { count: removed } });
-          for (let i = 0; i < notes.length; i++) notes[i] = notes[i]!.replace(/, so nothing was removed$/, ", so nothing else was removed");
+          for (let i = 0; i < notes.length; i++) notes[i] = notes[i]!.replace(/, so nothing was removed(?=$| \()/, ", so nothing else was removed");
           notes.unshift(`removed the ${removed} document(s) of pages found gone`);
         }
       }
       // Why this read was partial, while the source keeps the settings it read with.
       const partial = partialNotes.length ? { scope: apiScopeKey(source), notes: partialNotes } : null;
+      // Documents outside a corrected address wait for a confirmation until a read with that address removed what is gone.
+      const waits = await addressCorrected(tx, source, prune);
+      // Said also when the accepted list was no longer shorter: whoever accepted it is told what went.
+      const accepted = run && mine && prune && (outcome?.applied || outcome?.reason === "not_needed") ? { acceptedRemoved: removed } : {};
       if (listed) {
         // The item count of a sync that removed what was gone is the next syncs' measure; other syncs keep the one there was.
         const previous = apiState?.goodItems !== undefined ? { goodItems: apiState.goodItems, scope: apiState.scope } : null;
         const good = prune ? { goodItems: listed.items, scope: apiScopeKey(source) } : previous;
         const refused = refusal ? { ...refusal, ...(await removable(tx, sourceId, keep)) } : null;
         // Validators for the next sync only after a complete, clean read whose documents are all stored.
-        await saveApiState(tx, sourceId, apiKey && apiPages && prune && !failures ? { key: apiKey, pages: apiPages } : null, good, refused, partial);
-        if (run && mine && outcome) await auditAcceptance(tx, tenantId, sourceId, run.accept, { ...outcome, applied: outcome.applied && prune }, removed);
-      } else await saveApiState(tx, sourceId, null, null, null, partial);
+        await saveApiState(tx, sourceId, apiKey && apiPages && prune && !failures ? { key: apiKey, pages: apiPages } : null, good, refused, partial, { ...waits, ...accepted });
+      } else await saveApiState(tx, sourceId, null, null, null, partial, waits);
+      if (run && mine && outcome) await auditAcceptance(tx, tenantId, sourceId, run.accept, { ...outcome, applied: outcome.applied && prune }, removed);
       // api sources count their failed items among the notes; crawled pages that failed come first.
       const note = (source.type === "api" ? notes : [...(failures ? [`${failures} page(s) failed`] : []), ...notes]).join("; ").slice(0, 1000) || null;
       await setSourceStatus(tx, tenantId, sourceId, "succeeded", note);
+      await readAgainIfChanged(tx, source);
     });
     if (run) run.settled = true;
     // Receivers learn when a sync removed documents because an admin accepted a shorter list.
@@ -1311,6 +1437,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let message = (isPrivateRefusal(err) ? privateNetworkMessage("INGEST_ALLOW_PRIVATE_NETWORKS") : (err as Error).message).slice(0, 500);
     // An acceptance whose list was read ends here; otherwise its job tries again with it, until the last attempt.
     const ends = !run || run.settled ? null : outcome && err instanceof ApiListRefused ? outcome : run.attempt.last ? ({ applied: false, reason: "failed", items: null, lastComplete: null, error: message } as const) : null;
+    /** The settings changed meanwhile: another read follows, and this one, of the old ones, is not tried again. */
+    let follows = false;
     await lease.write(async (tx) => {
       // Taken off its job first, as in the final write; when another run of the job used it, this one failed as an ordinary sync.
       const mine = run && ends ? await takeAcceptance(tx, run) : false;
@@ -1322,14 +1450,16 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         if (run && ends && mine) await auditAcceptance(tx, tenantId, sourceId, run.accept, ends, 0);
       }
       const by = listedBy(source);
-      const code = err instanceof ApiListRefused && by ? ({ code: "list_empty", params: { listedBy: by } } as const) : syncErrorOf(err, source);
+      const code = err instanceof ApiListRefused && by && by !== "website" ? ({ code: "list_empty", params: { listedBy: by } } as const) : syncErrorOf(err, source);
       await setSourceStatus(tx, tenantId, sourceId, "failed", message, code);
+      // An acceptance still to be used stays with its job, whose next attempt reads with the new settings.
+      if (!run || run.settled || ends) follows = await readAgainIfChanged(tx, source);
     });
     if (run && ends) run.settled = true;
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "failed", error: message }).catch(() => {});
     // A refused list would be refused again: its job ends here (the source says failed), so the list can be
     // accepted at once instead of after the attempts to come.
-    if (err instanceof ApiListRefused) return;
+    if (err instanceof ApiListRefused || follows) return;
     throw err;
   }
 }
@@ -1376,6 +1506,7 @@ async function syncFeed(deps: IngestDeps, source: SourceRow, lease: LeaseGuard):
       await lease.write(async (tx) => {
         await touchFeedItems(tx, tenantId, sourceId);
         await setSourceStatus(tx, tenantId, sourceId, "succeeded", state?.note ?? null);
+        await readAgainIfChanged(tx, source);
       });
     } else {
       // A popular list does not empty by itself: an empty one, or one with nothing usable, is a feed that is down.
@@ -1397,18 +1528,21 @@ async function syncFeed(deps: IngestDeps, source: SourceRow, lease: LeaseGuard):
         const saved: FeedSyncState | null = useful ? { key, pages: read.pages, print: stored.print, note } : null;
         await tx`UPDATE knowledge_sources SET sync_state = ${saved ? tx.json(saved as never) : null} WHERE tenant_id = ${tenantId} AND id = ${sourceId}`;
         await setSourceStatus(tx, tenantId, sourceId, "succeeded", note);
+        await readAgainIfChanged(tx, source);
       });
     }
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "succeeded", unchanged: read.unchanged, failures: 0, skipped: 0 }).catch(() => {});
   } catch (err) {
     if (err instanceof SyncLeaseLost) throw err;
     const message = (isPrivateRefusal(err) ? privateNetworkMessage("INGEST_ALLOW_PRIVATE_NETWORKS") : (err as Error).message).slice(0, 500);
+    let follows = false;
     await lease.write(async (tx) => {
       if (await dropStaleItems(tx, tenantId, sourceId)) await feedChanged(tx, tenantId, sourceId);
       await setSourceStatus(tx, tenantId, sourceId, "failed", message, syncErrorOf(err, { url: source.url, config: feedSettingsOf(source) }));
+      follows = await readAgainIfChanged(tx, source);
     });
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "failed", error: message }).catch(() => {});
-    throw err;
+    if (!follows) throw err;
   }
 }
 
@@ -1486,6 +1620,8 @@ const LIST_WORDS: Record<NonNullable<ReturnType<typeof listedBy>>, ListWords> = 
   api: { empty: "the API returned no items", returned: "the API returned", unit: "items", lists: "the API lists", really: "the API really lists fewer items now" },
   sitemap: { empty: "sitemap contained no URLs", returned: "the sitemap listed", unit: "pages", lists: "the sitemap lists", really: "the sitemap really lists fewer pages now" },
   llms_txt: { empty: "llms.txt contained no links", returned: "llms.txt listed", unit: "pages", lists: "llms.txt lists", really: "llms.txt really lists fewer pages now" },
+  // A website that leads to no page at all fails as one without pages (no_pages), not as an empty list.
+  website: { empty: "the website led to no pages", returned: "the website led to", unit: "pages", lists: "the website leads to", really: "the website really has fewer pages now" },
 };
 
 /** The words of a list source; null for other sources. */
@@ -1527,16 +1663,18 @@ async function auditAcceptance(tx: Tx, tenantId: string, sourceId: string, accep
 
 /**
  * The documents of the source not in `keep` (what accepting a refused list removes): how many, a digest of
- * their ids, and a few of their titles in natural order (numbers by value: "n. 4" before "n. 10").
+ * their ids, and a few of their titles in natural order (numbers by value: "n. 4" before "n. 10"). Those left out of
+ * the answers are no loss, but they go too: the number is of what is really deleted. (Those of a folder left out go with
+ * every sync.)
  */
 async function removable(tx: Tx, sourceId: string, keep: string[]): Promise<{ toRemove: number; digest: string; titles: string[] }> {
   const [row] = await tx<{ n: number; digest: string }[]>`
     SELECT count(*)::int AS n, md5(coalesce(string_agg(external_id, E'\\n' ORDER BY external_id COLLATE "C"), '')) AS digest
-    FROM documents WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep}))`;
+    FROM documents WHERE source_id = ${sourceId} AND left_out IS DISTINCT FROM 'folder' AND NOT (external_id = ANY(${keep}))`;
   // Each run of digits sorts by its length (leading zeros aside) then its digits; equal titles by id.
   const titles = await tx<{ title: string }[]>`
     SELECT left(d.title, 200) AS title FROM documents d
-    WHERE d.source_id = ${sourceId} AND NOT (d.external_id = ANY(${keep}))
+    WHERE d.source_id = ${sourceId} AND d.left_out IS DISTINCT FROM 'folder' AND NOT (d.external_id = ANY(${keep}))
     ORDER BY (
       SELECT string_agg(CASE WHEN m[1] ~ '^[0-9]' THEN lpad(length(ltrim(m[1], '0'))::text, 3, '0') || ltrim(m[1], '0') ELSE m[1] END, '' ORDER BY n)
       FROM regexp_matches(left(d.title, 200), '[0-9]+|[^0-9]+', 'g') WITH ORDINALITY AS r(m, n)
@@ -1545,9 +1683,15 @@ async function removable(tx: Tx, sourceId: string, keep: string[]): Promise<{ to
   return { toRemove: row?.n ?? 0, digest: row?.digest ?? "", titles: titles.map((t) => t.title) };
 }
 
-/** How many documents the source holds. */
+/** How many documents the source holds, without those of the folders left out: this sync removes them. */
 async function heldDocuments(sql: Sql, sourceId: string): Promise<number> {
-  const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE source_id = ${sourceId}`;
+  const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE source_id = ${sourceId} AND left_out IS DISTINCT FROM 'folder'`;
+  return row?.n ?? 0;
+}
+
+/** How many of the pages left out one by one are not among `ids` (the pages this read found). */
+async function leftOutNotIn(sql: Sql, sourceId: string, ids: string[]): Promise<number> {
+  const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE source_id = ${sourceId} AND left_out = 'page' AND NOT (external_id = ANY(${ids}))`;
   return row?.n ?? 0;
 }
 
@@ -1587,6 +1731,14 @@ async function documentsDigest(sql: Tx, sourceId: string): Promise<string> {
   return row?.digest ?? "";
 }
 
+/** What says that documents of the source wait outside a corrected address (ApiSyncState.outside), when some still do after a read that `removed` what was gone. */
+async function addressCorrected(tx: Tx, source: Pick<SourceRow, "id" | "url">, removed: boolean): Promise<Pick<ApiSyncState, "outside" | "oldUrl">> {
+  const [now] = await tx<{ url: string | null; outside: boolean; old_url: string | null }[]>`
+    SELECT url, coalesce(sync_state ? 'outside', false) AS outside, sync_state->>'oldUrl' AS old_url FROM knowledge_sources WHERE id = ${source.id}`;
+  if (!now?.outside || (removed && now.url === source.url)) return {};
+  return { outside: true, ...(now.old_url === null ? {} : { oldUrl: now.old_url }) };
+}
+
 /** What a sync that succeeded leaves for the next ones (see ApiSyncState): replaces the whole state. */
 async function saveApiState(
   tx: Tx,
@@ -1595,6 +1747,7 @@ async function saveApiState(
   good: { goodItems: number; scope: string | undefined } | null,
   refused: ApiSyncState["refused"] | null,
   partial: ApiSyncState["partial"] | null = null,
+  more: Pick<ApiSyncState, "outside" | "oldUrl" | "acceptedRemoved"> = {},
 ): Promise<void> {
   // Without validators from the API there is nothing to ask next time.
   const useful = validators?.pages.some((p) => p.etag || p.lastModified);
@@ -1603,6 +1756,7 @@ async function saveApiState(
     ...(good ? { goodItems: good.goodItems, ...(good.scope ? { scope: good.scope } : {}) } : {}),
     ...(refused ? { refused } : {}),
     ...(partial ? { partial } : {}),
+    ...more,
   };
   await tx`UPDATE knowledge_sources SET sync_state = ${Object.keys(saved).length ? tx.json(saved as never) : null} WHERE id = ${sourceId}`;
 }
@@ -1712,7 +1866,7 @@ export const MAX_SITEMAP_FILES = 50;
 export async function collectSitemapUrls(
   root: string,
   max: number,
-  opts: { allowPrivate: boolean },
+  opts: Pick<SafeFetchOptions, "allowPrivate" | "timeoutMs" | "signal" | "onRequest">,
   { skipGone = false, accept }: { skipGone?: boolean; accept?: (url: string) => boolean } = {},
 ): Promise<{ urls: string[]; more: boolean; filesLeft: boolean }> {
   const urls: string[] = [];
