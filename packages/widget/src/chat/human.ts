@@ -803,9 +803,12 @@ export class Human {
     if (!id || !this.waiting) return;
     const conv = await this.chat.withAck(id, () => this.d.client.cancelHandoff(id));
     if (id !== this.chat.conversationId || this.chat.destroyed) return;
+    this.cancels++;
     this.seen++;
     this.updated(conv);
   }
+  /** Requests cancelled here. */
+  private cancels = 0;
 
   /** In human mode messages go to the person, with the files picked (1.0.50); no AI answer is generated. */
   async sendToPerson(content: string, files: PendingFile[] = []): Promise<void> {
@@ -906,7 +909,7 @@ export class Human {
     // A new chat started meanwhile (also while the acknowledgement is sent): nobody is asked, nothing is shown in it.
     const left = () => chat.conversationId !== conversationId;
     if (left()) return false;
-    const { seen } = this;
+    const { seen, cancels } = this;
     // It still holds: the server said nothing since, or that the visitor waits (not cancelled, nor ended meanwhile).
     const holds = () => seen === this.seen || this.waiting;
     /** Asked: the page hears it, the card and the notice say it. `late`: the visitor was told that it failed. */
@@ -953,8 +956,10 @@ export class Human {
       if (!left()) await this.regroup(offer);
       return false;
     }
-    if (r) taken(r);
-    return !!r;
+    // Cancelled while it was on its way: the server's answer is of before that.
+    if (!r || cancels !== this.cancels) return false;
+    taken(r);
+    return true;
   }
 
   /**

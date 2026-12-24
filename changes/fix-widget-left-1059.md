@@ -23,6 +23,8 @@
   the message before.
 - **A conversation whose creation got no answer can be kept on the device.** «Try again» made a second one under the same
   visitor id, and keeping either was refused (`other_conversations`): the first one is looked for before.
+- **A request for a person cancelled while the server was slow to answer it stays cancelled.** The late answer said again that
+  the team was asked, and the chat waited.
 - **Two tabs open side by side show each other's questions.** The tab that asks tells the others of the same browser, which
   read the conversation once; hidden, they read it when shown, as before, and while an answer still sends its follow-up
   questions, right after. Each tab then sends the page's `message`, `tool` and `handoff` events.

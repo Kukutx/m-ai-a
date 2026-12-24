@@ -479,7 +479,7 @@ export class ChatController {
    * What another tab added to the conversation meanwhile (1.0.58), read when the page is shown again: at its end, moving
    * nothing. Not while something is under way here, a person answers, or the fate of the latest question here is not known.
    * What a person wrote comes with their stream, in its place between its notices; what came after it once they are done
-   * (Human.updated). While an answer is followed or the conversation loads: right after (free).
+   * (Human.updated). While an answer is followed, a question waits to go or the conversation loads: right after (free).
    */
   async catchUp(): Promise<void> {
     const id = this.conversationId;
@@ -487,7 +487,7 @@ export class ChatController {
     const say = (n: number) => view.announce(n > 1 ? env.t.newMessages.replace("{n}", `${n}`) : env.t.newMessage);
     const talk = () => this.messages.filter((m) => m.role !== "notice");
     const busy = () => this.running || this.sendWaiting || this.pendingLoad || this.human.mode === "human" || last(talk().filter((m) => m.role === "user"))?.id === null;
-    if (this.running || this.pendingLoad) this.due = true;
+    if (this.running || this.sendWaiting || this.pendingLoad) this.due = true;
     if (!id || !talk().length || busy()) return;
     const seq = this.loadSeq;
     const stale = () => seq !== this.loadSeq || id !== this.conversationId || busy();
@@ -548,7 +548,7 @@ export class ChatController {
       // Asked in another tab since the messages were read (that question is not here yet, and comes first), or answered.
       const now = await this.d.client.listMessages(id).catch(() => null);
       if (!now || stale() || last(talk()) !== latest) return;
-      if (last(now.items)?.id !== latest.id) return this.catchUp();
+      if (!talk().some((m) => m.id === last(now.items)?.id)) return this.catchUp();
     }
     this.resumeLatest(active, (vm) => this.append(vm, undefined, "kept"));
   }
