@@ -19,7 +19,7 @@ const AT = {
 type Case = keyof typeof AT;
 
 /** nextAvailable and handoffRecorded as each language says them, per opening. */
-const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, string> }> = {
+const SENTENCES: Record<string, { at: Record<Case, string>; recorded: Record<Case, string> }> = {
   sl: {
     at: {
       today: "Ekipa bo spet na voljo: danes ob 17:00.",
@@ -29,13 +29,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "Ekipa bo spet na voljo: petek, 1. januar, ob 9:00.",
       one: "Ekipa bo spet na voljo: jutri ob 1:30.",
     },
-    from: {
-      today: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (danes od 17:00).",
-      tomorrow: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (jutri od 9:00).",
-      weekday: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (ponedeljek od 9:00).",
-      date: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (ponedeljek, 21. december, od 9:30).",
-      first: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (petek, 1. januar, od 9:00).",
-      one: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (jutri od 1:30).",
+    recorded: {
+      today: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Ekipa bo spet na voljo danes ob 17:00 in vam bo odgovorila tukaj.",
+      tomorrow: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Ekipa bo spet na voljo jutri ob 9:00 in vam bo odgovorila tukaj.",
+      weekday: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Ekipa bo spet na voljo ponedeljek ob 9:00 in vam bo odgovorila tukaj.",
+      date: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Ekipa bo spet na voljo ponedeljek, 21. december, ob 9:30 in vam bo odgovorila tukaj.",
+      first: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Ekipa bo spet na voljo petek, 1. januar, ob 9:00 in vam bo odgovorila tukaj.",
+      one: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Ekipa bo spet na voljo jutri ob 1:30 in vam bo odgovorila tukaj.",
     },
   },
   ro: {
@@ -47,13 +47,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "Echipa revine vineri, 1 ianuarie, la ora 9:00.",
       one: "Echipa revine mâine la ora 1:30.",
     },
-    from: {
-      today: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici astăzi, începând cu ora 17:00.",
-      tomorrow: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici mâine, începând cu ora 9:00.",
-      weekday: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici luni, începând cu ora 9:00.",
-      date: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici luni, 21 decembrie, începând cu ora 9:30.",
-      first: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici vineri, 1 ianuarie, începând cu ora 9:00.",
-      one: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici mâine, începând cu ora 1:30.",
+    recorded: {
+      today: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: echipa revine astăzi la ora 17:00 și vă va răspunde aici.",
+      tomorrow: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: echipa revine mâine la ora 9:00 și vă va răspunde aici.",
+      weekday: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: echipa revine luni la ora 9:00 și vă va răspunde aici.",
+      date: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: echipa revine luni, 21 decembrie, la ora 9:30 și vă va răspunde aici.",
+      first: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: echipa revine vineri, 1 ianuarie, la ora 9:00 și vă va răspunde aici.",
+      one: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: echipa revine mâine la ora 1:30 și vă va răspunde aici.",
     },
   },
   sq: {
@@ -65,13 +65,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "Ekipi do të jetë sërish në dispozicion: e premte, më 1 janar, në orën 09:00.",
       one: "Ekipi do të jetë sërish në dispozicion: nesër në orën 01:30.",
     },
-    from: {
-      today: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: sot duke filluar nga ora 17:00.",
-      tomorrow: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: nesër në orën 09:00.",
-      weekday: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: e hënë në orën 09:00.",
-      date: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: e hënë, më 21 dhjetor, në orën 09:30.",
-      first: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: e premte, më 1 janar, në orën 09:00.",
-      one: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: nesër në orën 01:30.",
+    recorded: {
+      today: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm: ekipi do të jetë sërish në dispozicion sot në orën 17:00 dhe do t'ju përgjigjet këtu.",
+      tomorrow: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm: ekipi do të jetë sërish në dispozicion nesër në orën 09:00 dhe do t'ju përgjigjet këtu.",
+      weekday: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm: ekipi do të jetë sërish në dispozicion e hënë në orën 09:00 dhe do t'ju përgjigjet këtu.",
+      date: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm: ekipi do të jetë sërish në dispozicion e hënë, më 21 dhjetor, në orën 09:30 dhe do t'ju përgjigjet këtu.",
+      first: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm: ekipi do të jetë sërish në dispozicion e premte, më 1 janar, në orën 09:00 dhe do t'ju përgjigjet këtu.",
+      one: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm: ekipi do të jetë sërish në dispozicion nesër në orën 01:30 dhe do t'ju përgjigjet këtu.",
     },
   },
   ar: {
@@ -83,13 +83,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "يعود الفريق يوم الجمعة 1 يناير الساعة 09:00.",
       one: "يعود الفريق غدًا الساعة 01:30.",
     },
-    from: {
-      today: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من الساعة 17:00 اليوم.",
-      tomorrow: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من الغد الساعة 09:00.",
-      weekday: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من يوم الاثنين الساعة 09:00.",
-      date: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من يوم الاثنين 21 ديسمبر الساعة 09:30.",
-      first: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من يوم الجمعة 1 يناير الساعة 09:00.",
-      one: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من الغد الساعة 01:30.",
+    recorded: {
+      today: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: يعود الفريق اليوم الساعة 17:00 وسيرد عليك هنا.",
+      tomorrow: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: يعود الفريق غدًا الساعة 09:00 وسيرد عليك هنا.",
+      weekday: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: يعود الفريق يوم الاثنين الساعة 09:00 وسيرد عليك هنا.",
+      date: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: يعود الفريق يوم الاثنين 21 ديسمبر الساعة 09:30 وسيرد عليك هنا.",
+      first: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: يعود الفريق يوم الجمعة 1 يناير الساعة 09:00 وسيرد عليك هنا.",
+      one: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: يعود الفريق غدًا الساعة 01:30 وسيرد عليك هنا.",
     },
   },
   uk: {
@@ -101,13 +101,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "Команда знову буде на зв’язку: пʼятниця, 1 січня, о 9:00.",
       one: "Команда знову буде на зв’язку: завтра о 1:30.",
     },
-    from: {
-      today: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: сьогодні о 17:00.",
-      tomorrow: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: завтра о 9:00.",
-      weekday: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: понеділок о 9:00.",
-      date: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: понеділок, 21 грудня, о 9:30.",
-      first: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: пʼятниця, 1 січня, о 9:00.",
-      one: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: завтра о 1:30.",
+    recorded: {
+      today: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Команда знову буде на зв’язку сьогодні о 17:00 і відповість вам тут.",
+      tomorrow: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Команда знову буде на зв’язку завтра о 9:00 і відповість вам тут.",
+      weekday: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Команда знову буде на зв’язку понеділок о 9:00 і відповість вам тут.",
+      date: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Команда знову буде на зв’язку понеділок, 21 грудня, о 9:30 і відповість вам тут.",
+      first: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Команда знову буде на зв’язку пʼятниця, 1 січня, о 9:00 і відповість вам тут.",
+      one: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Команда знову буде на зв’язку завтра о 1:30 і відповість вам тут.",
     },
   },
   en: {
@@ -119,13 +119,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "The team is back on Friday 1 January at 9:00.",
       one: "The team is back tomorrow at 1:30.",
     },
-    from: {
-      today: "I've passed your request to the team. Nobody is available right now: someone will reply here from 17:00 today.",
-      tomorrow: "I've passed your request to the team. Nobody is available right now: someone will reply here from tomorrow at 9:00.",
-      weekday: "I've passed your request to the team. Nobody is available right now: someone will reply here from Monday at 9:00.",
-      date: "I've passed your request to the team. Nobody is available right now: someone will reply here from Monday 21 December at 9:30.",
-      first: "I've passed your request to the team. Nobody is available right now: someone will reply here from Friday 1 January at 9:00.",
-      one: "I've passed your request to the team. Nobody is available right now: someone will reply here from tomorrow at 1:30.",
+    recorded: {
+      today: "I've passed your request to the team. Nobody is available right now: the team is back today at 17:00 and will answer you here.",
+      tomorrow: "I've passed your request to the team. Nobody is available right now: the team is back tomorrow at 9:00 and will answer you here.",
+      weekday: "I've passed your request to the team. Nobody is available right now: the team is back on Monday at 9:00 and will answer you here.",
+      date: "I've passed your request to the team. Nobody is available right now: the team is back on Monday 21 December at 9:30 and will answer you here.",
+      first: "I've passed your request to the team. Nobody is available right now: the team is back on Friday 1 January at 9:00 and will answer you here.",
+      one: "I've passed your request to the team. Nobody is available right now: the team is back tomorrow at 1:30 and will answer you here.",
     },
   },
   it: {
@@ -137,13 +137,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "Il team torna venerdì 1 gennaio alle 9:00.",
       one: "Il team torna domani all'1:30.",
     },
-    from: {
-      today: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire dalle 17:00 di oggi.",
-      tomorrow: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da domani alle 9:00.",
-      weekday: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da lunedì alle 9:00.",
-      date: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da lunedì 21 dicembre alle 9:30.",
-      first: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da venerdì 1 gennaio alle 9:00.",
-      one: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da domani all'1:30.",
+    recorded: {
+      today: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna oggi alle 17:00: la risposta arriverà qui.",
+      tomorrow: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna domani alle 9:00: la risposta arriverà qui.",
+      weekday: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna lunedì alle 9:00: la risposta arriverà qui.",
+      date: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna lunedì 21 dicembre alle 9:30: la risposta arriverà qui.",
+      first: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna venerdì 1 gennaio alle 9:00: la risposta arriverà qui.",
+      one: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna domani all'1:30: la risposta arriverà qui.",
     },
   },
   zh: {
@@ -155,13 +155,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "工作人员将于1月1日（星期五）9:00回来。",
       one: "工作人员将于明天1:30回来。",
     },
-    from: {
-      today: "已将你的请求转给工作人员。目前没有人在线，工作人员将于今天17:00起在这里回复你。",
-      tomorrow: "已将你的请求转给工作人员。目前没有人在线，工作人员将于明天9:00起在这里回复你。",
-      weekday: "已将你的请求转给工作人员。目前没有人在线，工作人员将于星期一9:00起在这里回复你。",
-      date: "已将你的请求转给工作人员。目前没有人在线，工作人员将于12月21日（星期一）9:30起在这里回复你。",
-      first: "已将你的请求转给工作人员。目前没有人在线，工作人员将于1月1日（星期五）9:00起在这里回复你。",
-      one: "已将你的请求转给工作人员。目前没有人在线，工作人员将于明天1:30起在这里回复你。",
+    recorded: {
+      today: "已将您的请求转给工作人员。目前没有人在线，工作人员将于今天17:00回来，并在这里回复您。",
+      tomorrow: "已将您的请求转给工作人员。目前没有人在线，工作人员将于明天9:00回来，并在这里回复您。",
+      weekday: "已将您的请求转给工作人员。目前没有人在线，工作人员将于星期一9:00回来，并在这里回复您。",
+      date: "已将您的请求转给工作人员。目前没有人在线，工作人员将于12月21日（星期一）9:30回来，并在这里回复您。",
+      first: "已将您的请求转给工作人员。目前没有人在线，工作人员将于1月1日（星期五）9:00回来，并在这里回复您。",
+      one: "已将您的请求转给工作人员。目前没有人在线，工作人员将于明天1:30回来，并在这里回复您。",
     },
   },
   es: {
@@ -173,13 +173,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "El equipo vuelve el viernes 1 de enero a las 9:00.",
       one: "El equipo vuelve mañana a la 1:30.",
     },
-    from: {
-      today: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: te responderán aquí a partir de las 17:00 de hoy.",
-      tomorrow: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: te responderán aquí a partir de mañana a las 9:00.",
-      weekday: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: te responderán aquí a partir del lunes a las 9:00.",
-      date: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: te responderán aquí a partir del lunes 21 de diciembre a las 9:30.",
-      first: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: te responderán aquí a partir del viernes 1 de enero a las 9:00.",
-      one: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: te responderán aquí a partir de mañana a la 1:30.",
+    recorded: {
+      today: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: el equipo vuelve hoy a las 17:00 y te responderá aquí.",
+      tomorrow: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: el equipo vuelve mañana a las 9:00 y te responderá aquí.",
+      weekday: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: el equipo vuelve el lunes a las 9:00 y te responderá aquí.",
+      date: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: el equipo vuelve el lunes 21 de diciembre a las 9:30 y te responderá aquí.",
+      first: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: el equipo vuelve el viernes 1 de enero a las 9:00 y te responderá aquí.",
+      one: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: el equipo vuelve mañana a la 1:30 y te responderá aquí.",
     },
   },
   fr: {
@@ -191,13 +191,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "L'équipe est de retour le vendredi 1er janvier à 9:00.",
       one: "L'équipe est de retour demain à 1:30.",
     },
-    from: {
-      today: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : quelqu'un vous répondra ici à partir de 17:00 aujourd'hui.",
-      tomorrow: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : quelqu'un vous répondra ici à partir de demain à 9:00.",
-      weekday: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : quelqu'un vous répondra ici à partir de lundi à 9:00.",
-      date: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : quelqu'un vous répondra ici à partir du lundi 21 décembre à 9:30.",
-      first: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : quelqu'un vous répondra ici à partir du vendredi 1er janvier à 9:00.",
-      one: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : quelqu'un vous répondra ici à partir de demain à 1:30.",
+    recorded: {
+      today: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : l'équipe est de retour aujourd'hui à 17:00 et vous répondra ici.",
+      tomorrow: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : l'équipe est de retour demain à 9:00 et vous répondra ici.",
+      weekday: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : l'équipe est de retour lundi à 9:00 et vous répondra ici.",
+      date: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : l'équipe est de retour le lundi 21 décembre à 9:30 et vous répondra ici.",
+      first: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : l'équipe est de retour le vendredi 1er janvier à 9:00 et vous répondra ici.",
+      one: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : l'équipe est de retour demain à 1:30 et vous répondra ici.",
     },
   },
   de: {
@@ -209,13 +209,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "Das Team ist am Freitag, 1. Januar, um 9:00 Uhr wieder da.",
       one: "Das Team ist morgen um 1:30 Uhr wieder da.",
     },
-    from: {
-      today: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Sie erhalten hier ab 17:00 Uhr eine Antwort.",
-      tomorrow: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Sie erhalten hier ab morgen um 9:00 Uhr eine Antwort.",
-      weekday: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Sie erhalten hier ab Montag um 9:00 Uhr eine Antwort.",
-      date: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Sie erhalten hier ab Montag, 21. Dezember, um 9:30 Uhr eine Antwort.",
-      first: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Sie erhalten hier ab Freitag, 1. Januar, um 9:00 Uhr eine Antwort.",
-      one: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Sie erhalten hier ab morgen um 1:30 Uhr eine Antwort.",
+    recorded: {
+      today: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Das Team ist heute um 17:00 Uhr wieder da und antwortet Ihnen hier.",
+      tomorrow: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Das Team ist morgen um 9:00 Uhr wieder da und antwortet Ihnen hier.",
+      weekday: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Das Team ist am Montag um 9:00 Uhr wieder da und antwortet Ihnen hier.",
+      date: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Das Team ist am Montag, 21. Dezember, um 9:30 Uhr wieder da und antwortet Ihnen hier.",
+      first: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Das Team ist am Freitag, 1. Januar, um 9:00 Uhr wieder da und antwortet Ihnen hier.",
+      one: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Das Team ist morgen um 1:30 Uhr wieder da und antwortet Ihnen hier.",
     },
   },
   ja: {
@@ -227,13 +227,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "担当者は1月1日（金曜日）9:00に対応を再開します。",
       one: "担当者は明日1:30に対応を再開します。",
     },
-    from: {
-      today: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいないため、本日17:00以降にこちらで返信いたします。",
-      tomorrow: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいないため、明日9:00以降にこちらで返信いたします。",
-      weekday: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいないため、月曜日9:00以降にこちらで返信いたします。",
-      date: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいないため、12月21日（月曜日）9:30以降にこちらで返信いたします。",
-      first: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいないため、1月1日（金曜日）9:00以降にこちらで返信いたします。",
-      one: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいないため、明日1:30以降にこちらで返信いたします。",
+    recorded: {
+      today: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。担当者は本日17:00に対応を再開し、こちらで返信いたします。",
+      tomorrow: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。担当者は明日9:00に対応を再開し、こちらで返信いたします。",
+      weekday: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。担当者は月曜日9:00に対応を再開し、こちらで返信いたします。",
+      date: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。担当者は12月21日（月曜日）9:30に対応を再開し、こちらで返信いたします。",
+      first: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。担当者は1月1日（金曜日）9:00に対応を再開し、こちらで返信いたします。",
+      one: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。担当者は明日1:30に対応を再開し、こちらで返信いたします。",
     },
   },
   pt: {
@@ -245,13 +245,13 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
       first: "A equipe volta sexta-feira, 1º de janeiro, às 9:00.",
       one: "A equipe volta amanhã à 1:30.",
     },
-    from: {
-      today: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: alguém vai responder aqui a partir das 17:00 de hoje.",
-      tomorrow: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: alguém vai responder aqui a partir de amanhã às 9:00.",
-      weekday: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: alguém vai responder aqui a partir de segunda-feira às 9:00.",
-      date: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: alguém vai responder aqui a partir de segunda-feira, 21 de dezembro, às 9:30.",
-      first: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: alguém vai responder aqui a partir de sexta-feira, 1º de janeiro, às 9:00.",
-      one: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: alguém vai responder aqui a partir de amanhã à 1:30.",
+    recorded: {
+      today: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: a equipe volta hoje às 17:00 e vai responder aqui.",
+      tomorrow: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: a equipe volta amanhã às 9:00 e vai responder aqui.",
+      weekday: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: a equipe volta segunda-feira às 9:00 e vai responder aqui.",
+      date: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: a equipe volta segunda-feira, 21 de dezembro, às 9:30 e vai responder aqui.",
+      first: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: a equipe volta sexta-feira, 1º de janeiro, às 9:00 e vai responder aqui.",
+      one: "Encaminhei sua solicitação à equipe. No momento, não há ninguém disponível: a equipe volta amanhã à 1:30 e vai responder aqui.",
     },
   },
 };
@@ -279,12 +279,12 @@ describe("when the team is back, in each language's grammar", () => {
   });
 
   for (const language of LANGUAGES)
-    it(`${language}: today, tomorrow, a week day and a date, as "back at" and "replies from"`, () => {
+    it(`${language}: today, tomorrow, a week day and a date, when the team is back and in the recorded request's reply`, () => {
       const m = messages(language);
       for (const c of Object.keys(AT) as Case[]) {
         const at = new Date(AT[c]);
-        expect(m.nextAvailable.replace("{when}", whenText(language, at, NOW, TZ, "at")), `${language} ${c}`).toBe(SENTENCES[language]!.at[c]);
-        expect(m.handoffRecorded.replace("{when}", whenText(language, at, NOW, TZ, "from")), `${language} ${c}`).toBe(SENTENCES[language]!.from[c]);
+        expect(m.nextAvailable.replace("{when}", whenText(language, at, NOW, TZ)), `${language} ${c}`).toBe(SENTENCES[language]!.at[c]);
+        expect(m.handoffRecorded.replace("{when}", whenText(language, at, NOW, TZ)), `${language} ${c}`).toBe(SENTENCES[language]!.recorded[c]);
       }
     });
 
@@ -303,12 +303,12 @@ describe("when the team is back, in each language's grammar", () => {
   });
 
   it("writes the time in the organization's time zone", () => {
-    expect(whenText("it", new Date(AT.tomorrow), NOW, "America/New_York", "at")).toBe("domani alle 3:00");
-    expect(whenText("en", new Date(AT.tomorrow), NOW, "UTC", "at")).toBe("tomorrow at 8:00");
+    expect(whenText("it", new Date(AT.tomorrow), NOW, "America/New_York")).toBe("domani alle 3:00");
+    expect(whenText("en", new Date(AT.tomorrow), NOW, "UTC")).toBe("tomorrow at 8:00");
   });
 
   it("uses the installation's language for a language without texts", () => {
-    expect(whenText("nl", new Date(AT.tomorrow), NOW, TZ, "at")).toBe(whenText("en", new Date(AT.tomorrow), NOW, TZ, "at"));
+    expect(whenText("nl", new Date(AT.tomorrow), NOW, TZ)).toBe(whenText("en", new Date(AT.tomorrow), NOW, TZ));
   });
 });
 

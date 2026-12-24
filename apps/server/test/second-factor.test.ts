@@ -4,7 +4,7 @@
  * sign-ins, My account (step-up, last factor, sessions), an admin's reset, and key rotation.
  */
 import { createHmac } from "node:crypto";
-import { Secret, TOTP } from "otpauth";
+import { Secret, TOTP, URI } from "otpauth";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
@@ -14,6 +14,7 @@ import { rotateSecrets } from "../src/ops/rotateSecrets.js";
 import { signIns } from "../src/http/routes/signIn.js";
 import { metrics } from "../src/lib/metrics.js";
 import { issueLink } from "../src/auth/links.js";
+import { CODE_CHECKS_PER_ACCOUNT } from "../src/auth/limits.js";
 import { createSql } from "../src/db/pool.js";
 import { consoleApp, lockWaiters, type ConsoleApp } from "./fixtures/consoleApp.js";
 
@@ -94,7 +95,9 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
         const setup = await t.auth("/auth/setup/totp", { pending: step.pending }, { ip: ip() });
         expect(setup.status).toBe(200);
         expect(setup.body.uri).toMatch(/^otpauth:\/\/totp\/.*secret=/);
-        expect(setup.body.uri).toContain(encodeURIComponent("Acme"));
+        // Named as the console names itself, with the organization and the e-mail.
+        const named = URI.parse(setup.body.uri);
+        expect(named).toMatchObject({ issuer: "M-AI-A", label: `Acme (${u.email})` });
         expect(setup.body.qrSvg).toMatch(/^data:image\/svg\+xml;base64,/);
         expect(setup.body.secret).toMatch(/^([A-Z2-7]{4} )+[A-Z2-7]{1,4}$/);
         expect((await t.auth("/auth/setup/totp/confirm", { pending: step.pending, code: "000000" }, { ip: ip() })).status).toBe(401);
@@ -107,6 +110,18 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
         const [row] = await t.sql<{ totp_secret_enc: string }[]>`SELECT totp_secret_enc FROM console_users WHERE id = ${u.id}`;
         expect(row!.totp_secret_enc.startsWith("v1.")).toBe(true);
         expect(row!.totp_secret_enc).not.toContain(setup.body.secret.replace(/\s/g, ""));
+      }
+    });
+
+    it("names an organization that still has the setup's name as the console does, with the e-mail alone", async () => {
+      await t.sql`UPDATE tenants SET name = 'Default' WHERE id = ${t.tenantId}`;
+      try {
+        const u = await person("admin");
+        const { pending } = (await signIn(u.email)).body;
+        const setup = await t.auth("/auth/setup/totp", { pending }, { ip: ip() });
+        expect(URI.parse(setup.body.uri)).toMatchObject({ issuer: "M-AI-A", label: u.email });
+      } finally {
+        await t.sql`UPDATE tenants SET name = 'Acme' WHERE id = ${t.tenantId}`;
       }
     });
 
@@ -313,10 +328,14 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       const c = codeOf(u.secret);
       let release!: () => void;
       const released = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => (locked = r));
       const holder = t.sql.begin(async (tx) => {
         await tx`SELECT 1 FROM console_users WHERE id = ${u.id} FOR UPDATE`;
+        locked();
         await released;
       });
+      await isLocked;
       const one = t.auth("/auth/second-factor", { pending: a, code: c }, { ip: ip() });
       const two = t.auth("/auth/second-factor", { pending: b, code: c }, { ip: ip() });
       try {
@@ -428,10 +447,14 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       const b = (await signIn(u.email)).body.pending;
       let release!: () => void;
       const released = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => (locked = r));
       const holder = t.sql.begin(async (tx) => {
         await tx`SELECT 1 FROM console_recovery_codes WHERE user_id = ${u.id} FOR UPDATE`;
+        locked();
         await released;
       });
+      await isLocked;
       const one = t.auth("/auth/second-factor", { pending: a, code: u.codes[1] }, { ip: ip() });
       const two = t.auth("/auth/second-factor", { pending: b, code: u.codes[1] }, { ip: ip() });
       try {
@@ -449,10 +472,14 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       // Hold the old set, so that all four requests are inside their change when it is let go.
       let release!: () => void;
       const released = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => (locked = r));
       const holder = t.sql.begin(async (tx) => {
         await tx`SELECT 1 FROM console_recovery_codes WHERE user_id = ${u.id} FOR UPDATE`;
+        locked();
         await released;
       });
+      await isLocked;
       const pending = [1, 2, 3, 4].map(() => t.call(u.token, "POST", "/me/recovery-codes", { current: PW }));
       try {
         await lockWaiters(t.sql, 4);
@@ -502,7 +529,8 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       for (const [method, path] of [["POST", "/me/totp"], ["DELETE", "/me/totp"], ["POST", "/me/recovery-codes"]] as const) {
         const r = await t.call(u.token, method, path, { current: "not my password at all" });
         expect(r.status, path).toBe(403);
-        expect(r.body.error.details.reason).toBe("step_up");
+        // A wrong password: no word about a code.
+        expect(r.body.error.details).toEqual({ reason: "step_up" });
         expect((await t.call(u.token, method, path, {})).status, path).toBe(403);
       }
       expect((await audits(u.id, "auth.step-up-denied")).map((a) => a.changes)).toContainEqual({ check: "password", action: "totp.remove" });
@@ -518,6 +546,18 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       for (let i = 0; i < 8; i++) await t.call(u.token, "POST", "/me/recovery-codes", { current: "not my password at all" });
       const r = await t.call(u.token, "POST", "/me/recovery-codes", { current: PW });
       expect(r.status).toBe(429);
+    });
+
+    it("says how many checks are left when the new app's code is wrong, down to the limit", async () => {
+      const u = await person("editor");
+      const { secret } = (await t.call(u.token, "POST", "/me/totp", { current: PW })).body;
+      // The password was the first of the 10.
+      for (let left = CODE_CHECKS_PER_ACCOUNT.limit - 2; left >= 0; left--) {
+        const r = await t.call(u.token, "POST", "/me/totp/confirm", { code: "000000" });
+        expect([r.status, r.body.error.details]).toEqual([401, { reason: "code_wrong", checksLeft: left }]);
+      }
+      const r = await t.call(u.token, "POST", "/me/totp/confirm", { code: codeOf(secret) });
+      expect([r.status, r.body.error.details.reason]).toEqual([429, "code_limit"]);
     });
 
     it("makes no recovery codes without a second factor", async () => {

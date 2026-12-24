@@ -5,13 +5,14 @@ import { describe, expect, it } from "vitest";
 import { isOriginAllowed } from "../src/auth/origin.js";
 import { forwardedClientIp } from "../src/http/middleware.js";
 import { verifyUserToken } from "../src/auth/userToken.js";
-import { chunkText } from "../src/knowledge/chunk.js";
+import { chunkText, pdfPageHeading } from "../src/knowledge/chunk.js";
 import { extractPage, pageTitle, parseSitemap } from "../src/knowledge/html.js";
 import { isPrivateAddress, safeFetch } from "../src/knowledge/safeFetch.js";
 import { queryTokens, searchTokens, stem, termMatches, toTsQuery } from "../src/knowledge/tokenize.js";
 import { decrypt, deriveKey, encrypt } from "../src/lib/crypto.js";
 import { answerLanguage, detectLanguage, languageOf, messages, statedLanguage } from "../src/i18n/messages.js";
 import { ExtractiveChat } from "../src/models/extractive.js";
+import { indexedText, questionLines, tablesAsText } from "../src/knowledge/answerText.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { ModelError, PromptFiltered, type ChatChunk, type ChatModel, type ChatRequest } from "../src/models/types.js";
 import { asksFor, coversPassage, coversQuestion, keptApart, leadingSources, liftTopic, namesPage, nearDuplicate, parallelSections, SECTION_COPIES, topicSources } from "../src/knowledge/retrieve.js";
@@ -1020,6 +1021,21 @@ describe("run traces", () => {
     expect(trace.timeline.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 10, 11]);
     expect(trace.timeline.at(-1)).toEqual({ seq: 11, type: "message.completed", atMs: 1490 });
   });
+
+  it("an offer of a person while nobody from the team could answer (1.0.54) is told apart from one that asked", async () => {
+    const { toTrace } = await import("../src/runs/trace.js");
+    const t0 = new Date("2026-01-01T00:00:00Z");
+    const row = {
+      id: "run_1", status: "completed", user_message_id: "msg_q", assistant_message_id: "msg_a", model_alias: "standard", deployment_id: null,
+      assistant_version: 1, created_at: t0, started_at: t0, finished_at: t0, first_token_ms: null, input_tokens: 0, output_tokens: 0,
+      retrieval_query: null, guardrail: null, guardrail_detail: null, error_code: null, error_message: null,
+    };
+    const offer = (data: Record<string, unknown>) => toTrace(row, [{ run_id: "run_1", seq: 1, type: "handoff.proposed", data: { messageId: "msg_a", question: "Q", line: "L", yes: "Y", no: "N", ...data }, created_at: t0 }]);
+    expect(offer({})).toMatchObject({ handoff: false, handoffProposed: true });
+    expect(offer({})).not.toHaveProperty("handoffAway");
+    expect(offer({ availability: "Nobody is available.", away: "A", leave: "Leave", stay: "Stay" })).toMatchObject({ handoffProposed: true, handoffAway: true });
+    expect(toTrace(row, [])).not.toHaveProperty("handoffAway");
+  });
 });
 
 describe("assistant versions", () => {
@@ -1059,7 +1075,7 @@ describe("operator names", () => {
 
   it("has a default team name in every language", () => {
     expect(["en", "it", "zh", "es", "fr", "de", "ja", "pt", "ru"].map((l) => messages(l).teamName)).toEqual([
-      "Support team", "Operatore", "人工客服", "Equipo de atención", "Équipe d'assistance", "Support-Team", "サポート担当", "Equipe de atendimento", "Support team",
+      "Operator", "Operatore", "人工客服", "Operador", "Conseiller", "Ansprechperson", "担当者", "Atendente", "Operator",
     ]);
   });
 });
@@ -1118,6 +1134,22 @@ describe("follow-up knowledge searches", () => {
       return [];
     })("island shipping");
     expect(excluded).toEqual(["chk_article_1", "chk_home_1"]);
+  });
+
+  it("leaves out what search says it gave for a short page: its document when whole, else its two passages", async () => {
+    const whole = { ...article, chunkId: "chk_article_1", heading: null, matched: { heading: "Shipping › Islands", content: article.content } };
+    let excluded: string[] = [];
+    const find = async (_q: string, exclude: string[]) => {
+      excluded = exclude;
+      return [];
+    };
+    await knowledgeSearch([{ ...whole, given: ["chk_article_1", "doc_article"] }], find)("island shipping");
+    expect(excluded).toEqual(["chk_article_1", "doc_article"]);
+    await knowledgeSearch([{ ...whole, given: ["chk_article_1", "chk_article_2"] }], find)("island shipping");
+    expect(excluded).toEqual(["chk_article_1", "chk_article_2"]);
+    // Given by its passage only: its other passages stay findable.
+    await knowledgeSearch([{ ...article, chunkId: "chk_article_1" }], find)("island shipping");
+    expect(excluded).toEqual(["chk_article_1"]);
   });
 
   it("keeps a same-named section of another page findable, though it was set aside with a given passage", async () => {
@@ -1379,5 +1411,84 @@ describe("answer language", () => {
     const passage = { index: 1, documentId: "d1", title: "Resi", url: null, heading: null, content: "I resi sono gratuiti entro 30 giorni." };
     expect(await run("it", [passage])).toMatch(/^Ecco cosa ho trovato nelle fonti disponibili:/);
     expect(await run("zh", [])).toBe(messages("zh").extractiveNothing);
+    // A short page given whole quotes the section the search matched in it, under its heading, not the page's start.
+    const whole = { ...passage, title: "Mensa", content: "## A chi è rivolto\n\nAi genitori.\n\n## Costi\n\nUn pasto costa 4 euro.", matched: { heading: "Mensa › Costi", content: "Un pasto costa 4 euro." } };
+    expect(await run("it", [whole])).toContain("**Mensa › Costi** [1]\n\nUn pasto costa 4 euro.");
+    // And the next section matched there, as when its two best passages were given apart; three parts in all.
+    const both = { ...whole, alsoMatched: { heading: "Mensa › A chi è rivolto", content: "Ai genitori." } };
+    const other = { ...passage, index: 2, documentId: "d2", title: "Trasporto", content: "Il bus passa alle 7:30." };
+    const third = { ...passage, index: 3, documentId: "d3", title: "Pre scuola", content: "Dalle 7:30 alle 8:00." };
+    const text = await run("it", [both, other, third]);
+    expect(text).toContain("**Mensa › Costi** [1]\n\nUn pasto costa 4 euro.\n\n**Mensa › A chi è rivolto** [1]\n\nAi genitori.\n\n**Trasporto** [2]");
+    expect(text).not.toContain("Pre scuola");
+    // A PDF page in a quoted heading is named in the run's language.
+    const page = { ...passage, title: "Regolamento", matched: { heading: `Regolamento › ${pdfPageHeading(4)}`, content: "Le domande si presentano entro marzo." } };
+    expect(await run("it", [page])).toContain("**Regolamento › Pagina 4** [1]");
+  });
+
+  it("ends as stopped, not as a whole answer, when the visitor stops it", async () => {
+    const stop = new AbortController();
+    const sources = [{ index: 1, documentId: "d1", title: "Resi", url: null, heading: null, content: "I resi sono gratuiti entro 30 giorni." }];
+    let text = "";
+    const read = async () => {
+      for await (const c of new ExtractiveChat().stream({ system: "", messages: [], question: "", sources, maxOutputTokens: 100, signal: stop.signal, language: "it" })) {
+        if (c.type === "text") text += c.text;
+        if (text) stop.abort(new Error("cancelled"));
+      }
+    };
+    await expect(read()).rejects.toThrow("cancelled");
+    expect(text).toBe("Ecco ");
+  });
+
+  it("quotes a table's rows as sentences, and a verified answer further down without the other ways its question is asked", async () => {
+    const table = [
+      "Gli uffici ricevono il pubblico in questi orari:",
+      "",
+      "| Ufficio | Lunedì – Venerdì | Giovedì pomeriggio | Contatti |",
+      "| --- | --- | :---: | --- |",
+      "| Anagrafe | 9:00 – 12:30 | 15:00 – 17:30 | anagrafe@comune.example.it |",
+      "| Tributi | 9:00 – 12:00 |  | tributi@comune.example.it |",
+    ].join("\n");
+    const rows = "Anagrafe (Lunedì – Venerdì: 9:00 – 12:30; Giovedì pomeriggio: 15:00 – 17:30; Contatti: anagrafe@comune.example.it). Tributi (Lunedì – Venerdì: 9:00 – 12:00; Contatti: tributi@comune.example.it).";
+    expect(tablesAsText(table).replace(/\s+/g, " ")).toBe(`Gli uffici ricevono il pubblico in questi orari: ${rows}`);
+    // Without a header, a row's cells; a table without outer pipes; a rule under a line with a pipe is no table.
+    expect(tablesAsText("| Sede | Piazza Roma 1 |\n| Telefono | 035 000 0000 |")).toBe("Sede; Piazza Roma 1. Telefono; 035 000 0000.");
+    expect(tablesAsText("Giorno | Orario\n--- | ---\nLunedì | 9-12")).toBe("Lunedì (Orario: 9-12).");
+    expect(tablesAsText("Orari: 9-12 | 15-17\n\n---")).toBe("Orari: 9-12 | 15-17\n\n---");
+    // A line with a pipe after a table is not one of its rows: a note under the hours does not become a morning's hours.
+    const note = ["| Giorno | Mattina | Pomeriggio |", "|---|---|---|", "| Lunedì | 9-12 | |", "Nota: valido | fino al 31/12", "Fine."].join("\n");
+    expect(tablesAsText(note)).toBe("Lunedì (Mattina: 9-12).\nNota: valido | fino al 31/12\nFine.");
+    expect(tablesAsText("Giorno | Orario\n--- | ---\nLunedì | 9-12\nNota: valido | fino al 31/12 | escluso agosto")).toBe("Lunedì (Orario: 9-12).\nNota: valido | fino al 31/12 | escluso agosto");
+    // A web page's table as the page reader writes it: each row a line of its own that starts with a pipe.
+    const read = extractPage(
+      "<main><h1>Costi</h1><h2>Tariffe</h2><table><tr><th>Documento</th><th>Costo</th></tr><tr><td>Carta d'identità</td><td>16,79 €</td></tr></table></main>",
+      "https://comune.example/costi",
+    );
+    const cell = chunkText(read.text, read.title).find((c) => c.content.includes("16,79"))!.content;
+    expect(cell).toContain("| Carta d'identità | 16,79 €");
+    expect(tablesAsText(cell).replace(/\s+/g, " ")).toBe("Documento; Costo. Carta d'identità; 16,79 €.");
+    // An empty cell keeps its place: the afternoon's hours do not read as the morning's.
+    const hours = extractPage(
+      "<main><h1>Orari</h1><h2>Sportello</h2><table><tr><th>Giorno</th><th>Mattina</th><th>Pomeriggio</th></tr><tr><td>Lunedì</td><td>9-12</td><td></td></tr><tr><td>Martedì</td><td></td><td>15-17</td></tr></table></main>",
+      "https://comune.example/orari",
+    );
+    const row = chunkText(hours.text, hours.title).find((c) => c.content.includes("15-17"))!.content;
+    expect(tablesAsText(row).replace(/\s+/g, " ")).toBe("Giorno; Mattina; Pomeriggio. Lunedì; 9-12. Martedì; —; 15-17.");
+    const run = async (sources: ChatRequest["sources"]) => {
+      let text = "";
+      const req = { system: "", messages: [], question: "", sources, maxOutputTokens: 100, signal: new AbortController().signal, language: "it" };
+      for await (const c of new ExtractiveChat().stream(req)) if (c.type === "text") text += c.text;
+      return text;
+    };
+    const page = { index: 1, documentId: "d1", title: "Cambio di residenza", url: null, heading: "Cambio di residenza › Descrizione", content: "Si presenta la dichiarazione all'ufficio anagrafe." };
+    const q = "Quali sono gli orari degli uffici?\nOrari uffici\nQuando è aperto il Comune";
+    const verified = { index: 2, documentId: "d2", title: "Quali sono gli orari degli uffici?", url: null, heading: "Quali sono gli orari degli uffici?", content: indexedText(questionLines(q), table), verified: true };
+    const text = await run([page, verified]);
+    expect(text).toContain(`**Quali sono gli orari degli uffici?** [2]\n\nGli uffici ricevono il pubblico in questi orari: Anagrafe (Lunedì – Venerdì: 9:00 – 12:30;`);
+    expect(text).not.toContain("|");
+    expect(text).not.toContain("Quando è aperto il Comune");
+    // The preview of its source card reads the same way.
+    expect(toCitation(verified).snippet).toMatch(/^Gli uffici ricevono il pubblico in questi orari: Anagrafe \(Lunedì – Venerdì: 9:00 – 12:30;/);
+    expect(toCitation(verified).snippet).not.toContain("|");
   });
 });

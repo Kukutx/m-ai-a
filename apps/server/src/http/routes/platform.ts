@@ -1,23 +1,29 @@
 /**
- * Platform API: operators of a multi-tenant installation manage tenants.
- * Off unless PLATFORM_ADMIN_TOKEN is set. Every change is also written to the
- * affected tenant's audit log (actor type `system`), so tenants can see what
- * the operator did.
+ * Platform API: the provider's operators manage the customer organizations of a multi-tenant installation (1.0.55:
+ * operators, platform keys and the shared token, each with platform permissions; http/platformAuth.ts). Off unless
+ * PLATFORM_API is on (or, unset, PLATFORM_ADMIN_TOKEN is set). Every change is written to the platform log and to the
+ * affected customer's audit log (actor `operator`, or `system` for the token), so customers see what the provider did.
+ * A customer's scheduled deletion, its recovery of access and its daily token ceiling are in platformLifecycle.ts. The
+ * platform organization itself is never listed, changed or deleted here.
  */
-import type { Context, Hono, MiddlewareHandler } from "hono";
+import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { CreatedApiKey, ErrorCode, CreatedTenant, PlatformKeyInput, Tenant, TenantInput, TenantList, TenantPatch, TenantStatus, ConsoleThemePatch, ConsoleThemeView, SignInPagePatch, SignInPageView, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
-import { recordAudit, redactForAudit } from "../../lib/audit.js";
-import { safeEqual, sha256 } from "../../lib/crypto.js";
-import { ApiError, conflictBecause, notFound, unauthorized } from "../../lib/errors.js";
-import { activeTraceIds } from "../../lib/telemetry.js";
-import { createTenantWithKey, deleteTenant, getTenant, issueAdminKey, listTenants, toTenant, updateTenant } from "../../platform/tenants.js";
+import { CreatedApiKey, CreatedTenant, PlatformKeyInput, PlatformTenant, PlatformTenantList, TenantHealthQuery, TenantInput, TenantManagement, TenantPatch, TenantStatus, ConsoleFramePatch, ConsoleFrameView, ConsoleThemePatch, ConsoleThemeView, SignInPagePatch, SignInPageView, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
+import { redactForAudit } from "../../lib/audit.js";
+import { conflictBecause, notFound } from "../../lib/errors.js";
+import { createTenantWithKey, getTenant, issueAdminKey, listTenants, toPlatformTenant, toTenant, updateTenant, type TenantRow } from "../../platform/tenants.js";
+import { healthDeps, withHealth } from "../../platform/health.js";
+import { recordCustomerAudit, recordPlatformLog } from "../../platform/log.js";
 import { PLATFORM_OPERATOR, readVendor, vendorView, writeVendor } from "../../lib/vendor.js";
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
+import { consoleFrameView, forgetConsoleFrame, readConsoleFrame, readyFrame, writeConsoleFrame } from "../../lib/consoleFrame.js";
+import type { Sql } from "../../db/pool.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
-import { bearer } from "../middleware.js";
+import { platformOperatorRoutes } from "./platformOperators.js";
+
+export { platformAuth } from "../platformAuth.js";
 
 const ListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -26,57 +32,65 @@ const ListQuery = z.object({
   externalId: z.string().max(200).optional(),
   /** Name contains (case-insensitive). */
   q: z.string().max(200).optional(),
-});
+  /** How the provider looks after them: managed for them, or their state only. */
+  management: TenantManagement.optional(),
+}).extend(TenantHealthQuery.shape);
 
-export function platformAuth(s: Services): MiddlewareHandler<AppEnv> {
-  const expected = s.cfg.PLATFORM_ADMIN_TOKEN ? sha256(s.cfg.PLATFORM_ADMIN_TOKEN) : null;
-  return async (c, next) => {
-    // Without a token the platform API does not exist (404, not 401: nothing to probe).
-    if (!expected) throw new ApiError(ErrorCode.NotFound, "route not found");
-    if (!safeEqual(sha256(bearer(c) ?? ""), expected)) throw unauthorized("invalid platform token");
-    await next();
-  };
-}
+/** A customer, never the platform organization (which answers as if it did not exist). */
+const customer = (t: TenantRow | null): TenantRow | null => (t && (t as TenantRow & { kind?: string }).kind !== "platform" ? t : null);
+
+type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql } = s;
   const T = "Platform: tenants";
 
-  const audit = (c: Context<AppEnv>, tenantId: string, action: string, status: number, changes: unknown = null, target = { type: "tenant", id: tenantId as string | null }) => {
-    const ids = activeTraceIds();
-    return recordAudit(sql, {
-      tenant_id: tenantId,
-      actor_type: "system",
-      actor_id: null,
-      actor_name: "platform operator",
-      action,
-      method: c.req.method,
-      route: c.req.routePath,
-      target_type: target.type,
-      target_id: target.id,
-      status,
-      ip: c.get("clientAddress") ?? null,
-      user_agent: c.req.header("user-agent")?.slice(0, 300) ?? null,
-      request_id: c.get("requestId") ?? null,
-      trace_id: "trace_id" in ids ? ids.trace_id : null,
-      // Like the admin API's entries: no secret field, no credential inside an address.
-      changes: redactForAudit(changes),
-    });
-  };
+  /** A change about one customer: the platform log and the customer's own audit log. */
+  const audit = (c: Context<AppEnv>, tenantId: string, action: string, status: number, changes: unknown = null) =>
+    recordPlatformLog(sql, c, { action, status, tenantId, changes });
+
+  /**
+   * The operator's change of a setting every customer sees, with its entries, in one transaction: one in the platform
+   * log, one in each customer's audit log (their webhooks are queued in the same transaction), so a failure leaves
+   * nothing changed and the same request sent again writes them all. A change of nothing records nothing.
+   */
+  const changeForEveryTenant = <T extends { changed: boolean }>(
+    c: Context<AppEnv>,
+    write: (tx: Tx) => Promise<T | null>,
+    { action, body, target, cleared }: { action: string; body: unknown; target: { type: string; id: string | null }; cleared?: (saved: T) => readonly string[] },
+  ): Promise<T> =>
+    sql.begin(async (tx) => {
+      // The operator's change is never refused (no tenant check applies to it).
+      const saved = (await write(tx))!;
+      if (saved.changed) {
+        // Fields the change removed without the request naming them are in the entries too, as null.
+        const gone = cleared?.(saved) ?? [];
+        const changes = gone.length ? { ...(redactForAudit(body) as object), ...Object.fromEntries(gone.map((k) => [k, null])) } : redactForAudit(body);
+        await recordPlatformLog(tx, c, { action, status: 200, tenantId: null, target, changes });
+        for (const t of await tx<{ id: string }[]>`SELECT id FROM tenants WHERE kind = 'customer' ORDER BY id`) {
+          await recordCustomerAudit(tx, c, t.id, { action, status: 200, target, changes });
+        }
+      }
+      return saved;
+    }) as Promise<T>;
+
+  platformOperatorRoutes(app, s);
 
   route(app, {
-      method: "get", path: "/v1/platform/tenants", tag: T, summary: "List tenants (oldest first) with 30-day usage",
-      auth: "platform", query: ListQuery, response: { status: 200, schema: TenantList },
+      method: "get", path: "/v1/platform/tenants", tag: T, summary: "List customers (oldest first) with 30-day usage",
+      description: "With `health=true`, each item's health (figures only, for the page shown). The platform organization is never listed.",
+      auth: "platform", permission: "platform:tenants.read", query: ListQuery, response: { status: 200, schema: PlatformTenantList },
     },
     async (c, { query }) => {
       const page = await listTenants(sql, query);
-      return c.json({ items: page.items.map(toTenant), nextCursor: page.nextCursor });
+      const items = page.items.map(toPlatformTenant);
+      return c.json({ items: query.health === "true" ? await withHealth(healthDeps(s), items) : items, nextCursor: page.nextCursor });
     });
 
   route(app, {
       method: "post", path: "/v1/platform/tenants", confirm: { action: "platform.key", when: "always" }, tag: T, summary: "Create a tenant",
       description: "Returns the tenant and its first admin API key. The key is shown once; use it to configure the tenant or to invite its people.",
-      auth: "platform", body: TenantInput, response: { status: 201, schema: CreatedTenant },
+      auth: "platform", permission: "platform:tenants.write", body: TenantInput, response: { status: 201, schema: CreatedTenant },
     },
     async (c, { body }) => {
       if (body.externalId) {
@@ -89,46 +103,43 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json({ tenant: toTenant((await getTenant(sql, tenant.id))!), adminKey: key }, 201);
     });
 
-  route(app, { method: "get", path: "/v1/platform/tenants/{id}", tag: T, summary: "Get a tenant", auth: "platform", response: { status: 200, schema: Tenant } },
+  route(app, {
+      method: "get", path: "/v1/platform/tenants/{id}", tag: T, summary: "Get a customer, with its health and each site's",
+      auth: "platform", permission: "platform:tenants.read", response: { status: 200, schema: PlatformTenant },
+    },
     async (c) => {
-      const t = await getTenant(sql, param(c, "id"));
+      const t = customer(await getTenant(sql, param(c, "id")));
       if (!t) throw notFound("tenant");
-      return c.json(toTenant(t));
+      const [one] = await withHealth(healthDeps(s), [toPlatformTenant(t)], { sites: true });
+      return c.json(one);
     });
 
   route(app, {
-      method: "patch", path: "/v1/platform/tenants/{id}", tag: T, summary: "Rename, relabel, suspend or reactivate a tenant",
-      description: "A suspended tenant keeps its data, but its widgets, admin API, console sign-in and MCP endpoint stop working until it is reactivated.",
-      auth: "platform", body: TenantPatch, response: { status: 200, schema: Tenant },
+      method: "patch", path: "/v1/platform/tenants/{id}", confirm: { action: "platform.tenant-suspend", when: "on-change" }, tag: T,
+      summary: "Rename, relabel, suspend or reactivate a tenant",
+      description:
+        "A suspended tenant keeps its data, but its widgets, admin API, console sign-in and MCP endpoint stop working until it is reactivated; its " +
+        "answers and quality-test runs in progress end, its queued jobs and channel messages wait (jobs already running finish). Suspending an active tenant is confirmed again. `suspensionReason` (a category and a text) goes with `status: suspended` (400 " +
+        "`not_suspended` otherwise), is kept while it is suspended and cleared on reactivation. Reactivating is refused while its deletion is " +
+        "scheduled (409 `deletion_scheduled`: cancel it first).",
+      auth: "platform", permission: "platform:tenants.write", body: TenantPatch, response: { status: 200, schema: PlatformTenant },
     },
     async (c, { body }) => {
       if (body.externalId) {
         const [dup] = await sql`SELECT id FROM tenants WHERE external_id = ${body.externalId} AND id <> ${param(c, "id")}`;
         if (dup) throw conflictBecause(`a tenant with externalId ${body.externalId} already exists (${dup.id})`, "external_id_taken");
       }
-      const before = await getTenant(sql, param(c, "id"));
+      const before = customer(await getTenant(sql, param(c, "id")));
       if (!before) throw notFound("tenant");
-      const t = (await updateTenant(sql, before.id, body))!;
+      // Suspending shuts a customer's people and visitors out at once: confirmed (an operator's code); the rest never.
+      const t = (await updateTenant(sql, before.id, body, (tx) => c.get("confirm")?.("platform.tenant-suspend", tx)))!;
       const action = body.status && body.status !== before.status ? (body.status === "suspended" ? "tenant.suspend" : "tenant.reactivate") : "tenant.update";
       await audit(c, t.id, action, 200, body);
       if (action !== "tenant.update") s.log.warn({ tenant: t.id, status: t.status }, `platform: ${action}`);
-      return c.json(toTenant(t));
+      return c.json(toPlatformTenant(t));
     });
 
-  route(app, {
-      method: "delete", path: "/v1/platform/tenants/{id}", tag: T, summary: "Delete a tenant and all its data",
-      description: "Permanent. The tenant must be suspended first (409 otherwise), so a single mistaken call cannot erase an active customer.",
-      auth: "platform", response: { status: 204 },
-    },
-    async (c) => {
-      const r = await deleteTenant(sql, param(c, "id"));
-      if (r === "not_found") throw notFound("tenant");
-      if (r === "active") throw conflictBecause("suspend the tenant before deleting it", "tenant_active");
-      s.log.warn({ tenant: param(c, "id") }, "platform: tenant deleted");
-      return c.body(null, 204);
-    });
-
-  route(app, { method: "get", path: "/v1/platform/vendor", tag: "Platform: vendor", summary: "Vendor settings of the installation", auth: "platform", response: { status: 200, schema: VendorSettingsView } },
+  route(app, { method: "get", path: "/v1/platform/vendor", tag: "Platform: vendor", summary: "Vendor settings of the installation", auth: "platform", permission: "platform:vendor.read", response: { status: 200, schema: VendorSettingsView } },
     async (c) => c.json(vendorView(await readVendor(sql), true, null)));
 
   route(app, {
@@ -136,23 +147,20 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Who supplies and runs the installation, shown to every tenant (`GET /v1/admin/settings/vendor`). Fields left out stay; `null` clears one. " +
         "A change is recorded in every tenant's audit log as `vendor.update`; a request that changes nothing records nothing and keeps `updatedAt`.",
-      auth: "platform", body: VendorSettingsPatch, response: { status: 200, schema: VendorSettingsView },
+      auth: "platform", permission: "platform:vendor.write", body: VendorSettingsPatch, response: { status: 200, schema: VendorSettingsView },
     },
     async (c, { body }) => {
-      // The operator's change is never refused.
-      const saved = (await writeVendor(sql, body, { name: PLATFORM_OPERATOR, tenantId: null }))!;
-      if (saved.changed) {
-        s.log.info({ fields: Object.keys(body) }, "platform: vendor settings changed");
-        // Every tenant sees them, so every tenant's audit log says who changed them, as for its own change.
-        const changes = redactForAudit(body);
-        for (const t of await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) {
-          await audit(c, t.id, "vendor.update", 200, changes, { type: "vendor", id: null });
-        }
-      }
+      // Every tenant sees them, so every tenant's audit log says who changed them, as for its own change.
+      const saved = await changeForEveryTenant(c, (tx) => writeVendor(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }), {
+        action: "vendor.update",
+        body,
+        target: { type: "vendor", id: null },
+      });
+      if (saved.changed) s.log.info({ fields: Object.keys(body) }, "platform: vendor settings changed");
       return c.json(vendorView(saved, true, null));
     });
 
-  route(app, { method: "get", path: "/v1/platform/sign-in-page", tag: "Platform: vendor", summary: "The console's sign-in page", auth: "platform", response: { status: 200, schema: SignInPageView } },
+  route(app, { method: "get", path: "/v1/platform/sign-in-page", tag: "Platform: vendor", summary: "The console's sign-in page", auth: "platform", permission: "platform:vendor.read", response: { status: 200, schema: SignInPageView } },
     async (c) => c.json(signInPageView(await readSignInPage(sql), true, null)));
 
   route(app, {
@@ -163,21 +171,19 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
         "`serviceText` (`null`: the installation's, `DEFAULT_LANGUAGE`); `texts` holds their versions in other languages, by language code, and " +
         "replaces all saved versions when sent (`null` or `{}` removes them). A change is recorded in every tenant's audit log as " +
         "`sign-in-page.update`; a request that changes nothing records nothing and keeps `updatedAt`.",
-      auth: "platform", body: SignInPagePatch, response: { status: 200, schema: SignInPageView },
+      auth: "platform", permission: "platform:vendor.write", body: SignInPagePatch, response: { status: 200, schema: SignInPageView },
     },
     async (c, { body }) => {
-      const saved = (await writeSignInPage(sql, body, { name: PLATFORM_OPERATOR, tenantId: null }))!;
-      if (saved.changed) {
-        s.log.info({ fields: Object.keys(body) }, "platform: sign-in page changed");
-        const changes = redactForAudit(body);
-        for (const t of await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) {
-          await audit(c, t.id, "sign-in-page.update", 200, changes, { type: "sign-in-page", id: null });
-        }
-      }
+      const saved = await changeForEveryTenant(
+        c,
+        (tx) => writeSignInPage(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }),
+        { action: "sign-in-page.update", body, target: { type: "sign-in-page", id: null } },
+      );
+      if (saved.changed) s.log.info({ fields: Object.keys(body) }, "platform: sign-in page changed");
       return c.json(signInPageView(saved, true, null));
     });
 
-  route(app, { method: "get", path: "/v1/platform/console-theme", tag: "Platform: vendor", summary: "The consoles' theme", auth: "platform", response: { status: 200, schema: ConsoleThemeView } },
+  route(app, { method: "get", path: "/v1/platform/console-theme", tag: "Platform: vendor", summary: "The consoles' theme", auth: "platform", permission: "platform:vendor.read", response: { status: 200, schema: ConsoleThemeView } },
     async (c) => c.json(consoleThemeView(await readConsoleTheme(sql), true, null)));
 
   route(app, {
@@ -185,27 +191,54 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "`name`: one of `themes` (400 with `reason: \"theme_unknown\"` otherwise); `null` goes back to the default. A change is recorded in every " +
         "tenant's audit log as `console-theme.update`; a request that changes nothing records nothing and keeps `updatedAt`.",
-      auth: "platform", body: ConsoleThemePatch, response: { status: 200, schema: ConsoleThemeView },
+      auth: "platform", permission: "platform:vendor.write", body: ConsoleThemePatch, response: { status: 200, schema: ConsoleThemeView },
     },
     async (c, { body }) => {
-      const saved = (await writeConsoleTheme(sql, body, { name: PLATFORM_OPERATOR, tenantId: null }))!;
-      forgetConsoleTheme();
-      if (saved.changed) {
-        s.log.info({ theme: saved.name }, "platform: console theme changed");
-        for (const t of await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) {
-          await audit(c, t.id, "console-theme.update", 200, redactForAudit(body), { type: "console-theme", id: null });
-        }
-      }
+      const saved = await changeForEveryTenant(
+        c,
+        (tx) => writeConsoleTheme(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }),
+        { action: "console-theme.update", body, target: { type: "console-theme", id: null } },
+      );
+      // Pages read it again once it is committed.
+      forgetConsoleTheme(saved.name);
+      if (saved.changed) s.log.info({ theme: saved.name }, "platform: console theme changed");
       return c.json(consoleThemeView(saved, true, null));
     });
 
+  route(app, { method: "get", path: "/v1/platform/console-frame", tag: "Platform: vendor", summary: "The consoles' frame", auth: "platform", permission: "platform:vendor.read", response: { status: 200, schema: ConsoleFrameView } },
+    async (c) => c.json(consoleFrameView(readyFrame(await readConsoleFrame(sql)), true, null)));
+
   route(app, {
-      method: "post", path: "/v1/platform/tenants/{id}/keys", confirm: { action: "platform.key", when: "always" }, tag: T, summary: "Issue an admin API key for a tenant (recovery)",
-      description: "For when a tenant lost access to its console: the new key holds every permission. It is recorded in the tenant's audit log.",
-      auth: "platform", body: PlatformKeyInput, response: { status: 201, schema: CreatedApiKey },
+      method: "patch", path: "/v1/platform/console-frame", tag: "Platform: vendor", summary: "Change the consoles' frame",
+      description:
+        "The band, background picture and footer around both consoles (1.0.55), by the rules of " +
+        "`PATCH /v1/admin/settings/console-frame`. A change is recorded in every tenant's audit log as `console-frame.update` (pictures by type and size only); " +
+        "a request that changes nothing records nothing and keeps `updatedAt`. When the frame was an organization's (saved while it was the only one, " +
+        "also one since deleted), its pictures, their names and its footer text are cleared unless sent (the audit entry lists them as `null`): they " +
+        "never show in other organizations' consoles.",
+      auth: "platform", permission: "platform:vendor.write", body: ConsoleFramePatch, response: { status: 200, schema: ConsoleFrameView },
     },
     async (c, { body }) => {
-      const t = await getTenant(sql, param(c, "id"));
+      const saved = await changeForEveryTenant(
+        c,
+        (tx) => writeConsoleFrame(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }),
+        { action: "console-frame.update", body, target: { type: "console-frame", id: null }, cleared: (saved) => saved.cleared },
+      );
+      // The consoles read it again once it is committed.
+      forgetConsoleFrame();
+      if (saved.changed) s.log.info({ fields: Object.keys(body) }, "platform: console frame changed");
+      return c.json(consoleFrameView(readyFrame(saved), true, null));
+    });
+
+  route(app, {
+      method: "post", path: "/v1/platform/tenants/{id}/keys", confirm: { action: "platform.recovery", when: "always" }, tag: T, summary: "Issue an admin API key for a tenant (recovery)",
+      description:
+        "For when a tenant lost access to its console: the new key holds every permission. It is recorded in the tenant's audit log. " +
+        "Only the shared PLATFORM_ADMIN_TOKEN may (`platform:recovery-key`): operators recover a customer through a link to an address on record.",
+      auth: "platform", permission: "platform:recovery-key", body: PlatformKeyInput, response: { status: 201, schema: CreatedApiKey },
+    },
+    async (c, { body }) => {
+      const t = customer(await getTenant(sql, param(c, "id")));
       if (!t) throw notFound("tenant");
       const k = await issueAdminKey(sql, t.id, body.name);
       await audit(c, t.id, "keys.create", 201, { name: body.name, by: "platform" });

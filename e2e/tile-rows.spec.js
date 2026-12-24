@@ -38,7 +38,7 @@ const grids = (page, selector = ".grid") =>
             if (new Set([...r.getClientRects()].filter((x) => x.width).map((x) => Math.round(x.top))).size > 1) broken.push(m[0]);
           }
         }
-        return { name, rows: [...rows.values()], width: g.clientWidth, gap, detailed: !!g.querySelector(":scope>.kpi"), broken };
+        return { name, rows: [...rows.values()], width: g.clientWidth, gap, detailed: !!g.querySelector(":scope>.kpi"), sentences: !!g.closest(".card") && !!g.querySelector(":scope>.kpi"), rem: parseFloat(getComputedStyle(document.documentElement).fontSize), broken };
       }),
     selector,
   );
@@ -67,9 +67,9 @@ for (const [width, height, phone] of [
           const counts = g.rows.map((r) => r.length);
           const n = counts.reduce((a, b) => a + b, 0);
           // Two plain figures to a row from 320 px (a phone), then as many 170 px tiles as fit; figures with details
-          // alone under three to a row.
-          const many = Math.min(8, Math.floor((g.width + g.gap) / (170 + g.gap)));
-          const fit = g.detailed && many < 3 ? 1 : Math.max(g.width >= 320 ? 2 : 1, many);
+          // alone under three to a row. Those explained in sentences («Health and forecast») take 240 px each.
+          const many = Math.min(8, Math.floor((g.width + g.gap) / ((g.sentences ? 15 * g.rem : 170) + g.gap)));
+          const fit = g.sentences ? Math.max(1, many) : g.detailed && many < 3 ? 1 : Math.max(g.width >= 320 ? 2 : 1, many);
           if (g.broken.length) wrong.push(`${view} «${g.name}»: words broken inside: ${g.broken.join(", ")}`);
           if (counts.length !== Math.ceil(n / fit)) wrong.push(`${view} «${g.name}»: rows of ${counts.join(" + ")} in ${g.width} px, where ${fit} fit to a row`);
           if (Math.max(...counts) - Math.min(...counts) > 1) wrong.push(`${view} «${g.name}»: rows of ${counts.join(" + ")}`);

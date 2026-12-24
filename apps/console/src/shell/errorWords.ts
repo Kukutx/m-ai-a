@@ -5,7 +5,9 @@
  */
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import { formats } from "../format";
+import { PLATFORM_ROLE } from "../platform/words";
 import { ApiError } from "../session/api";
+import { CODE_WORDS, codeRefusal } from "./codes";
 
 type Words = Pick<I18n, "t" | "lang">;
 
@@ -21,6 +23,7 @@ export interface ErrorWords {
 export const changedMeanwhile = (err: unknown): boolean => err instanceof ApiError && err.status === 409 && err.reason === "changed";
 
 const ROLES: Record<string, string> = {
+  ...PLATFORM_ROLE,
   owner: msg("Owner"),
   admin: msg("Admin"),
   editor: msg("Editor"),
@@ -73,6 +76,8 @@ const CONFLICTS: Record<string, string> = {
   // The revision check (B7): the page keeps what was typed and offers to read the saved version again.
   changed: msg("Someone else saved a change meanwhile, so this was not saved. Reload to see the current version."),
   already_running: msg("This is already running or waiting to run. Try again once it has finished."),
+  not_connected: msg("Connect the channel before switching it on."),
+  missing_fields: msg("Fill in the required fields before switching the channel on."),
 };
 
 /** Why a value was refused when the server gives a reason for the whole request (400 `details.reason`), not per field. */
@@ -94,6 +99,9 @@ const OWNER_ONLY: Record<string, string> = {
   "settings.local-passwords": msg("Only an Owner can turn passwords on or off."),
   "users.sign-in-reset": msg("Only an Owner can send a set-password link to an Owner or Admin, or reset their two-step verification."),
 };
+
+/** The refusals (403 `details.reason`) that are about what the person may do; without a reason, a refusal is one of these too. */
+const MISSING_RIGHT: readonly string[] = ["platform_permission", "cannot_answer", "team_reply", "security_manage", "site_scope"];
 
 /** What the console calls a value, by its API path, when the form does not say it. */
 const FIELD_LABELS: Record<string, string> = {
@@ -191,6 +199,26 @@ function reasonText(t: I18n["t"], num: (n: unknown) => string, d: Issue, f: stri
       return t("{0}: visitors would see this e-mail address: write a name.", f);
     case "range_too_long":
       return t("This period is too long for these figures: at most {0} days. Choose a longer step (a day or a month) or a shorter period.", num(d.maximum));
+    case "font_stack_needed":
+      return t("For a custom font, write the font names.");
+    case "greeting_variable":
+      return t("{0}: only {operator} can be used as a placeholder.", f);
+    case "image_path":
+      return t("{0}: must be a path on this server starting with /, such as /images/logo.png.", f);
+    case "language_code":
+      return t("{0}: write a language code such as it, en or zh, in lowercase and without a region.", f);
+    case "languages_duplicate":
+      return t("{0}: each language may be listed only once.", f);
+    case "languages_empty":
+      return t("List at least one language, or answer in the visitor's language.");
+    case "languages_max":
+      return t("{0}: too many languages.", f);
+    case "theme_unknown":
+      return t("{0}: choose one of the available themes.", f);
+    case "time":
+      return t("{0}: write a day such as 2026-11-01, or a moment with its offset such as 2026-11-01T09:00+01:00.", f);
+    case "tools_repeated":
+      return t("{0}: each tool may be listed only once.", f);
     default:
       return null;
   }
@@ -276,13 +304,22 @@ export function errorWords({ t, lang }: Words, err: unknown, labels: Readonly<Re
     return { text: [...new Set(fields.map((x) => x.text))].join("\n"), technical: unknown.join("\n") || null, fields: fields.map(({ path, text }) => ({ path, text })) };
   }
   if (err.code === "bad_request" && err.reason && REFUSALS[err.reason]) return only(t(REFUSALS[err.reason]!));
-  // Approving MCP tools: a person, not an admin key.
-  if (err.code === "forbidden" && err.reason === "person_only") return only(t("Only a person signed in to the console can do this, not an admin key."));
+  const code = codeRefusal(err);
+  if (code) return only(t(CODE_WORDS[code]));
+  if (err.code === "forbidden" && err.reason === "step_up") return only(t("The current password or code is wrong."));
+  // Approving MCP tools, entering a customer's console: a person, not an admin key.
+  if (err.code === "forbidden" && (err.reason === "person_only" || err.reason === "operator_required")) {
+    return only(t("Only a person signed in to the console can do this, not an admin key."));
+  }
   if (err.code === "forbidden" && err.reason === "owner_only") {
     const action = typeof detail.action === "string" ? detail.action : "keys.admin";
     return only(OWNER_ONLY[action] ? t(OWNER_ONLY[action]!) : t("Only an Owner can do this."));
   }
-  if (err.code === "forbidden" && typeof detail.role === "string") return only(t("Your role ({0}) does not allow this. Ask an administrator.", ROLES[detail.role] ? t(ROLES[detail.role]!) : detail.role));
+  if (err.code === "forbidden" && typeof detail.role === "string") {
+    return only(t("Your role ({0}) does not allow this. Ask an administrator.", ROLES[detail.role] ? t(ROLES[detail.role]!) : detail.role));
+  }
+  // Refused for something else than the role: no advice that would send the person to an administrator for nothing.
+  if (err.code === "forbidden" && err.reason && !MISSING_RIGHT.includes(err.reason)) return only(t("The server refused this step. The technical details say why."), raw);
   if (err.code === "conflict" && err.reason && CONFLICTS[err.reason]) return only(t(CONFLICTS[err.reason]!));
   if (err.code === "file_too_large" && typeof detail.limit === "number") {
     return only(t("The file is too large (at most {0}).", formats(lang).bytes(detail.limit)));

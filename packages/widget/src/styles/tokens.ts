@@ -8,7 +8,7 @@ import { DEFAULT_Z_INDEX_OPEN, SYSTEM_FONT } from "../presets.js";
 export const TOKENS = /* css */ `
 :host{all:initial;
   /* colour */
-  --ga-accent:#2563eb;--ga-accent-text:#fff;--ga-accent-link:#1d4ed8;--ga-accent-ui:var(--ga-accent);--ga-focus:var(--ga-accent-link);
+  --ga-accent:#0b7f86;--ga-accent-text:#fff;--ga-accent-link:#0a797f;--ga-accent-ui:var(--ga-accent);--ga-focus:var(--ga-accent-link);
   --ga-bg:#ffffff;--ga-fg:#16181d;--ga-muted:#5f6672;--ga-faint:#6b7280;--ga-border:#e4e6ea;--ga-surface:#f3f4f6;
   --ga-surface-2:#f8f9fa;--ga-code-bg:#f3f4f6;--ga-danger:#b42318;--ga-scroll:rgba(16,24,40,.22);--ga-scroll-hover:rgba(16,24,40,.38);
   --ga-shadow:0 24px 56px -12px rgba(16,24,40,.28),0 8px 20px -8px rgba(16,24,40,.14),0 1px 3px rgba(16,24,40,.06);

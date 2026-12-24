@@ -3,6 +3,7 @@ import { KEEP_DAYS_DEFAULT, ROLE_PERMISSIONS, TOPIC_REPORT_MAX_DAYS, type Assist
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import {
+  answerLanguagesOf,
   assistantTextsOf,
   guardrailsOf,
   listAssistants,
@@ -32,7 +33,8 @@ import { listMcpServers } from "../mcp/servers.js";
 import { listConnections } from "../models/connections.js";
 import { availabilityOf, dayOf } from "../models/expiry.js";
 import { modelKey, type ModelRegistry } from "../models/registry.js";
-import { auxAlias } from "../runs/assist.js";
+import { auxAlias, helperModels } from "../runs/assist.js";
+import { officialSearchAlias } from "../runs/officialSearch.js";
 import { ANSWER_MAX_OUTPUT_TOKENS } from "../runs/executor.js";
 import { templateById } from "../templates/assistants.js";
 import { FEED_KEEP_DAYS } from "../suggestions/feed.js";
@@ -217,6 +219,7 @@ export async function contexts(
       sources: sources.filter((x) => a.source_ids.includes(x.id)).map(readinessSource),
       languageModel: models.hasLanguageModel(a.model_alias),
       writers,
+      ...(officialOn(a) ? { officialSearch: officialSearchState(configured, a.model_alias) } : {}),
       writerKeys: [...new Set(configured.writers(a.model_alias).map((m) => m.key))].sort(),
       firstModel: named(models.firstModel(a.model_alias)),
       connections: writers.flatMap((m) => (m.connected && conns.has(m.id) ? [conns.get(m.id)!.conn] : [])),
@@ -235,6 +238,7 @@ export async function contexts(
         webhooks: dataHooks,
         weeklyDigest,
       },
+      actions: tools(actions, a.action_ids).map((r) => ({ id: r.id, title: r.title, method: r.method, url: r.url, confirm: r.confirm })),
     });
     out.push({ w, a, ctx, confirmations: confirmationsFor(confirmations, w.id), revisions: revisionsFor(confirmations, w.id) });
   }
@@ -268,7 +272,8 @@ export interface ReadinessFilter {
 export async function widgetReadiness(d: ReadinessDeps, tenantId: string, filter: ReadinessFilter = {}): Promise<WidgetReadiness[]> {
   return (await contexts(d, tenantId, filter)).map(({ w, a, ctx, confirmations, revisions }) => {
     const items = evaluate(ctx, confirmations, undefined, revisions);
-    const open = (sev: string) => items.filter((i) => i.state === "todo" && i.severity === sev).length;
+    // What is for later (ReadinessItem.later) is not counted.
+    const open = (sev: string) => items.filter((i) => i.state === "todo" && i.severity === sev && !i.later).length;
     return {
       widgetId: w.id,
       widgetName: w.name,
@@ -320,6 +325,7 @@ function contextOf(
     sources: ReadinessContext["sources"];
     languageModel: boolean;
     writers: ReadinessContext["writers"];
+    officialSearch?: ReadinessContext["officialSearch"];
     writerKeys: string[];
     firstModel: ReadinessContext["firstModel"];
     connections: ReadinessContext["connections"];
@@ -330,6 +336,7 @@ function contextOf(
     suggested: { checks: Pick<Checks, "get">; items: readonly ItemCandidate[] };
     feed: ReadinessSuggestions["feed"];
     dataFlows: ReadinessDataFlows;
+    actions: NonNullable<ReadinessContext["actions"]>;
     channel?: ReadinessChannel | null;
     installation: ReadinessContext["installation"];
   },
@@ -368,6 +375,7 @@ function contextOf(
         ...(w.features.keep && w.features.storage === "session" ? { keep: w.features.keepDays ?? KEEP_DAYS_DEFAULT } : {}),
       },
       access: w.access,
+      ...(w.theme.aiNotice === "off" ? { noticeOff: true as const } : {}),
       paused: pausedOf(w),
     },
     assistant: {
@@ -386,12 +394,14 @@ function contextOf(
       ...(officialOn(a) ? { officialSources: true as const } : {}),
     },
     dataFlows: x.dataFlows,
+    actions: x.actions,
     template: def ? { id: def.id, ...(def.moderation !== undefined ? { moderation: def.moderation } : {}), ...(def.promptInjection !== undefined ? { promptInjection: def.promptInjection } : {}), ...(def.redactPii !== undefined ? { redactPii: def.redactPii } : {}) } : null,
     tags: new Set(def?.tags ?? []),
     retentionDays: x.retention,
     sources: x.sources,
     languageModel: x.languageModel,
     writers: x.writers,
+    ...(x.officialSearch ? { officialSearch: x.officialSearch } : {}),
     writerKeys: x.writerKeys,
     firstModel: x.firstModel,
     connections: x.connections,
@@ -405,8 +415,9 @@ function contextOf(
       installation: defaultLanguage(),
       assistant: mainLanguageOf(a),
       interfaces: LANGUAGES,
-      assistantVersions: assistantVersions(a, suggests),
+      assistantVersions: assistantVersions(a, suggests, showsNotice(w)),
       widgetVersions: widgetVersions(w),
+      answer: answerLanguagesOf(w),
     },
     suggestions: { lists, feed: x.feed },
     installation: x.installation,
@@ -453,19 +464,35 @@ export function feedOf(sources: readonly Pick<SourceRow, "id" | "name" | "type" 
 const filled = (text: string | null | undefined) => !!text?.trim();
 
 /**
- * The assistant's versions (its texts and handoff messages in other languages), each with the main texts it has none
- * of, as the console counts them: those set (the handoff texts while handoff is on), but the refusal and handoff
- * messages only when written by an admin (a built-in or template text reaches each visitor in their language).
- * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
- * verified-answer items there.
+ * Whether an assistant's search of official websites can run, as the answers decide it (officialSearchAlias), on the
+ * models as configured (`models.asConfigured()`): a model paused or down after failures does not open the item.
  */
+export function officialSearchState(models: ModelRegistry, alias: string): NonNullable<ReadinessContext["officialSearch"]> {
+  if (models.dataLimit(alias) !== "external") return "private";
+  const aux = auxAlias(models, alias);
+  return officialSearchAlias(helperModels(models, alias, aux), alias, aux) ? "ready" : "no_search_model";
+}
+
 /** The assistant searches official websites (1.0.50): on, with websites listed (as the answers offer the tool). */
 export function officialOn(a: AssistantRow): boolean {
   const o = officialSourcesOf(a);
   return o.enabled && o.domains.length > 0;
 }
 
-export function assistantVersions(a: AssistantRow, suggests: (language: string) => boolean = () => false): Record<string, ReadinessVersion> {
+/**
+ * The chat shows the AI notice on this widget: a channel opens each conversation with it in any case, a website widget
+ * shows it unless `theme.aiNotice` is off (1.0.56). The assistant's form has the same rule (static/admin/lib/versionRules.js).
+ */
+export const showsNotice = (w: Pick<WidgetRow, "kind" | "theme">): boolean => w.kind === "channel" || w.theme.aiNotice !== "off";
+
+/**
+ * The assistant's versions (its texts and handoff messages in other languages), each with the main texts it has none
+ * of, as the console counts them: those set (the handoff texts while handoff is on), but the refusal and handoff
+ * messages only when written by an admin (a built-in or template text reaches each visitor in their language).
+ * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
+ * verified-answer items there. `notice`: the AI notice shows there (`showsNotice`), so a version needs it.
+ */
+export function assistantVersions(a: AssistantRow, suggests: (language: string) => boolean = () => false, notice = true): Record<string, ReadinessVersion> {
   const texts = assistantTextsOf(a);
   const messages = Object.fromEntries(Object.entries(a.handoff.messages ?? {}).filter(([, m]) => filled(m)));
   const handoff = a.handoff.enabled;
@@ -474,8 +501,9 @@ export function assistantVersions(a: AssistantRow, suggests: (language: string) 
     ["greeting", filled(a.greeting), (v) => holds(v.greeting)],
     ["suggestions", a.suggestions.length > 0, (v, l) => holds(v.suggestions) || suggests(l)],
     ["placeholder", filled(a.placeholder), (v) => holds(v.placeholder)],
-    ["disclaimer", filled(a.disclaimer), (v) => holds(v.disclaimer)],
+    ["disclaimer", notice && filled(a.disclaimer), (v) => holds(v.disclaimer)],
     ["handoffLabel", handoff && filled(a.handoff.label), (v) => holds(v.handoffLabel)],
+    ["handoffUrlLabel", handoff && !!a.handoff.url && filled(a.handoff.urlLabel), (v) => holds(v.handoffUrlLabel)],
     ["teamName", handoff && filled(a.handoff.agentName), (v) => holds(v.teamName)],
     ["refusalMessage", !translatesItself(guardrailsOf(a).refusalMessage, "guardrailRefusal"), (v) => holds(v.refusalMessage)],
     ["handoffMessage", handoff && !translatesItself(a.handoff.message, "handoff"), (_, l) => Object.hasOwn(messages, l)],
@@ -489,12 +517,35 @@ export function assistantVersions(a: AssistantRow, suggests: (language: string) 
 }
 
 /** The main texts of a widget a version may have its own of, in the console's order (addresses are not texts). */
-const WIDGET_TEXTS = ["launcherLabel", "teaser", "subtitle", "intro", "suggestionsTitle", "linksTitle", "notice", "links", "signInMessage"] as const satisfies readonly (keyof WidgetTextVersion)[];
+const WIDGET_TEXTS = [
+  "launcherLabel",
+  "teaser",
+  "subtitle",
+  "intro",
+  "suggestionsTitle",
+  "linksTitle",
+  "notice",
+  "links",
+  "humanNotice",
+  "signInMessage",
+  "keepAskQuestion",
+  "keepAskText",
+  "keepAskYes",
+  "keepAskNo",
+  "keepAskReplaces",
+] as const satisfies readonly (keyof WidgetTextVersion)[];
 
-/** The widget's versions, each with the main texts it has none of: those set, the sign-in message only for signed-in visitors. */
+/**
+ * The widget's versions, each with the main texts it has none of: those set, the sign-in message only for signed-in
+ * visitors, the texts of the question at the first close only while visitors are asked (the line on replacing the
+ * conversation kept before also after Keep in the menu, so while they can keep one).
+ */
 export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
   const texts = widgetTextsOf(w);
   const t = w.theme;
+  const f = w.features as Partial<WidgetRow["features"]> | undefined;
+  const keeps = f?.storage === "session" && f.keep === true;
+  const asks = keeps && f.keepAsk === true;
   const main: Record<(typeof WIDGET_TEXTS)[number], boolean> = {
     launcherLabel: filled(t.launcherLabel),
     teaser: filled(t.teaser),
@@ -504,7 +555,13 @@ export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
     linksTitle: filled(t.linksTitle),
     notice: filled(t.notice),
     links: (t.links?.length ?? 0) > 0,
+    humanNotice: filled(t.humanNotice),
     signInMessage: w.access === "signed-in" && filled(w.sign_in_message),
+    keepAskQuestion: asks && filled(t.keepAskQuestion),
+    keepAskText: asks && filled(t.keepAskText),
+    keepAskYes: asks && filled(t.keepAskYes),
+    keepAskNo: asks && filled(t.keepAskNo),
+    keepAskReplaces: keeps && filled(t.keepAskReplaces),
   };
   return Object.fromEntries(
     Object.keys(texts)
@@ -577,7 +634,7 @@ export function confirmProblem(checkId: string): "unknown_check" | "not_confirma
 const keyOf = (def: CheckDef, widgetId: string) => (def.scope === "tenant" ? "" : widgetId);
 
 /**
- * Record that a person confirmed the open item, with the fingerprint and recipients of what it covers now
+ * Record that a person confirmed the item (open, or for later and outdated), with the fingerprint and recipients of what it covers now
  * (readinessItem), if the item's revision is still the one they were shown (ReadinessItem.revision). Null when
  * nothing was recorded: the widget was deleted, or a confirmation or withdrawal was recorded since (it is kept).
  */

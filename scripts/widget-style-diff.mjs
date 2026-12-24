@@ -14,11 +14,14 @@
 //
 // --before, --after  a tag, branch or commit; "." is this checkout as built (`pnpm -r build`). Default --after: ".".
 //                    A ref's widget is built once in a copy of the repository at that commit (git archive, pnpm
-//                    install, the widget's build), kept in <temp>/widget-style-diff/builds for the next run.
+//                    install, the widget's build), kept in node_modules/.cache/widget-style-diff/builds of this
+//                    checkout for the next run.
 // --preset           one preset or a comma-separated list; default: default,institutional,minimal,rounded.
 // --only <regex>     only the states whose name matches, e.g. "answer" or "phone".
 // --screens all      a screen of every state, not only of the main ones.
-// --port <n>         the server's port (default: a free one). --out <dir>: where the report goes.
+// --port <n>         the server's port (default: a free one).
+// --out <dir>        where the report goes (default: a new folder of its own in the system's temporary folder, made
+//                    for this run and readable only by you; its path is printed at the end).
 //
 // Needs `pnpm -r build` in this checkout, PostgreSQL with pgvector at E2E_DATABASE_URL (its name with "e2e"; the
 // script uses that name with "_style" after it, dropped and created again at each run) and Playwright's Chromium.
@@ -26,7 +29,7 @@
 // Exit code: 0 when the two versions look the same in every state, 1 when anything differs, 2 when it could not run.
 /* global document, getComputedStyle, Image */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -64,8 +67,10 @@ if (!process.env.E2E_DATABASE_URL) fail("set E2E_DATABASE_URL to a throwaway Pos
 if (!existsSync(join(root, "apps", "server", "dist", "main.js"))) fail("build this checkout first: pnpm -r build");
 
 const slug = (s) => s.replace(/[^\w.-]+/g, "_");
-const work = join(tmpdir(), "widget-style-diff");
-const out = resolve(opt.out ?? join(work, `${slug(opt.before)}-vs-${slug(opt.after)}`));
+// The builds of earlier versions are kept in this checkout (not in the shared temporary folder, where another user could
+// have made the same path first); the report goes to a folder made for this run, never one that already existed.
+const cache = join(root, "node_modules", ".cache", "widget-style-diff");
+const out = resolve(opt.out ?? mkdtempSync(join(tmpdir(), `widget-style-diff-${slug(opt.before)}-vs-${slug(opt.after)}-`)));
 mkdirSync(join(out, "screens"), { recursive: true });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -96,7 +101,7 @@ async function widgetFiles(ref) {
   } catch {
     fail(`${ref} is not a tag, branch or commit of this repository (git fetch --tags first?)`);
   }
-  const tree = join(work, "builds", sha.slice(0, 12));
+  const tree = join(cache, "builds", sha.slice(0, 12));
   const dir = join(tree, "packages", "widget", "dist");
   if (!existsSync(join(dir, "loader.js"))) {
     console.log(`building the widget of ${ref} (${sha.slice(0, 10)}) in ${tree}`);
@@ -185,7 +190,7 @@ const settings = (own, preset) => ({
     greeting: "Benvenuta e benvenuto! Sono l'assistente virtuale del sito: rispondo su servizi, uffici, orari e pratiche, e ti porto alla pagina giusta. Scrivimi pure la tua domanda qui sotto.",
     suggestions: ["Quali sono gli orari dell'anagrafe?", "Come rinnovo la carta d'identità?", "Come pago la tassa sui rifiuti in ritardo?", "Dove trovo i moduli per iscrivermi al nido?"],
     suggestionsQuotesReady: [true, true, true, true],
-    placeholder: "Scrivi la tua domanda…",
+    placeholder: "Scrivi una domanda…",
   },
   theme: {
     ...own.theme,
@@ -318,7 +323,7 @@ async function drive(side, r) {
   if (r.state === "offer" && !(await shadow(".ga-propose"))) notes.push("no offer of a person");
   if (r.state === "wait") {
     await page.locator(`${W} button[aria-label="Parla con un operatore"]`).first().click({ timeout: 8_000 }).catch(() => notes.push("no person button"));
-    await page.locator(`${W} button`, { hasText: "Sì, parla con un operatore" }).first().click({ timeout: 8_000 }).catch(() => notes.push("no Yes button"));
+    await page.locator(`${W} button`, { hasText: /^Sì, parla(re)? con un operatore$/ }).first().click({ timeout: 8_000 }).catch(() => notes.push("no Yes button"));
     if (!(await shadow(".ga-wait:not([hidden])"))) notes.push("no wait");
   }
   if (r.state === "resume" || r.state === "reopen") {

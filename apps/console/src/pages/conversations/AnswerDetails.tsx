@@ -12,6 +12,7 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, Info } from "lucide-react";
 import { formats } from "../../format";
 import { DataTable, type Column } from "../../shell/DataTable";
+import { LongText } from "../../shell/LongText";
 import { dateTime } from "../../words";
 import { GUARDRAIL_LABELS } from "./conversationText";
 
@@ -52,7 +53,12 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
     stopped,
     tr.guardrail ? t("Stopped by a guardrail: {0}{1}", GUARDRAIL_LABELS[tr.guardrail.kind] ? t(GUARDRAIL_LABELS[tr.guardrail.kind]!) : tr.guardrail.kind, tr.guardrail.detail ? ` (${tr.guardrail.detail})` : "") : null,
     tr.handoff ? t("Handed off to a person.") : null,
-    tr.handoffProposed ? t("Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.") : null,
+    // While nobody from the team could answer (1.0.54), the card asked nothing: it said so and offered to leave the request.
+    tr.handoffProposed
+      ? tr.handoffAway
+        ? t("Told the visitor that nobody from the team was available and offered to leave the request: nothing reached the team unless they left it.")
+        : t("Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.")
+      : null,
   ].filter((n): n is string => Boolean(n));
   const toolColumns: Column<Tool>[] = [
     {
@@ -60,7 +66,7 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
       cell: (x) => (
         <>
           <span className="font-medium">{x.title ?? x.name}</span>
-          <span className="block font-mono text-xs text-muted-foreground">{x.name}</span>
+          <span className="block font-mono text-xs text-muted-foreground"><LongText>{x.name}</LongText></span>
         </>
       ),
     },
@@ -69,17 +75,25 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
     { head: t("Took"), numeric: true, cell: (x) => ms(x.durationMs) },
     {
       head: t("Result"),
+      glance: true,
       cell: (x) =>
-        x.isError === null ? <Badge variant="warning">{t("no result")}</Badge> : x.isError ? <Badge variant="destructive">{t("failed")}</Badge> : <Badge variant="success">{t("ok")}</Badge>,
+        x.isError === null ? <Badge variant="warning">{t("no result")}</Badge> : x.outcome === "unknown" ? (
+          <>
+            <Badge variant="outline">{t("outcome not known")}</Badge>
+            <span className="block text-xs text-muted-foreground">{t("It may have been done: check in the other system before repeating it.")}</span>
+          </>
+        ) : x.isError ? <Badge variant="destructive">{t("failed")}</Badge> : <Badge variant="success">{t("ok")}</Badge>,
     },
   ];
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent size="reader" className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t("Answer details")}</DialogTitle>
-          <DialogDescription>{dateTime(lang, tr.createdAt)}</DialogDescription>
+          <DialogDescription>
+            <span className="wrap-anywhere">{dateTime(lang, tr.createdAt)}</span>
+          </DialogDescription>
         </DialogHeader>
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {stats.map(([label, value, detail, title]) => (
@@ -124,11 +138,11 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
               {tr.sources.map((x) => (
                 <li key={`${x.index}-${x.documentId}`}>
                   <span className="font-medium" dir="auto">
-                    {x.title}
+                    <LongText>{x.title}</LongText>
                   </span>
                   {x.url ? (
-                    <a href={x.url} target="_blank" rel="noopener noreferrer" className="block break-all text-primary underline underline-offset-4">
-                      {x.url}
+                    <a href={x.url} target="_blank" rel="noopener noreferrer" className="block wrap-anywhere text-primary underline underline-offset-4">
+                      <LongText>{x.url}</LongText>
                       <span className="sr-only"> {t("(opens in a new tab)")}</span>
                     </a>
                   ) : null}
@@ -154,7 +168,7 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
             {tr.timeline.map((e) => (
               <li key={e.seq} className="flex gap-4">
                 <span className="w-20 shrink-0 text-right tabular-nums">{`+${ms(e.atMs)}`}</span>
-                <span className="break-all">{e.type}</span>
+                <span className="wrap-anywhere"><LongText>{e.type}</LongText></span>
               </li>
             ))}
           </ol>

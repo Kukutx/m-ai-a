@@ -21,6 +21,8 @@ import { metrics } from "../lib/metrics.js";
 import { originOnly } from "../lib/addresses.js";
 import { retrieve } from "../knowledge/retrieve.js";
 import { answerOnce } from "../runs/answer.js";
+import { ceilingReached } from "../runs/ask.js";
+import { answerLanguage, messages } from "../i18n/messages.js";
 import {
   decodeHeaderValue,
   ERR,
@@ -68,7 +70,7 @@ const TOOLS: ServerTool[] = [
         type: "object",
         properties: {
           query: { type: "string", minLength: 2, maxLength: 500, description: "Search terms or a question, in any language." },
-          limit: { type: "integer", minimum: 1, maximum: 20, description: "Maximum passages (default 8)." },
+          limit: { type: "integer", minimum: 1, maximum: 20, description: "Maximum passages (default 8): the query's own first, then, in the places they leave free, those only the search glossary finds." },
           sourceIds: { type: "array", items: { type: "string" }, maxItems: 50, description: "Only search these sources (see list_sources)." },
         },
         required: ["query"],
@@ -101,14 +103,16 @@ const TOOLS: ServerTool[] = [
       const sources = await visibleSources(s, key);
       const wanted = Array.isArray(args.sourceIds) ? new Set(args.sourceIds as string[]) : null;
       const sourceIds = sources.map((x) => x.id).filter((id) => !wanted || wanted.has(id));
+      const limit = Number(args.limit ?? 8);
       const passages = await retrieve(s.sql, s.models, s.log, {
         tenantId: key.tenant_id,
         sourceIds,
         access: key.access,
         query: String(args.query),
-        limit: Number(args.limit ?? 8),
+        limit,
+        glossaryPlaces: "free",
       });
-      const results = passages.map((p) => ({ documentId: p.documentId, title: p.title, url: p.url, heading: p.heading, content: p.content, ...(p.verified ? { verified: true } : {}) }));
+      const results = passages.slice(0, limit).map((p) => ({ documentId: p.documentId, title: p.title, url: p.url, heading: p.heading, content: p.content, ...(p.verified ? { verified: true } : {}) }));
       const text = results.length
         ? results
             .map((r, i) => `[${i + 1}] ${r.verified ? "(verified answer) " : ""}${r.title}${r.heading ? ` › ${r.heading}` : ""}${r.url ? `\n${r.url}` : ""}\n\n${r.content}`)
@@ -137,6 +141,11 @@ const TOOLS: ServerTool[] = [
         properties: {
           answer: { type: "string" },
           citations: { type: "array", items: { type: "object", properties: { index: { type: "integer" }, title: { type: "string" }, url: { type: ["string", "null"] } } } },
+          mode: {
+            type: "string",
+            enum: ["quotes_budget", "quotes_fallback"],
+            description: "The answer only quotes the sources: the organization's tokens for today are used up, or no language model could answer. Absent: a normal answer.",
+          },
         },
         required: ["answer", "citations"],
       },
@@ -150,8 +159,10 @@ const TOOLS: ServerTool[] = [
       const question = String(args.question);
       // Answers cost model tokens: cap them per key per day on top of the per-minute call limit.
       await s.limiter.hit(`mcp:ask:${key.id}`, ASK_PER_DAY, 86_400);
+      // Past the organization's daily token ceiling, quotes of its sources, as in the chat (runs/ask.ts).
+      const extractiveOnly = await ceilingReached(s, key.tenant_id);
       // Same guardrails, retrieval and knowledge search as the widget; no side-effecting tools.
-      const r = await answerOnce({ sql: s.sql, models: s.models, log: s.log, ...(s.officialReader ? { officialReader: s.officialReader } : {}) }, { tenantId: key.tenant_id, assistant: a, question, access: key.access, signal });
+      const r = await answerOnce({ sql: s.sql, models: s.models, log: s.log, ...(s.officialReader ? { officialReader: s.officialReader } : {}) }, { tenantId: key.tenant_id, assistant: a, question, access: key.access, signal, extractiveOnly });
       if (r.deploymentId) {
         metrics.tokens.inc({ direction: "input", deployment: r.deploymentId }, r.usage.inputTokens);
         metrics.tokens.inc({ direction: "output", deployment: r.deploymentId }, r.usage.outputTokens);
@@ -159,7 +170,10 @@ const TOOLS: ServerTool[] = [
       const answer = r.answer;
       const citations = r.citations.map((c) => ({ index: c.index, title: c.title, url: c.url }));
       const refs = citations.length ? `\n\nSources:\n${citations.map((c) => `[${c.index}] ${c.title}${c.url ? ` ${c.url}` : ""}`).join("\n")}` : "";
-      return { text: answer.trim() + refs, structured: { answer: answer.trim(), citations } };
+      // Said as in the chat: the message's `mode`, and the notice of its start screen.
+      const mode = !r.quotes ? null : extractiveOnly ? "quotes_budget" : "quotes_fallback";
+      const notice = mode ? `${messages(answerLanguage(question)).quotesModeNotice}\n\n` : "";
+      return { text: notice + answer.trim() + refs, structured: { answer: answer.trim(), citations, ...(mode ? { mode } : {}) } };
     },
   },
   {

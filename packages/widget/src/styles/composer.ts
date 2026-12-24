@@ -16,8 +16,8 @@ export const COMPOSER = /* css */ `
 
 /* composer */
 .ga-footer{padding:10px 14px calc(8px + env(safe-area-inset-bottom,0px));flex:none}
-/* A pill 48px high (1.0.54), the round send button in the theme colour; focused, a ring in the theme colour. */
-.ga-composer{display:flex;align-items:flex-end;gap:6px;min-height:48px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-input);padding-block:5px;padding-inline:18px 5px;
+/* A pill 48px high (1.0.54), with the same corners for several lines; the round send button in the theme colour; focused, a ring in it. */
+.ga-composer{display:flex;align-items:flex-end;gap:6px;min-height:48px;border:1px solid var(--ga-border);border-radius:min(24px,var(--ga-radius-input));padding-block:5px;padding-inline:18px 5px;
   background:var(--ga-bg);box-shadow:0 1px 3px rgba(16,24,40,.06);transition:border-color .12s,box-shadow .12s}
 .ga-composer:focus-within{border-color:var(--ga-composer-focus);box-shadow:0 0 0 1px var(--ga-composer-focus),0 0 0 4px color-mix(in srgb,var(--ga-composer-focus) 18%,transparent)}
 .ga-input{flex:1;min-width:0;border:0;outline:0;resize:none;background:transparent;color:var(--ga-fg);font:inherit;line-height:1.5;max-height:150px;padding:6px 0;margin:0}
@@ -27,6 +27,7 @@ export const COMPOSER = /* css */ `
 .ga-input::placeholder{color:var(--ga-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ga-send{width:36px;height:36px;flex:none;border:0;border-radius:50%;cursor:pointer;display:grid;place-items:center;background:var(--ga-accent);color:var(--ga-accent-text);padding:0}
 .ga-send:disabled,.ga-send[aria-disabled=true]{background:var(--ga-surface);color:var(--ga-faint);cursor:default}
+.ga-send.ga-quiet:focus-visible{outline:none}
 .ga-send:not(:disabled,[aria-disabled=true]):hover{filter:brightness(.92)}
 .ga-mic{width:36px;height:36px;flex:none;border-radius:var(--ga-radius-control)}
 .ga-mic-on{color:var(--ga-accent-text);background:var(--ga-accent)}
@@ -66,13 +67,15 @@ export const COMPOSER = /* css */ `
 .ga-panel.ga-drop .ga-composer{border-color:var(--ga-accent-ui,var(--ga-accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--ga-accent-ui,var(--ga-accent)) 25%,transparent)}
 @keyframes ga-pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--ga-accent-ui,var(--ga-accent)) 25%,transparent)}}
 
-/* The AI notice in full, the privacy link on its last line: two lines under the field at 390px and 400px (1.0.54),
-   at most 11.75px whatever the text size, in the faint colour (4.5:1 and more in every preset). */
-.ga-disclaimer{margin:6px -8px 0;font-size:min(calc(var(--ga-fs-xs) * .88),11.75px);line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
-.ga-disclaimer a,.ga-ack-text a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
+/* The AI notice and the privacy link after it (ai-notice.ts), in the faint colour (4.5:1 and more in every preset): at
+   least 12px, also with a smaller text size, and larger with the visitor's text size and the larger text picked in the panel (1.0.55; 10.2px on a computer before, and
+   capped at 11.75px). A long address or word in it wraps, so the footer never pans sideways. */
+.ga-disclaimer{margin:6px -8px 0;font-size:max(12px,calc(12px * var(--ga-text-scale) * var(--ga-reader,1)),calc(var(--ga-fs-xs) * .88));line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align);
+  overflow-wrap:anywhere;text-wrap:pretty}
+.ga-disclaimer a,.ga-ack-text a,.ga-keep-d a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
 
-.ga-disclaimer a svg,.ga-ack-text a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:2px;vertical-align:-.1em}
+.ga-disclaimer a svg,.ga-ack-text a svg,.ga-keep-d a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:2px;vertical-align:-.1em}
 .ga-ack{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap;margin:0 0 8px;padding:10px 12px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);background:var(--ga-surface-2)}
 /* A long text scrolls on its own, so the button stays in the panel on small screens; the padding keeps the focus ring of its links whole. */
 .ga-ack-text{flex:1 1 12em;margin:-4px;padding:4px;font-size:var(--ga-fs-sm);line-height:1.45;overflow-wrap:anywhere;max-height:25vh;overflow:auto}
@@ -80,4 +83,16 @@ export const COMPOSER = /* css */ `
 
 /* files in the tray and on messages */
 .ga-tray-item.ga-tray-file{width:auto;max-width:240px;display:flex;align-items:center;padding-block:0;padding-inline:8px 16px;background:var(--ga-bg)}
+/* A notice the product wrote (1.0.56, ai-notice.ts): one short line and the privacy link beside it, or under it where one line is
+   too narrow for both, with no mark between them that could be left alone at a line's end (nor a word of a line that wraps,
+   text-wrap); pressed, the whole text in its place. */
+.ga-brief{font:inherit;color:inherit;background:none;border:0;padding:0;margin-inline-end:4px;cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px;text-align:inherit}
+.ga-brief svg{width:1.15em;height:1.15em;margin-inline-end:3px;vertical-align:-.25em}
+.ga-brief+.ga-full{display:none}
+/* Told once instead (theme.aiNotice start): under the greeting, or the conversation's first line, in line with the text. */
+.ga-told{text-align:start;margin-inline:0!important}
+.ga-body>.ga-told{padding-bottom:14px}
+/* On touch screens the short line is 44 px high (no taller than the text it folds); the link answers a touch over the gap
+   above and the padding below, not over the field. */
+@media (pointer:coarse){.ga-brief{min-height:44px}.ga-disclaimer>a{position:relative}.ga-disclaimer>a::before{content:"";position:absolute;inset:-6px -3px -8px}}
 `;

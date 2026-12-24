@@ -9,10 +9,12 @@
  * - sendMessage with parse_mode HTML and an inline keyboard: #sendmessage, #html-style, #inlinekeyboardmarkup
  * - answering a button in the webhook's own answer: #making-requests-when-getting-updates
  * - limits: https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this [U: ~30/s per bot, ~1/s per chat]
+ * - taking the buttons off a message: #editmessagereplymarkup
+ * - a file the person sent (getFile, then /file/bot<token>/<file_path>, up to 20 MB): #getfile, #photosize, #document
  */
 import type { ChannelAdapter, InboundKind, InboundMessage, SendResult } from "../adapter.js";
 import { retryableStatus } from "../adapter.js";
-import { callProvider, networkFailure, providerText, sameSecret, str } from "./http.js";
+import { callProvider, downloadFromProvider, networkFailure, providerText, sameSecret, str } from "./http.js";
 
 export const TELEGRAM_SECRET_HEADER = "x-telegram-bot-api-secret-token";
 /** sendMessage takes at most 4096 characters of text (after entities are parsed). */
@@ -63,11 +65,15 @@ export const telegram: ChannelAdapter = {
     markup: "html",
     replyWindowHours: null,
     buttons: 6,
+    // The apps cut a longer label: options with one go as numbered lines.
+    buttonLabelMax: 64,
     perSecond: 25,
     perChatPerSecond: 1,
     register: true,
     simulate: false,
     typing: conn.settings.typing !== false,
+    reopen: false,
+    media: true,
   }),
   // The test record: automated tests only so far (a test bot comes next); "real_account" once tried on one.
   evidence: [
@@ -83,6 +89,8 @@ export const telegram: ChannelAdapter = {
     { capability: "register", kind: "unit_test", note: "getMe, then setWebhook with a secret_token and only message and callback_query updates; deleteWebhook when the channel is deleted" },
     { capability: "check", kind: "unit_test", note: "getMe with the saved token" },
     { capability: "typing", kind: "unit_test", note: "sendChatAction typing while the answer is written" },
+    { capability: "media", kind: "unit_test", note: "a photo (its largest size) or a document: getFile, then the file from the Bot API's file address" },
+    { capability: "reopen", kind: "blocked", note: "nothing to reopen: Telegram has no reply window" },
   ],
   verify: (req, conn) => sameSecret(req.headers.get(TELEGRAM_SECRET_HEADER), conn.secrets.webhookSecret),
   parse: (req, conn) => {
@@ -126,12 +134,16 @@ export const telegram: ChannelAdapter = {
     const isPrivate = type === "private";
     if (!isPrivate && !(groups && (type === "group" || type === "supergroup"))) return { messages: [] };
     let text = typeof m.text === "string" ? m.text : null;
+    // A photo or a document may carry the person's words (its caption): they are answered.
+    let caption = typeof m.caption === "string" ? m.caption : null;
     if (!isPrivate) {
-      // In a group only a message to the bot is read: it names the bot, or replies to one of its messages.
-      const mentioned = !!username && (text ?? "").toLowerCase().includes(`@${username}`);
+      // In a group only a message to the bot is read: it names the bot (in its text or caption), or replies to one of its messages.
+      const mentioned = !!username && (text ?? caption ?? "").toLowerCase().includes(`@${username}`);
       const replyToBot = !!botId && str(obj(obj(m.reply_to_message).from).id) === botId;
       if (!mentioned && !replyToBot) return { messages: [] };
-      if (text && username) text = text.replace(new RegExp(`@${username.replace(/[^a-z0-9_]/g, "")}\\b`, "gi"), "").trim();
+      const mention = new RegExp(`@${username.replace(/[^a-z0-9_]/g, "")}\\b`, "gi");
+      if (text && username) text = text.replace(mention, "").trim();
+      if (caption && username) caption = caption.replace(mention, "").trim();
     }
     const address = isPrivate ? str(chat.id) : `${str(chat.id)}:${str(from.id)}`;
     const seconds = Number(m.date);
@@ -145,7 +157,7 @@ export const telegram: ChannelAdapter = {
       else msg = { ...base, kind: "text", text: command ? (command[2] ?? command[1]!).trim() : text };
     } else {
       const kind = UNREAD.find(([k]) => m[k] !== undefined)?.[1] ?? "other";
-      msg = { ...base, kind, text: null };
+      msg = { ...base, kind, text: caption?.trim() || null, ...mediaOf(m) };
     }
     return { messages: [msg] };
   },
@@ -195,6 +207,32 @@ export const telegram: ChannelAdapter = {
     const token = conn.secrets.botToken;
     if (!token) return;
     await callProvider(conn, apiUrl(conn.settings, token, "sendChatAction"), { method: "POST", json: { chat_id: chatOf(address), action: "typing" } }, signal);
+  },
+  pressesUntimed: true,
+  // An inline keyboard stays on its message: once one of its options is pressed it comes off, so it cannot be pressed again.
+  // A group's address is its chat and the person: «chat:person».
+  shared: (address) => address.includes(":"),
+  clearChoices: async (conn, address, messageId, signal) => {
+    const token = conn.secrets.botToken;
+    if (!token || !/^\d+$/.test(messageId)) return;
+    await callProvider(conn, apiUrl(conn.settings, token, "editMessageReplyMarkup"), { method: "POST", json: { chat_id: chatOf(address), message_id: Number(messageId), reply_markup: { inline_keyboard: [] } } }, signal);
+  },
+  fetchMedia: async (conn, media, maxBytes, signal) => {
+    const token = conn.secrets.botToken;
+    if (!token) return null;
+    const res = await callProvider(conn, apiUrl(conn.settings, token, "getFile"), { method: "POST", json: { file_id: media.ref } }, signal);
+    const file = obj(obj(res.json).result);
+    // A file the Bot API no longer has, or one over its 20 MB: "file is too big" or "wrong file_id".
+    if (res.status !== 200 || obj(res.json).ok !== true || !str(file.file_path)) {
+      if (res.status === 400) return null;
+      throw new Error(`HTTP ${res.status}: ${providerText(obj(res.json).description ?? "")}`);
+    }
+    const size = Number(file.file_size);
+    if (Number.isFinite(size) && size > maxBytes) throw new Error(`the file is larger than ${maxBytes} bytes`);
+    const base = str(conn.settings.apiBaseUrl, "https://api.telegram.org").replace(/\/+$/, "");
+    const path = str(file.file_path).split("/").map(encodeURIComponent).join("/");
+    const got = await downloadFromProvider(conn, `${base}/file/bot${token}/${path}`, { maxBytes }, signal);
+    return got ? { data: got.data, mime: media.mime ?? got.mime } : null;
   },
   register: async (conn, signal) => {
     const token = conn.secrets.botToken;
@@ -290,6 +328,16 @@ export function htmlToPlain(html: string): string {
 function localeOf(from: Obj): string | null {
   const code = str(from.language_code);
   return /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(code) ? code : null;
+}
+
+/** A photo (its largest size) or a document, to fetch for the person of the team handling the chat. */
+function mediaOf(m: Obj): { media?: { ref: string; mime: string | null; name: string | null } } {
+  if (Array.isArray(m.photo) && m.photo.length) {
+    const largest = obj(m.photo[m.photo.length - 1]);
+    return str(largest.file_id) ? { media: { ref: str(largest.file_id), mime: "image/jpeg", name: null } } : {};
+  }
+  const doc = obj(m.document);
+  return str(doc.file_id) ? { media: { ref: str(doc.file_id), mime: str(doc.mime_type) || null, name: str(doc.file_name) || null } } : {};
 }
 
 function personName(from: Obj): string | null {

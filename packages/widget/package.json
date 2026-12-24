@@ -1,6 +1,6 @@
 {
   "name": "@m-ai-a/widget",
-  "version": "1.0.55",
+  "version": "1.0.58",
   "description": "Framework-agnostic chat widget for m-ai-a: one script tag, Shadow DOM, streaming, accessible.",
   "license": "Apache-2.0",
   "type": "module",
@@ -9,12 +9,14 @@
   ],
   "scripts": {
     "build": "node build.mjs",
+    "check:bundles": "node check-bundles.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc --ignoreConfig --noEmit --strict --lib es2020,dom dist/m-ai-a.d.ts test/types/usage.ts",
     "test": "vitest run"
   },
   "devDependencies": {
     "@m-ai-a/protocol": "workspace:*",
     "esbuild": "^0.28.0",
+    "eslint-plugin-compat": "^7.0.2",
     "happy-dom": "^21.0.4",
     "typescript": "~7.0.2",
     "vitest": "^5.1.2"

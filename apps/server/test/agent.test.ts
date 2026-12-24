@@ -14,6 +14,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
+import { WHOLE_PAGE_MAX } from "../src/knowledge/retrieve.js";
 import { createLogger } from "../src/lib/log.js";
 import { purgeExpired } from "../src/lib/retention.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -223,7 +224,8 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
         description: "Cancel an order.",
         method: "POST",
         url: `${base}/orders/{orderId}/cancel`,
-        parameters: { type: "object", properties: { orderId: { type: "string" }, reason: { type: "string" } }, required: ["orderId"] },
+        // A title for the visitor's card (1.0.55), as written; the reason has none.
+        parameters: { type: "object", properties: { orderId: { type: "string", title: "Order no. (ID)" }, reason: { type: "string" } }, required: ["orderId"] },
         confirm: true,
       }),
       201,
@@ -330,6 +332,8 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     const run = await ask(token, conv, "Please cancel order A-42");
     const reqd = await waitEvent(run.run.id, "tool.input_required");
     expect(reqd).toMatchObject({ kind: "confirmation", name: "cancel_order", input: { orderId: "A-42" } });
+    // The card names the arguments as the action's schema titles them, case kept; the others by their name.
+    expect(reqd.labels).toEqual({ orderId: "Order no. (ID)" });
     expect(hits).toHaveLength(0);
     await json(req("POST", `/v1/runs/${run.run.id}/tool-results`, { token, body: { callId: "call_unknown", approved: true } }), 404);
     await json(req("POST", `/v1/runs/${run.run.id}/tool-results`, { token, body: { callId: reqd.callId, approved: true } }), 204);
@@ -359,6 +363,7 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     });
     const reqd = await waitEvent(run.run.id, "tool.input_required");
     expect(reqd).toMatchObject({ kind: "client", name: "get_cart" });
+    expect(reqd.labels).toBeUndefined();
     // Someone else's session cannot answer.
     const other = (await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: "someone-else-abcdefghijklmn" } }), 201)).token;
     await json(req("POST", `/v1/runs/${run.run.id}/tool-results`, { token: other, body: { callId: reqd.callId, output: "x" } }), 404);
@@ -389,10 +394,13 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
   });
 
   it("gives a follow-up search the sections of a page it has not given yet", async () => {
-    // One page in four sections on the same subject: the first search gives two of them (the limit per document).
+    // One page in four sections on the same subject: the first search gives two of them (the limit per document). Long
+    // enough not to be given whole (a short page is: knowledge.test.ts).
     const [docs] = await sql<{ id: string }[]>`SELECT id FROM knowledge_sources WHERE name = 'Docs'`;
     const sections = ["at the registry office", "a passport and a photo", "22 euros at the desk", "within six working days"];
-    const content = ["Requirements", "Documents", "Costs", "Times"].map((h, i) => `## ${h}\n\nThe zebracard: ${sections[i]}.`).join("\n\n");
+    const filler = " The same rules apply to every applicant of the town.".repeat(16);
+    const content = ["Requirements", "Documents", "Costs", "Times"].map((h, i) => `## ${h}\n\nThe zebracard: ${sections[i]}.${filler}`).join("\n\n");
+    expect(content.length).toBeGreaterThan(WHOLE_PAGE_MAX);
     await json(admin("PUT", `/sources/${docs!.id}/documents`, { title: "Zebracard", content }), 200);
     const given = (text: string) => sections.filter((x) => text.includes(x));
 
@@ -574,8 +582,10 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     expect(await purgeExpired(sql, 0)).toBe(0);
     await json(admin("PATCH", "/settings", { retentionDays: 30 }), 200);
     expect(await purgeExpired(sql, 0)).toBe(1);
-    // The server's own defaults come with the settings, read-only (0 means none).
-    expect((await json(admin("GET", "/settings"), 200)).serverDefaults).toEqual({ retentionDays: null, dailyTokenBudget: 2_000_000 });
+    // The server's own defaults come with the settings, read-only (0 means none); no mascot pictures set here; the
+    // floor of answers that only quote passages as configured (its default).
+    const none = { button: null, buttonMoving: null, header: null, message: null, welcome: null };
+    expect((await json(admin("GET", "/settings"), 200)).serverDefaults).toEqual({ retentionDays: null, dailyTokenBudget: 2_000_000, mascot: none, quotesMinRelevance: 0.25 });
     await json(admin("PATCH", "/settings", { serverDefaults: { retentionDays: 1 } }), 200);
     expect((await json(admin("GET", "/settings"), 200)).serverDefaults.retentionDays).toBeNull();
 

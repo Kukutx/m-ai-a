@@ -21,7 +21,8 @@ publicBaseUrl: "https://assistant.example.com"
 # (External Secrets, Sealed Secrets, Vault...): set existingSecret and leave
 # `secrets` empty. Keys are environment variable names, for example
 # SECRET_KEY, DATABASE_URL, ANTHROPIC_API_KEY, OPENAI_API_KEY,
-# EMBEDDINGS_API_KEY, METRICS_TOKEN, PLATFORM_ADMIN_TOKEN, SECRET_KEY_PREVIOUS.
+# EMBEDDINGS_API_KEY, METRICS_TOKEN, PLATFORM_ADMIN_TOKEN, SECRET_KEY_PREVIOUS,
+# WEB_PUSH_PRIVATE_KEY (with WEB_PUSH_PUBLIC_KEY among the plain variables).
 existingSecret: ""
 secrets: {}
 #  SECRET_KEY: "at-least-32-random-characters..."
@@ -34,6 +35,13 @@ env:
   # The installation's language for visitors (en, it, zh, es, fr, de, ja, pt).
   # DEFAULT_LANGUAGE: en
   # OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  # Time limits on the database (ms; the defaults shown).
+  # DATABASE_STATEMENT_TIMEOUT_MS: "60000"
+  # DATABASE_POOL_WAIT_MS: "10000"
+  # READYZ_TIMEOUT_MS: "2000"   # below the readiness probe's timeoutSeconds (3)
+  # How long an idle connection stays open (ms; the default shown): above the
+  # ingress's or load balancer's own idle time (Google Cloud's asks for 620000).
+  # KEEP_ALIVE_TIMEOUT_MS: "130000"
 
 # Model routing file (models.json, see config/models.example.json), mounted
 # read-only and passed as MODELS_CONFIG. ${VAR} is replaced from the

@@ -3,6 +3,7 @@
  * sentences one after the other, dates, time that has passed, and a widget's pause.
  */
 import { msg, type I18n, type Lang } from "@m-ai-a/ui/i18n";
+import { dateWithTime, unparted } from "@m-ai-a/ui/lib/moment";
 
 type Words = Pick<I18n, "t" | "plural" | "lang">;
 
@@ -17,6 +18,10 @@ export const COMMON_WORDS = [
   msg("optional"), msg("No"), msg("Loading…"), msg("More actions for {0}"),
 ] as const;
 
+/** A model type by the name people see (the classic console's lib/ui.js typeName); one an installation added, as it is stored. */
+const MODEL_TYPES: Record<string, string> = { standard: msg("Standard"), fast: msg("Fast"), private: msg("Private") };
+export const modelTypeName = (t: I18n["t"], alias: unknown): string => (MODEL_TYPES[String(alias ?? "")] ? t(MODEL_TYPES[String(alias)]!) : String(alias ?? ""));
+
 /** The server's markers for masked personal data, in words. */
 const MASKED: Record<string, string> = {
   email: msg("[e-mail hidden]"),
@@ -27,11 +32,14 @@ const MASKED: Record<string, string> = {
   phone: msg("[phone number hidden]"),
 };
 
+/** A visitor's question as part of a button's name: cut to 80 characters. */
+export const shortQuestion = (question: string): string => (question.length > 80 ? `${question.slice(0, 79).trimEnd()}…` : question);
+
 /**
- * A row's button named with the visitor's question it acts on ("Correct this answer: When is…", cut to 80 characters),
- * so a list of such buttons can be told apart; the label alone when there is no question.
+ * A row's button named with the visitor's question it acts on ("Correct this answer: When is…"), so a list of such
+ * buttons can be told apart; the label alone when there is no question.
  */
-export const actionName = (label: string, question: string): string => (question ? `${label}: ${question.length > 80 ? `${question.slice(0, 79).trimEnd()}…` : question}` : label);
+export const actionName = (label: string, question: string): string => (question ? `${label}: ${shortQuestion(question)}` : label);
 
 /** A stored text with its masked-data markers ("[email]", "[tax id]"…) in words. */
 export function maskedText(t: I18n["t"], text: string | null | undefined): string {
@@ -45,7 +53,15 @@ export function sentences(lang: Lang | string, ...parts: (string | null | undefi
 
 /** A moment as a date and a time ("15/12/2026, 10:38"); a dash for none. */
 export function dateTime(lang: Lang, iso: string | null | undefined): string {
-  return iso ? new Date(iso).toLocaleString(lang, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+  return iso ? dateWithTime(lang, iso) : "—";
+}
+
+/** A moment in fewer characters, for a phone's rows: «Today, 10:38», else its day. */
+export function shortTime(lang: Lang, iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  if (at.toDateString() !== now.toDateString()) return at.toLocaleDateString(lang, { year: "numeric", month: "numeric", day: "numeric" });
+  const today = new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
+  return unparted(`${today.charAt(0).toLocaleUpperCase(lang)}${today.slice(1)}, ${at.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}`);
 }
 
 /** A calendar day (YYYY-MM-DD) in words ("15 dicembre 2026"); a dash for none. */

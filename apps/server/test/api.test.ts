@@ -212,15 +212,18 @@ describe.skipIf(!DB)("API (postgres)", () => {
     const found = await json(req("POST", "/v1/search", { token: anon, body: { query: "how do refunds work", limit: 3 } }), 200);
     expect(found.results[0]).toMatchObject({ index: 1, title: expect.stringContaining("Refund"), snippet: expect.stringContaining("30 days") });
     expect((await json(req("POST", "/v1/search", { token: anon, body: { query: "zebracorn escalation" } }), 200)).results).toEqual([]);
+    // The same words with other spaces are the same search; other words are another («cassa», «casa»).
+    for (const query of ["Zebracorn  escalation", "zebracorn cassa", "zebracorn casa"]) await json(req("POST", "/v1/search", { token: anon, body: { query } }), 200);
     await json(req("POST", "/v1/search", { token: anon, body: { query: "  " } }), 400);
     // Admins can test retrieval as a visitor with given access groups.
     expect((await json(admin("GET", `/assistants/${assistantId}/search?q=zebracorn`), 200)).results).toEqual([]);
     const asStaff = await json(admin("GET", `/assistants/${assistantId}/search?q=zebracorn&access=staff`), 200);
     expect(asStaff.results[0].title).toContain("Zebracorn");
     // Searches show up in Insights, with the ones that found nothing (logged a moment after the answer).
-    await expect.poll(async () => (await json(admin("GET", "/insights?days=1"), 200)).searches.count).toBe(2);
+    await expect.poll(async () => (await json(admin("GET", "/insights?days=1"), 200)).searches.count).toBe(5);
     const ins = await json(admin("GET", "/insights?days=1"), 200);
-    expect(ins.searches).toMatchObject({ count: 2, withoutResults: 1, gaps: [expect.objectContaining({ question: "zebracorn escalation", count: 1 })] });
+    expect(ins.searches).toMatchObject({ count: 5, withoutResults: 4 });
+    expect(ins.searches.gaps.map((g: { question: string; count: number }) => [g.question.toLowerCase().replace(/\s+/g, " "), g.count]).sort()).toEqual([["zebracorn casa", 1], ["zebracorn cassa", 1], ["zebracorn escalation", 2]]);
     expect(ins.resolution.engaged).toBeGreaterThan(0);
     expect(ins.resolution.rate).toBeGreaterThanOrEqual(0);
   });
@@ -239,6 +242,27 @@ describe.skipIf(!DB)("API (postgres)", () => {
     expect(evs.at(-1)!.type).toBe("run.cancelled");
     const msgs = await json(req("GET", `/v1/conversations/${conv.id}/messages`, { token }), 200);
     expect(msgs.items.at(-1).status).toBe("cancelled");
+
+    // Stopped by its key, for a client that never got the run's id. One it has not is not asked by that, nor is another's.
+    const stop = (idempotencyKey: string, t = token, c = conv.id) => req("POST", `/v1/conversations/${c}/runs/cancel`, { token: t, body: { idempotencyKey } });
+    const count = async () => (await json(req("GET", `/v1/conversations/${conv.id}/messages`, { token }), 200)).items.length;
+    const before = await count();
+    await json(stop("idem-stop-none"), 404);
+    expect(await count()).toBe(before);
+    const lost = await ask(token, conv.id, "tell me another long story", { idempotencyKey: "idem-stop-0001" });
+    const other = await session({ anonymousId: "cancel-other-abcdefghijklmnop" });
+    await json(stop("idem-stop-0001", other), 404);
+    const theirs = await json(req("POST", "/v1/conversations", { token: other, body: {} }), 201);
+    await json(stop("idem-stop-0001", other, theirs.id), 404);
+    // Nobody else's request stopped it: it is written to its end, and a stop after that changes nothing.
+    expect((await events(token, lost.run.id)).at(-1)!.type).toBe("run.completed");
+    expect((await json(stop("idem-stop-0001"), 202)).status).toBe("completed");
+    const mine = await ask(token, conv.id, "tell me one more long story", { idempotencyKey: "idem-stop-0002" });
+    expect((await json(stop("idem-stop-0002"), 202)).id).toBe(mine.run.id);
+    expect((await events(token, mine.run.id)).at(-1)!.type).toBe("run.cancelled");
+    // Again, once it ended.
+    expect((await json(stop("idem-stop-0002"), 202)).status).toBe("cancelled");
+    await json(stop("short"), 400);
 
     const full = await ask(token, conv.id, "short one");
     const fe = await events(token, full.run.id);

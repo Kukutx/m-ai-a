@@ -1,9 +1,12 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask, rowAction } from "../lib/ui.js";
+import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
-import { check, field, row } from "../lib/form.js";
+import { filterField } from "../lib/filters.js";
+import { check, field, row, saveBar } from "../lib/form.js";
+import { clock, toast } from "../lib/saving.js";
 import { saveFile } from "./evals.js";
 
 /** The server's limits for one verified answer. */
@@ -23,13 +26,16 @@ const firstQuestion = (text) => text.split("\n").map(questionText).find(Boolean)
 export const withoutCitations = (text) => text.replace(/ ?\[\d{1,2}\]/g, "").trim();
 
 /** The verified answers of one source: filter, add, edit, delete, import and export as CSV. */
-export async function answersDialog(s) {
+export async function answersDialog(s, { answerId = null } = {}) {
   const body = h("div", {}, h("p", { class: "muted", text: tx("Loading…") }));
-  const dlg = modal(tx("{0} · verified answers", s.name), body, { wide: true });
+  // The title says what the dialog holds, the source's name is the line under it.
+  const dlg = modal(tx("Verified answers"), body, { wide: true, subtitle: s.name });
   // Read-only roles see the answers and can export them, nothing more.
   const write = allowed("knowledge:write");
   dlg.addEventListener("close", () => route());
   let items = [];
+  /** Each answer in plain words, worked out once and not at every key typed in the filter. */
+  let plain = new Map();
   let editing = null;
   // The revision of the answer being edited, as read: a save over a newer one is asked about first (see savedMeanwhile).
   let rev = null;
@@ -56,6 +62,8 @@ export async function answersDialog(s) {
     session += 1;
     f.question.value = a?.question ?? "";
     f.answer.value = a?.answer ?? "";
+    // Marks of a refused save belong to the draft just replaced.
+    for (const el of [f.question, f.answer]) unmarkField(el);
     showMark();
     formTitle.textContent = a ? tx("Edit answer") : tx("Add an answer");
     cancel.hidden = !a;
@@ -63,7 +71,11 @@ export async function answersDialog(s) {
     clean();
     if (a) f.question.focus();
   };
-  const filter = h("input", { type: "search", placeholder: tx("Filter"), "aria-label": tx("Filter"), oninput: () => draw() });
+  /** Text in the editor not saved: an answer changed, or a new one begun. */
+  const drafted = () => (editing ? f.question.value !== editing.question || f.answer.value !== editing.answer : !!(f.question.value.trim() || f.answer.value.trim()));
+  /** Another answer may take the editor's place: nothing unsaved in it, or only once the changes may go. */
+  const mayLeave = async () => !drafted() || (await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")));
+  const filter = h("input", { type: "search", placeholder: tx("Filter"), oninput: () => draw() });
   const tbody = h("tbody");
   const count = h("span", { class: "small muted" });
   const draw = () => {
@@ -75,24 +87,30 @@ export async function answersDialog(s) {
         const [main, ...more] = a.question.split("\n");
         return h(
           "tr",
-          {},
+          { "data-id": a.id },
           h(
             "td",
             { "data-label": tx("Question and answer") },
             h("strong", { class: "clamp", dir: "auto", title: main, text: main }),
             a.questionFromVisitor ? h("span", { class: "badge warn", text: tx("A person's words") }) : null,
             more.length ? h("div", { class: "small muted", dir: "auto", text: tx("Also asked as: {0}", more.join(" · ")) }) : null,
-            h("div", { class: "small clamp", dir: "auto", title: a.answer.slice(0, 1000), text: a.answer }),
+            h("div", { class: "small clamp", dir: "auto", title: plain.get(a).slice(0, 1000), text: plain.get(a) }),
           ),
           h("td", { class: "small muted", "data-label": tx("Updated"), text: `${fmtDate(a.updatedAt)}${a.updatedBy ? ` · ${a.updatedBy}` : ""}` }),
           h(
             "td",
             { class: "row" },
-            write ? h("button", { class: "btn", type: "button", text: tx("Edit"), onclick: () => edit(a) }) : null,
-            write ? h("button", {
-              class: "btn danger",
-              type: "button",
-              text: tx("Delete"),
+            write
+              ? rowAction("edit", tx("Edit"), {
+                  onclick: async () => {
+                    // The answer already open with changes: back to them, kept. Another one: never over unsaved text.
+                    if (editing?.id === a.id && drafted()) return f.question.focus();
+                    if (await mayLeave()) edit(a);
+                  },
+                })
+              : null,
+            write ? rowAction("trash", tx("Delete"), {
+              danger: true,
               onclick: (e) =>
                 busy(e.currentTarget, async () => {
                   if (!(await confirmAction(ask(tx("Delete the answer to \"{0}\"?"), main), tx("Delete")))) return;
@@ -112,11 +130,14 @@ export async function answersDialog(s) {
     if (!shown.length) tbody.append(h("tr", {}, h("td", { colspan: 3, class: "muted", text: items.length ? tx("No answer matches.") : tx("No verified answers yet.") })));
   };
   const load = async () => {
-    items = await api("GET", `/sources/${s.id}/answers`);
+    [items] = await Promise.all([api("GET", `/sources/${s.id}/answers`), loadMarkdown()]);
+    plain = new Map(items.map((a) => [a, plainAnswer(a.answer)]));
     draw();
   };
   const fileInput = h("input", { type: "file", accept: ".csv,.tsv,.txt,text/csv", hidden: true });
-  const csvHint = h("p", { id: `csv-hint-${s.id}`, class: "muted small", style: "margin:0 0 8px", text: tx("Two columns: question and answer. More ways to ask a question go on extra lines of its cell. A row with a question that already exists replaces its answer.") });
+  // The file's format, read with Import CSV and shown behind the intro's «?».
+  const CSV_FORMAT = tx("Two columns: question and answer. More ways to ask a question go on extra lines of its cell. A row with a question that already exists replaces its answer.");
+  const csvHint = h("p", { id: `csv-hint-${s.id}`, hidden: true, text: CSV_FORMAT });
   const importOut = h("div", { "aria-live": "polite" });
   const importButton = h("button", { class: "btn", type: "button", text: tx("Import CSV"), "aria-describedby": csvHint.id, onclick: () => fileInput.click() });
   fileInput.addEventListener("change", () => {
@@ -205,39 +226,70 @@ export async function answersDialog(s) {
             if (!saved) return;
             // Clear the editor only if it still holds what was saved: another answer may be open now, or this one edited further.
             if (session === opened && f.question.value === sent.question && f.answer.value === sent.answer) edit(null);
-            else if (!target && session === opened) {
-              // A new answer's draft changed during the save: keep the text, and save further changes to that answer.
+            else if (session === opened) {
+              // Changed during the save: the text stays, further changes go to that answer, and the form is compared
+              // with what was saved (what was typed since stays «Unsaved changes»).
               editing = saved;
               rev = { revision: saved.revision };
               formTitle.textContent = tx("Edit answer");
               cancel.hidden = false;
+              clean();
             }
             await load();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            bar.saved(tx("Verified answer saved: in use from the next question."));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, editor));
           }
         }),
     },
     field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
-    field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
-    msg,
-    h("div", { class: "row" }, save, cancel),
+    field(tx("Answer"), f.answer, tx("As the assistant should give it. You can use bold, lists and links.")),
   );
+  // Save and Cancel with the save's state (lib/saving.js), at the dialog's bottom edge while the editor is on screen
+  // below the list; a new answer can always be sent.
+  const bar = editor ? saveBar(editor, save, { msg, create: true, extra: cancel, staysOpen: true }) : null;
+  editor?.append(bar.el);
   // Closing the dialog with an answer typed but not saved asks first.
   const clean = editor ? guardUnsaved(editor) : () => {};
   // Read-only roles get no import hint, form title or form: "" there, since replaceChildren writes null as "null".
+  // Below a long list the form is out of view: this brings it up, ready to type.
+  const addButton = h("button", {
+    class: "btn primary",
+    type: "button",
+    text: tx("Add an answer"),
+    onclick: async () => {
+      // An answer open in the editor makes way for a new one, never saved over: with changes, only once they may go.
+      if (editing) {
+        if (!(await mayLeave())) return;
+        edit(null);
+      }
+      formTitle.scrollIntoView({ block: "start", behavior: "smooth" });
+      f.question.focus({ preventScroll: true });
+    },
+  });
   body.replaceChildren(
-    h("p", { class: "muted small", text: tx("Questions with the answer your team checked. When a person's question matches one of them, assistants that read this source answer from it and follow it over other sources. Add other ways people ask as extra lines of the question; with an embedding model, differently worded questions match too.") }),
+    helpLine(
+      tx("When a person's question matches one of these, the assistant gives this answer."),
+      [
+        tx("It comes before the other sources of the assistants that read this source. Add other ways people ask as extra lines of the question; with a model that allows it, questions worded differently are recognized too."),
+        write ? ` ${tx("To import, a CSV file:")} ${CSV_FORMAT}` : "",
+      ].join(""),
+    ),
     h(
       "div",
-      { class: "row toolbar", style: "margin-bottom:8px" },
-      filter,
+      { class: "row toolbar filters", style: "margin-bottom:8px" },
+      filterField(tx("Filter"), filter, { short: true }),
       count,
-      h("span", { style: "flex:1" }),
-      write ? fileInput : null,
-      write ? importButton : null,
-      h("button", { class: "btn", type: "button", text: tx("Export CSV"), onclick: exportCsv }),
+      // The list's actions at the end of the line, or on a line of their own: the two of CSV always side by side, the main
+      // one by itself under them when the three do not fit.
+      h(
+        "div",
+        { class: "row", style: "margin-inline-start:auto;justify-content:flex-end" },
+        write ? fileInput : null,
+        h("div", { class: "row", style: "flex-wrap:nowrap" }, write ? importButton : null, h("button", { class: "btn", type: "button", text: tx("Export CSV"), onclick: exportCsv })),
+        write ? addButton : null,
+      ),
     ),
     write ? csvHint : "",
     importOut,
@@ -246,31 +298,87 @@ export async function answersDialog(s) {
     editor ?? "",
   );
   await load().catch((err) => body.replaceChildren(notice(errorText(err), true)));
+  // Opened on one answer («See the answer»): it is in the editor, in view.
+  const shown = answerId && items.find((a) => a.id === answerId);
+  if (shown && write) {
+    edit(shown);
+    formTitle.scrollIntoView({ block: "start" });
+  } else if (answerId) {
+    filter.value = items.find((a) => a.id === answerId)?.question.split("\n")[0] ?? "";
+    draw();
+  }
+}
+
+/** Opens the verified answers of a source on one answer («See the answer»); one deleted meanwhile is said. */
+export async function openAnswer(sourceId, answerId) {
+  const sources = await api("GET", "/sources");
+  const s = sources.find((x) => x.id === sourceId);
+  if (!s) return showError(tx("This answer was deleted meanwhile."));
+  const list = await api("GET", `/sources/${s.id}/answers`);
+  if (!list.some((a) => a.id === answerId)) return showError(tx("This answer was deleted meanwhile."));
+  return answersDialog(s, { answerId });
+}
+
+/**
+ * What became of a question or a reply a verified answer was written for: «Answer written on …» (a gap) or «Corrected on …»
+ * (a reply), and «See the answer» for those who may read the knowledge. `w`: { sourceId, answerId, at }.
+ */
+export function writtenMark(w, { corrected = false } = {}) {
+  return h(
+    "span",
+    { class: "written-mark" },
+    h("span", { class: "written-text", text: corrected ? tx("Corrected on {0}", fmtDate(w.at)) : tx("Answer written on {0}", fmtDate(w.at)) }),
+    allowed("config:read") ? h("button", { class: "link-btn", type: "button", text: tx("See the answer"), onclick: safely(() => openAnswer(w.sourceId, w.answerId)) }) : null,
+  );
 }
 
 /**
  * Save a question and its answer as a verified answer: from an assistant reply ("Correct this
  * answer"), a question the knowledge did not cover, or one rated not helpful.
  */
-export async function verifyAnswerDialog({ question, answer = "", assistantId = null, fromVisitor = false }) {
+export async function verifyAnswerDialog({ question, answer = "", assistantId = null, askedIn = [], fromVisitor = false, origin = null, onSaved = null }) {
   const [sources, assistantsList, suites] = await Promise.all([
     api("GET", "/sources"),
     allowed("config:write") ? api("GET", "/assistants") : [],
     allowed("config:write") ? api("GET", "/evals").then((r) => r.items).catch(() => []) : [],
   ]);
   const answerSources = sources.filter((s) => s.type === "answers");
+  // A visitor's message is one question, whatever its lines (a greeting on the first): one line here, as the server
+  // compares it (each line trimmed, blank and repeated lines left out).
+  const lineSeen = new Set();
+  const prefill = fromVisitor
+    ? question
+        .split(/\r?\n/)
+        .map(questionText)
+        .filter((l) => l && !lineSeen.has(l.toLowerCase()) && lineSeen.add(l.toLowerCase()))
+        .join(" ")
+    : question;
+  // An answer a source has for the question: one of its lines is the whole first line here, masked words, case and
+  // spacing aside.
+  const sameKey = (line) => questionKey(maskedText(line));
+  const findIn = (list, text) => {
+    const key = sameKey(firstQuestion(text));
+    return key ? list.find((x) => x.question.split("\n").some((l) => sameKey(l) === key)) : undefined;
+  };
+  // A question a source already answers opens on that source with its answer, so a correction saved before is edited,
+  // never replaced unseen by the assistant's reply.
+  const lists = new Map(await Promise.all(answerSources.map(async (s) => [s.id, await api("GET", `/sources/${s.id}/answers`).catch(() => [])])));
+  const found = answerSources.map((s) => ({ sourceId: s.id, a: findIn(lists.get(s.id), prefill) })).find((x) => x.a);
   const pick = h(
     "select",
     {},
-    answerSources.map((s) => h("option", { value: s.id, text: s.name })),
+    answerSources.map((s) => h("option", { value: s.id, text: s.name, selected: s.id === found?.sourceId })),
     h("option", { value: "", text: tx("New: {0}", tx("Verified answers")) }),
   );
   const f = {
-    question: h("textarea", { name: "question", value: question, rows: 2, required: true, maxlength: MAX_QUESTION, dir: "auto" }),
-    answer: h("textarea", { name: "answer", value: answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto" }),
+    question: h("textarea", { name: "question", value: prefill, rows: 2, required: true, maxlength: MAX_QUESTION, dir: "auto" }),
+    answer: h("textarea", { name: "answer", value: found?.a.answer ?? answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto" }),
   };
+  // The answer whose text the dialog shows, and that text while it is not edited.
+  let shown = found?.a ?? null;
+  let filled = f.answer.value;
   // A person's words stay marked until the first line is rewritten: not offered as a suggested question until then.
-  const asked = firstQuestion(question);
+  const asked = firstQuestion(prefill);
   const visitorsWords = (q) => fromVisitor && firstQuestion(q) === asked;
   const stillAsked = () => visitorsWords(f.question.value);
   const visitorMark = h("span", { class: "visitor-words", role: "status" });
@@ -287,21 +395,31 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     return { a, box, reason, el, hint: el.querySelector(".check-hint") };
   });
   /**
-   * The answer saved by an earlier try of this dialog, so trying again after a later step failed updates it; `made`:
-   * that try made it (else it added the question to an answer the source had).
+   * The answer saved by an earlier try of this dialog, so trying again after a later step failed, or after a save that
+   * could not be marked as written for the reply or the gap, updates it; `made`: that try made it (else it added the
+   * question to an answer the source had). `caseIn`: the test set the question was added to, once.
    */
   let savedAnswer = null;
   let made = false;
+  let caseIn = null;
   /**
    * Per answer, the revision this dialog first read it at: each try reads the answer again (to merge its question lines),
    * but only a save that went through, or Save anyway, moves this on, so a save made meanwhile is asked about every time.
    */
   const seen = new Map();
+  if (shown) seen.set(shown.id, { revision: shown.revision });
+  // Another source: its answer to the question and that answer's text, unless the text here was edited.
+  pick.addEventListener("change", () => {
+    shown = findIn(lists.get(pick.value) ?? [], f.question.value) ?? null;
+    if (shown && !seen.has(shown.id)) seen.set(shown.id, { revision: shown.revision });
+    if (f.answer.value === filled) f.answer.value = filled = shown?.answer ?? answer;
+  });
   const syncUse = () => {
     for (const { a, box, reason, hint } of useIn) {
       const reads = pick.value && a.sourceIds.includes(pick.value);
       box.disabled = !!reads;
-      box.checked = reads || (assistantId ? a.id === assistantId : !pick.value);
+      // A gap's question: the assistants it was asked in are offered first (`askedIn`), so it is answered there.
+      box.checked = reads || (assistantId ? a.id === assistantId : askedIn.length ? askedIn.includes(a.id) : !pick.value);
       reason.textContent = reads ? tx("Already reads this source.") : "";
       hint.hidden = !reads;
     }
@@ -329,11 +447,24 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
               pick.value = created.id;
             }
             const sourceId = pick.value;
+            // Where the other answer is: the source this dialog saves in.
+            const where = pick.selectedOptions[0]?.textContent ?? "";
             // A question the source already answers (in any of its wordings) gets its answer replaced, not a second one;
             // after a failed later step, trying again updates the answer saved the first time.
-            const key = questionKey(firstQuestion(question));
             const again = savedAnswer?.sourceId === sourceId ? savedAnswer : null;
-            const existing = again ?? (await api("GET", `/sources/${sourceId}/answers`)).find((x) => x.question.split("\n").some((l) => questionKey(l) === key));
+            const existing = again ?? findIn(await api("GET", `/sources/${sourceId}/answers`), question);
+            // One whose text the dialog did not show (saved meanwhile, or found by a question rewritten here) is replaced
+            // only once the person agrees, its text in view.
+            if (existing && !again && existing.id !== shown?.id && existing.answer.trim() !== answer.trim()) {
+              await loadMarkdown();
+              const details = h("p", { class: "small clamp", dir: "auto", text: plainAnswer(existing.answer) });
+              if (!(await confirmAction(ask(tx("Replace the answer this question already has? It is in “{0}”: yours takes its place."), where), tx("Replace"), { details }))) {
+                msg.replaceChildren(h("div", { class: "notice warn", role: "status", text: tx("Not saved: the answer the question already has stays as it is.") }));
+                msg.scrollIntoView({ block: "center" });
+                return;
+              }
+              shown = existing;
+            }
             // The one an earlier try made is saved as written now, its first line and mark too.
             const own = !!again && made;
             const merged = existing && !own ? mergeLines(existing.question, question) : question;
@@ -342,10 +473,9 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             // Added to an answer the source has: its first line stays, and so does its mark.
             const mark = fromVisitor && (own || !existing) ? { questionFromVisitor: visitorsWords(question) } : {};
             // Saved over the answer as this dialog first read it: one saved since is asked about first (see savedMeanwhile).
-            const sent = { ...(existing ? { id: existing.id } : {}), question: merged, answer, ...(fromVisitor ? { fromVisitor } : {}), ...mark };
+            // What it is written for (a reply, a gap), so Insights and the conversation say it is done.
+            const sent = { ...(existing ? { id: existing.id } : {}), question: merged, answer, ...(fromVisitor ? { fromVisitor } : {}), ...mark, ...(origin ? { origin } : {}) };
             if (existing && !seen.has(existing.id)) seen.set(existing.id, { revision: existing.revision });
-            // Where the other answer is: the source this dialog saves in.
-            const where = pick.selectedOptions[0]?.textContent ?? "";
             const saved = await savedMeanwhile("PUT", `/sources/${sourceId}/answers`, sent, existing ? seen.get(existing.id) : null, {
               ask: ask(tx("Someone else saved this verified answer meanwhile. Replace their answer with yours? To see theirs, open Knowledge and choose Answers on the source “{0}”."), where),
               notSaved: tx("Not saved. To see their answer, open Knowledge and choose Answers on the source “{0}”.", where),
@@ -359,12 +489,41 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
                 a.sourceIds = (await api("POST", `/assistants/${a.id}/sources`, { sourceId, changeNote: tx("Added verified answers") })).sourceIds;
               }
             }
-            if (evalPick?.value) {
+            if (evalPick?.value && caseIn !== evalPick.value) {
               // The visitor's wording as the question; the saved answer's document as the source to cite.
               await api("POST", `/evals/${evalPick.value}/cases`, { cases: [{ question: firstQuestion(question), expectedAnswer: answer.trim(), expectedSources: [saved.documentId], ...(fromVisitor ? { fromVisitor } : {}) }] });
+              caseIn = evalPick.value;
             }
             savedForm?.();
+            const at = clock(new Date(saved.updatedAt));
+            if (saved.origin?.linked === false) {
+              // Saved, but not marked as written for the reply or the gap: the dialog stays, and Save sends the same
+              // answer again (savedAnswer), which marks it.
+              msg.replaceChildren(h("div", { class: "notice warn", role: "alert", text: tx("Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.", at) }));
+              // Whole, above the buttons that stay at the dialog's bottom edge (a phone).
+              msg.scrollIntoView({ block: "center" });
+              return;
+            }
             dlg.close();
+            // Saved answers are used at once (the server indexes them with the save, no cache): said with the time, and
+            // whether the assistants concerned read it: the one that gave the reply corrected, else those the question
+            // was asked in. Without the assistants list (a role that cannot read it) the server says it for a reply.
+            const known = useIn.length > 0;
+            const concerned = assistantId ? [assistantId] : askedIn;
+            const using = useIn.filter(({ a }) => a.sourceIds.includes(sourceId));
+            const reads = (id) => useIn.some(({ a }) => a.id === id && a.sourceIds.includes(sourceId));
+            const leftIds = known ? concerned.filter((id) => !reads(id)) : [];
+            const left = useIn.filter(({ a }) => leftIds.includes(a.id)).map(({ a }) => a.name);
+            const written = { sourceId, answerId: saved.id, at: saved.updatedAt };
+            const see = { label: tx("See the answer"), run: () => openAnswer(sourceId, saved.id).catch(showError) };
+            // `inUse`: every assistant concerned reads it; null when this console cannot tell (the page asks the server).
+            const inUse = known ? (concerned.length ? !leftIds.length : using.length > 0) : (saved.origin?.corrected ?? null);
+            if (!known && inUse === false) toast(tx("Verified answer saved at {0}, but the assistant that gave this reply does not read “{1}”: an admin can add it to that assistant's knowledge.", at, where), { tone: "warn", action: see });
+            else if (!known) toast(tx("Verified answer saved at {0}: in use from the next question wherever “{1}” is read.", at, where), { action: see });
+            else if (!using.length) toast(tx("Verified answer saved at {0}, but no assistant reads “{1}” yet: add it to an assistant's knowledge.", at, where), { tone: "warn", action: see });
+            else if (left.length) toast(tx("Verified answer saved at {0}, but {1} does not read “{2}” yet: the question asked there stays open.", at, new Intl.ListFormat(LANG, { type: "conjunction" }).format(left), where), { tone: "warn", action: see });
+            else toast(tx("Verified answer saved at {0}: in use from the next question.", at), { action: see });
+            onSaved?.(written, { inUse });
           } catch (err) {
             msg.replaceChildren(errorNotice(err, dlg.querySelector("form")));
           }
@@ -372,11 +531,10 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
       },
       // What the answer says first; where it is kept and checked after.
       field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
-      field(tx("Answer"), f.answer, tx("As the assistant should give it. Markdown is fine.")),
+      field(tx("Answer"), f.answer, tx("As the assistant should give it. You can use bold, lists and links.")),
       row(field(tx("Save in"), pick), evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null),
       useIn.length ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ el }) => el)) : null,
-      msg,
-      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
     ),
     { wide: true },
   );
@@ -404,18 +562,34 @@ export const offeredPerson = (m) => m.role === "assistant" && !m.author && !!m.h
  * such as «I passed your request on…», or one stored before 1.0.42), for one that only handed over (its run's trace),
  * nor for an offer of a person: none of them answers the question.
  */
-export function correctButton(msgs, i, assistantId, trace) {
+export function correctButton(msgs, i, assistantId, trace, corrections = []) {
   const m = msgs[i];
+  // A reply a verified answer was saved for since (1.0.55): it says so, for everyone who reads the conversation.
+  const done = corrections.find((x) => x.messageId === m.id);
+  if (done) return writtenMark(done, { corrected: true });
   if (m.role !== "assistant" || m.author || !m.runId || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m) || !allowed("knowledge:write")) return null;
   const question = msgs.slice(0, i).reverse().find((x) => x.role === "user")?.content ?? "";
-  return h("button", {
+  const button = h("button", {
     class: "btn small",
     type: "button",
     text: tx("Correct this answer"),
     title: tx("Save the right answer as a verified answer: assistants will follow it next time."),
-    // A reply that found no knowledge is no starting point for the right answer.
-    onclick: safely(() => verifyAnswerDialog({ question: maskedText(question), answer: m.citations.length ? withoutCitations(m.content) : "", assistantId, fromVisitor: true })),
+    // A reply that found no knowledge is no starting point for the right answer. Once saved, the button gives way to
+    // the mark the conversation shows from then on.
+    onclick: safely(() =>
+      verifyAnswerDialog({
+        question: maskedText(question),
+        answer: m.citations.length ? withoutCitations(m.content) : "",
+        assistantId,
+        fromVisitor: true,
+        origin: { messageId: m.id },
+        // Marked only once the reply's assistant reads the answer (the dialog's toast says why not).
+        onSaved: (w, { inUse }) => inUse && slot.replaceChildren(writtenMark(w, { corrected: true })),
+      }),
+    ),
   });
+  const slot = h("span", { class: "correct-slot" }, button);
+  return slot;
 }
 
 // ------------------------------------------------------------------ CSV files

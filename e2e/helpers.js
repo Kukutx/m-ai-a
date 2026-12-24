@@ -1,10 +1,16 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base } from "@playwright/test";
 import { preview } from "./preview.js";
+
+/** The text of the page as it is printed, or saved as a PDF. */
+export async function printed(page) {
+  const { extractText, getDocumentProxy } = await import(pathToFileURL(createRequire(join(import.meta.dirname, "..", "apps", "server", "package.json")).resolve("unpdf")).href);
+  return (await extractText(await getDocumentProxy(new Uint8Array(await page.pdf())), { mergePages: true })).text;
+}
 
 /** What e2e/start-server.mjs seeded: the admin key and the demo widget (of the preview server with "preview"). */
 export const seed = (state) => JSON.parse(readFileSync(join(import.meta.dirname, state ? `.seed-${state}.json` : ".seed.json"), "utf8"));
@@ -40,6 +46,18 @@ export async function withTestDatabase(fn, database = process.env.E2E_DATABASE_U
 }
 
 /**
+ * The same in one transaction with the triggers off, to put a row back from a final state: the database refuses that, or
+ * leaves the row as it is (migration 107).
+ */
+export const withTriggersOff = (fn) =>
+  withTestDatabase((sql) =>
+    sql.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      return fn(tx);
+    }),
+  );
+
+/**
  * Clears the per-address limits of signing in (auth/limits.ts PER_IP): password sign-ins and code steps, set-password
  * links, the ways to sign in, and the console's cookie (asking who it is, setting it, confirming again). Every sign-in of
  * the run comes from one address, so a spec that signs in starts each test with them unused, also when it is repeated
@@ -66,6 +84,9 @@ export function allowConsoleError(page, pattern) {
 const clearPageLoadLimits = (database) =>
   withTestDatabase((sql) => sql`DELETE FROM rate_limits WHERE key LIKE 'auth:methods:%' OR key LIKE 'auth:console-probe:%'`, database);
 const filesStarted = new Set();
+let current;
+/** The page of the test under way. */
+export const testPage = () => current;
 
 export const test = base.extend({
   page: async ({ page }, use, testInfo) => {
@@ -76,13 +97,37 @@ export const test = base.extend({
     }
     const errors = [];
     page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
-    page.on("console", (msg) => msg.type() === "error" && errors.push(`console: ${msg.text()} ${msg.location().url}`));
+    // The console preview's picture frames (/admin/preview-picture) run no script: Chrome says so when the init scripts
+    // below are tried in them, which is no error of the page.
+    const framed = (msg) => /^Blocked script execution in '[^']*\/admin\/preview-picture\?/.test(msg.text());
+    page.on("console", (msg) => msg.type() === "error" && !framed(msg) && errors.push(`console: ${msg.text()} ${msg.location().url}`));
+    current = page;
     await use(page);
     const expected = expectedErrors.get(page) ?? [];
     expect(errors.filter((e) => !expected.some((re) => re.test(e))), "script errors in the console").toEqual([]);
   },
 });
 export { expect };
+
+const CONSOLE = join(import.meta.dirname, "..", "apps", "server", "static", "admin");
+/** The page's tags of its stylesheets and of its module, each on a line of its own. */
+const ownFile = (line) => /^<(?:link rel="stylesheet"|script type="module") /.test(line);
+/**
+ * The classic console of this page (and of its context) from its source files instead of the bundle the built server
+ * gives (CONSOLE_BUNDLE), for a test that reaches one of the page's modules with import("/admin/…"): next to the
+ * bundle that would be a second copy of the module, with a state of its own. Call it before the console is opened.
+ */
+export async function fromSources(page) {
+  const sources = readFileSync(join(CONSOLE, "index.html"), "utf8").split("\n").filter(ownFile);
+  await page.context().route((url) => url.pathname === "/admin/", async (route) => {
+    const res = await route.fetch();
+    const lines = (await res.text()).split("\n");
+    // The scripts written in the page (its retry, theme.js) stay: the server allows those by their hashes.
+    const rest = lines.filter((line) => !ownFile(line));
+    rest.splice(lines.findIndex(ownFile), 0, ...sources);
+    await route.fulfill({ response: res, body: rest.join("\n") });
+  });
+}
 
 /**
  * Does `act` (a click that opens a page inside the app) and waits for the page it leads to: what is still loading
@@ -106,9 +151,22 @@ export async function adminKeyForm(page) {
   return page.locator('.login form:has(input[placeholder="ga_admin_…"])');
 }
 
+/**
+ * The admin key's field on the new console's sign-in (the page, or the one over it), in any language: the page's own
+ * form on a new installation, else under "Other ways to sign in", opened here.
+ */
+export async function nextKeyField(page) {
+  const field = page.locator("#signin-key");
+  await expect(field).toBeAttached();
+  if (!(await field.isVisible())) await page.locator("details:has(#signin-key) > summary").click();
+  return field;
+}
+
 /** Opens the console in English and signs in with the admin key the seed printed. */
 export async function signIn(page, { lang = "en" } = {}) {
   await page.addInitScript((l) => {
+    // Not in a sandboxed frame (the preview's picture frames), which has no storage.
+    if (window.origin === "null") return;
     if (!localStorage.getItem("m-ai-a-admin-lang")) localStorage.setItem("m-ai-a-admin-lang", l);
   }, lang);
   await page.goto("/admin/");
@@ -138,6 +196,7 @@ export async function signInAs(page, role, { lang = "en" } = {}) {
     await sql.end();
   }
   await page.addInitScript(([l, t]) => {
+    if (window.origin === "null") return;
     if (!localStorage.getItem("m-ai-a-admin-lang")) localStorage.setItem("m-ai-a-admin-lang", l);
     sessionStorage.setItem("m-ai-a-admin-key", t);
   }, [lang, token]);
@@ -159,6 +218,33 @@ export async function openPage(page, view) {
   await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", new RegExp(`^#/${view}(?:[/?]|$)`));
   await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
   await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+}
+
+/**
+ * The Inbox on screen has read its list and its numbers again, as when a person comes back to the window (lib/live.js; what
+ * was read a moment ago is not read again): for what a test writes straight to the database, which no event tells of.
+ * Not for a sign-in that ended: whichever request is refused first, the Inbox asks nothing after it.
+ */
+export async function readAgain(page) {
+  // A reading already on its way may have its rows from before: the numbers that count follow a list asked for from now on.
+  let list = false;
+  let numbers = null;
+  const asked = (r) => {
+    const { pathname, searchParams } = new URL(r.url());
+    if (pathname.endsWith("/v1/admin/conversations")) list ||= searchParams.get("limit") !== "200";
+    else if (list && pathname.endsWith("/v1/admin/conversations/counts")) numbers ??= r;
+  };
+  page.on("request", asked);
+  let done = false;
+  const read = page.waitForResponse((r) => r.request() === numbers, { timeout: 20_000 }).then(() => (done = true));
+  try {
+    while (!done) {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await Promise.race([read, page.waitForTimeout(500)]);
+    }
+  } finally {
+    page.off("request", asked);
+  }
 }
 
 /** Every page in the menu, as the signed-in key sees it. */
@@ -332,8 +418,17 @@ export async function openPaused(page, widgetId) {
     .toBe(true);
 }
 
+/** On a phone the settings' categories are a menu under one button: opens it, unless it is open or they are all in sight. */
+export async function showCategories(dialog) {
+  await expect(dialog.locator(".sf-nav")).toHaveCount(1);
+  if (await dialog.locator(".sf-nav").isVisible()) return;
+  await dialog.locator(".sf-pick").click();
+  await expect(dialog.locator(".sf-nav")).toBeVisible();
+}
+
 /** Shows a category of the open settings editor (widget, assistant): its tab in «Settings categories». */
 export async function openCategory(page, name) {
+  await showCategories(page.locator("dialog[open]"));
   await page
     .locator("dialog[open]")
     .getByRole("tablist", { name: "Settings categories" })
@@ -342,10 +437,17 @@ export async function openCategory(page, name) {
 }
 
 /**
- * The new console's pages and whether each has moved to it, as its page table says now (apps/console/src/shell/nav.ts):
- * a test reads this instead of assuming, so a page moving breaks no unrelated test.
+ * The new console's pages (its menu and the account page, apps/console/src/shell/nav.ts) and whether each has moved to
+ * it, as the code says now: a page has moved when its folder has a page.ts (apps/console/src/pages/registry.ts). A test
+ * reads this instead of assuming, so a page moving breaks no unrelated test.
  */
-export const consolePages = () =>
-  [...readFileSync(join(import.meta.dirname, "..", "apps", "console", "src", "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)",[^}]*?built: (true|false) \}/g)].map(
-    ([, id, built]) => ({ id, built: built === "true" }),
-  );
+export const consolePages = () => {
+  const src = join(import.meta.dirname, "..", "apps", "console", "src");
+  const pages = [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: [^,]+, perm: /g)].map(([, id]) => ({
+    id,
+    built: existsSync(join(src, "pages", id, "page.ts")),
+  }));
+  // A menu written another way would leave the tests with nothing to look at, and green.
+  if (pages.length < 15) throw new Error(`consolePages: only ${pages.length} pages found in apps/console/src/shell/nav.ts`);
+  return pages;
+};

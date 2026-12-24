@@ -1,4 +1,8 @@
-/** Contract between the tiny loader and the lazily loaded app bundle. */
+/**
+ * Contract between the tiny loader and the lazily loaded app bundle. A page opened before an upgrade starts the new bundle
+ * with its older loader (the server gives it, serveWidgetFiles): what an older loader passes and calls goes on working.
+ * While servers of two versions answer side by side, a new loader may start the former bundle too.
+ */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
 
 declare global {
@@ -61,7 +65,8 @@ export interface WidgetOptions {
   mode?: "light" | "dark" | "auto" | undefined;
   /**
    * Design preset (presets.ts): "default", "institutional" (public administration, Bootstrap Italia style),
-   * "minimal" or "rounded". Overrides the preset saved in the widget settings.
+   * "minimal", "rounded" or "mascot" (1.0.55). Overrides the preset saved in the widget settings; the server is asked
+   * for it too (its pictures for "mascot").
    */
   preset?: string | undefined;
   /** false hides the floating button; open the chat from your own UI. */
@@ -182,7 +187,7 @@ export interface AppHandle {
   isOpen(): boolean;
 }
 
-export const DEFAULT_ACCENT = "#2563eb";
+export const DEFAULT_ACCENT = "#0b7f86";
 
 /**
  * The languages asked for, in this order everywhere (button, chat, dictation, session, questions) while the widget

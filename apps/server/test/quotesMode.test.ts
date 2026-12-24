@@ -242,6 +242,29 @@ describe.skipIf(!DB)("answerMode in the public config (postgres)", () => {
     expect((await config(other.id)).answerMode).toBeUndefined();
   });
 
+  it("is quotes for every widget of an organization past its daily token ceiling, whichever site used the tokens", async () => {
+    gpu.healthy = true;
+    await sleep(30);
+    await call(s.models);
+    const a = await admin("POST", "/assistants", { name: "Ceiling" }, 201);
+    const used = await widget(a.id);
+    const fresh = await widget(a.id);
+    const [today] = await sql<{ n: number }[]>`
+      SELECT coalesce(sum(input_tokens + output_tokens), 0)::int AS n FROM usage_ledger
+      WHERE tenant_id = ${tenantId} AND day = (now() AT TIME ZONE 'UTC')::date`;
+    await sql`UPDATE tenants SET daily_token_ceiling = ${today!.n + 1000} WHERE id = ${tenantId}`;
+    try {
+      expect((await config(used.id)).answerMode).toBeUndefined();
+      const conv = newId("cnv");
+      await sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind) VALUES (${conv}, ${tenantId}, ${a.id}, ${used.id}, 'anon:y', 'anonymous')`;
+      await sql`INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, input_tokens, output_tokens)
+                VALUES (${newId("run")}, ${tenantId}, ${conv}, ${used.id}, 'msg_y', 'completed', 'standard', 1, 800, 200)`;
+      expect((await config(fresh.id)).answerMode).toBe("quotes");
+    } finally {
+      await sql`UPDATE tenants SET daily_token_ceiling = NULL WHERE id = ${tenantId}`;
+    }
+  });
+
   it("tells the client how each answer was written: by a model, as quotes (a request for a person too), or not at all (a refusal)", async () => {
     const a = await admin(
       "POST",

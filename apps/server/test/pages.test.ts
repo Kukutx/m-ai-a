@@ -223,6 +223,19 @@ describe("opening a page", () => {
     expect(without).not.toContain("read_source_page");
     expect(sourcePageToolDef.description).toMatch(/at most 3 per answer/);
   });
+
+  it("never sends the user to a page for what was not read on it: open it, else the office or a person", () => {
+    const tools = { search: true, handoff: false, actions: false };
+    const withPage = buildSystemPrompt({ assistantName: "A", instructions: "", groundedOnly: true, tools: { ...tools, page: true } });
+    const without = buildSystemPrompt({ assistantName: "A", instructions: "", groundedOnly: true, tools });
+    const free = buildSystemPrompt({ assistantName: "A", instructions: "", groundedOnly: false });
+    for (const prompt of [withPage, without, free]) {
+      expect(prompt).toContain("Never send the user to a page for something you have not read on it");
+      expect(prompt).toContain("say so in one sentence and give the office's contacts from the sources, or a person to ask");
+    }
+    expect(withPage).toContain("open it with read_source_page and answer from it");
+    expect(without).not.toContain("read_source_page");
+  });
 });
 
 describe.skipIf(!DB)("indexed pages in Postgres", () => {

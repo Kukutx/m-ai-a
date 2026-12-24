@@ -6,8 +6,6 @@
  * memory is built again without parallel workers; an invalid one is built again at start-up).
  */
 import { spawn } from "node:child_process";
-import { createServer } from "node:net";
-import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import pino from "pino";
 import postgres from "postgres";
@@ -16,12 +14,14 @@ import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createSource, createTenant } from "../src/db/store.js";
 import { embedSourceDescriptions, ensureVectorIndex, invalidVectorIndexes, isSharedMemoryError, repairVectorIndexes, sharedMemoryAdvice, upsertDocument } from "../src/knowledge/ingest.js";
-import { describedSources, retrieve, vectorSupport, type SearchModels } from "../src/knowledge/retrieve.js";
+import { describedSources, retrieve, vectorSupport, WHOLE_PAGE_MAX, type SearchModels } from "../src/knowledge/retrieve.js";
 import { toSearchText } from "../src/knowledge/tokenize.js";
 import { createLogger } from "../src/lib/log.js";
 import type { EmbeddingModel } from "../src/models/types.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+/** Where the server started here listens. */
+const SERVER_PORT = Number(process.env.RETRIEVAL_TEST_PORT ?? 8935);
 const log = createLogger(process.env.TEST_LOG ?? "silent");
 const DIM = 16;
 
@@ -273,12 +273,6 @@ describe.skipIf(!DB)("retrieval (postgres)", () => {
 
     it("is built again by the server when it starts, which answers meanwhile", { timeout: 90_000 }, async () => {
       await invalidIndex(6);
-      const port = await new Promise<number>((resolve) => {
-        const probe = createServer().listen(0, "127.0.0.1", () => {
-          const { port: p } = probe.address() as AddressInfo;
-          probe.close(() => resolve(p));
-        });
-      });
       // A transaction holding chunks keeps the build waiting, as a long build on a large table would take its time.
       const holder = await sql.reserve();
       let held = true;
@@ -295,7 +289,7 @@ describe.skipIf(!DB)("retrieval (postgres)", () => {
       const child = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
         cwd: server,
         // Only what the server needs: no keys of this machine reach it.
-        env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, DATABASE_URL: DB, SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", HOST: "127.0.0.1", PORT: String(port), LOG_LEVEL: "info", RUN_WORKER: "false" },
+        env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, DATABASE_URL: DB, SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", HOST: "127.0.0.1", PORT: String(SERVER_PORT), LOG_LEVEL: "info", RUN_WORKER: "false" },
         stdio: ["ignore", "pipe", "pipe"],
       });
       const lines: LogLine[] = [];
@@ -319,7 +313,7 @@ describe.skipIf(!DB)("retrieval (postgres)", () => {
       const built = () => lines.some((l) => l.msg === "vector index built" && l.dim === 6);
       try {
         // Ready while the build waits: the start does not wait for it.
-        await until("/readyz 200", async () => (await fetch(`http://127.0.0.1:${port}/readyz`).then((r) => r.status, () => 0)) === 200, 45_000);
+        await until("/readyz 200", async () => (await fetch(`http://127.0.0.1:${SERVER_PORT}/readyz`).then((r) => r.status, () => 0)) === 200, 45_000);
         expect(built()).toBe(false);
         await release();
         await until('"vector index built"', built, 30_000);
@@ -700,7 +694,10 @@ describe.skipIf(!DB)("retrieval (postgres)", () => {
   describe("a follow-up search in the same answer", () => {
     let tenantId: string;
     let source: string;
-    /** One service page in four sections, all about the same thing: a search gives two of them (the limit per document). */
+    /**
+     * One service page in four sections, all about the same thing: a search gives two of them (the limit per document).
+     * Long enough not to be given whole (a short page is: knowledge.test.ts).
+     */
     const SECTIONS = ["Requisiti", "Documenti necessari", "Costi", "Tempi di rilascio"];
     const chunk = (i: number) => `chk_cie_${i}`;
     const all = SECTIONS.map((_, i) => chunk(i));
@@ -714,7 +711,8 @@ describe.skipIf(!DB)("retrieval (postgres)", () => {
       await sql`
         INSERT INTO documents (id, tenant_id, source_id, external_id, title, url, content_hash, published_at)
         VALUES ('doc_cie', ${tenantId}, ${source}, 'cie', 'Carta d''identità elettronica', NULL, 'cie', '2026-01-15')`;
-      const texts = SECTIONS.map((h, i) => `${h} per la carta d'identità elettronica: sezione ${i + 1} della pagina.`);
+      const texts = SECTIONS.map((h, i) => `${h} per la carta d'identità elettronica: sezione ${i + 1} della pagina.${" Le indicazioni valgono per tutti i richiedenti.".repeat(18)}`);
+      expect(texts.join("").length).toBeGreaterThan(WHOLE_PAGE_MAX);
       await sql`
         INSERT INTO chunks (id, tenant_id, source_id, document_id, ord, heading, content, search_text, access, embedding, embedding_model, embedding_dim)
         SELECT c, ${tenantId}, ${source}, 'doc_cie', o, h, x, s, ${["public"]}, ${`[${query.join(",")}]`}::vector, 'fake-16', ${DIM}

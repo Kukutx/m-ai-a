@@ -5,14 +5,15 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, unmarkField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { advanced as advancedFold, check, field, narrow, row as fieldRow, setHint } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
+import { readSharedLimit, tellAnswers } from "../lib/tokenEstimate.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
 
 /** The channel's name people know; the adapter's own title says the format. */
-export const channelName = (provider) => ({ whatsapp: "WhatsApp", telegram: "Telegram", simulator: tx("Simulator") })[provider] ?? provider;
+export const channelName = (provider) => ({ whatsapp: "WhatsApp", telegram: "Telegram", messenger: "Messenger", instagram: "Instagram", simulator: tx("Simulator") })[provider] ?? provider;
 
 /**
  * Country codes of two digits (ITU-T E.164); 1 and 7 have one, every other code three. Used only to space a number
@@ -194,15 +195,20 @@ const adapterTitle = (a) => ({ telegram: tx("Telegram (Bot API)"), whatsapp: tx(
  * The channel's name alone, for the list to pick it from: an option is not cut on a phone or beside another field
  * (GOV.UK's select guidance: short options, the explanation in the hint); `adapterNote` says what it is under the list.
  */
-const adapterName = (a) => ({ telegram: "Telegram", whatsapp: "WhatsApp", simulator: tx("Simulator") })[a.id] ?? a.title;
+const adapterName = (a) => ({ telegram: "Telegram", whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram", simulator: tx("Simulator") })[a.id] ?? a.title;
 const adapterNote = (a) =>
   ({
     telegram: tx("A Telegram bot, through the Bot API."),
     whatsapp: tx("The Meta Cloud API format: Meta's own, or a partner's that uses it."),
+    messenger: tx("The conversations of a Facebook Page, through the Messenger Platform."),
+    instagram: tx("The direct messages of an Instagram professional account."),
     simulator: tx("Try the channel here, with no outside account."),
   })[a?.id] ?? null;
 
-/** Labels and help of the known adapters' fields (the API gives them in English, which shows for any other). */
+/**
+ * Labels and help of the known adapters' fields (the API gives them in English, which shows for any other), by name, or
+ * by `adapter.name` where one adapter's field says something of its own.
+ */
 const FIELD_TEXT = () => ({
   phoneNumberId: [tx("Phone number ID"), tx("The number's ID in WhatsApp Manager (not the phone number itself).")],
   accessToken: [tx("Access token"), tx("A system user's permanent token with whatsapp_business_messaging, or the partner's API key.")],
@@ -216,7 +222,7 @@ const FIELD_TEXT = () => ({
   authHeader: [tx("Token header"), tx("Authorization sends Bearer <token>; another name sends the token as it is.")],
   botToken: [tx("Bot token"), tx("From @BotFather (/newbot). Paste it here only, never in chat or mail.")],
   groups: [tx("Answer in groups"), tx("Off: private chats only. On: in groups the bot answers only when mentioned or replied to (keep its privacy mode on).")],
-  typing: [tx("Show \"typing…\""), tx("While an answer is written the person sees \"typing…\".")],
+  typing: [tx("Show “typing…”"), tx("While an answer is written the person sees “typing…”.")],
   botUsername: [tx("Bot user name"), tx("Read from Telegram when the channel is switched on.")],
   botId: [tx("Bot id"), tx("Read from Telegram when the channel is switched on.")],
   secret: [tx("Signing secret"), tx("Signs the calls that play incoming messages (X-Simulator-Signature).")],
@@ -224,8 +230,26 @@ const FIELD_TEXT = () => ({
   maxText: [tx("Longest text"), tx("Characters in one message; longer texts are split between paragraphs.")],
   replyWindowHours: [tx("Reply window (hours)"), tx("Replies after this many hours of the person's silence wait for them to write again; 0 = no window.")],
   buttons: [tx("Buttons"), tx("Buttons one message can carry; 0 = options as a numbered list.")],
+  buttonLabelMax: [tx("Longest button label"), tx("Characters in one button's label; options with a longer one go as a numbered list. 0 = no limit.")],
+  maxTextBytes: [tx("Longest text in bytes"), tx("UTF-8 bytes in one message, where a provider counts bytes; 0 = characters only.")],
+  reopen: [tx("Reopen the chat"), tx("Records a message that reopens the chat when a reply waits after the reply window (as a paid template would).")],
+  "whatsapp.typing": [tx("Show “typing…”"), tx("While an answer is written the person sees the typing sign; WhatsApp then also marks their message read.")],
+  reopenTemplate: [tx("Template that reopens the chat"), tx("Empty: a reply written more than 24 hours after the person's last message waits until they write again. The name of a template approved in WhatsApp Manager, without variables: it is sent once to ask the person to write, and Meta bills it.")],
+  reopenLanguage: [tx("Template language"), tx("The language code of the template's approved translation (it, en_US…).")],
+  pageId: [tx("Page ID"), tx("The Facebook Page's ID (Page → About → Page transparency, or the Meta app's Messenger settings).")],
+  pageAccessToken: [tx("Page access token"), tx("A token of the Page with pages_messaging, from the Meta app's Messenger settings (a system user's token does not expire).")],
+  accountId: [tx("Instagram account ID"), tx("The professional account's Instagram ID (the Meta app's Instagram settings list it with its token).")],
+  "instagram.accessToken": [tx("Access token"), tx("The account's access token with instagram_business_manage_messages (or, through a Facebook Page, the Page's token).")],
+  "messenger.verifyToken": [tx("Verify token"), tx("Paste it with the callback address in the Meta app's webhook settings.")],
+  "instagram.verifyToken": [tx("Verify token"), tx("Paste it with the callback address in the Meta app's webhook settings.")],
+  "messenger.appSecret": [tx("App secret"), tx("The Meta app's secret: it signs each call (X-Hub-Signature-256).")],
+  "instagram.appSecret": [tx("App secret"), tx("The Meta app's secret: it signs each call (X-Hub-Signature-256).")],
+  handoffWait: [tx("Waiting for a person"), tx("Within the wait limit: after the assistant's limit the person is told the team is busy, with the office's contacts, as on the website. Until someone answers: the request stays in the Inbox, and the person is told the answer comes in this chat.")],
+  dataCommands: [tx("Copy and erasure by chat command"), tx("Off by default. When on, the person can write «export» for a copy of their conversations in this chat from the last 30 days, or «delete my data» to erase them and their contact after confirming.")],
+  exportsPerDay: [tx("Copies a day per person"), tx("With copy and erasure by chat command on: how many copies one person can ask for in 24 hours.")],
 });
-const fieldText = (f) => FIELD_TEXT()[f.name] ?? [f.label, f.help];
+/** A field's label and help in words, for the adapter `adapterId`. */
+const fieldText = (f, adapterId) => FIELD_TEXT()[`${adapterId}.${f.name}`] ?? FIELD_TEXT()[f.name] ?? [f.label, f.help];
 /** The name of a setting that may be left empty, as its label shows it (the known adapters' in words of their own). */
 const OPTIONAL_TEXT = () => ({
   appSecret: tx("App secret (optional)"),
@@ -233,6 +257,8 @@ const OPTIONAL_TEXT = () => ({
   apiVersion: tx("API version (optional)"),
   replyWindowHours: tx("Reply window in hours (optional)"),
   buttons: tx("Buttons (optional)"),
+  reopenTemplate: tx("Template that reopens the chat (optional)"),
+  reopenLanguage: tx("Template language (optional)"),
 });
 const optionalText = (f, label) => OPTIONAL_TEXT()[f.name] ?? `${label} (${tx("optional")})`;
 /** The options of the known adapters' choices in words (another adapter's show as they are). */
@@ -240,6 +266,7 @@ const CHOICE_TEXT = () => ({
   // Short enough not to be cut on a phone: the field's hint says the rest (the signature's header, who uses which).
   verification: { signature: tx("Meta's signature"), header: tx("Verify token in a header") },
   markup: { plain: tx("Plain text"), stars: tx("*Bold* and _italic_"), html: tx("HTML") },
+  handoffWait: { limit: tx("Within the wait limit"), queue: tx("Until someone answers") },
 });
 const choiceText = (f, o) => CHOICE_TEXT()[f.name]?.[o] ?? o;
 /** A field's label by its name (the readiness check lists missing fields by name). */
@@ -321,7 +348,7 @@ function stateBadge(c) {
   if (c.secretsUnreadable) return h("span", { class: "badge bad", text: tx("secrets to enter again") });
   if (c.enabled) return h("span", { class: "badge ok", text: tx("On") });
   if (c.missing.length) return h("span", { class: "badge warn", text: tx("Off: fields to fill in") });
-  return h("span", { class: "badge", text: tx("Off") });
+  return h("span", { class: "badge", text: tx("Switched off") });
 }
 
 /** Whether a real message arrived: until the first one, the panel says it waits for it. */
@@ -405,8 +432,8 @@ export async function channels(main) {
                   h(
                     "tr",
                     { "data-widget": w.id },
-                    h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: w.name }), h("div", { class: "small muted", dir: "auto", text: assistants.find((a) => a.id === w.assistantId)?.name ?? "" })),
-                    h("td", { "data-label": tx("Channel") }, h("div", { text: c ? channelName(c.provider) : "—" }), c?.settings?.botUsername ? h("div", { class: "small muted", dir: "ltr", text: `@${c.settings.botUsername}` }) : null, stateBadge(c)),
+                    h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: w.name }), h("div", { class: "small muted", dir: "auto", "data-label": tx("Assistant"), text: assistants.find((a) => a.id === w.assistantId)?.name ?? "" })),
+                    h("td", { "data-label": tx("Channel") }, c ? h("div", { text: channelName(c.provider) }) : null, c?.settings?.botUsername ? h("div", { class: "small muted", dir: "ltr", text: `@${c.settings.botUsername}` }) : null, stateBadge(c)),
                     h(
                       "td",
                       { class: "small", "data-label": tx("Activity") },
@@ -424,14 +451,26 @@ export async function channels(main) {
                     h(
                       "td",
                       { class: "row" },
-                      h("button", { class: "btn", type: "button", onclick: edit(w), text: write ? tx("Set up") : tx("View") }),
-                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route() }) : null,
-                      write && c && adapterOf(c.provider)?.capabilities.simulate ? h("button", { class: "btn", type: "button", onclick: opener(() => tryIt(w, c), forms), text: tx("Try it") }) : null,
+                      // What only some channels have comes first, so the rest keeps one column down the list.
+                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("play", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
+                      // Switch on, the row's main action, keeps its word. With fields to fill in, it opens the window at the
+                      // first of them, marked, as the window's own button does.
+                      write && c
+                        ? switchButton(w, c, adapterOf(c.provider), {
+                            done: () => route(),
+                            inRow: true,
+                            beforeOn: async () => {
+                              if (!c.missing?.length) return true;
+                              await edit(w, "missing")();
+                              return false;
+                            },
+                          })
+                        : null,
+                      // The sliders of Settings: the wrench is MCP servers' «Tools».
+                      rowAction(write ? "settings" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
                       write && isOwner()
-                        ? h("button", {
-                            class: "btn danger",
-                            type: "button",
-                            text: tx("Delete"),
+                        ? rowAction("trash", tx("Delete"), {
+                            danger: true,
                             onclick: safely(async () => {
                               if (!(await confirmAction(ask(tx("Delete channel \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
                               await deleteItem(`/widgets/${w.id}`);
@@ -444,7 +483,7 @@ export async function channels(main) {
                 ),
               ),
             )
-          : h("p", { class: "muted", text: assistants.length ? tx("No channels yet.") : tx("Create an assistant first.") }),
+          : h("p", { class: "muted", text: assistants.length ? tx("No messaging service in this list. Without one, the assistant answers only on websites.") : tx("Create an assistant first.") }),
         items.length > 0 && write && !isOwner() ? ownerNote(tx("Only an Owner can delete a channel: its conversations are deleted with it.")) : null,
       ),
       allowed("conversations:reply") && items.length ? findPerson() : null,
@@ -465,23 +504,24 @@ export async function channels(main) {
  * (Telegram) it registers first, then the widget is resumed. Switch off: paused, people who write are told so.
  * A provider's refusal goes to `report` (the form's status line), or to a message dialog.
  */
-function switchButton(w, c, adapter, { done, beforeOn = async () => true, report = (r) => showError([actionWhy(r, adapter), r.detail].filter(Boolean).join("\n\n")) }) {
+function switchButton(w, c, adapter, { done, beforeOn = async () => true, report = (r) => showError([actionWhy(r, adapter), r.detail].filter(Boolean).join("\n\n")), inRow = false }) {
   if (c.enabled) {
-    return h("button", {
-      class: "btn",
-      type: "button",
+    // In a list's row an icon on a small screen (rowAction); in the channel's window its words.
+    const props = {
       "data-focus-key": "switch",
-      text: tx("Switch off"),
       onclick: safely(async () => {
         const question = ask(tx("Switch off \"{0}\"? People who write are told that the assistant is paused; what they send meanwhile is not answered later. Conversations with a person go on."), w.name);
         if (!(await confirmAction(question, tx("Switch off")))) return;
         await api("POST", `/widgets/${w.id}/pause`, { mode: "notice" });
         await done();
       }),
-    });
+    };
+    return inRow ? rowAction("power", tx("Switch off"), props) : h("button", { class: "btn", type: "button", text: tx("Switch off"), ...props });
   }
+  // The main action once it can work; until then a quiet button, the badge (or the window) saying what is missing. It
+  // still answers when pressed: with what to fill in, never a disabled button without a reason.
   return h("button", {
-    class: "btn primary",
+    class: c.missing?.length || c.secretsUnreadable ? "btn" : "btn primary",
     type: "button",
     "data-focus-key": "switch",
     text: tx("Switch on"),
@@ -520,6 +560,9 @@ async function newChannel(assistants, adapters, signal) {
   const form = h(
     "form",
     {
+      // One column as wide as the dialog: a long word in a hint (an address, a header's name) wraps instead of
+      // widening every field past its box on a phone (form{display:grid} takes its widest word otherwise).
+      style: "grid-template-columns:minmax(0,1fr)",
       onsubmit: (ev) =>
         busySubmit(ev, async () => {
           msg.replaceChildren();
@@ -539,8 +582,7 @@ async function newChannel(assistants, adapters, signal) {
     fieldRow(field(tx("Name"), name), field(tx("Assistant"), assistant)),
     narrow(field(tx("Language"), language, tx("The language of automatic messages."))),
     h("p", { class: "small muted", text: tx("The channel starts off: switch it on once it is set up.") }),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create") }), { msg }),
   );
   guardUnsaved(form);
   const dlg = modal(tx("New channel"), form);
@@ -556,17 +598,25 @@ export function settingRows(adapter, c, write) {
   const savedMarks = new Map();
   // Generated values shown on request, hidden again after a save (it may make them anew).
   const generated = [];
+  // For each address field: the saved secrets that saving clears, as the address stands now (see moved), and what it
+  // takes again from a save's answer.
+  const clearing = [];
+  const resaved = [];
+  // Fields needed only with another setting's value: [field, control, its label's name, label].
+  const depends = [];
   const row = (f) => {
-    const [label, help] = fieldText(f);
+    const [label, help] = fieldText(f, adapter.id);
     const hint = f.helpUrl ? [help, " ", h("a", { href: f.helpUrl, target: "_blank", rel: "noopener", text: tx("Where to find it") })] : help;
-    const value = c?.settings?.[f.name] ?? f.default;
+    // Saved empty while required (now or by these settings): an empty box, as the server counts it, not the default.
+    const value = c?.settings && c.settings[f.name] === null && (f.required || c.missing?.includes(f.name)) ? null : (c?.settings?.[f.name] ?? f.default);
     let input;
     let savedMark = null;
     if (f.kind === "secret") {
       // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
       if (!write) return field(label, h("span", { style: "font-weight:normal", text: c?.secrets?.[f.name] ? tx("saved") : tx("Not set") }));
       // Saved: dots in the box (a sentence there is cut on a phone), and what to do under it.
-      input = secretInput({ name: `secrets.${f.name}`, placeholder: c?.secrets?.[f.name] ? "••••••••" : "" });
+      // The dots stand for the saved value, which an empty box keeps: not an example.
+      input = secretInput({ name: `secrets.${f.name}`, placeholder: c?.secrets?.[f.name] ? "••••••••" : "", "data-placeholder": "default" });
       savedMark = h("span", { text: `${tx("Saved: leave empty to keep it.")} ` });
       savedMark.hidden = !c?.secrets?.[f.name];
       savedMarks.set(f.name, [input, savedMark]);
@@ -593,13 +643,27 @@ export function settingRows(adapter, c, write) {
     // An address moved to another origin: the saved secrets sent there are cleared on saving unless typed again (said here first).
     const moved = f.kind === "url" && write ? h("p", { class: "small warn", style: "margin:0", "aria-live": "polite", hidden: true }) : null;
     if (moved) {
-      const saved = originOf(String(value ?? ""));
-      const cleared = adapter.fields.filter((x) => x.kind === "secret" && c?.secrets?.[x.name] && (x.sentTo ? x.sentTo.includes(f.name) : true));
-      input.addEventListener("input", () => {
-        const now = originOf(input.value.trim() || String(f.default ?? ""));
-        moved.hidden = !cleared.length || now === saved;
-        moved.textContent = tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x)[0]).join(", "));
+      // As the server reads them: the address saved (its default when saved empty) and the saved secrets sent there,
+      // taken again from each save's answer (markSaved), so a later save is judged against what it replaces.
+      let saved = "";
+      let cleared = [];
+      const fromSaved = (conn) => {
+        saved = originOf(String(conn?.settings?.[f.name] ?? f.default ?? ""));
+        cleared = adapter.fields.filter((x) => x.kind === "secret" && conn?.secrets?.[x.name] && (x.sentTo ? x.sentTo.includes(f.name) : true));
+      };
+      fromSaved(c);
+      const movedNow = () => originOf(input.value.trim() || String(f.default ?? "")) !== saved;
+      const say = () => {
+        moved.hidden = !cleared.length || !movedNow();
+        moved.textContent = moved.hidden ? "" : tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x, adapter.id)[0]).join(", "));
+      };
+      // Read by the window: a secret cleared on saving is not counted as there.
+      clearing.push(() => (movedNow() ? cleared.map((x) => x.name) : []));
+      resaved.push((conn) => {
+        fromSaved(conn);
+        say();
       });
+      input.addEventListener("input", say);
     }
     // Required by the adapter, or by these settings (the server lists what is missing).
     // One flat list: a list inside it would be printed as text (a link as its address).
@@ -609,6 +673,9 @@ export function settingRows(adapter, c, write) {
     if (f.kind === "secret" && f.required && !f.onlyWith) input.required = !c?.secrets?.[f.name];
     const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, needed, needed ? label : optionalText(f, label));
     if (f.onlyWith) only.push([shown, f.onlyWith]);
+    // Needed by another setting's value: named as required or optional as that setting stands (see needs), in the
+    // name of the label (form.js field()).
+    if (f.neededWith && shown.fmParts?.name) depends.push([f, input, shown.fmParts.name, label]);
     return [shown, moved];
   };
   // A field used only with one choice of another (a header for one way of checking calls) shows only with it.
@@ -635,23 +702,37 @@ export function settingRows(adapter, c, write) {
       if (saved) input.required = false;
       input.setAttribute("placeholder", saved ? "••••••••" : "");
     }
+    for (const f of resaved) f(conn);
   };
-  return { rows, inputs, markSaved };
+  /** The saved secrets that saving the form as it stands would clear (an address moved to another origin). */
+  const clearedNow = () => clearing.flatMap((f) => f());
+  /** Names each field needed only with another setting's value as required or optional, by `needed` (its names now). */
+  const needs = (needed) => {
+    for (const [f, input, name, label] of depends) {
+      const now = needed.includes(f.name);
+      name.textContent = now ? label : optionalText(f, label);
+      if (now) input.setAttribute("aria-required", "true");
+      else input.removeAttribute("aria-required");
+    }
+  };
+  return { rows, inputs, markSaved, clearedNow, needs };
 }
 
 /**
  * The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state.
- * `at`: "readiness" opens it at its readiness check (below the settings).
+ * `at`: "readiness" opens it at its readiness check (below the settings); "missing" at the first field still to fill
+ * in before switching on.
  */
 function connectionForm(w, c, assistants, adapters, at = null) {
   const write = allowed("config:write");
   const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
-  const { rows, inputs, markSaved } = settingRows(adapter, c, write);
+  const { rows, inputs, markSaved, clearedNow, needs } = settingRows(adapter, c, write);
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, selected: a.id === w.assistantId, text: a.name })));
   const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") });
   const ack = h("input", { name: "privacyAck", type: "checkbox", checked: w.theme?.privacyAck?.enabled === true });
   const sources = h("input", { name: "sources", type: "checkbox", checked: w.features?.sources !== false });
   const leave = h("input", { name: "contactForm", type: "checkbox", checked: w.features?.contactForm === true });
+  const files = h("input", { name: "attachmentsToPerson", type: "checkbox", checked: w.features?.attachmentsToPerson === true });
   const budget = h("input", { name: "budget", type: "number", min: 1, max: MAX_TOKEN_BUDGET, value: w.dailyTokenBudget ?? "", placeholder: tx("installation default"), "data-placeholder": "default" });
   const out = h("div", { "aria-live": "polite" });
   const msg = h("div");
@@ -661,7 +742,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   let clean = () => {};
   // Only for the test message: never an unsaved setting.
   // Needed to send the test (aria-required: it sits in the channel's form, whose saving it must not hold up).
-  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? tx("e.g. {0}", "+39…") : "", "data-unsaved": "ignore", "aria-required": "true" });
+  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? tx("e.g. {0}", phoneExample(true)) : "", "data-unsaved": "ignore", "aria-required": "true" });
   /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
   const values = () => {
     const settings = {};
@@ -678,13 +759,16 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   // The settings as last saved, to tell values typed since (a check or test tries what the form shows, saved or not).
   const settingsNow = () => JSON.stringify(values().settings);
   let savedSettings = settingsNow();
+  let savedSecrets = c?.secrets ?? {};
+  // Secrets the server could not read: each is to be entered again, saved or not.
+  let unreadable = !!c?.secretsUnreadable;
   // The widget's revision this form started from: a save over a newer one is asked about first (see savedMeanwhile).
   const base = { revision: w.revision };
   /** Saves the form; null when someone else saved the widget meanwhile and the person chose not to save over it. */
   const save = async () => {
     const { settings, secrets } = values();
     const theme = { ...w.theme, privacyUrl: privacy.value.trim() || null, privacyAck: { ...(w.theme?.privacyAck ?? {}), enabled: ack.checked } };
-    const features = { ...w.features, sources: sources.checked, contactForm: leave.checked };
+    const features = { ...w.features, sources: sources.checked, contactForm: leave.checked, attachmentsToPerson: files.checked };
     const next = await savedMeanwhile("PATCH", `/widgets/${w.id}`, { assistantId: assistant.value, dailyTokenBudget: budget.value ? Number(budget.value) : null, theme, features }, base, { ask: tx("Someone else saved this channel meanwhile. Replace their version with yours? To see their changes, close this window and open the channel again."), notSaved: tx("Not saved. To see their changes, close this window and open the channel again.") }, msg);
     if (!next) return null;
     w = next;
@@ -693,6 +777,8 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     // Saved secrets are not typed again: their boxes say they are saved.
     for (const [f, input] of inputs) if (f.kind === "secret") input.value = "";
     markSaved(saved);
+    savedSecrets = saved.secrets ?? {};
+    unreadable = !!saved.secretsUnreadable;
     savedSettings = settingsNow();
     clean();
     return saved;
@@ -707,35 +793,75 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       return false;
     }
   };
+  const fieldOf = (n) => adapter.fields.find((f) => f.name === n);
+  // What the server makes itself (a verify token) is never to type: it is not named, and it is made again on saving.
+  const typed = (missing) => missing.filter((n) => fieldOf(n)?.kind !== "generated");
   /** What is still to fill in before switching on, by the fields' labels. */
-  const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { label: n })[0]).join(", "));
-  const missingLine = h("p", { class: "small bad", hidden: !c?.missing?.length, text: c?.missing?.length ? missingText(c.missing) : "" });
+  const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(fieldOf(n) ?? { name: n, label: n }, adapter.id)[0]).join(", "));
+  const missingLine = h("p", { class: "small bad", id: `missing-${w.id}`, style: "margin:0", hidden: !typed(c?.missing ?? []).length, text: typed(c?.missing ?? []).length ? missingText(typed(c.missing)) : "" });
   /** Switching on: saved first; with fields still to fill in, the line says which and the first of them gets the focus. */
-  // The state as last saved: one badge and one line of fields to fill in, never the ones of before a save.
+  // The state: as saved, then, while off, as typed (see follow); one badge and one line of fields to fill in, never the
+  // ones of before a save. Not a live region: a screen reader reads it with the box, not at each key.
   const badge = h("span", {}, stateBadge(c));
-  const beforeOn = async () => {
-    out.replaceChildren();
-    const saved = await saveFirst();
-    if (!saved) return false;
-    badge.replaceChildren(stateBadge(saved));
-    missingLine.hidden = !saved.missing.length;
-    if (!saved.missing.length) return true;
-    missingLine.textContent = missingText(saved.missing);
-    // Each field still empty is marked where it is, as a server's error about a field is.
-    for (const [f, input] of inputs) if (saved.missing.includes(f.name)) markField(input, tx("Required to switch the channel on."));
-    const first = [...inputs].find(([f]) => saved.missing.includes(f.name))?.[1];
+  const filled = (n) => {
+    const entry = [...inputs].find(([f]) => f.name === n);
+    if (!entry) return false;
+    const [f, input] = entry;
+    // A saved secret's empty box keeps it, unless the server cannot read it or saving clears it (an address moved).
+    if (f.kind === "secret" && !input.value.trim()) return !!savedSecrets[n] && !unreadable && !clearedNow().includes(n);
+    return input.type === "checkbox" ? input.checked : input.value.trim() !== "";
+  };
+  /** A setting as the form holds it now, its default when empty (as the server reads it). */
+  const settingNow = (name) => {
+    const entry = [...inputs].find(([f]) => f.name === name);
+    const v = entry ? (entry[1].type === "checkbox" ? String(entry[1].checked) : entry[1].value.trim()) : "";
+    return v || String(fieldOf(name)?.default ?? "").trim();
+  };
+  // Every field required now, as the server counts them (requiredFor in the server's channels/adapter.ts): those the
+  // provider always needs, and those a setting needs as the form holds it (an app secret with the signature check, a
+  // template's language with a template). What the server makes itself is never to type.
+  const requiredNow = () =>
+    adapter.fields
+      .filter((f) => f.kind !== "generated" && f.kind !== "readonly")
+      .filter((f) => f.required || (f.neededWith && (f.neededWith.value === undefined ? settingNow(f.neededWith.field) !== "" : settingNow(f.neededWith.field) === f.neededWith.value)))
+      .map((f) => f.name);
+  // The fields showMissing marked: unmarked as soon as they are no longer missing (see follow).
+  const marked = new Set();
+  /** Each field still to fill in marked where it is, as a server's error about a field is, and the first one shown. */
+  const showMissing = (all) => {
+    const missing = typed(all);
+    missingLine.hidden = !missing.length;
+    missingLine.textContent = missing.length ? missingText(missing) : "";
+    if (!missing.length) return;
+    for (const [f, input] of inputs)
+      if (missing.includes(f.name)) {
+        markField(input, tx("Required to switch the channel on."));
+        marked.add(f.name);
+      }
+    const first = [...inputs].find(([f]) => missing.includes(f.name))?.[1];
     if (first) {
       const fold = first.closest("details");
       if (fold) fold.open = true;
       first.focus();
       first.scrollIntoView({ block: "center" });
     }
-    return false;
   };
+  const beforeOn = async () => {
+    out.replaceChildren();
+    const saved = await saveFirst();
+    if (!saved) return false;
+    badge.replaceChildren(stateBadge(saved));
+    switchOn?.classList.toggle("primary", !saved.missing.length);
+    showMissing(saved.missing);
+    return !saved.missing.length;
+  };
+  // The State box's buttons wrap their words within it on a phone with larger text, instead of passing its edge.
+  const fits = "white-space:normal;max-width:100%;text-align:start";
   const action = (label, path, ok, body) =>
     h("button", {
       class: "btn",
       type: "button",
+      style: fits,
       text: label,
       onclick: safely(async () => {
         // What the form shows is tried as it is, and saved only with Save: a wrong token typed here never replaces a working one.
@@ -780,6 +906,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     ? h("button", {
         class: "btn",
         type: "button",
+        style: fits,
         text: tx("Send a test message"),
         "aria-expanded": "false",
         "aria-controls": testRow.id,
@@ -791,14 +918,18 @@ function connectionForm(w, c, assistants, adapters, at = null) {
         },
       })
     : null;
+  const switchOn = c && write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: refused }) : null;
+  // The line of what is missing is read with the button it explains (not a live region: it changes as one types).
+  if (switchOn && !c.enabled) switchOn.setAttribute("aria-describedby", missingLine.id);
   const state = c
     ? h(
         "fieldset",
         { class: "box" },
         h("legend", { text: tx("State") }),
-        h("div", { class: "row" }, badge, write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: refused }) : null),
+        h("div", { class: "row" }, badge, switchOn),
         missingLine,
-        h("div", { class: "small status-line" }, firstMessage(c), lastErrorLine(c, adapter)),
+        // The box's gap between its lines, not the status line's own margin (it has one in a table's cell).
+        h("div", { class: "small status-line", style: "margin-top:0" }, firstMessage(c), lastErrorLine(c, adapter)),
         write
           ? h(
               "div",
@@ -814,6 +945,9 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const form = h(
     "form",
     {
+      // One column as wide as the dialog: a long word in a hint (an address, a header's name) wraps instead of
+      // widening every field past its box on a phone (form{display:grid} takes its widest word otherwise).
+      style: "grid-template-columns:minmax(0,1fr)",
       onsubmit: (ev) =>
         busySubmit(ev, async () => {
           msg.replaceChildren();
@@ -821,7 +955,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
             const saved = await save();
             if (!saved) return;
             // On, and the provider refused the new settings: said here, the dialog stays open.
-            if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register, adapter), technicalDetails(saved.register.detail)));
+            if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad", role: "alert" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register, adapter), technicalDetails(saved.register.detail)));
             changed = false;
             dlg.close();
             route();
@@ -848,16 +982,61 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       check(ack, tx("Ask to confirm the privacy notice before the first question"), tx("As on the website: questions wait until the person picks the confirmation.")),
       check(sources, tx("Show sources")),
       check(leave, tx("Let people leave their request to the team"), tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.")),
-      narrow(field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
+      check(files, tx("Photos and documents to the person handling the chat"), tx("While someone of the team handles the conversation, what the person sends reaches them in the Inbox, as files sent from the website.")),
+      // Empty: the limit in Settings, as for a widget of a website.
+      narrow(
+        tellAnswers(
+          field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website.")),
+          budget,
+          readSharedLimit(),
+          tx("Past it, answers are passages of the sources, as on the website."),
+        ),
+      ),
     ),
-    msg,
-    write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
+    // The readiness check before Save, which stays at the dialog's foot as in every dialog; its items link to the
+    // other pages where they are fixed, not to Messaging, where this dialog is.
     h("h3", { class: "rd-heading", text: tx("Readiness check") }),
-    readinessBox(w.id),
+    readinessBox(w.id, { here: "channels" }),
+    // What Save or a test answers goes in the dialog's foot (formActions), in sight wherever the dialog is scrolled.
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : msg,
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
+  // A field needed by another setting is named required or optional as that setting stands. Off, also: «Switch on»
+  // turns primary as the required fields are typed (it saves first), quiet again if one is emptied; the line above names
+  // what is still missing now, and goes when nothing is; a field marked as missing loses its mark once it is no longer.
+  // Secrets the server cannot read count as missing until entered again. Once at opening too: what the server makes
+  // itself (a simulator's secret it could not read) is never to type, so a channel lacking only that is ready.
+  if (write) {
+    const off = switchOn && !c.enabled;
+    const follow = () => {
+      const required = requiredNow();
+      needs(required);
+      if (!off) return;
+      const missing = required.filter((n) => !filled(n));
+      switchOn.classList.toggle("primary", !missing.length);
+      // The badge says what the line and the button say: «Switched off» once nothing is missing, back to «Off: fields to fill in»
+      // when a required field is emptied; secrets the server cannot read, while one of them is still to enter. The list
+      // outside keeps the saved state.
+      const now = stateBadge({ ...c, secretsUnreadable: unreadable && missing.some((n) => fieldOf(n)?.kind === "secret"), missing });
+      if (badge.textContent !== now.textContent) badge.replaceChildren(now);
+      missingLine.hidden = !missing.length;
+      // Empty when nothing is missing: the button still points at it (aria-describedby).
+      missingLine.textContent = missing.length ? missingText(missing) : "";
+      for (const n of [...marked])
+        if (!missing.includes(n)) {
+          const input = [...inputs].find(([f]) => f.name === n)?.[1];
+          if (input) unmarkField(input);
+          marked.delete(n);
+        }
+    };
+    form.addEventListener("input", follow);
+    form.addEventListener("change", follow);
+    follow();
+  }
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
+  // Opened by a row's «Switch on» with fields to fill in: the first of them, marked, as the window's own button shows it.
+  if (at === "missing" && write) showMissing(c?.missing ?? []);
   if (at === "readiness") {
     // At its start, the heading with the focus. Its items load after the form opens: until then the box keeps the
     // dialog's height, so the heading reaches the top at once and stays there when they are listed. What loaded
@@ -978,7 +1157,8 @@ function tryIt(w, c) {
 
 /** Find a person by their number or chat id: for a question about their data, or to erase it. */
 function findPerson() {
-  const input = h("input", { name: "address", type: "search", minlength: 3, maxlength: 64, placeholder: tx("Number or chat id") });
+  // Its label says what it takes: no placeholder to say it again.
+  const input = h("input", { name: "address", type: "search", minlength: 3, maxlength: 64 });
   const out = h("div", { "aria-live": "polite" });
   const search = async () => {
     const r = await api("GET", `/channels/threads?address=${encodeURIComponent(input.value.trim())}`);
@@ -1006,7 +1186,7 @@ function findPerson() {
                           type: "button",
                           text: tx("Erase this person's data"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Erase every conversation of this person and their number? This cannot be undone."), tx("Erase")))) return;
+                            if (!(await confirmAction(ask(tx("Erase every conversation of {0} and their number? This cannot be undone."), t.displayName || addressText(t.provider, t.address) || t.subjectId), tx("Erase")))) return;
                             await api("DELETE", `/subjects/${encodeURIComponent(t.subjectId)}`);
                             await search();
                           }),

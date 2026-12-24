@@ -12,7 +12,7 @@ export const widgetLight: Readonly<Record<string, string>> = {
   // colour
   "--ga-accent": DEFAULT_ACCENT,
   "--ga-accent-text": "#fff",
-  "--ga-accent-link": "#1d4ed8",
+  "--ga-accent-link": "#0a797f",
   "--ga-accent-ui": "var(--ga-accent)",
   "--ga-focus": "var(--ga-accent-link)",
   "--ga-bg": "#ffffff",
@@ -116,7 +116,7 @@ export const widgetDark: Readonly<Record<string, string>> = {
   "--ga-scroll-hover": "rgba(255,255,255,.34)",
 };
 
-export type ProfileName = "default" | "institutional" | "minimal" | "rounded";
+export type ProfileName = "default" | "institutional" | "minimal" | "rounded" | "mascot";
 
 /** A profile replaces some tokens, light and dark. The widget's layout variants stay fields of its presets. */
 export interface Profile {
@@ -124,7 +124,7 @@ export interface Profile {
   dark: Readonly<Record<string, string>>;
 }
 
-/** The widget's four presets as profiles, value for value (presets.ts and presets-full.ts). */
+/** The widget's presets as profiles, value for value (presets.ts and presets-full.ts). */
 export const widgetProfiles: Readonly<Record<ProfileName, Profile>> = {
   default: { light: {}, dark: {} },
   /** Public administration (Bootstrap Italia). */
@@ -201,5 +201,18 @@ export const widgetProfiles: Readonly<Record<ProfileName, Profile>> = {
       "--ga-user-fg": "var(--ga-accent-text)",
     },
     dark: {},
+  },
+  /** A character as the button's picture (1.0.55). */
+  mascot: {
+    light: {
+      "--ga-radius": "14px",
+      "--ga-shadow": "0 10px 40px rgba(0,0,0,.25)",
+      "--ga-header-shadow": "none",
+      "--ga-title-weight": "700",
+    },
+    dark: {
+      "--ga-shadow": "0 12px 48px rgba(0,0,0,.5)",
+      "--ga-header-shadow": "none",
+    },
   },
 };

@@ -1,0 +1,21 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "310000000000001",
+      "time": 1766300060123,
+      "messaging": [
+        {
+          "sender": { "id": "7100000000000001" },
+          "recipient": { "id": "310000000000001" },
+          "timestamp": 1766300060000,
+          "message": {
+            "mid": "m_QuickReply000000000000000000000001",
+            "text": "Yes",
+            "quick_reply": { "payload": "c_AbCdEfGhIjKl" }
+          }
+        }
+      ]
+    }
+  ]
+}

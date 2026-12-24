@@ -7,6 +7,7 @@ import { installation, installationLanguage, newAssistantTexts } from "../lib/la
 import { api, busySubmit, copyButton, errorNotice, formActions, guardUnsaved, h, modal, notice } from "../lib/ui.js";
 import { field } from "../lib/form.js";
 import { route } from "../lib/nav.js";
+import { me } from "../lib/auth.js";
 import { readinessBox } from "../lib/readiness.js";
 
 /** The language a template's texts are read in: templates have them in the console's languages, else English. */
@@ -72,7 +73,7 @@ export async function quickStart(signal) {
   const [templates, own, existing] = await Promise.all([
     api("GET", `/assistant-templates?locale=${LANG}`).catch(() => []),
     locale === LANG ? null : api("GET", `/assistant-templates?locale=${locale}`).catch(() => null),
-    // null: not read now; a suggested name is checked again before Create.
+    // Not read: the suggestion is the template's name, which the server makes free as it creates the assistant.
     api("GET", "/assistants").catch(() => null),
   ]);
   const ownOf = (t) => (t.id && own?.find((o) => o.id === t.id)) || t;
@@ -108,7 +109,8 @@ export async function quickStart(signal) {
     while (taken.has(`${name} (${n})`)) n++;
     return `${name} (${n})`;
   };
-  const defaultName = (t) => unique(t?.id ? ownOf(t).name : tx("Assistant"));
+  const baseName = (t) => (t?.id ? ownOf(t).name : tx("Assistant"));
+  const defaultName = (t) => unique(baseName(t));
   const f = {
     website: h("input", { type: "text", inputmode: "url", autocomplete: "url", placeholder: tx("e.g. {0}", "https://www.example.com") }),
     name: h("input", { required: true, maxlength: 100, value: defaultName(picked) }),
@@ -133,20 +135,13 @@ export async function quickStart(signal) {
             msg.replaceChildren(notice(tx("That does not look like a web address. Try something like https://www.example.com."), true));
             return f.website.focus();
           }
-          // A suggested name is checked again: another setup may have taken it meanwhile, or the list was not read when
-          // the dialog opened. A new suggestion is shown, and Create used again, before anything is created.
-          if (!made.assistant && f.name.value === defaultName(picked)) {
-            for (const a of (await api("GET", "/assistants").catch(() => null)) ?? []) taken.add(a.name);
-            const fresh = defaultName(picked);
-            if (fresh !== f.name.value) {
-              f.name.value = fresh;
-              msg.replaceChildren(notice(tx("Another assistant has this name now. Suggested instead: {0}. Press Create to use it.", fresh)));
-              return f.name.focus();
-            }
-          }
+          // The suggestion, left as it is, goes as one: the server takes its first free «name (n)» in the same step as it
+          // creates the assistant, so another setup meanwhile, or a list not read, never gives two assistants one name,
+          // and nothing waits in between. A name typed is created as typed.
+          const suggested = f.name.value === defaultName(picked);
           msg.replaceChildren(notice(tx("Creating…")));
           try {
-            const result = await create(ownOf(picked), s, f.name.value.trim(), made, textsLanguage);
+            const result = await create(ownOf(picked), s, suggested ? baseName(picked) : f.name.value.trim(), made, textsLanguage, suggested);
             clean();
             const shown = done(result, s);
             form.replaceWith(shown);
@@ -166,8 +161,7 @@ export async function quickStart(signal) {
     // (GOV.UK's question pages); the optional one says so in its label.
     step(2, field(tx("Address of your website (optional)"), f.website, tx("The assistant reads the site's pages."), tx("Up to 200 pages, updated every week, and the chat is allowed on the site. Empty: add knowledge later."))),
     step(3, field(tx("Name of the assistant"), f.name, tx("The chat's title."))),
-    msg,
-    formActions(submit),
+    formActions(submit, { msg }),
   );
   if (signal?.aborted) return;
   const clean = guardUnsaved(form);
@@ -180,7 +174,7 @@ export async function quickStart(signal) {
  * Knowledge, then the assistant that answers from it, then the widget that shows it. Each step
  * is kept in `made`, so a retry after a failure skips what already exists.
  */
-async function create(t, s, name, made, templateLanguage) {
+async function create(t, s, name, made, templateLanguage, suggested = false) {
   made.sourceIds ??= s ? [(await api("POST", "/sources", { name: s.host.slice(0, 100), type: "website", url: s.url, maxPages: 200, syncIntervalHours: 168 })).id] : [];
   const sourceIds = made.sourceIds;
   const x = t.assistant;
@@ -190,6 +184,7 @@ async function create(t, s, name, made, templateLanguage) {
   const starting = newAssistantTexts();
   made.assistant ??= await api("POST", "/assistants", {
     name,
+    ...(suggested ? { nameIsSuggestion: true } : {}),
     sourceIds,
     // The language its texts are written in: the template's, else the installation's.
     mainLanguage: x ? templateLanguage : language,
@@ -226,19 +221,25 @@ async function create(t, s, name, made, templateLanguage) {
   const origins = [...new Set([...(s ? [s.origin] : []), location.origin])];
   const widget = await api("POST", "/widgets", {
     assistantId: assistant.id,
-    name: (s ? s.host : name).slice(0, 100),
+    // The name the server gave the assistant: a suggestion it numbered names the widget the same way.
+    name: (s ? s.host : assistant.name).slice(0, 100),
     allowedOrigins: origins,
     // A template's own choice, else the language of the assistant's texts (the installation's without a template):
     // a template without texts in the installation's language gives an English widget, not mixed languages.
     ...(t.widget?.defaultLocale || (x ? templateLanguage : language) ? { defaultLocale: t.widget?.defaultLocale || (x ? templateLanguage : language) } : {}),
     ...(t.widget
       ? {
-          theme: { teaser: t.widget.teaser, ...(t.widget.preset ? { preset: t.widget.preset } : {}) },
+          // The template's sector values too (1.0.55, e.g. public services: tab storage, keeping and the question at close).
+          theme: { teaser: t.widget.teaser, ...(t.widget.preset ? { preset: t.widget.preset } : {}), ...t.widget.theme },
           // Attachments start off whatever the template (1.0.50): the site owner turns them on when they decide to.
-          features: { helpCenter: t.widget.helpCenter, attachments: false },
+          features: { helpCenter: t.widget.helpCenter, ...t.widget.features, attachments: false },
         }
       : {}),
   });
+  // The template's word for groups (1.0.55: «Offices» for public services), while the organization has none: a word
+  // someone already uses stays. Not saved is no reason to stop: it is a setting on the groups page.
+  if (t.teams?.label && !me?.teams?.count && me?.teams?.label !== t.teams.label)
+    await api("PUT", "/team-settings", { label: t.teams.label }).then(() => me?.teams && (me.teams.label = t.teams.label), () => {});
   return { assistant, widget: widget.widget, snippet: widget.embedSnippet, sourceIds };
 }
 
@@ -247,7 +248,8 @@ function done(r, s) {
   return h(
     "div",
     { class: "qs-done" },
-    h("div", { class: "notice", role: "status", tabindex: "-1", text: tx("Your assistant is ready.") }),
+    // Created, not yet good to publish: the check below says what is missing, so nothing here calls it ready.
+    h("div", { class: "notice", role: "status", tabindex: "-1", text: tx("Assistant created. Before you publish it, see below what is still missing, then paste the code in the pages of your website.") }),
     h(
       "ul",
       { class: "steps" },
@@ -255,18 +257,20 @@ function done(r, s) {
       h("li", {}, h("span", { class: "badge ok", text: tx("done") }), " ", tx("Assistant \"{0}\"", r.assistant.name)),
       h("li", {}, h("span", { class: "badge ok", text: tx("done") }), " ", tx("Chat widget, allowed on {0}", r.widget.allowedOrigins.join(", "))),
     ),
-    h("h3", { text: tx("Add it to your website") }),
-    h("p", { class: "muted small", text: tx("Paste this code before </body> on every page where the chat should appear, or in your site builder's custom code setting.") }),
-    h("pre", { text: r.snippet }),
     h(
       "div",
       { class: "row" },
-      copyButton(r.snippet),
       h("a", { class: "btn", href: demo, target: "_blank", rel: "noopener", text: tx("Try it on a sample page") }),
       // Opens the assistant just made; leaving the page closes this dialog (lib/ui.js, modal).
       h("a", { class: "btn", href: `#/assistants?open=${encodeURIComponent(r.assistant.id)}`, text: tx("Fine-tune the assistant") }),
     ),
     h("h3", { text: tx("Readiness check") }),
-    readinessBox(r.widget.id),
+    readinessBox(r.widget.id, { openOnly: true }),
+    // Last, as it is the last thing to do: what is missing comes first.
+    h("h3", { text: tx("Add it to your website") }),
+    // The links above leave this window: where the code is afterwards.
+    h("p", { class: "muted small" }, tx("Paste this code before </body> on every page where the chat should appear, or in your site builder's custom code setting."), " ", tx("You will find it again in Widgets → Embed.")),
+    h("pre", { text: r.snippet }),
+    h("div", { class: "row" }, copyButton(r.snippet)),
   );
 }

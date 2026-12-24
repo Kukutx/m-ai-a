@@ -14,15 +14,16 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { crawlScope, inScope, normalizeUrl, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
-import { detectKind, DocumentReadError, extractDocument, parseLlmsTxt } from "../src/knowledge/extract.js";
+import { detectKind, DocumentReadError, extractDocument } from "../src/knowledge/extract.js";
+import { parseLlmsTxt } from "../src/knowledge/readText.js";
 import { embedSourceDescriptions, embedStale, embedStaleChunks, failSourceSync, ingestSource, scheduleDueSyncs, upsertDocument } from "../src/knowledge/ingest.js";
 import { enqueueJob, JobWorker, STOPPED_ERROR } from "../src/knowledge/jobs.js";
 import { lockSourceAnswers } from "../src/knowledge/answers.js";
-import { retrieve, SECTION_COPIES } from "../src/knowledge/retrieve.js";
+import { retrieve, SECTION_COPIES, WHOLE_PAGE_MAX } from "../src/knowledge/retrieve.js";
 import { ExtractiveChat } from "../src/models/extractive.js";
 import { buildUserTurn, toCitation } from "../src/runs/prompt.js";
 import { extractPage, kickerAfterHeading } from "../src/knowledge/html.js";
-import { chunkText } from "../src/knowledge/chunk.js";
+import { chunkText, PASSAGE_MAX } from "../src/knowledge/chunk.js";
 import { flatHeadings } from "../src/knowledge/answerText.js";
 import { parseRerank } from "../src/models/rerank.js";
 import { createLogger } from "../src/lib/log.js";
@@ -341,6 +342,228 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
 
     const crawled = await admin("POST", "/sources", { name: "Crawled", type: "url", url: `${base}/setup.md` }, 201);
     await admin("PUT", `/sources/${crawled.id}/documents`, { title: "x", content: "y" }, 400);
+  });
+
+  it("gives no verified answer whose source the caller could no longer read when its text was read", async () => {
+    // Search reads passages, then the verified answers' full text in a second statement, only while the caller may
+    // read the source. Between the two an admin can take the source from the caller (its chunks follow in the same
+    // transaction): the state below is what the two statements then see. The chunk was given anyway (F07).
+    const src = await admin("POST", "/sources", { name: "Answers soon for staff", type: "answers" }, 201);
+    await admin("PUT", `/sources/${src.id}/answers`, { question: "Where is the staff entrance?", answer: "The staff entrance is at the back of the town hall." }, 200);
+    const ask = () => retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query: "where is the staff entrance" });
+    expect((await ask()).filter((x) => x.verified)).toHaveLength(1);
+    await sql`UPDATE knowledge_sources SET access = ${["staff"]} WHERE id = ${src.id}`;
+    expect(await ask()).toEqual([]);
+    await sql`UPDATE knowledge_sources SET access = ${["public"]} WHERE id = ${src.id}`;
+    expect((await ask()).filter((x) => x.verified)).toHaveLength(1);
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
+  it("gives a short page whole in one slot, and a long one by its sections", async () => {
+    // A service page cut by its headings into passages of a line or two: the two a search gave never held its booking
+    // link or its office. Whole while its passages fit in the room two may take.
+    const src = await admin("POST", "/sources", { name: "Services whole", type: "manual" }, 201);
+    const sections = [
+      "## Who can apply\n\nParents of pupils of the town's schools.",
+      "## What you get\n\nA place at the school canteen.",
+      "## Costs\n\nThe canteen costs 4 euro a meal.",
+      "## Times\n\nThe office replies within 30 days.",
+      "## Book an appointment\n\n[Book an appointment](https://comune.example/book?service=canteen)",
+      "## Office\n\n[Education office](https://comune.example/offices/education)",
+    ];
+    const short = await admin("PUT", `/sources/${src.id}/documents`, { title: "School canteen enrolment", url: "https://comune.example/canteen", content: `# School canteen enrolment\n\n${sections.join("\n\n")}` }, 200);
+    const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM chunks WHERE document_id = ${short.id}`;
+    expect(n).toBeGreaterThan(2);
+    const ask = (query: string, exclude?: string[]) => retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query, ...(exclude ? { exclude } : {}) });
+    const found = await ask("school canteen costs");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ title: "School canteen enrolment", heading: null, matched: { heading: "School canteen enrolment › Costs", content: "The canteen costs 4 euro a meal." } });
+    for (const part of ["Parents of pupils", "4 euro a meal", "within 30 days", "https://comune.example/book?service=canteen", "https://comune.example/offices/education"]) expect(found[0]!.content).toContain(part);
+    // Each section's heading once, under the page's title, which the passage carries already.
+    expect(found[0]!.content).toContain("## Costs\n");
+    expect(found[0]!.content).not.toContain("School canteen enrolment ›");
+    // The card previews the section matched.
+    expect(toCitation(found[0]!).snippet).toBe("The canteen costs 4 euro a meal.");
+    // Given whole in this answer already (a later search names it by its document): not given again, whole or in part.
+    expect(found[0]!.given).toEqual([found[0]!.chunkId, found[0]!.documentId]);
+    expect(await ask("school canteen costs", found[0]!.given)).toEqual([]);
+    // Given by its passage only: the rest of it is still found.
+    const rest = await ask("school canteen costs", [found[0]!.chunkId!]);
+    expect(rest.map((x) => x.title)).toEqual(["School canteen enrolment"]);
+    expect(rest[0]!.matched?.heading).not.toBe("School canteen enrolment › Costs");
+    // Without the section given already.
+    expect(rest[0]!.content).toContain("Parents of pupils");
+    expect(rest[0]!.content).not.toContain("4 euro a meal");
+    // A page longer than that is given by its sections, two at most.
+    const filler = " The rules of the service are on the notice board of the office and on the town's website.".repeat(9);
+    await admin("PUT", `/sources/${src.id}/documents`, { title: "School transport enrolment", url: "https://comune.example/transport", content: `# School transport enrolment\n\n${sections.map((x) => x.replace("canteen", "school bus") + filler).join("\n\n")}` }, 200);
+    const long = (await ask("school bus costs")).filter((x) => x.title === "School transport enrolment");
+    expect(long.length).toBeGreaterThan(0);
+    expect(long.length).toBeLessThanOrEqual(2);
+    for (const x of long) expect(x.matched).toBeUndefined();
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
+  it("gives short pages whole only while the text stays within the room of its full passages, else what the cap of two gave", async () => {
+    const src = await admin("POST", "/sources", { name: "Services room", type: "manual" }, 201);
+    const words = (topic: string, n: number) => ` The ${topic} rules are on the notice board of the office.`.repeat(n).trim();
+    const page = (title: string, url: string, sections: string[]) => admin("PUT", `/sources/${src.id}/documents`, { title, url, content: `# ${title}\n\n${sections.join("\n\n")}` }, 200);
+    // Each page short (at most WHOLE_PAGE_MAX), three sections or more.
+    await page("Library cards", "https://comune.example/library", ["## Fees\n\nLibrary cards fees: free. " + words("library", 5), "## Who\n\n" + words("library", 6), "## Where\n\n" + words("library", 6)]);
+    await page("Gym permits", "https://comune.example/gym", ["## Fees\n\nGym permits fees: 20 euro. " + words("gym", 15), "## Who\n\nGym permits fees are halved for pupils. " + words("gym", 15), "## Where\n\n" + words("gym", 16)]);
+    const ask = (query: string, limit: number) => retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query, limit });
+    const sizes = await sql<{ n: number; len: number }[]>`
+      SELECT count(*)::int AS n, sum(length(c.content))::int AS len FROM chunks c WHERE c.source_id = ${src.id} GROUP BY c.document_id`;
+    expect(sizes).toHaveLength(2);
+    for (const x of sizes) expect(x.n).toBeGreaterThan(2);
+    for (const x of sizes) expect(x.len).toBeLessThanOrEqual(WHOLE_PAGE_MAX);
+    // Room for two full passages: the first page whole, the second by the two passages matched in it.
+    const two = await ask("fees", 2);
+    expect(two.map((x) => x.title)).toEqual(["Library cards", "Gym permits"]);
+    expect(two[0]).toMatchObject({ heading: null, matched: { heading: "Library cards › Fees" } });
+    for (const part of ["## Fees", "## Who", "## Where"]) expect(two[0]!.content).toContain(part);
+    expect(two[1]).toMatchObject({ heading: null, matched: { heading: "Gym permits › Fees" }, alsoMatched: { heading: "Gym permits › Who" } });
+    expect(two[1]!.content).toContain("Gym permits fees: 20 euro.");
+    expect(two[1]!.content).toContain("Gym permits fees are halved for pupils.");
+    expect(two[1]!.content).not.toContain("## Where");
+    // A later search leaves out the two passages given, not the page: its third is still found.
+    expect(two[1]!.given).toHaveLength(2);
+    expect(two[1]!.given).not.toContain(two[1]!.documentId);
+    const later = await retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query: "gym rules notice board", exclude: two[1]!.given });
+    expect(later.find((x) => x.title === "Gym permits")?.matched?.heading ?? later.find((x) => x.title === "Gym permits")?.heading).toBe("Gym permits › Where");
+    expect(two.reduce((n, x) => n + x.content.length, 0)).toBeLessThanOrEqual(2 * PASSAGE_MAX);
+    // Room for one, with no room for its second passage either: the passage matched, as any other.
+    const one = await ask("gym fees halved pupils", 1);
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatchObject({ title: "Gym permits", heading: "Gym permits › Who" });
+    expect(one[0]!.matched).toBeUndefined();
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
+  it("judges copies by the passages, not by a short page's whole text", async () => {
+    const src = await admin("POST", "/sources", { name: "Services copies", type: "manual" }, 201);
+    const page = (title: string, sections: string[]) =>
+      admin("PUT", `/sources/${src.id}/documents`, { title, url: `https://comune.example/${title.toLowerCase().replace(/ /g, "-")}`, content: `# ${title}\n\n${sections.join("\n\n")}` }, 200);
+    const late = "Within five days of the notice, thirty percent off the amount due, by the rules of the town.";
+    // A short page whose text holds, in another section than the one matched (no word of the question in it), what a
+    // passage of another page says: given whole, it does not stand in for that passage, which says it of its own page.
+    await page("Paying local taxes", ["## Deadlines\n\nLocal taxes: no discount, paying by the deadlines on the yearly notice sent to each household.", `## Reminders\n\nReminders follow the first one. ${late}`, "## Office\n\nThe tax office answers on weekday mornings."]);
+    // The other page is longer than a short page, so its passage is judged alone, as before short pages were given whole.
+    const rules = " The rules of the service are posted in the office and on the town's website.".repeat(40);
+    await page("Paying fines", [`## Discount\n\nFines discount: ${late}`, `## Costs\n\nThe amount is written on the fine itself, with the postage.${rules}`, "## Office\n\nThe local police office answers on weekday mornings."]);
+    const found = await retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query: "discount" });
+    expect(found.map((x) => x.matched?.heading ?? x.heading)).toEqual(expect.arrayContaining(["Paying local taxes › Deadlines", "Paying fines › Discount"]));
+    expect(found.find((x) => x.title === "Paying local taxes")!.content).toContain(late);
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
+  /** A page of sections in a manual source; returns its document. */
+  const sectionsPage = (sourceId: string, title: string, sections: string[]) =>
+    admin("PUT", `/sources/${sourceId}/documents`, { title, url: `https://comune.example/${title.toLowerCase().replace(/ /g, "-")}`, content: `# ${title}\n\n${sections.join("\n\n")}` }, 200);
+  /** About `length` characters of words found nowhere else (`tag` apart), so no two pages are copies of each other. */
+  const filler = (tag: string, length: number) => {
+    let text = "";
+    for (let i = 0; text.length < length; i++) text += ` ${tag}${i}a ${tag}${i}b ${tag}${i}c.`;
+    return text.slice(0, length);
+  };
+
+  it("never gives less of a short page than the two passages found in it, though a long verified answer fills the room", async () => {
+    // A verified answer counts its whole text: one of several thousand characters left no room, and a short page whose
+    // two passages were found got one of them, its office's phone number lost to a lower passage of another page.
+    const answers = await admin("POST", "/sources", { name: "Long checked answers", type: "answers" }, 201);
+    const answer = "The registry office issues identity cards; the registry office fees for an identity card are paid at the registry office. ".repeat(50);
+    await admin("PUT", `/sources/${answers.id}/answers`, { question: "What are the registry office fees for an identity card?", answer }, 200);
+    const src = await admin("POST", "/sources", { name: "Registry pages", type: "manual" }, 201);
+    await sectionsPage(src.id, "Identity card", [
+      `## Description\n\n${filler("ida", 600)}`,
+      `## Fees\n\nIdentity card fees: the registry office fees are 22 euro, the registry office fees for a copy 27 euro.${filler("idb", 450)}`,
+      `## Office\n\nRegistry office fees are paid at the registry office desk, phone 035 000 0101.${filler("idc", 450)}`,
+      `## Times\n\n${filler("idd", 500)}`,
+    ]);
+    for (const n of ["a", "b", "c", "d", "e", "f"]) await sectionsPage(src.id, `Notice ${n}`, [`Registry office fees notice.${filler(`nt${n}`, 1000)}`]);
+    const found = await retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [answers.id, src.id], access: ["public"], query: "registry office fees" });
+    expect(found.find((x) => x.verified)!.content.length).toBeGreaterThan(3 * PASSAGE_MAX);
+    const text = found.map((x) => x.content).join("\n");
+    expect(text).toContain("22 euro");
+    expect(text).toContain("035 000 0101");
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+    await admin("DELETE", `/sources/${answers.id}`, undefined, 204);
+  });
+
+  it("gives every short page the passages found in it before another is given whole", async () => {
+    // Other pages' passages, given a slot each while a short page had one, took the room that page's second passage
+    // needed: its office was lost.
+    const src = await admin("POST", "/sources", { name: "Two short pages", type: "manual" }, 201);
+    const page = (name: string, tag: string, fees: string, office: string) =>
+      sectionsPage(src.id, name, [`## Description\n\n${filler(`${tag}a`, 300)}`, `## Fees\n\n${fees}${filler(`${tag}b`, 1050)}`, `## Office\n\n${office}${filler(`${tag}c`, 1050)}`, `## Times\n\n${filler(`${tag}d`, 300)}`]);
+    const fees = (n: number) => " Parking permit fees.".repeat(n);
+    await page("Library card", "lib", `Library card:${fees(5)}`, "Questions to the library desk.");
+    await page("Gym card", "gym", `Gym card:${fees(4)}`, `Gym card:${fees(3)} Paid at the sports office, phone 035 000 0202.`);
+    for (const n of ["a", "b", "c", "d", "e"]) await sectionsPage(src.id, `Bulletin ${n}`, [`Bulletin:${fees(2)}${filler(`bu${n}`, 1500)}`]);
+    const found = await retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query: "parking permit fees" });
+    expect(found.map((x) => x.title).slice(0, 2)).toEqual(["Library card", "Gym card"]);
+    expect(found.map((x) => x.content).join("\n")).toContain("035 000 0202");
+    // A page's next passage found, below other pages' passages, goes with it before another page is given whole.
+    const more = await admin("POST", "/sources", { name: "Two short pages, more found", type: "manual" }, 201);
+    const school = (name: string, tag: string, fees: string, office: string, other: number) =>
+      sectionsPage(more.id, name, [`## Description\n\n${filler(`${tag}a`, other)}`, `## Fees\n\n${fees}`, `## Office\n\n${office}`, `## Times\n\n${filler(`${tag}d`, other)}`]);
+    const meal = (n: number) => " School meal fees.".repeat(n);
+    await school("Canteen card", "can", `Canteen card:${meal(8)}${filler("canb", 130)}`, `Questions to the canteen desk about school meal fees.${filler("canc", 250)}`, 1000);
+    await school("Lunch card", "lun", `Lunch card:${meal(8)}${filler("lunb", 130)}`, `School meal fees are paid at the school office, phone 035 000 0404.${filler("lunc", 530)}`, 900);
+    for (const n of ["a", "b", "c", "d"]) await sectionsPage(more.id, `Circular ${n}`, [`Circular:${meal(2)}${filler(`ci${n}`, 1540)}`]);
+    const next = await retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [more.id], access: ["public"], query: "school meal fees" });
+    expect(next.map((x) => x.title).slice(0, 2)).toEqual(["Canteen card", "Lunch card"]);
+    expect(next.find((x) => x.title === "Lunch card")?.alsoMatched?.heading).toBe("Lunch card › Office");
+    expect(next.map((x) => x.content).join("\n")).toContain("035 000 0404");
+    await admin("DELETE", `/sources/${more.id}`, undefined, 204);
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
+  it("gives a short page's two passages one slot, and the slot freed to the next page", async () => {
+    const src = await admin("POST", "/sources", { name: "One slot", type: "manual" }, 201);
+    // Two short passages found in a page whose whole text does not fit in the room of two passages.
+    await sectionsPage(src.id, "Bus card", [
+      `## Description\n\n${filler("bsa", 1560).trim()}`,
+      "## Fees\n\nBus card fees: 15 euro.",
+      "## Office\n\nBus card fees are paid at the mobility office.",
+      `## Times\n\n${filler("bsd", 1560).trim()}`,
+    ]);
+    await sectionsPage(src.id, "Bus notice", [`Bus notice on fees.${filler("bsn", 900)}`]);
+    const found = await retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query: "bus card fees", limit: 2 });
+    expect(found.map((x) => x.title)).toEqual(["Bus card", "Bus notice"]);
+    expect(found[0]).toMatchObject({ matched: { heading: "Bus card › Fees" }, alsoMatched: { heading: "Bus card › Office" } });
+    expect(found[0]!.content).not.toContain("## Times");
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
+  it("gives a short page's passages as found when the page is cut again between the two reads of a search", async () => {
+    // The short page's passages are read in a second statement: cut again in between (new passages, a section's words
+    // changed), neither their ids nor the section found are there. The passages found are given as they are.
+    const src = await admin("POST", "/sources", { name: "Cut again", type: "manual" }, 201);
+    const doc = await sectionsPage(src.id, "Parking permit", [
+      `## Who\n\n${filler("pka", 600)}`,
+      `## Fees\n\nParking permit fees: 30 euro a year, in the old wording.${filler("pkb", 450)}`,
+      `## Office\n\nParking permit fees are paid at the mobility office, phone 035 000 0303.${filler("pkc", 450)}`,
+      `## Times\n\n${filler("pkd", 500)}`,
+    ]);
+    let cut: (() => Promise<unknown>) | null = () => sql`UPDATE chunks SET id = id || '-2', content = replace(content, 'old wording', 'new wording') WHERE document_id = ${doc.id}`;
+    const racing = new Proxy(sql, {
+      apply(target, self, args: unknown[]) {
+        const strings = args[0] as TemplateStringsArray | undefined;
+        if (!cut || !Array.isArray(strings) || !strings.join("").includes("WITH short AS")) return Reflect.apply(target, self, args);
+        const run = cut;
+        cut = null;
+        return run().then(() => Reflect.apply(target, self, args));
+      },
+    });
+    const found = await retrieve(racing, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query: "parking permit fees" });
+    expect(cut).toBeNull();
+    expect(found).toHaveLength(2);
+    expect(found.map((x) => x.matched)).toEqual([undefined, undefined]);
+    const text = found.map((x) => x.content).join("\n");
+    expect(text).toContain("in the old wording");
+    expect(text).toContain("035 000 0303");
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
   });
 
   it("keeps verified answers editable, marks them in search and lets the model follow them", async () => {

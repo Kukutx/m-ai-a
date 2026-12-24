@@ -13,6 +13,7 @@ import {
   AssistantSuggestions,
   ErrorCode,
   KNOWLEDGE_FILE_MAX_BYTES,
+  KNOWLEDGE_UPLOAD_MAX_FILES,
   type FileUploadCode,
   ApiSourceTestInput,
   ApiSourceTestResult,
@@ -36,7 +37,7 @@ import {
   HandoffState,
   InboxCounts,
   StaleFilter,
-  MessageList,
+  AdminMessageList,
   ModelAliasInfo,
   PauseWidgetInput,
   RestoreVersionInput,
@@ -50,6 +51,7 @@ import {
   VerifiedAnswerImport,
   VerifiedAnswerImportResult,
   VerifiedAnswerInput,
+  VerifiedAnswerSaved,
   Widget,
   WidgetInput,
   WidgetListQuery,
@@ -60,8 +62,9 @@ import { assertWidgetAssistant, refuseFeedsAsKnowledge, validateAssistantRefs } 
 import { getVersion, listVersions, rowAtVersion } from "../../assistants/versions.js";
 import { answerOnce, testLocale } from "../../runs/answer.js";
 import { metrics } from "../../lib/metrics.js";
-import { listTemplates } from "../../templates/assistants.js";
-import { defaultLanguage, selfTranslatingTexts } from "../../i18n/messages.js";
+import { listTemplates, templateById } from "../../templates/assistants.js";
+import { forgetSector, readSector, sectorFromTemplate } from "../../lib/sector.js";
+import { DETECTABLE_LANGUAGES, defaultLanguage, selfTranslatingTexts } from "../../i18n/messages.js";
 import { answerLanguagesProblem } from "../../i18n/answerLanguages.js";
 import { addressLanguages, LANGUAGE_FILES, LANGUAGES } from "../../i18n/languages/index.js";
 import { getAttachmentData, attachmentResponse } from "../../attachments/attachments.js";
@@ -92,6 +95,7 @@ import {
   listMessages,
   listSources,
   listWidgets,
+  pageCursor,
   readsWithHeaders,
   pauseWidget,
   resumeWidget,
@@ -111,6 +115,7 @@ import { can, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permission
 import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSyncState.js";
 import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
 import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
+import { correctedReplies, linkAnswer, replyCorrected } from "../../knowledge/answerLinks.js";
 import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
@@ -135,6 +140,8 @@ import { publicSuffixWildcard } from "../../auth/origin.js";
 import { secretOriginChanged } from "../../lib/storedSecrets.js";
 import { assertChannelReady, connectionDeps, connectionsToUnregister, registerIfStale, unregisterAll } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
+import { teamsOf } from "../../inbox/teams.js";
+import { alertRecipients } from "../../inbox/alerts.js";
 
 /** Rows left out of an imported file listed at most (all are counted). */
 const SKIPPED_LISTED = 1000;
@@ -164,7 +171,7 @@ function refuseAnswerLanguages(widget: Parameters<typeof answerLanguagesProblem>
 }
 
 /** Whether the caller sees a source's whole address: an api or suggestions source's may carry a key (seesWholeAddress). */
-const wholeAddress = (c: Context<AppEnv>, type: SourceRow["type"]) => !readsWithHeaders(type) || seesWholeAddress(c.get("actor").role);
+const wholeAddress = (c: Context<AppEnv>, type: SourceRow["type"]) => !readsWithHeaders(type) || seesWholeAddress(c.get("actor"));
 
 const AttachSource = z.object({ sourceId: z.string().min(1).max(64), changeNote: z.string().trim().max(300).optional() });
 const CreatedWidget = z.object({ widget: Widget, identitySecret: z.string(), embedSnippet: z.string() });
@@ -187,7 +194,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   const A = "Admin";
 
   /** Who saves a source, for the rules in knowledge/sources.ts. */
-  const writer = (c: Context<AppEnv>): SourceWriter => ({ tenantId: tid(c), role: c.get("actor").role, secretsKey: s.secretsKey });
+  const writer = (c: Context<AppEnv>): SourceWriter => ({ tenantId: tid(c), actor: c.get("actor"), secretsKey: s.secretsKey });
 
   const newSecret = () => `ga_whs_${randomToken(32)}`;
   const snippet = (widgetId: string) =>
@@ -196,7 +203,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   // ------------------------------------------------------------------ defaults
   route(app, {
       method: "get", path: "/v1/admin/defaults", tag: A, summary: "What new widgets and assistants start with on this installation",
-      description: "The installation's language (DEFAULT_LANGUAGE), the languages the widget has an interface for (each by its own name), a new assistant's texts in the installation's language, the refusal and handoff messages that reach each visitor in their language by themselves, and for each form of address the languages whose built-in texts change with it.",
+      description: "The installation's language (DEFAULT_LANGUAGE), the languages the widget has an interface for (each by its own name), the languages a question is recognised in (`detectable`, for a search glossary group), a new assistant's texts in the installation's language, the refusal and handoff messages that reach each visitor in their language by themselves, and for each form of address the languages whose built-in texts change with it.",
       auth: "admin", response: { status: 200, schema: AdminDefaults },
     },
     async (c) => {
@@ -208,15 +215,17 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         assistant: { greeting: own.greeting, disclaimer: own.disclaimer },
         selfTranslating: { refusal: selfTranslatingTexts("guardrailRefusal"), handoff: selfTranslatingTexts("handoff") },
         address: addressLanguages(),
+        detectable: [...DETECTABLE_LANGUAGES].sort(),
       } satisfies AdminDefaults);
     });
 
   // ---------------------------------------------------------------- assistants
   route(app, {
     method: "get", path: "/v1/admin/assistant-templates", tag: A, auth: "admin",
-    summary: "List assistant templates (customer support, online store, developer docs, IT helpdesk, HR, public services, education)",
+    summary: "List assistant templates (customer support, public services, online store, education, IT helpdesk, HR, developer docs)",
+    description: "Those written for the organization's own sector come first (1.0.59).",
     query: TemplateQuery, response: { status: 200, schema: z.array(AssistantTemplate) },
-  }, async (c, { query }) => c.json(listTemplates(query.locale)));
+  }, async (c, { query }) => c.json(listTemplates(query.locale, await readSector(sql, tid(c)))));
 
   route(app, { method: "get", path: "/v1/admin/assistants", tag: A, summary: "List assistants", auth: "admin", response: { status: 200, schema: z.array(Assistant) } },
     async (c) => c.json((await listAssistants(sql, tid(c))).map(toAssistant)));
@@ -224,7 +233,15 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, { method: "post", path: "/v1/admin/assistants", tag: A, summary: "Create an assistant", auth: "admin", body: AssistantInput, response: { status: 201, schema: Assistant } },
     async (c, { body }) => {
       await validateAssistantRefs(sql, s.models, tid(c), body);
-      return c.json(toAssistant(await createAssistant(sql, tid(c), body, { by: actorName(c), note: body.changeNote })), 201);
+      // The organization's first assistant, from a template for one sector (public-services), sets the organization's
+      // wording, unless a person chose it in Settings (1.0.55). In the same transaction, so two created at once both
+      // count as first (each sees only saved assistants); the cache is forgotten after the commit.
+      const { row, changed } = await sql.begin(async (tx) => {
+        const row = await createAssistant(tx, tid(c), body, { by: actorName(c), note: body.changeNote });
+        return { row, changed: await sectorFromTemplate(tx, tid(c), row.id, row.template_id ? templateById(row.template_id)?.sector : undefined) };
+      });
+      if (changed) forgetSector(tid(c));
+      return c.json(toAssistant(row), 201);
     });
 
   route(app, {
@@ -245,7 +262,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         base = rowAtVersion({ id: "ast_preview", tenant_id: tid(c), version: 0, created_at: now, updated_at: now } as AssistantRow, defaults, 0);
       }
       const draft = stripUndefined(body.draft);
-      await validateAssistantRefs(sql, s.models, tid(c), draft);
+      await validateAssistantRefs(sql, s.models, tid(c), draft, body.assistantId);
       const saved = assistantConfig(base);
       const style = draft.style ? updatedStyle(draft.style, saved.style) : saved.style;
       const assistant = rowAtVersion(base, { ...saved, ...draft, style }, base.version);
@@ -277,11 +294,12 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "patch", path: "/v1/admin/assistants/{id}", tag: A, summary: "Update an assistant",
       description:
-        `${REVISION_CHECK} An assistant's \`revision\` is its \`version\`: deleting a source, action, MCP server or playbook it lists also raises it, ` +
+        `${REVISION_CHECK} An assistant's \`revision\` is its \`version\`: deleting a source, action, MCP server, playbook or (1.0.56) group it lists also raises it, ` +
         "and `revision` is checked before the items the lists name. A suggestions feed that does not exist is checked first and refused on its own: " +
         "a 400 with one entry in `details` (`path`: `suggestionSources.feedSourceId`; `reason`: `unknown_feed`; `missing`). Then every source, action, " +
-        "MCP server or playbook listed that does not exist, all lists at once: a 400 with one entry per list (`path`: `sourceIds`, `actionIds`, " +
-        "`mcpServerIds` or `playbookIds`; `reason`: `unknown_source`, `unknown_action`, `unknown_mcp_server` or `unknown_playbook`; `missing`: the ids). " +
+        "MCP server, playbook or group listed that does not exist, all lists at once: a 400 with one entry per list (`path`: `sourceIds`, `actionIds`, " +
+        "`mcpServerIds`, `playbookIds` or, 1.0.56, `handoff.teamIds`; `reason`: `unknown_source`, `unknown_action`, `unknown_mcp_server`, `unknown_playbook` or `unknown_team`; `missing`: the ids). " +
+        "A group already in the saved list that no longer exists is left out instead. " +
         "A list left out is kept as saved and a list sent empty is cleared: send only the lists that changed.",
       auth: "admin", body: AssistantPatch, response: { status: 200, schema: Assistant },
     },
@@ -291,7 +309,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         const now = await getAssistant(sql, tid(c), param(c, "id"));
         if (now) refuseOlderRevision("assistant", body.revision, now.version);
       }
-      await validateAssistantRefs(sql, s.models, tid(c), body);
+      await validateAssistantRefs(sql, s.models, tid(c), body, param(c, "id"));
       const { changeNote, ...patch } = body;
       const a = await updateAssistant(sql, tid(c), param(c, "id"), stripUndefined(patch), { by: actorName(c), note: changeNote });
       if (!a) throw notFound("assistant");
@@ -412,7 +430,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   route(app, {
       method: "post", path: "/v1/admin/assistants/{id}/versions/{version}/restore", tag: A, summary: "Restore a saved configuration",
-      description: `Saves it as a new version (history is never rewritten). Knowledge sources, actions and MCP servers deleted since are left out. ${REVISION_CHECK}`,
+      description: `Saves it as a new version (history is never rewritten). Knowledge sources, actions, MCP servers, playbooks and groups deleted since are left out. ${REVISION_CHECK}`,
       auth: "admin", body: RestoreVersionInput, response: { status: 200, schema: Assistant },
     },
     async (c, { body }) => {
@@ -424,10 +442,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       if (!models.hasAlias(cfg.modelAlias)) {
         throw badRequest(`version ${n} uses the model alias "${cfg.modelAlias}", which is no longer configured`, { aliases: models.describe().map((m) => m.alias) });
       }
-      const existing = async (table: "knowledge_sources" | "actions" | "mcp_servers" | "playbooks", ids: string[]) =>
+      const existing = async (table: "knowledge_sources" | "actions" | "mcp_servers" | "playbooks" | "teams", ids: string[]) =>
         ids.length ? new Set((await sql<{ id: string }[]>`SELECT id FROM ${sql(table)} WHERE tenant_id = ${tid(c)} AND id = ANY(${ids})`).map((r) => r.id)) : new Set<string>();
-      const [srcs, acts, mcps, pbks] = await Promise.all([
+      const [srcs, acts, mcps, pbks, teams] = await Promise.all([
         existing("knowledge_sources", cfg.sourceIds), existing("actions", cfg.actionIds), existing("mcp_servers", cfg.mcpServerIds), existing("playbooks", cfg.playbookIds),
+        existing("teams", cfg.handoff.teamIds ?? []),
       ]);
       const feedId = cfg.suggestionSources.feedSourceId;
       const feedKept = !!feedId && (await existing("knowledge_sources", [feedId])).has(feedId);
@@ -438,8 +457,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         actionIds: cfg.actionIds.filter((x) => acts.has(x)),
         mcpServerIds: cfg.mcpServerIds.filter((x) => mcps.has(x)),
         playbookIds: cfg.playbookIds.filter((x) => pbks.has(x)),
+        // Limited to some groups (1.0.56): those still there, none as an empty list (never every group).
+        handoff: { ...cfg.handoff, teamIds: cfg.handoff.teamIds?.filter((x) => teams.has(x)) ?? null },
       };
-      const count = (x: typeof cfg) => x.sourceIds.length + x.actionIds.length + x.mcpServerIds.length + x.playbookIds.length;
+      const count = (x: typeof cfg) => x.sourceIds.length + x.actionIds.length + x.mcpServerIds.length + x.playbookIds.length + (x.handoff.teamIds?.length ?? 0);
       const dropped = count(cfg) - count(next) + (feedId && !feedKept ? 1 : 0);
       const note = body.note ?? `Restored version ${n}${dropped ? ` (left out ${dropped} deleted reference${dropped > 1 ? "s" : ""})` : ""}`;
       const a = await updateAssistant(sql, tid(c), param(c, "id"), { ...next, revision: body.revision }, { by: actorName(c), note });
@@ -764,7 +785,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "post", path: "/v1/admin/sources/{id}/files", tag: A, summary: "Upload files to a manual source",
       description:
-        "multipart/form-data with one or more `file` fields (PDF, DOCX, HTML, Markdown, plain text; up to 20 MB each, 25 files per request). " +
+        "multipart/form-data with one or more `file` fields (PDF, DOCX, HTML, Markdown, plain text; up to 20 MB each, 25 files and 100 MB per request). " +
         "Uploading a file with the same name replaces the earlier version.",
       auth: "admin", response: { status: 200, schema: FileUploadResult },
     },
@@ -780,7 +801,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       }
       const files = ([] as (string | File)[]).concat(form.file ?? form["file[]"] ?? []).filter((f): f is File => typeof f !== "string");
       if (!files.length) throw badRequest("no files: send them as multipart/form-data fields named \"file\"");
-      if (files.length > 25) throw badRequest("at most 25 files per request");
+      if (files.length > KNOWLEDGE_UPLOAD_MAX_FILES) throw badRequest(`at most ${KNOWLEDGE_UPLOAD_MAX_FILES} files per request`);
       const results: FileUploadResult["results"] = [];
       const failed = (name: string, code: FileUploadCode, error: string, limit?: number, pageLimits?: typeof HTML_LIMITS) =>
         results.push({ name, documentId: null, title: null, changed: false, error, code, ...(limit ? { limit } : {}), ...(pageLimits ? { pageLimits } : {}) });
@@ -892,17 +913,29 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "A question (first line; further lines are other ways people ask it) and the answer the team checked. " +
         "Assistants that read this source follow it over other sources when it answers the visitor's question. Send `id` to replace an answer. " +
         `With \`id\`: ${REVISION_CHECK} A save that changes nothing keeps the revision.`,
-      auth: "admin", body: VerifiedAnswerInput, response: { status: 200, schema: VerifiedAnswer },
+      auth: "admin", body: VerifiedAnswerInput, response: { status: 200, schema: VerifiedAnswerSaved },
     },
     async (c, { body }) => {
       const src = await answersSource(c);
       // A question copied from a visitor is masked: roles that only read configuration see answers.
-      const { fromVisitor, ...input } = body;
+      const { fromVisitor, origin, ...input } = body;
       const r = await saveAnswer(s.ingest, src, fromVisitor ? { ...input, question: redactPii(input.question), fromVisitor } : input, actorName(c));
       if (!r) throw notFound("answer");
       await setSourceStatus(sql, tid(c), src.id, "succeeded");
       await sourceChanged(sql, tid(c), src.id);
-      return c.json(r.answer);
+      if (!origin) return c.json(r.answer);
+      // What it was written for (a reply, a gap), so the console can say it is done. The answer is saved either way; a
+      // link that failed is said, so the console marks nothing and a save again tries again.
+      const linked = await linkAnswer(sql, tid(c), r.answer.id, origin).then(
+        () => true,
+        (err) => (s.log.warn({ err }, "linking a verified answer failed"), false),
+      );
+      // Whether the reply now counts as corrected; the answer and its link are stored already, so a failure here leaves
+      // it unsaid (the console reads it again) rather than reporting a save that went through as failed.
+      const corrected = !origin.messageId
+        ? undefined
+        : linked && (await replyCorrected(sql, tid(c), origin.messageId).catch((err: unknown) => (s.log.warn({ err }, "checking a corrected reply failed"), undefined)));
+      return c.json({ ...r.answer, origin: { linked, ...(corrected !== undefined ? { corrected } : {}) } } satisfies VerifiedAnswerSaved);
     });
 
   route(app, {
@@ -1021,7 +1054,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
             // Batches saved before this one stay: say how many, so the person knows that importing again finishes it.
             if (!i) throw err;
             const cause = err instanceof ApiError ? err : null;
-            if (!cause) s.log.error({ err, requestId: c.get("requestId"), path: c.req.path }, "an answers import stopped midway");
+            if (!cause) s.log.error({ err, requestId: c.get("requestId"), route: c.req.routePath }, "an answers import stopped midway");
             throw new ApiError(ErrorCode.ImportIncomplete, `the import stopped after ${i} rows were saved: import the same file again to finish`, { ...r, cause: cause?.code ?? ErrorCode.Internal }, undefined, cause?.status);
           }
           r.created += done.created;
@@ -1051,7 +1084,15 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     assistantId: z.string().max(64).optional(),
     /** Words in the title, the reason of the request or the visitor's id; or a conversation id. */
     q: z.string().trim().max(200).optional(),
+    /**
+     * 1.0.55: `mine` (the caller's groups and the general queue; 1.0.56: also what the caller handles and the requests
+     * of a group where nobody may answer), `none` (the general queue) or a group's id.
+     */
+    team: z.string().max(64).optional(),
   };
+  /** The `team` filter as the store reads it: the caller's groups and what they must not miss, the general queue, or one group. */
+  const teamsFilter = async (c: Context<AppEnv>, team: string | undefined) =>
+    !team ? undefined : team === "mine" ? { ids: await teamsOf(sql, tid(c), c.get("actor").id), none: true, caller: c.get("actor").id } : team === "none" ? { ids: [], none: true } : { ids: [team], none: false };
   const ConversationQuery = AdminPage.extend({
     handoff: HandoffState.optional(),
     /** `me`, or a console user id. */
@@ -1075,44 +1116,75 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "With `handoff=waiting`, `sort=waiting_oldest` lists the longest waiting first (by `waitingSince`), across pages. " +
         "1.0.51: `widgetId`, `assistantId` and `q` (words in the title, the request's reason or the visitor's id) narrow any list; with `handoff=waiting`, " +
         "`stale=only` keeps the requests waiting longer than the organization's `inboxStaleHours` and `stale=exclude` leaves them out. " +
-        "A person limited to some sites (`widgetScope`) gets only theirs.",
+        "A person limited to some sites (`widgetScope`) gets only theirs. 1.0.55: `team` narrows it to `mine` (the caller's groups and the general queue), `none` or one group. " +
+        "1.0.56: `mine` also has the requests the caller handles, whatever their group, and those of a group where nobody may answer, which alert everybody. " +
+        "1.0.59: `nextCursor` is a place in the list, not a conversation's id, so the next page comes also when the last conversation was deleted; an id is still accepted as `cursor`.",
       auth: "admin", query: ConversationQuery, response: { status: 200, schema: z.object({ items: z.array(AdminConversation), nextCursor: z.string().nullable() }) },
     },
     async (c, { query }) => {
       const actor = c.get("actor");
       const assigneeId = query.assignee === "me" ? actor.id : query.assignee;
       const hours = query.stale ? await staleHours(sql, tid(c)) : undefined;
-      const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, {
+      const { items, nextCursor } = await adminListConversations(sql, tid(c), query.limit, query.cursor ?? null, {
         handoff: query.handoff, assigneeId, sort: query.sort, stale: query.stale, staleHours: hours,
         widgetId: query.widgetId, assistantId: query.assistantId, q: query.q, scope: actor.widgetScope ?? null,
-        contact: can(actor.role, "conversations:reply"),
+        contact: can(actor, "conversations:reply"), teams: await teamsFilter(c, query.team),
       });
-      const items = rows.slice(0, query.limit);
-      return c.json({ items, nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null });
+      // Waiting requests, for a console user (1.0.55): whether the server alerts them about each, by the push alerts' rule.
+      if (query.handoff === "waiting" && actor.type === "user") {
+        const decided = new Map<string, Promise<boolean>>();
+        const mine = (i: (typeof items)[number]) => {
+          const key = `${i.widgetId}|${i.team?.id ?? ""}`;
+          if (!decided.has(key)) {
+            const conv = { id: i.id, tenant_id: tid(c), widget_id: i.widgetId, mode: "assistant", assignee_id: null, team_id: i.team?.id ?? null };
+            decided.set(key, alertRecipients(sql, conv).then((ids) => ids.includes(actor.id)));
+          }
+          return decided.get(key)!;
+        };
+        for (const i of items) (i as AdminConversation).alertMe = i.mode === "human" ? i.assignee?.id === actor.id : await mine(i);
+      }
+      return c.json({ items, nextCursor });
     });
 
   route(app, {
       method: "get", path: "/v1/admin/conversations/counts", tag: A, summary: "How many requests each inbox view holds",
       description:
         "1.0.51. Waiting (the unanswered ones included), unanswered (waiting longer than `staleHours`, the organization's `inboxStaleHours`), " +
-        "handled by a person, handled by the caller, closed in the last 30 days, and the waiting ones per site; with the list's `widgetId`, `assistantId` and `q`. " +
+        "handled by a person, handled by the caller, closed in the last 30 days, and the waiting ones per site; with the list's `widgetId`, `assistantId`, `q` and, 1.0.55, `team`. " +
         "A person limited to some sites counts only theirs.",
       auth: "admin", query: z.object(SiteFilter), response: { status: 200, schema: InboxCounts },
     },
     async (c, { query }) => {
       const actor = c.get("actor");
       const hours = await staleHours(sql, tid(c));
-      return c.json(await inboxCounts(sql, tid(c), actor.id, { ...query, staleHours: hours, scope: actor.widgetScope ?? null }));
+      const { team, ...rest } = query;
+      return c.json(await inboxCounts(sql, tid(c), actor.id, { ...rest, staleHours: hours, scope: actor.widgetScope ?? null, teams: await teamsFilter(c, team) }));
     });
 
-  route(app, { method: "get", path: "/v1/admin/conversations/{id}/messages", tag: A, summary: "Read a conversation", auth: "admin", query: AdminPage, response: { status: 200, schema: MessageList } },
+  route(app, { method: "get", path: "/v1/admin/conversations/{id}/messages", tag: A, summary: "Read a conversation", auth: "admin", query: AdminPage, response: { status: 200, schema: AdminMessageList } },
     async (c, { query }) => {
       const conv = await adminGetConversation(sql, tid(c), param(c, "id"));
       if (!conv) throw notFound("conversation");
       const rows = await listMessages(sql, tid(c), conv.id, query.limit + 1, query.cursor ?? null);
       const hasMore = rows.length > query.limit;
       const items = hasMore ? rows.slice(1) : rows;
-      return c.json({ items: items.map(toMessage), nextCursor: hasMore ? (items[0]?.id ?? null) : null });
+      // Replies a verified answer was saved for since (1.0.55), with the question before each (the extra row read helps).
+      const replies = items.flatMap((m) => {
+        if (m.role !== "assistant" || m.author_name) return [];
+        const at = rows.indexOf(m);
+        const asked = rows.slice(0, at).reverse().find((x) => x.role === "user");
+        return [{ id: m.id, question: asked?.content ?? null, createdAt: m.created_at, assistantId: conv.assistant_id }];
+      });
+      const corrections = await correctedReplies(sql, tid(c), replies);
+      // The address a reply went to by e-mail, as the visitor's contact: only for those who reply to visitors.
+      const contact = can(c.get("actor"), "conversations:reply");
+      const list = items.map((r) => ({
+        ...toMessage(r),
+        ...(contact && r.via === "email" && r.via_address ? { viaAddress: r.via_address } : {}),
+        ...(r.via === "email" && r.via_state ? { viaUncertain: true as const } : {}),
+      }));
+      // Only when there are some: a page with none reads as the visitor's does.
+      return c.json({ items: list, nextCursor: hasMore ? pageCursor(items[0]!) : null, ...(corrections.length ? { corrections } : {}) } satisfies AdminMessageList);
     });
 
   route(app, {

@@ -10,13 +10,13 @@ import { NEW_CONSOLE_CSP, newConsoleRoutes } from "../src/http/newConsole.js";
 
 const dir = mkdtempSync(join(tmpdir(), "console-next-"));
 mkdirSync(join(dir, "assets"));
-writeFileSync(join(dir, "index.html"), "<!doctype html><title>console</title>");
+writeFileSync(join(dir, "index.html"), '<!doctype html><html lang="it"><title>console</title></html>');
 writeFileSync(join(dir, "assets", "index-abc12345.js"), "export {}");
 writeFileSync(join(dir, "icon.svg"), "<svg/>");
 
-const appWith = (preview: boolean) => {
+const appWith = (preview: boolean, platform = false, version = "1.2.3") => {
   const app = new Hono<AppEnv>();
-  const s = { cfg: { CONSOLE_PREVIEW: preview }, log: { warn: () => {} } } as never;
+  const s = { cfg: { CONSOLE_PREVIEW: preview, CONSOLE_PREVIEW_PLATFORM: platform }, log: { warn: () => {} }, version } as never;
   newConsoleRoutes(app, s, dir, async () => "m-ai-a");
   return app;
 };
@@ -39,6 +39,20 @@ describe("new console at /console/", () => {
       expect(res.headers.get("content-security-policy")).toBe(NEW_CONSOLE_CSP);
     }
     expect((await app.request("/console")).headers.get("location")).toBe("/console/");
+  });
+
+  it("answers the same page with CONSOLE_PREVIEW=platform (who may use it is decided when its calls sign in)", async () => {
+    const app = appWith(false, true);
+    for (const path of ["/console/", "/console/assistenza", "/console/assets/index-abc12345.js"]) expect((await app.request(path)).status, path).toBe(200);
+  });
+
+  it("names the server's version on the page, and an upgrade changes the page's ETag", async () => {
+    const [before, after] = [await appWith(true).request("/console/"), await appWith(true, false, "1.2.4").request("/console/")];
+    expect(await before.text()).toContain('<html lang="it" data-console-version="1.2.3">');
+    expect(await after.text()).toContain('<html lang="it" data-console-version="1.2.4">');
+    const etag = before.headers.get("etag")!;
+    expect((await appWith(true).request("/console/", { headers: { "if-none-match": etag } })).status).toBe(304);
+    expect((await appWith(true, false, "1.2.4").request("/console/", { headers: { "if-none-match": etag } })).status).toBe(200);
   });
 
   it("serves hashed files for good and answers 404 for a missing one", async () => {

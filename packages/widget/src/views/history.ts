@@ -1,5 +1,6 @@
 /** The list of conversations (History, or the Messages tab), and what the assistant remembers about a signed-in user. */
 import type { ChatController } from "../chat/controller.js";
+import { downloadTranscript, storedMessages } from "../chat/transcript.js";
 import { I, h, loading } from "../dom.js";
 import { errorText } from "../format.js";
 import { tabsOn, type Screen } from "../state.js";
@@ -21,11 +22,13 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
   }
   s.body.replaceChildren(loading());
   try {
-    const page = await client.listConversations();
+    // Also those this tab reaches under another id (the one kept on this device, those used in the tab before), each read
+    // under its own id (Client.held).
+    const [page, held] = await Promise.all([client.listConversations(), client.heldConversations()]);
     if (nav.moves !== moves) return;
     const t = env.t;
-    // A tab that took up a conversation kept on this device lists only the visitor's kept ones and its own (see Client.listed).
-    const items = page.items.filter((c) => client.listed(c.id));
+    const own = page.items.filter((c) => client.listed(c.id));
+    const items = [...own, ...held.filter((c) => !own.some((o) => o.id === c.id))].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     if (!items.length) list.appendChild(h("div", { class: "ga-empty", text: t.noConversations }));
     for (const conv of items) {
       const open = h(
@@ -34,19 +37,55 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
         h("span", { text: conv.title || t.untitled }),
         h("small", { text: new Date(conv.updatedAt).toLocaleString(env.lang, { dateStyle: "medium", timeStyle: "short" }) }),
       );
-      open.addEventListener("click", () => void chat.load(conv.id));
-      const del = h("button", { class: "ga-icon-btn", type: "button", html: I.trash, "aria-label": t.deleteConversation, title: t.deleteConversation });
+      // Checked again when pressed: gone from this device meanwhile (another tab), it opens nothing. One under another id
+      // becomes the tab's (not while an answer is written in the one on screen).
+      open.addEventListener("click", () => {
+        if (client.isHeld(conv.id)) {
+          if (!chat.answering && client.takeUp(conv.id)) void chat.load(conv.id);
+          else if (!chat.answering) row.remove();
+        } else if (client.listed(conv.id)) void chat.load(conv.id);
+        else row.remove();
+      });
+      // Apart from the download beside it (a gap), and asked first: this one deletes on the server, for good.
+      const del = h("button", { class: "ga-icon-btn ga-history-del", type: "button", html: I.trash, "aria-label": t.deleteConversation, title: t.deleteConversation });
       const row = h("div", { class: "ga-history-item" }, open, del);
-      del.addEventListener("click", async () => {
+      const remove = async () => {
+        // Once (a press while it deletes does nothing); the focus on its button meanwhile (the notice that asked is gone).
+        if (del.getAttribute("aria-busy")) return;
+        del.setAttribute("aria-busy", "true");
+        del.focus();
         try {
           await client.deleteConversation(conv.id);
-          client.unkeep(conv.id);
+          client.gone(conv.id);
+          // The focus to the conversation after it (else before it), else the list's first button; only from this row.
+          const near = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLButtonElement>(".ga-history-open");
+          const had = row.contains((row.getRootNode() as Document | ShadowRoot).activeElement);
           row.remove();
           if (chat.conversationId === conv.id) chat.reset(false);
+          if (had && nav.view === "history") (near ?? list.querySelector<HTMLButtonElement>("button"))?.focus();
         } catch (err) {
           s.banner(errorText(env.t, err));
+        } finally {
+          del.removeAttribute("aria-busy");
         }
+      };
+      del.addEventListener("click", () => {
+        if (!del.getAttribute("aria-busy")) s.ask(t.deleteConfirm, t.deleteConversation, () => void remove(), () => del.focus());
       });
+      // Saved as a text file (1.0.55), read from the server as the chat would show it; nothing new is stored.
+      const save = h("button", { class: "ga-icon-btn", type: "button", html: I.download, "aria-label": t.download, title: t.download });
+      save.addEventListener("click", () => {
+        if (save.getAttribute("aria-busy")) return;
+        save.setAttribute("aria-busy", "true");
+        storedMessages(client, conv.id)
+          .then((messages) => {
+            downloadTranscript(env, messages, s.body);
+            s.announce(t.downloaded);
+          })
+          .catch((err: unknown) => s.banner(errorText(env.t, err)))
+          .finally(() => save.removeAttribute("aria-busy"));
+      });
+      del.before(save);
       list.appendChild(row);
     }
     s.body.replaceChildren(list);

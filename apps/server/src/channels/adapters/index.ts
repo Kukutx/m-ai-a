@@ -1,11 +1,16 @@
 /** Every channel adapter the server has. A new provider is one file next to these and one line here. */
 import type { ChannelAdapterInfo } from "@m-ai-a/protocol";
-import type { ChannelAdapter } from "../adapter.js";
+import { CHANNEL_FIELDS, type ChannelAdapter } from "../adapter.js";
+import { instagram } from "./instagram.js";
+import { messenger } from "./messenger.js";
 import { simulator } from "./simulator.js";
 import { telegram } from "./telegram.js";
 import { whatsapp } from "./whatsapp.js";
 
-export const ADAPTERS: readonly ChannelAdapter[] = [whatsapp, telegram, simulator];
+/** The adapter with the settings every channel has (CHANNEL_FIELDS) after its own. */
+const withChannelFields = (a: ChannelAdapter): ChannelAdapter => ({ ...a, fields: [...a.fields, ...CHANNEL_FIELDS] });
+
+export const ADAPTERS: readonly ChannelAdapter[] = [whatsapp, telegram, messenger, instagram, simulator].map(withChannelFields);
 
 export const adapterOf = (id: string): ChannelAdapter | null => ADAPTERS.find((a) => a.id === id) ?? null;
 

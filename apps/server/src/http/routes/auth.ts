@@ -12,7 +12,7 @@ import type { Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
-import { ConsoleLogin, ConsoleUser, ConsoleUserInput, ConsoleUserPatch, Me, PublicNameInput, SignInBrand, SsoConfig, SsoConfigInput } from "@m-ai-a/protocol";
+import { CONSOLE_KEEP_COOKIE_HEADER, ConsoleLogin, ConsoleUser, ConsoleUserInput, ConsoleUserPatch, Me, PublicNameInput, SignInBrand, SsoConfig, SsoConfigInput } from "@m-ai-a/protocol";
 import {
   createLoginCode,
   createUser,
@@ -43,24 +43,30 @@ import {
   ssoReady,
   wouldLeaveNoSsoOwner,
 } from "../../auth/localPasswords.js";
-import { authorizationUrl, completeLogin, discover, newAuthRequest, OidcError, type AuthRequest } from "../../auth/oidc.js";
+import { authorizationUrl, checkResponseIssuer, completeLogin, discover, expectedIssuer, newAuthRequest, OidcError, SSO_SETTINGS_CHANGED, type AuthRequest, type ExpectedIssuer } from "../../auth/oidc.js";
 import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
+import { isHttps, newConsoleOn } from "../../config.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
 import { readConsoleTheme } from "../../lib/consoleTheme.js";
-import { deriveKey } from "../../lib/crypto.js";
+import { cachedConsoleFrame, consoleFrameFor, frameShownTo, slotFromPath, type ReadyFrame } from "../../lib/consoleFrame.js";
+import { readVendor } from "../../lib/vendor.js";
+import { hasFirstRunName } from "../../lib/firstRunOrganization.js";
+import { deriveKey, sha256 } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
 import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { visitorNameOf } from "../../runs/handoff.js";
+import { peopleAlerts, toldOfAlerts } from "../../inbox/alertsState.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { handlerRoute } from "../handlerRoute.js";
 import { matchesEtag } from "../middleware.js";
 import { manageable } from "./accounts.js";
-import { clearSessionCookie } from "../consoleSession.js";
-import { hasLiveCookieSession } from "../../auth/cookieSession.js";
+import { clearSessionCookie, confirmWith, cookieSessionsRefused } from "../consoleSession.js";
+import { hasLiveCookieSession, type SessionMethod } from "../../auth/cookieSession.js";
 import { signIns } from "./signIn.js";
 
 /**
@@ -72,15 +78,21 @@ const STATE_COOKIE = "ga_oidc";
 const HOST_STATE_COOKIE = "__Host-ga_oidc";
 const STATE_PATH = "/auth/oidc";
 
-interface PendingLogin extends AuthRequest {
+/**
+ * A sign-in in flight, signed into its state cookie: the organization, the provider the browser was sent to, and the
+ * single sign-on settings it started with (`revision`: their `updated_at`). The callback finishes it with those
+ * settings only: saved again meanwhile, the sign-in starts over.
+ */
+interface PendingLogin extends AuthRequest, ExpectedIssuer {
   tenantId: string;
+  revision: string;
 }
 
 export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
   const stateKey = new Uint8Array(deriveKey(cfg.SECRET_KEY, "oidc-state"));
   const redirectUri = ssoRedirectUri(cfg.PUBLIC_BASE_URL);
-  const secure = cfg.PUBLIC_BASE_URL.startsWith("https://");
+  const secure = isHttps(cfg.PUBLIC_BASE_URL);
   const state = secure ? { name: HOST_STATE_COOKIE, path: "/" } : { name: STATE_COOKIE, path: STATE_PATH };
   const allowPrivate = cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS;
   const consoleUrl = (fragment: Record<string, string>) => `${cfg.PUBLIC_BASE_URL.replace(/\/+$/, "")}/admin/#/login?${new URLSearchParams(fragment)}`;
@@ -94,7 +106,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       actor_name: actor.name,
       action,
       method: c.req.method,
-      route: c.req.routePath,
+      route: handlerRoute(c),
       target_type: "users",
       target_id: actor.id,
       status: 200,
@@ -114,7 +126,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   const afterOwnerSignIn = async (c: Context<AppEnv>, tenantId: string, issuer: string, revision: Date) => {
     try {
       if (await sql.begin((tx) => ownerSignedIn(tx, tenantId, issuer, revision))) {
-        await passwordsTurnedOff(s, tenantId, c.req.routePath, {
+        await passwordsTurnedOff(s, tenantId, handlerRoute(c), {
           ip: c.get("clientAddress") ?? null,
           userAgent: c.req.header("user-agent") ?? null,
           requestId: c.get("requestId") ?? null,
@@ -123,6 +135,16 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     } catch (err) {
       s.log.error({ err }, "turning passwords off after single sign-on was set up failed");
     }
+  };
+
+  /**
+   * The frame as an organization's consoles show it: null while it is off, or when it is another organization's
+   * (frameShownTo); with the vendor's legal name for the footer.
+   */
+  const shownFrame = async (tenantId: string) => {
+    const ready: ReadyFrame = await cachedConsoleFrame(sql);
+    if (!ready.frame.enabled || !frameShownTo(ready.stored, tenantId)) return null;
+    return { ...ready.frame, legalName: (await readVendor(sql)).vendor.legalName };
   };
 
   // ------------------------------------------------------------------ public sign-in endpoints
@@ -150,7 +172,13 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       const brand = (await signInTenant(sql))?.brand ?? { ...DEFAULT_BRAND };
       const logo = logoImage(brand.logo);
       // `logo` (inline) stays for consoles that do not read logoUrl yet.
-      const body: SignInBrand = { ...brand, logoUrl: logo ? signInLogoUrl(logo) : null, language: defaultLanguage(), page: (await readSignInPage(sql)).page, theme: (await readConsoleTheme(sql)).name };
+      const body: SignInBrand = {
+        ...brand,
+        logoUrl: logo ? signInLogoUrl(logo) : null,
+        language: defaultLanguage(),
+        page: (await readSignInPage(sql)).page,
+        theme: (await readConsoleTheme(sql)).name,
+      };
       const etag = brandEtag(body);
       c.header("Cache-Control", "public, max-age=60");
       c.header("ETag", etag);
@@ -171,6 +199,30 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.body(new Uint8Array(logo.bytes), 200, { ...headers, "content-length": String(logo.bytes.byteLength) });
     });
 
+  route(app, {
+      method: "get", path: "/auth/frame/{slot}", tag: "Console sign-in", summary: "A picture of the consoles' frame",
+      description:
+        "The pictures of the frame (1.0.55) that GET /v1/admin/me points to (`brand.frame`): `background`, `background-dark`, `band-logo`, " +
+        "`band-logo-2`, `footer-logo`; 404 without one. While the frame is off, served only at the address that names the picture's version " +
+        "(`?v=`, which GET /v1/admin/settings/console-frame gives, for the settings' preview), so a frame being prepared is not published. " +
+        "Cacheable for 5 minutes; answers If-None-Match with 304. " +
+        "`v`, the picture's version in those addresses: a picture of another version is served with `cache-control: no-store`.",
+      auth: "none", response: { status: 200, description: "The picture (PNG, JPEG or WebP)", contentType: "image/*" },
+    },
+    async (c) => {
+      const slot = slotFromPath(param(c, "slot"));
+      const version = c.req.query("v") || undefined;
+      const ready = slot ? await consoleFrameFor(sql, slot, version) : null;
+      const img = slot && ready ? ready.images[slot] : null;
+      // Off: only the address of the current version, which only those who may change the frame are given.
+      if (!img || (!ready!.frame.enabled && version !== img.hash)) throw notFound("picture");
+      const headers = logoHeaders(img, false);
+      // Not the version its address names: never kept under that address.
+      if (version && version !== img.hash) headers["cache-control"] = "no-store";
+      if (matchesEtag(c.req.header("if-none-match"), headers.etag!)) return c.body(null, 304, headers);
+      return c.body(new Uint8Array(img.bytes), 200, { ...headers, "content-length": String(img.bytes.byteLength) });
+    });
+
   app.get("/auth/oidc/start", async (c) => {
     try {
       let tenantId = c.req.query("tenant")?.trim();
@@ -185,7 +237,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       ssoClientSecret(s.secretsKey, sso, s.log);
       const meta = await discover(sso.issuer, allowPrivate);
       const req = newAuthRequest();
-      const pending: PendingLogin = { ...req, tenantId };
+      const pending: PendingLogin = { ...req, ...expectedIssuer(meta), tenantId, revision: sso.updated_at.toISOString() };
       const jwt = await new SignJWT({ ...pending }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("10m").sign(stateKey);
       setCookie(c, state.name, jwt, { path: state.path, httpOnly: true, secure, sameSite: "Lax", maxAge: 600 });
       const hint = c.req.query("login_hint");
@@ -210,6 +262,13 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       return fail("the sign-in expired; try again");
     }
     if (c.req.query("state") !== pending.state) return fail("the sign-in could not be verified (state mismatch); try again");
+    // A sign-in started before the settings it ran with were kept in its state (1.0.56) starts over once.
+    if (typeof pending.issuer !== "string" || typeof pending.issParameter !== "boolean" || typeof pending.revision !== "string") return fail("the sign-in expired; try again");
+    try {
+      checkResponseIssuer(pending, c.req.queries("iss"));
+    } catch (err) {
+      return fail((err as OidcError).message);
+    }
     const idpError = c.req.query("error");
     if (idpError) return fail(`your identity provider refused the sign-in: ${(c.req.query("error_description") ?? idpError).slice(0, 200)}`);
     const code = c.req.query("code");
@@ -217,6 +276,8 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     try {
       const sso = await getSso(sql, pending.tenantId);
       if (!sso?.enabled) return fail("single sign-on is not set up for this organization");
+      // The settings the sign-in started with, or none: its code is sent only to the provider it came from.
+      if (sso.updated_at.toISOString() !== pending.revision) return fail(SSO_SETTINGS_CHANGED);
       const meta = await discover(sso.issuer, allowPrivate);
       const identity = await completeLogin(meta, {
         clientId: sso.client_id,
@@ -231,7 +292,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         await audit(c, sso.tenant_id, "auth.login-denied", { id: null, name: identity.email ?? identity.subject }, { reason: result.reason });
         return fail(result.reason);
       }
-      const browser = cfg.CONSOLE_PREVIEW && (await hasLiveCookieSession(sql, result.user.id, cfg.CONSOLE_IDLE_MINUTES));
+      const browser = newConsoleOn(cfg) && (await hasLiveCookieSession(sql, result.user.id, cfg.CONSOLE_IDLE_MINUTES));
       await audit(c, sso.tenant_id, "auth.login", { id: result.user.id, name: result.user.email }, browser ? { browserSession: true } : null);
       if (result.user.role === "owner") await afterOwnerSignIn(c, sso.tenant_id, identity.issuer, sso.updated_at);
       return c.redirect(consoleUrl({ code: await createLoginCode(sql, result.user.id) }), 302);
@@ -253,20 +314,41 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ who am I
   const A = "Admin: team";
+  /**
+   * How the provider's console opens for this caller (Me.providerConsole), null when it is not theirs or not there: with
+   * the sign-in they have, when it is in the browser's cookie already or the hand-over takes it (the same test), or with
+   * one of its own.
+   */
+  const providerConsole = async (c: Context<AppEnv>): Promise<Me["providerConsole"] | null> => {
+    const a = c.get("actor");
+    if (!a.platformRole || !newConsoleOn(cfg) || cookieSessionsRefused(cfg)) return null;
+    if (c.get("cookieSession")) return "this-sign-in";
+    const [session] = await sql<{ method: SessionMethod }[]>`SELECT method FROM console_sessions WHERE token_hash = ${sha256(c.get("consoleToken"))}`;
+    return session && confirmWith(session, await signIns(s).account(a.id)).length ? "this-sign-in" : "own-sign-in";
+  };
   route(app, { method: "get", path: "/v1/admin/me", tag: A, summary: "The caller: API key or console user, role, permissions and the console brand", auth: "admin", response: { status: 200, schema: Me } },
     async (c) => {
       const a = c.get("actor");
-      const [orgBrand, theme, signInPage, [t], [u]] = await Promise.all([
+      const [orgBrand, theme, signInPage, frame, [t], [u], [g], provider] = await Promise.all([
         readBrand(sql, a.tenantId),
         readConsoleTheme(sql),
         readSignInPage(sql),
+        shownFrame(a.tenantId),
         sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`,
         a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
+        sql<{ label: "groups" | "offices" | null; count: number; mine: number }[]>`
+          SELECT (SELECT label FROM team_settings WHERE tenant_id = ${a.tenantId}) AS label, (SELECT count(*)::int FROM teams WHERE tenant_id = ${a.tenantId}) AS count,
+            (SELECT count(*)::int FROM team_members WHERE tenant_id = ${a.tenantId} AND user_id = ${a.id}) AS mine`,
+        providerConsole(c),
       ]);
       return c.json({
-        type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId,
-        tenantName: t?.name ?? "", widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
-        brand: { ...orgBrand, theme: theme.name, page: await signInPageFor(sql, signInPage, a.tenantId) },
+        // An operator in the platform organization's own console says so, with its platform role (its permissions: GET /v1/platform/me).
+        type: a.platformRole ? "operator" : a.type, ...(a.platformRole ? { platformRole: a.platformRole } : {}), id: a.id, name: a.name, email: a.email, role: a.role, permissions: [...a.permissions], tenantId: a.tenantId,
+        tenantName: t?.name ?? "", tenantNameFromSetup: t ? await hasFirstRunName(sql, { id: a.tenantId, name: t.name }) : false, widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
+        brand: { ...orgBrand, theme: theme.name, page: signInPageFor(signInPage, a.tenantId), frame },
+        teams: { label: g?.label ?? "groups", count: g?.count ?? 0, mine: g?.mine ?? 0 },
+        // Where the new console signs in: the classic one opens the provider's console there for its staff.
+        ...(provider ? { providerConsole: provider } : {}),
       });
     });
 
@@ -293,22 +375,32 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session",
-      description: "A session in the browser's cookie (CONSOLE_PREVIEW) ends and its cookie is cleared. An admin key in Authorization is not affected.",
+      description:
+        "A session in the browser's cookie (the new console) ends in every tab and its cookie is cleared; from a tab inside a customer's console, only that " +
+        "support session ends. An admin key in Authorization is not affected. With the header `x-m-ai-a-keep-cookie: 1` (1.0.59) the session ends and " +
+        "the answer leaves the browser's cookie alone: for a sign-out asked again in the background, while someone else may have signed in.",
       auth: "admin", response: { status: 204 },
     },
     async (c) => {
       const token = c.get("consoleToken");
       if (token) await endSession(sql, token);
-      if (c.get("cookieSession")) clearSessionCookie(c, cfg);
+      if (c.get("cookieSession") && c.req.header(CONSOLE_KEEP_COOKIE_HEADER) !== "1") clearSessionCookie(c, cfg);
       return c.body(null, 204);
     });
 
   // ------------------------------------------------------------------ users
-  route(app, { method: "get", path: "/v1/admin/users", tag: A, summary: "List console users", auth: "admin", response: { status: 200, schema: z.array(ConsoleUser) } },
+  route(app, {
+      method: "get", path: "/v1/admin/users", tag: A, summary: "List console users",
+      description:
+        "`alertsOn` (1.0.56), for people who may answer requests and have signed in: whether alerts reach a device of theirs now with the console closed. " +
+        "Left out through support access, and when the server sends no alerts.",
+      auth: "admin", response: { status: 200, schema: z.array(ConsoleUser) },
+    },
     async (c) => {
       const users = await listUsers(sql, c.get("tenantId"));
       const held = await signIns(s).heldUsers(users);
-      return c.json(users.map((u) => toConsoleUser({ ...u, held: held.has(u.id) })));
+      const alerts = toldOfAlerts(c.get("actor")) ? await peopleAlerts({ sql, cfg, key: s.secretsKey, log: s.log }, c.get("tenantId")) : null;
+      return c.json(users.map((u) => ({ ...toConsoleUser({ ...u, held: held.has(u.id) }), ...(u.last_login_at && alerts?.has(u.id) ? { alertsOn: alerts.get(u.id)! } : {}) })));
     });
 
   route(app, {
@@ -319,7 +411,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: ConsoleUserInput, response: { status: 201, schema: ConsoleUser },
     },
     async (c, { body }) => {
-      if (!canManageRole(c.get("actor").role, body.role)) throw forbidden("only owners can add owners");
+      if (!canManageRole(c.get("actor"), body.role)) throw forbidden("only owners can add owners");
       if (body.widgetScope && !scopable(body.role)) throw scopeRefused(body.role);
       const widgetScope = await knownSites(c.get("tenantId"), body.widgetScope);
       const u = await createUser(sql, c.get("tenantId"), { ...body, widgetScope });
@@ -353,7 +445,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const u = await manageable(c, sql);
-      if (body.role && !canManageRole(c.get("actor").role, body.role)) throw forbidden("only owners can grant the owner role");
+      if (body.role && !canManageRole(c.get("actor"), body.role)) throw forbidden("only owners can grant the owner role");
       const tenantId = c.get("tenantId");
       const widgetScope = await knownSites(tenantId, body.widgetScope);
       const updated = await sql.begin(async (tx) => {
@@ -362,7 +454,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         const now = await getUser(tx, tenantId, u.id);
         if (!now) throw notFound("user");
         // The role read before the lock may have changed meanwhile (promoted to owner).
-        if (!canManageRole(c.get("actor").role, now.role)) throw forbidden("only owners can manage owners");
+        if (!canManageRole(c.get("actor"), now.role)) throw forbidden("only owners can manage owners");
         const next = { role: body.role ?? now.role, disabled: body.disabled ?? now.disabled };
         // A site limit only for roles that change no settings. One already stored stays, unused while the role reaches
         // every site anyway: a person made admin for a while and then agent again keeps their sites, not every site.
@@ -391,7 +483,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       await sql.begin(async (tx) => {
         await lockTenantUsers(tx, tenantId);
         const now = await getUser(tx, tenantId, u.id);
-        if (now && !canManageRole(c.get("actor").role, now.role)) throw forbidden("only owners can manage owners");
+        if (now && !canManageRole(c.get("actor"), now.role)) throw forbidden("only owners can manage owners");
         if (now && (await wouldRemoveLastOwner(tx, now, null))) throw conflictBecause(LAST_OWNER, "last_owner");
         if (now && (await wouldLeaveNoSsoOwner(tx, tenantId, now.id, null))) throw lastSsoOwnerRefusal();
         await deleteUser(tx, tenantId, u.id);
@@ -426,7 +518,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       // Checked before the provider is called, and again under the lock when saving.
       const ownerChanges = async (tx: Parameters<typeof getSso>[0]) => {
         const [action] = ssoChanges(await getSso(tx, tenantId), { ...body, issuer });
-        if (action) requireOwner(c.get("actor").role, action);
+        if (action) requireOwner(c.get("actor"), action);
       };
       await ownerChanges(sql);
       try {

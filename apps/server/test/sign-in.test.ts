@@ -61,6 +61,14 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
     return r;
   };
   const failureBody = (r: { body: any }) => ({ code: r.body.error.code, message: r.body.error.message, details: r.body.error.details });
+  /**
+   * The count of an e-mail's failures starts again on the clock's hour (signIn.ts, attempt): less than `seconds` before
+   * one, this waits until it has passed, so a test that needs the count whole never has the hour inside it.
+   */
+  const clearOfTheHour = async (seconds: number) => {
+    const [r] = await t.sql<{ left: number }[]>`SELECT extract(epoch FROM date_trunc('hour', now()) + interval '1 hour' - now())::float8 AS left`;
+    if (r!.left < seconds) await new Promise((res) => setTimeout(res, r!.left * 1000 + 250));
+  };
   const audits = (userId: string, action: string) =>
     t.sql<{ changes: any; ip: string | null }[]>`SELECT changes, ip FROM audit_log WHERE target_id = ${userId} AND action = ${action} ORDER BY id`;
 
@@ -537,6 +545,17 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       expect(r.body.error.details.organizations.map((o: { name: string }) => o.name).sort()).toEqual(["Acme", "Beta"]);
       const again = await signIn(email, PW);
       expect(again.body.error.details.organizations.map((o: { id: string }) => o.id).sort()).toEqual([t.tenantId, beta].sort());
+      // One that still has the setup's name is named as the console is; two that would read the same keep their own.
+      const names = async () => (await signIn(email, PW)).body.error.details.organizations.map((o: { name: string }) => o.name).sort();
+      await t.sql`UPDATE tenants SET name = 'Default' WHERE id = ${t.tenantId}`;
+      try {
+        expect(await names()).toEqual(["Beta", "M-AI-A"]);
+        await t.sql`UPDATE tenants SET name = 'M-AI-A' WHERE id = ${beta}`;
+        expect(await names()).toEqual(["Default", "M-AI-A"]);
+      } finally {
+        await t.sql`UPDATE tenants SET name = 'Acme' WHERE id = ${t.tenantId}`;
+        await t.sql`UPDATE tenants SET name = 'Beta' WHERE id = ${beta}`;
+      }
       expect(JSON.stringify((await signIn(email, "no password of theirs at all 42")).body)).not.toContain("Beta");
       expect((await signIn(email, PW, ip(), beta)).body).toMatchObject({ next: "done", user: { id: b.id } });
       // Where one of the accounts has a second factor, the password alone learns nothing about the organizations, not
@@ -781,6 +800,7 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
     });
 
     it("slows every address to one try a minute after 100 failures in an hour, without locking anyone out", async () => {
+      await clearOfTheHour(30);
       const u = await account("editor");
       for (let addr = 0; addr < 12; addr++) {
         const a = ip();
@@ -792,13 +812,18 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       expect((await signIn(u.email, PW, c)).status).toBe(401);
       // Not a lock: another address's one try with the right password signs in.
       expect((await signIn(u.email, PW, ip())).body.next).toBe("done");
-      // One try a minute means one: two at the same moment from a new address, one gets through.
+      // One try a minute means one: of two at the same moment from a new address, one is checked and the other refused
+      // unchecked (only a checked one is in the log). Wrong passwords: a right one would end the address's wait at once.
+      const checked = async () => (await audits(u.id, "auth.login-denied")).length;
+      const before = await checked();
       const d = ip();
-      const both = await Promise.all([t.auth("/auth/password", { email: u.email, password: PW }, { ip: d }), t.auth("/auth/password", { email: u.email, password: PW }, { ip: d })]);
-      expect(both.map((r) => r.status).sort()).toEqual([200, 401]);
+      const both = await Promise.all([1, 2].map(() => t.auth("/auth/password", { email: u.email, password: OTHER }, { ip: d })));
+      await backgroundIdle();
+      expect(both.map((r) => r.status)).toEqual([401, 401]);
+      expect((await checked()) - before).toBe(1);
       expect((await audits(u.id, "auth.locked")).map((x) => x.changes)).toContainEqual({ cause: "password", slowDown: true });
       expect((await t.admin("GET", "/users")).body.find((x: { id: string }) => x.id === u.id).signInHeld).toBe(true);
-    });
+    }, 60_000);
 
     it("tells the account's owner by e-mail, at most once a day, and never an unknown, disabled or password-less address", async () => {
       const u = await account("editor");
@@ -866,10 +891,14 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       const token = linkOf(t.mail.to(u.email)[0]!.text)!;
       let release!: () => void;
       const released = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => (locked = r));
       const holder = t.sql.begin(async (tx) => {
         await tx`SELECT 1 FROM console_password_links WHERE user_id = ${u.id} FOR UPDATE`;
+        locked();
         await released;
       });
+      await isLocked;
       const one = t.auth("/auth/password-link", { token, password: PW }, { ip: ip() });
       const two = t.auth("/auth/password-link", { token, password: OTHER }, { ip: ip() });
       try {
@@ -932,12 +961,16 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
         const token = new URL(url.replace("#/set-password", "set-password")).searchParams.get("token")!;
         let release!: () => void;
         const released = new Promise<void>((r) => (release = r));
+        let locked!: () => void;
+        const isLocked = new Promise<void>((r) => (locked = r));
         const holder = t.sql.begin(async (tx) => {
           await tx`SELECT 1 FROM console_users WHERE id = ${u.id} FOR UPDATE`;
+          locked();
           await released;
           if (change === "disabled") await tx`UPDATE console_users SET disabled = true WHERE id = ${u.id}`;
           else await tx`UPDATE tenants SET local_passwords = false WHERE id = ${t.tenantId}`;
         });
+        await isLocked;
         const r = t.auth("/auth/password-link", { token, password: PW }, { ip: ip() });
         try {
           await lockWaiters(t.sql, 1);

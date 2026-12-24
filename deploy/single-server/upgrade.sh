@@ -38,6 +38,11 @@ addenv() {
   [ ! -s .env ] || [ -z "$(tail -c1 .env)" ] || echo >> .env
   printf '%s=%s\n' "$1" "$2" >> .env
 }
+# The command the console shows with a newer version (1.0.55), {version} replaced by it: written only for a folder path
+# with no character a shell or .env would read otherwise. Quoted: backup.sh reads .env as shell, and Docker Compose
+# takes the quotes off.
+if [[ $PWD =~ ^/[A-Za-z0-9._/-]+$ ]] && ! grep -q '^UPDATE_COMMAND=' .env; then addenv UPDATE_COMMAND "'sudo $PWD/upgrade.sh {version}'"; fi
+
 # The version line, M_AI_A_VERSION.
 setversion() {
   if grep -q '^M_AI_A_VERSION=' .env; then

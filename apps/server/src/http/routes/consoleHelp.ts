@@ -1,0 +1,134 @@
+/**
+ * The console's help assistant (questions about using the console, answered from the user guide shipped with this
+ * version) and its update notice (the notes for customers of the version installed, once per person). Every signed-in
+ * console user and admin key may use both: they read nothing of the organisation's data.
+ */
+import { existsSync } from "node:fs";
+import type { Context, Hono } from "hono";
+import { ErrorCode, HelpAnswer, HelpQuestion, HelpSearchQuery, HelpSearchResult, WhatsNew, WhatsNewSeen } from "@m-ai-a/protocol";
+import { answerHelp } from "../../help/answer.js";
+import { loadGuide, parseNotes, resolveGuideDir, searchGuide, unseenNotes, type Guide, type VersionNotes } from "../../help/guide.js";
+import { ApiError, badRequest } from "../../lib/errors.js";
+import { route } from "../define.js";
+import type { AppEnv, Services } from "../env.js";
+
+/** The longest a written answer may take (local models can be slow); the panel shows the guide's parts meanwhile. */
+const ANSWER_TIMEOUT_MS = 45_000;
+/** Questions and searches per person per minute (the organisation's written answers per day: HELP_ANSWERS_PER_DAY_TENANT). */
+const ASKS_PER_MINUTE = 20;
+const SEARCHES_PER_MINUTE = 120;
+const DAY_SECONDS = 86_400;
+
+export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
+  const { sql } = s;
+  // Found at start (said once in the log when missing); read once, on first use: the guide is the installed version's
+  // and does not change while it runs.
+  const dir = resolveGuideDir(s.cfg.GUIDE_DIR);
+  if (!dir || !existsSync(dir))
+    s.log.warn({ dir: s.cfg.GUIDE_DIR ?? null }, "user guide not found: the console's help finds nothing in it and no notice of what changed shows (set GUIDE_DIR)");
+  let guide: Guide | null = null;
+  let notes: VersionNotes[] | null = null;
+  const theGuide = (): Guide => (guide ??= loadGuide(dir));
+  const allNotes = (): VersionNotes[] => (notes ??= parseNotes(theGuide().notes ?? ""));
+  const who = (c: Context<AppEnv>) => {
+    const a = c.get("actor");
+    return { a, key: `${a.type}:${a.id}` };
+  };
+
+  const H = "Admin: console help";
+  route(app, {
+      method: "post", path: "/v1/admin/help/search", tag: H, summary: "Search the user guide",
+      description:
+        "The parts of the user guide shipped with this version that best fit `q`, best first (a keyword search, no model). " +
+        "`lang`: the console's language (the guide in it, else in English); `page`: the title of the console page open, " +
+        "whose words count a little. A POST, so the question is in no address a proxy's log keeps; it changes nothing and " +
+        "is not recorded in the audit log. Any signed-in console user or admin key.",
+      auth: "admin", body: HelpSearchQuery, response: { status: 200, schema: HelpSearchResult },
+    },
+    async (c, { body: query }) => {
+      await s.limiter.hit(`console-help-search:${who(c).key}`, SEARCHES_PER_MINUTE, 60);
+      const hits = searchGuide(theGuide(), query.q, query.lang, { page: query.page ?? null, limit: 6 });
+      return c.json({ parts: hits.map((h) => h.section) } satisfies HelpSearchResult);
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/help/ask", tag: H, summary: "Ask the console's help assistant",
+      description:
+        "Searches the user guide and, when a part fits, asks the organisation's own model connection (Models; never the " +
+        "server's own models) to answer from those parts only, in `lang`, citing them as [1], [2]… (`sources`). Without a " +
+        "connection that answers, `answer` is null with `reason` (`no_model`, `timeout`, `failed`, `empty`) and `more` holds " +
+        "the parts found; `no_match` when nothing in the guide fits; `not_in_guide` when the model's answer cites none of " +
+        "the parts (it is not given); `limit` past the organisation's written answers for the day (HELP_ANSWERS_PER_DAY_TENANT). " +
+        "The question is not stored (the audit log keeps who asked and when); the call's tokens count in Usage like other " +
+        "calls outside conversations.",
+      auth: "admin", body: HelpQuestion, response: { status: 200, schema: HelpAnswer },
+    },
+    async (c, { body }) => {
+      const { a, key } = who(c);
+      await s.limiter.hit(`console-help-ask:${key}`, ASKS_PER_MINUTE, 60);
+      // Counted only when the model is about to be called: a question the guide has nothing on costs nothing.
+      const mayAnswer = async (): Promise<boolean> => {
+        try {
+          await s.limiter.consume(`console-help-answers:${a.tenantId}`, 1, s.cfg.HELP_ANSWERS_PER_DAY_TENANT, DAY_SECONDS);
+          return true;
+        } catch (err) {
+          if (err instanceof ApiError && err.code === ErrorCode.RateLimited) return false;
+          throw err;
+        }
+      };
+      const r = await answerHelp(theGuide(), s.models.forTenant(a.tenantId).ownConnections(), { question: body.question, lang: body.lang, page: body.page ?? null }, {
+        timeoutMs: ANSWER_TIMEOUT_MS,
+        signal: c.req.raw.signal,
+        mayAnswer,
+      });
+      const out: HelpAnswer = r.answer === null ? { answer: null, reason: r.reason, sources: [], more: r.more } : { answer: r.answer, reason: null, sources: r.sources, more: r.more };
+      return c.json(out);
+    });
+
+  const ME = "Admin: my account";
+  const seenOf = async (c: Context<AppEnv>): Promise<string | null> => {
+    const a = c.get("actor");
+    const rows =
+      a.type === "user"
+        ? await sql<{ v: string | null }[]>`SELECT notes_seen_version AS v FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}`
+        : await sql<{ v: string | null }[]>`SELECT notes_seen_version AS v FROM admin_keys WHERE tenant_id = ${a.tenantId} AND id = ${a.id}`;
+    return rows[0]?.v ?? null;
+  };
+
+  route(app, {
+      method: "get", path: "/v1/admin/me/whats-new", tag: ME, summary: "What changed in the version installed",
+      description:
+        "The notes for customers of the version the server runs (`current`, from the user guide's «Novità per i clienti», in " +
+        "Italian; what to do before upgrading left out) and those the caller has not marked as seen (`unseen`): the console " +
+        "shows them once per person and version, on any device.",
+      auth: "admin", response: { status: 200, schema: WhatsNew },
+    },
+    async (c) => {
+      const all = allNotes();
+      const body: WhatsNew = { version: s.version, current: all.find((v) => v.version === s.version) ?? null, unseen: unseenNotes(all, s.version, await seenOf(c)) };
+      c.header("Cache-Control", "no-store");
+      return c.json(body);
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/me/whats-new/seen", tag: ME, summary: "Mark the version's notes as seen",
+      description:
+        "Stored with the account (or the admin key), so the notice does not come back on another device. Only the version " +
+        "the server runs (`400`, `reason: not_running` otherwise); an older one never replaces a newer one already stored.",
+      auth: "admin", body: WhatsNewSeen, response: { status: 204 },
+    },
+    async (c, { body }) => {
+      if (body.version !== s.version) throw badRequest("only the notes of the version the server runs can be marked as seen", { reason: "not_running", version: s.version });
+      const a = c.get("actor");
+      // A newer version stored by a newer server during an upgrade (two versions side by side) is kept.
+      if (a.type === "user")
+        await sql`UPDATE console_users SET notes_seen_version = ${body.version}
+                  WHERE tenant_id = ${a.tenantId} AND id = ${a.id}
+                    AND (notes_seen_version IS NULL OR string_to_array(notes_seen_version, '.')::int[] < string_to_array(${body.version}, '.')::int[])`;
+      else
+        await sql`UPDATE admin_keys SET notes_seen_version = ${body.version}
+                  WHERE tenant_id = ${a.tenantId} AND id = ${a.id}
+                    AND (notes_seen_version IS NULL OR string_to_array(notes_seen_version, '.')::int[] < string_to_array(${body.version}, '.')::int[])`;
+      return c.body(null, 204);
+    });
+}

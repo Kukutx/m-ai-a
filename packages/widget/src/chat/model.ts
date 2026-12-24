@@ -4,17 +4,60 @@ import type { Citation, Message } from "@m-ai-a/protocol";
 export interface ToolChip {
   callId: string;
   title: string;
-  /** `stopped`: still under way or waiting when the answer was stopped (not done). */
-  state: "running" | "waiting" | "done" | "error" | "declined" | "stopped";
+  /** `stopped`: still under way or waiting when the answer was stopped (not done). `unknown`: it may have been done or not. */
+  state: "running" | "waiting" | "done" | "error" | "declined" | "stopped" | "unknown";
 }
 
-/** The texts of the card that asks whether the visitor wants a person (1.0.47), in the visitor's language. */
+/**
+ * The texts of the card that asks whether the visitor wants a person (1.0.47), in the visitor's language; while nobody
+ * from the team can answer (1.0.54), that line and what the card offers instead, and from a run the office's contacts'
+ * names in that language (see the run event handoff.proposed).
+ */
 export interface ProposalTexts {
   question: string;
   line: string;
   yes: string;
   no: string;
   lang?: string;
+  availability?: string;
+  away?: string;
+  leave?: string;
+  stay?: string;
+  leaveNote?: string;
+  contacts?: ContactNames;
+  /** The groups the visitor may write to (1.0.55), the one proposed, and the card's words for them. */
+  teams?: TeamChoice[];
+  proposedTeamId?: string | null;
+  teamTexts?: TeamWords;
+  /** Only the card that changes the group a request went to by itself (1.0.56): the words of the button that opens it. */
+  label?: string;
+  /** The card naming one group (1.0.56): the card with every group, for a visitor who wants another one before saying Yes, and its button's words. */
+  change?: ProposalTexts;
+  changeLabel?: string;
+}
+
+/** A group on the card (1.0.55): `open`, whether someone of it can answer now. */
+export interface TeamChoice {
+  id: string;
+  name: string;
+  open: boolean;
+}
+
+/** The card's words for groups (1.0.55): the line over them, the proposed one's mark, a closed one's, and the general queue; `back` (1.0.56): when each closed one is back, by its name. */
+export interface TeamWords {
+  pick: string;
+  suggested: string;
+  unavailable: string;
+  any: string;
+  back?: Record<string, string>;
+}
+
+/** The words of the office's contacts (1.0.54): the contact page, a phone call, an e-mail, a link that opens a new tab. */
+export interface ContactNames {
+  page: string;
+  call: string;
+  mail: string;
+  newTab: string;
 }
 
 /**
@@ -28,8 +71,11 @@ export interface Proposal {
   focus?: boolean;
   /** Opened with a pointer: keeps screen-reader/Esc focus without drawing a card outline. */
   quiet?: boolean;
-  said?: "y" | "n" | undefined;
+  /** `l`: Yes to the card while nobody from the team could answer (1.0.54), the request left for the team. */
+  said?: "y" | "n" | "l" | undefined;
   texts?: ProposalTexts;
+  /** The group chosen on it is no longer offered (1.0.55): the person button's card again, with the groups of now, says so. */
+  gone?: boolean;
 }
 
 export interface ViewMessage {
@@ -46,12 +92,17 @@ export interface ViewMessage {
   error: string | null;
   /** user text to resend when retrying a failed answer */
   retryText?: string;
+  /** The key its question was sent with, when what became of it is not known: asked again with it, the server answers once. */
+  retryKey?: string;
   /** The question's images and files, sent again with it on a retry. */
   retryFiles?: PendingFile[];
   suggestions: string[];
   tools: ToolChip[];
-  confirm: { runId: string; callId: string; title: string; input: Record<string, unknown>; busy: boolean } | null;
+  /** A step waiting for the visitor's approval; `labels`: its arguments as the tool's schema titles them (1.0.55). */
+  confirm: { runId: string; callId: string; title: string; note?: string | undefined; input: Record<string, unknown>; labels?: Record<string, string> | undefined; busy: boolean } | null;
   handoff: Handoff | null;
+  /** The language an answer is written in, as the server stored it (Message.lang, 1.0.55); absent: the panel's. */
+  lang?: string | undefined;
   /** Name of the person on the team who wrote this message (null = the AI assistant). */
   author?: string | null;
   /** Images and files on a user message: local (just sent) or stored attachments loaded on demand. */
@@ -64,6 +115,8 @@ export interface ViewMessage {
   quotes?: boolean;
   /** Its stream is down: the browser is offline or reconnects keep failing. */
   offline?: boolean;
+  /** No words for a while (SLOW_MS): the visitor is told that it is still waited for. */
+  slow?: boolean;
   /** Stopped by a pause of the widget: the pause's notice and links under it, until the server takes a question again. */
   paused?: boolean;
   /** A question the server refused because the widget is paused: shown as not sent, its text back in the box, until the next one is sent. */
@@ -72,6 +125,8 @@ export interface ViewMessage {
   proposal?: Proposal | null;
   /** A notice followed by the office's contacts from the settings (a wait that ended at its limit, 1.0.47). */
   contacts?: boolean;
+  /** A notice that the team closed the request (1.0.55): the conversation is over, in whatever language it was said. */
+  resolved?: boolean;
 }
 
 /**
@@ -85,16 +140,34 @@ export interface Handoff {
   lead?: { text: string; lang: string };
   /** Not passed on to the team (outside operator hours, 1.0.49): the message is followed by the office's contacts. */
   recorded?: boolean;
+  /** Passed on while nobody from the team could answer (1.0.54): the leave-a-contact form follows, when on. */
+  available?: boolean;
+  /**
+   * The chosen group's phone and e-mail (1.0.55), while nobody of it can answer: shown in place of the assistant's, each
+   * one it lacks the assistant's (`url` is its page already).
+   */
+  contacts?: { phone: string | null; email: string | null };
+  /** The group chosen on the card that asked (1.0.55; null: none): a contact left under it goes there too. Absent: no card with groups. */
+  team?: string | null;
+  /** The request went to a group by itself (1.0.56): the card to change it, while nobody has taken it. */
+  change?: ProposalTexts | undefined;
 }
 
-/** The handoff as the server sent it: only the parts it has. */
-export const handoffOf = (r: Handoff): Handoff => ({
+/** The handoff as the server sent it: only the parts it has; `team`, the group it was asked for on a card with groups. */
+export const handoffOf = (r: Omit<Handoff, "team">, team?: string | null): Handoff => ({
   message: r.message,
   url: r.url,
   ...(r.lang ? { lang: r.lang } : {}),
   ...(r.lead ? { lead: r.lead } : {}),
   ...(r.recorded === false ? { recorded: false } : {}),
+  ...(r.available === false ? { available: false } : {}),
+  ...(r.contacts ? { contacts: { phone: r.contacts.phone ?? null, email: r.contacts.email ?? null } } : {}),
+  ...(team !== undefined ? { team } : {}),
+  change: r.change,
 });
+
+/** The visitor's language in a request's notice (1.0.54): its line before a text in another language, else its text's. */
+export const langOf = (ho?: Handoff | null) => ho?.lead?.lang ?? ho?.lang;
 
 /** A text shown or read out, with its language when the server gave one. */
 export interface Part {
@@ -186,6 +259,7 @@ export function fromMessage(m: Message): ViewMessage {
     createdAt: m.createdAt,
     runId: m.status === "streaming" ? ((m as Message & Extra).runId ?? null) : null,
     quotes: quotesOnly(m),
+    ...(m.lang ? { lang: m.lang } : {}),
     // Past until the conversation's state says it is still open (Human.offers).
     ...(m.handoffProposed ? { proposal: { open: false } } : {}),
   });

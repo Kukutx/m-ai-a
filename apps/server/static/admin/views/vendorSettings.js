@@ -1,7 +1,8 @@
 // ------------------------------------------------------------------ settings: vendor details (one set for the installation)
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, notice, helpLine } from "../lib/ui.js";
-import { field, narrow, row, setHint } from "../lib/form.js";
+import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h } from "../lib/ui.js";
+import { field, narrow, row, saveBar, setHint } from "../lib/form.js";
+import { readout } from "../lib/readout.js";
 
 /** A country by its name in the console's language (the code when the browser has no name for it). */
 function countryName(code) {
@@ -15,20 +16,21 @@ function countryName(code) {
 /** Who supplies and runs this installation (GET/PATCH /settings/vendor); read-only when a platform operator sets it. */
 export function vendorCard(view) {
   const v = view.vendor;
-  const ro = !view.editable;
-  const text = (name, max, placeholder) => h("input", { name, value: v[name] ?? "", maxlength: max, readonly: ro, placeholder });
+  if (!view.editable) return vendorReadout(view);
+  const text = (name, max, placeholder) => h("input", { name, value: v[name] ?? "", maxlength: max, placeholder });
   const f = {
     legalName: text("legalName", 200, tx("e.g. Example S.r.l.")),
-    address: text("address", 500, tx("e.g. {0}", tx("Street, postcode, town, country"))),
+    // Its form in the hint, whole on a phone too, where a placeholder is cut: no placeholder to say it again.
+    address: text("address", 500),
     privacyContact: text("privacyContact", 300, tx("e.g. dpo@example.com")),
     securityContact: text("securityContact", 300, tx("e.g. {0}", "security@example.com")),
-    supportPeriodMonths: h("input", { name: "supportPeriodMonths", type: "number", min: 1, max: 600, step: 1, inputmode: "numeric", value: v.supportPeriodMonths ?? "", readonly: ro }),
+    supportPeriodMonths: h("input", { name: "supportPeriodMonths", type: "number", min: 1, max: 600, step: 1, inputmode: "numeric", value: v.supportPeriodMonths ?? "" }),
     // Its hint says what it can be: no placeholder to say it again.
     hostingProvider: text("hostingProvider", 200),
     // The server's list, each marked when in the EU, by name in the console's language.
     hostingCountry: h(
       "select",
-      { name: "hostingCountry", disabled: ro },
+      { name: "hostingCountry" },
       h("option", { value: "", text: tx("Not set") }),
       [...view.countries]
         .map((c) => ({ ...c, name: countryName(c.code) }))
@@ -78,15 +80,22 @@ export function vendorCard(view) {
             });
             done();
             showSaved(next);
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            actions.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
     },
-    helpLine(tx("Who supplies and runs this installation, for privacy and tender documents."), tx("One set for the whole server. Leave a field empty until you know it."), "muted"),
-    ro ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
-    row(field(tx("Legal name"), f.legalName), field(tx("Registered address"), f.address)),
+    // The form has no «(optional)» marks (data-all-optional): said once, in sight, under what the form is for (GOV.UK),
+    // the two lines together as a help line and its text.
+    h(
+      "div",
+      { class: "help-block" },
+      h("p", { class: "muted", text: tx("Who supplies and runs this installation, for privacy and tender documents.") }),
+      h("p", { class: "muted small help-text", text: tx("Every field is optional: leave one empty until you know it. One set for the whole server.") }),
+    ),
+    row(field(tx("Legal name"), f.legalName), field(tx("Registered address"), f.address, tx("Street, postcode, town, country."))),
     row(
       field(tx("Data protection officer or privacy contact"), f.privacyContact, tx("A name, an e-mail address or a page.")),
       field(tx("Security contact"), f.securityContact, tx("An e-mail address or an https:// page where people report a vulnerability. Published in security.txt and on the page /security.")),
@@ -95,10 +104,34 @@ export function vendorCard(view) {
     row(field(tx("Hosting provider"), f.hostingProvider, tx("Who hosts the server: a cloud provider, a data centre or the organization itself.")), countryField),
     narrow(field(tx("Support period (months)"), f.supportPeriodMonths, tx("Security updates for each version."))),
     saved,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const actions = saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(actions.el);
   const done = guardUnsaved(form);
   // A named region, so assistive technology (and tests) find it by its title.
   return h("section", { class: "card set-vendor", "aria-labelledby": "vendor-title" }, h("h2", { id: "vendor-title", text: tx("Vendor details") }), form);
+}
+
+/** The vendor details as text, where the operator of the server sets them: what each says, the empty ones left out. */
+function vendorReadout(view) {
+  const v = view.vendor;
+  const country = view.countries.find((c) => c.code === v.hostingCountry);
+  const saved = h("p", { class: "muted small", hidden: !view.updatedAt, text: !view.updatedAt ? "" : view.updatedBy ? tx("Last saved by {0} on {1}.", view.updatedBy, fmtDate(view.updatedAt)) : tx("Last saved on {0}.", fmtDate(view.updatedAt)) });
+  return h(
+    "section",
+    { class: "card set-vendor", "aria-labelledby": "vendor-title" },
+    h("h2", { id: "vendor-title", text: tx("Vendor details") }),
+    h("p", { class: "muted", text: tx("Who supplies and runs this installation, for privacy and tender documents.") }),
+    h("p", { class: "notice small", text: tx("Set by the operator of this server.") }),
+    readout([
+      [tx("Legal name"), v.legalName],
+      [tx("Registered address"), v.address],
+      [tx("Data protection officer or privacy contact"), v.privacyContact],
+      [tx("Security contact"), v.securityContact],
+      [tx("Hosting provider"), v.hostingProvider],
+      [tx("Hosting country"), country ? (country.eu ? `${countryName(country.code)} · ${tx("EU")}` : countryName(country.code)) : v.hostingCountry],
+      [tx("Support period (months)"), v.supportPeriodMonths ? String(v.supportPeriodMonths) : null],
+    ]),
+    saved,
+  );
 }

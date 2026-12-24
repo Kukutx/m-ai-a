@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { allowConsoleError, expect, expectAccessible, openCategory, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const { cachedTools } = await import(pathToFileURL(join(import.meta.dirname, "..", "apps", "server", "dist", "mcp", "client.js")).href);
@@ -293,6 +294,7 @@ test("the assistant form counts the tools in use and those waiting for approval"
     await signInAs(page, "admin");
     const form = async (go = true, name = "Help desk") => {
       if (go) await openPage(page, "assistants");
+      await openRow(page.locator("section.page:not(.pending) tbody tr").first());
       await page.getByRole("button", { name: "Edit" }).first().click();
       const dialog = page.locator("dialog[open]");
       await openCategory(page, "Tools");
@@ -402,7 +404,8 @@ test("approving all waiting tools works past the most one request may name", asy
   try {
     await signInAs(page, "admin");
     await openPage(page, "mcp");
-    await page.getByRole("row", { name: /Help desk/ }).getByRole("button", { name: "Tools" }).click();
+    // By its whole name: with this many tools the row has «200 more · Tools of Help desk» as well.
+    await page.getByRole("row", { name: /Help desk/ }).getByRole("button", { name: "Tools", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Tools of Help desk" });
     await dialog.getByRole("button", { name: "Approve all 205 waiting" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Approve all", exact: true }).click();
@@ -463,9 +466,11 @@ test("Tools and Edit clicked while the server is slow open one dialog, the one a
     // A dialog that needs no read opens while the tools are read (Remove asks first): Tools opens nothing over it.
     const slowTools = await hold(page, tools);
     await row.getByRole("button", { name: "Tools", exact: true }).click();
-    await row.getByRole("button", { name: "Remove" }).click();
+    // Remove is under «⋯» (1.0.56), as Delete in Knowledge.
+    await row.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Remove" }).click();
     const asked = page.getByRole("dialog", { name: 'Remove MCP server "Help desk"?' });
-    await expect(asked).toBeVisible();
+    await expect(asked).toContainText("Its tools are removed from every assistant.");
     await answer(page, slowTools, tools);
     expect(slowTools.requested).toBe(true);
     await expect(open).toHaveCount(1);

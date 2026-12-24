@@ -46,7 +46,12 @@ test("a dialog opens on its first field, or on its title when it has nothing to 
 test("a busy button keeps the keyboard focus, after a save and when the dialog it opened closes", async ({ page }) => {
   await signIn(page);
   await openPage(page, "settings");
-  const save = page.getByRole("main").getByRole("button", { name: "Save" }).first();
+  // A change first: with nothing changed the button says «No changes» and sends nothing (lib/saving.js).
+  const form = page.locator(".set-data form");
+  await form.getByRole("checkbox", { name: "Weekly insights digest" }).click();
+  // Found by its place, not its name: it reads «Saving…» while the save runs.
+  const save = form.locator('.save-bar button[type="submit"]');
+  await expect(save).toHaveText("Save");
   // The save waits until released: meanwhile the button says it is busy, keeps the focus and ignores presses.
   let release;
   const held = new Promise((r) => (release = r));
@@ -55,19 +60,23 @@ test("a busy button keeps the keyboard focus, after a save and when the dialog i
     if (route.request().method() !== "PATCH") return route.fallback();
     saves++;
     await held;
-    return route.fallback();
+    // Answered here: the change made for the test stays out of the shared settings.
+    return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
   });
   await save.focus();
   await page.keyboard.press("Enter");
   await expect(save).toHaveAttribute("aria-busy", "true");
   await expect(save).toHaveAttribute("aria-disabled", "true");
+  await expect(save).toHaveText("Saving…");
   await expect(save).toBeFocused();
   await page.keyboard.press("Enter");
   release();
-  await expect(page.getByRole("main").getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(form.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
+  await expect(save).toHaveText("No changes");
   expect(saves).toBe(1);
   await expect(save).not.toHaveAttribute("aria-busy");
-  await expect(save).not.toHaveAttribute("aria-disabled");
+  // Nothing left to save: marked unavailable (aria-disabled, not disabled), so it keeps the focus.
+  await expect(save).toHaveAttribute("aria-disabled", "true");
   await expect(save).toBeFocused();
 
   // A row's «⋯» menu by keyboard: Enter opens it on its first item, the arrows move, Escape closes it back on «⋯»; an item's
@@ -153,7 +162,7 @@ test("Edit and New open one form at a time: clicks while a form is being read ar
     await page.waitForTimeout(1000);
     await expect(page.getByRole("dialog"), view).toHaveCount(0);
     release();
-    await expect(page.getByRole("dialog", { name: `Edit ${first.name}` })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: view === "widgets" ? `Edit widget: ${first.name}` : `Edit ${first.name}` })).toBeVisible();
     await page.waitForTimeout(500);
     await expect(page.getByRole("dialog"), view).toHaveCount(1);
     await page.keyboard.press("Escape");
@@ -221,7 +230,7 @@ test("a dialog being read gives way: leaving the page, another dialog, the page'
       ["widgets", `**/v1/admin/widgets/${widget.id}/snippet`, () => row(widget.name).getByRole("button", { name: "Embed", exact: true }), () => ({ click: async () => {
         await row(widget.name).getByRole("button", { name: /^More actions for / }).click();
         await page.getByRole("menu").getByRole("menuitem", { name: "Rotate secret" }).click();
-      } }), "Rotate the identity secret?"],
+      } }), `Rotate the identity secret of "${widget.name}"?`],
     ]) {
       release = await hold(url);
       await openPage(page, view);
@@ -246,7 +255,7 @@ test("a dialog being read gives way: leaving the page, another dialog, the page'
       await page.waitForTimeout(1000);
       await expect(dialogs, view).toHaveCount(0);
       release();
-      await expect(page.getByRole("dialog", { name: `Edit ${first.name}` })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: view === "widgets" ? `Edit widget: ${first.name}` : `Edit ${first.name}` })).toBeVisible();
       await page.waitForTimeout(500);
       await expect(dialogs, view).toHaveCount(1);
       await closeAll();
@@ -392,19 +401,20 @@ test("a page drawn again keeps the focus near where it was: a control switched o
     // after Enable not to the set-password link that came back where Enable was, which a second Enter would send.
     await openPage(page, "team");
     const person = page.getByRole("row").filter({ hasText: email });
-    await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
-    await person.getByRole("button", { name: "Disable" }).focus();
-    await page.keyboard.press("Enter");
+    await expect(person.getByRole("button", { name: /^(Send set-password link|New link)$/ })).toBeVisible();
+    // Disable is behind the row's «⋯» (Enable, the main action of a disabled person, is a button).
+    await person.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Disable" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Disable" }).click();
     await expect(person.getByRole("button", { name: "Enable" })).toBeVisible();
     await expect(person).toBeFocused();
     await person.getByRole("button", { name: "Enable" }).focus();
     await page.keyboard.press("Enter");
-    await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
+    await expect(person.getByRole("button", { name: /^(Send set-password link|New link)$/ })).toBeVisible();
     await expect(person).toBeFocused();
 
     // Knowledge: Sync is switched off while the sync runs (the list says so until the end of the test): the focus goes
-    // to the control before it in the row, and stays there while the page redraws itself.
+    // to the control beside it in the row (none stands before it: the one after), and stays there while the page redraws itself.
     const status = async () => (await (await page.request.get(`/v1/admin/sources/${source.id}`, { headers })).json()).status;
     await expect.poll(status, { timeout: 30_000 }).toBe("failed");
     await openPage(page, "knowledge");
@@ -422,9 +432,9 @@ test("a page drawn again keeps the focus near where it was: a control switched o
     await page.keyboard.press("Enter");
     await expect.poll(() => before.evaluate((el) => el.isConnected)).toBe(false);
     await expect(sync).toBeDisabled();
-    await expect(syncRow.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
+    await expect(syncRow.getByRole("button", { name: "Documents", exact: true })).toBeFocused();
     await page.waitForTimeout(3500);
-    await expect(syncRow.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
+    await expect(syncRow.getByRole("button", { name: "Documents", exact: true })).toBeFocused();
     await page.unroute("**/v1/admin/sources");
 
     // A row deleted: the page's title takes the focus.
@@ -530,16 +540,17 @@ test("a draft kept through a redraw stays unsaved: the next redraw keeps it and 
     await domains.fill("not-saved-yet.example.com");
     // Two actions on a row, each drawing the page again: the single sign-on form keeps what was typed both times.
     const person = shown.getByRole("row").filter({ hasText: email });
-    await person.getByRole("button", { name: "Disable" }).click();
+    await person.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Disable" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Disable" }).click();
     await expect(person.getByRole("button", { name: "Enable" })).toBeVisible();
     await person.getByRole("button", { name: "Enable" }).click();
-    await expect(person.getByRole("button", { name: "Disable" })).toBeVisible();
+    await expect(person.getByRole("button", { name: "Enable" })).toHaveCount(0);
     await expect(domains).toHaveValue("not-saved-yet.example.com");
     // Still not saved: another page asks first.
     await page.locator('.nav [data-view="overview"]').click();
     const ask = page.locator("dialog[open]").last();
-    await expect(ask).toContainText("Leave without saving your changes?");
+    await expect(ask).toContainText("Save your changes before leaving?");
     await ask.getByRole("button", { name: "Leave without saving" }).click();
     await expect(page).toHaveURL(/#\/overview$/);
   } finally {
@@ -565,7 +576,8 @@ test("a read-only field is never taken for a draft:an Admin's single sign-on sho
     // next action draws the page again.
     await withTestDatabase((sql) => sql`UPDATE sso_configs SET allowed_domains = '{}'`);
     const person = shown.getByRole("row").filter({ hasText: email });
-    await person.getByRole("button", { name: "Disable" }).click();
+    await person.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Disable" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Disable" }).click();
     await expect(person.getByRole("button", { name: "Enable" })).toBeVisible();
     await expect(sso.locator('input[name="allowedDomains"]')).toHaveValue("");

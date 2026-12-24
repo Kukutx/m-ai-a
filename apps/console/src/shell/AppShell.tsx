@@ -4,9 +4,8 @@
  * where it is above its own title (PageHeading).
  */
 import * as React from "react";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { useRouterState } from "@tanstack/react-router";
 import type { Me } from "@m-ai-a/protocol";
-import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,15 +14,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@m-ai-a/ui/components/dropdown-menu";
-import { Separator } from "@m-ai-a/ui/components/separator";
+import { IconButton } from "@m-ai-a/ui/components/icon-button";
 import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFold,
   SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
@@ -31,18 +28,28 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
+  SidebarWords,
   useSidebar,
 } from "@m-ai-a/ui/components/sidebar";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { ChevronsUpDown, KeyRound, LogOut, UserRound } from "lucide-react";
-import { brandLogos, brandName, useTabIcon } from "../brand";
+import { KeyRound, LogOut, UserRound } from "lucide-react";
+import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
+import { EntryLink, LEAVES, useLeaves } from "../links";
 import { useThemeChoice } from "../prefs";
+import { covered } from "../session/covered";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
+import { SupportBanner } from "../platform/SupportBanner";
+import { AccountCard, AccountDetails, DOT, MENU_WORDS } from "./AccountCard";
+import { useAway } from "./presence";
+import { HELP_BUTTON, HelpIcon, HelpPanel } from "./HelpPanel";
+import { MENU_KEPT, MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
-import { GROUPS, currentPageId } from "./nav";
+import { UpdateLine } from "./UpdateLine";
+import { FrameBand, FrameBarLogo, FrameFooter, cleanFrame, useFrameRoot, type Frame } from "./Frame";
+import { ACCOUNT_PAGE, GROUPS, currentPageId } from "./nav";
 
 const ROLE: Record<Me["role"], string> = {
   owner: msg("Owner"),
@@ -53,9 +60,6 @@ const ROLE: Record<Me["role"], string> = {
   viewer: msg("Viewer"),
 };
 
-
-/** The current page's entry, scrolled into view when the menu opens (it may sit below the fold). */
-const showActive = (el: HTMLAnchorElement | null) => el?.scrollIntoView({ block: "nearest" });
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const { state } = useSession();
@@ -64,126 +68,156 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const accent = me?.brand.accentColor ?? null;
   // The installation's theme as the server names it now (Settings may have changed it since the page loaded).
   const themeName = (me?.brand as { theme?: string | null } | undefined)?.theme;
-  React.useEffect(() => setThemeName(themeName), [themeName]);
-  React.useEffect(() => setBrandAccent(accent, theme), [accent, theme]);
-  useTabIcon(me ? brandLogos(me.brand) : []);
+  const under = covered(state);
+  React.useEffect(() => {
+    if (!under) setThemeName(themeName);
+  }, [themeName, under]);
+  React.useEffect(() => {
+    if (!under) setBrandAccent(accent, theme);
+  }, [accent, theme, under]);
+  useTabIcon(me && !under ? brandLogos(me.brand) : []);
+  // The installation's frame (Frame.tsx), while it is on: a band above the box, a footer below it.
+  const rawFrame = me?.brand.frame;
+  const frame = React.useMemo(() => cleanFrame(rawFrame), [rawFrame]);
+  useFrameRoot(frame);
+  // The help panel, in reach once it was opened: closed and opened again it still has its question.
+  const [help, setHelp] = React.useState<boolean | null>(null);
+  const toggleHelp = React.useCallback(() => setHelp((open) => !open), []);
   if (!me) return null;
 
-  return (
-    <SidebarProvider>
+  const shell = (
+    // In the frame the box around it (cf-box) sets the height: the menu and the page fill it, not the whole window.
+    <SidebarProvider kept={MENU_KEPT} className={frame ? "min-h-0 grow" : undefined}>
       <a
         href="#main"
         className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow-md focus:not-sr-only focus:fixed focus:top-2 focus:left-1/2 focus:-translate-x-1/2"
       >
         {t("Skip to content")}
       </a>
-      <AppSidebar me={me} />
+      <AppSidebar me={me} help={help === true} onHelp={toggleHelp} />
       <SidebarInset>
-        <PhoneBar me={me} />
+        {me.type === "support" ? <SupportBanner /> : null}
+        <PhoneBar me={me} frame={frame} help={help === true} onHelp={toggleHelp} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
-          {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's. */}
-          <div className="mx-auto w-full max-w-page wide-page:max-w-page-wide">{children}</div>
+          {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's; what a
+              narrower menu gives goes to it. */}
+          <div className="mx-auto w-full max-w-[calc(var(--container-page)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
+            <UpdateLine closable className="mb-6" />
+            {children}
+          </div>
         </main>
       </SidebarInset>
+      {help !== null ? <HelpPanel open={help} onClose={() => setHelp(false)} /> : null}
     </SidebarProvider>
+  );
+  if (!frame) return shell;
+  return (
+    <>
+      <FrameBand frame={frame} name={brandName(me.brand)} subtitle={me.brand.subtitle ?? t("Admin console")} marks={brandLogos(me.brand)} />
+      <div className="cf-box flex flex-col">{shell}</div>
+      <FrameFooter frame={frame} poweredBy={me.brand.page?.poweredByName ?? null} />
+    </>
   );
 }
 
 /**
- * The organisation's mark and name, else the installation's, else the product's name (brandName, brandLogos); with no
- * logo, the name alone. In the menu the name and the subtitle wrap, so they show whole at any length and text size (each
- * has at most 60 characters). In the phone bar (`compact`) each keeps one line, the whole text as its tooltip; the menu,
- * one tap away, shows them whole.
+ * The organisation's mark and name, else the installation's, else the product's (brandName, brandMarks). In the menu the name
+ * and the subtitle wrap, so they show whole at any length and text size (each has at most 60 characters). The phone bar
+ * (`compact`) has room for the name alone, as the classic console's: on two lines at most, whole as its tooltip; the menu,
+ * one tap away, shows both whole. In the menu folded to its icons the mark stands alone.
  */
 function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const { t } = useI18n();
   const name = brandName(me.brand);
   const subtitle = me.brand.subtitle ?? t("Admin console");
-  const line = compact ? "truncate" : "wrap-anywhere";
   return (
-    // In the menu the mark (size-8.5) is centred on the name's first line and the subtitle's (--lines, their text-lg and
-    // text-xs lines): a one-line name sits centred on it, and a name that wraps goes on below it. The phone bar keeps one
-    // line each, centred.
-    <div
-      className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start [--lines:calc(var(--text-lg)*var(--text-lg--line-height)_+_var(--text-xs)*var(--text-xs--line-height))]"}`}
-    >
-      <BrandMark sources={brandLogos(me.brand)} className={`size-8.5 ${compact ? "" : "mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(8.5))/2))]"}`} />
-      <div className="grid min-w-0 leading-tight">
-        <span className={`${line} font-heading text-lg font-bold text-heading ${compact ? "" : "pt-[max(--spacing(0),calc((--spacing(8.5)_-_var(--lines))/2))]"}`} title={compact ? name : undefined}>
-          {name}
+    // In the menu, as large as in the classic console's: the mark (size-9) is centred on the name's first line and the
+    // subtitle's (--lines): a one-line name sits centred on it, and a name that wraps goes on below it.
+    <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2.5" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)] [--words-room:calc(var(--sidebar-usual)-(--spacing(17.75)))]"}`}>
+      <BrandMark sources={brandMarks(me.brand)} className={compact ? "size-6.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
+      <div className={`grid min-w-0 leading-tight ${compact ? "" : MENU_WORDS}`}>
+        <span
+          className={`font-heading text-base font-bold text-heading wrap-anywhere ${compact ? "line-clamp-2 leading-tight" : "leading-snug pt-[max(--spacing(0),calc((--spacing(9)_-_var(--lines))/2))]"}`}
+          title={name}
+        >
+          {compact ? name : <SidebarWords>{name}</SidebarWords>}
         </span>
-        <span className={`${line} text-xs text-muted-foreground`} title={compact ? subtitle : undefined}>
-          {subtitle}
-        </span>
+        {compact ? null : (
+          <span className="text-2xs leading-snug wrap-anywhere text-muted-foreground" title={subtitle}>
+            <SidebarWords>{subtitle}</SidebarWords>
+          </span>
+        )}
       </div>
     </div>
   );
 }
 
+interface HelpProps {
+  /** The help panel is open, and what opens or closes it. */
+  help: boolean;
+  onHelp: () => void;
+}
+
+// Whole words in a plain string, so Tailwind finds each class (side-menu:hidden right before ${…} it would not).
+const PHONE_BAR = "sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 sm:px-6 side-menu:hidden";
+
 /**
  * On phones, tablets and narrow windows (below the side menu's breakpoint, side-menu:): the bar that opens the menu,
- * with the organisation's mark.
+ * with the organisation's mark, and Help at its end. In the frame it is the band: its colour, and the frame's first logo.
  */
-function PhoneBar({ me }: { me: Me }) {
+function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } & HelpProps) {
   const { t } = useI18n();
   return (
     // Opaque: the page scrolls under it, and text behind a see-through bar shows as smears.
-    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 side-menu:hidden">
-      <SidebarTrigger className="-ml-1" aria-label={t("Open the menu")} />
-      <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
+    <header className={frame ? `${PHONE_BAR} cf-phone-bar` : PHONE_BAR}>
+      {/* Both buttons are as large as a finger needs on a touch screen; the blank around their icons is taken back. */}
+      <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-1" aria-label={t("Open the menu")} />
       <Brand me={me} compact />
+      <FrameBarLogo frame={frame} />
+      <IconButton id={HELP_BUTTON} name={t("Help")} className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-expanded={help} onClick={onHelp}>
+        <HelpIcon className="size-4.5" aria-hidden="true" />
+      </IconButton>
     </header>
   );
 }
 
-function AppSidebar({ me }: { me: Me }) {
+function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
   const { t } = useI18n();
+  const { open, isMobile, setOpenMobile } = useSidebar();
   const { can } = useSession();
-  const { setOpenMobile } = useSidebar();
+  const leaves = useLeaves();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const current = currentPageId(pathname);
-
   return (
-    <Sidebar aria-label={t("Main menu")}>
+    <Sidebar collapsible="icon" aria-label={t("Main menu")}>
       <SidebarHeader>
-        <div className="px-2 pb-2">
-          <Brand me={me} />
-        </div>
+        <Brand me={me} />
       </SidebarHeader>
       <SidebarContent>
-        <nav aria-label={t("Pages")}>
-          {GROUPS.map((group) => {
-            const pages = group.pages.filter((p) => can(p.perm));
-            if (!pages.length) return null;
-            return (
-              <SidebarGroup key={group.label ?? "home"}>
-                {group.label ? <SidebarGroupLabel>{t(group.label)}</SidebarGroupLabel> : null}
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {pages.map((p) => (
-                      <SidebarMenuItem key={p.id}>
-                        <SidebarMenuButton asChild isActive={current === p.id}>
-                          <Link
-                            to="/$pageId"
-                            params={{ pageId: p.id }}
-                            aria-current={current === p.id ? "page" : undefined}
-                            ref={current === p.id ? showActive : undefined}
-                            onClick={() => setOpenMobile(false)}
-                          >
-                            <p.icon aria-hidden="true" />
-                            <span>{t(p.title)}</span>
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            );
-          })}
-        </nav>
+        <MenuPages
+          groups={GROUPS.map((group) => ({ ...group, pages: group.pages.filter((p) => can(p.perm)) }))}
+          current={currentPageId(pathname)}
+          link={(p, link) => <EntryLink page={p} folded={!open && !isMobile} {...link} />}
+          note={(p) => (leaves(p) ? t(LEAVES) : null)}
+        />
       </SidebarContent>
       <SidebarFooter>
+        <SidebarMenu className="flex-row items-stretch group-data-[collapsible=icon]:flex-col">
+          <SidebarMenuItem className="min-w-0 grow">
+            <SidebarMenuButton
+              type="button"
+              tooltip={t("Help")}
+              aria-expanded={help}
+              onClick={() => {
+                setOpenMobile(false);
+                onHelp();
+              }}
+            >
+              <HelpIcon aria-hidden="true" />
+              <span>{t("Help")}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarFold />
+        </SidebarMenu>
         <AccountMenu me={me} />
       </SidebarFooter>
     </Sidebar>
@@ -196,43 +230,35 @@ function AccountMenu({ me }: { me: Me }) {
   // Signing out drops what a page's form holds: it asks first, as leaving the page does.
   const leaveCheck = useLeaveCheck();
   const { isMobile, setOpenMobile } = useSidebar();
+  const away = useAway();
   const key = me.type === "api_key";
-  const label = key ? t("Admin key") : (me.name ?? me.email ?? "");
+  // A key shows its name, and that it is one beside its role, as in the classic console.
+  const label = (key ? me.name : (me.name ?? me.email)) || (key ? t("Admin key") : "");
+  // Inside support access, the provider's operator acting for the customer (as the banner says), not a role of its own.
+  const role = me.type === "support" ? t("Provider support") : key ? `${t("Key")}${DOT}${t(ROLE[me.role])}` : t(ROLE[me.role]);
+  // Not the name the installation's first setup gave the organisation («Default»), as in the classic console.
+  const place = me.tenantNameFromSetup ? null : me.tenantName;
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg">
-              <Avatar aria-hidden="true" className="size-8.5">
-                <AvatarFallback variant="brand">
-                  {key ? <KeyRound className="size-4" aria-hidden="true" /> : (label.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="grid min-w-0 flex-1 text-left leading-tight">
-                <span className="truncate text-sm font-semibold text-heading" title={label}>
-                  {label}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">{t(ROLE[me.role])}</span>
-              </div>
-              <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
-            </SidebarMenuButton>
+            <AccountCard name={label} role={role} state={away ? t("Away") : null} place={place} icon={key ? <KeyRound className="size-4" aria-hidden="true" /> : undefined} />
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>
-              <div className="grid leading-tight">
-                <span className="truncate">{label}</span>
-                {me.email && me.email !== label ? <span className="truncate text-xs font-normal text-muted-foreground">{me.email}</span> : null}
-              </div>
+              <AccountDetails name={label} email={me.email} />
             </DropdownMenuLabel>
-            <DropdownMenuSeparator />
             {!key ? (
-              <DropdownMenuItem asChild>
-                <Link to="/$pageId" params={{ pageId: "account" }} onClick={() => setOpenMobile(false)}>
-                  <UserRound aria-hidden="true" />
-                  {t("My account")}
-                </Link>
-              </DropdownMenuItem>
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <EntryLink page={ACCOUNT_PAGE} onClick={() => setOpenMobile(false)}>
+                    <UserRound aria-hidden="true" />
+                    {t("My account")}
+                  </EntryLink>
+                </DropdownMenuItem>
+              </>
             ) : null}
             <DropdownMenuSeparator />
             <PrefsItems />

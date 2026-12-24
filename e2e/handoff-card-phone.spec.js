@@ -7,9 +7,9 @@ import { openChat } from "./handoff-widget.js";
 // `institutional` preset, with the processor slowed six times; the file runs in the phone project (its name) and sets
 // each size itself.
 
-const CARD = "Vuoi parlare con un operatore?";
-const YES = "Sì, parla con un operatore";
-const NO = "No, continua con l'assistente";
+const CARD = "Parlare con un operatore?";
+const YES = "Sì, parlare con un operatore";
+const NO = "No, continuare con l'assistente";
 const QUESTION = "Come si rinnova la carta d'identità?";
 
 /** An assistant with a person on call and one source, and a widget in the institutional preset; `remove()` deletes them. */

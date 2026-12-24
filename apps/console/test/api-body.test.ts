@@ -32,10 +32,41 @@ describe("request body", () => {
     expect(calls[0]!.headers["Content-Type"]).toBe("application/json");
   });
 
+  it("sends a call's own headers, never in place of the console's own", async () => {
+    const calls = sent();
+    await api("/v1/platform/tenants/ten_1/management", { method: "PUT", body: { management: "managed" }, headers: { "x-m-ai-a-code": "123456", "X-M-AI-A-Console": "0", Accept: "text/plain" } });
+    expect(calls[0]!.headers["x-m-ai-a-code"]).toBe("123456");
+    expect(calls[0]!.headers["X-M-AI-A-Console"]).toBe("1");
+    expect(calls[0]!.headers.Accept).not.toBe("text/plain");
+  });
+
   it("sends no body and no Content-Type without one", async () => {
     const calls = sent();
     await api("/v1/admin/sources");
     expect(calls[0]!.body).toBeUndefined();
     expect(calls[0]!.headers["Content-Type"]).toBeUndefined();
+  });
+});
+
+describe("answers", () => {
+  it("returns the body of a 202 (what was started), and nothing for a 204", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({ id: "src_1", status: "queued" }), { status: 202, headers: { "Content-Type": "application/json" } }));
+    await expect(api("/v1/admin/sources/src_1/sync", { method: "POST" })).resolves.toEqual({ id: "src_1", status: "queued" });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status: 202 }));
+    await expect(api("/auth/forgot-password", { method: "POST", body: { email: "a@example.org" } })).resolves.toBeNull();
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(api("/v1/admin/sources/src_1", { method: "DELETE" })).resolves.toBeUndefined();
+  });
+
+  it("names a failed connection and a gateway's own error by what happened", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(api("/v1/admin/sources")).rejects.toMatchObject({ status: 0, code: "unreachable" });
+    for (const [status, code] of [[502, "unreachable"], [503, "busy"], [508, "busy"], [504, "timeout"], [500, "unknown"]] as const) {
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("<html>gateway</html>", { status, headers: { "Content-Type": "text/html" } }));
+      await expect(api("/v1/admin/sources"), String(status)).rejects.toMatchObject({ status, code });
+    }
+    // The server's own error keeps its code, whatever the status.
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "busy", message: "busy" } }), { status: 503, headers: { "Content-Type": "application/json" } }));
+    await expect(api("/v1/admin/sources")).rejects.toMatchObject({ status: 503, code: "busy" });
   });
 });

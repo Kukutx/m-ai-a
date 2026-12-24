@@ -6,7 +6,9 @@ import { ANTHROPIC_API_URL, isLocalModelUrl } from "./location.js";
 const pattern = (p: string) => new RegExp(p, "i");
 
 /** The family of a known cloud address, or null; `name`: the region's name its host pattern found. */
-function familyOf(host: string, families: readonly EndpointFamily[]): { f: EndpointFamily; suffix?: string; name?: string } | null {
+function familyOf(hostname: string, families: readonly EndpointFamily[]): { f: EndpointFamily; suffix?: string; name?: string } | null {
+  // A fully qualified name (`….amazonaws.com.`) is the same host.
+  const host = hostname.replace(/\.$/, "");
   for (const f of families) {
     if (f.hosts?.includes(host)) return { f };
     const m = f.hostPattern ? pattern(f.hostPattern).exec(host) : null;
@@ -30,7 +32,7 @@ function plainModel(model: string): string {
 function familyRegion(known: { f: EndpointFamily; suffix?: string; name?: string }, url: URL, model: string | undefined): Region {
   const { f, suffix } = known;
   if (f.region) return f.region;
-  const host = url.hostname.toLowerCase();
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
   const before = host.slice(0, host.length - (suffix?.length ?? 0));
   const n = f.name;
   const name =
@@ -41,11 +43,34 @@ function familyRegion(known: { f: EndpointFamily; suffix?: string; name?: string
   if (!f.modelProfile) return byAddress;
   const id = plainModel(model ?? "");
   if (f.modelProfile.unsaid && pattern(f.modelProfile.unsaid).test(id)) return byAddress === "non_eu" ? "non_eu" : "unknown";
-  const profile = pattern(f.modelProfile.pattern).exec(id.split("/").pop()!)?.[1]?.toLowerCase();
+  const profile = profileOf(f, id);
   if (!profile) return byAddress;
-  // A profile that may route outside the EU wins over the address; an EU profile holds only from an EU address.
+  // A profile that may route outside the EU wins over the address; an EU profile keeps the address's answer: from London
+  // or Zurich it routes there too (AWS lists them among its destinations from those Regions).
   if (!f.modelProfile.eu.includes(profile)) return "non_eu";
-  return byAddress === "eu" ? "eu" : "unknown";
+  return byAddress;
+}
+
+/** The inference profile a model id names (`eu`, `global`, `us`…), for a family that reads one; null otherwise. */
+function profileOf(f: EndpointFamily, id: string): string | null {
+  if (!f.modelProfile) return null;
+  return pattern(f.modelProfile.pattern).exec(id.split("/").pop()!)?.[1]?.toLowerCase() ?? null;
+}
+
+/**
+ * True when `eu` set by hand would be untrue for an AWS Bedrock address and model: their default is outside the EU (an
+ * AWS Region outside it, or an inference profile that may route outside it from wherever it is called, such as
+ * `global.` or the EU profile from London or Zurich). Elsewhere an admin may know better than the address.
+ */
+export function euSettingUntrue(t: RegionTarget, families: readonly EndpointFamily[] = ENDPOINT_FAMILIES): boolean {
+  if (!t.baseUrl) return false;
+  let host: string;
+  try {
+    host = new URL(t.baseUrl).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return !!familyOf(host, families)?.f.modelProfile && defaultRegion(t, null, families) === "non_eu";
 }
 
 export interface RegionTarget {

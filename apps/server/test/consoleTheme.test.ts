@@ -28,11 +28,13 @@ const otherCss = readdirSync(ADMIN)
   .map((f) => uncommented(readFileSync(join(ADMIN, f), "utf8")))
   .join("\n");
 const themesCss = readFileSync(THEMES_CSS, "utf8");
+/** The frame's stylesheet, which the console loads at /admin/frame.css (it defines the --cf-* variables). */
+const frameCss = readFileSync(join(import.meta.dirname, "..", "..", "..", "packages", "tokens", "frame", "frame.css"), "utf8");
 const scripts = readdirSync(ADMIN, { recursive: true, encoding: "utf8" })
   .filter((f) => f.endsWith(".js") && !f.replace(/\\/g, "/").endsWith("lib/tokens.js"))
   .map((f) => [f.replace(/\\/g, "/"), uncommented(readFileSync(join(ADMIN, f), "utf8"))] as const);
 
-/** Colours an organisation might pick: pale, saturated, dark, black and white, the default blue. */
+/** Colours an organisation might pick: pale, saturated, dark, black and white, a strong blue, the product's teal. */
 const ACCENTS = ["#ffe600", "#a3e635", "#00ffff", "#ff69b4", "#e30613", "#8a1538", "#2563eb", "#0b7f86", "#111111", "#000000", "#ffffff"];
 const SCHEMES = ["light", "dark"] as const;
 
@@ -127,8 +129,8 @@ describe("admin.css and the console's scripts", () => {
   });
 
   it("read only variables that are defined", () => {
-    // Defined by the themes, admin.css or another of the console's stylesheets (look.css's row actions, say).
-    const defined = new Set([...`${themesCss}\n${css}\n${otherCss}`.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
+    // Defined by the themes, admin.css, another of the console's stylesheets (look.css's row actions, say) or the frame's.
+    const defined = new Set([...`${themesCss}\n${css}\n${otherCss}\n${frameCss}`.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
     // Set by the scripts on an element (lib/signin.js, views/widgets.js), or read with a fallback.
     const fromScripts = new Set([...scripts.flatMap(([, t]) => [...t.matchAll(/setProperty\("(--[\w-]+)"/g)].map((m) => m[1]!))]);
     const missing = new Set<string>();
@@ -167,6 +169,10 @@ describe("text on the classic console's own surfaces", () => {
           check(`${at} done badge`, c.success, c["success-soft"]);
           check(`${at} chosen menu entry`, c["sidebar-primary"], c["tint-from"]);
           check(`${at} chosen menu entry`, c["sidebar-primary"], c["tint-to"]);
+          // What the classic console paints under it (look.css): the primary colour at 12% over the menu's own 3% tint.
+          check(`${at} chosen menu entry, classic`, c["sidebar-primary"], tokens.mix(c.primary, tokens.mix(c.primary, c.sidebar, 0.03), 0.12));
+          // Overview's first buttons and the Inbox's current view: the same text on the primary colour at 12% over a card.
+          check(`${at} chosen button on a card, classic`, c["sidebar-primary"], tokens.mix(c.primary, c.card, 0.12));
           for (const stop of ["button-from", "button-via", "button-to"]) check(`${at} main button and avatar`, c["button-foreground"], c[stop]!);
           // The sign-in page's fields: the hint inside, "Show" in the primary colour, the hint under it on the card.
           check(`${at} placeholder`, c.placeholder, c.field);

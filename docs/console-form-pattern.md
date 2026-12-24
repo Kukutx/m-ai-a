@@ -48,6 +48,21 @@ stays formal and plain.
 8. **A unit belongs to its control.** A currency or a unit sits at the control's end, in its frame, and is read with
    it. *Stripe's amount fields; Bootstrap's input group.*
 
+9. **A save says what it did, and Save stays in reach.** Before a change the button says «No changes» (a click saves
+   nothing and says so), after one «Unsaved changes» beside it; a refused save keeps every value and shows the reason;
+   a save that worked shows «Saved.» at the bottom of the screen and «Saved at 15:32» beside the button, never only
+   to screen readers. A long page form keeps its bar at the bottom of the window while it has changes to save, and at
+   its own end while it has none (`saveBar`); a dialog keeps its actions at the bottom of the dialog (`formActions`, sticky). Leaving a changed form asks in the page, with «Leave
+   without saving», «Keep editing» and «Save» focused; «Save» only where the form's button saves (a reply or an
+   invitation being written gets the first two, as «Save» would send it). On a phone a table is `table.stacked` (a
+   `data-label` on each cell after the first): each row shows its name, its state and one value, and a tap on it opens
+   the other values and the row's actions under it. `lib/foldRows.js` does it for every list, with nothing to mark in
+   the view; a new column whose value is worth a glance goes into its `columnKinds()`. What the closed row says is not
+   repeated in what it opens; a line under the name that is not a second name or a description gets a `data-label`, and
+   what the name's own line says after it («· Settings · every site») a `span` of its own. A row carries its entry's id
+   (`data-id`): by it, and not by its name, it stays open when the list is drawn again. Buttons are at least 44 px. *GOV.UK's notification banners and «Check your answers»; Google
+   Docs' «All changes saved»; Material's snackbars and bottom app bars; GitHub's mobile lists.*
+
 ## Helpers (`lib/form.js`)
 
 | Helper | What it makes |
@@ -62,6 +77,29 @@ stays formal and plain.
 | `unit(input, text)` | A control with its unit at its end; `.setUnit(next)` changes it, `null` hides it (rule 8). |
 | `note(text, more?)` | A line in the warning colour, with an optional «?» (rule 6). |
 | `follow(input, auto?)` | A value the form fills in: `.set(value)` changes it while the person has not typed in the field; clearing the field gives it back to the form (rule 2). |
+| `saveBar(form, button, { msg, sticky, label, create, extra, savedAt })` | A page form's actions: its message line, the save state («No changes», «Unsaved changes», «Saved at …») and the button, in a bar that stays at the bottom of the window while the form has changes (rule 9). A refusal takes a third of the window at most, then it scrolls. On a phone the bar is one row, the state and the button; `extra` (a restore, a remove) stands above it, at the form's end. `saved()` after a save that worked. |
+
+Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line, which stands above a save bar or a dialog's actions and never over them, and goes at the next change or with its page; and the time), `formActions(primary, { msg })` in `lib/ui.js` (a dialog's Cancel and main button with the save state, and above them what Save answers, written in `msg`).
+
+Above a list, a row of filters is marked `filters` (`class: "row filters"`), and a filter without a visible name is
+`filterField(name, control)` of `lib/filters.js`: on a wide screen its first choice or its placeholder says what it is;
+on a phone its name stands over the field, as wide as the list below. `{ short: true }` where the placeholder shows
+whole on a phone: the name then comes only with very large text. Two days of one period go in a `filter-days`. No page
+styles its own filters.
+
+In a list, `rowAction(icon, text, props)` in `lib/ui.js` draws one action of a row: its icon on every screen, its word as
+its name for screen readers and, for the eyes, over it on hover, on keyboard focus and under a finger that stays on it (`lib/tip.js`). The names of the
+icons are `ICONS`' in the same file: the same action has the same icon on every page. What deletes, removes or revokes
+passes `danger: true` (red once pointed at) and asks first. An action no icon says by itself goes behind `rowMenu`'s «⋯»
+with its word, or keeps its word as a plain `btn`. Every row of a list shows the same actions in the same places. Actions of `rowAction` in one `td.row` stay on one line in
+a card of 40rem or more (admin.css), the other columns wrapping first; in a narrower one they may wrap. A row outside a table marks the group of its actions `row-acts`: they
+look the same there. `cardColumns(main)` in `lib/columns.js` lays a page of cards out in
+two or three columns that end together on a wide screen; Settings uses it. On a phone `foldCards(main)` in
+`lib/foldCards.js` makes each card of a page its title and one line on how it stands, opened by a tap on the title;
+Settings alone uses it. A card needs an `h2` as its first child, and says something wrong or waiting with the usual notices. What waits for the person to act (a request, a
+recovery that starts by itself, an operator who can make changes now) carries `data-waits`, with the line to say as its
+value, or empty where its own text says it: its card and its row are then open when the page opens, the first of them in
+view, and closed they say it in the warning colour.
 
 A group of fields under one name (a price in and out) is a `fieldset.fm-group` with a `legend`, holding a `row()`.
 A row holds at most two fields: with three, a narrower screen would leave an empty cell on the second line. A field

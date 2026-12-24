@@ -3,36 +3,43 @@
  * found, and what to do. The server decides the items; this file words them by check id and reason, as the classic
  * console's lib/readiness.js. A check this console does not know yet shows its id.
  */
-import type { AdminDefaults, ReadinessItem } from "@m-ai-a/protocol";
+import { AssistantInput, type AdminDefaults, type ReadinessItem } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import { languageName } from "../languages/installation";
-import { calendarDay, dateTime, isOne, listOf, pauseText, sentences } from "../words";
+import { calendarDay, dateTime, isOne, listOf, modelTypeName, pauseText, sentences } from "../words";
 
 export type Words = Pick<I18n, "t" | "plural" | "lang">;
 
-/** What each check looks at. */
+/** The model alias every assistant starts with (the protocol's default). */
+const DEFAULT_ALIAS: string = AssistantInput.shape.modelAlias.parse(undefined);
+
+/** What each check looks at, named so that it reads right beside "To do" and "Done" alike. */
 export const CHECK_TITLES: Record<string, string> = {
   allowed_websites: msg("Allowed websites"),
-  model: msg("An AI model answers"),
+  model: msg("AI model"),
   privacy_notice: msg("Privacy notice"),
-  ai_disclosure: msg("Notice that answers come from AI"),
-  sources: msg("Knowledge synced"),
+  ai_disclosure: msg("Notice about AI"),
+  sources: msg("Knowledge sync"),
   retention: msg("Retention period for conversations"),
   safeguards: msg("Safeguards of the template"),
-  handoff: msg("Someone receives requests for a person"),
-  paused: msg("The chat is not paused"),
+  handoff: msg("Who receives requests for a person"),
+  paused: msg("Chat status"),
+  actions_confirm: msg("Actions that may change data"),
+  actions_channel: msg("Actions on this channel"),
   model_expiry: msg("End dates of the AI models"),
-  output_marking: msg("Answers marked as AI-generated"),
-  quality_tests: msg("Quality tests passed"),
+  output_marking: msg("Marking of AI-generated answers"),
+  official_sources: msg("Search of official websites"),
+  quality_tests: msg("Quality tests"),
   assistant_languages: msg("The assistant's texts in other languages"),
   widget_languages: msg("The widget's texts in other languages"),
-  suggestions_answered: msg("Suggested questions the sources answer"),
+  answer_languages: msg("Languages the widget answers in"),
+  suggestions_answered: msg("Answers to the suggested questions"),
   suggestions_feed: msg("Feed of suggested questions"),
   suggestions_quotes: msg("Suggested questions while answers are only quotes"),
   privacy_review: msg("Review by the data protection officer"),
   minors_safeguards: msg("Visitors who may be minors"),
-  security_contact: msg("Security contact published"),
-  channel: msg("Channel connected and on"),
+  security_contact: msg("Security contact"),
+  channel: msg("Channel connection"),
 };
 
 export const checkTitle = (t: I18n["t"], id: string): string => (CHECK_TITLES[id] ? t(CHECK_TITLES[id]) : id);
@@ -41,12 +48,13 @@ export const checkTitle = (t: I18n["t"], id: string): string => (CHECK_TITLES[id
 export const FIX_PAGES: Record<string, string> = {
   widgets: msg("Widgets"),
   assistants: msg("Assistants"),
+  actions: msg("Actions"),
   models: msg("AI models"),
   knowledge: msg("Knowledge"),
   settings: msg("Settings"),
   evals: msg("Quality tests"),
   team: msg("Team and sign-in"),
-  channels: msg("Channels"),
+  channels: msg("Messaging"),
 };
 
 /** A channel's provider, and the fields a person enters, by name (the check lists missing fields by name). */
@@ -58,7 +66,11 @@ const CHANNEL_FIELDS: Record<string, string> = {
   botToken: msg("Bot token"),
 };
 
-const SAFEGUARDS: Record<string, string> = {
+/** The setting whoever runs the server looks for, under «Technical details»: the sentence itself names none. */
+const SERVER_SETTING: Record<string, string> = { "channel:not_https": "PUBLIC_BASE_URL", "security_contact:not_https": "PUBLIC_BASE_URL" };
+export const technicalOf = (item: Pick<ReadinessItem, "id" | "reason">): string | undefined => SERVER_SETTING[`${item.id}:${item.reason}`];
+
+export const SAFEGUARDS: Record<string, string> = {
   moderation: msg("refuse harmful requests"),
   promptInjection: msg("refuse attempts to override the instructions"),
   redactPii: msg("mask personal data"),
@@ -88,6 +100,22 @@ function languageLine(w: Words, d: AdminDefaults | null | undefined, line: P): s
     }
     case "no_interface":
       return t("{0}: the chat has no interface in this language, so these texts are kept but not shown.", name);
+    default:
+      return "";
+  }
+}
+
+/** One finding about a widget's answer languages (answer_languages). */
+function answerLine(w: Words, d: AdminDefaults | null | undefined, line: P): string {
+  const { t } = w;
+  const name = languageName(str(line.language), d);
+  switch (line.reason) {
+    case "no_texts":
+      return t("{0}: answers come in this language, but the widget has no texts in it, so these visitors read the greeting and the suggested questions in {1}. Add texts in {0}.", name, languageName(str(line.main), d));
+    case "no_interface":
+      return t("{0}: answers come in this language, but the chat has no interface in it, so these visitors see its buttons and messages in another language.", name);
+    case "note_off":
+      return t("Answers in {0} do not say which language the official text is in when they cite pages in another language: turn on that note in the widget's answer languages.", listOf(w.lang, strs(line.languages).map((c) => languageName(c, d))));
     default:
       return "";
   }
@@ -126,6 +154,7 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     strs(others).length ? t("The main texts are in {0}; texts in other languages: {1}.", language(main), languages(others)) : t("The main texts are in {0}.", language(main));
 
   if ((item.id === "assistant_languages" || item.id === "widget_languages") && Array.isArray(p.lines)) return say(...(p.lines as P[]).map((l) => languageLine(w, d, l)));
+  if (item.id === "answer_languages" && Array.isArray(p.lines)) return say(...(p.lines as P[]).map((l) => answerLine(w, d, l)));
   switch (`${item.id}:${item.reason ?? (item.state === "ok" ? "ok" : "")}`) {
     case "allowed_websites:none":
       return t("No website is allowed, so the chat appears nowhere. Add the address of each site that shows it.");
@@ -134,13 +163,17 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "allowed_websites:ok":
       return t("Websites allowed: {0}.", str(p.count));
     case "model:quotes_only":
-      return t("No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", str(p.alias));
+      // The type is named only when the assistant uses another one than the one every assistant starts with.
+      return str(p.alias) && str(p.alias) !== DEFAULT_ALIAS
+        ? t("No AI model answers for the type \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", modelTypeName(t, p.alias))
+        : t("No AI model answers: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
     case "model:ok":
       return t("A language model writes the answers.");
     case "privacy_notice:missing":
-      return t("The chat links no privacy notice. Enter its address in the widget, under Start screen and header.");
+      // The widget editor's category, by its own label (the classic console's widget editor).
+      return t("The chat links no privacy notice. Enter its address in the widget, under “{0}”.", t("Texts for visitors"));
     case "privacy_notice:ok":
-      return t("Linked at the bottom of the chat: {0}", str(p.url));
+      return t("Linked in the chat: {0}", str(p.url));
     case "privacy_notice:channel_missing":
       return t("The channel links no privacy notice. Enter its address in the channel's settings, under Answers.");
     case "privacy_notice:channel":
@@ -153,6 +186,9 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       return say(t("Check that your own notice says the answers are generated by AI, then confirm. The chat shows: \"{0}\"", str(p.text)), ...notices(p.versions));
     case "ai_disclosure:version_text":
       return say(t("Check that your notices in other languages say the answers are generated by AI, then confirm."), ...notices(p.versions));
+    // The notice is off (theme.aiNotice, 1.0.56).
+    case "ai_disclosure:tag":
+      return t("The chat does not show the AI notice: the “AI” tag beside the assistant's name tells visitors.");
     case "sources:none":
       return t("The assistant answers only from its knowledge, but has none. Add a knowledge source.");
     case "sources:failed":
@@ -195,7 +231,7 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "safeguards:ok":
       return t("On, as the template sets them.");
     case "handoff:nobody":
-      return t("Handoff to a person is on, but nobody receives the requests: no contact page, nobody in the team who answers in the Inbox, no webhook for handoff.requested.");
+      return t("Handoff to a person is on, but nobody receives the requests: no contact page, nobody in the team who answers in the Inbox, no webhook that receives them.");
     case "handoff:contact_page":
       return t("Visitors are given the contact page.");
     case "handoff:operators":
@@ -204,6 +240,14 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       return t("Requests are sent to your helpdesk by webhook.");
     case "paused:paused":
       return say(pauseText(w, { at: str(p.since), by: (p.by as string | null) ?? null, mode: str(p.mode) }), t("Questions are refused until it is resumed: open the widget to resume it."));
+    case "actions_confirm:not_asking":
+      return t("These actions may change data and run without asking the visitor first: {0}. Under Actions, turn on Ask the visitor before each call, or confirm this list if they only read.", listOf(lang, (Array.isArray(p.actions) ? (p.actions as P[]) : []).map((x) => t("{0} ({1})", str(x.title), str(x.method)))));
+    case "actions_confirm:ok":
+      return t("Every action that may change data asks the visitor first.");
+    case "actions_channel:cannot_ask":
+      return t("A channel cannot ask for a confirmation, so these actions are never performed here: {0}. Under Actions, turn off Ask the visitor before each call for those that may run without asking, or confirm this list if they are meant for the website.", listOf(lang, (Array.isArray(p.actions) ? (p.actions as P[]) : []).map((x) => t("{0} ({1})", str(x.title), str(x.method)))));
+    case "actions_channel:ok":
+      return t("No action of the assistant needs a confirmation, which a channel cannot show.");
     case "model_expiry:expiring":
     case "model_expiry:expired":
       return say(...(Array.isArray(p.models) ? (p.models as P[]) : []).map((m) => modelLine(w, m)), t("Connect the next model before that date, then run the quality tests."));
@@ -218,6 +262,15 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       return t("It is not stated how these models mark their answers as AI-generated: {0}. State it with Edit under AI models; for the server's configuration, whoever runs the server states it there.", markingList(w, p.models));
     case "output_marking:ok":
       return t("Every model that may write the answers marks them as AI-generated.");
+    case "official_sources:no_search_model":
+      return t(
+        "The assistant may search official websites, but no AI model of \"{0}\" has a web search (today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), so its answers never check them. Connect a model that has one, or turn the official websites off for this assistant.",
+        modelTypeName(t, p.alias),
+      );
+    case "official_sources:private":
+      return t("The assistant keeps its data private (\"{0}\"), so it never searches official websites: the search words would reach a search engine. Turn the official websites off for this assistant.", modelTypeName(t, p.alias));
+    case "official_sources:ok":
+      return t("A model of the assistant searches the official websites when its knowledge does not answer.");
     case "quality_tests:no_suite":
       return t("This assistant has no quality test. Add the questions visitors ask, with the expected answers, and run them.");
     case "quality_tests:never_run":
@@ -236,13 +289,15 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "quality_tests:model_not_recorded":
       return t("The last run of \"{0}\" does not record which model answered it: run it again.", str(p.suite));
     case "quality_tests:alias_changed":
-      return t("The assistant now answers with the alias \"{1}\", not \"{2}\" as at the last run of \"{0}\": run it again.", str(p.suite), str(p.to), str(p.from));
+      return t("The assistant now answers with the model type \"{1}\", not \"{2}\" as at the last run of \"{0}\": run it again.", str(p.suite), modelTypeName(t, p.to), modelTypeName(t, p.from));
     case "quality_tests:ok":
       return t("The last runs passed.");
     case "assistant_languages:ok":
       return done(p.main, p.languages);
     case "widget_languages:ok":
       return done(p.language, p.languages);
+    case "answer_languages:ok":
+      return p.note ? t("Answers only in {0}; under them the language of the official text is named.", languages(p.languages)) : t("Answers only in {0}.", languages(p.languages));
     case "suggestions_answered:no_answer":
       return say(
         t("The sources do not answer these suggested questions: while an AI model answers they still show, while answers are only quotes they are hidden."),
@@ -280,30 +335,30 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "suggestions_quotes:ok":
       return t("While answers are only quotes, each language keeps suggested questions the sources answer.");
     case "channel:not_connected":
-      return t("The channel is not connected to a messaging service yet. Open Channels and set it up.");
+      return t("The channel is not connected to a messaging service yet. Open Messaging and set it up.");
     case "channel:secrets_unreadable":
-      return t("The channel's secrets cannot be read on this server (saved under another server key): enter them again under Channels.");
+      return t("The channel's secrets cannot be read on this server (saved under another server key): enter them again under Messaging.");
     case "channel:missing_fields":
       return t("Fields of the channel still to fill in: {0}.", strs(p.fields).map((f) => (CHANNEL_FIELDS[f] ? t(CHANNEL_FIELDS[f]) : f)).join(", "));
     case "channel:not_https":
-      return t("The provider can call only a public https:// address: set the server's public address (PUBLIC_BASE_URL) to its https address.");
+      return t("The provider can call only a public https:// address: ask whoever manages the server to give it one.");
     case "channel:off":
-      return t("The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.");
+      return t("The channel is off: people who write are told it is paused. Switch it on under Messaging when it is ready.");
     case "channel:not_registered":
       return t(
-        "{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.",
+        "{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Messaging, check the connection, then switch the channel off and on again.",
         provider(p.provider),
       );
     case "channel:ok":
       return t("Connected to {0} and on.", provider(p.provider));
     case "privacy_review:":
-      return t("A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.");
+      return t("Note here who reviewed the privacy notice and how this chat processes visitors' data.");
     case "minors_safeguards:":
       return t("The audience may include minors. A person confirms that the safeguards are on and that the AI model's terms allow these users.");
     case "security_contact:not_set":
       return t("No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.");
     case "security_contact:not_https":
-      return t("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).");
+      return t("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address.");
     case "security_contact:ok":
       return t("Published in security.txt and on the page /security.");
     default:

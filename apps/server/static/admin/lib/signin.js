@@ -2,24 +2,151 @@
 // Single sign-on and admin keys stay in auth.js; every way ends in the same session token in tab storage.
 import { signInBrand, signedIn } from "./auth.js";
 import { brandName, currentBrand, signInTexts } from "./brand.js";
+import { fetchRead, nextAsk, retryAfter } from "./busy.js";
 import { tx } from "./i18n.js";
 import { render } from "./nav.js";
-import { ApiError, KEY, announce, brand, busy, busySubmit, copyButton, errorNotice, field, fmtDate, h, icon, langSelect, modal, notice, supportLine } from "./ui.js";
+import { fetchOnce, saidByServer } from "./session.js";
+import { ApiError, KEY, announce, authHeaders, brand, busy, busySubmit, copyButton, errorNotice, field, fmtDate, h, icon, langSelect, modal, notice, supportLine } from "./ui.js";
 
 /** Where a set-password link's token is kept in this tab once it is out of the address bar. */
 const LINK_KEY = "m-ai-a-set-password";
 /** How this tab signed in ("password"), so that "Sign in again" offers the same way. */
 export const WAY_KEY = "m-ai-a-sign-in-way";
 
+const unreachable = () => {
+  throw new ApiError(0, { error: { code: "unreachable", message: "network error" } });
+};
 /** POST to a sign-in route: JSON in and out; a refusal throws ApiError (status, code, details). */
-export async function authPost(path, body) {
-  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {
-    throw new ApiError(0, { error: { code: "unreachable", message: "network error" } });
-  });
+async function authPost(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(unreachable);
   const data = res.status === 202 || res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw Object.assign(new ApiError(res.status, data), { retryAfter: Number(res.headers.get("retry-after")) || null });
+  if (!res.ok) throw Object.assign(new ApiError(res.status, data), { retryAfter: retryAfter(res) });
   return data;
 }
+
+/** Whose this credential is, asked with it before the tab takes it. No answer in time is that of a server out of reach. */
+async function whoseIs(credential) {
+  const res = await fetchOnce("/v1/admin/me", { headers: authHeaders(credential) }).catch(unreachable);
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw Object.assign(new ApiError(res.status, data), { retryAfter: retryAfter(res) });
+  return data ?? unreachable();
+}
+/** A failure that says nothing against the credential: the server is busy, starts again or is out of reach, or a page came in the place of its answer. */
+const passing = (err) => err instanceof ApiError && (err.status === 0 || err.status === 429 || err.status >= 500 || !saidByServer(err));
+/** How often whose it is is asked again of a busy server (nextAsk), and how long a right sign-in waits. */
+const TRIES = 3;
+const PATIENCE_MS = 120_000;
+/** The page says that it waits by now, also while the first request is still without an answer. */
+const SAID_MS = 5000;
+/** The server itself refuses the sign-in; everything else (a busy server, one out of reach, a proxy's page) says nothing about it. */
+export const refusedSignIn = (err) => err instanceof ApiError && (err.status === 401 || err.status === 403) && saidByServer(err);
+
+/** The tab goes on with this session. */
+function takeSession(token) {
+  sessionStorage.setItem(KEY, token);
+  sessionStorage.setItem(WAY_KEY, "password");
+}
+
+/** Ends on the server a session this tab does not go on with (an admin key is none). */
+export function endSession(credential) {
+  if (!credential?.startsWith("ga_cs_")) return;
+  void fetch("/v1/admin/logout", { method: "POST", headers: authHeaders(credential), keepalive: true }).catch(() => {});
+}
+
+/** How a sign-in stops that nobody waits for any more: nothing is said of it. */
+const LEFT = new Error("left");
+/** The sign-in sent last in this tab, as a number. */
+let sent = 0;
+/** The cards with a request on its way that may use their sign-in up (a code, a passkey, «Later»). */
+const settling = new WeakSet();
+/**
+ * Everything a card of the sign-in sends goes through here (`from`: anything on it; the page's or the dialog's): an
+ * answer that comes once the card is gone (Back to sign-in, another step, the dialog closed), or once another sign-in was
+ * sent from it, goes nowhere. Nothing of it is shown or kept, and a session it opened ends on the server.
+ * `send` gets `post(path, body)`, a request of the sign-in; `settle(path, body)`, one that may use the sign-in up: until
+ * it is answered the card sends nothing else, since a right answer would be dropped for one that cannot come any more; and
+ * `whose(credential, waiting)`, asked before the tab takes one. `failed(err)` hears of a failure only while the card is there.
+ */
+export async function fromCard(from, send, failed) {
+  if (settling.has(from)) return;
+  const mine = ++sent;
+  let card = from;
+  let holds = false;
+  // A dialog that is closed leaves the page a moment later.
+  const here = () => mine === sent && card.isConnected && !card.closest("dialog:not([open])");
+  const goOn = () => {
+    if (!here()) throw LEFT;
+  };
+  const post = async (path, body) => {
+    // Something else may have been waited for since (the passkey's own window).
+    goOn();
+    const step = await authPost(path, body);
+    if (!here()) endSession(step?.token);
+    goOn();
+    return step;
+  };
+  const settle = async (path, body) => {
+    // Not for one that was taken over: the card is then held by the one that took over.
+    goOn();
+    settling.add(from);
+    holds = true;
+    return post(path, body);
+  };
+  // A busy server is asked again. A right sign-in (`waiting`: shows that it waits, on a card of its own) is not lost by it:
+  // it goes on as soon as the server answers, also in a page loaded again by then; leaving the card ends it as ever.
+  const whose = async (credential, waiting = null) => {
+    const until = Date.now() + (waiting ? PATIENCE_MS : 0);
+    const reload = ({ type }) => {
+      if (!here()) return;
+      if (type === "pagehide") takeSession(credential);
+      // Shown again as it was left: still waiting.
+      else sessionStorage.removeItem(KEY);
+    };
+    const events = waiting ? ["pagehide", "pageshow"] : [];
+    for (const type of events) window.addEventListener(type, reload);
+    let said = !waiting;
+    const say = () => {
+      if (said || !here()) return;
+      said = true;
+      ({ card, failed } = waiting());
+    };
+    const slow = setTimeout(say, SAID_MS);
+    try {
+      for (let i = 0; ; i++) {
+        goOn();
+        let after = null;
+        const who = await whoseIs(credential).catch((err) => {
+          goOn();
+          if (!passing(err) || (i >= TRIES && Date.now() >= until)) throw err;
+          after = err.retryAfter;
+        });
+        goOn();
+        if (who) return who;
+        if (i === 2) say();
+        // Whoever has just sent a key hears soon that it could not be checked.
+        await nextAsk(i, waiting && after);
+      }
+    } catch (err) {
+      endSession(credential);
+      // The person typed all of it right: said as the end of this sign-in, not as an error of theirs.
+      throw waiting && refusedSignIn(err) ? Object.assign(err, { signInOver: true }) : err;
+    } finally {
+      clearTimeout(slow);
+      for (const type of events) window.removeEventListener(type, reload);
+    }
+  };
+  try {
+    await send({ post, settle, whose });
+  } catch (err) {
+    if (here()) failed(err);
+  } finally {
+    if (holds) settling.delete(from);
+  }
+}
+/** For a form that says by itself why it failed. */
+const itself = (err) => {
+  throw err;
+};
 
 const reason = (err) => (err instanceof ApiError ? err.details?.reason : null);
 
@@ -47,7 +174,8 @@ export const passkeyCancelText = (err) =>
 
 /** The sign-in failures this page explains itself; others go to errorNotice. */
 export function signInErrorText(err) {
-  switch (reason(err)) {
+  // An action confirmed with a code names what is wrong with it as the refusal's cause.
+  switch (reason(err) === "step_up" ? err.details.cause : reason(err)) {
     case "sign_in_failed":
       return tx("E-mail or password is wrong, or there were too many attempts. Wait a few minutes and try again.");
     // Only after the right password (the server says so for no one else).
@@ -71,10 +199,14 @@ export function signInErrorText(err) {
       return tx("The code is wrong. Check that your phone's time is correct.");
     case "code_used":
       return tx("This code was already used. Wait for the next code (at most 30 seconds).");
+    case "code_limit":
+      return tx("Too many codes or passwords in a short time. Wait a few minutes and try again.");
     case "too_many_codes":
       return tx("Too many wrong codes. For your safety, sign in again from the start.");
-    case "held":
-      return tx("Too many wrong codes. Wait {0} minutes and try again.", Math.max(1, Math.ceil((err.retryAfter ?? 60) / 60)));
+    case "held": {
+      const minutes = Math.ceil((err.retryAfter ?? 60) / 60);
+      return minutes > 1 ? tx("Too many wrong codes. Wait {0} minutes and try again.", minutes) : tx("Too many wrong codes. Wait one minute and try again.");
+    }
     case "not_postponable":
       return tx("Two-step verification is required now: set it up.");
     case "secret_unreadable":
@@ -98,6 +230,8 @@ function lastTry(err, text) {
 }
 /** Refusals after which this sign-in cannot go on: only going back is left. */
 const ENDED = new Set(["pending_expired", "too_many_codes", "factor_added"]);
+/** What was typed is wrong: its field is marked, with the focus, until it is typed in again. */
+const MISTYPED = new Set(["sign_in_failed", "code_wrong", "code_used"]);
 const RULES = () => ({
   too_short: tx("Too short: use at least 15 characters."),
   too_long: tx("Too long: use at most 128 characters."),
@@ -106,7 +240,7 @@ const RULES = () => ({
   common: tx("This password is too common: choose another one."),
 });
 const failure = (err) => {
-  const text = passkeyCancelText(err) ?? signInErrorText(err);
+  const text = passkeyCancelText(err) ?? signInErrorText(err) ?? (err.signInOver ? tx("This sign-in has expired. Start again.") : null);
   return text ? lastTry(err, text) : errorNotice(err);
 };
 
@@ -135,7 +269,7 @@ function passwordField(label, input, hint, describedBy) {
 }
 
 /** A translated sentence with elements in place of {0}, {1}… (an address in bold, say). */
-function sentence(text, ...parts) {
+export function sentence(text, ...parts) {
   return text.split(/\{(\d)\}/).map((piece, i) => (i % 2 ? parts[Number(piece)] : piece)).filter((piece) => piece !== "");
 }
 const strong = (text) => h("strong", { dir: "auto", text });
@@ -150,15 +284,6 @@ function initials(email) {
   return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? domain[0] ?? "")).toUpperCase();
 }
 
-/** Where this browser keeps that someone signed in here before (no name or address: only that it happened). */
-export const RETURNING_KEY = "m-ai-a-admin-returning";
-const returning = () => {
-  try {
-    return localStorage.getItem(RETURNING_KEY) === "1";
-  } catch {
-    return false;
-  }
-};
 
 /** An installation's image on the sign-in page; one that does not load is left out, with what it belongs to. */
 function pageImage(src, props, onMissing) {
@@ -198,7 +323,8 @@ export function signInIntro(b = currentBrand()) {
     h(
       "div",
       { class: "login-text" },
-      h("p", { class: "login-eyebrow", text: b.subtitle || tx("Admin console") }),
+      // What this page is, once: the product's own mark already says it under its name.
+      page.logo || b.subtitle ? h("p", { class: "login-eyebrow", text: b.subtitle || tx("Admin console") }) : null,
       h("p", { class: "login-title", text: texts.title || tx("Manage your digital assistant") }),
       h("p", { class: "login-lead", text: texts.text || tx("Sign in to set up the assistant and follow its work.") }),
     ),
@@ -219,21 +345,23 @@ function signInOrganization(b = currentBrand()) {
 }
 
 /**
- * The picture beside the form with its greeting (decorative): the step's own (`bubble`), else a welcome, back for a
- * browser that signed in here before. None without a picture, and none when it does not load.
+ * The panel beside the form (decorative): the installation's picture, still, on one even tint; without a picture, its
+ * background (signInDecor). None without either; a picture that does not load gives way to the background, or takes
+ * the panel away.
  */
-function signInMascot(b = currentBrand(), bubble = null) {
-  const src = b.page?.mascot;
-  if (!src) return null;
-  const aside = h(
-    "div",
-    { class: "login-mascot", "aria-hidden": "true" },
-    h("p", { class: "login-bubble", text: bubble || (returning() ? tx("Welcome back!") : tx("Welcome!")) }),
-    pageImage(src, { alt: "" }, () => {
+function signInMascot(b = currentBrand()) {
+  const { mascot: src, background } = b.page ?? {};
+  if (!src && !background) return null;
+  const aside = h("div", { class: "login-mascot", "aria-hidden": "true" });
+  if (src) {
+    const img = pageImage(src, { alt: "" }, () => {
+      img.remove();
+      if (background) return;
       aside.closest(".login")?.classList.remove("has-mascot");
       aside.remove();
-    }),
-  );
+    });
+    aside.append(img);
+  }
   return aside;
 }
 
@@ -255,7 +383,7 @@ const languageMenu = () => h("label", { class: "login-lang" }, icon("globe"), la
 /** Applies the installation's background and picture to the page (`main.login`), or takes them away. */
 export function signInDecor(main, b = currentBrand()) {
   const page = b.page ?? {};
-  main.classList.toggle("has-mascot", !!page.mascot);
+  main.classList.toggle("has-mascot", !!(page.mascot || page.background));
   if (page.background) {
     main.classList.add("has-background");
     main.style.setProperty("--login-background", `url("${page.background.replace(/["\\]/g, "")}")`);
@@ -266,9 +394,8 @@ export function signInDecor(main, b = currentBrand()) {
 }
 
 /**
- * A step's head: its heading (`title`), and optionally "Back to sign-in" above it (`back`), its picture (`pic`, an
- * icon name, with `tone` "ok" or "warn"), what to do under it (`lead`: text, or parts from sentence()) and the
- * greeting beside the mascot (`bubble`). A plain title is a head with a heading only.
+ * A step's head: its heading (`title`), and optionally "Back to sign-in" above it (`back`) and what to do under it
+ * (`lead`: text, or parts from sentence()). A plain title is a head with a heading only.
  */
 export const stepHead = (head) => (head && typeof head === "object" ? head : { title: head });
 
@@ -277,11 +404,11 @@ export const stepHead = (head) => (head && typeof head === "object" ? head : { t
  * picker under it. The head's title is the step's heading and the page's h1 ("Sign in" without one).
  */
 export function signInCard(head, ...content) {
-  const { title, back = null, pic = null, tone = "", lead = null, bubble = null } = stepHead(head);
+  const { title, back = null, lead = null } = stepHead(head);
   const heading = h("h1", { class: "step", id: "login-step", tabindex: "-1", text: title ?? tx("Sign in") });
   const main = h(
     "main",
-    { class: "login", "data-bubble": bubble || undefined },
+    { class: "login" },
     signInIntro(),
     h(
       "section",
@@ -291,14 +418,13 @@ export function signInCard(head, ...content) {
         { class: "login-card" },
         signInOrganization(),
         back,
-        pic ? h("div", { class: `login-state${tone ? ` ${tone}` : ""}`, "aria-hidden": "true" }, icon(pic)) : null,
         heading,
         lead ? h("p", { class: "login-sub" }, ...[lead].flat()) : null,
         ...content,
       ),
       h("footer", { class: "login-foot" }, supportLine(), h("div", { class: "login-foot-row" }, poweredBy(), languageMenu())),
     ),
-    signInMascot(undefined, bubble),
+    signInMascot(),
   );
   signInDecor(main);
   return main;
@@ -324,7 +450,7 @@ function redrawSignIn() {
   if (was && org) was.replaceWith(org);
   else if (was) was.remove();
   else if (org) main.querySelector(".login-card")?.prepend(org);
-  const mascot = signInMascot(undefined, main.dataset.bubble);
+  const mascot = signInMascot();
   const old = main.querySelector(".login-mascot");
   if (old && mascot) old.replaceWith(mascot);
   else if (old) old.remove();
@@ -385,30 +511,98 @@ const PAGE = {
     prefillEmail = typedEmail;
     render();
   },
-  async done() {
+  async done(address, who) {
     history.replaceState(null, "", "/admin/#/");
-    await signedIn();
+    await signedIn(address, who);
     announce(tx("Signed in."));
   },
 };
 
-/** Goes on after a correct password: a session, or the next step (a second factor, or its setup). */
-export async function continueSignIn(step, flow = PAGE) {
+/** What a page says while a busy server keeps a sign-in waiting. */
+const WAITS = () => tx("The server is not answering yet. Your sign-in goes on by itself as soon as it does: stay on this page.");
+// Busy: a page that waits is a sign-in under way (signingIn, auth.js).
+const busyLine = (text) => h("div", { class: "loading" }, h("span", { class: "spinner", style: "flex:none", "aria-busy": "true" }), text);
+const waitingLine = () => busyLine(WAITS());
+
+/** A page that asks by itself: `head` over a line that says so, read out too (the text came with the page, and the focus is on its heading). */
+function waitingPage(head, text, longer) {
+  const line = busyLine(text);
+  const card = showStep(head, line);
+  announce(text);
+  // An answer that is no answer to the question (another page at this address, say) never ends by itself.
+  setTimeout(() => {
+    if (!card.isConnected) return;
+    line.after(h("p", { class: "small muted", text: longer }));
+    announce(longer);
+  }, LONG_MS);
+  return card;
+}
+/** The page that waits says `longer` after this long. */
+const LONG_MS = 180_000;
+
+/**
+ * The console opened while the server does not say who is signed in (whoIsHere and findSession, auth.js): the page asks by
+ * itself, and says so. `leave`: Back to sign-in. `known`: there is a sign-in that goes on; else the server has not said yet
+ * whether this console goes on with one. Returns the card, gone once something else is shown; the one on screen already
+ * stays, with this way back.
+ */
+export function waitForServer(leave, known) {
+  leaveWait = leave;
+  if (waitCard?.isConnected) return waitCard;
+  signInBrand();
+  const text = known ? WAITS() : tx("The server is not answering yet. This page goes on by itself as soon as it does: stay on this page.");
+  const longer = tx("This is taking longer than usual. If it goes on, tell whoever runs the server; you can also go back to the sign-in.");
+  return (waitCard = waitingPage({ title: tx("Sign in"), back: backLink(() => leaveWait()) }, text, longer));
+}
+let waitCard = null;
+let leaveWait = null;
+
+/** The page of whoever asked to be out while the server has not confirmed it (leaveBrowser, auth.js). Returns the card. */
+export function waitToLeave() {
+  signInBrand(tx("Signing out"));
+  const text = tx("The server has not confirmed the sign-out yet: this browser may still be signed in. It goes on by itself as soon as the server answers: stay on this page until the sign-in shows.");
+  // Closing the windows is no way out: the session goes on at the server, and a browser may open them again on it.
+  const longer = tx("This is taking longer than usual: tell whoever runs the server. Before you leave this computer, lock it or delete this site's cookies in the browser: closing the windows does not end the sign-in. This page goes on trying.");
+  return waitingPage({ title: tx("Signing out") }, text, longer);
+}
+
+/**
+ * A right sign-in while the server does not say whose it is: the page asks again by itself (fromCard), and says so on a
+ * step of its own, because what was typed on the one before is used up.
+ */
+function waitingView(flow) {
+  const back = backTo(flow);
+  const body = h("div", {}, waitingLine());
+  flow.show({ title: tx("Sign in"), back }, body);
+  announce(WAITS());
+  return {
+    card: back,
+    failed: (err) => {
+      body.replaceChildren(failure(err));
+      endStep(back.parentNode, back);
+    },
+  };
+}
+
+/** Goes on after a correct password: a session, or the next step (a second factor, or its setup). `whose`: fromCard's. */
+async function continueSignIn(step, flow, { whose }) {
   if (step.next === "done") {
-    sessionStorage.setItem(KEY, step.token);
-    sessionStorage.setItem(WAY_KEY, "password");
+    // Not before the recovery codes, shown this once: the tab takes the session with them.
+    const who = step.recoveryCodes?.length ? null : await whose(step.token, () => waitingView(flow));
+    takeSession(step.token);
     typedEmail = "";
+    const opened = location.hash;
     if (flow === PAGE) history.replaceState(null, "", "/admin/#/");
     const finish = async () => {
       const address = location.hash;
-      await flow.done();
+      await flow.done(opened, who);
       if (step.recoveryCodesLeft === undefined) return;
       // Opening the console may have moved to its first page: a dialog opened before that move would close with it.
       if (location.hash !== address) await new Promise((resolve) => window.addEventListener("hashchange", resolve, { once: true }));
       recoveryCodeUsed(step.recoveryCodesLeft);
     };
     // Right after setting up a second factor: the recovery codes first, shown this once.
-    if (step.recoveryCodes?.length) return flow.show({ title: tx("Recovery codes"), pic: "shield", tone: "ok", bubble: tx("Almost done") }, recoveryCodesPanel(step.recoveryCodes, step.user?.email, finish, { heading: false }));
+    if (step.recoveryCodes?.length) return flow.show({ title: tx("Recovery codes") }, recoveryCodesPanel(step.recoveryCodes, step.user?.email, finish, { heading: false }));
     return finish();
   }
   if (step.next === "second-factor") return secondFactorView(step, flow);
@@ -440,7 +634,9 @@ const backTo = (flow) => backLink(() => flow.back(), flow.backLabel);
 function endStep(card, back) {
   for (const b of card.querySelectorAll("button")) if (b !== back) b.hidden = true;
   for (const i of card.querySelectorAll("input")) i.disabled = true;
-  const again = h("button", { class: "btn primary block", type: "button", text: back.textContent, onclick: () => back.click() });
+  // The lines about those buttons, and the ones that held them, go with them.
+  for (const p of card.querySelectorAll(":scope > p.small, .login-links")) p.hidden = true;
+  const again = h("button", { class: "btn primary block login-again", type: "button", text: back.textContent, onclick: () => back.click() });
   card.append(again);
   back.hidden = true;
   again.focus();
@@ -503,7 +699,7 @@ function secondFactorView(step, flow) {
     msg.replaceChildren(r === "code_wrong" && useRecovery ? lastTry(err, tx("This recovery code is wrong or was already used.")) : failure(err));
     if (ENDED.has(r)) return endStep(back.parentNode, back);
     const input = useRecovery ? recovery : code;
-    if (r === "code_wrong" || r === "code_used") input.setAttribute("aria-invalid", "true");
+    if (MISTYPED.has(r)) input.setAttribute("aria-invalid", "true");
     input.select();
     input.focus();
   };
@@ -516,27 +712,39 @@ function secondFactorView(step, flow) {
           onclick: (e) =>
             busy(e.currentTarget, async () => {
               msg.replaceChildren();
-              try {
-                const { startAuthentication } = await loadWebAuthn();
-                const optionsJSON = await authPost("/auth/passkey/options", { pending: step.pending });
-                const response = await startAuthentication({ optionsJSON });
-                await continueSignIn(await authPost("/auth/passkey", { pending: step.pending, response }), flow);
-              } catch (err) {
-                msg.replaceChildren(failure(err));
-                if (ENDED.has(reason(err))) endStep(back.parentNode, back);
-              }
+              await fromCard(
+                back,
+                async (card) => {
+                  const { startAuthentication } = await loadWebAuthn();
+                  const optionsJSON = await card.post("/auth/passkey/options", { pending: step.pending });
+                  const response = await startAuthentication({ optionsJSON });
+                  await continueSignIn(await card.settle("/auth/passkey", { pending: step.pending, response }), flow, card);
+                },
+                (err) => {
+                  // The server refuses a passkey as it refuses a code; the person typed none.
+                  msg.replaceChildren(reason(err) === "code_wrong" ? lastTry(err, tx("The passkey was not accepted. Try again, or use another way.")) : failure(err));
+                  if (ENDED.has(reason(err))) endStep(back.parentNode, back);
+                },
+              );
             }),
         })
       : null;
-  // After the password on this page: whose account this is, and a way to another one.
+  // After the password on this page: whose account this is, its address whole, and a way to another one.
+  const at = Math.max(0, typedEmail.lastIndexOf("@"));
   const account =
     flow === PAGE && typedEmail
       ? h(
           "div",
           { class: "login-account" },
           h("span", { class: "login-avatar", "aria-hidden": "true", text: initials(typedEmail) }),
-          h("div", {}, h("strong", { dir: "auto", text: typedEmail }), h("span", { text: tx("Password correct") })),
-          h("button", { class: "login-link", type: "button", text: tx("Change account"), onclick: () => ((typedEmail = ""), flow.back()) }),
+          h(
+            "div",
+            {},
+            // An address longer than the line goes on under it from its "@".
+            h("strong", { dir: "auto" }, typedEmail.slice(0, at), h("wbr"), typedEmail.slice(at)),
+            h("span", { text: tx("Password correct") }),
+            h("button", { class: "login-link", type: "button", text: tx("Change account"), onclick: () => ((typedEmail = ""), flow.back()) }),
+          ),
         )
       : null;
   const form = h(
@@ -548,11 +756,7 @@ function secondFactorView(step, flow) {
           // An authenticator code has 6 digits: say so here rather than send a shorter one.
           const value = useRecovery ? recovery.value.trim() : sixDigits(code, msg);
           if (!value) return;
-          try {
-            await continueSignIn(await authPost("/auth/second-factor", { pending: step.pending, code: value }), flow);
-          } catch (err) {
-            failed(err);
-          }
+          await fromCard(back, async (card) => continueSignIn(await card.settle("/auth/second-factor", { pending: step.pending, code: value }), flow, card), failed);
         }),
     },
     // A refused code is said above the field, where the eye starts again.
@@ -563,7 +767,7 @@ function secondFactorView(step, flow) {
     passkey,
     toggleRow,
   );
-  flow.show({ title: tx("Two-step verification"), back, pic: step.methods.includes("totp") ? "phone" : "shield", lead, bubble: tx("One more step") }, account, form);
+  flow.show({ title: tx("Two-step verification"), back, lead }, account, form);
   // Without an authenticator app, a passkey is the first way offered.
   if (passkey && !step.methods.includes("totp")) {
     codeField.hidden = recoveryField.hidden = true;
@@ -573,6 +777,8 @@ function secondFactorView(step, flow) {
     lead.textContent = tx("Confirm with your passkey to finish signing in.");
     toggle.onclick = () => {
       useRecovery = true;
+      // The code's button is the main one now.
+      passkey.classList.remove("primary");
       recoveryField.hidden = false;
       recovery.required = true;
       submit.hidden = false;
@@ -592,23 +798,18 @@ function secondFactorView(step, flow) {
 function setupView(step, flow) {
   const msg = h("div");
   const back = backTo(flow);
+  const failed = (err) => setupFailed(err, msg, back);
   const later = step.postponable
     ? h("button", {
         class: "btn ghost block",
         type: "button",
-        text: tx("Later (required from {0})", fmtDate(step.dueAt)),
+        text: tx("Later (due by {0})", fmtDate(step.dueAt)),
         onclick: (e) =>
-          busy(e.currentTarget, async () => {
-            try {
-              await continueSignIn(await authPost("/auth/setup/postpone", { pending: step.pending }), flow);
-            } catch (err) {
-              setupFailed(err, msg, back);
-            }
-          }),
+          busy(e.currentTarget, () => fromCard(back, async (card) => continueSignIn(await card.settle("/auth/setup/postpone", { pending: step.pending }), flow, card), failed)),
       })
     : null;
   flow.show(
-    { title: tx("Set up two-step verification"), back, pic: "shield", lead: tx("Owners and admins must use two-step verification when they sign in with a password."), bubble: tx("One more step") },
+    { title: tx("Set up two-step verification"), back, lead: tx("Owners and admins must use two-step verification when they sign in with a password.") },
     // After an owner or admin reset it, say why it is asked again.
     step.afterReset ? notice(tx("Your two-step verification was reset: set it up again.")) : null,
     msg,
@@ -618,20 +819,13 @@ function setupView(step, flow) {
         class: "btn primary block",
         type: "button",
         text: tx("Authenticator app"),
-        onclick: (e) =>
-          busy(e.currentTarget, async () => {
-            try {
-              totpSetupView(step, await authPost("/auth/setup/totp", { pending: step.pending }), flow);
-            } catch (err) {
-              setupFailed(err, msg, back);
-            }
-          }),
+        onclick: (e) => busy(e.currentTarget, () => fromCard(back, async ({ post }) => totpSetupView(step, await post("/auth/setup/totp", { pending: step.pending }), flow), failed)),
       },
     ),
     h("p", { class: "small muted", text: tx("An app on your phone that shows a new 6-digit code every 30 seconds.") }),
     passkeysAvailable()
       ? [
-          h("button", { class: "btn block", type: "button", text: tx("Passkey"), onclick: () => passkeySetupView(step, flow) }),
+          h("button", { class: "btn block", type: "button", text: tx("Passkey"), onclick: () => fromCard(back, () => passkeySetupView(step, flow), failed) }),
           h("p", { class: "small muted", text: tx("This device or a security key confirms it is you, with a fingerprint, face or PIN.") }),
         ]
       : null,
@@ -697,15 +891,20 @@ export function passkeyNameForm(onName, { ended } = {}) {
 function passkeySetupView(step, flow) {
   const back = backTo(flow);
   const { form, focus } = passkeyNameForm(
-    async (name) => {
-      const { startRegistration } = await loadWebAuthn();
-      const optionsJSON = await authPost("/auth/setup/passkey/options", { pending: step.pending });
-      const response = await startRegistration({ optionsJSON });
-      await continueSignIn(await authPost("/auth/setup/passkey", { pending: step.pending, response, name }), flow);
-    },
+    (name) =>
+      fromCard(
+        back,
+        async (card) => {
+          const { startRegistration } = await loadWebAuthn();
+          const optionsJSON = await card.post("/auth/setup/passkey/options", { pending: step.pending });
+          const response = await startRegistration({ optionsJSON });
+          await continueSignIn(await card.settle("/auth/setup/passkey", { pending: step.pending, response, name }), flow, card);
+        },
+        itself,
+      ),
     { ended: (err, msg) => setupFailed(err, msg, back) },
   );
-  flow.show({ title: tx("Passkey"), back, pic: "key", bubble: tx("One more step") }, form);
+  flow.show({ title: tx("Passkey"), back }, form);
   focus();
 }
 
@@ -734,13 +933,15 @@ export function totpSetupPanel(setup, onCode, { ended } = {}) {
               return ended(err, msg);
             }
             msg.replaceChildren(failure(err));
+            if (MISTYPED.has(reason(err))) code.setAttribute("aria-invalid", "true");
             code.select();
             code.focus();
           }
         }),
     },
-    field(tx("Enter the 6-digit code it shows"), code),
+    // Above the field, as at the sign-in's code step.
     msg,
+    field(tx("Enter the 6-digit code it shows"), code),
     h("button", { class: "btn primary block", type: "submit", text: tx("Confirm") }),
   );
   const panel = h(
@@ -756,10 +957,12 @@ export function totpSetupPanel(setup, onCode, { ended } = {}) {
 
 function totpSetupView(step, setup, flow) {
   const back = backTo(flow);
-  const { panel, focus } = totpSetupPanel(setup, async (code) => continueSignIn(await authPost("/auth/setup/totp/confirm", { pending: step.pending, code }), flow), {
-    ended: (err, msg) => setupFailed(err, msg, back),
-  });
-  flow.show({ title: tx("Authenticator app"), back, pic: "phone", bubble: tx("One more step") }, panel);
+  const { panel, focus } = totpSetupPanel(
+    setup,
+    (code) => fromCard(back, async (card) => continueSignIn(await card.settle("/auth/setup/totp/confirm", { pending: step.pending, code }), flow, card), itself),
+    { ended: (err, msg) => setupFailed(err, msg, back) },
+  );
+  flow.show({ title: tx("Authenticator app"), back }, panel);
   focus();
 }
 
@@ -771,7 +974,11 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
   const text = [tx("Recovery codes for {0}", email ?? ""), ...codes, ""].join("\n");
   const saved = h("input", { type: "checkbox" });
   const go = h("button", { class: "btn primary block", type: "button", text: tx("Continue"), disabled: true, onclick: (e) => busy(e.currentTarget, onDone) });
-  saved.onchange = () => (go.disabled = !saved.checked);
+  saved.onchange = () => {
+    go.disabled = !saved.checked;
+    if (saved.checked) delete panel.dataset.uncopied;
+    else panel.dataset.uncopied = question;
+  };
   const download = () => {
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     const a = h("a", { href: url, download: "recovery-codes.txt" });
@@ -780,9 +987,11 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  return h(
+  // Until they are said to be saved, leaving them asks first (lib/ui.js mayLeave).
+  const question = tx("Close without saving the recovery codes? They are not shown again.");
+  const panel = h(
     "div",
-    { class: "recovery-codes" },
+    { class: "recovery-codes", "data-uncopied": question },
     heading ? h("h2", { text: tx("Recovery codes") }) : null,
     h("p", { text: tx("Each code works once. Keep them somewhere safe: they are shown only now.") }),
     h("ol", { class: "mono codes" }, codes.map((c) => h("li", { text: c }))),
@@ -790,6 +999,7 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
     h("label", { class: "check" }, saved, tx("I have saved them")),
     go,
   );
+  return panel;
 }
 
 /**
@@ -800,6 +1010,7 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
   const email = h("input", { type: "email", name: "email", autocomplete: "username", required: true, maxlength: 320, spellcheck: "false", autocapitalize: "off", value: account?.email ?? prefillEmail, readonly: !!account });
   prefillEmail = "";
   const password = passwordInput("current-password");
+  password.addEventListener("input", () => password.removeAttribute("aria-invalid"));
   const tenant = h("input", { name: "tenant", placeholder: "ten_…", maxlength: 100, autocomplete: "off" });
   const tenantField = field(tx("Organization id"), tenant, tx("Ask your administrator."));
   tenantField.hidden = true;
@@ -826,13 +1037,14 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
       onsubmit: (e) =>
         busySubmit(e, async () => {
           msg.replaceChildren();
-          try {
+          const send = async (card) => {
             typedEmail = email.value.trim();
             const org = account?.tenantId ?? (!choice.hidden ? chosen() : tenantField.hidden ? "" : tenant.value.trim());
-            const step = await authPost("/auth/password", { email: typedEmail, password: password.value, ...(org ? { tenant: org } : {}) });
+            const step = await card.post("/auth/password", { email: typedEmail, password: password.value, ...(org ? { tenant: org } : {}) });
             password.value = "";
-            await continueSignIn(step, flow);
-          } catch (err) {
+            await continueSignIn(step, flow, card);
+          };
+          await fromCard(msg, send, (err) => {
             if (reason(err) === "tenant_required") {
               const orgs = err.details?.organizations;
               if (Array.isArray(orgs) && orgs.length) {
@@ -843,13 +1055,14 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
                 tenantField.hidden = false;
                 tenant.focus();
               }
-            } else if (reason(err) === "sign_in_failed") {
+            } else if (MISTYPED.has(reason(err))) {
+              password.setAttribute("aria-invalid", "true");
               password.select();
               password.focus();
             }
             // Choosing is the next step, not a mistake: said plainly, not as an error.
             msg.replaceChildren(reason(err) === "tenant_required" ? notice(signInErrorText(err)) : failure(err));
-          }
+          });
         }),
     },
     // A failed attempt is said above the fields, where the eye starts again.
@@ -864,14 +1077,29 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
   return form;
 }
 
+/**
+ * "Forgot password?" has an entry of its own in the browser's history, so Back (also Android's) returns to the sign-in
+ * with the address in it, as in the new console, instead of leaving the page. Null while it is not open; else gives the
+ * address typed so far.
+ */
+let forgotAddress = null;
+function forgotOpen(address) {
+  if (!forgotAddress) history.pushState(history.state, "");
+  forgotAddress = address;
+}
+window.addEventListener("popstate", () => {
+  if (!forgotAddress) return;
+  prefillEmail = forgotAddress();
+  forgotAddress = null;
+  render();
+});
+
 /** Forgot password: the address, then always the same answer, whether it has an account or not. */
 function forgotView(prefill) {
   const email = h("input", { type: "email", name: "email", autocomplete: "username", required: true, maxlength: 320, spellcheck: "false", autocapitalize: "off", value: prefill });
   const msg = h("div");
-  const back = backLink(() => {
-    prefillEmail = email.value.trim();
-    render();
-  });
+  forgotOpen(() => email.value.trim());
+  const back = backLink(() => history.back());
   const form = h(
     "form",
     {
@@ -879,36 +1107,30 @@ function forgotView(prefill) {
         busySubmit(e, async () => {
           msg.replaceChildren();
           const address = email.value.trim();
-          try {
-            await authPost("/auth/forgot-password", { email: address });
+          const send = async ({ post }) => {
+            await post("/auth/forgot-password", { email: address });
             sentView(address);
-          } catch (err) {
-            msg.replaceChildren(failure(err));
-          }
+          };
+          await fromCard(msg, send, (err) => msg.replaceChildren(failure(err)));
         }),
     },
     msg,
     field(tx("E-mail"), email),
     h("button", { class: "btn primary block", type: "submit", text: tx("Send the link") }),
   );
-  showStep({ title: tx("Forgot password?"), back, pic: "lock", lead: tx("Enter your account's e-mail: we send you a link to choose a new password."), bubble: tx("Let me help") }, form);
+  showStep({ title: tx("Forgot password?"), back, lead: tx("Enter your account's e-mail: we send you a link to choose a new password.") }, form);
   email.focus();
 }
 
 /** The link is on its way, if the address has an account with a password: the page does not say whether it has. */
 function sentView(address) {
-  const back = backLink(() => {
-    prefillEmail = address;
-    render();
-  });
+  forgotOpen(() => address);
+  const back = backLink(() => history.back());
   showStep(
     {
       title: tx("Check your e-mail"),
       back,
-      pic: "mail",
-      tone: "ok",
       lead: sentence(tx("If {0} belongs to an account with a password, we sent a link there to choose a new password. It works for 30 minutes."), strong(address)),
-      bubble: tx("Let me help"),
     },
     notice(tx("Can't find the e-mail? Check the spam folder, or ask for a new link.")),
     h("button", { class: "btn block", type: "button", text: tx("Send the link again"), onclick: () => forgotView(address) }),
@@ -958,10 +1180,7 @@ function linkInvalidView(leave) {
     {
       title: tx("This link no longer works"),
       back: backLink(() => leave(render)),
-      pic: "unlink",
-      tone: "warn",
       lead: tx("It has expired, was already used or was replaced by a newer one."),
-      bubble: tx("No problem"),
     },
     next,
     h("p", { class: "login-links", text: tx("If it was an invitation, ask whoever invited you to send a new one.") }),
@@ -972,7 +1191,7 @@ function linkInvalidView(leave) {
     next.onclick = () => leave(forgot ? () => forgotView("") : render);
     next.hidden = false;
   };
-  fetch("/auth/methods")
+  fetchRead("/auth/methods")
     .then((r) => (r.ok ? r.json() : null))
     .then((o) => offer(!!o?.password?.forgotPassword), () => offer(false));
 }
@@ -996,19 +1215,21 @@ export async function setPasswordView() {
     then();
   };
   const back = () => backLink(() => leave());
-  app.replaceChildren(signInCard(tx("Set your password"), h("div", { class: "loading", role: "status" }, h("span", { class: "spinner" }), tx("Loading…"))));
-  let info;
-  try {
+  const loading = h("div", { class: "loading", role: "status" }, h("span", { class: "spinner" }), tx("Loading…"));
+  app.replaceChildren(signInCard(tx("Set your password"), loading));
+  let info = null;
+  const check = async ({ post }) => {
     if (!token) throw new ApiError(410, { error: { code: "not_found", details: { reason: "link_invalid" } } });
-    info = await authPost("/auth/password-link/check", { token });
-  } catch (err) {
+    info = await post("/auth/password-link/check", { token });
+  };
+  await fromCard(loading, check, (err) => {
     if (reason(err) === "link_invalid") {
       sessionStorage.removeItem(LINK_KEY);
       return linkInvalidView(leave);
     }
     app.replaceChildren(signInCard({ title: tx("Set your password"), back: back() }, failure(err)));
-    return;
-  }
+  });
+  if (!info) return;
   const invite = info.purpose === "invite";
   // The organization is named only on an installation with several (older servers do not say: named, as before).
   const org = info.sharedInstallation === false ? null : info.organisation;
@@ -1027,21 +1248,24 @@ export async function setPasswordView() {
             again.focus();
             return;
           }
-          try {
-            const step = await authPost("/auth/password-link", { token, password: password.value });
+          const send = async (card) => {
+            const step = await card.post("/auth/password-link", { token, password: password.value });
             sessionStorage.removeItem(LINK_KEY);
+            // The link is used up: a page loaded again from here on (a sign-in that waits) does not ask about it.
+            history.replaceState(null, "", "/admin/#/");
             password.value = again.value = "";
             // The second factor names this link's account, not one typed earlier in this tab.
             typedEmail = info.email;
-            await continueSignIn(step);
-          } catch (err) {
+            await continueSignIn(step, PAGE, card);
+          };
+          await fromCard(msg, send, (err) => {
             if (reason(err) === "link_invalid") {
               sessionStorage.removeItem(LINK_KEY);
               return linkInvalidView(leave);
             }
             msg.replaceChildren(failure(err));
             if (reason(err) === "password_rule") password.focus();
-          }
+          });
         }),
     },
     // An invitation shows whose account it is; the browser's password manager saves the new password under it.
@@ -1059,11 +1283,9 @@ export async function setPasswordView() {
       ? {
           title: tx("Activate your account"),
           back: back(),
-          pic: "account",
           lead: org ? sentence(tx("You have access to the console of {0}. Choose the password for your first sign-in."), strong(org)) : tx("You have access to the console. Choose the password for your first sign-in."),
-          bubble: tx("Hello!"),
         }
-      : { title: tx("Choose a new password"), back: back(), pic: "lock", lead: org ? sentence(tx("For the account {0} of {1}."), strong(info.email), strong(org)) : sentence(tx("For the account {0}."), strong(info.email)), bubble: tx("Almost done") },
+      : { title: tx("Choose a new password"), back: back(), lead: org ? sentence(tx("For the account {0} of {1}."), strong(info.email), strong(org)) : sentence(tx("For the account {0}."), strong(info.email)) },
     form,
   );
   password.focus();

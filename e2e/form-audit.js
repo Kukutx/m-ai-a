@@ -47,7 +47,8 @@ export const audit = (root, { only = null } = {}) =>
         const kid = [...short.children].find(shown);
         if (!kid) continue;
         const r = kid.getBoundingClientRect();
-        const pair = sideBySide.find((k) => Math.abs(k[0].getBoundingClientRect().left - r.left) <= 1);
+        // Its own form's columns: the forms of one page (Settings' cards) have different widths.
+        const pair = sideBySide.find((k) => k[0].closest("form") === kid.closest("form") && Math.abs(k[0].getBoundingClientRect().left - r.left) <= 1);
         if (pair && Math.abs(pair[0].getBoundingClientRect().right - r.right) > 1) out.push(`short field not one column: ${labelOf(kid.querySelector(CONTROL) ?? kid)} ends at ${Math.round(r.right)}, a column at ${Math.round(pair[0].getBoundingClientRect().right)}`);
       }
       // A tick box's hint starts where its text starts.
@@ -137,7 +138,7 @@ export const audit = (root, { only = null } = {}) =>
       const n = name.toLowerCase().replace(OPTIONAL, "").replace(/\?$/, "").trim();
       // An example in a placeholder says it is one: «es.», «e.g.», «例如» (GOV.UK: a placeholder is no value and no
       // instruction). A placeholder that shows what an empty field takes instead (a default) carries data-placeholder="default".
-      if ((c.placeholder ?? "").trim() && c.type !== "search" && c.dataset.placeholder !== "default" && !/^(es\.|e\.g\.|例如)/i.test(c.placeholder.trim()))
+      if ((c.placeholder ?? "").trim() && c.type !== "search" && c.dataset.placeholder !== "default" && !/^(ad es\.|es\.|e\.g\.|例如)/i.test(c.placeholder.trim()))
         out.push(`example without «e.g.»: ${name.slice(0, 50)} «${c.placeholder.slice(0, 40)}»`);
       if (p && n.length > 2 && p.includes(n)) out.push(`placeholder repeats the label: ${name.slice(0, 50)} «${c.placeholder}»`);
       if (c.required || c.getAttribute("aria-required") === "true" || c.closest("[data-all-optional]")) continue;
@@ -151,7 +152,7 @@ export const audit = (root, { only = null } = {}) =>
       if (!OPTIONAL.test(name) && !OPTIONAL.test(group)) out.push(`optional, not said in its label: ${name.slice(0, 50) || c.name}`);
     }
     // A hint does not say again what the placeholder shows.
-    const plain = (s) => s.toLowerCase().replace(/[…."«»“”]/g, "").replace(/^(e\.?g\.?|es\.?|ad esempio|for example|per esempio)\s+/, "").trim();
+    const plain = (s) => s.toLowerCase().replace(/[…."«»“”]/g, "").replace(/^(e\.?g\.?|ad es\.?|es\.?|ad esempio|for example|per esempio)\s+/, "").trim();
     for (const c of el.querySelectorAll("[placeholder]")) {
       if (!shown(c) || !c.placeholder.trim()) continue;
       const p = plain(c.placeholder);

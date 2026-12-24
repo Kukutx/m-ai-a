@@ -5,11 +5,11 @@ import { handoffWidget, openChat } from "./handoff-widget.js";
 // shows too (also when it replaces an answer shown there), and a request that fails in one tab asks for nothing more once
 // the visitor waits through the other.
 
-const CARD = "Vuoi parlare con un operatore?";
-const YES = "Sì, parla con un operatore";
-const NO = "No, continua con l'assistente";
-const SAID_YES = "Hai chiesto di parlare con un operatore.";
-const FAILED = "Non è stato possibile contattare un operatore. Riprova.";
+const CARD = "Parlare con un operatore?";
+const YES = "Sì, parlare con un operatore";
+const NO = "No, continuare con l'assistente";
+const SAID_YES = "Richiesta di parlare con un operatore.";
+const FAILED = "Non è stato possibile contattare un operatore. Riprovare tra poco.";
 
 /** Tab A asks for a person in words and gets the card; tab B opens the same conversation with the card open. */
 async function twoTabs(page, w) {

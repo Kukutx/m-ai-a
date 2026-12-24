@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunkText } from "../src/knowledge/chunk.js";
+import { chunkText, HEADING_MAX, HEADING_PATH_MAX, pdfPageOf } from "../src/knowledge/chunk.js";
 import { extractPage } from "../src/knowledge/html.js";
 
 /** Markdown from heading lines: `["## A", "text", ...]`, one paragraph each. */
@@ -111,7 +111,7 @@ describe("chunkText heading paths", () => {
       "Contributo affitto › Tempi e scadenze › Entro 10 giorni",
       "Contributo affitto › Tempi e scadenze › Entro 30 giorni › Esito della domanda",
       "Contributo affitto › Costi",
-      "Contributo affitto › Ufficio Servizi Sociali",
+      "Contributo affitto › Contatti › Ufficio Servizi Sociali",
     ]);
     // Every later section: before, «Entro 30 giorni › Esito della domanda» was the parent of all of them.
     expect(paths.filter((p) => p?.includes("Esito della domanda"))).toHaveLength(1);
@@ -139,6 +139,141 @@ describe("chunkText heading paths", () => {
   });
 });
 
+describe("chunkText on cards whose heading has its section heading's level", () => {
+  // An event page in the layout many portals use: each section a heading in its own element, and its cards (a place,
+  // a file, a link) in a row of boxes, each with a heading of that same level.
+  const card = (body: string) => `<div class="row"><div class="col"><div class="card">${body}</div></div></div>`;
+  const eventPage = `<html><head><title>Concerto in piazza</title></head><body><main>
+    <h1>Concerto in piazza</h1>
+    <p>Un concerto all'aperto per tutta la città.</p>
+    <div><h5>Quando</h5><p>3 gennaio, ore 16:30.</p></div>
+    <div><h5>Luogo</h5>${card("<h5>Piazza Grande – Esempio</h5>")}</div>
+    <div><h5>Allegati</h5>${card('<h5><a href="https://www.example.com/locandina.png">Locandina</a></h5>')}${card('<h5><a href="https://www.example.com/programma.pdf">Programma</a></h5>')}</div>
+    <div><h5>Contatti</h5>${card('<a href="tel:0350000000">035 000 0000</a>')}</div>
+    <div><h5>Maggiori informazioni</h5>${card('<h5><a href="https://festival.example.org/">Sito del festival</a></h5>')}</div>
+  </main></body></html>`;
+
+  it("keeps the card in its section: the section's heading and the card's text in one passage", () => {
+    const page = extractPage(eventPage, "https://www.example.com/eventi/concerto");
+    expect(chunkText(page.text, page.title).map((c) => [c.heading, c.content])).toEqual([
+      ["Concerto in piazza", "Un concerto all'aperto per tutta la città."],
+      ["Concerto in piazza › Quando", "3 gennaio, ore 16:30."],
+      ["Concerto in piazza › Luogo", "Piazza Grande – Esempio"],
+      ["Concerto in piazza › Allegati › Locandina", "[Locandina](https://www.example.com/locandina.png)"],
+      ["Concerto in piazza › Allegati › Programma", "[Programma](https://www.example.com/programma.pdf)"],
+      ["Concerto in piazza › Contatti", "035 000 0000"],
+      ["Concerto in piazza › Maggiori informazioni › Sito del festival", "[Sito del festival](https://festival.example.org/)"],
+    ]);
+  });
+
+  it("keeps sections apart: headings in one element, or each in its own, or after the section's element ends", () => {
+    const read = (html: string) => {
+      const page = extractPage(`<html><body><main><h1>T</h1>${html}</main></body></html>`, "https://www.example.com/t");
+      return chunkText(page.text, page.title).map((c) => c.heading);
+    };
+    // Headings that are children of the same element are sections, wherever their text is.
+    expect(read("<h5>A</h5><p>a.</p><h5>B</h5><div><p>b.</p></div><h5>C</h5><p>c.</p>")).toEqual(["T › A", "T › B", "T › C"]);
+    // Each section in an element of its own, its text wrapped deeper.
+    expect(read('<div><h5>A</h5><div class="x"><p>a.</p></div></div><div><h5>B</h5><div class="x"><p>b.</p></div></div>')).toEqual(["T › A", "T › B"]);
+    // A heading in a box after the section's element has ended is a section again, not that section's card.
+    expect(read('<div><h5>A</h5><p>a.</p></div><div class="box"><div><h5>B</h5><p>b.</p></div></div>')).toEqual(["T › A", "T › B"]);
+    // A shallower heading closes the section: a later box of the old level is not its card.
+    expect(read('<h5>A</h5><p>a.</p><h4>B</h4><p>b.</p><div><h5>C</h5><p>c.</p></div>')).toEqual(["T › A", "T › B", "T › B › C"]);
+    // A section with its text, then sections each in a box of its own (a row of columns): sections side by side.
+    const columns = '<div class="columns"><div class="column"><h2>Uffici</h2><p>Ufficio Anagrafe, piazza Roma 1.</p></div><div class="column"><h2>Orari</h2><p>Lunedì e giovedì 9-12.</p></div></div>';
+    expect(read(`<div class="content"><h2>Come fare</h2><p>Si presenta la domanda allo sportello.</p><h2>Costi</h2><p>Gratuito.</p>${columns}<h2>Documenti</h2><p>Documento di identità.</p></div>`)).toEqual([
+      "T › Come fare",
+      "T › Costi",
+      "T › Uffici",
+      "T › Orari",
+      "T › Documenti",
+    ]);
+    expect(read("<div><h2>Ultime notizie</h2><p>Nessuna notizia.</p><section><h2>Eventi</h2><p>Concerto il 5 maggio.</p></section><section><h2>Servizi</h2><p>Carta d'identità.</p></section></div>")).toEqual([
+      "T › Ultime notizie",
+      "T › Eventi",
+      "T › Servizi",
+    ]);
+    // A section's text in the first column, the next section in the second: the heading does not open its box.
+    expect(read('<div><h2>Costi</h2><div class="columns"><div class="column"><p>Gratuito.</p></div><div class="column"><h2>Orari</h2><p>Lunedì e giovedì 9-12.</p></div></div><h2>Documenti</h2><p>Documento di identità.</p></div>')).toEqual([
+      "T › Costi",
+      "T › Orari",
+      "T › Documenti",
+    ]);
+    // A field's label as a heading, then the field's text with its own sections.
+    expect(read('<div class="field"><h2 class="label">Descrizione</h2><div class="item"><p>La carta si richiede in Comune.</p><h2>Costi</h2><p>22,21 euro.</p><h2>Orari</h2><p>Lunedì 9-12.</p></div></div>')).toEqual([
+      "T › Descrizione",
+      "T › Costi",
+      "T › Orari",
+    ]);
+  });
+
+  it("reads a row of cards, and a card with a label above its heading, as the section's cards", () => {
+    const read = (html: string) => {
+      const page = extractPage(`<html><body><main><h1>T</h1>${html}</main></body></html>`, "https://www.example.com/t");
+      return chunkText(page.text, page.title).map((c) => c.heading);
+    };
+    // Two cards in one row: the second opens its card though the first card comes before it in the row.
+    expect(read('<div><h5>Allegati</h5><div class="row"><div class="card"><h5>Programma</h5><p>Programma della festa.</p></div><div class="card"><h5>Mappa</h5><p>Mappa del centro.</p></div></div></div>')).toEqual([
+      "T › Allegati › Programma",
+      "T › Allegati › Mappa",
+    ]);
+    // A short label above the card's heading (a category) does not make it a section of its own.
+    expect(read('<div><h3>Notizie</h3><div class="card"><span>Evento</span><h3>Concerto</h3><p>Il 5 maggio in piazza.</p></div></div>')).toEqual(["T › Notizie › Concerto"]);
+  });
+
+  it("keeps a card's own sub-headings under the card, so each office's hours and phone name the office", () => {
+    const html = `<html><head><title>Uffici del Comune</title></head><body><main><h1>Uffici del Comune</h1><div><h4>Sedi</h4>
+      ${card("<h4>Ufficio Anagrafe</h4><h5>Orari</h5><p>Lunedì-venerdì 9:00-12:30</p><h5>Telefono</h5><p>035 111111</p>")}
+      ${card("<h4>Ufficio Tributi</h4><h5>Orari</h5><p>Martedì e giovedì 14:00-16:00</p><h5>Telefono</h5><p>035 222222</p>")}
+      <h5>Orari estivi</h5><p>Ad agosto solo il mattino.</p>
+      </div><div><h4>Note</h4><p>Chiuso a Ferragosto.</p></div></main></body></html>`;
+    const page = extractPage(html, "https://www.example.com/uffici");
+    expect(chunkText(page.text, page.title).map((c) => [c.heading, c.content])).toEqual([
+      ["Uffici del Comune › Sedi › Ufficio Anagrafe › Orari", "Lunedì-venerdì 9:00-12:30"],
+      ["Uffici del Comune › Sedi › Ufficio Anagrafe › Telefono", "035 111111"],
+      ["Uffici del Comune › Sedi › Ufficio Tributi › Orari", "Martedì e giovedì 14:00-16:00"],
+      ["Uffici del Comune › Sedi › Ufficio Tributi › Telefono", "035 222222"],
+      // After the cards, a heading of the section is the section's again, not the last card's.
+      ["Uffici del Comune › Sedi › Orari estivi", "Ad agosto solo il mattino."],
+      ["Uffici del Comune › Note", "Chiuso a Ferragosto."],
+    ]);
+    // Cards at level 5 with sub-headings at 6: none is left below the card's, so they read as before, under the office.
+    const h5 = `<html><body><main><h1>Uffici del Comune</h1><div><h5>Sedi</h5>
+      ${card("<h5>Ufficio Anagrafe</h5><h6>Orari</h6><p>Lunedì-venerdì 9:00-12:30</p>")}
+      ${card("<h5>Ufficio Tributi</h5><h6>Orari</h6><p>Martedì e giovedì 14:00-16:00</p>")}
+      </div></main></body></html>`;
+    const five = extractPage(h5, "https://www.example.com/uffici");
+    expect(chunkText(five.text, five.title).map((c) => [c.heading, c.content])).toEqual([
+      ["Uffici del Comune", "Sedi"],
+      ["Uffici del Comune › Ufficio Anagrafe › Orari", "Lunedì-venerdì 9:00-12:30"],
+      ["Uffici del Comune › Ufficio Tributi › Orari", "Martedì e giovedì 14:00-16:00"],
+    ]);
+  });
+});
+
+describe("chunkText on deep heading paths", () => {
+  it("keeps every path within HEADING_PATH_MAX, with its first and last headings, and leaves an ordinary one as it is", () => {
+    // Six nested headings of nearly HEADING_MAX characters: every passage stored a path of about 1,200 characters.
+    const long = (n: number) => `Sezione ${n} ${"con un titolo molto lungo ".repeat(7).trim()}`;
+    const levels = [1, 2, 3, 4, 5, 6].map((n) => `${"#".repeat(n)} ${long(n)}\n\nTesto ${n}.`);
+    const chunks = chunkText(levels.join("\n\n"), "Pagina");
+    expect(long(1).length).toBeLessThanOrEqual(HEADING_MAX);
+    for (const c of chunks) expect(c.heading!.length).toBeLessThanOrEqual(HEADING_PATH_MAX);
+    const last = chunks.at(-1)!;
+    expect(last.content).toBe("Testo 6.");
+    expect(last.heading!.startsWith(`${long(1)} › …`)).toBe(true);
+    expect(last.heading!.endsWith(` › ${long(5)} › ${long(6)}`)).toBe(true);
+    // The whole path, while it fits.
+    expect(chunks[1]!.heading).toBe(`${long(1)} › ${long(2)}`);
+    // A PDF's page keeps its place in a path cut short.
+    const pdf = chunkText(`# ${long(1)}\n\n## Page 7\n\n### ${long(3)}\n\n#### ${long(4)}\n\n##### ${long(5)}\n\nTesto.`, "Doc");
+    expect(pdf.at(-1)!.heading!.length).toBeLessThanOrEqual(HEADING_PATH_MAX);
+    expect(pdfPageOf(pdf.at(-1)!.heading)).toBe(7);
+    // An ordinary path is untouched.
+    expect(chunkText("# Guida\n\n## Installazione\n\n### Linux\n\napt.", "Guida").at(-1)!.heading).toBe("Guida › Installazione › Linux");
+  });
+});
+
 describe("chunkText on large documents", () => {
   it("reads the outline of many headings in linear time", () => {
     // Under each of many parents, a first deeper heading and then a shallower one: the shape that asks whether a
@@ -150,6 +285,54 @@ describe("chunkText on large documents", () => {
     chunkText(large, "T");
     expect(performance.now() - t).toBeLessThan(5000);
     expect(chunkText(doc(2), "T").map((c) => c.heading)).toEqual(["T › P0", "T › P0 › a0", "T › P0 › b0", "T › P1", "T › P1 › a1", "T › P1 › b1"]);
+  });
+
+  it("reads headings with long runs of spaces in linear time", () => {
+    // About a millisecond here: the limit leaves room for a slower machine.
+    const spaces = " ".repeat(100_000);
+    const t = performance.now();
+    const chunks = chunkText(`#${spaces}Orari\n\nAperto.\n\n##${spaces}a\u2028b\n\nChiuso.`, "T");
+    expect(performance.now() - t).toBeLessThan(2000);
+    // A line with a line separator inside is text, not a heading.
+    expect([...new Set(chunks.map((c) => c.heading))]).toEqual(["Orari"]);
+    expect(chunks.map((c) => c.content).join(" ")).toMatch(/Aperto\.[^]*a\u2028b[^]*Chiuso\./);
+  });
+});
+
+describe("chunkText on an extreme heading", () => {
+  it("keeps a heading of any length short in every path, and its words once in its section", () => {
+    // Text marked up as one heading, 120,000 different words (1.27 million characters): each passage under it stored
+    // the whole heading, and its search text passed the 1 MB limit of a search vector, so the page could not be stored.
+    const words = Array.from({ length: 120000 }, (_, i) => `parola${i.toString(36)}`);
+    const text = `# Pagina\n\n## ${words.join(" ")}\n\nIl testo della sezione.\n\n### Costi\n\nNessun costo.`;
+    const t = performance.now();
+    const chunks = chunkText(text, "Pagina");
+    expect(performance.now() - t).toBeLessThan(5000);
+    for (const c of chunks) {
+      expect(c.heading!.length).toBeLessThanOrEqual(3 * (HEADING_MAX + 3));
+      expect(c.content.length).toBeLessThanOrEqual(1600);
+    }
+    const head = chunks[0]!.heading!.split(" › ")[1]!;
+    expect(head.length).toBeLessThanOrEqual(HEADING_MAX);
+    expect(head).toMatch(/^parola0 parola1 .* parola[0-9a-z]+…$/);
+    expect(chunks.at(-1)).toEqual({ heading: `Pagina › ${head} › Costi`, content: "Nessun costo." });
+    // Every word is in the section's text, once.
+    const all = chunks.map((c) => c.content).join(" ").split(/\s+/);
+    const found = new Set(all);
+    expect(words.every((w) => found.has(w))).toBe(true);
+    expect(all.filter((w) => w === "parola0")).toHaveLength(1);
+  });
+
+  it("cuts a long heading at a word and keeps its text; leaves an ordinary one as it is", () => {
+    const long = `Art. 64 – ${"Sistema pubblico per la gestione delle identità digitali ".repeat(5).trim()}`;
+    expect(long.length).toBeGreaterThan(HEADING_MAX);
+    const [first] = chunkText(`## ${long}\n\nTesto.`, "Codice");
+    expect(first!.heading).toMatch(/^Art\. 64 – Sistema pubblico .* [a-zà]+…$/u);
+    expect(first!.heading!.length).toBeLessThanOrEqual(HEADING_MAX);
+    expect(long.startsWith(first!.heading!.slice(0, -1))).toBe(true);
+    expect(first!.content).toBe(`${long}\n\nTesto.`);
+    const ordinary = "Art. 64 – Sistema pubblico per la gestione delle identità digitali e modalità di accesso ai servizi in rete";
+    expect(chunkText(`## ${ordinary}\n\nTesto.`, "Codice")).toEqual([{ heading: ordinary, content: "Testo." }]);
   });
 });
 
@@ -251,14 +434,14 @@ describe("chunkText headings without text", () => {
     for (const [text, title] of [[service, "Bonus energia"], [event, "Concerto di Natale"], [office, "Ufficio Anagrafe"]] as const) noLoneHeading(text, title);
   });
 
-  it("keeps a timeline's steps under their dates, and a card heading of the section's own level in the page's text", () => {
+  it("keeps a timeline's steps under their dates, and a card heading of the section's own level under that section", () => {
     const page = extractPage(servicePage, "https://comune.example.it/servizi/contributo-affitto");
     const chunks = chunkText(page.text, page.title);
     expect(chunks.find((c) => c.heading === "Contributo affitto › Tempi e scadenze › Entro 10 giorni")?.content).toBe("Presa in carico");
     expect(chunks.find((c) => c.heading?.endsWith("Esito della domanda"))?.content).toBe("Ricevi l'esito via e-mail.");
-    // «Contatti» heads a card with a heading of its own level: it is a line of the page's own text.
-    expect(chunks[0]).toEqual({ heading: "Contributo affitto", content: "Un contributo per pagare l'affitto della casa in cui vivi.\n\nContatti" });
-    expect(chunks.find((c) => c.content.includes("Via Roma 1"))?.heading).toBe("Contributo affitto › Ufficio Servizi Sociali");
+    // «Contatti» heads a card with a heading of its own level: the card is in its section, not beside it.
+    expect(chunks[0]).toEqual({ heading: "Contributo affitto", content: "Un contributo per pagare l'affitto della casa in cui vivi." });
+    expect(chunks.find((c) => c.content.includes("Via Roma 1"))?.heading).toBe("Contributo affitto › Contatti › Ufficio Servizi Sociali");
   });
 
   it("keeps the words of a document of headings only, without a passage of its title alone", () => {

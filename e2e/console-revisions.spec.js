@@ -2,7 +2,8 @@
 // form read (a version restored from the history too), the server refuses one made from an older read (409 `changed`,
 // under the lock its save takes), and the console asks first, from that answer; an assistant's save sends only the
 // lists the person changed, and an item deleted meanwhile is named at its box.
-import { allowConsoleError, expect, openCategory, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, fromSources, openCategory, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 const api = async (request, method, path, data) => {
   const res = await request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, data });
@@ -23,7 +24,7 @@ test("a widget saved in another tab meanwhile: the server's refusal asks first, 
     await p.goto("/admin/");
     await openPage(p, "widgets");
     await p.locator("tr", { hasText: shown }).getByRole("button", { name: "Edit" }).click();
-    return p.getByRole("dialog", { name: `Edit ${shown}` });
+    return p.getByRole("dialog", { name: `Edit widget: ${shown}` });
   };
   try {
     await signIn(page);
@@ -134,12 +135,14 @@ test("an item deleted while the assistant form was open is named at its box, in 
     await expect(box).toHaveAttribute("aria-invalid", "true");
     await expect(box).toHaveAccessibleDescription(said);
     await expect(form.getByRole("alert")).toContainText(said);
-    // Unticked, it saves without asking again: the form already took the other save in.
+    // Unticked and renamed, it saves without asking again: the form already took the other save in.
     await box.uncheck();
+    await openCategory(page, "General");
+    await form.getByRole("textbox", { name: /^Name\b/ }).fill("Missing items e2e, renamed");
     await form.getByRole("button", { name: "Save" }).click();
     await expect(form).toBeHidden();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    expect((await api(request, "GET", `/assistants/${assistant.id}`)).sourceIds).toEqual([]);
+    expect(await api(request, "GET", `/assistants/${assistant.id}`)).toMatchObject({ name: "Missing items e2e, renamed", sourceIds: [] });
   } finally {
     await api(request, "DELETE", `/assistants/${assistant.id}`);
   }
@@ -201,15 +204,19 @@ test("two items deleted while the assistant form was open: each box names its ow
     // One unticked: the other still names only itself.
     await boxes[0].uncheck();
     await expect(boxes[1]).toHaveAccessibleDescription(one("Deleted second"));
+    // Both unticked, the form is as it was read: nothing to save, and it closes without a question.
     await boxes[1].uncheck();
-    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.locator('.sf-foot button[type="submit"]')).toHaveText("No changes");
+    await page.keyboard.press("Escape");
     await expect(form).toBeHidden();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
   } finally {
     await api(request, "DELETE", `/assistants/${assistant.id}`);
   }
 });
 
 test("«Correct this answer» over an answer someone else saved: asked on every save until saved anyway, and told where theirs is", async ({ page, request }) => {
+  await fromSources(page);
   const stamp = Date.now().toString(36);
   const source = await api(request, "POST", "/sources", { name: `Verified e2e ${stamp}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
   const question = `How do I renew a parking permit ${stamp}?`;
@@ -599,7 +606,7 @@ test("the answers editor stays open after a save, and its next save asks nothing
     await signIn(page);
     await openPage(page, "knowledge");
     await page.locator("tr", { hasText: source.name }).first().getByRole("button", { name: "Answers", exact: true }).click();
-    const dlg = page.getByRole("dialog", { name: new RegExp(`${source.name} · verified answers`) });
+    const dlg = page.getByRole("dialog", { name: new RegExp(`Verified answers: ${source.name}`) });
     await dlg.locator("tr", { hasText: question }).getByRole("button", { name: "Edit" }).click();
     // Typed further while its save runs: the editor stays on the answer, and its next save goes with the revision of
     // the first, asking nothing.
@@ -616,7 +623,7 @@ test("the answers editor stays open after a save, and its next save asks nothing
     await dlg.getByRole("button", { name: "Save answer" }).click();
     await dlg.locator('[name="answer"]').fill("Saved twice here.");
     release();
-    await expect(dlg.getByText("Saved.", { exact: true })).toBeVisible();
+    await expect(page.locator(".toast-text")).toHaveText(/^Verified answer saved/);
     expect((await answer()).answer).toBe("Saved once here.");
     await expect(dlg.locator('[name="answer"]')).toHaveValue("Saved twice here.");
     await dlg.getByRole("button", { name: "Save answer" }).click();
@@ -731,14 +738,15 @@ test.describe("on a phone with larger text", () => {
       // The side menu is folded away on a phone.
       await page.goto("/admin/#/assistants");
       await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
-      await page.locator("tr", { hasText: "Phone missing e2e" }).first().getByRole("button", { name: "Edit" }).click();
+      await (await openRow(page.locator("tr", { hasText: "Phone missing e2e" }).first())).getByRole("button", { name: "Edit" }).click();
       const form = page.getByRole("dialog", { name: "Edit Phone missing e2e" });
       await openCategory(page, "Knowledge");
       const boxes = sources.map((s) => form.getByRole("checkbox", { name: new RegExp(s.name) }));
       for (const box of boxes) await box.check();
       for (const s of sources) await api(request, "DELETE", `/sources/${s.id}`);
       allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\/ast_\w+$/);
-      await form.getByRole("button", { name: "Save" }).click();
+      // By its whole name: the categories' button says what is «not saved yet».
+      await form.getByRole("button", { name: "Save", exact: true }).click();
       await expect(boxes[0]).toBeFocused();
       await expect.poll(() => underFoot(boxes[0])).toBeLessThanOrEqual(0);
       await boxes[1].focus();

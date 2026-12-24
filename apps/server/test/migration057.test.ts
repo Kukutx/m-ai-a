@@ -77,7 +77,7 @@ describe.skipIf(!DB)("migration 057 and long transactions (postgres)", () => {
     const failed = await start;
     const waited = Date.now() - t0;
     expect(failed).toBeInstanceOf(DatabaseStartupError);
-    expect((failed as DatabaseStartupError).message).toMatch(/^A database migration waited too long for a table .*nothing was changed/);
+    expect((failed as DatabaseStartupError).message).toMatch(/^A database migration waited too long for a table .*nothing of it was applied/);
     expect((failed as DatabaseStartupError).detail).toContain("[SQLSTATE 55P03]");
     expect(waited).toBeGreaterThanOrEqual(4500);
     expect(waited).toBeLessThan(15_000);
@@ -97,6 +97,8 @@ describe.skipIf(!DB)("migration 057 and long transactions (postgres)", () => {
       "handoff_proposals.message_id text NO -",
       "handoff_proposals.offer_only boolean NO -",
       "handoff_proposals.reason text YES -",
+      // Of migration 108 (1.0.56), which runs with the later ones.
+      "handoff_proposals.team_id text YES -",
       "handoff_proposals.tenant_id text NO -",
       "handoff_waits.conversation_id text NO -",
       "handoff_waits.expires_at timestamp with time zone NO -",

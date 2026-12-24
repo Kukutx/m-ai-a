@@ -7,10 +7,10 @@
  * than the visitor's comes after a line in theirs (see handoffMessage). The texts of each language are in
  * languages/; the last fallback is the installation's default language (DEFAULT_LANGUAGE), not a fixed one.
  */
-import { type AddressForm, type AnswerStyle, type AssistantTextVersion, baseLanguage, type HandoffConfig, inLanguage, textInLanguage } from "@m-ai-a/protocol";
+import { type AddressForm, type AnswerStyle, type AssistantTextVersion, baseLanguage, type HandoffConfig, inLanguage, type OrganizationSector, textInLanguage } from "@m-ai-a/protocol";
 import { templateTexts } from "../templates/assistants.js";
 import { isLanguage, LANGUAGE_FILES, LANGUAGES, type Language, type Messages } from "./languages/index.js";
-import type { LanguageAddress } from "./languages/types.js";
+import type { LanguageAddress, PublicSectorTexts } from "./languages/types.js";
 
 export { LANGUAGES, isLanguage, type FailureCode, type Language, type Messages } from "./languages/index.js";
 
@@ -46,6 +46,7 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
     "Ho passato la conversazione al nostro team. Ti risponderemo il prima possibile.",
     "Ho passato questa conversazione al nostro team. Qualcuno ti risponderà il prima possibile.",
     "Ho passato questa conversazione al nostro team.",
+    "Ho inoltrato la tua richiesta a un operatore. Ti risponderemo il prima possibile.",
     "Ho inoltrato la tua richiesta a un operatore.",
     "已将对话转给我们的团队，我们会尽快回复你。",
     "已将你的请求转给工作人员，我们会尽快回复你。",
@@ -60,15 +61,39 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
   guardrailRefusal: [
     "Mi dispiace, non posso aiutarti con questo. Posso aiutarti in altro modo?",
     "Mi dispiace, su questo non posso aiutarti. Posso esserti utile in altro modo?",
+    "Mi dispiace, non posso aiutarti con questa richiesta. Posso esserti utile in altro modo?",
     "抱歉，这个我帮不上忙。还有其他可以帮你的吗？",
+  ],
+  guardrailSupport: [
+    "Sembra che tu stia attraversando un momento difficile. Non devi affrontarlo senza aiuto: parlane con una persona di cui ti fidi oppure, se sei in pericolo, chiama il 112 o un servizio di ascolto.",
   ],
 };
 
+/**
+ * Earlier wordings of `extractiveNothing` (1.0.55–1.0.58; not those that some languages had before): a conversation
+ * begun before an upgrade holds them, and its next question is read with them (runs/assist.ts).
+ */
+export const EARLIER_NOTHING: readonly string[] = [
+  "I couldn't find anything about that in the documentation I have access to. Try rephrasing your question, or contact the support team.",
+  "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Eine andere Formulierung der Frage oder das Support-Team kann weiterhelfen.",
+  "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Il est possible de reformuler la question ou de contacter l'équipe d'assistance.",
+  "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Puede servir reformular la pregunta o contactar con el equipo de soporte.",
+  "Não encontrei nada sobre isso na documentação que posso consultar. Pode ajudar reformular a pergunta ou entrar em contato com a equipe de atendimento.",
+  "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、運営元に直接お問い合わせください。",
+  "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。",
+  "在我能查阅的文档中没有找到相关内容。请换一种方式提问，或联系客服团队。",
+];
+
 const { groups: TEMPLATE_TEXTS, defaults: TEMPLATE_DEFAULTS } = templateTexts();
 
-/** A built-in default in any language or wording (the templates' fallback texts included). */
+/**
+ * A built-in default in any language or wording (the templates' fallback texts included): only texts that shipped as
+ * defaults. A language's text in another form of address is not one: a team that wrote the same words keeps them.
+ */
 const isBuiltIn = (text: string, key: DefaultTextKey) =>
-  LANGUAGES.some((l) => MESSAGES[l][key] === text) || (EARLIER[key]?.includes(text) ?? false) || (key !== "guardrailSupport" && TEMPLATE_DEFAULTS[key].includes(text));
+  LANGUAGES.some((l) => MESSAGES[l][key] === text) ||
+  (EARLIER[key]?.includes(text) ?? false) ||
+  (key !== "guardrailSupport" && TEMPLATE_DEFAULTS[key].includes(text));
 
 /** The template text group whose own text `text` is (in any language, or an earlier wording), if any. */
 function templateGroup(text: string, key: DefaultTextKey): Partial<Record<string, string>> | null {
@@ -79,15 +104,17 @@ function templateGroup(text: string, key: DefaultTextKey): Partial<Record<string
 /**
  * A stored assistant text for a visitor: the version in their language when it is a template's text
  * or a built-in default (in any language: older releases stored them as shown in the console),
- * otherwise the text as written. `address`: the assistant's form of address (1.0.47; not used yet).
+ * otherwise the text as written. A built-in default is given in the assistant's form of address (`address`, 1.0.47)
+ * where the language has it; a template's text as the template wrote it.
  */
 export function localizedDefault(stored: string, language: string | null | undefined, key: DefaultTextKey, address?: AddressForm): string {
   const text = stored.trim();
   const l = languageOf(language) ?? fallback;
   // Templates first: one may use a wording that is also a built-in text. Without this language: the built-in default in it.
   const group = templateGroup(text, key);
-  if (group) return group[l] ?? MESSAGES[l][key];
-  return isBuiltIn(text, key) ? MESSAGES[l][key] : stored;
+  const m = messages(l, address);
+  if (group) return group[l] ?? m[key];
+  return isBuiltIn(text, key) ? m[key] : stored;
 }
 
 /**
@@ -142,13 +169,32 @@ const ADDRESSED = new Map<string, Messages>();
  * The server's texts in a locale's language, else in the installation's default language. `address`: the assistant's
  * form of address (1.0.47): a language's texts in that form where it has its own (LanguageAddress), else its usual ones.
  */
-export function messages(language: string | null | undefined, address?: AddressForm): Messages {
+export function messages(language: string | null | undefined, address?: AddressForm, sector?: OrganizationSector): Messages {
   const l = languageOf(language) ?? fallback;
   const forms: LanguageAddress = LANGUAGE_FILES[l].address;
-  if (!address || address === "default" || address === forms.default || !forms[address]) return MESSAGES[l];
-  const key = `${l}:${address}`;
+  const formed = !address || address === "default" || address === forms.default || !forms[address] ? null : address;
+  const pub: PublicSectorTexts | null = sector === "public" ? LANGUAGE_FILES[l].publicSector : null;
+  if (!formed && !pub) return MESSAGES[l];
+  const key = `${l}:${formed ?? "default"}:${pub ? "public" : "general"}`;
   let texts = ADDRESSED.get(key);
-  if (!texts) ADDRESSED.set(key, (texts = { ...MESSAGES[l], ...forms[address] }));
+  if (!texts) {
+    const base = MESSAGES[l];
+    const own = formed ? forms[formed]! : null;
+    // A channel's lines change one by one (1.0.55): the others stay the language's usual ones.
+    texts = own
+      ? { ...base, ...own, channel: { ...base.channel, ...own.channel, unread: { ...base.channel.unread, ...own.channel?.unread }, more: { ...base.channel.more, ...own.channel?.more } } }
+      : base;
+    // The wording for a public administration (1.0.55): its texts as every organization read them before.
+    if (pub) {
+      texts = {
+        ...texts,
+        ...(pub.extractiveNothing ? { extractiveNothing: pub.extractiveNothing } : {}),
+        ...(pub.handoffLine ? { handoffCard: { ...texts.handoffCard, line: pub.handoffLine } } : {}),
+        ...(pub.channelQueued ? { channel: { ...texts.channel, more: { ...texts.channel.more, queued: pub.channelQueued } } } : {}),
+      };
+    }
+    ADDRESSED.set(key, texts);
+  }
   return texts;
 }
 
@@ -610,6 +656,18 @@ const SCRIPTS: [RegExp, string][] = [
   [/\p{Script=Lao}/gu, "lo"],
 ];
 
+/** Every language textLanguage can name (a search glossary group's language must be one of them, or none). */
+export const DETECTABLE_LANGUAGES: ReadonlySet<string> = new Set([
+  ...Object.keys(LATIN_ROWS),
+  ...Object.keys(CYRILLIC_ROWS),
+  ...SCRIPTS.map(([, code]) => code),
+  "ur",
+  "fa",
+  "zh",
+  "ja",
+  "ko",
+]);
+
 /** Arabic script: Urdu and Persian have letters of their own. */
 function arabicScript(text: string): string {
   if (/[ٹڈڑںے]/.test(text)) return "ur";
@@ -792,17 +850,32 @@ export interface AssistantTexts {
 /** The assistant texts the server chooses for a visitor itself, by the language they write in. */
 export type ServerChosenText = "handoff" | "refusalMessage" | "supportMessage" | "teamName";
 
+/** Option labels whose wording changed (1.0.55), each with its earlier wording: a person may type either. */
+const LABEL_WORDINGS: string[][] = [
+  [MESSAGES.it.handoffCard.yes, "Sì, parla con un operatore"],
+  [MESSAGES.it.handoffCard.no, "No, continua con l'assistente"],
+];
+
+/** An option label's wordings: itself and, when its wording changed, the other one (an option stored before the change too). */
+export const labelWordings = (label: string): string[] => LABEL_WORDINGS.find((g) => g.includes(label)) ?? [label];
+
+/** The built-in text each of these is a version of, if any. */
+const BUILT_IN_OF: Partial<Record<ServerChosenText, DefaultTextKey>> = { handoff: "handoff", refusalMessage: "guardrailRefusal", supportMessage: "guardrailSupport" };
+
 /**
  * The version an admin wrote of one of these texts in the language the visitor writes in (`visitor.found`), or
  * null: none in that language, or that language is the one the main texts are written in (the main text is used).
- * The handoff message keeps its versions in `handoff.messages`; the others are in `texts`.
+ * The handoff message keeps its versions in `handoff.messages`; the others are in `texts`. A version that is a
+ * product text (a built-in default or a template's, in an earlier wording too, copied as shown in the console)
+ * comes in its current wording in a language the server has texts for (1.0.55); any other as written.
  */
 export function ownVersion(a: AssistantTexts, key: ServerChosenText, visitor: Pick<VisitorLanguage, "found">): string | null {
   const language = baseLanguage(visitor.found);
   if (!language || language === a.main_language) return null;
-  if (key === "handoff") return textInLanguage(a.handoff.messages, language);
-  const text = inLanguage(a.texts, language)?.[key];
-  return typeof text === "string" ? text.trim() || null : null;
+  const saved = key === "handoff" ? textInLanguage(a.handoff.messages, language) : inLanguage(a.texts, language)?.[key];
+  const text = typeof saved === "string" ? saved.trim() || null : null;
+  const builtIn = BUILT_IN_OF[key];
+  return text && builtIn && isLanguage(language) && translatesItself(text, builtIn) ? localizedDefault(text, language, builtIn) : text;
 }
 
 /**
@@ -854,10 +927,17 @@ export function addressOf(a: Pick<AssistantTexts, "style">): AddressForm {
 /** The handoff message for a visitor (see handoffFor). */
 export const handoffMessage = (a: AssistantTexts, visitor: VisitorLanguage): string => handoffFor(a, visitor).message;
 
-/** The handoff confirmation for a visitor, in parts (see HandoffShown). */
-export function handoffShown(a: AssistantTexts, visitor: VisitorLanguage): HandoffShown {
+/** A text with the name of a group in it, as the organization wrote it. */
+export const inTeamName = (text: string, team: string): string => text.replace("{team}", () => team);
+
+/**
+ * The handoff confirmation for a visitor, in parts (see HandoffShown). `team` (1.0.56): the group they chose, named in
+ * place of a built-in or template text; a text the admin wrote stays as written.
+ */
+export function handoffShown(a: AssistantTexts, visitor: VisitorLanguage, team?: string): HandoffShown {
   const { message, lang, lead } = handoffFor(a, visitor);
-  return { message, ...(lang ? { lang } : {}), ...(lead ? { lead } : {}) };
+  const named = team && lang && translatesItself(message, "handoff") ? inTeamName(messages(lang, addressOf(a)).handoffTo.sent, team) : message;
+  return { message: named, ...(lang ? { lang } : {}), ...(lead ? { lead } : {}) };
 }
 
 /**
@@ -866,7 +946,8 @@ export function handoffShown(a: AssistantTexts, visitor: VisitorLanguage): Hando
  */
 export function handoffForeign(a: AssistantTexts, visitor: VisitorLanguage, message: string): boolean {
   const h = handoffFor(a, visitor);
-  return h.foreign && h.message === message;
+  // The group a request went to by itself is named before it (1.0.56).
+  return h.foreign && message.endsWith(h.message);
 }
 
 /**

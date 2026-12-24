@@ -1,5 +1,7 @@
 // Navigation hooks shared by every page. The shell (admin.js) registers itself at start-up, so pages
 // and helpers can redraw or refresh the console without importing the shell.
+import { signedInHere } from "./ui.js";
+
 const shell = { route: async () => {}, render: () => {} };
 
 export function registerShell(hooks) {
@@ -17,12 +19,14 @@ const timers = new Set();
 /**
  * Runs `fn` after `ms` to refresh the current page; opening any page cancels it. Each call has its
  * own timer, so a page still loading after the user moved on cannot cancel the new page's refresh.
- * While a dialog is open the refresh waits, so a form or a confirmation never outlives its page.
+ * While a dialog is open the refresh waits, so a form or a confirmation never outlives its page; so it does while this
+ * tab is signed out under the page («Sign in again» closed): a refresh never asks the person to sign in, their next step
+ * does.
  */
 export function refreshLater(fn, ms) {
   const timer = setTimeout(() => {
     timers.delete(timer);
-    if (document.querySelector("dialog[open]")) refreshLater(fn, ms);
+    if (document.querySelector("dialog[open]") || !signedInHere()) refreshLater(fn, ms);
     else fn();
   }, ms);
   timers.add(timer);

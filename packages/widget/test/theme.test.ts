@@ -79,9 +79,12 @@ describe("colour helpers", () => {
 describe("presets", () => {
   it("accepts names and aliases, falls back to default", () => {
     expect(presetName("institutional")).toBe("institutional");
+    expect(presetName("mascot")).toBe("mascot");
     expect(presetName("PA")).toBe("institutional");
     expect(presetName("unknown")).toBe("default");
     expect(presetName("toString")).toBe("default");
+    // Only the presets' own names: none that every object inherits.
+    for (const inherited of ["constructor", "__proto__", "hasOwnProperty", "valueOf"]) expect(presetName(inherited), inherited).toBe("default");
     expect(presetName(undefined)).toBe("default");
   });
 
@@ -121,7 +124,14 @@ describe("presets", () => {
     expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00", "--ga-launcher-pill-radius": "4px" });
   });
 
-  // A source's number is small (11.2 px in the institutional preset), so it needs 4.5:1 (WCAG 1.4.3): its text colour on
+  it("the AI notice is at least 12 px, also with a smaller text size, grows with the visitor's and wraps a long address; the source numbers are .8 of the text (1.0.55)", () => {
+    // 12 px alone too: the text size "small" (.9) and a small browser font would take the scaled one under it.
+    expect(STYLES.match(/\.ga-disclaimer\{[^}]*font-size:([^;}]*)/)?.[1]).toBe("max(12px,calc(12px * var(--ga-text-scale) * var(--ga-reader,1)),calc(var(--ga-fs-xs) * .88))");
+    expect(STYLES.match(/\.ga-disclaimer\{([^}]*)\}/)?.[1]).toContain("overflow-wrap:anywhere");
+    expect(STYLES.match(/\.ga-cite\{[^}]*font-size:([^;}]*)/)?.[1]).toBe(".8em");
+  });
+
+  // A source's number is small (12.8 px in the institutional preset, 11.2 px before 1.0.55), so it needs 4.5:1 (WCAG 1.4.3): its text colour on
   // its own background, in every preset, light and dark (1.0.54; 3.98:1 in the institutional preset before).
   it("the source numbers reach 4.5:1 in every preset, light and dark", () => {
     const rule = STYLES.match(/\.ga-cite\{([^}]*)\}/)?.[1] ?? "";
@@ -270,6 +280,18 @@ describe("theme resolution", () => {
     expect(resolveTheme({ zIndex: -5 }, { zIndex: 1.5 }, false, "#2563eb").zIndex).toBe(DEFAULT_Z_INDEX);
   });
 
+  it("offsets: embed option > saved, each a whole number from 0 to 400, and 0 is a value", () => {
+    const at = (o: Parameters<typeof resolveTheme>[0], saved?: Parameters<typeof resolveTheme>[1]) => {
+      const s = resolveTheme(o, saved, false, "#2563eb");
+      return [s.offsetX, s.offsetY];
+    };
+    expect(at({ offsetX: 0, offsetY: 400 }, { offsetX: 30, offsetY: 40 })).toEqual([0, 400]);
+    expect(at({}, { offsetX: 30, offsetY: 0 })).toEqual([30, 0]);
+    expect(at({ offsetX: 401, offsetY: -1 }, { offsetX: 30, offsetY: 40 })).toEqual([30, 40]);
+    expect(at({ offsetX: 1.5 }, { offsetX: null, offsetY: 2.5 })).toEqual([undefined, undefined]);
+    expect(at({}, undefined)).toEqual([undefined, undefined]);
+  });
+
   it("open panel z-index: embed option > saved > preset > default, apart from the button's (chat UI only)", () => {
     const open = (o: Parameters<typeof resolveTheme>[0], saved?: Parameters<typeof resolveTheme>[1]) => resolveChatTheme(o, saved, false, "#2563eb").zIndexOpen;
     expect(open({ zIndexOpen: 0 }, { zIndexOpen: 500 })).toBe(0);
@@ -305,7 +327,7 @@ describe("theme resolution", () => {
     expect(token(themeCss(s), "--ga-z-index-open")).toBe("5000");
     expect(token(themeCss(state({ zIndexOpen: undefined })), "--ga-z-index-open")).toBe(String(DEFAULT_Z_INDEX_OPEN));
     // The declarations of the rule that starts with the selector (a line or a "}" before it).
-    const rule = (selector: string) => new RegExp(`(?:^|[}\\n])${selector.replace(/\./g, "\\.")}(?:,[^{]*)?\\{([^}]*)`).exec(STYLES)?.[1] ?? "";
+    const rule = (selector: string) => new RegExp(`(?:^|[}\\n])${selector.replace(/[.\\]/g, "\\$&")}(?:,[^{]*)?\\{([^}]*)`).exec(STYLES)?.[1] ?? "";
     expect(rule(".ga-panel")).toContain("z-index:var(--ga-z-index-open)");
     expect(rule(".ga-panel.ga-inline")).toContain("z-index:var(--ga-z-index)");
     expect(token(STYLES, "--ga-z-index-open")).toBe(String(DEFAULT_Z_INDEX_OPEN));
@@ -383,6 +405,8 @@ describe("theme resolution", () => {
     expect(themeCss(state({ preset: "institutional", radius: 0 }))).not.toContain("--ga-radius:0px");
   });
 
+  // Its own limit: every preset with 221 accents, light and dark, is seconds of work, more than 5 on a machine shared with
+  // the other suites.
   it("focus halo stands out from the ring it surrounds: any accent, light and dark, before and after the chat loads", () => {
     const styles = [...STYLES.matchAll(HOST_BLOCKS)].map((m) => m[0]).join("");
     const hex = (n: number) => n.toString(16).padStart(2, "0");
@@ -402,7 +426,7 @@ describe("theme resolution", () => {
           // 3:1 is the floor for a focus indicator; the halo is picked like text, so it reaches 4.5:1.
           for (const [ring, halo] of pairs) expect(contrast(toHex(ring)!, toHex(halo)!), `${preset} ${accent} ${dark ? "dark" : "light"}`).toBeGreaterThanOrEqual(4.5);
         }
-  });
+  }, 30_000);
 });
 
 describe("stylesheets without inline <style> (CSP)", () => {

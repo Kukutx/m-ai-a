@@ -140,6 +140,7 @@ describe("webhooks", () => {
         "audit.recorded",
         "message.received",
         "guardrail.triggered",
+        "subject.erased",
       ]),
     );
   });
@@ -270,9 +271,13 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/static/admin/lib/ui.js", '"m-ai-a-admin-theme"', "console theme in the browser"],
   ["apps/server/static/admin/lib/i18n.js", '"m-ai-a-admin-lang"', "console language in the browser"],
   ["apps/server/static/admin/lib/i18n.js", '"m-ai-a-admin-install-lang"', "installation language cached in the browser"],
-  ["apps/server/static/admin/lib/waiting.js", '"m-ai-a-waiting"', "inbox notification tag"],
+  // One notification per request since 1.0.55 (the console's tab and its worker share it); 1.0.54's single tag
+  // "m-ai-a-waiting" is retired: a notification does not outlive the browser's session, so it needs no alias.
+  ["apps/server/static/admin/lib/alerts.js", "`m-ai-a-${conversationId}`", "inbox notification tag, per request"],
+  ["apps/server/static/admin/alerts/sw.js", "`m-ai-a-${id}`", "inbox notification tag, per request, in the worker"],
   ["apps/server/static/admin/lib/brand.js", '"m-ai-a-admin-brand"', "console brand cache in the browser"],
   ["apps/server/static/admin/lib/waiting.js", '"m-ai-a-admin-inbox-alerts"', "console inbox alerts in the browser"],
+  ["apps/server/static/admin/lib/side.js", '"m-ai-a-admin-side"', "console menu's width in the browser"],
   ["apps/server/static/admin/lib/readiness.js", '"m-ai-a-admin-readiness-shown"', "readiness check already shown, in the browser"],
   // User agents not covered above.
   ["apps/server/src/http/routes/adminAgent.ts", 'userAgent: "m-ai-a-webhooks/1.0"', "user agent of the console's test webhook"],

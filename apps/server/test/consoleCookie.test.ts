@@ -5,6 +5,9 @@
  * disabled person, a suspended organization, passwords off, a revoked key); the cookie read nowhere else.
  * The server's address is https (the __Host- branch); one block runs on plain http.
  */
+import { once } from "node:events";
+import { connect, type AddressInfo } from "node:net";
+import { serve } from "@hono/node-server";
 import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -511,6 +514,34 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       expect(http.status).toBe(401);
       expect(http.body.error.message).toBe("missing admin key");
     });
+
+    it("reads the Cookie header as the standard writes it: a space or a tab around a name or a value is not part of it, any other byte is", async () => {
+      const m = await minted("viewer");
+      const server = serve({ fetch: t.app.fetch, hostname: "127.0.0.1", port: 0 });
+      await once(server, "listening");
+      /** The answer to GET /v1/admin/me with this Cookie header, on a socket: one byte for each character. */
+      const ask = async (cookie: string) => {
+        const socket = connect((server.address() as AddressInfo).port, "127.0.0.1");
+        socket.write(Buffer.from(`GET /v1/admin/me HTTP/1.1\r\nHost: console.example.com\r\nConnection: close\r\nX-M-AI-A-Console: 1\r\nX-M-AI-A-Session: ${m.sid}\r\nCookie: ${cookie}\r\n\r\n`, "latin1"));
+        let text = "";
+        for await (const part of socket) text += (part as Buffer).toString("latin1");
+        const about = text.includes(m.email) ? "signed in" : text.includes("missing admin key") ? "no session cookie" : text.includes("session_ended") ? "an unknown session" : text;
+        return [Number(text.slice(9, 12)), about];
+      };
+      const byte = "\u00a0";
+      try {
+        for (const cookie of [`${NAME}=${m.cookie}`, `other=1; \t ${NAME}\t =\t ${m.cookie} \t; more=2`, `${NAME}="${m.cookie}"`]) expect([cookie, ...(await ask(cookie))]).toEqual([cookie, 200, "signed in"]);
+        // Another name: this server's cookie is not there, alone or beside the real one.
+        for (const cookie of [`${byte}${NAME}=${m.cookie}`, `other=1;${byte}${NAME}=${m.cookie}`, `other=1; ${byte} ${NAME}=${m.cookie}`, `${NAME}${byte}=${m.cookie}`]) {
+          expect([cookie, ...(await ask(cookie))]).toEqual([cookie, 401, "no session cookie"]);
+          expect([cookie, ...(await ask(`${cookie}; ${NAME}=${m.cookie}`))]).toEqual([cookie, 200, "signed in"]);
+        }
+        // Another value: no session has it.
+        for (const cookie of [`${NAME}=${byte}${m.cookie}`, `${NAME}=${m.cookie}${byte}`]) expect([cookie, ...(await ask(cookie))]).toEqual([cookie, 401, "an unknown session"]);
+      } finally {
+        server.close();
+      }
+    });
   });
 
   // ---------------------------------------------------------------- the probe
@@ -688,6 +719,19 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       expect((await admin(m.cookie, m.sid, "GET", "/me")).status).toBe(401);
     });
 
+    it("a sign out asked again in the background ends the session it names and says nothing about the browser's cookie", async () => {
+      const m = await minted("viewer");
+      const r = await admin(m.cookie, m.sid, "POST", "/logout", { h: { "x-m-ai-a-keep-cookie": "1" } });
+      expect([r.status, r.headers.get("set-cookie")]).toEqual([204, null]);
+      expect(await rowOf(m.cookie)).toBeUndefined();
+      expect((await admin(m.cookie, m.sid, "GET", "/me")).status).toBe(401);
+      // Somebody else signed in meanwhile: their session is not the one named, and nothing of it ends.
+      const next = await minted("viewer");
+      const late = await admin(next.cookie, m.sid, "POST", "/logout", { h: { "x-m-ai-a-keep-cookie": "1" } });
+      expect([late.status, late.headers.get("set-cookie")]).toEqual([409, null]);
+      expect((await admin(next.cookie, next.sid, "GET", "/me")).status).toBe(200);
+    });
+
     it("a key's session signs out without touching the key", async () => {
       const r = await keySignIn(t.adminKey);
       const token = cookieOf(r)!;
@@ -815,9 +859,12 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       }
       expect(http.classic).toBe(200);
       expect(await cookies()).toBe(before);
-      for (const address of ["https://console.internal.example", "http://localhost:44209"]) {
+      // The scheme counts, however it is written.
+      for (const address of ["https://console.internal.example", "HTTPS://Console.internal.example", "http://localhost:44209"]) {
         const r = await signIns(address);
         expect([r.key.status, r.handedOver.status, r.classic], address).toEqual([200, 200, 200]);
+        const secure = /^https:/i.test(address);
+        for (const a of [r.key, r.handedOver]) expect([address, /^__Host-ga_console=/.test(a.headers.get("set-cookie") ?? ""), /; Secure/.test(a.headers.get("set-cookie") ?? "")]).toEqual([address, secure, secure]);
       }
     });
   });
@@ -863,8 +910,14 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       const p = await consoleApp(DB!, { CONSOLE_PREVIEW: "true", PLATFORM_ADMIN_TOKEN: "platform-token-0123456789abcdefghijklmnop" }, { keepSchema: true });
       try {
         const k = cookieOf(await page(p, null, "POST", "/auth/console-session/key", { body: { key: p.adminKey } }))!;
+        // 1.0.55: the cookie is read for operators only; an admin key's (or a customer's person's) is refused as not one.
         const withCookieOnly = await p.app.request("/v1/platform/tenants", { headers: { cookie: `${NAME}=${k}`, "x-m-ai-a-console": "1" } });
-        expect(withCookieOnly.status).toBe(401);
+        expect(withCookieOnly.status).toBe(403);
+        expect((await withCookieOnly.json()).error.details).toMatchObject({ reason: "platform_operator" });
+        const withToken = await p.app.request("/v1/platform/tenants", {
+          headers: { cookie: `${NAME}=${k}`, "x-m-ai-a-console": "1", authorization: "Bearer platform-token-0123456789abcdefghijklmnop" },
+        });
+        expect(withToken.status).toBe(200);
       } finally {
         await p.close();
       }

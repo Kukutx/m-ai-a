@@ -18,14 +18,17 @@ export function compileSchema(schema: Record<string, unknown>): z.ZodType | null
 /** Validate tool arguments. Returns an error message for the model, or null when valid. */
 export function validateArguments(schema: Record<string, unknown>, input: unknown): string | null {
   if (input && typeof input === "object" && "__invalid_json" in input) return "arguments were not valid JSON";
+  const issues = argumentIssues(schema, input);
+  if (!issues) return null;
+  return issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+}
+
+/** The first five problems of tool arguments, or null when they are valid or the schema cannot be checked. */
+export function argumentIssues(schema: Record<string, unknown>, input: unknown): z.core.$ZodIssue[] | null {
   const v = compileSchema(schema);
   if (!v) return null;
   const r = v.safeParse(input);
-  if (r.success) return null;
-  return r.error.issues
-    .slice(0, 5)
-    .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
-    .join("; ");
+  return r.success ? null : r.error.issues.slice(0, 5);
 }
 
 /** True when the schema can be compiled (used to reject bad action definitions early). */

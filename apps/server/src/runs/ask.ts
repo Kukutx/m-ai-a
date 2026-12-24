@@ -5,16 +5,18 @@
  */
 import { ErrorCode, type ClientToolDef, type PageContext } from "@m-ai-a/protocol";
 import { claimAttachments } from "../attachments/attachments.js";
-import { getAssistant, insertMessage, toMessage, touchConversation, type AssistantRow, type ConversationRow, type MessageRow, type RunRow, type WidgetRow } from "../db/store.js";
+import { assistantOfWidget, getAssistant, insertMessage, toMessage, touchConversation, type AssistantRow, type ConversationRow, type MessageRow, type RunRow, type WidgetRow } from "../db/store.js";
 import type { Services } from "../http/env.js";
-import { ApiError, conflictBecause, notFound, widgetPaused } from "../lib/errors.js";
+import { ApiError, conflictBecause, notFound, unauthorized, widgetPaused } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { metrics } from "../lib/metrics.js";
 import { redactPii } from "../lib/pii.js";
 import { ackGiven, ackVersion, type PrivacyAck } from "../lib/privacyAck.js";
 import { budgetUsedUp as usedUp } from "../lib/rateLimit.js";
+import { tokenCeilingReached } from "../platform/tokenCeiling.js";
 import { messages } from "../i18n/messages.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
+import { queueOperatorAlert } from "../inbox/alerts.js";
 import type { RefusedRun, RunSubject } from "./executor.js";
 
 type Tx = import("postgres").TransactionSql<{}>;
@@ -88,6 +90,23 @@ async function budgetUsedUp(s: Services, tenantId: string, widgetId: string, wid
   return true;
 }
 
+/** Organizations already reported today as past their daily token ceiling (UTC day), so the warning is logged once a day. */
+const ceilingWarned = new Map<string, string>();
+
+/** Whether the organization reached the daily token ceiling its provider set (then the answer is in extractive mode: a run, the MCP `ask` tool). */
+export async function ceilingReached(s: Pick<Services, "sql" | "log">, tenantId: string): Promise<boolean> {
+  const over = await tokenCeilingReached(s.sql, tenantId);
+  if (!over) return false;
+  metrics.budgetFallbacks.inc();
+  const day = new Date().toISOString().slice(0, 10);
+  if (ceilingWarned.get(tenantId) !== day) {
+    for (const [t, d] of ceilingWarned) if (d !== day) ceilingWarned.delete(t);
+    ceilingWarned.set(tenantId, day);
+    s.log.warn({ tenantId, used: over.used, ceiling: over.ceiling }, "the organization's daily token ceiling is reached; answering in extractive mode until the next UTC day");
+  }
+  return true;
+}
+
 /**
  * Store a question and start its answer. The caller checked the conversation's owner, its mode and the privacy
  * acknowledgement. Throws the API's errors: 503 while the server stops, 429 when a limit is reached or the server is
@@ -99,8 +118,9 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
   if (!s.executor.accepting) throw refusedRun("draining");
 
   await s.limiter.hit(`run:sub:${p.limits.subject}`, s.cfg.RATE_LIMIT_RUNS_PER_MINUTE, 60);
-  // Past the daily token budget, answers come from the extractive mode, which uses no tokens.
-  const extractiveOnly = await budgetUsedUp(s, widget.tenant_id, widget.id, widget.daily_token_budget);
+  // Past the site's daily token budget, or the organization's daily token ceiling, answers come from the extractive
+  // mode, which uses no tokens.
+  const extractiveOnly = (await budgetUsedUp(s, widget.tenant_id, widget.id, widget.daily_token_budget)) || (await ceilingReached(s, widget.tenant_id));
 
   const assistant = await getAssistant(sql, widget.tenant_id, widget.assistant_id);
   if (!assistant) throw notFound("assistant");
@@ -121,16 +141,25 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
       }
       const [mode] = await tx<{ mode: string }[]>`SELECT mode FROM conversations WHERE id = ${conv.id}`;
       if (mode?.mode === "human") throw conflictBecause("a person is handling this conversation", "human_mode", { mode: "human" });
-      // Paused now, whatever the cached widget says. FOR SHARE: a pause (an UPDATE) waits for this question, or
-      // this waits for the pause and reads it, so no question is taken once the pause has returned.
-      const [now] = await tx<{ paused_at: Date | null }[]>`
-        SELECT paused_at FROM widgets WHERE tenant_id = ${conv.tenant_id} AND id = ${widget.id} FOR SHARE`;
+      // Paused or suspended now, whatever the cached widget says. FOR SHARE: a pause (an UPDATE) waits for this
+      // question, or this waits for the pause and reads it, so no question is taken once the pause has returned. The
+      // organization's row likewise (KEY SHARE: only its suspension, which locks it FOR UPDATE, waits for a question):
+      // a question taken first is cancelled by the suspension with the others in progress.
+      const [now] = await tx<{ paused_at: Date | null; suspended: boolean }[]>`
+        SELECT w.paused_at, t.status = 'suspended' AS suspended FROM widgets w JOIN tenants t ON t.id = w.tenant_id
+        WHERE w.tenant_id = ${conv.tenant_id} AND w.id = ${widget.id} FOR SHARE OF w FOR KEY SHARE OF t`;
       if (!now) throw notFound("widget");
+      // As the session check answers once the cached widget is gone: the visitor is not told why.
+      if (now.suspended) throw unauthorized("session is no longer valid");
       if (now.paused_at) throw widgetPaused();
-      // A run whose answer is complete only adds suggestions now: it does not hold the conversation.
+      // A run whose answer is complete only adds suggestions now: it does not hold the conversation. One stopped through
+      // another server holds it while a call of it that writes is under way (its journal, executor.ts): what became of
+      // that call is not known yet, and the next answer would make it again.
       const active = await tx`
-        SELECT 1 FROM runs r WHERE r.conversation_id = ${conv.id} AND r.status IN ('queued', 'running')
-          AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND m.status = 'complete') LIMIT 1`;
+        SELECT 1 FROM runs r WHERE r.conversation_id = ${conv.id} AND (
+          (r.status IN ('queued', 'running') AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND m.status = 'complete'))
+          OR (r.status = 'cancelled' AND r.finished_at IS NULL
+            AND EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND jsonb_path_exists(m.tool_calls, '$[*].callId')))) LIMIT 1`;
       if (active.length) {
         throw conflictBecause("an answer is already being generated in this conversation", "run_active");
       }
@@ -180,7 +209,9 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
       widgetId: widget.id,
       conversationId: conv.id,
       // Files sent without words: the message stays empty (the visitor wrote nothing), the model is asked about them.
-      userMessage: created.userMessage.content ? created.userMessage : { ...created.userMessage, content: messages(p.locale ?? widget.default_locale).filesOnly },
+      ...(created.userMessage.content
+        ? { userMessage: created.userMessage }
+        : { userMessage: { ...created.userMessage, content: messages(p.locale ?? widget.default_locale).filesOnly }, filesOnly: true }),
       assistant,
       access: p.access,
       subject: p.subject,
@@ -190,6 +221,7 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
       extractiveOnly,
       requestId: p.requestId,
       textOnly: p.textOnly,
+      limits: p.limits,
     },
     ticket,
   );
@@ -213,7 +245,7 @@ export async function postVisitorMessage(
 ): Promise<MessageRow> {
   const { sql } = s;
   const { conv } = p;
-  const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
+  const assistant = await assistantOfWidget(sql, conv.tenant_id, conv.widget_id);
   const msg = await sql.begin(async (tx) => {
     const m = await insertMessage(tx, {
       tenantId: conv.tenant_id,
@@ -229,6 +261,8 @@ export async function postVisitorMessage(
   });
   const message = toMessage(msg);
   await s.bus.appendConversation(conv.id, "message.created", { message });
+  // The person handling the request, on their computers (1.0.55).
+  await queueOperatorAlert(sql, conv, "message", s.log, { messageAt: msg.created_at.toISOString(), messageId: msg.id });
   void emitWebhook(sql, conv.tenant_id, "message.received", {
     conversationId: conv.id,
     message,

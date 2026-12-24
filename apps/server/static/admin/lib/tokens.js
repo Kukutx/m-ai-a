@@ -11,11 +11,11 @@ export const SYSTEM_FONT =
 
 export const MONO_FONT = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 
-/** The product's accent: buttons, links and highlights, until an organisation sets its own. */
-export const DEFAULT_ACCENT = "#2563eb";
-
-/** The accent in dark mode, on dark surfaces (the classic console's dark accent). */
-export const DEFAULT_ACCENT_DARK = "#5b8def";
+/**
+ * The product's accent, M-AI-A's teal: whatever has no colour of its own (a new widget, the demo page, the consoles'
+ * tab icon) and the "m-ai-a" theme (themes.ts). apps/server/test/defaultAccent.test.ts names the places that hold a copy.
+ */
+export const DEFAULT_ACCENT = "#0b7f86";
 
 // packages/tokens/src/color.ts
 /**
@@ -261,8 +261,8 @@ export const THEME_ATTRIBUTE = "data-console-theme";
 
 /** xl: a panel standing on the page (the sign-in card). */
 
-/** The designer's primary, from which her gradients are steps. */
-const MAIA_ACCENT = "#0b7f86";
+/** The designer's primary, from which her gradients are steps: the product's accent. */
+const MAIA_ACCENT = DEFAULT_ACCENT;
 const maiaGradient           = {
   angle: 120,
   via: 55,
@@ -577,6 +577,8 @@ function apart(color        , surfaces                   , text        , min    
  * browser rounds and dithers the blend, falls under 4.5 (contrast.ts measures the whole gradient).
  */
 const ON_GRADIENT = 4.6;
+/** The share of the primary colour in the side menu's ground, and in the entry of the page open now. */
+const MENU_TINT = { ground: 0.03, chosen: 0.12 };
 
 /** The colours a three-stop gradient passes through (sRGB, as CSS blends them), `steps` + 1 of them. */
 export function gradientSamples(from        , via        , to        , viaAt        , steps = 100)           {
@@ -628,8 +630,10 @@ export function themeColors(name           , scheme        , accent             
     ? [mix(base, fixed.sidebar, theme.activeTint[scheme][0]), mix(decorBase[2] , fixed.sidebar, theme.activeTint[scheme][g ? 1 : 0])]
     : [fixed["sidebar-accent"], fixed["sidebar-accent"]];
   const side = consoleAccent(base, [fixed.sidebar, tintFrom, tintTo, fixed["sidebar-accent"]], theme.onAccent[scheme], null);
-  // The chosen entry's text on its tint, a gradient too: held to the same margin at both ends (ON_GRADIENT).
-  const sidePrimary = beyond(side.primary, [tintFrom, tintTo], ON_GRADIENT);
+  // The chosen entry's text, in the menu (menu-chosen over menu-ground) and on a chosen item elsewhere (tint-fill, a gradient:
+  // held to the same margin at both ends, ON_GRADIENT).
+  const chosen = mix(primary, mix(primary, fixed.sidebar, MENU_TINT.ground), MENU_TINT.chosen);
+  const sidePrimary = beyond(side.primary, [tintFrom, tintTo, chosen], ON_GRADIENT);
   return {
     ...fixed,
     accent: tint,
@@ -693,6 +697,11 @@ export function themeShape(name           )                         {
       "linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to))",
     "decor-fill": "linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to))",
     "tint-fill": "linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to))",
+    // The side menu, the same in both consoles: its ground, an entry under the pointer, the entry of the page open now.
+    // Flat, with a little of the primary colour.
+    "menu-ground": `color-mix(in srgb, var(--primary) ${MENU_TINT.ground * 100}%, var(--sidebar))`,
+    "menu-hover": "color-mix(in srgb, var(--foreground) 6%, transparent)",
+    "menu-chosen": `color-mix(in srgb, var(--primary) ${MENU_TINT.chosen * 100}%, transparent)`,
     // The sign-in page's soft glow of the primary colour where the installation gives no background picture (the
     // designer's page for an organisation, as the classic console's).
     "glow-fill":
@@ -715,7 +724,9 @@ export function themeShape(name           )                         {
  * these are declared beside the colours, in each scheme's block (generate.ts): a .dark inside a light page, a
  * gallery panel or an element given an organisation's colour then gets its own fills, not the page's.
  */
-export const FILL_VARS = ["button-fill", "button-fill-hover", "decor-fill", "tint-fill", "glow-fill", "button-shadow"]         ;
+export const FILL_VARS = [
+  "button-fill", "button-fill-hover", "decor-fill", "tint-fill", "menu-ground", "menu-hover", "menu-chosen", "glow-fill", "button-shadow",
+]         ;
 
 /** A theme's fills (FILL_VARS), as CSS custom properties without their "--". */
 export function themeFills(name           )                         {
@@ -753,3 +764,52 @@ export function brandVars(primary                           , scheme        , th
 
 /** Every variable brandVars may set, to clear them. */
 export const BRAND_VARS                    = ACCENT_COLORS.map((name) => `--${name}`);
+
+// packages/tokens/src/icons.ts
+/**
+ * The icons of the consoles' side menu and of the phone's bar, drawn once for both: one path each, on a grid of 24, drawn as
+ * a line in the text's colour (ICON_LINE wide, round ends and corners). By the id of the page; besides `help`, `menu`, and
+ * `fold` and `unfold` for the menu folded to these icons and open again (the panel, and where its edge goes).
+ * The classic console reads its copy (apps/server/static/admin/lib/tokens.js, apps/server/scripts/classicTheme.ts), the new
+ * one packages/ui/src/lib/menu-icon.ts.
+ *
+ * All but `widgets`, `fold` and `unfold` are Lucide's drawings (https://lucide.dev), under the ISC License:
+ *
+ * Copyright (c) 2026 Lucide Icons and Contributors. Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear
+ * in all copies. THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE
+ * INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL,
+ * DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
+ * IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+ * OF THIS SOFTWARE. (`hours`, `webhooks`, `channels` and `help` come from Feather, MIT License, Copyright (c) 2013-present
+ * Cole Bemis.)
+ */
+export const MENU_ICONS = {
+  overview: "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z",
+  inbox: "M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11",
+  hours: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2",
+  teams: "M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2v-16a2 2 0 0 1 2-2zM9 22v-3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01",
+  conversations: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z",
+  insights: "M5 21v-6M12 21V3M19 21V9",
+  assistants: "M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2",
+  models: "M12 20v2M12 2v2M17 20v2M17 2v2M2 12h2M2 17h2M2 7h2M20 12h2M20 17h2M20 7h2M7 20v2M7 2v2M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2zM9 8h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z",
+  knowledge: "M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20",
+  actions: "M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z",
+  playbooks: "M13 5h8M13 12h8M13 19h8M3 17l2 2 4-4M3 7l2 2 4-4",
+  mcp: "M12 22v-5M15 8V2M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1zM9 8V2",
+  evals: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM16 9l-5.5 5.5L8 12",
+  widgets: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-16a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2zM2 9h20M10 12l-2.5 2.5L10 17M14 12l2.5 2.5L14 17",
+  channels: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-16a2 2 0 0 1 2-2zM12 18h.01",
+  webhooks: "M11 6l1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13M13 18l-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11M9 15l6-6",
+  team: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.128a4 4 0 0 1 0 7.744M22 21v-2a4 4 0 0 0-3-3.87M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+  audit: "M15 12h-5M15 8h-5M19 17V5a2 2 0 0 0-2-2H4M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3",
+  usage: "M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0",
+  settings: "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  help: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5M12 17h.01",
+  menu: "M4 5h16M4 12h16M4 19h16",
+  fold: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4zM9 4v16M16.5 9.5L14 12l2.5 2.5",
+  unfold: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4zM9 4v16M14 9.5l2.5 2.5-2.5 2.5",
+}         ;
+
+/** How wide the icons' line is, on their grid. */
+export const ICON_LINE = 1.75;

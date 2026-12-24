@@ -1,4 +1,4 @@
-import type { AddressForm, Region } from "@m-ai-a/protocol";
+import type { AddressForm, OrganizationSector, Region } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 
 /** Plain text turn (stored conversation history). */
@@ -68,15 +68,46 @@ export interface SourcePassage {
   /** A verified answer the team wrote (from an `answers` source). */
   verified?: boolean | undefined;
   /**
+   * Given to a model as context only (the earlier service's page for a follow-up that only says who it is for,
+   * runs/assist.ts): an answer that only quotes never quotes it.
+   */
+  context?: boolean | undefined;
+  /**
+   * A short page given whole by the search (retrieve.ts WHOLE_PAGE_MAX), its content the whole page, or the two passages
+   * matched in it when the whole did not fit: the passage the search matched in it, which an answer that only quotes
+   * quotes and the card previews. One passage of its document.
+   */
+  matched?: { heading: string | null; content: string } | undefined;
+  /**
+   * Of such a page: the next passage the search matched in it, when it matched more than one. An answer that only quotes
+   * quotes both, as it did when the page's two best passages were given apart.
+   */
+  alsoMatched?: { heading: string | null; content: string } | undefined;
+  /**
+   * Of such a page: what a later search in this answer leaves out for it, its chunk and either its document (given whole)
+   * or the other passage given with it.
+   */
+  given?: string[] | undefined;
+  /**
    * From an official website outside the organisation's own sources (1.0.50, the official-sites search): its host.
    * Not in the index: read when the question was asked.
    */
   official?: string | undefined;
+  /** Found only through the organization's search glossary (1.0.55), added to the question's own passages. */
+  glossary?: boolean | undefined;
+  /** One of the question's own passages that the search glossary placed above one its own search ranked higher (1.0.55). */
+  glossaryRaised?: boolean | undefined;
+  /**
+   * The search glossary's terms the passage holds (1.0.55), each with the question's words it stands for: an answer
+   * that only quotes passages counts those words as held where the term is (title or heading, or text).
+   */
+  equivalents?: { words: string[]; stands: string[] }[] | undefined;
   /**
    * An article of a national law read from the country's database of laws (1.0.54, read_law_article): which act and
    * article, and which commi the passage holds (`whole`: all of them). The answer check compares the answer with it.
+   * `asked`: the commi asked, when only some were (1.0.55): kept with the citation, so a follow-up reads them again.
    */
-  law?: { provider: string; actKey: string; article: string; commi: string[]; whole: boolean } | undefined;
+  law?: { provider: string; actKey: string; article: string; commi: string[]; whole: boolean; asked?: string[] | undefined } | undefined;
   /** Cosine similarity (0-1) to the question, when the vector search found the passage. */
   similarity?: number | undefined;
   /**
@@ -130,6 +161,8 @@ export interface ChatRequest {
   language?: string;
   /** The assistant's form of address (1.0.47), for that text; absent = `default`. */
   address?: AddressForm;
+  /** Whom the organization serves (1.0.55), for that text's wording; absent = `general`. */
+  sector?: OrganizationSector;
   /** Answers that only quote passages (extractive) quote none whose fit is below this (0 to 1; 0 = off). */
   quotesFloor?: number;
   /** ...except passages the vector search found at least this similar to the question (0 = none on that alone). */
@@ -236,16 +269,24 @@ export class WebSearchFailed extends ModelError {
   }
 }
 
-export const isRetryableStatus = (status: number): boolean => status === 408 || status === 409 || status === 429 || status >= 500;
+/** Temporary failures: a timeout, a conflict, a rate limit, a server error, or 424 (AWS Bedrock: the model failed while it answered; "retry your request"). */
+export const isRetryableStatus = (status: number): boolean => status === 408 || status === 409 || status === 424 || status === 429 || status >= 500;
 
 /**
  * Whether another deployment may answer after this error: temporary failures, and problems of this
- * deployment's account or server (bad or revoked key, no credit, model not loaded) rather than of the request.
+ * deployment's account or server (bad or revoked key, no credit, model not loaded, an AWS Bedrock model id that needs
+ * an inference profile or that AWS does not know) rather than of the request.
  */
 export function failsOver(status: number, message = ""): boolean {
   if (isRetryableStatus(status) || [401, 402, 403, 404].includes(status)) return true;
-  return status === 400 && /credit balance|billing|quota|insufficient (funds|credit)|no models? (is |are )?loaded|model .{0,80}not (found|loaded)|model_not_found/i.test(message);
+  return status === 400 && (/credit balance|billing|quota|insufficient (funds|credit)|no models? (is |are )?loaded|model .{0,80}not (found|loaded)|model_not_found/i.test(message) || ON_DEMAND_UNSUPPORTED.test(message) || MODEL_ID_INVALID.test(message));
 }
+
+/** AWS Bedrock's 400 for a base model id where only an inference profile serves the model ("…with on-demand throughput isn't supported"). */
+export const ON_DEMAND_UNSUPPORTED = /with on-demand throughput isn.t supported/i;
+
+/** AWS Bedrock's 400 for a model id it does not know, or not in that Region ("The provided model identifier is invalid."). */
+export const MODEL_ID_INVALID = /provided model identifier is invalid/i;
 
 /**
  * A provider's content filter refused the prompt with an error rather than with a refusal in the answer (see

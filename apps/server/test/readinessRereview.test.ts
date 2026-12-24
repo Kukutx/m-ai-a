@@ -151,7 +151,7 @@ describe.skipIf(!DB)("second readiness review: API (postgres)", () => {
     call("POST", `/widgets/${widgetId}/readiness/withdraw`, { check, revision: (shown ?? (await item(widgetId, check))).revision });
   const widget = async (assistant: Record<string, unknown>) => {
     const a = await admin("POST", "/assistants", assistant, 201);
-    return { a, w: (await admin("POST", "/widgets", { assistantId: a.id, name: String(assistant.name), allowedOrigins: [ORIGIN] }, 201)).widget };
+    return { a, w: (await admin("POST", "/widgets", { assistantId: a.id, name: String(assistant.name), allowedOrigins: [ORIGIN], theme: { aiNotice: "always" } }, 201)).widget };
   };
 
   /** Runs `fn` with an admin key of a new tenant. */
@@ -188,7 +188,8 @@ describe.skipIf(!DB)("second readiness review: API (postgres)", () => {
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+    // The privacy review opens again on a change where the installation makes it blocking (readiness.test.ts: the default).
+    const cfg = loadConfig({ READINESS_PRIVACY_REVIEW: "block", SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], fast: ["extractive"] } });
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
     app = createApp(s);
@@ -413,7 +414,7 @@ describe.skipIf(!DB)("second readiness review: API (postgres)", () => {
     // It waits for the delete (without the lock it would store at once).
     const waits = async () => {
       for (let i = 0; i < 150; i++) {
-        const [x] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%INSERT INTO readiness_confirmations%'`;
+        const [x] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%INSERT INTO readiness_confirmations%'`;
         if (x!.n > 0) return "waits";
         await new Promise((r) => setTimeout(r, 20));
       }

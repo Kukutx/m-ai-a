@@ -14,6 +14,8 @@ export interface SessionClaims {
   access: string[];
   /** Locale the widget asked for when the session started. */
   locale?: string | null;
+  /** When the token ends, in seconds since 1970 (read from a token, not signed from it: sign() sets its own). */
+  exp?: number;
 }
 
 const ISSUER = "m-ai-a";
@@ -86,6 +88,7 @@ export class SessionSigner {
         subjectEmail: typeof p.eml === "string" ? p.eml : null,
         access: p.acc.filter((x): x is string => typeof x === "string"),
         locale: typeof p.loc === "string" ? p.loc : null,
+        ...(typeof p.exp === "number" ? { exp: p.exp } : {}),
       };
     } catch (err) {
       if (err instanceof joseErrors.JOSEError) throw unauthorized("invalid or expired session token");

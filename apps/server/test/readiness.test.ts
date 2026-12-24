@@ -17,7 +17,7 @@ import { createLogger } from "../src/lib/log.js";
 import { availabilityOf, dayOf, daysUntil } from "../src/models/expiry.js";
 import { AnthropicChat } from "../src/models/anthropic.js";
 import { defaultModelsFile, ModelRegistry } from "../src/models/registry.js";
-import { applies, checkById, CHECKS, evaluate, fingerprint, MARKING_FROM_TOKENS, type CheckDef, type ReadinessContext } from "../src/readiness/checks.js";
+import { applies, checkById, CHECKS, evaluate, fingerprint, MARKING_FROM_TOKENS, setPrivacyReviewMode, type CheckDef, type ReadinessContext } from "../src/readiness/checks.js";
 import { confirmProblem, readinessSource } from "../src/readiness/readiness.js";
 import { apiScopeKey } from "../src/knowledge/apiSyncState.js";
 import type { SourceRow } from "../src/db/store.js";
@@ -118,6 +118,71 @@ describe("readiness checks", () => {
     expect(item(ready({ retentionDays: null }), "retention", new Map([["retention", confirmation]]))!.state).toBe("todo");
   });
 
+  it("official websites: said when no model of the assistant can search them, or its data is kept private", () => {
+    // Off: nothing to say.
+    expect(state(ready(), "official_sources")).toBe("absent");
+    expect(state(ready({ officialSearch: "ready" }), "official_sources")).toBe("ok:");
+    const open = item(ready({ officialSearch: "no_search_model" }), "official_sources")!;
+    expect([open.state, open.reason, open.severity, open.params, open.fix]).toEqual(["todo", "no_search_model", "advice", { alias: "standard" }, { page: "assistants", id: "ast_1" }]);
+    expect(state(ready({ officialSearch: "private" }), "official_sources")).toBe("todo:private");
+    // With quotes only the model item says it already.
+    expect(state(ready({ officialSearch: "no_search_model", languageModel: false }), "official_sources")).toBe("absent");
+  });
+
+  it("actions that may write and run without asking: advice, open until each asks or the list is confirmed", () => {
+    expect(state(ready(), "actions_confirm")).toBe("absent");
+    const asking = { id: "act_1", title: "Book", method: "POST", url: "https://shop.example/book", confirm: true };
+    expect(state(ready({ actions: [asking] }), "actions_confirm")).toBe("ok:");
+    const lookup = { id: "act_2", title: "Lookup", method: "POST", url: "https://shop.example/lookup", confirm: false };
+    // A GET only reads: it is not on the list, and alone it brings no item.
+    const reads = { id: "act_0", title: "Hours", method: "GET", url: "https://shop.example/hours", confirm: false };
+    expect(state(ready({ actions: [reads] }), "actions_confirm")).toBe("absent");
+    const ctx = ready({ actions: [asking, lookup, reads] });
+    const open = item(ctx, "actions_confirm")!;
+    expect([open.state, open.reason, open.severity, open.confirmable, open.params, open.fix]).toEqual([
+      "todo",
+      "not_asking",
+      "advice",
+      true,
+      { actions: [{ id: "act_2", title: "Lookup", method: "POST" }] },
+      { page: "actions", id: "act_2" },
+    ]);
+    // A POST that only reads: the list is confirmed as it is, and opens again when another action joins it.
+    const confirmation = { by: "an administrator", at: "2026-12-17T10:00:00.000Z", note: "reads only", scope: "widget" as const, fingerprint: fingerprint(checkById("actions_confirm")!, ctx, "not_asking") };
+    expect(item(ctx, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("confirmed");
+    const more = ready({ actions: [...ctx.actions!, { id: "act_3", title: "Cancel", method: "DELETE", url: "https://shop.example/cancel", confirm: false }] });
+    expect(item(more, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("todo");
+    // The same action pointed at another address: confirmed for what it called before, so open again.
+    const moved = ready({ actions: [asking, { ...lookup, url: "https://shop.example/orders/delete" }] });
+    expect(item(moved, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("todo");
+  });
+
+  it("on a channel: the actions that ask first are never performed there, so they are named", () => {
+    const channel = (actions: ReadinessContext["actions"]) => ready({ ...(actions ? { actions } : {}), widget: { ...ready().widget, kind: "channel" } });
+    const book = { id: "act_1", title: "Book", method: "POST", url: "https://shop.example/book", confirm: true };
+    const hours = { id: "act_2", title: "Hours", method: "GET", url: "https://shop.example/hours", confirm: false };
+    const own = { id: "act_3", title: "My requests", method: "GET", url: "https://shop.example/mine", confirm: true };
+    expect(state(channel(undefined), "actions_channel")).toBe("absent");
+    expect(state(channel([hours, { ...book, confirm: false }]), "actions_channel")).toBe("ok:");
+    const ctx = channel([hours, book, own]);
+    const open = item(ctx, "actions_channel")!;
+    expect([open.state, open.reason, open.severity, open.confirmable, open.params, open.fix]).toEqual([
+      "todo",
+      "cannot_ask",
+      "advice",
+      true,
+      { actions: [{ id: "act_1", title: "Book", method: "POST" }, { id: "act_3", title: "My requests", method: "GET" }] },
+      { page: "actions", id: "act_1" },
+    ]);
+    // Meant for the website: confirmed as it is, and open again when another action joins the list.
+    const confirmation = { by: "an administrator", at: "2026-12-17T10:00:00.000Z", note: "for the website", scope: "widget" as const, fingerprint: fingerprint(checkById("actions_channel")!, ctx, "cannot_ask") };
+    expect(item(ctx, "actions_channel", new Map([["actions_channel", confirmation]]))!.state).toBe("confirmed");
+    expect(item(channel([hours, book, own, { ...book, id: "act_4" }]), "actions_channel", new Map([["actions_channel", confirmation]]))!.state).toBe("todo");
+    // Each item in its own place: the website's on a widget, the channel's on a channel.
+    expect(state(channel([{ ...book, confirm: false }]), "actions_confirm")).toBe("absent");
+    expect(state(ready({ actions: [book] }), "actions_channel")).toBe("absent");
+  });
+
   it("privacy notice and retention", () => {
     expect(state(ready({ widget: { ...ready().widget, id: "w", allowedOrigins: [ORIGIN], privacyUrl: null } }), "privacy_notice")).toBe("todo:missing");
     expect(state(ready({ retentionDays: null }), "retention")).toBe("todo:forever");
@@ -130,6 +195,17 @@ describe("readiness checks", () => {
     for (const t of ["AI answers can be wrong.", "Risposte generate dall'intelligenza artificiale", "AI 的回答可能有误", "Antworten der KI prüfen"]) expect(state(withText(t), "ai_disclosure")).toBe("ok:says_ai");
     // An automatic process is not an AI: a person reads and confirms such a notice.
     for (const t of ["Check important information.", "Paid support via email", "Stai parlando con un assistente automatico"]) expect(state(withText(t), "ai_disclosure")).toBe("todo:custom_text");
+  });
+
+  it("AI notice not shown (theme.aiNotice off, 1.0.56): the widget's AI tag says it, no warning; only the words of a notice that shows count", () => {
+    const off = (disclaimer: string | null, disclaimers: Record<string, string> = {}, widget: Partial<ReadinessContext["widget"]> = { noticeOff: true }) =>
+      ready({ widget: { ...ready().widget, ...widget }, assistant: { ...ready().assistant, disclaimer, disclaimers } });
+    for (const text of [null, "Le risposte possono contenere errori.", "Risposte generate dall'intelligenza artificiale"]) expect(state(off(text), "ai_disclosure")).toBe("ok:tag");
+    expect(state(off("AI answers can be wrong.", { it: "Le risposte possono contenere errori." }), "ai_disclosure")).toBe("ok:tag");
+    // Shown again: its words count again.
+    expect(state(off("Le risposte possono contenere errori.", {}, {}), "ai_disclosure")).toBe("todo:custom_text");
+    // A channel opens every conversation with the notice, whatever its widget's theme says.
+    expect(state(off("Le risposte possono contenere errori.", {}, { noticeOff: true, kind: "channel" }), "ai_disclosure")).toBe("todo:custom_text");
   });
 
   it("sources: none, failed, never synced, not needed", () => {
@@ -280,7 +356,42 @@ describe("readiness checks", () => {
     expect(confirmProblem("nope")).toBe("unknown_check");
   });
 
-  it("the DPO's review stays confirmed while files to a person are off, and opens again when they are turned on (1.0.50)", () => {
+  it("the DPO's review is for later: last, not counted, and confirmed once whatever changes after it, or again in place (1.0.57)", () => {
+    const open = evaluate(ready({ retentionDays: null }), new Map());
+    expect(open.at(-1)).toMatchObject({ id: "privacy_review", state: "todo", severity: "advice", later: true, manual: true });
+    // After what is done, too: nothing else is for later.
+    expect(open.filter((i) => i.later).map((i) => i.id)).toEqual(["privacy_review"]);
+    expect(open.at(-2)!.state).toBe("ok");
+    const c = { by: "DPO office", at: "2026-12-04T10:00:00.000Z", note: "opinion 12/2026", scope: "widget" as const, fingerprint: fingerprint(checkById("privacy_review")!, ready(), null) };
+    const confirmed = new Map([["privacy_review", c]]);
+    const w = ready().widget;
+    // Files to a person, voice, another site: a switch never asks for it again; what was confirmed says it has changed,
+    // and carries what a confirmation given now would cover, so that it can be updated in place.
+    for (const x of [{ features: { ...w.features, attachmentsToPerson: true } }, { features: { ...w.features, voice: true } }, { allowedOrigins: [ORIGIN, "https://www.altro-ente.example"] }]) {
+      const ctx = ready({ widget: { ...w, ...x } });
+      const now = evaluate(ctx, confirmed);
+      const covers = fingerprint(checkById("privacy_review")!, ctx, null);
+      expect(now.at(-1), JSON.stringify(x)).toMatchObject({ id: "privacy_review", state: "confirmed", later: true, fingerprint: covers, confirmation: { by: "DPO office", note: "opinion 12/2026", outdated: true } });
+      expect(now.filter((i) => i.state === "todo"), JSON.stringify(x)).toEqual([]);
+    }
+    expect(item(ready(), "privacy_review", confirmed)).toMatchObject({ state: "confirmed", fingerprint: null, confirmation: { outdated: false } });
+    // One from before fingerprints does not say what it covered: no change is claimed, and there is nothing to update.
+    const legacy = new Map([["privacy_review", { ...c, fingerprint: null }]]);
+    expect(item(ready(), "privacy_review", legacy)).toMatchObject({ state: "confirmed", later: true, fingerprint: null, confirmation: { by: "DPO office", outdated: false } });
+    // An installation that wants it before going live: an ordinary item, first while open, and open again on a change.
+    setPrivacyReviewMode("block");
+    try {
+      const first = evaluate(ready(), new Map())[0]!;
+      expect(first).toMatchObject({ id: "privacy_review", state: "todo", severity: "blocking" });
+      expect(first).not.toHaveProperty("later");
+      expect(item(ready({ widget: { ...w, features: { ...w.features, voice: true } } }), "privacy_review", confirmed)).toMatchObject({ state: "todo", severity: "blocking", confirmation: { outdated: true } });
+      expect(item(ready(), "privacy_review", legacy)).toMatchObject({ state: "todo", severity: "blocking", confirmation: { outdated: true } });
+    } finally {
+      setPrivacyReviewMode("advice");
+    }
+  });
+
+  it("what the DPO's review covers: files to a person count only while they are on (1.0.50)", () => {
     const check = checkById("privacy_review")!;
     const on = (attachmentsToPerson?: boolean) => {
       const ctx = ready();
@@ -293,10 +404,12 @@ describe("readiness checks", () => {
     expect(item(on(true), "privacy_review", new Map([["privacy_review", c]]))?.confirmation).toMatchObject({ outdated: true });
   });
 
-  it("orders open blocking items first, then open advice, then the rest; a new check is one entry", () => {
+  it("orders open blocking items first, then open advice, then the rest, then what is for later; a new check is one entry", () => {
     const ctx = ready({ retentionDays: null, suites: [] });
-    const order = evaluate(ctx, new Map()).map((i) => `${i.state === "todo" ? i.severity : "done"}`);
-    expect(order).toEqual([...order].sort((a, b) => ["blocking", "advice", "done"].indexOf(a) - ["blocking", "advice", "done"].indexOf(b)));
+    const ranks = ["blocking", "advice", "done", "later"];
+    const order = evaluate(ctx, new Map()).map((i) => (i.later ? "later" : i.state === "todo" ? i.severity : "done"));
+    expect(new Set(order)).toEqual(new Set(ranks));
+    expect(order).toEqual([...order].sort((a, b) => ranks.indexOf(a) - ranks.indexOf(b)));
     const extra: CheckDef = { id: "sector_rule", severity: "advice", tags: ["health"], page: "assistants", evaluate: () => ({ state: "todo", reason: "x" }) };
     expect(applies(extra, ctx)).toBe(false);
     expect(evaluate(ready({ tags: new Set(["health"]) }), new Map(), [...CHECKS, extra]).some((i) => i.id === "sector_rule")).toBe(true);
@@ -505,7 +618,53 @@ describe.skipIf(!DB)("readiness API (postgres)", () => {
     await admin("POST", `/widgets/${w.id}/readiness/withdraw`, { check: "privacy_review", revision }, 204);
     await admin("POST", `/widgets/${w.id}/readiness/withdraw`, { check: "privacy_review", revision }, 404);
     r = await admin("GET", `/widgets/${w.id}/readiness`);
-    expect([itemOf(r, "privacy_review")!.state, r.ready]).toEqual(["todo", false]);
+    // For later by default (1.0.57): open, it neither holds the widget back nor counts as advice to consider;
+    // READINESS_PRIVACY_REVIEW=block makes it blocking.
+    expect([itemOf(r, "privacy_review")!.state, itemOf(r, "privacy_review")!.severity, itemOf(r, "privacy_review")!.later, r.ready]).toEqual(["todo", "advice", true, true]);
+    const advice = (x: { items: ReadinessItem[] }) => x.items.filter((i) => i.state === "todo" && i.severity === "advice").map((i) => i.id);
+    expect(advice(r)).toContain("privacy_review");
+    expect(r.open).toEqual({ blocking: 0, advice: advice(r).length - 1 });
+    setPrivacyReviewMode("block");
+    try {
+      r = await admin("GET", `/widgets/${w.id}/readiness`);
+      expect([itemOf(r, "privacy_review")!.state, itemOf(r, "privacy_review")!.severity, r.ready]).toEqual(["todo", "blocking", false]);
+      expect(r.open.blocking).toBe(1);
+    } finally {
+      setPrivacyReviewMode("advice");
+    }
+
+    // Confirmed, then a switch it covers is turned on: not asked again, and what the console shows says it has changed.
+    await confirm(w.id, "privacy_review", "Parere DPO del 10/12");
+    await admin("PATCH", `/widgets/${w.id}`, { features: { ...w.features, attachments: true, attachmentsToPerson: true } });
+    r = await admin("GET", `/widgets/${w.id}/readiness`);
+    expect(itemOf(r, "privacy_review")).toMatchObject({ state: "confirmed", later: true, confirmation: { note: "Parere DPO del 10/12", outdated: true } });
+    expect(r.open).toEqual({ blocking: 0, advice: advice(r).length });
+
+    // Confirmed again in place, as it is now: who, when and the note are replaced. The same guards as for an open item:
+    // what was read (fingerprint) and which confirmation was there (revision).
+    const read = itemOf(r, "privacy_review")!;
+    const send = (body: Record<string, unknown>) => call(adminKey, "POST", `/widgets/${w.id}/readiness/confirm`, { check: "privacy_review", fingerprint: read.fingerprint, revision: read.revision, ...body });
+    const refused = async (body: Record<string, unknown>) => {
+      const x = await send(body);
+      return [x.status, x.body.error.details];
+    };
+    expect(await refused({ fingerprint: "what another tab showed" })).toEqual([409, { reason: "changed", state: "confirmed" }]);
+    expect(await refused({ revision: read.revision - 1 })).toEqual([409, { reason: "changed", state: "confirmed" }]);
+    expect(itemOf(await admin("GET", `/widgets/${w.id}/readiness`), "privacy_review")).toEqual(read);
+    expect((await call(viewer, "POST", `/widgets/${w.id}/readiness/confirm`, { check: "privacy_review", fingerprint: read.fingerprint, revision: read.revision })).status).toBe(403);
+    const again = await send({ note: "Parere DPO del 20/12" });
+    expect([again.status, again.body]).toEqual([200, expect.objectContaining({ by: "test", note: "Parere DPO del 20/12", outdated: false })]);
+    const updated = itemOf(await admin("GET", `/widgets/${w.id}/readiness`), "privacy_review")!;
+    expect(updated).toMatchObject({ state: "confirmed", fingerprint: null, revision: read.revision + 1, confirmation: { note: "Parere DPO del 20/12", outdated: false } });
+    expect(Date.parse(updated.confirmation!.at)).toBeGreaterThan(Date.parse(read.confirmation!.at));
+    // Up to date: nothing to confirm, also for the person who read it before (someone else updated it meanwhile).
+    expect(await refused({ note: "troppo tardi" })).toEqual([409, { reason: "not_open", state: "confirmed" }]);
+    expect(await refused({ revision: updated.revision })).toEqual([409, { reason: "not_open", state: "confirmed" }]);
+    expect(itemOf(await admin("GET", `/widgets/${w.id}/readiness`), "privacy_review")).toEqual(updated);
+
+    // One stored before 1.0.43, without what it covered: kept, and no change is claimed for it.
+    await sql`UPDATE readiness_confirmations SET fingerprint = NULL WHERE widget_id = ${w.id} AND check_id = 'privacy_review'`;
+    expect(itemOf(await admin("GET", `/widgets/${w.id}/readiness`), "privacy_review")).toMatchObject({ state: "confirmed", fingerprint: null, confirmation: { note: "Parere DPO del 20/12", outdated: false } });
 
     // Deleting the widget forgets its confirmations.
     await admin("DELETE", `/widgets/${w.id}`, undefined, 204);
@@ -592,6 +751,25 @@ describe.skipIf(!DB)("readiness API (postgres)", () => {
     expect((await safeguards())!.params).toMatchObject({ template: "education" });
     await admin("PATCH", `/assistants/${a.id}`, { templateId: null });
     expect(await safeguards()).toBeUndefined();
+  });
+
+  it("names the assistant's own actions, as saved: on a widget those that do not ask, on a channel those that do", async () => {
+    const action = async (name: string, more: Record<string, unknown>) =>
+      (await admin("POST", "/actions", { name, title: name, description: `${name}.`, url: "https://www.comune.example/api", ...more }, 201)).id as string;
+    // A new action that writes, with nothing said about asking.
+    const book = await action("book", {});
+    const search = await action("search", { method: "POST", confirm: false });
+    const off = await action("off", { method: "POST", confirm: false, enabled: false });
+    await action("of_another_assistant", { method: "POST", confirm: false });
+    const a = await admin("POST", "/assistants", { name: "Azioni", actionIds: [book, search, off] }, 201);
+    const site = (await admin("POST", "/widgets", { assistantId: a.id, name: "Azioni" }, 201)).widget;
+    const chat = (await admin("POST", "/widgets", { assistantId: a.id, name: "Azioni in chat", kind: "channel" }, 201)).widget;
+    const on = async (id: string) => {
+      const r = await admin("GET", `/widgets/${id}/readiness`);
+      return ["actions_confirm", "actions_channel"].map((check) => itemOf(r, check)?.params ?? null);
+    };
+    expect(await on(site.id)).toEqual([{ actions: [{ id: search, title: "search", method: "POST" }] }, null]);
+    expect(await on(chat.id)).toEqual([null, { actions: [{ id: book, title: "book", method: "POST" }] }]);
   });
 
   it("lists the new routes in the OpenAPI document", async () => {

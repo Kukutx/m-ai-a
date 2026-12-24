@@ -1,6 +1,8 @@
 /**
- * The documents of a source, 500 at a time, with a filter by title, and a way to delete one (views/knowledge.js
+ * The documents of a source, 500 at a time, with a search by title, and a way to delete one (views/knowledge.js
  * documentsDialog). A source filled by hand also takes a document written here: one with the same title replaces it.
+ * Named by the source, as its answers are; like them, two views, each with one place for its actions (the footer): the
+ * list, and the document being written.
  */
 import * as React from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -8,19 +10,24 @@ import type { KnowledgeDocument, KnowledgeSource } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Input } from "@m-ai-a/ui/components/input";
-import { Label } from "@m-ai-a/ui/components/label";
-import { Separator } from "@m-ai-a/ui/components/separator";
+import { InputGroup } from "@m-ai-a/ui/components/input-group";
+import { RowAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { ExternalLink, Trash2 } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { formats } from "../../format";
+import { intoView } from "../../inView";
+import { SiteLink } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords, LoadError } from "../../shell/ErrorNotice";
+import { ListRow } from "../../shell/ListRow";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { dateTime, isOne } from "../../words";
-import { AreaField, focusRefused, labelsIn, refusedOf, TextField } from "./fields";
+import { FORM_STACK, FormRow } from "../../shell/form";
+import { AreaField, focusRefused, labelsIn, refusedOf, TextField } from "../../shell/formFields";
+import { LongText } from "../../shell/LongText";
 import { useKnowledgeRights } from "./rights";
 
 const PAGE = 500;
@@ -40,9 +47,16 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
   });
   const [filter, setFilter] = React.useState("");
   const [deleting, setDeleting] = React.useState<KnowledgeDocument | null>(null);
+  const [writing, setWriting] = React.useState(false);
   const [pushDirty, setPushDirty] = React.useState(false);
-  const guard = useUnsavedGuard(pushDirty);
+  const [saved, setSaved] = React.useState(false);
+  const guard = useUnsavedGuard(writing && pushDirty);
   const title = React.useRef<HTMLHeadingElement>(null);
+  const add = React.useRef<HTMLButtonElement>(null);
+  /** Back on the list from the form: «Add a document» takes the focus again. */
+  const [backToList, setBackToList] = React.useState(false);
+  // Only a source filled by hand takes documents: the others are kept in sync by the server.
+  const writable = s.type === "manual" && rights.edit;
   /** Something changed here: the list of sources counts the documents again when this closes. */
   const changed = React.useRef(false);
 
@@ -54,8 +68,8 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
   const total = more ? Math.max(s.documentCount, all.length) : all.length;
   const count = more
     ? total > all.length
-      ? t("Showing {0} of {1} documents; the filter looks only at the ones shown.", f.num(all.length), f.num(total))
-      : t("Showing the first {0} documents; the filter looks only at the ones shown.", f.num(all.length))
+      ? t("Showing {0} of {1} documents; the search looks only at the ones shown.", f.num(all.length), f.num(total))
+      : t("Showing the first {0} documents; the search looks only at the ones shown.", f.num(all.length))
     : q
       ? t("{0} of {1} documents match.", f.num(shown.length), f.num(all.length))
       : "";
@@ -69,20 +83,41 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
     changed.current = true;
     await queryClient.invalidateQueries({ queryKey: key("sources", s.id, "documents") });
   };
+  const toList = () => {
+    setWriting(false);
+    setPushDirty(false);
+    setBackToList(true);
+  };
+  React.useEffect(() => {
+    if (!backToList || writing) return;
+    add.current?.focus();
+    setBackToList(false);
+  }, [backToList, writing]);
 
   return (
     <>
       <Dialog open onOpenChange={(o) => o || close()}>
-        <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
+        <DialogContent size="reader" opensOn="title" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle ref={title} tabIndex={-1}>
-              {t("{0} · documents", s.name)}
+              <LongText>{s.name}</LongText>
             </DialogTitle>
             <DialogDescription>
               {s.type === "manual" ? t("Files uploaded and documents pushed through the API or written here.") : t("The pages and items read at the last sync.")}
             </DialogDescription>
           </DialogHeader>
-          {docs.isPending ? (
+          {writing ? (
+            <PushForm
+              source={s}
+              onDirty={setPushDirty}
+              onSaved={async () => {
+                await refresh();
+                setSaved(true);
+                toList();
+              }}
+              onCancel={() => guard.leave(toList)}
+            />
+          ) : docs.isPending ? (
             <div className="flex flex-col gap-2" role="status" aria-label={t("Loading")}>
               {[0, 1, 2].map((i) => (
                 <Skeleton key={i} className="h-12 w-full" />
@@ -92,47 +127,63 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
             <LoadError title={t("The documents could not be loaded")} error={docs.error} retry={() => void docs.refetch()} />
           ) : (
             <div className="flex flex-col gap-3">
-              {all.length ? (
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="documents-filter">{t("Filter by title")}</Label>
-                  <Input id="documents-filter" type="search" className="sm:max-w-80" value={filter} onChange={(e) => setFilter(e.target.value)} />
-                </div>
-              ) : (
-                <p className="text-muted-foreground">{t("No documents.")}</p>
-              )}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                {all.length ? (
+                  // The search of a list, as Conversations' and the answers' (GitHub's and Linear's lists): a magnifier.
+                  <InputGroup icon={<Search />} className="sm:w-72">
+                    <Input type="search" aria-label={t("Search by title")} placeholder={t("Search…")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+                  </InputGroup>
+                ) : (
+                  <p className="text-muted-foreground">{t("No documents.")}</p>
+                )}
+                {writable ? (
+                  <div>
+                    <Button
+                      ref={add}
+                      onClick={() => {
+                        setSaved(false);
+                        setWriting(true);
+                      }}
+                    >
+                      <Plus aria-hidden="true" />
+                      {t("Add a document")}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
               <p className="text-sm text-muted-foreground" aria-live="polite">
                 {count}
+                {saved ? <span className={count ? "ms-2 font-medium text-foreground" : "font-medium text-foreground"}>{t("Saved.")}</span> : null}
               </p>
               {shown.length ? (
                 <ul className="flex flex-col divide-y rounded-lg border" aria-label={t("Documents")}>
                   {shown.map((d) => (
-                    <li key={d.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        {d.url ? (
-                          <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium break-words text-primary underline-offset-4 hover:underline" dir="auto">
-                            {d.title}
-                            <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
-                            <span className="sr-only">{t("(opens in a new tab)")}</span>
-                          </a>
+                    <ListRow
+                      key={d.id}
+                      className="px-3 py-3"
+                      name={
+                        d.url ? (
+                          <SiteLink href={d.url}>{d.title}</SiteLink>
                         ) : (
-                          <span className="font-medium break-words" dir="auto">
-                            {d.title}
+                          <span className="font-medium wrap-anywhere" dir="auto">
+                            <LongText>{d.title}</LongText>
                           </span>
-                        )}
-                        <span className="text-sm text-muted-foreground">
-                          {t("{0} · updated {1}", isOne(lang, d.chunkCount) ? t("1 passage") : t("{0} passages", f.num(d.chunkCount)), dateTime(lang, d.updatedAt))}
-                        </span>
-                      </div>
-                      {rights.edit ? (
-                        <Button variant="ghost" size="icon-sm" aria-label={t("Delete {0}", d.title)} onClick={() => setDeleting(d)}>
-                          <Trash2 aria-hidden="true" />
-                        </Button>
-                      ) : null}
-                    </li>
+                        )
+                      }
+                      actions={rights.edit ? <RowAction action="delete" name={t("Delete")} danger aria-label={t("Delete {0}", d.title)} onClick={() => setDeleting(d)} /> : null}
+                    >
+                      <p className="text-sm text-muted-foreground">
+                        {t("{0} · updated {1}", isOne(lang, d.chunkCount) ? t("1 passage") : t("{0} passages", f.num(d.chunkCount)), dateTime(lang, d.updatedAt))}
+                      </p>
+                    </ListRow>
                   ))}
                 </ul>
               ) : null}
-              {docs.isError ? <ErrorNotice error={docs.error} /> : null}
+              {docs.isError ? (
+                <div ref={intoView}>
+                  <ErrorNotice error={docs.error} />
+                </div>
+              ) : null}
               {more ? (
                 <div>
                   <Button variant="outline" disabled={docs.isFetchingNextPage} onClick={() => void docs.fetchNextPage()}>
@@ -143,18 +194,13 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
               ) : null}
             </div>
           )}
-          {/* Only a source filled by hand takes documents: the others are kept in sync by the server. */}
-          {s.type === "manual" && rights.edit ? (
-            <>
-              <Separator />
-              <PushForm source={s} onDirty={setPushDirty} onSaved={refresh} />
-            </>
-          ) : null}
-          <DialogFooter>
-            <Button variant="outline" onClick={close}>
-              {t("Close")}
-            </Button>
-          </DialogFooter>
+          {writing ? null : (
+            <DialogFooter>
+              <Button variant="outline" onClick={close}>
+                {t("Close")}
+              </Button>
+            </DialogFooter>
+          )}
         </DialogContent>
       </Dialog>
       {deleting ? (
@@ -211,12 +257,18 @@ function DeleteDocument({
           <DialogTitle>{t("Please confirm")}</DialogTitle>
           <DialogDescription>
             {/* An uploaded file is gone for good; a page read from a site comes back at the next sync. */}
-            {s.type === "manual"
-              ? t("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.", d.title)
-              : t("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync.", d.title)}
+            <LongText>
+              {s.type === "manual"
+                ? t("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.", d.title)
+                : t("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync.", d.title)}
+            </LongText>
           </DialogDescription>
         </DialogHeader>
-        {remove.isError ? <ErrorNotice error={remove.error} /> : null}
+        {remove.isError ? (
+          <div ref={intoView}>
+            <ErrorNotice error={remove.error} />
+          </div>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} autoFocus>
             {t("Cancel")}
@@ -238,22 +290,20 @@ interface Pushed {
 }
 const EMPTY: Pushed = { title: "", url: "", content: "" };
 
-/** Add or replace a document of a source filled by hand: the same title replaces the one there. */
-function PushForm({ source: s, onDirty, onSaved }: { source: KnowledgeSource; onDirty: (dirty: boolean) => void; onSaved: () => Promise<void> }) {
+/**
+ * Add or replace a document of a source filled by hand: the same title replaces the one there. Its actions are in the
+ * dialog's footer, as every form's: Cancel goes back to the list, and so does a save.
+ */
+function PushForm({ source: s, onDirty, onSaved, onCancel }: { source: KnowledgeSource; onDirty: (dirty: boolean) => void; onSaved: () => Promise<void>; onCancel: () => void }) {
   const { t, lang } = useI18n();
   const [form, setForm] = React.useState<Pushed>(EMPTY);
-  const [saved, setSaved] = React.useState(false);
   const [labels, setLabels] = React.useState<Record<string, string>>({});
   const box = React.useRef<HTMLFormElement>(null);
   const dirty = form.title !== "" || form.url !== "" || form.content !== "";
   React.useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const save = useMutation({
     mutationFn: (p: Pushed) => api(`/v1/admin/sources/${s.id}/documents`, { method: "PUT", body: { title: p.title.trim(), url: p.url.trim() || null, content: p.content } }),
-    onSuccess: async () => {
-      setForm(EMPTY);
-      setSaved(true);
-      await onSaved();
-    },
+    onSuccess: () => onSaved(),
     onError: () => setLabels(labelsIn(box.current)),
   });
   const words = save.error ? errorWords({ t, lang }, save.error, labels) : null;
@@ -262,50 +312,53 @@ function PushForm({ source: s, onDirty, onSaved }: { source: KnowledgeSource; on
     if (save.error) focusRefused(box.current, FORM, refused);
     // Only when a save ends refused.
   }, [save.error]);
-  const set = (patch: Partial<Pushed>) => {
-    setSaved(false);
-    setForm((f) => ({ ...f, ...patch }));
-  };
+  const set = (patch: Partial<Pushed>) => setForm((f) => ({ ...f, ...patch }));
   return (
-    <form
-      ref={box}
-      className="flex flex-col gap-4"
-      aria-labelledby="document-form-title"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!save.isPending) save.mutate(form);
-      }}
-    >
-      <h3 id="document-form-title" className="font-heading font-semibold text-heading">
-        {t("Add or replace a document")}
-      </h3>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField form={FORM} path="title" label={t("Title")} required maxLength={500} dir="auto" value={form.title} onChange={(title) => set({ title })} refused={refused} />
-        <TextField form={FORM} path="url" label={t("URL")} type="url" maxLength={2048} placeholder={t("optional")} value={form.url} onChange={(url) => set({ url })} refused={refused} />
-      </div>
-      <AreaField
-        form={FORM}
-        path="content"
-        label={t("Content")}
-        required
-        rows={8}
-        dir="auto"
-        placeholder={t("Markdown or plain text")}
-        value={form.content}
-        onChange={(content) => set({ content })}
-        hint={t("A document with the same title replaces the one there.")}
-        refused={refused}
-      />
-      {save.error ? <ErrorNotice error={save.error} labels={labels} /> : null}
-      <p role="status" className="text-sm">
-        {saved ? t("Saved.") : ""}
-      </p>
-      <div>
-        <Button type="submit" disabled={save.isPending}>
-          {save.isPending ? <Spinner aria-hidden="true" /> : null}
-          {t("Save document")}
+    <>
+      <form
+        id="document-form"
+        ref={box}
+        className={FORM_STACK}
+        aria-labelledby="document-form-title"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!save.isPending) save.mutate(form);
+        }}
+      >
+        <h3 id="document-form-title" className="font-heading font-semibold text-heading">
+          {t("Add or replace a document")}
+        </h3>
+        <FormRow>
+          <TextField form={FORM} path="title" label={t("Title")} required autoFocus maxLength={500} dir="auto" value={form.title} onChange={(title) => set({ title })} refused={refused} />
+          <TextField form={FORM} path="url" label={t("URL (optional)")} type="url" maxLength={2048} value={form.url} onChange={(url) => set({ url })} refused={refused} />
+        </FormRow>
+        <AreaField
+          form={FORM}
+          path="content"
+          label={t("Content")}
+          required
+          rows={8}
+          dir="auto"
+          value={form.content}
+          onChange={(content) => set({ content })}
+          hint={t("Markdown or plain text. A document with the same title replaces the one there.")}
+          refused={refused}
+        />
+        {save.error ? (
+          <div ref={intoView}>
+            <ErrorNotice error={save.error} labels={labels} />
+          </div>
+        ) : null}
+      </form>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          {t("Cancel")}
         </Button>
-      </div>
-    </form>
+        <Button type="submit" form="document-form" disabled={save.isPending}>
+          {save.isPending ? <Spinner aria-hidden="true" /> : null}
+          {t("Save")}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

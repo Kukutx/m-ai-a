@@ -1,8 +1,9 @@
-// Conversations on a phone with large text (390 px, text at 125 %): a conversation's channel shows its dot at the first
-// line of its name when the name takes two lines, as the Inbox does, not halfway down the two.
+// Conversations on a phone with large text (390 px, text at 125 %): each conversation is a compact item (1.0.55), its
+// channel on the one line under the title with the messages and the time. A long channel name is cut short there, whole
+// on hover, and its dot sits on that line, as the Inbox does. Under the title, whether the visitor was signed in.
 import { expect, seed, signIn, test } from "./helpers.js";
 
-test("a channel's dot sits at the first line of a name on two lines", async ({ page }) => {
+test("a long channel name on a phone: one line under the title, cut short and whole on hover, its dot on that line", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
   await signIn(page);
@@ -23,7 +24,7 @@ test("a channel's dot sits at the first line of a name on two lines", async ({ p
     },
     [seed().widgetId, question],
   );
-  // The widget's name as a long one, here only: it takes two lines on the phone.
+  // The widget's name as a long one, here only: longer than the phone's line.
   await page.route("**/v1/admin/widgets", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const response = await route.fetch();
@@ -35,17 +36,32 @@ test("a channel's dot sits at the first line of a name on two lines", async ({ p
   await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", /^#\/conversations/);
   const cell = page.locator("tr", { hasText: question }).locator('td[data-label="Channel"]');
   await expect(cell).toContainText("One-stop desk");
-  const { dot, line, lines } = await cell.evaluate((td) => {
+  // Who wrote it, as on a wider screen: anonymous or signed in (two equal titles stay apart), without the long id.
+  const who = page.locator("tr", { hasText: question }).locator(".cv-who");
+  await expect(who).toBeVisible();
+  await expect(who).toHaveText("anonymous", { useInnerText: true });
+  await expect(who.locator(".cv-id")).toBeHidden();
+  const { dot, line, lines, cut, whole } = await cell.evaluate((td) => {
     const mark = td.querySelector(".ib-dot");
+    const box = td.querySelector("[title]");
     const text = [...td.querySelectorAll("*")].flatMap((n) => [...n.childNodes]).find((n) => n.nodeType === 3 && n.textContent.includes("One-stop"));
     const range = document.createRange();
     range.selectNodeContents(text);
     const rects = [...range.getClientRects()];
     const tops = [...new Set(rects.map((r) => Math.round(r.top)))];
     const d = mark.getBoundingClientRect();
-    return { dot: (d.top + d.bottom) / 2, line: (rects[0].top + rects[0].bottom) / 2, lines: tops.length };
+    return { dot: (d.top + d.bottom) / 2, line: (rects[0].top + rects[0].bottom) / 2, lines: tops.length, cut: box.scrollWidth > box.clientWidth, whole: box.title };
   });
-  expect(lines, "the name takes two lines").toBeGreaterThan(1);
+  expect(lines, "the name takes one line").toBe(1);
+  expect(cut, "the name is cut short").toBe(true);
+  expect(whole).toContain("One-stop desk of the example website for businesses and certificates");
+  // The messages and the time stay on that line, inside the item.
+  const row = page.locator("tr", { hasText: question });
+  const when = row.locator('td[data-label="Last activity"]');
+  await expect(when).toBeVisible();
+  const [rowBox, cellBox, whenBox] = await Promise.all([row.boundingBox(), cell.boundingBox(), when.boundingBox()]);
+  expect(Math.abs(whenBox.y - cellBox.y)).toBeLessThanOrEqual(3);
+  expect(whenBox.x + whenBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
   expect(Math.abs(dot - line), `dot at ${Math.round(dot)}, first line at ${Math.round(line)}`).toBeLessThanOrEqual(3);
   await page.unroute("**/v1/admin/widgets");
 });

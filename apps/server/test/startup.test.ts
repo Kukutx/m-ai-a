@@ -48,7 +48,8 @@ describe("start-up database errors", () => {
       [pgError("42501", "permission denied for schema public"), /user "app" may not create tables in schema public .*ALTER DATABASE assistant OWNER TO app;.*GRANT CREATE ON SCHEMA public TO app;/, 16],
       [pgError("57P03", "the database system is starting up"), /starting up or shutting down/, null],
       [pgError("53300", "sorry, too many clients already"), /no free connections .*DATABASE_POOL_MAX/, null],
-      [pgError("55P03", "canceling statement due to lock timeout", { severity: "ERROR" }), /^A database migration waited too long for a table .*nothing was changed\. Start this server again/, null],
+      [pgError("55P03", "canceling statement due to lock timeout", { severity: "ERROR" }), /^A database migration waited too long for a table .*nothing of it was applied\. Start this server again/, null],
+      [pgError("40P01", "deadlock detected", { severity: "ERROR" }), /^A database migration waited too long for a table .*nothing of it was applied\. Start this server again/, null],
       [pgError("42883", "function gen_random_uuid() does not exist"), /^Preparing the database failed on PostgreSQL 12, probably because it is older than this server supports \(15 or later\)/, 12],
     ];
     for (const [err, message, major] of cases) {
@@ -60,6 +61,9 @@ describe("start-up database errors", () => {
       expect(`${p!.message} ${p!.detail}`).not.toContain("secret-pw");
     }
     expect(databaseProblem(pgError("3D000", 'database "assistant" does not exist'), t)!.detail).toBe('database "assistant" does not exist [SQLSTATE 3D000]');
+    // One that came in a migration names it, a known case or not.
+    const waited = Object.assign(pgError("55P03", "canceling statement due to lock timeout", { severity: "ERROR" }), { migration: "109_requests.sql" });
+    expect(databaseProblem(waited, t)!.detail).toBe("canceling statement due to lock timeout [SQLSTATE 55P03] in the migration 109_requests.sql");
     expect(postgresVersionWarning(13)).not.toBeNull();
     // Names that need quotes in SQL get them.
     expect(databaseProblem(pgError("3D000", "x"), target("postgres://u:p@h/My-DB"))!.message).toMatch(/CREATE DATABASE "My-DB";/);

@@ -2,13 +2,19 @@
 // assistant and widget forms show above Save. Without the DOM, so the server's tests hold them to the server's rules.
 
 /** Fields of an assistant version the chat shows (server: i18n/versions.ts ASSISTANT_FIELDS); the server picks the others by the language visitors write in. */
-export const SHOWN_FIELDS = ["name", "greeting", "placeholder", "disclaimer", "suggestions", "handoffLabel"];
+export const SHOWN_FIELDS = ["name", "greeting", "placeholder", "disclaimer", "suggestions", "handoffLabel", "handoffUrlLabel"];
 
 /** A field holds something: a list some items, a text some characters. */
 export const holds = (x) => (Array.isArray(x) ? x.length > 0 : x !== undefined && x !== null && x !== "");
 
 /** An assistant version holds a text the chat shows. */
 export const showsAssistantTexts = (v) => SHOWN_FIELDS.some((k) => holds(v?.[k]));
+
+/**
+ * The chat shows the AI notice on this widget (server: readiness/readiness.ts showsNotice), so a version is asked for
+ * it: a channel in any case, a website widget unless `theme.aiNotice` is off (1.0.56).
+ */
+export const showsNotice = (w) => w.kind === "channel" || w.theme.aiNotice !== "off";
 
 /** A widget version holds a text (the chat shows all of them). */
 export const showsWidgetTexts = (v) => Object.values(v ?? {}).some(holds);

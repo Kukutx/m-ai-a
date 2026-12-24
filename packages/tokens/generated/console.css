@@ -4,10 +4,19 @@
   --focus-offset: 2px;
   --focus-halo: 3px;
   --target-min: 1.5rem;
-  --target-touch: 2.75rem;
-  --sidebar-width: 16rem;
-  --sidebar-width-icon: 3rem;
+  --target-touch: max(44px, 2.25rem);
+  --float-tooltip: 66%;
+  --float-menu: 80%;
+  --float-edge: 45%;
+  --float-enter: 120ms;
+  --sidebar-usual: 15.5rem;
+  --sidebar-least: 13.125rem;
+  --sidebar-most: min(20rem, max(var(--sidebar-usual), 25vw));
+  --sidebar-width: max(var(--sidebar-least), min(var(--sidebar-set, var(--sidebar-usual)), var(--sidebar-most)));
+  --sidebar-width-icon: 3.75rem;
   --sidebar-width-mobile: 18rem;
+  --sidebar-text: 0.8125rem;
+  --sidebar-leading: 1.1375rem;
   --radius: 0.625rem;
   --pill-radius: 9999rem;
   --control-border: 1.5px;
@@ -24,6 +33,12 @@
   --elevation-lg: 0 8px 20px 0 rgb(4 60 66 / 0.14);
   --elevation-xl: 0 30px 60px 0 rgb(4 60 66 / 0.12), 0 4px 14px 0 rgb(4 60 66 / 0.06);
 }
+
+/* The side menu's widths, registered as lengths, so the kit's lib/menu-width.ts reads them worked out, in pixels. */
+@property --sidebar-least { syntax: "<length>"; inherits: true; initial-value: 210px; }
+@property --sidebar-most { syntax: "<length>"; inherits: true; initial-value: 320px; }
+@property --sidebar-width { syntax: "<length>"; inherits: true; initial-value: 248px; }
+@property --sidebar-width-icon { syntax: "<length>"; inherits: true; initial-value: 60px; }
 
 /* The default theme, "m-ai-a". */
 :root,
@@ -73,9 +88,9 @@
   --primary-foreground: #ffffff;
   --primary-hover: #0a6e74;
   --ring: #0b7a81;
-  --sidebar-primary: #06747a;
+  --sidebar-primary: #06737a;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-ring: #06747a;
+  --sidebar-ring: #06737a;
   --chart-1: #0b7a81;
   --button-foreground: #ffffff;
   --button-from: #0a6a71;
@@ -94,8 +109,14 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
+  --popover-muted: #53686b;
+  --popover-destructive: #b3261e;
+  --float-filter: blur(14px) contrast(0.4) brightness(1.4) saturate(1.8);
 }
 
 .dark {
@@ -165,8 +186,14 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
+  --popover-muted: #9ab0b2;
+  --popover-destructive: #f27a6e;
+  --float-filter: blur(14px) contrast(0.4) brightness(0.45) saturate(1.8);
 }
 
 /* The "institutional" theme. */
@@ -254,9 +281,9 @@
   --primary-foreground: #ffffff;
   --primary-hover: #005cb8;
   --ring: #0066cc;
-  --sidebar-primary: #0066cc;
+  --sidebar-primary: #0062c5;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-ring: #0066cc;
+  --sidebar-ring: #0062c5;
   --chart-1: #0066cc;
   --button-foreground: #ffffff;
   --button-from: #0066cc;
@@ -275,8 +302,14 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 0 #0000;
+  --popover-muted: #546576;
+  --popover-destructive: #9d283d;
+  --float-filter: blur(14px) contrast(0.4) brightness(1.4) saturate(1.8);
 }
 
 [data-console-theme="institutional"].dark,
@@ -326,9 +359,9 @@
   --primary-foreground: #0b1530;
   --primary-hover: #599cde;
   --ring: #4791da;
-  --sidebar-primary: #4892db;
+  --sidebar-primary: #4a94dd;
   --sidebar-primary-foreground: #0b1530;
-  --sidebar-ring: #4892db;
+  --sidebar-ring: #4a94dd;
   --chart-1: #4791da;
   --button-foreground: #0b1530;
   --button-from: #4791da;
@@ -347,8 +380,14 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 0 #0000;
+  --popover-muted: #a1a1a1;
+  --popover-destructive: #ff6467;
+  --float-filter: blur(14px) contrast(0.4) brightness(0.45) saturate(1.8);
 }
 
 @theme {
@@ -464,5 +503,7 @@
 
 /* side-menu: wide enough for the menu beside the page (consoleShape.sidebar.breakpoint); below it, a drawer. */
 @custom-variant side-menu (@media (width >= 64rem));
+/* short-menu: the menu beside the page in a short window (consoleShape.sidebar.short): closer rows. */
+@custom-variant short-menu (@media (width >= 64rem) and (height <= 51.25rem));
 /* wide-page: a screen wide enough for the page's wider content (consoleShape.page.wideFrom). */
 @custom-variant wide-page (@media (width >= 100rem));

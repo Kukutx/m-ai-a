@@ -165,6 +165,28 @@ describe("quotes-only relevance", () => {
     expect(passageMatch("come segnalo una buca in strada?", { ...va, verified: false }, null).topic).toBe(0);
   });
 
+  it("judges a short page given whole by the section the search matched in it, which is what gets quoted", () => {
+    // As retrieve() hands a short page over whole: no heading of its own, the matched section kept beside it.
+    const whole = passage("Servizi scolastici", null, "## Trasporto\n\nIl bus passa alle 7:30.\n\n## Mensa\n\nUn pasto costa 4 euro.", {
+      matched: { heading: "Servizi scolastici › Mensa", content: "Un pasto costa 4 euro." },
+    });
+    expect(quotablePassages([whole], { query: "mensa", floor: 0.5 })).toEqual([whole]);
+    expect(quotablePassages([{ ...whole, matched: undefined }], { query: "mensa", floor: 0.5 })).toEqual([]);
+    // The next section matched there is quoted only when it fits too.
+    const fits = { heading: "Servizi scolastici › Mensa › Menù", content: "Il menù cambia ogni settimana." };
+    const off = { heading: "Servizi scolastici › Trasporto", content: "Il bus passa alle 7:30." };
+    expect(quotablePassages([{ ...whole, alsoMatched: fits }], { query: "mensa", floor: 0.5 })).toEqual([{ ...whole, alsoMatched: fits }]);
+    expect(quotablePassages([{ ...whole, alsoMatched: off }], { query: "mensa", floor: 0.5 })).toEqual([whole]);
+    // Two sections matched in one page given together: when only the second fits, it is quoted in the first's place.
+    const hours = { heading: "Carta d'identità › Orari", content: "Anagrafe: lunedì e giovedì 9-12, martedì 15-17." };
+    const page = passage("Carta d'identità", null, `## Descrizione\n\nSi richiede negli orari di apertura dell'anagrafe.\n\n## Orari\n\n${hours.content}`, {
+      matched: { heading: "Carta d'identità › Descrizione", content: "Si richiede negli orari di apertura dell'anagrafe." },
+      alsoMatched: hours,
+    });
+    const { alsoMatched: _, ...first } = page;
+    expect(quotablePassages([page], { query: "orari anagrafe", floor: 0.25 })).toEqual([{ ...first, matched: hours }]);
+  });
+
   it("counts every content word of the question, so Strict means all of them", () => {
     // "anagrafe" is nowhere in it; "orari" is in its heading.
     const police = { title: "Ufficio Polizia locale", heading: "Ufficio Polizia locale › Orari di apertura", content: "Lunedì-venerdì 9-12." };

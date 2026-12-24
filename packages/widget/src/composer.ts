@@ -1,7 +1,8 @@
 /** The composer: the input box and its buttons, dictation, images and files, and the footer notice. */
+import { noticeText } from "./ai-notice.js";
 import type { ChatController } from "./chat/controller.js";
 import type { PendingFile, ViewMessage } from "./chat/model.js";
-import { I, fileLabel, h, label, link } from "./dom.js";
+import { I, fileLabel, h, label, link, zoomOf } from "./dom.js";
 import { webUrl } from "./links.js";
 import type { PrivacyAck } from "./privacy-ack.js";
 import {
@@ -13,6 +14,7 @@ import {
   ATTACHMENTS_PER_MESSAGE,
   QUESTION_MAX_CHARS,
 } from "./shared.js";
+import { RTL } from "./rtl.js";
 import type { Env, Nav } from "./state.js";
 
 // ------------------------------------------------------------------ speech
@@ -117,11 +119,18 @@ export interface ComposerDeps {
   chooseFirst(): boolean;
 }
 
+/** Two presses closer than this are one double click or tap (the time computers use for it). */
+export const DOUBLE_PRESS_MS = 500;
+
 export class Composer {
   readonly footer: HTMLDivElement;
   readonly input: HTMLTextAreaElement;
   /** Dictation under way. */
   recognition: Recognition | null = null;
+  /** The placeholder is an invitation in a right-to-left language (1.0.54): the empty input reads right to left. */
+  private rtl = false;
+  /** The footer notice as last drawn (syncNotice). */
+  private noticeDrawn?: string;
   private dictation: Dictation | null = null;
   /** While listening: the state, the time, discard and keep. */
   private readonly dictBar: HTMLDivElement;
@@ -144,13 +153,15 @@ export class Composer {
   filesOff = false;
   /** The send button has the focus. */
   private sendFocused = false;
+  /** The last submit() sent something (see the Enter key). */
+  private sentNow = false;
 
   constructor(private readonly d: ComposerDeps) {
     const { chat } = d;
-    const input = (this.input = h("textarea", { class: "ga-input", rows: "1", maxlength: String(QUESTION_MAX_CHARS), dir: "auto" }));
+    const input = (this.input = h("textarea", { class: "ga-input", rows: "1", maxlength: String(QUESTION_MAX_CHARS), dir: "auto", enterkeyhint: "send" }));
     this.count = h("p", { class: "ga-count", hidden: true });
     this.sendBtn = h("button", { class: "ga-send", type: "button", html: I.send, disabled: true });
-    this.disclaimer = h("p", { class: "ga-disclaimer", id: "ga-notes" });
+    this.disclaimer = h("p", { class: "ga-disclaimer", id: "ga-notes", hidden: true });
     this.notesBtn = h("button", { class: "ga-icon-btn ga-notes-btn", type: "button", html: I.info, hidden: true, "aria-expanded": "false", "aria-controls": "ga-notes" });
     this.micBtn = h("button", { class: "ga-icon-btn ga-mic", type: "button", html: I.mic, hidden: true, "aria-pressed": "false" });
     this.attachBtn = h("button", { class: "ga-icon-btn ga-attach", type: "button", html: I.plus, hidden: true, "aria-describedby": "ga-attach-hint" });
@@ -162,27 +173,46 @@ export class Composer {
     this.dictDiscard = h("button", { class: "ga-icon-btn ga-dict-x", type: "button", html: I.x });
     this.dictKeep = h("button", { class: "ga-icon-btn ga-dict-ok", type: "button", html: I.check });
     this.dictBar = h("div", { class: "ga-dictation", hidden: true }, h("span", { class: "ga-dict-dot", "aria-hidden": "true" }), this.dictStatus, this.dictTime, this.dictDiscard, this.dictKeep);
-    this.footer = h(
-      "div",
-      { class: "ga-footer" },
-      this.tray,
-      this.attachHint,
-      d.ack.el,
-      this.dictBar,
-      h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn),
-      this.count,
-      this.disclaimer,
-    );
+    const row = h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn);
+    this.footer = h("div", { class: "ga-footer" }, this.tray, this.attachHint, d.ack.el, this.dictBar, row, this.count, this.disclaimer);
+    // Full screen and short of room, the footer scrolls when it holds more than fits and the message box stays at its
+    // bottom (styles/across.ts): it never gets shorter than that row, and what gets the focus scrolls above it. Sizes
+    // that change are measured in the next frame, not in the observer: the footer's minimum changed there would resize
+    // an observed box again, a loop the host page's error log would show. A new height of the panel is measured at once
+    // (measureRow, from app.ts).
+    if (typeof ResizeObserver === "function") {
+      let frame = 0;
+      const watch = new ResizeObserver(() => {
+        if (!frame)
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            this.measureRow();
+          });
+      });
+      watch.observe(row);
+      watch.observe(this.footer);
+    }
 
     this.notesBtn.addEventListener("click", () => {
-      const open = !this.disclaimer.classList.contains("ga-notes-open");
-      this.disclaimer.classList.toggle("ga-notes-open", open);
+      const open = this.disclaimer.classList.toggle("ga-notes-open");
       this.notesBtn.setAttribute("aria-expanded", String(open));
+      // The whole notice, not its short line. In a footer that scrolls: the notes come into view under the message box (the footer alone moves).
+      if (open) {
+        this.disclaimer.querySelector(".ga-brief")?.remove();
+        const below = (this.disclaimer.getBoundingClientRect().bottom - this.footer.getBoundingClientRect().bottom) / zoomOf(this.footer);
+        if (below > 0) this.footer.scrollTop += below;
+      }
     });
-    this.sendBtn.addEventListener("click", () => {
+    // The button is Send, then Stop: a second press of a double click or tap would do the other thing (cancel the question
+    // just asked, or send what was typed meanwhile). Such a press does nothing, and the time counts from the one before it:
+    // pressed again and again, it stops. Nor do the presses of an Enter key held down (keydown).
+    let pressed = { at: -DOUBLE_PRESS_MS, stop: false };
+    this.sendBtn.addEventListener("click", (ev) => {
+      if (ev.timeStamp - pressed.at < DOUBLE_PRESS_MS && pressed.stop !== chat.stoppable) return;
+      pressed = { at: ev.timeStamp, stop: chat.stoppable };
       // Turned off while it had the focus (syncSendButton): a press does nothing, not even stop a dictation (submit would).
       if (this.sendBtn.getAttribute("aria-disabled") === "true") return;
-      if (chat.answering) void chat.stop();
+      if (chat.stoppable) void chat.stop();
       else this.submit();
     });
     this.sendBtn.addEventListener("focus", () => (this.sendFocused = true));
@@ -190,7 +220,12 @@ export class Composer {
       // The window lost the focus (another window, another tab): the button keeps it within the page.
       if (!document.hasFocus() && (this.sendBtn.getRootNode() as ShadowRoot).activeElement === this.sendBtn) return;
       this.sendFocused = false;
+      this.sendBtn.classList.remove("ga-quiet");
       this.syncSendButton();
+    });
+    this.sendBtn.addEventListener("keydown", (e) => {
+      if (e.repeat && e.key === "Enter") e.preventDefault();
+      this.sendBtn.classList.remove("ga-quiet");
     });
     this.micBtn.addEventListener("click", () => this.toggleVoice());
     this.dictDiscard.addEventListener("click", () => this.endVoice(false));
@@ -227,9 +262,39 @@ export class Composer {
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
-        if (!chat.answering) this.submit();
+        if (chat.answering) return;
+        this.sentNow = false;
+        this.submit();
+        if (this.sentNow) this.sent();
       }
     });
+  }
+
+  /** The message box's row and the footer's smallest height, for the footer that scrolls (styles/across.ts). */
+  measureRow() {
+    const row = this.input.parentElement!;
+    const f = getComputedStyle(this.footer);
+    const pad = parseFloat(f.paddingTop) + parseFloat(f.paddingBottom);
+    const high = row.offsetHeight;
+    this.footer.style.setProperty("--ga-row", `${high}px`);
+    this.footer.style.setProperty("--ga-footer-min", `${high + pad}px`);
+    // No room for a control above the row (about 44px).
+    this.footer.classList.toggle("ga-footer-tight", this.footer.clientHeight - high < 44 + pad);
+  }
+
+  /**
+   * After sending with the keyboard's Enter on a touch screen the on-screen keyboard goes down, as when Send is tapped
+   * (1.0.55): the focus moves to Send (Stop while the answer comes), so the answer is not half hidden. With a mouse and
+   * keyboard the box keeps the focus.
+   */
+  private sent() {
+    if (!window.matchMedia?.("(pointer: coarse)")?.matches) return;
+    // Focusable while it is still off, until the answer starts (see syncSendButton).
+    this.sendFocused = true;
+    this.syncSendButton();
+    // Moved here by the page, not by the person: no ring of its own beside the box's, until a key is pressed on it.
+    this.sendBtn.classList.add("ga-quiet");
+    this.sendBtn.focus({ preventScroll: true });
   }
 
   /** Files dropped anywhere on the panel. */
@@ -275,31 +340,42 @@ export class Composer {
   }
 
   /**
-   * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
-   * goes (they answer, not the AI); it comes back when the assistant does (1.0.54). After the first answer CSS keeps both
-   * on one line, the notice cut short (its whole text is still read out).
+   * The footer line. While a person of the team has the conversation it says so, in the widget's own words when it has
+   * them (`theme.humanNotice`, 1.0.55), never the AI notice (it speaks of AI answers, false while a person writes; the
+   * assistant's own included): it comes back when the assistant does (1.0.54). Else the AI notice and the privacy link,
+   * only with `theme.aiNotice` `always` (1.0.56; ai-notice.ts): otherwise nothing stands under the input box.
    */
   syncNotice() {
-    const { cfg, t } = this.d.env;
-    // Not set in the console: the widget's own notice, in the visitor's language.
-    const text = this.d.chat.human.mode === "human" ? "" : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
-    const privacy = webUrl(cfg?.theme?.privacyUrl);
-    this.disclaimer.replaceChildren();
-    if (text) this.disclaimer.append(h("span", { class: "ga-disclaimer-text", title: text, text }));
-    if (privacy) {
-      if (text) this.disclaimer.append(" ");
-      this.disclaimer.append(link(t, privacy, "inline", {}, t.privacy));
-    }
-    this.disclaimer.hidden = !text && !privacy;
-    this.notesBtn.hidden = this.disclaimer.hidden;
+    const { env } = this.d;
+    const { cfg, t } = env;
+    if (!cfg) return;
+    const { aiNotice = "always", humanNotice, privacyUrl } = cfg.theme;
+    const person = this.d.chat.human.mode === "human" && (humanNotice?.trim() || t.personFooter);
+    const d = this.disclaimer;
+    const url = webUrl(privacyUrl);
+    const line = h("p", {}, ...(person ? [person] : aiNotice === "always" ? noticeText(env) : []));
+    if (line.firstChild && url) line.append(" ", link(t, url, "inline", {}, t.privacy));
+    // Unchanged, nothing is drawn again: the privacy link may have the focus (the settings are read again each minute, 1.0.55),
+    // and a notice the visitor opened stays open, the focus on it (each event of the conversation looks again).
+    if (this.noticeDrawn === (this.noticeDrawn = line.innerHTML)) return;
+    d.replaceChildren(...line.childNodes);
+    d.hidden = this.notesBtn.hidden = !d.firstChild;
   }
 
-  /** The input's placeholder (and name): dictation, the person handling the chat, or the assistant. */
+  /**
+   * The input's placeholder (and name): dictation, the person handling the chat, an invitation to say what the visitor
+   * needs while their request is left for the team and they have not written since (1.0.54, in its language), or the
+   * assistant.
+   */
   syncPlaceholder() {
     const { cfg, t } = this.d.env;
-    const { human } = this.d.chat;
+    const { human, messages } = this.d.chat;
     const person = human.mode === "human" && human.agentName?.trim() ? t.messagePerson : null;
-    this.input.placeholder = this.recognition ? t.listening : person || cfg?.assistant.placeholder || t.placeholder;
+    let invite = human.left;
+    for (let i = messages.length; invite && i-- && !messages[i]!.handoff; ) if (messages[i]!.role === "user") invite = false;
+    const [need, l] = invite ? this.d.env.in(human.lang) : [];
+    this.rtl = !this.recognition && !person && !!l && RTL.has(l);
+    this.input.placeholder = this.recognition ? t.listening : person || need?.writeNeed || cfg?.assistant.placeholder || t.placeholder;
     this.input.setAttribute("aria-label", this.input.placeholder);
     this.onInput();
   }
@@ -312,6 +388,7 @@ export class Composer {
       input.value = input.value.slice(0, QUESTION_MAX_CHARS);
       this.cutNotice();
     }
+    input.dir = this.rtl && !input.value ? "rtl" : "auto";
     this.fit();
     // Near the limit: how much is left.
     const n = input.value.length;
@@ -343,7 +420,7 @@ export class Composer {
   syncSendButton() {
     const t = this.d.env.t;
     const btn = this.sendBtn;
-    const busy = this.d.chat.answering;
+    const busy = this.d.chat.stoppable;
     btn.innerHTML = busy ? I.stop : I.send;
     // Nothing to send, a file still on its way (sent once it is on the server), or Continue loading its conversation.
     const off =
@@ -365,17 +442,49 @@ export class Composer {
     this.input.focus({ preventScroll: true });
   }
 
-  /** A question that went nowhere: back in the box, unless the visitor typed something else. */
-  restore(text: string) {
-    if (this.input.value) return;
-    this.input.value = text;
+  /** What went out from the box, in order; and the texts of it that came back and still open the box. */
+  private outbox: string[] = [];
+  private back: string[] = [];
+
+  /**
+   * A question or message that went nowhere: back in the box, on a line of its own before what the visitor typed since
+   * (never in its place), and after those sent before it that came back too. The caret stays in the words it was in.
+   */
+  putBack(text: string) {
+    const { input } = this;
+    const v = input.value;
+    const was = this.back.join("\n");
+    // Sent again or changed since: then all of it is the visitor's new text.
+    if (!was || (v !== was && !v.startsWith(`${was}\n`))) this.back = [];
+    const head = this.back.length ? was.length : 0;
+    const rest = head ? v.slice(head) : v && `\n${v}`;
+    const at = (t: string) => this.outbox.lastIndexOf(t);
+    this.back = [...this.back, text].sort((a, b) => at(a) - at(b));
+    const first = this.back.join("\n");
+    const moved = first.length + rest.length - v.length;
+    const [from, to] = [input.selectionStart, input.selectionEnd].map((n) => (n >= head ? n + moved : n));
+    input.value = first + rest;
+    if ((input.getRootNode() as ShadowRoot).activeElement === input) input.setSelectionRange(from!, to!);
+    this.typedWhileDictating();
     this.onInput();
   }
 
-  /** A message the person did not get: back in the box. */
-  putBack(text: string) {
-    this.input.value = text;
-    this.onInput();
+  /** A question that went nowhere: put back, but one not written in the box (a suggestion tapped) never joins what is written there. */
+  restore(text: string) {
+    if (!this.input.value || this.outbox.includes(text)) this.putBack(text);
+  }
+
+  /** Files back in the tray, before those picked since; more than a message takes, the last ones go and the visitor is told. */
+  private filesFirst(files: PendingFile[]) {
+    const all = [...files, ...this.pending];
+    this.pending = all.slice(0, ATTACHMENTS_PER_MESSAGE);
+    for (const p of all.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
+    if (all.length > ATTACHMENTS_PER_MESSAGE) this.tooMany();
+  }
+
+  private tooMany() {
+    const t = this.d.env.t;
+    this.d.banner((this.kinds().files ? t.tooManyFiles : t.tooManyImages).replace("{n}", String(ATTACHMENTS_PER_MESSAGE)));
   }
 
   /**
@@ -448,6 +557,8 @@ export class Composer {
     this.tick();
     dict.timer = window.setInterval(() => this.tick(), 500);
     this.d.labels();
+    // An answer read aloud stops: the microphone would hear the device's voice (access.ts).
+    window.__mAiAAccess?.stop();
     try {
       rec.start();
     } catch {
@@ -548,6 +659,11 @@ export class Composer {
     }
   }
 
+  /** Sends what the box holds, as the Send button does: the question that waited for the privacy notice. */
+  sendDraft() {
+    this.submit();
+  }
+
   private submit() {
     const { chat, env } = this.d;
     // Nothing while Continue loads its conversation (1.0.50): its draft comes back first, to be seen before it is sent.
@@ -578,6 +694,8 @@ export class Composer {
     this.renderTray();
     this.onInput();
     this.d.clearBanner();
+    this.sentNow = true;
+    this.outbox.push(text);
     void chat.send(text, false, images);
   }
 
@@ -609,16 +727,12 @@ export class Composer {
    */
   filesBack(files: PendingFile[], text: string, off: boolean) {
     const t = this.d.env.t;
-    if (text) this.restore(text);
+    if (text) this.putBack(text);
     if (off) {
       this.filesOff = true;
       for (const p of files) this.revoke(p);
       this.d.banner(t.filesUnavailable);
-    } else {
-      const back = [...files, ...this.pending];
-      for (const p of back.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
-      this.pending = back.slice(0, ATTACHMENTS_PER_MESSAGE);
-    }
+    } else this.filesFirst(files);
     this.renderTray();
     this.syncAttach();
     this.syncSendButton();
@@ -681,7 +795,7 @@ export class Composer {
     const added: PendingFile[] = [];
     for (const file of files) {
       if (this.pending.length >= ATTACHMENTS_PER_MESSAGE) {
-        this.d.banner((f.files ? t.tooManyFiles : t.tooManyImages).replace("{n}", String(ATTACHMENTS_PER_MESSAGE)));
+        this.tooMany();
         break;
       }
       const name = (file as File).name || "";
@@ -757,10 +871,19 @@ export class Composer {
       return;
     }
     this.input.value = [d.text, this.input.value].filter((s) => s.trim()).join("\n");
-    const back = [...d.files, ...this.pending];
-    for (const p of back.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
-    this.pending = back.slice(0, ATTACHMENTS_PER_MESSAGE);
+    this.filesFirst(d.files);
     this.renderTray();
+    this.onInput();
+  }
+
+  /** The conversation deleted from this device: the words in the box, dictation, the files and a draft put away go. */
+  discard() {
+    this.stopVoice();
+    this.unhold(false);
+    this.input.value = "";
+    this.outbox = [];
+    this.back = [];
+    this.clearPending();
     this.onInput();
   }
 

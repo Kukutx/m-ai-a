@@ -50,11 +50,13 @@ describe("startup configuration check", () => {
     expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "http://assistant.comune.example" }))).toEqual([expect.stringMatching(/uses http in production/)]);
     expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "https://assistant.comune.example" }))).toEqual([]);
     // With the new console's preview on, its sign-in is refused there (403 https_required): said at start.
-    expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "http://assistant.example", CONSOLE_PREVIEW: "true" }))).toEqual([
-      expect.stringMatching(/uses http in production/),
-      expect.stringMatching(/CONSOLE_PREVIEW is on with an http PUBLIC_BASE_URL in production: the new console's sign-in is refused/),
-    ]);
-    expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "https://assistant.example", CONSOLE_PREVIEW: "true" }))).toEqual([]);
+    for (const mode of ["true", "platform"]) {
+      expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "http://assistant.example", CONSOLE_PREVIEW: mode })), mode).toEqual([
+        expect.stringMatching(/uses http in production/),
+        expect.stringMatching(/CONSOLE_PREVIEW is on with an http PUBLIC_BASE_URL in production: the new console's sign-in is refused/),
+      ]);
+      expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "https://assistant.example", CONSOLE_PREVIEW: mode })), mode).toEqual([]);
+    }
     expect(configWarnings(loadConfig(BASE))).toEqual([]);
     expect(configWarnings(loadConfig({ ...BASE, TRUST_PROXY_HOPS: "2" }))).toEqual([expect.stringMatching(/TRUST_PROXY is off/)]);
   });
@@ -85,6 +87,46 @@ describe("startup configuration check", () => {
     expect(msg).toMatch(/deployments\[3\]\.baseUrl: "vllm:8000" is not an http\(s\) address/);
     expect(msg).toMatch(/aliases\.standard\[1\]: no deployment has the id "missing"/);
     expect(msg).toMatch(/dup\.json/);
+  });
+
+  it("refuses to start with a model the operator configured that breaks AWS Bedrock's address rules, naming it and the reason, never the key", () => {
+    const KEY = `ABSK${"Q".repeat(40)}`;
+    const err = (fn: () => unknown) => {
+      try {
+        fn();
+        return "";
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    // Environment variables: a Bedrock key in ANTHROPIC_API_KEY would go to Anthropic's API, in OPENAI_API_KEY to OpenAI's.
+    const env = err(() => loadConfig({ ...BASE, ANTHROPIC_API_KEY: KEY }));
+    expect(env).toMatch(/the model "anthropic" from environment variables: bedrock_address_required: .*Connect AWS Bedrock in the console or in a models file/);
+    expect(err(() => loadConfig({ ...BASE, OPENAI_API_KEY: `Bearer ${KEY}` }))).toMatch(/the model "openai" from environment variables: bedrock_address_required/);
+    expect(err(() => loadConfig({ ...BASE, EMBEDDINGS_BASE_URL: "https://emb.example/v1", EMBEDDINGS_MODEL: "m", EMBEDDINGS_API_KEY: KEY }))).toMatch(/the model embeddings from environment variables: bedrock_address_required/);
+    expect(env).not.toContain(KEY);
+    expect(loadConfig({ ...BASE, ANTHROPIC_API_KEY: "sk-ant-test" }).ANTHROPIC_API_KEY).toBe("sk-ant-test");
+    // A models file: plain http to AWS Bedrock, the key at a gateway or on another provider, a Bedrock model id without an address.
+    const file = modelsFile("bedrock-rules.json", {
+      deployments: [
+        { id: "plain", provider: "anthropic", model: "eu.anthropic.claude-opus-5-5", baseUrl: "http://bedrock-runtime.eu-south-1.amazonaws.com/anthropic", apiKey: "${TEST_BEDROCK_KEY}" },
+        { id: "gateway", provider: "openai-compatible", model: "m", baseUrl: "https://gateway.example/v1", apiKey: "${TEST_BEDROCK_KEY}" },
+        { id: "google", provider: "gemini", model: "gemini-3-flash", apiKey: "${TEST_BEDROCK_KEY}" },
+        { id: "noaddress", provider: "anthropic", model: "eu.anthropic.claude-opus-5-5", apiKey: "sk-ant-test" },
+        { id: "ok", provider: "anthropic", model: "eu.anthropic.claude-opus-5-5", baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic", apiKey: "${TEST_BEDROCK_KEY}" },
+      ],
+      aliases: { standard: ["plain", "gateway", "google", "noaddress", "ok"] },
+      rerank: { baseUrl: "https://rerank.example", model: "r", apiKey: "${TEST_BEDROCK_KEY}" },
+    });
+    const msg = err(() => readModelsFile(file, { TEST_BEDROCK_KEY: KEY }));
+    expect(msg).toMatch(/deployments\[0\] \("plain"\): bedrock_address_https: /);
+    expect(msg).toMatch(/deployments\[1\] \("gateway"\): bedrock_address_required: /);
+    expect(msg).toMatch(/deployments\[2\] \("google"\): bedrock_address_required: /);
+    expect(msg).toMatch(/deployments\[3\] \("noaddress"\): bedrock_address_required: /);
+    expect(msg).toMatch(/rerank: bedrock_address_required: /);
+    expect(msg).not.toMatch(/"ok"/);
+    expect(msg).not.toContain(KEY);
+    expect(err(() => loadConfig({ ...BASE, MODELS_CONFIG: file, TEST_BEDROCK_KEY: KEY }))).toMatch(/deployments\[1\] \("gateway"\): bedrock_address_required/);
   });
 
   it("warns about an unset ${VAR} in an apiKey, and refuses one elsewhere", () => {

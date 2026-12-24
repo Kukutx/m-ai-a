@@ -4,7 +4,7 @@
 // embed-assistant, ea) were read as aliases until 1.0.55 and are no longer read since 1.0.56 (CHANGELOG): the tests of
 // the old names check that a page written for them gets nothing.
 // Every expected value is written out here on purpose: never derive it from the code under test.
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "../src/client.js";
@@ -259,16 +259,11 @@ describe("what sites style", () => {
 
 /** The widget's TypeScript sources, as one text. */
 function sources(): string {
-  const out: string[] = [];
-  const walk = (d: string) => {
-    for (const f of readdirSync(d)) {
-      const p = join(d, f);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (p.endsWith(".ts")) out.push(readFileSync(p, "utf8"));
-    }
-  };
-  walk(join(import.meta.dirname, "..", "src"));
-  return out.join("\n");
+  const src = join(import.meta.dirname, "..", "src");
+  return readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => readFileSync(join(src, f), "utf8"))
+    .join("\n");
 }
 
 /** The design tokens of docs/theming.md (sites set them on [data-m-ai-a]). */

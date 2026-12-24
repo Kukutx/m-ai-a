@@ -1,10 +1,15 @@
 /** The start screen: notice, greeting, the way into the chat and the help search (Home tab), suggested questions, links. */
+import { startNotice } from "../ai-notice.js";
 import type { ChatController } from "../chat/controller.js";
 import { I, LINK_ICONS, h, link, themeImage } from "../dom.js";
 import { webUrl } from "../links.js";
-import { plainText } from "../markdown.js";
-import { quotesNow, tabsOn, type Env } from "../state.js";
+import { begun, plainText } from "../markdown.js";
+import { quotesNow, sectorTexts, tabsOn, type Env } from "../state.js";
+import { teamRow } from "./availability.js";
 import { searchForm } from "./help.js";
+
+/** How long after the start screen is drawn a picture that fails is still unseen (the panel opens in .18 s), in ms. */
+const UNSEEN_MS = 300;
 
 export interface HomeDeps {
   env: Env;
@@ -19,6 +24,10 @@ export interface HomeDeps {
   previous(): string | null;
   /** Back to it, as History opens it. */
   openPrevious(id: string): void;
+  /** Asks for a person, as the header's person button (1.0.55: the start screen's row with whether someone answers now). */
+  askPerson(): void;
+  /** A request for a person is open, or a person answers: the start screen has no row of the team's state then. */
+  personAsked(): boolean;
 }
 
 /**
@@ -27,6 +36,7 @@ export interface HomeDeps {
  * An empty chat (theme.welcomeStyle `bubble`, the default since 1.0.50) starts as a conversation: the greeting as the
  * assistant's first message, theme.intro as a second one, the suggested questions as quick replies under them; `hero`
  * keeps the picture (beside the greeting since 1.0.54), the greeting as a heading and the lists with their headings.
+ * With `theme.aiNotice` `start` the AI notice is told under the greeting (1.0.56, ai-notice.ts), not on Home: the chat has it.
  * `held`: under the question whether to continue (1.0.54), the greeting only: one start at a time, no list until the
  * visitor chose.
  */
@@ -47,20 +57,23 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
   // An announcement (service status, holiday hours…) comes first, so nobody asks about it in vain.
   const notice = full ? noticeCard(env) : null;
   if (notice) box.appendChild(notice);
-  // Whether someone from the team answers now (operator hours) is the header's person button: its dot, and its name and
-  // tooltip with the text (1.0.50: no line here too, it repeated the button).
+  // Whether someone from the team answers now (operator hours): the header's person button has its dot, and the start
+  // screen the way to a person with its state in words (1.0.55; views/availability.ts), under the greeting.
   const greeting = cfg?.assistant.greeting ?? "";
   const intro = theme?.intro?.trim();
   if (chatStart) box.appendChild(greetingMessage(d, greeting, intro));
   else {
-    // A picture beside the greeting (1.0.49, above it until 1.0.53), decorative; one that cannot be loaded leaves
-    // nothing in its place. Long greetings read as a paragraph, so the suggestions stay in view.
+    // A picture beside the greeting (1.0.49, above it until 1.0.53), decorative. One refused at once (a site's rules, a
+    // missing file: while the panel opens, before anyone sees the screen) is left out; one that fails later keeps its
+    // room on the screen shown, so the greeting and the questions do not move under the visitor's pointer (1.0.55), and
+    // is left out when the start screen is drawn again. Long greetings read as a paragraph, so the suggestions stay in view.
+    const drawn = performance.now();
     box.appendChild(
       h(
         "div",
         { class: "ga-hello" },
-        themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 56, (img) => img.remove()),
-        h("div", { class: "ga-hello-text" }, h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }), intro ? h("p", { class: "ga-intro", text: intro }) : null),
+        themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 56, (img) => (performance.now() - drawn < UNSEEN_MS ? img.remove() : void (img.style.visibility = "hidden"))),
+        h("div", { class: "ga-hello-text" }, h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }), intro ? h("p", { class: "ga-intro", text: intro }) : null, home ? "" : startNotice(env)),
       ),
     );
   }
@@ -73,16 +86,21 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
     back.addEventListener("click", () => d.openPrevious(prev));
     box.appendChild(back);
   }
+  // On Home (tabs) after the way into the chat, else under the greeting: read before the questions. With tabs, an empty
+  // chat leaves it to Home, as the notice.
+  const team = full ? teamRow(env, d.personAsked(), () => d.askPerson()) : null;
+  if (team && !home) box.appendChild(team);
   if (home) {
     const last = [...d.chat.messages].reverse().find((m) => m.role !== "notice" && m.content);
     const ask = h(
       "button",
       { class: "ga-ask", type: "button" },
-      h("span", { class: "ga-ask-text" }, h("b", { text: last ? t.continueChat : t.askQuestion }), last ? h("span", { text: plainText(last.content).slice(0, 120) }) : null),
+      h("span", { class: "ga-ask-text" }, h("b", { text: last ? t.continueChat : t.askQuestion }), last ? h("span", { text: plainText(last.status === "complete" ? last.content : begun(last.content, true)).slice(0, 120) }) : null),
       h("span", { class: "ga-ask-go", html: I.send }),
     );
     ask.addEventListener("click", () => d.showChat());
     box.appendChild(ask);
+    if (team) box.appendChild(team);
     box.appendChild(
       searchForm(t, "", (q) => {
         if (q) d.search(q);
@@ -105,10 +123,11 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
       b.addEventListener("click", () => d.chat.send(s));
       list.appendChild(b);
     }
+    if (chatStart) scrollSides(list);
     box.appendChild(chatStart ? list : section(title, list));
   }
   const links = full ? linkList(env) : null;
-  if (links) box.appendChild(section(theme?.linksTitle?.trim() || t.servicesTitle, links));
+  if (links) box.appendChild(section(theme?.linksTitle?.trim() || sectorTexts(env).linksTitle, links));
   return box;
 }
 
@@ -133,7 +152,25 @@ function greetingMessage(d: HomeDeps, greeting: string, intro: string | undefine
     msg.classList.add("ga-with-icon");
     msg.appendChild(pic);
   }
+  // Under the greeting, and with it above the conversation once a question is asked (1.0.56, theme.aiNotice).
+  msg.append(startNotice(d.env));
   return msg;
+}
+
+/**
+ * A row that scrolls sideways (the suggested questions on a touch screen, 1.0.55): which of its sides hide more, for the
+ * fade there (`ga-more-start`, `ga-more-end`). Wrapped (with a mouse) it scrolls nowhere and has neither.
+ */
+export function scrollSides(row: HTMLElement): void {
+  const sync = () => {
+    // Right to left, scrollLeft runs from 0 to negative values.
+    const x = Math.abs(row.scrollLeft);
+    row.classList.toggle("ga-more-start", x > 1);
+    row.classList.toggle("ga-more-end", x < row.scrollWidth - row.clientWidth - 1);
+  };
+  row.addEventListener("scroll", sync, { passive: true });
+  // Drawn, and whenever the panel's width changes (a phone turned, the panel widened).
+  if (typeof ResizeObserver === "function") new ResizeObserver(sync).observe(row);
 }
 
 /** The widget's notice (theme.notice), a link when it has an address; null without one. */

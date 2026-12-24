@@ -6,10 +6,12 @@
  */
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
-import { useI18n } from "@m-ai-a/ui/i18n";
-import { ExternalLink } from "lucide-react";
+import { msg, useI18n } from "@m-ai-a/ui/i18n";
+import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { PERIODS, type Period } from "./period";
-import { findPage } from "./shell/nav";
+import { useSession } from "./session/session";
+import { LongText } from "./shell/LongText";
+import { findPage, type Page } from "./shell/nav";
 
 export interface PageRef {
   pageId: string;
@@ -35,6 +37,21 @@ export const movedPage = (pageId: string): boolean => Boolean(findPage(pageId)?.
  */
 export const opensHere = ({ pageId, open, query }: PageRef): boolean => movedPage(pageId) && !open && Object.keys(query ?? {}).every((k) => k === "days");
 
+/** The sign of a link that opens a new tab. Centred on the text's middle: on the baseline it stood higher than the words and,
+ * in a button, pushed them down. */
+const NEW_TAB = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-middle" />;
+
+/** A page of a customer's website, in a new tab, by its name: as text in a line, so it wraps beside a row's actions. */
+export function SiteLink({ href, children }: { href: string; children: string }) {
+  const { t } = useI18n();
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium wrap-anywhere text-primary underline-offset-4 hover:underline" dir="auto">
+      <LongText end={NEW_TAB}>{children}</LongText>
+      <span className="sr-only"> {t("(opens in a new tab)")}</span>
+    </a>
+  );
+}
+
 type PageLinkProps = PageRef & Omit<React.ComponentPropsWithoutRef<"a">, "href" | "target"> & { children: React.ReactNode };
 
 /** Inline link text to a page (in a sentence, a list, a card); a component's props (asChild) pass through. */
@@ -44,31 +61,60 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
     const days = Number(query?.days);
     return (
       <Link ref={ref} {...rest} to="/$pageId" params={{ pageId }} search={PERIODS.includes(days as Period) ? { days: days as Period } : {}}>
-        {children}
+        {typeof children === "string" ? <LongText>{children}</LongText> : children}
       </Link>
     );
   }
-  const icon = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-baseline" />;
-  // The icon stays with the last word: a line never starts with it alone. One outer span, so a
-  // flex parent (a button) sees one item and adds no gap inside the label.
-  const words = typeof children === "string" ? /^([\s\S]*?)(\S+)\s*$/.exec(children) : null;
+  // The icon stays with the last word: a line never starts with it alone. One outer span, so a flex parent (a button) sees
+  // one item and adds no gap inside the label.
   return (
     <a ref={ref} {...rest} href={classicHref({ pageId, open, query })} target="_blank" rel="noopener">
-      {words ? (
+      {typeof children === "string" ? (
         <span>
-          {words[1]}
-          <span className="whitespace-nowrap">
-            {words[2]}
-            {icon}
-          </span>
+          <LongText end={NEW_TAB}>{children}</LongText>
         </span>
       ) : (
         <>
           {children}
-          {icon}
+          {NEW_TAB}
         </>
       )}
       <span className="sr-only"> {t("(classic console, new tab)")}</span>
     </a>
   );
 });
+
+/** Whether an entry leaves for the classic console: a page not built here yet, but never inside a support session. */
+export function useLeaves(): (page: Page) => boolean {
+  const { state } = useSession();
+  const support = state.status === "signed-in" && state.me.type === "support";
+  return (page) => !page.built && !support;
+}
+/** What an entry that leaves says of it. */
+export const LEAVES = msg("Opens in the classic console");
+
+/** `folded`: the menu shows only the icon, and beside it its own words, this one too (shell/menu.tsx). */
+type EntryLinkProps = { page: Page; folded?: boolean } & Omit<React.ComponentProps<"a">, "href" | "target" | "rel" | "title">;
+
+/**
+ * An entry of the side menu or the account's menu: the page here once it is built (pages/registry.ts), until then the
+ * classic console's page, in this tab, with a sign that it leaves (the way back is in the classic console's menu, and the
+ * browser's Back). Inside a customer's console a support session is this console's alone: the page here says where it is.
+ */
+export function EntryLink({ page, folded = false, children, ...rest }: EntryLinkProps) {
+  const { t } = useI18n();
+  if (!useLeaves()(page)) {
+    return (
+      <Link {...rest} to="/$pageId" params={{ pageId: page.id }}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a {...rest} href={classicHref({ pageId: page.id })} title={folded ? undefined : t(LEAVES)}>
+      {/* First in the text and last in the row: the entry's name stays the row's last word. */}
+      {folded ? null : <ArrowUpRight data-slot="sidebar-menu-sign" className="order-last ms-auto size-3.5! opacity-(--menu-words,1)" aria-hidden="true" />}
+      {children}
+    </a>
+  );
+}

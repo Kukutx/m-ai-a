@@ -105,6 +105,15 @@ describe("addresses in the audit log", () => {
     expect(redactForAudit({ "k\udc00": "a\ud800b", n: "a\u0000b", ok: "😀" })).toEqual({ "k\ufffd": "a\ufffdb", n: "a\ufffdb", ok: "😀" });
   });
 
+  it("keeps an uploaded picture or file as its type and size, nothing of its content (not even a short one's)", () => {
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1]), Buffer.from("Exif\0\0GPS 45.4642 9.1900"), Buffer.alloc(2000, 7)]);
+    expect(redactForAudit({ logo: `data:image/jpeg;base64,${jpeg.toString("base64")}`, small: "data:image/png;base64,iVBORw0KGgo=", text: "data:text/plain,hello" })).toEqual({
+      logo: `data:image/jpeg;base64,… (${jpeg.length} bytes)`,
+      small: "data:image/png;base64,… (8 bytes)",
+      text: "data:text/plain,… (5 bytes)",
+    });
+  });
+
   it("never cuts a character in half", () => {
     // A lone half of an emoji makes the entry unstorable (jsonb refuses it): the cut leaves it out.
     const value = `${"a".repeat(499)}😀b`;

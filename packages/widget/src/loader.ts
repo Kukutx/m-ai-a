@@ -26,7 +26,7 @@ import {
 import { LAUNCHER_TEXTS } from "./i18n/launcher.js";
 import type { Locale } from "./i18n/index.js";
 import { SYSTEM_FONT, presetName } from "./presets.js";
-import { applyBaseTheme, intIn, resolveTheme, setStyle, setStyleNonce, type SavedTheme } from "./theme-base.js";
+import { MAX_Z, applyBaseTheme, intIn, resolveTheme, setStyle, setStyleNonce, type SavedTheme } from "./theme-base.js";
 
 const FONT = `var(--ga-font,${SYSTEM_FONT})`;
 
@@ -34,10 +34,11 @@ const FONT = `var(--ga-font,${SYSTEM_FONT})`;
 // and the MAiAConfig of then), so a remount does not load this file twice.
 (window.__mAiABoot = (current: unknown = document.currentScript) => {
   const w = window as unknown as Record<string, unknown>;
-  const own = (o: unknown, k: string): unknown => (o && Object.prototype.hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
+  const own = (o: unknown, k: string): unknown => (o && ({}).hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
   // Page objects count only as plain objects: <a id="MAiAConfig" name="apiBase" href="…"> (DOM clobbering)
   // makes window.MAiAConfig an element, which must not configure anything.
   const plain = (x: unknown): x is object => !!x && Object.getPrototypeOf(x) === Object.prototype;
+  const win = w as unknown as Window; // window, by a name the minifier shortens
   try {
     // Loaded twice. An element with id="MAiA" or a frame named so is not an installed API.
     if (typeof own(w.MAiA, "open") === "function" && typeof own(w.MAiA, "version") === "string") {
@@ -104,8 +105,8 @@ const FONT = `var(--ga-font,${SYSTEM_FONT})`;
     open: flag("open", false),
     pageContext: flag("pageContext", true),
     messageContent: flag("messageContent", true),
-    zIndex: int("zIndex", 2147483647),
-    zIndexOpen: int("zIndexOpen", 2147483647),
+    zIndex: int("zIndex", MAX_Z),
+    zIndexOpen: int("zIndexOpen", MAX_Z),
     offsetX: int("offsetX", 400),
     offsetY: int("offsetY", 400),
     launcherShape: pick("launcherShape"),
@@ -249,7 +250,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
 
   /** Why the server refused this widget here (a site it does not allow, no such widget): like its button, nothing opens. */
   let refused: Error | null = null;
-  /** Refused: nothing queued runs, and callers waiting for a result are told why none comes. */
+  /** Refused, or the chat UI could not load: nothing queued runs, then or later, and callers waiting for a result are told. */
   const drop = (err: Error) => {
     pending = [];
     const waiting = failed;
@@ -276,7 +277,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
     const l = lang;
     loading ??= Promise.all([
       // A function, not an element of the page with that id (DOM clobbering).
-      typeof window.__mAiAMount == "function" || addScript(__APP_FILE__),
+      typeof win.__mAiAMount == "function" || addScript(__APP_FILE__),
       // The texts of the language in use, beside the chat UI (which holds English), so it opens in that language.
       // A request still running after 3 seconds is stopped by a timer (browsers without AbortSignal.timeout too), so
       // it does not hold the chat up: English then, and the chat UI asks again.
@@ -285,8 +286,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       .then(([, t]) => {
         // Refused while the chat UI was on its way: it is not started (no open, no history entry).
         if (refused) return drop(refused);
-        if (app || typeof window.__mAiAMount != "function") return;
-        app = window.__mAiAMount({ options, root, host, launcher, emit, initial, tools, strings: [l, t] });
+        if (app || typeof win.__mAiAMount != "function") return;
+        app = win.__mAiAMount({ options, root, host, launcher, emit, initial, tools, strings: [l, t] });
         const queued = pending;
         pending = [];
         failed = [];
@@ -294,9 +295,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       })
       .catch((err: Error) => {
         loading = null;
-        const waiting = failed;
-        failed = [];
-        waiting.forEach((fn) => fn(err));
+        drop(err);
         emit("error", { code: "load_failed", message: err.message });
       });
     return loading;
@@ -325,7 +324,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
     version: __VERSION__,
     open: () => withApp((a) => a.open()),
     close: () => app?.close(),
-    toggle: () => withApp((a) => a.toggle()),
+    // Pressed twice before the chat is there: it opens, not opens and closes.
+    toggle: () => (app ? withApp((a) => a.toggle()) : api.open()),
     ask: (q) => withApp((a) => a.ask(q)),
     search: (q, opts) =>
       new Promise((resolve, reject) => {
@@ -367,11 +367,11 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       host.remove();
       // Nothing more reaches the page's listeners (a config that fails after this, for one).
       listeners.clear();
-      delete window.MAiA;
+      delete win.MAiA;
     },
     push: (...commands) => commands.forEach(run),
   };
-  window.MAiA = api;
+  win.MAiA = api;
   queue.forEach(run);
 
   // ---------------------------------------------------------------- teaser
@@ -429,17 +429,24 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   }
 
   // ---------------------------------------------------------------- boot
+  /** Half the time until the settings are asked again, in ms; its first value also says that nothing failed yet. */
+  let wait = 2500;
   const boot = () => {
     // Destroyed before the page was ready: no host, no request.
     if (refused) return;
     (container ?? document.body).appendChild(host);
-    // Prefetch public config (HTTP-cached) to theme the launcher and confirm the site is allowed.
-    fetch(`${options.apiBase}/v1/widgets/${encodeURIComponent(options.widgetId)}/config`, { credentials: "omit" })
+    configure();
+  };
+  const configure = () => {
+    if (refused) return; // destroyed while waiting to ask again
+    // Prefetch public config (HTTP-cached) to theme the launcher and confirm the site is allowed. A design the page asks
+    // for is asked of the server too, which resolves its parts (the mascot's pictures, 1.0.55); the chat UI asks the same.
+    fetch(`${options.apiBase}/v1/widgets/${encodeURIComponent(options.widgetId)}/config${options.preset ? `?preset=${options.preset}` : ""}`, { credentials: "omit" })
       .then(async (res) => {
         if (!res.ok) {
           const err = new Error(`config ${res.status}`);
-          // Refused, not a failure that may pass (the network, the server, too many requests).
-          if (res.status < 500 && res.status != 429) refused = err;
+          // Refused, not a failure that may pass (the network, the server, too many requests, a proxy's own 404).
+          if (res.status < 500 && res.status != 429 && (res.status != 404 || /not_found/.test(await res.text()))) refused = err;
           throw err;
         }
         type Texts = { launcherLabel?: string | null; teaser?: string | null };
@@ -459,7 +466,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
         applyBaseTheme(root, themeFor(theme));
         if (launcher && !app?.isOpen()) renderLauncher(launcher, resolveLook(options, theme), false);
         // Paused with the chat hidden: no button (the chat UI shows it for a request for a person still open).
-        const hide = (cfg.paused || {}).mode == "hide";
+        const hide = cfg.paused?.mode == "hide";
         // The button styles and hints of 1.0.47 are a file of their own, for the widgets the server marks; the button
         // waits for it (else it would change its look on screen), 3 seconds at most.
         const look = launcher && cfg.launcherLook;
@@ -472,12 +479,13 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
           refused || cfg.paused || options.open || options.inline || scheduleTeaser(options.teaser ?? theme.teaser ?? "", options.teaserDelay ?? theme.teaserDelay ?? 8);
         if (look)
           // A widget started again (the React package) uses the file already loaded.
-          (typeof window.__mAiALook == "function" ? Promise.resolve() : addScript(__LOOK_FILE__, 3e3))
-            .then(() => refused || window.__mAiALook!(launcher!, options, cfg, api, teaser))
+          (typeof win.__mAiALook == "function" ? Promise.resolve() : addScript(__LOOK_FILE__, 3e3))
+            .then(() => refused || win.__mAiALook!(launcher!, options, cfg, api, teaser))
             // Not loaded within 3 seconds: the button as without the styles (a file that comes later is ignored).
             .catch(teaser)
             .finally(() => hide || (launcher!.hidden = false));
-        if (options.open || options.inline) api.open();
+        // Not opened over what the visitor has been reading for a while, when the settings came only after more failures.
+        if (options.inline || (options.open && wait < 1e4)) api.open();
         else if (!look) teaser();
         // A request for a person still open (set by the chat UI): it loads now to follow the replies (unread badge).
         if (stored("handoff")) void loadApp();
@@ -492,11 +500,15 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
           host.remove();
           drop(refused);
         }
-        emit("error", { code: "config_failed", message: err.message });
+        // Said at the first failure, and when it is refused.
+        if (refused || wait == 2500) emit("error", { code: "config_failed", message: err.message });
+        // The button shows with the settings: a page opened while the server restarts asks again after 5, 10, 20 … seconds,
+        // for about 5 minutes.
+        if (!refused && wait < 1e5) setTimeout(configure, (wait *= 2));
       });
   };
   if (document.body) boot();
   else document.addEventListener("DOMContentLoaded", boot, { once: true });
 
-  window.dispatchEvent(new CustomEvent("m-ai-a:loaded"));
+  win.dispatchEvent(new CustomEvent("m-ai-a:loaded"));
 })();

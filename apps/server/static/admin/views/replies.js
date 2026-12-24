@@ -8,8 +8,9 @@ import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { gap } from "../lib/readiness.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
-import { check, field, row } from "../lib/form.js";
+import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, formActions, guardUnsaved, h, helpLine, icon, modal, notice, opener, present, safely, savedMeanwhile, ask, rowAction } from "../lib/ui.js";
+import { check, field, row, saveBar } from "../lib/form.js";
+import { toast } from "../lib/saving.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
@@ -122,18 +123,35 @@ export function quickReplies(input, vars) {
     select(0);
     return shown.length;
   };
-  const show = (slash, query = slash ? (slashQuery() ?? "") : "") => {
+  // Shown once its list is drawn (1.0.56), at the height it keeps: the first time the replies are asked for before.
+  const show = async (slash, query = slash ? (slashQuery() ?? "") : "") => {
     open = true;
     fromSlash = slash;
-    picker.hidden = false;
-    search.hidden = slash;
     button.setAttribute("aria-expanded", "true");
     input.setAttribute("aria-controls", list.id);
+    const n = await draw(query);
+    // Closed meanwhile, or asked for the other way.
+    if (!open || fromSlash !== slash) return n;
+    search.hidden = slash;
+    // Within the conversation, whose edge would cut it in a low window, and under the console's bar where there is one (a
+    // phone), over the request's title when there is no room for it below (inbox.css).
+    const pane = picker.closest(".ib-pane");
+    const box = (el) => el.getBoundingClientRect();
+    const bar = Math.max(0, document.querySelector(".mobilebar")?.getBoundingClientRect().bottom ?? 0);
+    const place = (down) => {
+      const { top } = box(picker.parentElement);
+      picker.style.setProperty("--qr-down", `${down}px`);
+      picker.style.setProperty("--qr-room", `${Math.max(160, Math.floor(top + down - Math.max(bar, box(pane).top) - 2))}px`);
+    };
+    if (pane) place(0);
+    picker.hidden = false;
+    // Two replies do not fit there: with a search of its own it covers the reply box's text too, until it closes.
+    if (pane && bar && !slash && list.children[1] && box(list.children[1]).bottom > box(list).bottom + 1) place(Math.floor(box(input).bottom - box(picker.parentElement).top) - 6);
     if (!slash) {
       search.value = "";
       search.focus();
     }
-    return draw(query);
+    return n;
   };
   const hide = (focus = true) => {
     if (!open) return;
@@ -186,6 +204,8 @@ export function quickReplies(input, vars) {
     return true;
   };
   button.addEventListener("click", () => (open && !fromSlash ? hide() : show(false)));
+  // Asked for as the button is reached, so the list is there when it is pressed.
+  for (const on of ["pointerenter", "focus"]) button.addEventListener(on, () => void load().catch(() => {}));
   search.addEventListener("input", () => draw(search.value));
   search.addEventListener("keydown", keys);
   input.addEventListener("keydown", (e) => fromSlash && keys(e));
@@ -197,7 +217,7 @@ export function quickReplies(input, vars) {
   // A click elsewhere closes it.
   document.addEventListener("pointerdown", function away(e) {
     if (!picker.isConnected) return document.removeEventListener("pointerdown", away);
-    if (open && !picker.contains(e.target) && e.target !== button && e.target !== input) hide(false);
+    if (open && !picker.contains(e.target) && !button.contains(e.target) && e.target !== input) hide(false);
   });
   /**
    * A reply that is only «/word» asks for a quick reply: never sent as typed, or the person would get «/word». The list
@@ -276,9 +296,8 @@ function replyForm(r, onSaved) {
         ? null
         : h("span", { class: "hint", text: tx("Replies for the whole team are added by admins.") })
       : check(personal, tx("Only for me"), teamAllowed ? null : tx("Replies for the whole team are added by admins.")),
-    out,
     // «Cancel» beside it, as in the other dialogs: it closes the dialog (asking first about what was typed), as Esc does.
-    formActions(h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") }), { msg: out }),
   );
   // Closed with changes typed and not saved, the dialog asks first, as the other forms do.
   const saved = guardUnsaved(form);
@@ -296,7 +315,9 @@ function greetingCard(g) {
   const enabled = h("input", { type: "checkbox", checked: g.enabled, disabled: !canEdit });
   const texts = Object.fromEntries(langs.map((code) => [code, h("textarea", { rows: 2, maxlength: 500, dir: "auto", lang: code, placeholder: g.defaults[code] ?? "", "data-placeholder": "default", disabled: !canEdit })]));
   for (const code of langs) texts[code].value = g.texts[code] ?? "";
-  const shown = (g.texts[LANG] ?? g.defaults[LANG] ?? "").replace("{operator}", "Marco");
+  // The example in the console's language, as saved: its own text, else the built-in one.
+  const exampleOf = (own) => (own || g.defaults[LANG] || "").replace("{operator}", "Marco");
+  const example = h("q", { dir: "auto", text: exampleOf(g.texts[LANG]) });
   const out = h("div");
   const form = h(
     "form",
@@ -310,8 +331,10 @@ function greetingCard(g) {
           const body = { enabled: enabled.checked, texts: Object.fromEntries(langs.map((c) => [c, texts[c].value.trim()]).filter(([, v]) => v)) };
           try {
             await api("PUT", "/saved-replies/greeting", body);
-            announce(tx("Saved."));
-            route();
+            // Not drawn again: what was typed while it saved stays, unsaved.
+            saved();
+            if (LANG in texts) example.textContent = exampleOf(body.texts[LANG]);
+            bar?.saved();
           } catch (err) {
             out.replaceChildren(errorNotice(err, form));
           }
@@ -320,12 +343,12 @@ function greetingCard(g) {
     check(
       enabled,
       tx("Greet the person when someone takes a request over"),
-      h("span", {}, tx("Sent in the name of whoever takes it over, in the person's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
+      h("span", {}, tx("Sent in the name of whoever takes it over, in the person's language, for example:"), " ", example),
     ),
     h(
       "details",
-      {},
-      h("summary", { class: "small", text: tx("Change the text") }),
+      { class: "fm-more fm-more-inline" },
+      h("summary", { text: tx("Change the text") }),
       h(
         "div",
         { class: "form", style: "margin-top:8px" },
@@ -333,15 +356,25 @@ function greetingCard(g) {
         langs.map((code) => field(ownName(code), texts[code])),
       ),
     ),
-    out,
-    canEdit ? h("div", { class: "row end" }, h("button", { class: "btn", type: "submit", text: tx("Save") })) : h("span", { class: "hint", text: tx("Admins change it.") }),
   );
+  // Save with its state, as every page form (lib/saving.js); leaving with a text changed asks first.
+  const bar = canEdit ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg: out }) : null;
+  form.append(bar ? bar.el : h("span", { class: "hint", text: tx("Admins change it.") }));
+  const saved = canEdit ? guardUnsaved(form) : () => {};
   return h("div", { class: "card" }, h("h2", { text: tx("Greeting when taking over") }), form);
 }
+
+/** What the examples are, for the organization's sector (1.0.55): the set for a public office, or the one for any organization. */
+export const examplesText = (sector) =>
+  sector === "public"
+    ? tx("Seven short replies for a public office: greeting, checking, an appointment, no personal data in chat, closing. Change them as you like.")
+    : tx("Seven short replies: greeting, checking, an appointment, no personal data in chat, closing. Change them as you like.");
 
 export async function replies(main) {
   // installation(): each language under its own name in the greeting's texts.
   const [list, greeting] = await Promise.all([api("GET", "/saved-replies"), api("GET", "/saved-replies/greeting").catch(() => null), installation()]);
+  // The examples are offered only while there are no quick replies: which set the server adds, by the organization's sector.
+  const sector = list.length ? null : (await api("GET", "/saved-replies/examples").catch(() => null))?.sector;
   const teamAllowed = allowed("config:write");
   const mayChange = (r) => r.personal || teamAllowed;
   const open = (r) => {
@@ -390,20 +423,18 @@ export async function replies(main) {
       mayChange(r)
         ? h(
             "div",
-            { class: "rp-tools" },
-            h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
-            h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
-            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
-            h("button", {
-              class: "btn ghost danger",
-              type: "button",
-              text: tx("Delete"),
+            { class: "rp-tools row-acts" },
+            rowAction("up", tx("Move up"), { disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
+            rowAction("down", tx("Move down"), { disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
+            rowAction("edit", tx("Edit"), { "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
+            rowAction("trash", tx("Delete"), {
+              danger: true,
               "aria-label": tx("Delete: {0}", r.title),
               // Busy until deleted through safely(), as the move buttons.
               onclick: safely(async () => {
                 if (!(await confirmAction(ask(tx("Delete the quick reply «{0}»?"), r.title), tx("Delete")))) return;
                 await deleteItem(`/saved-replies/${encodeURIComponent(r.id)}`);
-                announce(tx("Quick reply “{0}” deleted.", r.title));
+                toast(tx("Quick reply “{0}” deleted.", r.title));
                 forget();
                 route();
               }),
@@ -424,7 +455,7 @@ export async function replies(main) {
         busy(e.currentTarget, async () => {
           await api("POST", "/saved-replies/examples", { language, personal: !teamAllowed });
           forget();
-          announce(tx("Examples added."));
+          toast(tx("Examples added."));
           route();
         }),
     });
@@ -436,7 +467,7 @@ export async function replies(main) {
     h(
       "div",
       { class: "row", style: "justify-content:space-between;margin-bottom:16px" },
-      h("p", { class: "muted", style: "margin:0;max-width:62ch", text: tx("Answers the team gives often. In the Inbox, insert one with Quick replies or by typing / at the start of the reply, then change it if needed before sending.") }),
+      h("div", { style: "flex:1 1 16rem;min-width:0;max-width:62ch" }, helpLine(tx("Answers the team gives often."), tx("In the Inbox, insert one with Quick replies or by typing / at the start of the reply, then change it if needed before sending."), "muted")),
       h("button", { class: "btn primary", type: "button", text: tx("New quick reply"), onclick: () => open(null) }),
     ),
     list.length
@@ -445,7 +476,7 @@ export async function replies(main) {
           "div",
           { class: "card" },
           h("h2", { text: tx("Start with the examples") }),
-          h("p", { class: "muted", text: tx("Seven short replies for a public office: greeting, checking, an appointment, no personal data in chat, closing. Change them as you like.") }),
+          h("p", { class: "muted", text: examplesText(sector) }),
           h("div", { class: "row" }, Object.keys(LANGS).sort((a, b) => Number(b === LANG) - Number(a === LANG)).map(examples)),
         ),
     section(tx("Team"), team, teamAllowed ? tx("Everyone in the team sees these.") : tx("Everyone in the team sees these; admins change them.")),

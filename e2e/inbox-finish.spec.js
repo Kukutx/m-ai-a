@@ -2,7 +2,7 @@
 // handles a request is said, a request that comes in is shown, «/word» is held once and then sent as typed, and what
 // the review asked to keep tested is.
 import { randomBytes } from "node:crypto";
-import { allowConsoleError, expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const MIN = 60_000;
 const id = (prefix) => `${prefix}_E2EFIN${randomBytes(8).toString("hex").toUpperCase()}`;
@@ -94,8 +94,9 @@ test("«Prendi in carico» keeps the list where it was: the request keeps its ro
     expect(await titles(shown)).toEqual(before);
     await expect(shown.locator(".ib-list .ib-item.current .badge.ok")).toBeVisible();
     await expect(shown.locator('.ib-view[data-view="mine"] .ib-count')).toHaveText(String(mine + 1));
-    // Through a refresh of the list too.
-    await page.waitForTimeout(9000);
+    // Through the list read again too.
+    await readAgain(page);
+    await page.waitForTimeout(300);
     expect(await titles(shown)).toEqual(before);
     // Another request opened: the one taken leaves «In attesa».
     await shown.locator(".ib-list .ib-item").nth(2).locator(".ib-open").click();
@@ -163,8 +164,9 @@ test("a request that comes in lights up its row; out of sight, «1 nuova richies
     // The newest waits least: last in «In attesa», under the fold.
     const late = await request(w, 0, "Appena arrivata");
     ids.push(late);
+    await readAgain(page);
     const row = shown.locator(".ib-list .ib-item").filter({ hasText: "Appena arrivata" });
-    await expect(row).toHaveClass(/ib-new/, { timeout: 15_000 });
+    await expect(row).toHaveClass(/ib-new/);
     await expect(pill).toBeVisible();
     await expect(pill).toHaveText("1 nuova richiesta ↓");
     await pill.click();
@@ -175,18 +177,23 @@ test("a request that comes in lights up its row; out of sight, «1 nuova richies
       const box = r.closest(".ib-list").getBoundingClientRect();
       return b.top >= box.top - 1 && b.bottom <= box.bottom + 1;
     })).toBe(true);
-    // At the top of the list, one that waited longest lands first, in sight: it lights up and no pill shows.
+    // At the top of the list, one that waited longest lands first, in sight: it lights up and no pill shows. With nobody
+    // at the rows: under the pointer, or with the focus in one, they stay where they are (inbox-live.spec.js).
+    await page.mouse.move(2, 2);
+    await page.evaluate(() => document.activeElement.blur());
     await shown.locator(".ib-list").evaluate((l) => (l.scrollTop = 0));
     const next = await request(w, 90 * MIN, "Arrivata in vista");
     ids.push(next);
+    await readAgain(page);
     const seen = shown.locator(".ib-list .ib-item").filter({ hasText: "Arrivata in vista" });
-    await expect(seen).toHaveClass(/ib-new/, { timeout: 15_000 });
+    await expect(seen).toHaveClass(/ib-new/);
     await expect(shown.locator(".ib-list .ib-item").first()).toContainText("Arrivata in vista");
     await expect(pill).toBeHidden();
     // One that lands out of sight, at the end, then scrolled to by hand: the pill goes.
     const third = await request(w, 0, "Arrivata di nuovo");
     ids.push(third);
-    await expect(pill).toBeVisible({ timeout: 15_000 });
+    await readAgain(page);
+    await expect(pill).toBeVisible();
     await shown.locator(".ib-list .ib-item").filter({ hasText: "Arrivata di nuovo" }).scrollIntoViewIfNeeded();
     await expect(pill).toBeHidden();
   } finally {
@@ -302,9 +309,71 @@ test("on a phone a request whose only cut part is its title offers «Mostra tutt
   }
 });
 
+test("on a short tablet screen at larger text the reply box stays whole in sight, and the panel of views opens within the screen", async ({ page }) => {
+  // More channels than the panel shows (8), so «Altri canali» is there.
+  const extra = [];
+  for (let i = 1; i <= 4; i++) extra.push((await (await page.request.post("/v1/admin/widgets", { headers: headers(), data: { name: `Rifiniture extra ${i}`, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" } })).json()).widget);
+  const w = made.widgets[1];
+  const cid = await request(w, 26 * MIN, "Buongiorno, vorrei sapere quali documenti servono per il rinnovo della carta d'identità di mio figlio", [Q, A]);
+  try {
+    await signedIn(page, { width: 944, height: 656 }, 20);
+    const hash = `#/inbox?tab=waiting&c=${cid}`;
+    const shown = await inboxAt(page, hash);
+    await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+    await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
+    const inSight = (sel) => shown.locator(sel).first().evaluate((e) => {
+      const b = e.getBoundingClientRect();
+      return b.top >= 0 && b.bottom <= innerHeight + 0.5 && b.height > 0;
+    });
+    expect(await inSight(".ib-input"), "the reply box").toBe(true);
+    expect(await inSight(".ib-tools button[type=submit]"), "«Invia»").toBe(true);
+    expect(await shown.locator(".ib-thread").evaluate((e) => e.getBoundingClientRect().height), "room for the messages").toBeGreaterThan(120);
+    // The wait has the line, «Mostra tutto» at its end opens who asks and where from on the column's whole width.
+    await shown.getByRole("button", { name: "Mostra tutto" }).click();
+    expect(await shown.locator(".ib-head-info").evaluate((i) => Math.abs(i.querySelector(".ib-head-meta").getBoundingClientRect().width - i.clientWidth) <= 2), "the whole width").toBe(true);
+    // The views open under the list's title, whole and on top; «Altri canali» opens in its place there, its foot in sight.
+    await shown.locator(".ib-views-btn").click();
+    const panel = shown.locator(".ib-rail");
+    const more = panel.locator(".ib-more");
+    await more.locator("summary").click();
+    await expect(more.locator(".ib-site").first()).toBeVisible();
+    expect(await panel.evaluate((l) => {
+      const b = l.getBoundingClientRect();
+      const foot = l.querySelector(".ib-rail-foot > :last-child").getBoundingClientRect();
+      return {
+        within: b.top >= 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight,
+        foot: foot.bottom <= b.bottom,
+        onTop: l.contains(document.elementFromPoint(foot.left + 20, foot.top + foot.height / 2)),
+      };
+    }), "the panel whole and on top").toEqual({ within: true, foot: true, onTop: true });
+  } finally {
+    await drop([cid]);
+    for (const x of extra) await page.request.delete(`/v1/admin/widgets/${x.id}`, { headers: headers() });
+  }
+});
+
+test("on a wide monitor a short conversation sits on the reply box, with no empty room between them", async ({ page }) => {
+  const w = made.widgets[0];
+  const cid = await request(w, 9 * MIN, "Una conversazione breve", [Q, A]);
+  try {
+    await signedIn(page, { width: 2553, height: 1382 });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
+    await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(2);
+    const gap = await shown.locator(".ib-thread").evaluate((t) => {
+      const last = [...t.querySelectorAll(".ib-msg")].at(-1).getBoundingClientRect();
+      return Math.round(t.getBoundingClientRect().bottom - last.bottom);
+    });
+    expect(gap, "room between the last message and the reply box").toBeLessThanOrEqual(48);
+  } finally {
+    await drop([cid]);
+  }
+});
+
 test("bulk «Segna come risolta» leaves out a request a colleague took over while its question was open, and says so", async ({ page }) => {
   const w = made.widgets[2];
   const ids = [await request(w, 50 * MIN, "Da chiudere insieme 1", [Q, A]), await request(w, 51 * MIN, "Presa da un collega", [Q, A])];
+  // The server refuses to close the one taken meanwhile (409); the browser logs that answer.
+  allowConsoleError(page, /status of 409 .*\/release/);
   try {
     await signedIn(page, { width: 1366, height: 768 });
     const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}`);
@@ -321,7 +390,98 @@ test("bulk «Segna come risolta» leaves out a request a colleague took over whi
     expect(by.get(ids[0]).handoff_resolved_at).not.toBeNull();
     expect(by.get(ids[1]).handoff_resolved_at).toBeNull();
     expect(by.get(ids[1]).mode).toBe("human");
+    // Among the resolved ones it says who closed it, with when.
+    const me = (await (await page.request.get("/v1/admin/me", { headers: { authorization: `Bearer ${await page.evaluate(() => sessionStorage.getItem("m-ai-a-admin-key"))}` } })).json()).name;
+    const resolved = await inboxAt(page, `#/inbox?tab=resolved&site=${w.id}`);
+    await expect(resolved.locator(".ib-list .ib-item").filter({ hasText: "Da chiudere insieme 1" }).locator(".badge.ok")).toHaveText(new RegExp(`^Risolta da ${me}: `));
   } finally {
     await drop(ids);
+  }
+});
+
+test("bulk «Segna come risolta» leaves out a request that changed hands after it was picked, also once its row shows the change", async ({ page }) => {
+  const w = made.widgets[2];
+  const byKey = (age) => ({ mode: "human", assignee_name: "Sportello", assigned_at: new Date(Date.now() - age) });
+  const ids = [await request(w, 55 * MIN, "Chiusa con l'altra", [Q, A], byKey(55 * MIN)), await request(w, 56 * MIN, "Passata a un collega", [Q, A], byKey(56 * MIN))];
+  // The server refuses to close the one that changed hands (409); the browser logs that answer.
+  allowConsoleError(page, /status of 409 .*\/release/);
+  try {
+    await signedIn(page, { width: 1366, height: 768 });
+    const shown = await inboxAt(page, `#/inbox?tab=active&site=${w.id}`);
+    const row = (t) => shown.locator(".ib-list .ib-item").filter({ hasText: t });
+    for (const t of ["Chiusa con l'altra", "Passata a un collega"]) await row(t).locator(".ib-check").check();
+    // Picked while an integration handled both; then a colleague takes the second over, and the list read again draws it.
+    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_name = 'Collega', assigned_at = now() + interval '1 second' WHERE id = ${ids[1]}`);
+    await readAgain(page);
+    await expect(row("Passata a un collega").locator(".badge.ok")).toHaveText("Collega", { timeout: 20_000 });
+    await expect(row("Passata a un collega").locator(".ib-check")).toBeChecked();
+    await shown.locator(".ib-bulk").getByRole("button", { name: "Segna come risolta" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Segna come risolta" }).click();
+    await expect(page.locator(".ib-skipped")).toHaveText("Non risolte, nel frattempo le ha prese in carico un collega: «Passata a un collega».");
+    const rows = await withTestDatabase((sql) => sql`SELECT id, assignee_name, handoff_resolved_at FROM conversations WHERE id IN ${sql(ids)}`);
+    const by = new Map(rows.map((r) => [r.id, r]));
+    expect(by.get(ids[0]).handoff_resolved_at).not.toBeNull();
+    expect([by.get(ids[1]).assignee_name, by.get(ids[1]).handoff_resolved_at]).toEqual(["Collega", null]);
+  } finally {
+    await drop(ids);
+  }
+});
+
+test("«Segna come risolta» and «Restituisci all'assistente» on one request leave it as it is when a colleague took it over meanwhile, and say so", async ({ page }) => {
+  const w = made.widgets[2];
+  const ids = [
+    await request(w, 52 * MIN, "Presa mentre era aperta", [Q, A]),
+    await request(w, 53 * MIN, "Ripresa da un collega", [Q, A]),
+    await request(w, 54 * MIN, "Seguita da un'integrazione", [Q, A]),
+  ];
+  // The server refuses each (409); the browser logs that answer.
+  allowConsoleError(page, /status of 409 .*\/release/);
+  try {
+    await signedIn(page, { width: 1366, height: 768 });
+    // Waiting, nobody on it: a colleague takes it over while it is open here.
+    let shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${ids[0]}`);
+    await withTestDatabase((sql) => sql`UPDATE conversations SET mode = 'human', assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[0]}`);
+    await shown.getByRole("button", { name: "Segna come risolta" }).first().click();
+    const said = page.locator("dialog[open] .notice");
+    await expect(said).toHaveText("Collega ha preso in carico la richiesta nel frattempo: è rimasta com'era.");
+    await page.keyboard.press("Escape");
+    // Taken by this person, then by a colleague meanwhile: handing it back leaves it with the colleague.
+    shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${ids[1]}`);
+    await shown.getByRole("button", { name: "Prendi in carico" }).first().click();
+    await expect(shown.getByRole("button", { name: "Restituisci all'assistente" }).first()).toBeVisible();
+    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_id = NULL, assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[1]}`);
+    // A press where «Prendi in carico» was a moment ago is its double press and does nothing: this one comes after that.
+    await page.waitForTimeout(1_100);
+    await page.locator(`section.page:not(.pending)`).getByRole("button", { name: "Restituisci all'assistente" }).first().click();
+    await expect(said).toHaveText("Collega ha preso in carico la richiesta nel frattempo: è rimasta com'era.");
+    await page.keyboard.press("Escape");
+    // Handled by an integration's key (no person to name); a colleague takes it over by force while it is open here.
+    await withTestDatabase((sql) => sql`UPDATE conversations SET mode = 'human', assignee_id = NULL, assignee_name = 'Sportello', assigned_at = now() WHERE id = ${ids[2]}`);
+    shown = await inboxAt(page, `#/inbox?tab=active&site=${w.id}&c=${ids[2]}`);
+    await expect(shown.getByRole("button", { name: "Segna come risolta" }).first()).toBeVisible();
+    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_name = 'Collega', assigned_at = now() + interval '1 second' WHERE id = ${ids[2]}`);
+    await shown.getByRole("button", { name: "Segna come risolta" }).first().click();
+    await expect(said).toHaveText("Collega ha preso in carico la richiesta nel frattempo: è rimasta com'era.");
+    const rows = await withTestDatabase((sql) => sql`SELECT id, mode, assignee_name, handoff_resolved_at FROM conversations WHERE id IN ${sql(ids)}`);
+    for (const r of rows) expect([r.mode, r.assignee_name, r.handoff_resolved_at]).toEqual(["human", "Collega", null]);
+  } finally {
+    await drop(ids);
+  }
+});
+
+test("a long conversation still shows a new message once 200 are on the page", async ({ page }) => {
+  const w = made.widgets[5];
+  const texts = Array.from({ length: 200 }, (_, i) => `Messaggio numero ${i + 1}`);
+  const cid = await request(w, 30 * MIN, "Conversazione lunga", texts);
+  try {
+    await signedIn(page, { width: 1366, height: 768 });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
+    const newest = shown.locator(".ib-thread .ib-msg").last();
+    await expect(newest).toContainText("Messaggio numero 200");
+    // The 201st: the page of the latest 200 keeps its length.
+    await withTestDatabase((sql) => sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: "user", content: "Il duecentunesimo", status: "complete", created_at: new Date() })}`);
+    await expect(newest).toContainText("Il duecentunesimo", { timeout: 20_000 });
+  } finally {
+    await drop([cid]);
   }
 });

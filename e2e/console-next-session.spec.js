@@ -5,7 +5,7 @@
 // the side menu's shortcut (on a phone) stay with it, and nothing that opens later is reachable. Another person signing in on it starts afresh: nothing of the
 // last one's page is left, and none of their calls is sent again.
 import AxeBuilder from "@axe-core/playwright";
-import { allowConsoleError, clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -15,11 +15,7 @@ const NOTE = "Checked with the front desk";
 
 /** Signs in with an admin key (the seeded one by default) on the sign-in shown now (the page, or the one over it). */
 async function withKey(page, key = seed(preview.state).adminKey) {
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key);
   await field.press("Enter");
 }
@@ -37,7 +33,7 @@ async function noteThenEnded(page) {
   await page.goBack();
   await page.getByRole("button", { name: "Confirm…" }).first().click();
   const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
-  await confirm.getByLabel("Note (optional)").fill(NOTE);
+  await confirm.getByRole("textbox", { name: "Note (optional)", exact: true }).fill(NOTE);
   allowConsoleError(page, /status of 401 .*\/readiness\/confirm/);
   await page.route("**/readiness/confirm", (route) => route.fulfill({ status: 401, json: { error: { code: "unauthenticated", message: "Sign in again." } } }), { times: 1 });
   await confirm.getByRole("button", { name: "Confirm", exact: true }).click();
@@ -74,7 +70,7 @@ test("the session ends while a note is typed: signing in again keeps the dialog 
   await withKey(page);
   await page.getByRole("button", { name: "Confirm…" }).first().click();
   const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
-  const note = confirm.getByLabel("Note (optional)");
+  const note = confirm.getByRole("textbox", { name: "Note (optional)", exact: true });
   await note.fill("Checked with the front desk");
 
   // The next call is refused as a session the server no longer knows; the session itself stays valid for the key.
@@ -84,7 +80,7 @@ test("the session ends while a note is typed: signing in again keeps the dialog 
 
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await expect(again).toBeVisible();
-  await expect(again.getByText("Your session ended. Sign in again to go on: what you typed is kept.").or(again.locator("#signin-key")).first()).toBeVisible();
+  await expect(again.getByText("Your session ended. Sign in again to go on: what you typed is kept.").last()).toBeVisible();
   // The page under it is out of reach: inert (screen readers, pointer and keyboard, live regions included), and the
   // keyboard stays in the sign-in.
   await expect.poll(() => confirm.evaluate((el) => el.closest("[inert]") !== null)).toBe(true);
@@ -134,12 +130,12 @@ test("while the session is ended, a move in the history and Tab stay with the si
   // The same person signs in again: the note is there, and moves go again (Forward asks about the note, as before).
   await withKey(page);
   await expect(again).toBeHidden();
-  await expect(confirm.getByLabel("Note (optional)")).toHaveValue(NOTE);
+  await expect(confirm.getByRole("textbox", { name: "Note (optional)", exact: true })).toHaveValue(NOTE);
   await page.evaluate(() => history.forward());
   await expect(page.getByText(PROMPT)).toBeVisible();
   await page.getByRole("button", { name: "Keep editing" }).click();
   await expect(page).toHaveURL(gallery);
-  await expect(confirm.getByLabel("Note (optional)")).toHaveValue(NOTE);
+  await expect(confirm.getByRole("textbox", { name: "Note (optional)", exact: true })).toHaveValue(NOTE);
 });
 
 test("on a phone, the side menu's shortcut opens nothing over the sign-in", async ({ page }) => {
@@ -175,7 +171,7 @@ test("another person signing in on it starts afresh: nothing of the last one's p
   const { key: second, apiKey } = await made.json();
   const calls = [];
   page.on("request", (r) => {
-    if (new URL(r.url()).pathname.startsWith("/v1/")) calls.push({ method: r.method(), path: new URL(r.url()).pathname, theirs: (r.headers().authorization ?? "").includes(second) });
+    if (new URL(r.url()).pathname.startsWith("/v1/")) calls.push({ method: r.method(), path: new URL(r.url()).pathname, session: r.headers()["x-m-ai-a-session"] });
   });
 
   // The second admin types a note; their key is revoked elsewhere, so the server refuses their Confirm.
@@ -183,7 +179,9 @@ test("another person signing in on it starts afresh: nothing of the last one's p
   await withKey(page, second);
   await page.getByRole("button", { name: "Confirm…" }).first().click();
   const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
-  await confirm.getByLabel("Note (optional)").fill(NOTE);
+  await confirm.getByRole("textbox", { name: "Note (optional)", exact: true }).fill(NOTE);
+  const theirs = calls.at(-1).session;
+  expect(theirs).toMatch(/^ses_/);
   expect((await request.delete(`/v1/admin/keys/${apiKey.id}`, { headers: admin })).status()).toBe(204);
   allowConsoleError(page, /status of 401/);
   await confirm.getByRole("button", { name: "Confirm", exact: true }).click();
@@ -199,9 +197,9 @@ test("another person signing in on it starts afresh: nothing of the last one's p
   const typed = () => page.evaluate((note) => Array.from(document.querySelectorAll("input, textarea"), (el) => el.value).some((v) => v.includes(note)), NOTE);
   expect(await typed()).toBe(false);
   await expect(page.getByText(PROMPT)).toHaveCount(0);
-  // Nothing of theirs is sent again: not their Confirm, not their key.
+  // Nothing of theirs is sent again: not their Confirm, nothing on their session.
   await drawn(page);
   const since = calls.slice(from);
-  expect(since.filter((c) => c.theirs).map((c) => `${c.method} ${c.path}`)).toEqual([]);
+  expect(since.filter((c) => c.session === theirs).map((c) => `${c.method} ${c.path}`)).toEqual([]);
   expect(since.filter((c) => c.method === "POST" && c.path.endsWith("/readiness/confirm"))).toEqual([]);
 });

@@ -1,7 +1,9 @@
+import { keepErasure, lockAddress } from "../../channels/erasure.js";
 import { FORGET_TOOL, REMEMBER_TOOL } from "../../memory/memories.js";
 import { PLAYBOOK_TOOL } from "../../playbooks/playbooks.js";
 import { LAW_TOOL } from "../../runs/lawArticles.js";
 import type { Context, Hono } from "hono";
+import type { TransactionSql } from "postgres";
 import { z } from "zod";
 import {
   Action,
@@ -24,6 +26,8 @@ import {
   TenantSettingsPatch,
   UsageExport,
   UsageExportQuery,
+  ConsoleFramePatch,
+  ConsoleFrameView,
   ConsoleThemePatch,
   ConsoleThemeView,
   SignInPagePatch,
@@ -42,19 +46,26 @@ import {
 import { callAction, createAction, deleteAction, getAction, listActions, toAction, updateAction } from "../../actions/actions.js";
 import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
-import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, proposalMark, threadOfSubject, type KeyRow } from "../../db/store.js";
+import { liftStatementLimit } from "../../db/pool.js";
+import { DEFAULT_STALE_HOURS, getAssistant, GONE_COLUMNS, goneRows, insertAdminKey, ofSubject, proposalMark, retryDeletion, threadOfSubject, type GoneRow, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
-import { canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
+import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
+import { platformApiOn } from "../../platform/organization.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
-import { isSupportedSchema } from "../../lib/jsonSchema.js";
+import { argumentIssues, isSupportedSchema, validateArguments } from "../../lib/jsonSchema.js";
+import { teamTimeZone } from "../../lib/orgTimeZone.js";
+import { pulledStream } from "../../lib/pulledStream.js";
 import { iso, isoOrNull } from "../../lib/time.js";
+import { todayIn } from "../../models/expiry.js";
 import { safeFetch } from "../../knowledge/safeFetch.js";
 import { httpProblem, outboundProblem } from "../../lib/outbound.js";
 import { HANDOFF_TOOL, SEARCH_TOOL } from "../../runs/tools.js";
 import { SOURCE_PAGE_TOOL } from "../../runs/pageTools.js";
+import { callsForOthers } from "../../runs/outcome.js";
 import { createTopicReport, getTopicReport, listTopicReports, toTopicReport } from "../../insights/topics.js";
 import { databaseTimeZone, overview } from "../../insights/overview.js";
+import { nobodyAlerted, toldOfAlerts } from "../../inbox/alertsState.js";
 import { capacity } from "../../insights/capacity.js";
 import { usageCsv, usageExport } from "../../insights/usageExport.js";
 import { countedRun, unansweredRun } from "../../insights/unanswered.js";
@@ -62,10 +73,13 @@ import { conversationCsvRows, conversationsCsvHead, type ExportedConversation } 
 import { CSV_BOM, CSV_EOL } from "../../lib/csv.js";
 import { readVendor, tenantMayChangeVendor, vendorView, writeVendor } from "../../lib/vendor.js";
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
+import { mascotPictures } from "../../lib/mascotLook.js";
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
+import { consoleFrameView, EMPTY_FRAME, frameShownTo, readConsoleFrame, readyFrame, writeConsoleFrame } from "../../lib/consoleFrame.js";
 import {
   createWebhook,
   deleteWebhook,
+  emitSubjectErased,
   getWebhook,
   listWebhooks,
   newWebhookSecret,
@@ -77,12 +91,26 @@ import {
 } from "../../webhooks/webhooks.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "../../insights/fewAtATime.js";
 import { newId } from "../../lib/ids.js";
-import { listAudit, toAuditEvent } from "../../lib/audit.js";
+import { AUDIT_SEARCH_WINDOW, auditSubjectKey, listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
-import { actorName, param, REVISION_CHECK, route } from "../define.js";
+import { forgetSector, toSector } from "../../lib/sector.js";
+import { actorName, issueDetail, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { answeredGaps, correctedReplies, GAPS_CHECKED, questionHash } from "../../knowledge/answerLinks.js";
 
 const tid = (c: Context<AppEnv>) => c.get("tenantId");
+
+/**
+ * Knowledge gaps listed in Insights: the 20 open and the 20 answered most asked, found among the GAPS_CHECKED most asked
+ * after the answered ones are set apart (as the overview counts the open ones).
+ */
+const GAPS_SHOWN = 20;
+/** The first 20 open gaps and the first 20 answered ones (1.0.55), each in the order read (most asked first). */
+export function shownGaps<T extends { answer?: unknown }>(gaps: T[]): T[] {
+  let open = 0;
+  let answered = 0;
+  return gaps.filter((g) => (g.answer ? answered++ < GAPS_SHOWN : open++ < GAPS_SHOWN));
+}
 const Days = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) });
 /** Insights of one site or assistant (1.0.51); people limited to some sites always get only theirs. */
 const InsightsQuery = Days.extend({
@@ -93,6 +121,8 @@ const OverviewQuery = z.object({
   days: z.coerce.number().int().min(1).max(365).default(7),
   tz: z.string().max(64).refine(isTimeZone, { message: TIME_ZONE_HINT, params: { reason: "time_zone" } }).default("UTC"),
 });
+/** The conversations export reads this many conversations, with their messages, at a time. */
+const EXPORT_BATCH = 50;
 const ExportQuery = Days.extend({
   /** One visitor or user (right of access): all their conversations, whatever their age. */
   subjectId: z.string().min(1).max(300).optional(),
@@ -128,14 +158,15 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   };
 
   route(app, { method: "get", path: "/v1/admin/actions", tag: A, summary: "List actions (tools)", description: WHOLE_ADDRESS_NOTE, auth: "admin", response: { status: 200, schema: z.array(Action) } },
-    async (c) => c.json((await listActions(sql, tid(c))).map((a) => toAction(a, s.secretsKey, seesWholeAddress(c.get("actor").role)))));
+    async (c) => c.json((await listActions(sql, tid(c))).map((a) => toAction(a, s.secretsKey, seesWholeAddress(c.get("actor"))))));
 
   route(app, {
       method: "post", path: "/v1/admin/actions", tag: A, summary: "Create an action",
       description:
         "An HTTP endpoint the assistant may call as a tool. Requests are signed with the widget identity secret " +
         "(`GA-Signature: t=<unix>,v1=<hex HMAC-SHA256 of \"<t>.<METHOD>.<url>.<GA-User-Id>.<body>\">`). Attach it to an assistant via actionIds. " +
-        "The scheme, host and port of `url` cannot be `{placeholders}` (the model would choose where it calls): 400 with `details[].reason: \"placeholder_in_host\"` (1.0.45); the path and query may hold them.",
+        "The scheme, host and port of `url` cannot be `{placeholders}` (the model would choose where it calls): 400 with `details[].reason: \"placeholder_in_host\"` (1.0.45); the path and query may hold them. " +
+        "Without `confirm`, an action that writes (POST, PUT, PATCH, DELETE) asks the visitor before each call and a GET does not (1.0.57).",
       auth: "admin", body: ActionInput, response: { status: 201, schema: Action },
     },
     async (c, { body }) => {
@@ -152,7 +183,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => {
       const a = await getAction(sql, tid(c), param(c, "id"));
       if (!a) throw notFound("action");
-      return c.json(toAction(a, s.secretsKey, seesWholeAddress(c.get("actor").role)));
+      return c.json(toAction(a, s.secretsKey, seesWholeAddress(c.get("actor"))));
     });
 
   route(app, {
@@ -160,6 +191,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Leave out `headers` to keep the saved ones; `{}` removes them. Saved headers are sent only to the origin they were saved for: a `url` on another origin without `headers` is a 400 with `details[].reason: \"secret_origin_changed\"` at `headers` (1.0.45). " +
         "A new `url` whose scheme, host or port is a `{placeholder}` is a 400 with `placeholder_in_host` at `url`. " +
+        "Without `confirm` the saved setting stays, except when `method` goes from GET to one that writes: the action then asks first (1.0.57). " +
         REVISION_CHECK,
       auth: "admin", body: ActionPatch, response: { status: 200, schema: Action },
     },
@@ -183,12 +215,19 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/actions/{id}/test", tag: A, summary: "Call an action with test arguments",
-      description: "Not called, with `code: \"placeholder_in_host\"` (1.0.45), when the action's address, saved before that was refused, takes its scheme, host or port from the arguments; with `code: \"secret_origin_changed\"` when the arguments would take its saved headers to another site.",
+      description: "Not called, with `code: \"placeholder_in_host\"` (1.0.45), when the action's address, saved before that was refused, takes its scheme, host or port from the arguments; with `code: \"secret_origin_changed\"` when the arguments would take its saved headers to another site; with `code: \"invalid_arguments\"` (1.0.55) when the arguments do not match its parameters, which an assistant's run also refuses; its `details` name each argument at fault.",
       auth: "admin", body: ActionTestRequest, response: { status: 200, schema: ActionTestResult },
     },
     async (c, { body }) => {
       const a = await getAction(sql, tid(c), param(c, "id"));
       if (!a) throw notFound("action");
+      // Checked as a run checks a model's arguments, before anything is sent.
+      const invalid = validateArguments(a.parameters, body.arguments);
+      if (invalid) {
+        // Each argument at fault, as a 400 names a field, and the names the parameters do not have: what to fill or take out.
+        const details = (argumentIssues(a.parameters, body.arguments) ?? []).map((i) => ({ ...issueDetail(i), ...(i.code === "unrecognized_keys" ? { keys: i.keys } : {}) }));
+        return c.json({ status: 0, isError: true, output: `Not called: the arguments do not match the action's parameters (${invalid}).`, durationMs: 0, code: "invalid_arguments" as const, details });
+      }
       const r = await callAction(a, body.arguments, {
         key: s.secretsKey,
         signingSecret: null,
@@ -196,12 +235,14 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         allowPrivate: s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS,
         log: s.log,
       });
-      return c.json(r);
+      // As documented (ActionTestResult): whether a run would count it as unknown is the run's own business.
+      const { unknown: _unknown, ...result } = r;
+      return c.json(result);
     });
 
   // ------------------------------------------------------------------ webhooks
   route(app, { method: "get", path: "/v1/admin/webhooks", tag: A, summary: "List webhooks", description: WHOLE_ADDRESS_NOTE, auth: "admin", response: { status: 200, schema: z.array(Webhook) } },
-    async (c) => c.json((await listWebhooks(sql, tid(c))).map((w) => toWebhook(w, s.secretsKey, seesWholeAddress(c.get("actor").role)))));
+    async (c) => c.json((await listWebhooks(sql, tid(c))).map((w) => toWebhook(w, s.secretsKey, seesWholeAddress(c.get("actor"))))));
 
   route(app, {
       method: "post", path: "/v1/admin/webhooks", tag: A, summary: "Create a webhook",
@@ -285,6 +326,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, { method: "get", path: "/v1/admin/webhooks/{id}/deliveries", tag: A, summary: "Recent deliveries of a webhook", description: "`lastError`: the status and its standard phrase (`HTTP 500 Internal Server Error`), or why it could not be sent; never what the receiver answered (1.0.45).", auth: "admin", response: { status: 200, schema: z.array(WebhookDelivery) } },
     async (c) => {
+      // Another organisation's webhook, or none: not found, as for every route naming one.
+      if (!(await getWebhook(sql, tid(c), param(c, "id")))) throw notFound("webhook");
       const rows = await sql<{ id: string; payload: { event: string }; status: "queued"; attempts: number; last_error: string | null; created_at: Date; updated_at: Date }[]>`
         SELECT id, payload, status, attempts, last_error, created_at, updated_at FROM jobs
         WHERE tenant_id = ${tid(c)} AND type = 'deliver_webhook' AND payload->>'webhookId' = ${param(c, "id")}
@@ -306,7 +349,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
    * rename or revoke one (the same ceiling as for console users).
    */
   const keyCeiling = (c: Context<AppEnv>, scopes: readonly string[]) => {
-    if (scopes.includes("admin")) requireOwner(c.get("actor").role, "keys.admin");
+    if (scopes.includes("admin")) requireOwner(c.get("actor"), "keys.admin");
   };
   const keyScopes = async (c: Context<AppEnv>): Promise<string[]> => {
     const [k] = await sql<{ scopes: string[] }[]>`SELECT scopes FROM admin_keys WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} AND revoked_at IS NULL`;
@@ -353,17 +396,19 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ settings
   const readSettings = async (tenantId: string): Promise<TenantSettings> => {
-    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null }[]>`
-      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours FROM tenants WHERE id = ${tenantId}`;
+    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null; mail_reply: boolean; sector: string | null }[]>`
+      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours, mail_reply, sector FROM tenants WHERE id = ${tenantId}`;
     return {
       retentionDays: t?.retention_days ?? null,
       dailyTokenBudget: t?.daily_token_budget ?? null,
       weeklyDigest: t?.weekly_digest ?? false,
       // What applies when a value is null; 0 in the configuration means none.
-      serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null },
+      serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null, mascot: mascotPictures(s.cfg), quotesMinRelevance: s.cfg.QUOTES_MIN_RELEVANCE },
       brand: toBrand(t?.console_brand),
       localPasswords: t?.local_passwords ?? true,
       inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,
+      mailReply: t?.mail_reply ?? true,
+      sector: toSector(t?.sector),
     };
   };
   route(app, { method: "get", path: "/v1/admin/settings", tag: A, summary: "Tenant settings", auth: "admin", response: { status: 200, schema: TenantSettings } },
@@ -384,18 +429,21 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (body.dailyTokenBudget !== undefined) set.daily_token_budget = body.dailyTokenBudget;
       if (body.weeklyDigest !== undefined) set.weekly_digest = body.weeklyDigest;
       if (body.inboxStaleHours !== undefined) set.inbox_stale_hours = body.inboxStaleHours;
+      if (body.mailReply !== undefined) set.mail_reply = body.mailReply;
+      // A person's choice: a template no longer changes it (sectorFromTemplate).
+      if (body.sector !== undefined) Object.assign(set, { sector: body.sector, sector_chosen_at: new Date() });
       const brand = body.brand;
       await sql.begin(async (tx) => {
         if (body.retentionDays !== undefined) {
           // Compared under the row lock, so a value changed meanwhile by an owner is not written back.
           const [t] = await tx<{ retention_days: number | null }[]>`SELECT retention_days FROM tenants WHERE id = ${tid(c)} FOR NO KEY UPDATE`;
-          if ((t?.retention_days ?? null) !== body.retentionDays) requireOwner(c.get("actor").role, "settings.retention");
+          if ((t?.retention_days ?? null) !== body.retentionDays) requireOwner(c.get("actor"), "settings.retention");
         }
         if (body.localPasswords !== undefined) {
           // The organization's row first (as every change of passwords and single sign-on takes them).
           const [t] = await tx<{ local_passwords: boolean }[]>`SELECT local_passwords FROM tenants WHERE id = ${tid(c)} FOR NO KEY UPDATE`;
           if (t && t.local_passwords !== body.localPasswords) {
-            requireOwner(c.get("actor").role, "settings.local-passwords");
+            requireOwner(c.get("actor"), "settings.local-passwords");
             // Who can sign in changes: confirmed again on a session in the browser's cookie.
             await c.get("confirm")?.("settings.local-passwords", tx);
             await setLocalPasswords(tx, tid(c), body.localPasswords, body.keepPasswords === true);
@@ -409,19 +457,20 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         }
       });
       if (brand) forgetLogo(tid(c));
+      if (body.sector !== undefined) forgetSector(tid(c));
       return c.json(await readSettings(tid(c)));
     });
 
   // Who supplies and runs the installation: one set for all tenants. With the platform API on, tenants are its
   // customers, so only the platform operator changes them (PATCH /v1/platform/vendor); so too once the installation
   // has a second tenant, whose admins must not change what the first one's documents say.
-  const platformApi = !!s.cfg.PLATFORM_ADMIN_TOKEN;
+  const platformApi = platformApiOn(s.cfg);
   route(app, {
       method: "get", path: "/v1/admin/settings/vendor", tag: A, summary: "Vendor settings of the installation",
       description:
         "Who supplies and runs this installation, for the documents a data-protection officer or a tender asks for: legal name, address, " +
         "privacy and security contacts, support period, hosting provider and country. Empty (null) until set. The same for every tenant. " +
-        "`editable` is false when the platform API is on (`PLATFORM_ADMIN_TOKEN`) or the installation has more than one tenant: then the " +
+        "`editable` is false when the platform API is on (`PLATFORM_API`, or `PLATFORM_ADMIN_TOKEN` set) or the installation has more than one tenant: then the " +
         "operator sets them. `updatedBy` is null when a person of another tenant saved them.",
       auth: "admin", response: { status: 200, schema: VendorSettingsView },
     },
@@ -491,11 +540,45 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (platformApi) throw forbidden("the platform operator manages the theme of this installation", { reason: "platform_operator" });
       const saved = await writeConsoleTheme(sql, body, { name: actorName(c), tenantId: tid(c) });
       if (!saved) throw forbidden("the theme is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
-      forgetConsoleTheme();
+      forgetConsoleTheme(saved.name);
       return c.json(consoleThemeView(saved, true, tid(c)));
     });
 
+  // The frame around both consoles (not the sign-in page): one for the installation (same rules again).
+  route(app, {
+      method: "get", path: "/v1/admin/settings/console-frame", tag: A, summary: "The consoles' frame",
+      description:
+        "A band on top, the content in a box on a background picture and a footer, around both consoles (1.0.55; the sign-in page never shows it); off " +
+        "until `enabled`. Pictures are addresses on this server (GET /auth/frame/{slot}); `limits` gives their largest sizes. `editable` as for the sign-in page. " +
+        "Another organization's frame (saved while it was the only one, or by one since deleted) is answered as the empty frame, with no author.",
+      auth: "admin", response: { status: 200, schema: ConsoleFrameView },
+    },
+    async (c) => {
+      const stored = await readConsoleFrame(sql);
+      const editable = await tenantMayChangeVendor(sql, platformApi);
+      if (frameShownTo(stored, tid(c))) return c.json(consoleFrameView(readyFrame(stored), editable, tid(c)));
+      // Nothing of another organization's frame: not its texts, nor its pictures' addresses (which serve them while it is off).
+      return c.json(consoleFrameView(readyFrame({ frame: EMPTY_FRAME, updatedAt: null, updatedBy: null, updatedByTenant: null }), editable, tid(c)));
+    });
+
+  route(app, {
+      method: "patch", path: "/v1/admin/settings/console-frame", tag: A, summary: "Change the consoles' frame",
+      description:
+        "Fields left out stay as they are; `null` clears one. Pictures are PNG, JPEG or WebP `data:` URLs: the background ones up to 512 KB, " +
+        "logos up to 100 KB once decoded (400, `reason`: `image_type`, `image_size`, `image_invalid`). `bandColor` must carry white text at 4.5:1 " +
+        "(`band_contrast`); a logo needs its name (`logo_name`). 403 with `reason: \"platform_operator\"` or `\"shared_installation\"` as for the sign-in page.",
+      auth: "admin", body: ConsoleFramePatch, response: { status: 200, schema: ConsoleFrameView },
+    },
+    async (c, { body }) => {
+      if (platformApi) throw forbidden("the platform operator manages the frame of this installation", { reason: "platform_operator" });
+      const saved = await writeConsoleFrame(sql, body, { name: actorName(c), tenantId: tid(c) });
+      if (!saved) throw forbidden("the frame is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
+      return c.json(consoleFrameView(readyFrame(saved), true, tid(c)));
+    });
+
   // ----------------------------------------------------------------- audit log
+  // Entries recorded under a former SECRET_KEY are found while it is in SECRET_KEY_PREVIOUS.
+  const subjectKeys = [s.cfg.SECRET_KEY, ...s.cfg.SECRET_KEY_PREVIOUS].map(auditSubjectKey);
   const AuditQuery = z.object({
     limit: z.coerce.number().int().min(1).max(500).default(100),
     cursor: z.string().max(64).optional(),
@@ -504,22 +587,34 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     actorId: z.string().max(64).optional(),
     from: z.iso.datetime({ offset: true }).optional(),
     to: z.iso.datetime({ offset: true }).optional(),
+    q: z.string().trim().min(1).max(200).optional(),
   });
   route(app, {
       method: "get", path: "/v1/admin/audit-log", tag: A, summary: "Audit log of admin changes",
-      description: "Newest first. `action` matches exactly (`widgets.update`) or by resource (`widgets`). Entries cannot be changed or deleted through the API.",
+      description:
+        "Newest first. `action` matches exactly (`widgets.update`) or by resource (`widgets`). Entries cannot be changed or deleted through the API. " +
+        "1.0.55: `q` finds the entries about something by its ID, or by part of its name, title or e-mail address, as it is named now " +
+        "(assistants, sites, sources, playbooks, test sets, actions, MCP servers, people, API keys) or as sent with the change. " +
+        `A search reads at most the ${AUDIT_SEARCH_WINDOW} newest entries the other filters leave: a page may hold fewer than \`limit\` entries, ` +
+        "or none, while `nextCursor` goes on.",
       auth: "admin", query: AuditQuery, response: { status: 200, schema: AuditEventList },
     },
     async (c, { query }) => {
-      const page = await listAudit(sql, tid(c), query);
+      const page = await listAudit(sql, tid(c), query, subjectKeys);
       return c.json({ items: page.items.map(toAuditEvent), nextCursor: page.nextCursor });
     });
 
   // ------------------------------------------------------- privacy and export
   route(app, { method: "delete", path: "/v1/admin/conversations/{id}", tag: A, summary: "Delete a conversation permanently", auth: "admin", response: { status: 204 } },
     async (c) => {
-      const rows = await sql`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} RETURNING id`;
+      const rows = await retryDeletion(sql, () =>
+        sql.begin(async (tx) => {
+          await liftStatementLimit(tx);
+          return tx<GoneRow[]>`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} RETURNING ${GONE_COLUMNS(tx)}`;
+        }),
+      );
       if (!rows.length) throw notFound("conversation");
+      await s.bus.conversationsGone(goneRows(rows));
       return c.body(null, 204);
     });
 
@@ -527,18 +622,48 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "delete", path: "/v1/admin/subjects/{subjectId}", tag: A, summary: "Erase all data of one visitor or user",
       description:
         "Right to erasure: deletes every conversation of the subject (e.g. `user:123` or `anon:...`) across all widgets, and what assistants remember about them. " +
-        "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.52) loses their address and the channel's rows too.",
+        "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.52) loses their address and the channel's rows too; " +
+        "1.0.55: they stay erased (a keyed hash of the address is kept 8 days), so what they sent before, delivered again by the provider, brings nothing back. " +
+        "1.0.55: the erasure queues the `subject.erased` webhook in its own transaction (delivered only once committed) and drops the deliveries, waiting or being sent, that name the subject or one of its conversations (one being sent goes out once, never again).",
       auth: "admin", response: { status: 200, schema: z.object({ deletedConversations: z.number().int(), deletedMemories: z.number().int(), deletedChannelThreads: z.number().int().optional() }) },
     },
     async (c) => {
       const subjectId = param(c, "subjectId");
       const thread = threadOfSubject(subjectId);
-      const [rows, memories, threads] = await sql.begin(async (tx) => [
-        await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
-        await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
-        // Its incoming and outgoing rows go with it (cascade).
-        thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
-      ]);
+      const erase = () => sql.begin(async (tx) => {
+        // A person on a channel (1.0.55): their address is held while they are erased, and stays erased as after the
+        // chat command (channels/erasure.ts): what the provider delivers again does not bring them back.
+        const [person] = thread ? await tx<{ widget_id: string; address: string }[]>`SELECT widget_id, address FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread}` : [];
+        if (person) await lockAddress(tx, person.widget_id, person.address);
+        await liftStatementLimit(tx);
+        // Locked first, in one order (store.ts personAsked): one going on under a new id at this moment (moveIdentity) is
+        // waited for, and the next statement finds it by its id.
+        await tx`SELECT 1 FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} ORDER BY id FOR UPDATE`;
+        const erased = [
+          await tx<(GoneRow & { subject_id: string })[]>`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} RETURNING ${GONE_COLUMNS(tx)}, subject_id`,
+          await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
+          // Its incoming and outgoing rows go with it (cascade).
+          thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
+        ] as const;
+        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect. With every id the
+        // conversations erased had (moveIdentity).
+        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR conversation_id = ANY(${erased[0].map((r) => r.id as string)}))`;
+        // Its links to the other ids of its tab (1.0.55), either way.
+        const ids = [subjectId, ...erased[0].map((r) => r.subject_id as string)];
+        await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ANY(${ids}) OR root_subject_id = ANY(${ids}))`;
+        if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
+        const [conversations, memories, threads] = erased;
+        await emitSubjectErased(tx, tid(c), {
+          subjectId,
+          conversationIds: conversations.map((r) => r.id as string),
+          deletedMemories: memories.length,
+          ...(thread ? { deletedChannelThreads: threads.length } : {}),
+          by: "admin",
+        });
+        return erased;
+      });
+      const [rows, memories, threads] = await retryDeletion(sql, erase);
+      await s.bus.conversationsGone(goneRows(rows));
       return c.json({ deletedConversations: rows.length, deletedMemories: memories.length, ...(thread ? { deletedChannelThreads: threads.length } : {}) });
     });
 
@@ -551,7 +676,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "1.0.47: an answer that offered the visitor a person (the yes/no card) has `handoffProposed: true`. " +
         "1.0.49: `handoffContact`, what the visitor left with the leave-a-contact form (e-mail, phone, message, when); null when none. " +
         "1.0.52: `format=csv` gives a spreadsheet file instead, one row per message with its conversation (UTF-8 with a byte order mark; " +
-        "`separator=semicolon` for spreadsheets that expect `;`); text cells that start like a formula get a leading apostrophe.",
+        "`separator=semicolon` for spreadsheets that expect `;`); text cells that start like a formula get a leading apostrophe. " +
+        "1.0.59: read as the client takes it, so a conversation deleted meanwhile is left out; the file is named after the day in the organization's time zone.",
       auth: "admin", query: ExportQuery,
       response: { status: 200, description: "application/x-ndjson", contentType: "application/x-ndjson", also: [{ contentType: "text/csv" }] },
     },
@@ -561,59 +687,69 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const scope = c.get("actor").widgetScope ?? null;
       const since = new Date(Date.now() - query.days * 86400_000);
       const csv = query.format === "csv";
-      const encoder = new TextEncoder();
-      const stream = new ReadableStream<Uint8Array>({
-        async start(controller) {
-          try {
-            if (csv) controller.enqueue(encoder.encode(`${CSV_BOM}${conversationsCsvHead(query.separator)}${CSV_EOL}`));
-            const cursor = sql<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
+      /** One read of the export, without the pool's statement limit. Between two, while the client reads, no connection is held. */
+      const read = <T>(fn: (tx: TransactionSql<{}>) => Promise<T>) =>
+        sql.begin(async (tx) => {
+          await liftStatementLimit(tx);
+          return fn(tx);
+        });
+      async function* lines(): AsyncGenerator<string, void, void> {
+        if (csv) yield `${CSV_BOM}${conversationsCsvHead(query.separator)}${CSV_EOL}`;
+        // Which conversations, decided once: one that changes while the file is read is neither left out nor given twice.
+        const ids = await read(async (tx) =>
+          (
+            await tx<{ id: string }[]>`
+              SELECT id FROM conversations WHERE tenant_id = ${tenantId}
+                ${query.subjectId ? tx`AND ${ofSubject(tx, tenantId, query.subjectId)}` : tx`AND updated_at >= ${since}`}
+                ${scope ? tx`AND widget_id IN ${scope.length ? tx(scope) : tx`(NULL)`}` : tx``}
+              ORDER BY updated_at DESC, id DESC`
+          ).map((r) => r.id),
+        );
+        for (let at = 0; at < ids.length; at += EXPORT_BATCH) {
+          const some = ids.slice(at, at + EXPORT_BATCH);
+          // One deleted meanwhile is left out.
+          const { batch, msgs } = await read(async (tx) => ({
+            batch: await tx<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
               SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
-              FROM conversations WHERE tenant_id = ${tenantId}
-                ${query.subjectId ? sql`AND subject_id = ${query.subjectId}` : sql`AND updated_at >= ${since}`}
-                ${scope ? sql`AND widget_id IN ${scope.length ? sql(scope) : sql`(NULL)`}` : sql``}
-              ORDER BY updated_at DESC`.cursor(50);
-            for await (const batch of cursor) {
-              const ids = batch.map((b) => b.id);
-              const msgs = await sql<{ conversation_id: string; id: string; role: string; content: string; citations: unknown; feedback: string | null; feedback_comment: string | null; tool_calls: unknown; status: string; author_name: string | null; handoff_proposed: boolean; created_at: Date }[]>`
-                SELECT conversation_id, id, role, content, citations, feedback, feedback_comment, tool_calls, status, author_name, ${proposalMark(sql)}, created_at
-                FROM messages WHERE tenant_id = ${tenantId} AND conversation_id = ANY(${ids}) ORDER BY created_at, id`;
-              const byConv = new Map<string, unknown[]>();
-              for (const m of msgs) {
-                const list = byConv.get(m.conversation_id) ?? [];
-                // author: the person who wrote a reply from the inbox; null for the assistant's answers and the visitor's messages.
-                // handoffProposed (1.0.47): the answer offered the visitor a person (the card), so an empty one reads as what it was.
-                list.push({
-                  id: m.id, role: m.role, content: m.content, citations: m.citations, feedback: m.feedback, feedbackComment: m.feedback_comment, tools: m.tool_calls, status: m.status,
-                  author: m.author_name ? { type: "human", name: m.author_name } : null, ...(m.handoff_proposed ? { handoffProposed: true } : {}), createdAt: iso(m.created_at),
-                });
-                byConv.set(m.conversation_id, list);
-              }
-              for (const b of batch) {
-                // The acknowledgement of the widget's privacy notice: when, and which version of the notice (null: none).
-                const line = {
-                  id: b.id, widgetId: b.widget_id, assistantId: b.assistant_id, subjectId: b.subject_id, subjectKind: b.subject_kind, title: b.title,
-                  // What the visitor left with the leave-a-contact form (1.0.49), as the Inbox shows it; null: none.
-                  handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
-                  createdAt: iso(b.created_at), updatedAt: iso(b.updated_at), messages: byConv.get(b.id) ?? [],
-                };
-                if (!csv) controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
-                else {
-                  const rows = conversationCsvRows(line as ExportedConversation, query.separator);
-                  if (rows.length) controller.enqueue(encoder.encode(`${rows.join(CSV_EOL)}${CSV_EOL}`));
-                }
-              }
-            }
-            controller.close();
-          } catch (err) {
-            s.log.error({ err }, "export failed");
-            controller.error(err);
+              FROM conversations WHERE tenant_id = ${tenantId} AND id = ANY(${some}) ORDER BY array_position(${some}::text[], id)`,
+            msgs: await tx<{ conversation_id: string; id: string; role: string; content: string; citations: unknown; feedback: string | null; feedback_comment: string | null; tool_calls: { name: string; isError: boolean; declined?: true; outcome?: string }[]; status: string; author_name: string | null; handoff_proposed: boolean; created_at: Date }[]>`
+              SELECT conversation_id, id, role, content, citations, feedback, feedback_comment, tool_calls, status, author_name, ${proposalMark(tx)}, created_at
+              FROM messages WHERE tenant_id = ${tenantId} AND conversation_id = ANY(${some}) ORDER BY created_at, id`,
+          }));
+          const byConv = new Map<string, unknown[]>();
+          for (const m of msgs) {
+            const list = byConv.get(m.conversation_id) ?? [];
+            // author: the person who wrote a reply from the inbox; null for the assistant's answers and the visitor's messages.
+            // handoffProposed (1.0.47): the answer offered the visitor a person (the card), so an empty one reads as what it was.
+            list.push({
+              id: m.id, role: m.role, content: m.content, citations: m.citations, feedback: m.feedback, feedbackComment: m.feedback_comment, tools: callsForOthers(m.tool_calls), status: m.status,
+              author: m.author_name ? { type: "human", name: m.author_name } : null, ...(m.handoff_proposed ? { handoffProposed: true } : {}), createdAt: iso(m.created_at),
+            });
+            byConv.set(m.conversation_id, list);
           }
-        },
-      });
+          for (const b of batch) {
+            // The acknowledgement of the widget's privacy notice: when, and which version of the notice (null: none).
+            const line = {
+              id: b.id, widgetId: b.widget_id, assistantId: b.assistant_id, subjectId: b.subject_id, subjectKind: b.subject_kind, title: b.title,
+              // What the visitor left with the leave-a-contact form (1.0.49), as the Inbox shows it; null: none.
+              handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
+              createdAt: iso(b.created_at), updatedAt: iso(b.updated_at), messages: byConv.get(b.id) ?? [],
+            };
+            if (!csv) yield `${JSON.stringify(line)}\n`;
+            else {
+              const rows = conversationCsvRows(line as ExportedConversation, query.separator);
+              if (rows.length) yield `${rows.join(CSV_EOL)}${CSV_EOL}`;
+            }
+          }
+        }
+      }
+      // The day in the file's name is the organization's.
+      const day = todayIn(await teamTimeZone(sql, tenantId));
+      const stream = pulledStream(lines(), (err) => s.log.error({ err }, "export failed"));
       return new Response(stream, {
         headers: {
           "content-type": csv ? "text/csv; charset=utf-8; header=present" : "application/x-ndjson; charset=utf-8",
-          "content-disposition": `attachment; filename="conversations-${new Date().toISOString().slice(0, 10)}.${csv ? "csv" : "ndjson"}"`,
+          "content-disposition": `attachment; filename="conversations-${day}.${csv ? "csv" : "ndjson"}"`,
           "cache-control": "no-store",
         },
       });
@@ -645,7 +781,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
    */
   const topicReportFor = (c: Context<AppEnv>, r: Parameters<typeof toTopicReport>[0]): TopicReport => {
     const report = toTopicReport(r);
-    if (canReadQuotes(c.get("actor").role, c.get("actor").widgetScope)) return report;
+    if (canReadQuotes(c.get("actor"))) return report;
     const topics = report.topics.map((t) => ({ ...t, examples: [], ...(t.namedBy === "model" ? {} : { name: "", suggestion: null }) }));
     return { ...report, topics, error: null, quotesWithheld: true };
   };
@@ -679,11 +815,16 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "Conversations, resolved by the assistant, handoffs, unanswered questions and ratings for the last `days` calendar days " +
         "(today included) in time zone `tz` (an IANA name such as Europe/Rome; default UTC; 400 for a UTC offset), the same counts for the period before, " +
         "a daily series and what needs a person. " +
-        "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay.",
+        "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay. " +
+        "`attention.nobodyAlerted` (1.0.56), for those who manage people: a request for a person made now, within the operator hours, would be, with the console closed, " +
+        "heard by nobody: no device of those who answer gets alerts, no enabled webhook takes `handoff.requested`, and no e-mail goes to the office or as a reminder (or the mail server does not work).",
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: Overview },
     },
-    async (c, { query }) =>
-      c.json(await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null)));
+    async (c, { query }) => {
+      const o = await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null, s.secretsKey);
+      const nobody = toldOfAlerts(c.get("actor")) ? await nobodyAlerted({ sql, cfg: s.cfg, key: s.secretsKey, log: s.log, mailer: s.mailer }, tid(c)) : null;
+      return c.json(nobody === null ? o : { ...o, attention: { ...o.attention, nobodyAlerted: nobody } });
+    });
 
   route(app, {
       method: "get", path: "/v1/admin/capacity", tag: A, summary: "Health and forecast",
@@ -738,7 +879,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const to = new Date();
       const from = new Date(to.getTime() - query.days * 86400_000);
       const norm = sql`lower(regexp_replace(btrim(m.content), '\\s+', ' ', 'g'))`;
-      const searchNorm = sql`lower(regexp_replace(btrim(x.query), '\s+', ' ', 'g'))`;
+      const searchNorm = sql`lower(regexp_replace(btrim(x.query), '\\s+', ' ', 'g'))`;
       // One site or assistant, and never more than the person's sites: every count and list below goes through these.
       const scope = c.get("actor").widgetScope ?? null;
       const sites = query.widgetId ? (scope && !scope.includes(query.widgetId) ? [] : [query.widgetId]) : scope;
@@ -751,12 +892,14 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         narrowed ? sql` AND ${col} IN (SELECT id FROM conversations WHERE tenant_id = ${tenantId}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)})` : sql``;
       // Visitors' own words only for roles that may read conversations: the other lists are not even read. The lists
       // are limited to the person's sites like the counts, so people limited to some sites may read them too.
-      const quotes = canReadQuotes(c.get("actor").role);
+      const quotes = can(c.get("actor"), "conversations:read");
       const none = async (): Promise<never[]> => [];
       // A few at a time: the console shares the connection pool with visitors.
       const [counts, top, gaps, down, tools, guards, resolution, searchCounts, searchGaps] = await fewAtATime(REPORT_QUERY_WIDTH, [
-        () => sql<{ conversations: string; questions: string; unanswered: string; handoffs: string; up: string; down: string }[]>`
+        () => sql<{ conversations: string; questions: string; unanswered: string; handoffs: string; up: string; down: string; gaps: number }[]>`
           SELECT
+            (SELECT count(DISTINCT ${norm}) FROM runs r JOIN messages m ON m.id = r.user_message_id
+               WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)})::int AS gaps,
             (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS conversations,
             (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${countedRun(sql)}${ofConv(sql`r.conversation_id`)}) AS questions,
             (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}) AS unanswered,
@@ -767,13 +910,14 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last
           FROM messages m WHERE m.tenant_id = ${tenantId} AND m.role = 'user' AND m.created_at >= ${from}${ofConv(sql`m.conversation_id`)}
           GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT 20`,
-        !quotes ? none : () => sql<{ question: string; count: string; last: Date }[]>`
-          SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last
-          FROM runs r JOIN messages m ON m.id = r.user_message_id
+        !quotes ? none : () => sql<{ question: string; count: string; last: Date; assistants: string[] }[]>`
+          SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last, array_agg(DISTINCT cv.assistant_id) AS assistants
+          FROM runs r JOIN messages m ON m.id = r.user_message_id JOIN conversations cv ON cv.id = r.conversation_id
           WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}
-          GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT 20`,
-        !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null }[]>`
+          GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT ${GAPS_CHECKED}`,
+        !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null; assistant_id: string }[]>`
           SELECT a.conversation_id, a.id, a.content AS answer, a.feedback_comment AS comment, a.created_at,
+            (SELECT cv.assistant_id FROM conversations cv WHERE cv.id = a.conversation_id) AS assistant_id,
             (SELECT q.content FROM messages q WHERE q.conversation_id = a.conversation_id AND q.role = 'user'
                AND (q.created_at, q.id) < (a.created_at, a.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question
           FROM messages a WHERE a.tenant_id = ${tenantId} AND a.feedback = 'down' AND a.created_at >= ${from}${ofConv(sql`a.conversation_id`)}
@@ -810,6 +954,11 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           FROM searches x WHERE x.tenant_id = ${tenantId} AND x.created_at >= ${from} AND x.result_count = 0${siteIn(sql`x.widget_id`)}${assistantIs(sql`x.assistant_id`)}
           GROUP BY ${searchNorm} ORDER BY count(*) DESC, max(x.created_at) DESC LIMIT 20`,
       ]);
+      // Gaps and rated replies a verified answer was saved for since (1.0.55): moved out of the open list, marked corrected.
+      const [gapAnswers, fixedReplies] = await Promise.all([
+        answeredGaps(sql, tenantId, gaps.map((r) => ({ question: r.question, lastAskedAt: r.last, assistantIds: r.assistants }))),
+        correctedReplies(sql, tenantId, down.map((r) => ({ id: r.id, question: r.question, createdAt: r.created_at, assistantId: r.assistant_id }))),
+      ]);
       const k = counts[0]!;
       const rs = resolution[0]!;
       const sc = searchCounts[0]!;
@@ -826,8 +975,31 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         feedbackDown: dn,
         satisfaction: up + dn ? up / (up + dn) : null,
         topQuestions: top.map((r) => ({ question: r.question, count: Number(r.count), lastAskedAt: iso(r.last) })),
-        knowledgeGaps: gaps.map((r) => ({ question: r.question, count: Number(r.count), lastAskedAt: iso(r.last) })),
-        downvoted: down.map((r) => ({ conversationId: r.conversation_id, messageId: r.id, question: r.question ?? "", answer: r.answer, comment: r.comment, createdAt: iso(r.created_at) })),
+        knowledgeGaps: shownGaps(
+          gaps.map((r, i) => ({
+            question: r.question,
+            count: Number(r.count),
+            lastAskedAt: iso(r.last),
+            ...(questionHash(r.question) ? { gapKey: questionHash(r.question)! } : {}),
+            assistantIds: r.assistants,
+            ...(gapAnswers[i] ? { answer: gapAnswers[i] } : {}),
+          })),
+        ),
+        // Without the list (quotes withheld) nothing was checked: every gap counts as open.
+        knowledgeGapsOpen: Math.max(0, k.gaps - gapAnswers.filter(Boolean).length),
+        downvoted: down.map((r) => {
+          const corrected = fixedReplies.find((x) => x.messageId === r.id);
+          return {
+            conversationId: r.conversation_id,
+            messageId: r.id,
+            ...(r.assistant_id ? { assistantId: r.assistant_id } : {}),
+            question: r.question ?? "",
+            answer: r.answer,
+            comment: r.comment,
+            createdAt: iso(r.created_at),
+            ...(corrected ? { corrected: { sourceId: corrected.sourceId, answerId: corrected.answerId, at: corrected.at } } : {}),
+          };
+        }),
         tools: tools.map((r) => ({ name: r.name, calls: Number(r.calls), errors: Number(r.errors) })),
         guardrails: guards.map((r) => ({ kind: r.kind, count: Number(r.count) })),
         resolution: {

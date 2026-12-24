@@ -1,29 +1,30 @@
 /**
  * Add a source, or change one (views/knowledge.js sourceForm and sourceEdit). C07: the address first, with the name
- * taken from it until the person writes one; who may read it as a choice of every visitor, signed-in visitors or some
- * access groups; the update interval in words. A save someone else's save overtook (409 `changed`) keeps what was
+ * taken from it until the person writes one; who may read it as a choice of everyone, anyone signed in or only these
+ * groups; the update interval in words. A save someone else's save overtook (409 `changed`) keeps what was
  * typed and offers to reload the source with this person's changes put back on it.
  */
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { SOURCE_DESCRIPTION_MAX, SOURCE_MAX_PAGES, type KnowledgeSource } from "@m-ai-a/protocol";
-import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
-import { Field, FieldDescription, FieldError, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
-import { Input } from "@m-ai-a/ui/components/input";
+import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Info } from "lucide-react";
+import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords } from "../../shell/ErrorNotice";
+import { LongText } from "../../shell/LongText";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { useKnowledgeRights } from "./rights";
-import { AreaField, fieldId, focusRefused, labelsIn, refusedOf, SelectField, TextField, type Refused } from "./fields";
-import { ApiSettings, FeedSettings } from "./SourceSettings";
+import { ANSWERS_FIRST } from "./answers/words";
+import { Advanced, FORM_STACK, FormRow, Note } from "../../shell/form";
+import { AreaField, fieldId, focusRefused, labelsIn, refusedOf, SelectField, TextField, type Refused } from "../../shell/formFields";
+import { ApiAdvanced, ApiSettings, FeedAdvanced, FeedSettings, isBasicPath } from "./SourceSettings";
 import {
   changed,
   createBody,
@@ -63,6 +64,11 @@ export function SourceDialog({
   const [named, setNamed] = React.useState(editing);
   const [headersWrong, setHeadersWrong] = React.useState(false);
   const [reloaded, setReloaded] = React.useState(false);
+  /** Test pressed with no address (counted): said on the URL field, which then takes the focus. */
+  const [noUrl, setNoUrl] = React.useState(0);
+  React.useEffect(() => {
+    if (noUrl) document.getElementById(fieldId(FORM, "url"))?.focus();
+  }, [noUrl]);
   /** The form's own names of its fields, read when a save is refused, for the sentences about them. */
   const [labels, setLabels] = React.useState<Record<string, string>>({});
   const content = React.useRef<HTMLDivElement>(null);
@@ -95,6 +101,8 @@ export function SourceDialog({
   const refusal = save.error && !(save.error instanceof HeadersError) ? save.error : null;
   const words = refusal ? errorWords({ t, lang }, refusal, labels) : null;
   const refused: Refused = refusedOf(words);
+  /** A refused value under «Impostazioni avanzate» opens it, so it can be read and focused. */
+  const deep = [...refused.keys()].some((p) => !isBasicPath(p));
 
   // Once the refused values are marked, the first one takes focus and reads its sentence.
   React.useEffect(() => {
@@ -125,27 +133,43 @@ export function SourceDialog({
   };
 
   const close = () => guard.leave(onClose);
+  // What the kind chosen is, in one line under it, never with «?»; how its address is read is the address's «?», which
+  // every kind with an address has (docs/console-texts.md rules 2 and 3): «?» did not come and go as the kind changed.
   const typeHints: Partial<Record<SourceType, string>> = {
     manual: t("Upload files or push documents through the API after adding the source."),
-    answers: t("Questions with the answer your team checked. Assistants follow them over other sources."),
-    api: t("The address of a JSON API (GET). Each item of the list it returns becomes a document; items removed from the API are removed here at the next sync."),
-    suggestions: t(
-      "The address of a JSON list of suggested questions, such as a portal's most searched pages. Its items are never searched: an assistant shows them under Suggested questions, Also show, when its sources answer them.",
-    ),
+    answers: t(ANSWERS_FIRST),
+    api: t("Each item of a JSON list becomes a document."),
+    suggestions: t("Questions offered to visitors, never searched."),
   };
-  const urlPlaceholder = api_ ? "https://example.com/api/v1/news" : feed ? "https://example.com/api/content-feed/v1/ricerche_popolari" : "https://example.com/help/";
-  const wide = api_ || feed;
+  // One sample for every type, whole with room to spare on a phone with large text (390 px at 125 %, the window the
+  // whole screen there): «example.org» is as reserved as «example.com» (RFC 2606) and narrower; a path («/api») did
+  // not fit after «e.g.». The type's hint says what the address must answer.
+  const urlPlaceholder = "https://example.org";
+  const urlHint: Partial<Record<SourceType, [string, string]>> = {
+    website: [t("The start page: links are followed on the same site, under its folder."), t("Pages that robots.txt excludes are skipped.")],
+    sitemap: [t("A sitemap.xml or llms.txt file."), t("Every page the file lists is read, up to Max pages. A sitemap index is read through the sitemap files it lists.")],
+    api: [t("An address that answers a GET request with JSON."), t("Items removed from the API are removed here at the next sync.")],
+    suggestions: [
+      t("At most the first 100 items of the list are read."),
+      `${t("A JSON list, such as a portal's most searched pages. An assistant shows its items under Suggested questions, Also show, while its sources answer them.")} ${t("A feed that fails or returns an empty list keeps its last items for 7 days.")}`,
+    ],
+  };
+  const sync = syncChoices({ t, lang }, form.sync, feed);
 
   return (
     <>
       <Dialog open onOpenChange={(o) => o || close()}>
-        <DialogContent onCloseAutoFocus={onCloseAutoFocus} className={wide ? "sm:max-w-3xl" : "sm:max-w-xl"}>
+        {/* A long form: the whole screen on a phone, as the verified answer's; one width for every type, so nothing
+            jumps when the type changes, wide enough for the API's fields side by side. */}
+        <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{source ? t("Edit {0}", source.name) : t("Add knowledge")}</DialogTitle>
+            <DialogTitle>
+              <LongText>{source ? t("Edit {0}", source.name) : t("Add knowledge")}</LongText>
+            </DialogTitle>
             <DialogDescription>{source ? t("Changes apply from the next sync; access applies at once.") : t("A website, a sitemap, an API, files or answers your team writes.")}</DialogDescription>
           </DialogHeader>
           <div ref={content}>
-            <form id="source-form" className="flex flex-col gap-5" onSubmit={submit}>
+            <form id="source-form" className={FORM_STACK} onSubmit={submit}>
               {editing ? null : (
                 <SelectField
                   form={FORM}
@@ -155,21 +179,15 @@ export function SourceDialog({
                   onChange={(v) => setForm((f) => withType(f, v))}
                   options={SOURCE_TYPES.map(([v, l]) => [v, t(l), readsWithHeaders(v) && !rights.editApi] as const)}
                   aria-describedby={rights.editApi ? undefined : "source-api-note"}
+                  hint={typeHints[type]}
                   refused={refused}
                 />
               )}
               {editing || rights.editApi ? null : (
                 <p id="source-api-note" className="text-sm text-muted-foreground">
-                  {t("API (JSON) sources keep the credentials of another service, which the server then calls: only the Owner and Admin roles can add, change or test them.")}{" "}
-                  {t("The same holds for feeds of suggested questions, whose items every visitor sees.")}
+                  {t("API sources and feeds: only Owners and Admins can add, change or test them.")}
                 </p>
               )}
-              {!editing && typeHints[type] ? (
-                <Alert>
-                  <Info />
-                  <AlertDescription>{typeHints[type]}</AlertDescription>
-                </Alert>
-              ) : null}
               {pushed ? null : (
                 <TextField
                   form={FORM}
@@ -178,16 +196,13 @@ export function SourceDialog({
                   type="url"
                   required
                   maxLength={2048}
-                  placeholder={urlPlaceholder}
+                  placeholder={t("e.g. {0}", urlPlaceholder)}
                   autoFocus={!editing}
                   value={form.url}
                   onChange={(url) => set(named ? { url } : { url, name: nameFromAddress(url) })}
-                  hint={
-                    api_ || feed
-                      ? undefined
-                      : t("Website: the start page; links are followed on the same site under its folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt.")
-                  }
-                  refused={refused}
+                  hint={urlHint[type]?.[0]}
+                  more={urlHint[type]?.[1]}
+                  refused={noUrl && !form.url.trim() ? new Map(refused).set("url", t("Write the URL to test.")) : refused}
                 />
               )}
               <TextField
@@ -196,7 +211,7 @@ export function SourceDialog({
                 label={t("Name")}
                 required
                 maxLength={200}
-                placeholder={t("Help center")}
+                placeholder={t("e.g. {0}", t("Help center"))}
                 autoFocus={!editing && pushed}
                 value={form.name}
                 onChange={(name) => {
@@ -210,7 +225,7 @@ export function SourceDialog({
                 <AreaField
                   form={FORM}
                   path="description"
-                  label={t("Description")}
+                  label={t("Description (optional)")}
                   rows={2}
                   maxLength={SOURCE_DESCRIPTION_MAX}
                   dir="auto"
@@ -221,7 +236,7 @@ export function SourceDialog({
                   refused={refused}
                 />
               )}
-              {feed ? null : <AccessField form={form} set={set} editing={editing} refused={refused} />}
+              {feed ? null : <AccessField form={form} opened={opened} set={set} editing={editing} refused={refused} />}
               {api_ ? (
                 <ApiSettings
                   form={FORM}
@@ -231,6 +246,7 @@ export function SourceDialog({
                   currentUrl={form.url}
                   headersWrong={headersWrong}
                   refused={refused}
+                  onNoUrl={() => setNoUrl((n) => n + 1)}
                 />
               ) : null}
               {feed ? (
@@ -242,34 +258,41 @@ export function SourceDialog({
                   currentUrl={form.url}
                   headersWrong={headersWrong}
                   refused={refused}
+                  onNoUrl={() => setNoUrl((n) => n + 1)}
                 />
               ) : null}
+              {/* What every crawled source has, then what an API or a feed has, with a good default: the same place
+                  for every type. */}
               {pushed ? null : (
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <TextField
-                    form={FORM}
-                    path="maxPages"
-                    label={api_ || feed ? t("Max items") : t("Max pages")}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={feed ? 100 : SOURCE_MAX_PAGES}
-                    step={1}
-                    required
-                    value={form.maxPages}
-                    onChange={(maxPages) => set({ maxPages })}
-                    refused={refused}
-                  />
-                  <SelectField
-                    form={FORM}
-                    path="syncIntervalHours"
-                    label={t("Keep in sync")}
-                    value={form.sync}
-                    onChange={(sync) => set({ sync })}
-                    options={syncChoices({ t, lang }, form.sync, feed)}
-                    refused={refused}
-                  />
-                </div>
+                <Advanced refused={deep}>
+                  <FormRow whole={sync.map(([, l]) => l)}>
+                    <TextField
+                      form={FORM}
+                      path="maxPages"
+                      label={api_ || feed ? t("Max items") : t("Max pages")}
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={feed ? 100 : SOURCE_MAX_PAGES}
+                      step={1}
+                      required
+                      value={form.maxPages}
+                      onChange={(maxPages) => set({ maxPages })}
+                      refused={refused}
+                    />
+                    <SelectField
+                      form={FORM}
+                      path="syncIntervalHours"
+                      label={t("Keep in sync")}
+                      value={form.sync}
+                      onChange={(sync) => set({ sync })}
+                      options={sync}
+                      refused={refused}
+                    />
+                  </FormRow>
+                  {api_ ? <ApiAdvanced form={FORM} value={form.api} onChange={(a) => set({ api: a })} refused={refused} /> : null}
+                  {feed ? <FeedAdvanced form={FORM} value={form.feed} onChange={(fd) => set({ feed: fd })} refused={refused} /> : null}
+                </Advanced>
               )}
             </form>
           </div>
@@ -280,16 +303,22 @@ export function SourceDialog({
           ) : null}
           {refusal && words ? (
             changedMeanwhile(refusal) ? (
-              <div className="flex flex-col items-start gap-2">
+              <div ref={intoView} className="flex flex-col items-start gap-2">
                 <ErrorNotice error={refusal} />
                 <Button type="button" variant="outline" disabled={reload.isPending} onClick={() => reload.mutate()}>
                   {reload.isPending ? <Spinner aria-hidden="true" /> : null}
                   {t("Reload and keep my changes")}
                 </Button>
-                {reload.isError ? <ErrorNotice error={reload.error} /> : null}
+                {reload.isError ? (
+                  <div ref={intoView}>
+                    <ErrorNotice error={reload.error} />
+                  </div>
+                ) : null}
               </div>
             ) : (
-              <ErrorNotice error={refusal} labels={labels} />
+              <div ref={intoView}>
+                <ErrorNotice error={refusal} labels={labels} />
+              </div>
             )
           ) : null}
           <DialogFooter>
@@ -311,23 +340,36 @@ export function SourceDialog({
 /** Headers typed that are not a JSON object of texts: shown on the field, nothing is sent. */
 class HeadersError extends Error {}
 
-/** Who may read a source (C07): every visitor, signed-in visitors only, or the access groups written. */
-function AccessField({ form, set, editing, refused }: { form: SourceForm; set: (p: Partial<SourceForm>) => void; editing: boolean; refused: Refused }) {
+/** Who may read a source (C07), in the glossary's words (docs/console-texts.md rule 8), as the classic console says it. */
+function AccessField({
+  form,
+  opened,
+  set,
+  editing,
+  refused,
+}: {
+  form: SourceForm;
+  opened: SourceForm;
+  set: (p: Partial<SourceForm>) => void;
+  editing: boolean;
+  refused: Refused;
+}) {
   const { t } = useI18n();
-  const groupsId = fieldId(FORM, "access");
   const error = [...refused].find(([p]) => p === "access" || p.startsWith("access."))?.[1];
+  // Changed on a saved source: it applies to its stored documents at once, said where the person decides (rule 6).
+  const changing = editing && (form.access !== opened.access || (form.access === "groups" && form.groups !== opened.groups));
   return (
-    <FieldSet>
+    <FieldSet className={FORM_STACK}>
       <FieldLegend variant="label">{t("Who can read it")}</FieldLegend>
-      <RadioGroup value={form.access} onValueChange={(v) => set({ access: v as SourceForm["access"] })} aria-describedby={editing ? "source-access-hint" : undefined}>
+      <RadioGroup value={form.access} onValueChange={(v) => set({ access: v as SourceForm["access"] })} aria-describedby={changing ? "source-access-note" : undefined}>
         {(
           [
-            ["public", t("Every visitor")],
-            ["users", t("Signed-in visitors only")],
-            ["groups", t("Only some access groups")],
+            ["public", t("Everyone")],
+            ["users", t("Anyone signed in")],
+            ["groups", t("Only these groups")],
           ] as const
         ).map(([v, label]) => (
-          <div key={v} className="flex items-center gap-2">
+          <div key={v} className="touch-option flex items-center gap-2">
             <RadioGroupItem id={`source-access-${v}`} value={v} />
             <Label variant="option" htmlFor={`source-access-${v}`}>
               {label}
@@ -336,31 +378,21 @@ function AccessField({ form, set, editing, refused }: { form: SourceForm; set: (
         ))}
       </RadioGroup>
       {form.access === "groups" ? (
-        <Field data-invalid={error ? true : undefined}>
-          <Label htmlFor={groupsId}>{t("Access groups")}</Label>
-          <Input
-            id={groupsId}
-            name="access"
-            required
-            value={form.groups}
-            onChange={(e) => set({ groups: e.target.value })}
-            aria-describedby={error ? `${groupsId}-hint ${groupsId}-error` : `${groupsId}-hint`}
-            aria-invalid={error ? true : undefined}
-            placeholder="staff, hr"
-          />
-          <FieldDescription id={`${groupsId}-hint`}>
-            {t("Comma-separated. People see it when their sign-in lists one of these groups; public and users work here too.")}
-          </FieldDescription>
-          {error ? (
-            <FieldError id={`${groupsId}-error`} role={undefined}>
-              {error}
-            </FieldError>
-          ) : null}
-        </Field>
+        <TextField
+          form={FORM}
+          path="access"
+          label={t("Access groups")}
+          required
+          spellCheck={false}
+          placeholder={t("e.g. {0}", "staff, hr")}
+          value={form.groups}
+          onChange={(groups) => set({ groups })}
+          hint={t("Comma-separated.")}
+          more={t("People see it when their sign-in lists one of these groups; public and users work here too.")}
+          refused={error ? new Map([["access", error]]) : undefined}
+        />
       ) : null}
-      {editing ? (
-        <FieldDescription id="source-access-hint">{t("Changing who can read it applies to all stored documents immediately.")}</FieldDescription>
-      ) : null}
+      {changing ? <Note id="source-access-note">{t("Changing who can read it applies to all stored documents immediately.")}</Note> : null}
     </FieldSet>
   );
 }

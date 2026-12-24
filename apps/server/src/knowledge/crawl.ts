@@ -39,7 +39,7 @@ export function parseRobots(txt: string): Robots {
   let lastWasAgent = false;
   for (const raw of txt.split(/\r?\n/)) {
     const line = raw.replace(/#.*/, "").trim();
-    const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(line);
+    const m = /^([a-z-]+)\s*:\s*(?!\s)(.*)$/i.exec(line);
     if (!m) continue;
     const key = m[1]!.toLowerCase();
     const value = m[2]!.trim();
@@ -104,13 +104,61 @@ export function robotsRuleMatches(rule: string, path: string): boolean {
   return anchored ? path.length - tail.length >= at && path.endsWith(tail) : path.indexOf(tail, at) >= 0;
 }
 
-/** Longest matching rule wins; Allow wins a tie (RFC 9309). */
+/** Each site's rules once, the longest first and Allow before a Disallow of the same length; `searched`: the characters of those with a `*`. */
+interface OrderedRules {
+  rules: { rule: string; allow: boolean }[];
+  searched: number;
+}
+const ORDERED = new WeakMap<Robots, OrderedRules>();
+function orderedRules(robots: Robots): OrderedRules {
+  let ordered = ORDERED.get(robots);
+  if (!ordered) {
+    const of = (list: string[], allow: boolean) => [...new Set(list)].map((rule) => ({ rule, allow }));
+    // The sort keeps the order of rules of one length.
+    const rules = [...of(robots.allow, true), ...of(robots.disallow, false)].sort((a, b) => b.rule.length - a.rule.length);
+    ordered = { rules, searched: rules.reduce((n, r) => (r.rule.includes("*") ? n + r.rule.length : n), 0) };
+    ORDERED.set(robots, ordered);
+  }
+  return ordered;
+}
+
+/**
+ * Comparisons of characters at most to match one address: the characters of the rules with a `*` times those of the
+ * address, as each part of a rule may be tried at each place. 50 KiB of such rules leave room for an address of 7,800
+ * characters, a whole file of them for one of 760; past it the address counts as closed, since leaving a rule out may
+ * only forbid more.
+ */
+export const ROBOTS_MATCH_MAX = 400_000_000;
+
+/** Longest matching rule wins; Allow wins a tie (RFC 9309). A path no rule matches is allowed. */
 export function robotsAllows(robots: Robots, pathAndQuery: string): boolean {
-  let best = -1;
-  let allowed = true;
-  for (const r of robots.disallow) if (r.length > best && robotsRuleMatches(r, pathAndQuery)) [best, allowed] = [r.length, false];
-  for (const r of robots.allow) if (r.length >= best && robotsRuleMatches(r, pathAndQuery)) [best, allowed] = [r.length, true];
-  return allowed;
+  const { rules, searched } = orderedRules(robots);
+  if (searched * pathAndQuery.length > ROBOTS_MATCH_MAX) return false;
+  return rules.find((r) => robotsRuleMatches(r.rule, pathAndQuery))?.allow ?? true;
+}
+
+/**
+ * For a long loop: a function that gives a promise to wait for when the loop has worked for `ms` since the last one
+ * (the event loop's turn), else null.
+ */
+export function pauses(ms = 20): () => Promise<void> | null {
+  let since = performance.now();
+  return () => {
+    if (performance.now() - since < ms) return null;
+    return new Promise((resolve) =>
+      setImmediate(() => {
+        since = performance.now();
+        resolve();
+      }),
+    );
+  };
+}
+
+/** Takes the query parameters whose name fits `names` out of an address; one without any keeps its exact spelling. */
+export function dropParams(u: URL, names: RegExp): void {
+  const params = [...u.searchParams];
+  const kept = params.filter(([k]) => !names.test(k));
+  if (kept.length < params.length) u.search = new URLSearchParams(kept).toString();
 }
 
 /** One spelling per page: no fragment, no tracking parameters. Null for non-web links. */
@@ -123,7 +171,7 @@ export function normalizeUrl(href: string, base?: string): string | null {
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return null;
   u.hash = "";
-  for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
+  dropParams(u, TRACKING);
   return u.toString();
 }
 
@@ -248,26 +296,37 @@ export async function crawl(
 ): Promise<{ visited: number; more: boolean }> {
   const concurrency = o.concurrency ?? 4;
   const queued = new Set<string>();
+  const pause = pauses();
   /** The addresses of `urls` not queued yet that the crawl may visit, in order; at most 5 times maxPages are kept. */
-  const enqueue = (urls: (string | null)[]): string[] => {
+  const enqueue = async (urls: (string | null)[]): Promise<string[]> => {
     const level: string[] = [];
     for (const u of urls) {
+      const turn = pause();
+      if (turn) await turn;
       if (!u || queued.has(u) || queued.size >= o.maxPages * 5 || !o.accept(u)) continue;
       queued.add(u);
       level.push(u);
     }
     return level;
   };
-  let level = enqueue(seeds.map((s) => normalizeUrl(s)));
+  let level = await enqueue(seeds.map((s) => normalizeUrl(s)));
   let visited = 0;
   while (level.length) {
     const batch = level.slice(0, o.maxPages - visited);
     const links = await visitAll(batch, concurrency, visit);
     visited += batch.length;
     if (batch.length < level.length) return { visited, more: true };
+    const found = new Set<string>();
+    for (const [i, url] of batch.entries()) {
+      for (const l of links[i]!) {
+        const turn = pause();
+        if (turn) await turn;
+        const u = normalizeUrl(l, url);
+        if (u) found.add(u);
+      }
+    }
     // Code-unit order, the same on every server whatever its locale.
-    const found = [...new Set(batch.flatMap((url, i) => links[i]!.map((l) => normalizeUrl(l, url))))].filter((u): u is string => !!u).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    level = enqueue(found);
+    level = await enqueue([...found].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     if (visited >= o.maxPages) return { visited, more: level.length > 0 };
   }
   return { visited, more: false };

@@ -354,7 +354,7 @@ describe.skipIf(!DB)("a private assistant's helper alias that can no longer be c
 
     // Topic analysis on `fast`, saved with another address (so tried again) and approved again for it (a move drops the
     // approval): refused while grouping, no suggestion reaches `standard`.
-    await call("PATCH", `/v1/admin/model-connections/${gpu.id}`, { origin: false, body: { baseUrl: "http://localhost:8867/v1", trustedPrivate: true } });
+    await call("PATCH", `/v1/admin/model-connections/${gpu.id}`, { origin: false, body: { baseUrl: "http://localhost:8867/v1", trustedPrivate: true, expectedApiKeyVersion: gpu.apiKeyVersion, expectedTrustedPrivate: gpu.trustedPrivate } });
     expect(await problems("fast")).toEqual([]);
     const report = await call("POST", "/v1/admin/insights/topics", { origin: false, body: { days: 7 } });
     for (let i = 0; i < 20 && (await worker.tick()); i++);

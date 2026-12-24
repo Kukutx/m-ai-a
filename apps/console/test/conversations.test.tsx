@@ -12,9 +12,9 @@ import { CATALOGS } from "../src/i18n";
 import { blob, isPicture } from "../src/session/api";
 import { Attachments } from "../src/pages/conversations/Attachments";
 import { tracesByMessage } from "../src/pages/conversations/Transcript";
-import { forgetConversation, withoutConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
+import { forgetConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
 import { formats } from "../src/format";
-import { activitySince, answerState, attachmentName, correction, handedOver, loadedText, offeredPerson, waitState } from "../src/pages/conversations/conversationText";
+import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, answerState, attachmentName, correction, exportDays, handedOver, inboxTab, loadedText, offeredPerson, requestState, visitorKind, waitState } from "../src/pages/conversations/conversationText";
 import { actionName } from "../src/words";
 
 const t = (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i: string) => String(a[Number(i)]));
@@ -119,11 +119,31 @@ describe("conversations in words", () => {
   const conv = (over: Partial<AdminConversation>): AdminConversation =>
     ({ id: "c", assistantId: "a", widgetId: "w", subjectId: "s", subjectKind: "anonymous", title: null, messageCount: 1, createdAt: "", updatedAt: "", ...over }) as AdminConversation;
 
-  it("says how many loaded conversations the period shows, in the number the loaded ones take", () => {
+  it("says how many loaded conversations the period shows, the noun in its language's number, and how to search older ones", () => {
     const italian = { t: makeT("it", CATALOGS), lang: "it" as const };
-    expect(loadedText(italian, formats("it"), 0, 1)).toBe("0 di 1 conversazione caricata.");
-    expect(loadedText(italian, formats("it"), 1234, 12345)).toBe("1234 delle 12.345 conversazioni caricate.");
-    expect(loadedText({ t, lang: "en" }, formats("en"), 1, 1)).toBe("1 of 1 loaded conversation.");
+    const it_ = (shown: number, loaded: number, more = false) => loadedText(italian, formats("it"), shown, loaded, more);
+    expect(it_(2, 2)).toBe("2 conversazioni su 2");
+    expect(it_(1, 2)).toBe("1 conversazione su 2");
+    expect(it_(1, 1)).toBe("1 conversazione su 1");
+    expect(it_(0, 1)).toBe("0 conversazioni su 1");
+    expect(it_(1234, 12345)).toBe("1234 conversazioni su 12.345");
+    expect(it_(2, 50, true)).toBe("2 conversazioni su 50. Usa «Carica altri» per cercare anche tra quelle meno recenti.");
+    const en = (shown: number, loaded: number) => loadedText({ t, lang: "en" }, formats("en"), shown, loaded, false);
+    expect(en(1, 1)).toBe("1 of 1 conversation");
+    expect(en(1, 2)).toBe("1 of 2 conversations");
+    expect(en(0, 1)).toBe("0 of 1 conversation");
+  });
+
+  it("says a visitor is anonymous once: by the id when it says it, else in words", () => {
+    expect(visitorKind(t, { subjectKind: "anonymous", subjectId: "anon:7f3a" })).toBeNull();
+    expect(visitorKind(t, { subjectKind: "anonymous", subjectId: "7f3a" })).toBe("anonymous");
+    expect(visitorKind(t, { subjectKind: "user", subjectId: "user:42" })).toBe("signed in");
+  });
+
+  it("starts an export at the list's period: today as the last 24 hours, any time as the API's own 30 days", () => {
+    expect(ACTIVITY_PERIODS.map(([d]) => [d, exportDays(d)])).toEqual([[0, 30], [1, 1], [7, 7], [30, 30]]);
+    // What the API takes: whole days, 1 to 365.
+    expect(EXPORT_PERIODS.every((d) => Number.isInteger(d) && d >= 1 && d <= 365)).toBe(true);
   });
 
   it("says how long a visitor has waited and when the wait ends, else how it ended", () => {
@@ -134,6 +154,36 @@ describe("conversations in words", () => {
     expect(waitState({ t, lang: "en" }, conv({ handoffEnded: "expired", handoffWaitedSeconds: 30 }), now)).toBe("Nobody joined in time · waited less than a minute");
     expect(waitState({ t, lang: "en" }, conv({ handoffEnded: "cancelled", handoffWaitedSeconds: 300 }), now)).toBe("Cancelled by the visitor · waited 5 min");
     expect(waitState({ t, lang: "en" }, conv({}), now)).toBe("");
+    // Taken over: who handles it; closed by the team: when and by whom, when known.
+    expect(waitState({ t, lang: "en" }, conv({ mode: "human", assignee: { id: "u1", name: "Maria" }, handoffWaitedSeconds: 300 }), now)).toBe("handled by Maria · waited 5 min");
+    expect(waitState({ t, lang: "en" }, conv({ mode: "human", assignee: null }), now)).toBe("handled by someone on the team");
+    const closed = { handoffEnded: "resolved" as const, handoffResolvedAt: "2026-12-16T10:25:00Z" };
+    expect(waitState({ t, lang: "en" }, conv({ ...closed, handoffResolvedBy: "Maria" }), now)).toMatch(/^Resolved by Maria: 12\/16\/2026/);
+    expect(waitState({ t, lang: "en" }, conv({ ...closed, handoffResolvedBy: null }), now)).toMatch(/^Resolved: 12\/16\/2026/);
+  });
+
+  it("says a request in the list as it stands: it waits for a person only while nobody closed or took it", () => {
+    const asked = { handoffRequestedAt: "2026-12-16T10:18:00Z" };
+    const state = (over: Partial<AdminConversation>) => {
+      const s = requestState(t, conv({ ...asked, ...over }));
+      return s && `${s.text} (${s.tone})`;
+    };
+    expect(requestState(t, conv({}))).toBeNull();
+    expect(state({ mode: "assistant", waitingSince: asked.handoffRequestedAt })).toBe("Handoff requested (warning)");
+    // Handed back by the team: it waits again.
+    expect(state({ mode: "assistant", handoffEnded: "released", waitingSince: "2026-12-16T10:30:00Z" })).toBe("Handoff requested (warning)");
+    expect(state({ mode: "human", assignee: { id: "u1", name: "Maria" } })).toBe("Handled by Maria (neutral)");
+    expect(state({ mode: "human", assignee: null })).toBe("Handled by someone on the team (neutral)");
+    expect(state({ handoffEnded: "resolved", handoffResolvedAt: "2026-12-16T10:25:00Z", handoffResolvedBy: "Maria" })).toBe("Resolved request (success)");
+    expect(state({ handoffEnded: "expired" })).toBe("Nobody joined in time (warning)");
+    expect(state({ handoffEnded: "cancelled" })).toBe("Cancelled by the visitor (neutral)");
+  });
+
+  it("knows the Inbox's view of an open request, and none for one that ended", () => {
+    expect(inboxTab(conv({ waitingSince: "2026-12-16T10:18:00Z", mode: "assistant" }))).toBe("waiting");
+    expect(inboxTab(conv({ waitingSince: null, mode: "human" }))).toBe("active");
+    expect(inboxTab(conv({ waitingSince: null, mode: "assistant", handoffEnded: "resolved" }))).toBeNull();
+    expect(inboxTab(conv({}))).toBeNull();
   });
 
   it("tells a stop by the widget's pause from the visitor's", () => {
@@ -174,7 +224,7 @@ describe("conversations in words", () => {
 describe("Correct this answer on a reply (views/answers.js correctButton)", () => {
   let n = 0;
   const m = (role: Message["role"], content: string, over: Partial<Message> = {}) =>
-    ({ id: `m${++n}`, role, content, status: "complete", author: null, citations: [], feedback: null, ...over }) as Message;
+    ({ id: `m${++n}`, role, content, status: "complete", author: null, citations: [], feedback: null, ...(role === "assistant" ? { runId: "r1" } : {}), ...over }) as Message;
   const cited = [{ index: 1, title: "Opening hours" }] as Message["citations"];
   const at = (messages: Message[], target: Message, trace?: RunTrace) => correction(t, messages, messages.indexOf(target), trace);
 
@@ -189,6 +239,12 @@ describe("Correct this answer on a reply (views/answers.js correctButton)", () =
     expect(at(all, reply)).toEqual({ question: "When is the office open?", answer: "" });
     for (const x of [asked, team, streaming, failed, stopped]) expect(at(all, x), x.content).toBeNull();
     expect(correction(t, all, 99, undefined)).toBeNull();
+  });
+
+  it("is not on a line no run wrote: a fixed one answers no question", () => {
+    const asked = m("user", "Can I talk to someone?");
+    const fixed = m("assistant", "I passed your request on to the team.", { runId: undefined });
+    expect(at([asked, fixed], fixed)).toBeNull();
   });
 
   it("is not on a reply that only handed over to a person, nor on an offer of a person", () => {
@@ -241,49 +297,25 @@ describe("Correct this answer on a reply (views/answers.js correctButton)", () =
 
 describe("a deleted conversation", () => {
   const row = (id: string) => ({ id }) as AdminConversation;
-  /** Pages of conversations by id, each page's cursor its last one (as the server answers), the last page's none. */
-  const loaded = (...pages: string[][]) => ({
-    pages: pages.map((ids, i): ConversationPage => ({ items: ids.map(row), nextCursor: i < pages.length - 1 || ids.length === 3 ? ids.at(-1)! : null })),
-    pageParams: [null, ...pages.slice(0, -1).map((ids) => ids.at(-1)!)],
-  });
-  const ids = (d: { pages: ConversationPage[] }) => d.pages.map((p) => p.items.map((c) => c.id));
+  const page = (ids: string[], nextCursor: string | null): ConversationPage => ({ items: ids.map(row), nextCursor });
+  type Kept = { pages: ConversationPage[]; pageParams: (string | null)[] };
+  const ids = (d: Kept) => d.pages.map((p) => p.items.map((c) => c.id));
 
-  it("leaves the list, and a page that ended on it goes on from the last one still above it", () => {
-    // One page of three loaded, its cursor the third: Load more must go on from the second.
-    const one = withoutConversation(loaded(["a", "b", "c"]), "c");
-    expect(ids(one)).toEqual([["a", "b"]]);
-    expect(one.pages[0]!.nextCursor).toBe("b");
-    // Two pages loaded: the first's cursor, and the second page's parameter with it, move up.
-    const two = withoutConversation(loaded(["a", "b", "c"], ["d", "e"]), "c");
-    expect(ids(two)).toEqual([["a", "b"], ["d", "e"]]);
-    expect(two.pages[0]!.nextCursor).toBe("b");
-    expect(two.pageParams).toEqual([null, "b"]);
-    // A page left empty: the cursor comes from the page before.
-    const empty = withoutConversation({ pages: [{ items: [row("a")], nextCursor: "a" }, { items: [row("b")], nextCursor: "b" }, { items: [row("c")], nextCursor: null }], pageParams: [null, "a", "b"] }, "b");
-    expect(empty.pages[1]!.nextCursor).toBe("a");
-    expect(empty.pageParams).toEqual([null, "a", "a"]);
-    // Another row: the cursors stay.
-    expect(withoutConversation(loaded(["a", "b", "c"]), "b").pages[0]!.nextCursor).toBe("c");
-    // Nothing left above the cursor: it stays, for the list to be read again.
-    expect(withoutConversation({ pages: [{ items: [row("a")], nextCursor: "a" }], pageParams: [null] }, "a")).toEqual({ pages: [{ items: [], nextCursor: "a" }], pageParams: [null] });
-  });
-
-  it("leaves every filter's list kept, and has a list read again when it cannot go on without it", () => {
+  it("leaves every filter's list kept, whose next page goes on from where it ended, and nothing is read again", () => {
     const client = new QueryClient();
     const all = ["t", "me", "conversations", { site: "", assistant: "", q: "" }];
-    const searched = ["t", "me", "conversations", { site: "", assistant: "", q: "visitor" }];
     const alone = ["t", "me", "conversations", { site: "w2", assistant: "", q: "" }];
     const other = ["t", "me", "conversation", "b", "messages"];
-    client.setQueryData(all, loaded(["a", "b", "c"]));
-    client.setQueryData(searched, loaded(["b"]));
-    client.setQueryData(alone, { pages: [{ items: [row("b")], nextCursor: "b" }], pageParams: [null] });
+    client.setQueryData(all, { pages: [page(["a", "b"], "2.b"), page(["c"], "1.c")], pageParams: [null, "2.b"] });
+    client.setQueryData(alone, { pages: [page(["b"], "2.b")], pageParams: [null] });
     client.setQueryData(other, [{ id: "m1" }]);
     forgetConversation(client, (...parts) => ["t", "me", ...parts], "b");
-    expect(ids(client.getQueryData(all)!)).toEqual([["a", "c"]]);
-    expect(ids(client.getQueryData(searched)!)).toEqual([[]]);
-    expect(client.getQueryState(all)!.isInvalidated).toBe(false);
-    expect(client.getQueryState(searched)!.isInvalidated).toBe(false);
-    expect(client.getQueryState(alone)!.isInvalidated).toBe(true);
+    const kept = client.getQueryData<Kept>(all)!;
+    expect(ids(kept)).toEqual([["a"], ["c"]]);
+    expect(kept.pages.map((p) => p.nextCursor)).toEqual(["2.b", "1.c"]);
+    expect(kept.pageParams).toEqual([null, "2.b"]);
+    expect(client.getQueryData<Kept>(alone)!).toEqual({ pages: [page([], "2.b")], pageParams: [null] });
+    for (const list of [all, alone]) expect(client.getQueryState(list)!.isInvalidated).toBe(false);
     expect(client.getQueryData(other)).toEqual([{ id: "m1" }]);
   });
 });

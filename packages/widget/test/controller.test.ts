@@ -1,10 +1,10 @@
 // The conversation logic without a DOM (Node environment): a scripted client and a recording view.
 import type { Conversation, ConversationEvent, Message, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatController, type ChatDeps, type ChatView } from "../src/chat/controller.js";
-import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS } from "../src/chat/human.js";
+import { ChatController, SLOW_MS, THINKING_SAID_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
+import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS, TAB_ASK_MS } from "../src/chat/human.js";
 import { ApiError, type Client } from "../src/client.js";
-import { STRINGS } from "../src/i18n/index.js";
+import { STRINGS, type Strings } from "../src/i18n/index.js";
 import type { ToolRegistration } from "../src/shared.js";
 
 const T = STRINGS.en;
@@ -103,6 +103,8 @@ interface Setup {
   session?: boolean;
   /** The widget's settings, in English. */
   cfg?: PublicWidgetConfig;
+  /** The widget's texts (English when absent). */
+  t?: Strings;
 }
 
 function setup(o: Setup = {}) {
@@ -118,6 +120,7 @@ function setup(o: Setup = {}) {
     set: (k: string, v: string | null, w?: string) => void (v === null ? at(w).delete(k) : at(w).set(k, v)),
     sweep: vi.fn(),
     unkeep: vi.fn(),
+    gone: vi.fn(),
     newIdempotencyKey: () => "key_1",
     now: () => Date.now(),
     canStart: vi.fn(async () => true),
@@ -154,7 +157,9 @@ function setup(o: Setup = {}) {
     removed: vi.fn(),
     changed: vi.fn(),
     showChat: vi.fn(),
+    atEnd: vi.fn(() => true),
     inChat: vi.fn(() => true),
+    place: vi.fn(() => 0),
     refreshHistory: vi.fn(),
     busy: vi.fn(),
     follow: vi.fn(),
@@ -164,6 +169,7 @@ function setup(o: Setup = {}) {
     banner: vi.fn(),
     syncHandoff: vi.fn(),
     modeChanged: vi.fn(),
+    asks: vi.fn(),
     unheld: vi.fn(),
     cleared: vi.fn(),
     signIn: vi.fn(),
@@ -184,11 +190,48 @@ function setup(o: Setup = {}) {
     options: { pageContext: false, messageContent: o.messageContent ?? true },
     tools: new Map((o.tools ?? []).map((t) => [t.name, t])),
   } as unknown as ChatDeps["ctx"];
-  const chat = new ChatController({ client: client as unknown as Client, ctx, env: { t: T, ...(o.cfg ? { cfg: o.cfg, lang: "en" } : {}) }, ready: async () => {}, view }, {});
+  const chat = new ChatController({ client: client as unknown as Client, ctx, env: { t: o.t ?? T, ...(o.cfg ? { cfg: o.cfg, lang: "en" } : {}) }, ready: async () => {}, view }, {});
   return { chat, client, view, emitted, store, tab, stream, conversation };
 }
 
 const events = (s: ReturnType<typeof setup>, name: string) => s.emitted.filter(([e]) => e === name).map(([, d]) => d);
+
+describe("what another tab said of a conversation (1.0.56)", () => {
+  it("goes when the visitor opens another one: back in it, the server's answer says how it stands", async () => {
+    const s = setup();
+    await s.chat.load("conv_1");
+    s.chat.human.heard("conv_1");
+    expect(s.chat.human.elsewhere).toBeTruthy();
+    // The same one read again: not left.
+    await s.chat.load("conv_1");
+    expect(s.chat.human.elsewhere).toBeTruthy();
+    await s.chat.load("conv_2");
+    await s.chat.load("conv_1");
+    expect(s.chat.human.elsewhere).toBeNull();
+    // A new chat too; what is said of the one left is not about this one.
+    s.chat.human.heard("conv_1");
+    s.chat.reset();
+    expect(s.chat.human.elsewhere).toBeNull();
+    s.chat.human.heard("conv_1");
+    expect(s.chat.human.elsewhere).toBeNull();
+    s.chat.destroy();
+  });
+
+  it("goes when the conversation is put aside behind the question whether to continue: the server is asked nothing meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ stored: "conv_1" });
+      s.chat.human.heard("conv_1");
+      expect(s.chat.human.elsewhere).toBeTruthy();
+      s.chat.putAside();
+      await vi.advanceTimersByTimeAsync(TAB_ASK_MS + 1000);
+      expect(s.client.getConversation).not.toHaveBeenCalled();
+      s.chat.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("held behind the question whether to continue (1.0.50)", () => {
   type Pending = Parameters<ReturnType<typeof setup>["chat"]["preupload"]>[0];
@@ -242,6 +285,17 @@ describe("asking", () => {
     const [, , context, key, tools, attachments] = s.client.createRun.mock.calls[0]!;
     expect(context).toEqual({ locale: navigator.language, timeZone: expect.any(String) });
     expect([key, tools, attachments]).toEqual(["key_1", undefined, []]);
+  });
+
+  it("a long answer: only its first sentence is read out with «Answer ready»; the whole text stays in the conversation (XC-21)", async () => {
+    const long = "The registry office is open Monday to Friday from 9 to 12. On Thursday it is also open from 15 to 17. Bring an identity document.";
+    const events = ANSWER.map((e) =>
+      e.type === "message.delta" ? ev("message.delta", { messageId: "msg_a", text: long }) : e.type === "message.completed" ? ev("message.completed", { message: msg({ id: "msg_a", role: "assistant", content: long }) }) : e,
+    );
+    const s = setup({ events });
+    await s.chat.send("When is the registry open?");
+    expect(s.view.announce).toHaveBeenCalledWith(`${T.answerReady}. The registry office is open Monday to Friday from 9 to 12.`);
+    expect(s.chat.messages[1]!.content).toBe(long);
   });
 
   it("sends the host's context, and leaves the answer text out of the event when asked", async () => {
@@ -467,6 +521,44 @@ describe("asking", () => {
     expect(v.chat.messages[1]).toMatchObject({ status: "complete", content: TEXT });
   });
 
+  it("a run that fails after its answer arrived: the answer stays complete, with no error and nothing to try again", async () => {
+    const failed = ev("run.failed", { code: "internal_error", message: "Something went wrong while answering. Please try again." });
+    const s = setup({ events: [...ANSWER.slice(0, 4), failed] });
+    await s.chat.send("Please book it");
+    expect(s.chat.messages).toHaveLength(2);
+    expect(s.chat.messages[1]).toMatchObject({ status: "complete", content: TEXT });
+    expect(s.chat.messages[1]!.error ?? null).toBeNull();
+    expect(s.chat.messages[1]!.retryText ?? null).toBeNull();
+    expect(events(s, "error")).toEqual([]);
+    expect(s.chat.running).toBeNull();
+
+    // Without the answer's own event, the same end offers to try again.
+    const t = setup({ events: [...ANSWER.slice(0, 3), failed] });
+    await t.chat.send("Please book it");
+    expect(t.chat.messages[1]).toMatchObject({ status: "failed", retryText: "Please book it" });
+  });
+
+  it("an answer whose stream is lost offers «Try again», which sends the same words as a new question; the card it may bring says why (1.0.57)", async () => {
+    const s = setup();
+    s.client.streamRun.mockRejectedValueOnce(new ApiError(0, "network", "network error"));
+    await s.chat.send("Please book it");
+    const lost = s.chat.messages[1]!;
+    expect(lost).toMatchObject({ status: "failed", retryText: "Please book it" });
+
+    // The server had completed that answer, so it asks before it books again (its toolOutcomes tests).
+    const note = "A request to the same service was already sent in this conversation.";
+    s.stream.events = [
+      ev("message.started", { messageId: "msg_b" }),
+      ev("tool.input_required", { callId: "c1", name: "book", title: "Booking", kind: "confirmation", input: {}, note, timeoutMs: 120000 }),
+      ev("tool.completed", { callId: "c1", name: "book", isError: true }),
+      ...ANSWER.slice(3),
+    ];
+    s.chat.retry(lost);
+    await vi.waitFor(() => expect(s.chat.messages.at(-1)!.status).toBe("complete"));
+    expect(s.client.createRun.mock.calls.map(([, content]) => content)).toEqual(["Please book it", "Please book it"]);
+    expect(s.chat.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
   it("an action approved before the pause stopped the answer (the approval taken, then the stop): stopped, not under way", async () => {
     const s = setup({
       hold: true,
@@ -574,6 +666,40 @@ describe("asking", () => {
       { name: "search_knowledge", state: "completed" },
     ]);
   });
+
+  it("shows every built-in step in the widget's language, whatever the language of the server's title", async () => {
+    // An Italian widget: the server titles its steps in the answer's language (English before 1.0.55, and for a
+    // question written in English), so none of them is shown as the server sent it.
+    const it = STRINGS.it;
+    const steps: [string, string, string][] = [
+      ["search_knowledge", "Searching the knowledge base", it.stepSearch],
+      ["read_source_page", "Reading a page", it.stepPage],
+      ["handoff_to_human", "Contacting the team", it.stepHandoff],
+      ["open_playbook", "Reading the playbook", it.stepPlaybook],
+      ["search_official_sources", "Checking official websites", it.stepOfficial],
+      ["read_law_article", "Reading the law", it.stepLaw],
+      ["remember", "Remembering", it.memoryUpdated],
+      ["forget", "Updating memory", it.memoryUpdated],
+    ];
+    const s = setup({
+      t: it,
+      events: [
+        ...steps.flatMap(([name, title], i) => [ev("tool.started", { callId: `c${i}`, name, title }), ev("tool.completed", { callId: `c${i}`, name, isError: false })]),
+        ...ANSWER,
+      ],
+    });
+    await s.chat.send("Q");
+    expect(s.chat.messages[1]!.tools.map((x) => x.title)).toEqual(steps.map(([, , shown]) => shown));
+    expect(it.stepOfficial).toBe("Consultazione dei siti istituzionali");
+    expect(it.stepSearch).toBe("Ricerca nelle informazioni del sito");
+    // Every language has its own text for each step (a missing one would fall back to the English file's).
+    for (const [code, t] of Object.entries(STRINGS)) {
+      for (const k of ["stepSearch", "stepHandoff", "stepPlaybook", "stepPage", "stepOfficial", "stepLaw"] as const) {
+        expect(t[k], `${code}.${k}`).toMatch(/\S/);
+        if (code !== "en") expect(t[k], `${code}.${k}`).not.toBe(STRINGS.en[k]);
+      }
+    }
+  });
 });
 
 describe("stopping", () => {
@@ -609,7 +735,7 @@ describe("stopping", () => {
     await s.chat.stop();
     created.resolve({ run: { id: "run_1", conversationId: "conv_1", status: "running", createdAt: NOW }, userMessage: msg({ id: "msg_u", role: "user", content: "Q" }) });
     await asking;
-    expect(s.client.cancelRun).toHaveBeenCalledWith("run_1");
+    await vi.waitFor(() => expect(s.client.cancelRun).toHaveBeenCalledWith("run_1"));
     expect(s.client.streamRun).not.toHaveBeenCalled();
     expect(s.chat.messages[1]).toMatchObject({ status: "cancelled", phase: null });
     expect(s.chat.running).toBeNull();
@@ -867,6 +993,68 @@ describe("after the answer, while the follow-up questions come", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("a page shown again from the back/forward cache loads the conversation stored for the site, as a reload would (E13)", async () => {
+    const pg = page();
+    try {
+      const s = setup();
+      await s.chat.send("Q1");
+      expect(s.client.listMessages).not.toHaveBeenCalled();
+      pg.hide();
+      // Meanwhile the visitor went on in the same conversation on another page of the site.
+      const later = [msg({ id: "msg_u", role: "user", content: "Q1" }), msg({ id: "msg_a", role: "assistant", content: TEXT }), msg({ id: "msg_u2", role: "user", content: "Q2" }), msg({ id: "msg_b", role: "assistant", content: "Bring an identity document." })];
+      s.client.listMessages.mockResolvedValueOnce({ items: later, nextCursor: null });
+      pg.show();
+      await vi.waitFor(() => expect(s.chat.messages.map((m) => m.content)).toEqual(["Q1", TEXT, "Q2", "Bring an identity document."]));
+      expect(s.client.listMessages).toHaveBeenCalledExactlyOnceWith("conv_1");
+      // Another conversation started there: that one, the one this site now has.
+      pg.hide();
+      s.store.set("conversation", "conv_2");
+      pg.show();
+      await vi.waitFor(() => expect(s.client.listMessages).toHaveBeenLastCalledWith("conv_2"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shown again: the start screen stays; a conversation deleted or left for a new one on another page is gone, as after a reload", async () => {
+    const pg = page();
+    try {
+      const s = setup({ stored: "conv_1" });
+      pg.hide();
+      pg.show();
+      await Promise.resolve();
+      expect(s.client.listMessages).not.toHaveBeenCalled();
+      expect(s.view.cleared).not.toHaveBeenCalled();
+      await s.chat.send("Q1");
+      pg.hide();
+      s.store.delete("conversation"); // deleted on another page of the site
+      pg.show();
+      expect(s.chat.conversationId).toBeNull();
+      expect(s.chat.messages).toEqual([]);
+      expect(s.view.cleared).toHaveBeenCalledExactlyOnceWith(false);
+      expect(s.client.listMessages).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shown again with the browser's storage blocked (nothing stored, ever): the conversation on screen stays", async () => {
+    const pg = page();
+    try {
+      const s = setup();
+      await s.chat.send("Q1");
+      s.store.clear(); // what a blocked storage reads
+      pg.hide();
+      pg.show();
+      await Promise.resolve();
+      expect(s.chat.conversationId).toBe("conv_1");
+      expect(s.chat.messages).toHaveLength(2);
+      expect(s.view.cleared).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("page tools and approvals", () => {
@@ -918,6 +1106,63 @@ describe("page tools and approvals", () => {
     expect(vm.tools[0]!.state).toBe("declined");
     expect(s.view.announce).toHaveBeenLastCalledWith(T.declined);
   });
+
+  /** The first step is approved, its answer on its way, and the stream already has that step's end and the second one asking. */
+  async function twoSteps(refusal?: ApiError) {
+    const ask = (callId: string, title: string) => ev("tool.input_required", { callId, name: callId, title, kind: "confirmation", input: {}, timeoutMs: 60000 });
+    const s = setup({ hold: true, events: [ask("c1", "Send the email")] });
+    const asking = s.chat.send("Write to the office, then book");
+    await vi.waitFor(() => expect(s.chat.messages[1]?.confirm).toBeTruthy());
+    const vm = s.chat.messages[1]!;
+    const answer = deferred<undefined>();
+    s.client.toolResult.mockImplementationOnce(async () => {
+      await answer.promise;
+      if (refusal) throw refusal;
+      return undefined;
+    });
+    const deciding = s.chat.decide(vm, true);
+    s.stream.push(ev("tool.completed", { callId: "c1", name: "c1", isError: false }));
+    s.stream.push(ask("c2", "Book the visit"));
+    return { s, vm, answer, deciding, asking };
+  }
+
+  it("the second step asks before the first approval is answered: its card stays, and can be answered (1.0.58)", async () => {
+    const { s, vm, answer, deciding, asking } = await twoSteps();
+    answer.resolve(undefined);
+    await deciding;
+    expect(vm.confirm).toMatchObject({ callId: "c2", title: "Book the visit", busy: false });
+    expect(vm.tools.map((x) => x.state)).toEqual(["done", "waiting"]);
+    expect(s.view.announce).toHaveBeenLastCalledWith(`${T.approvalNeeded} Book the visit`);
+    await s.chat.decide(vm, true);
+    expect(s.client.toolResult).toHaveBeenLastCalledWith("run_1", { callId: "c2", approved: true });
+    expect(vm.confirm).toBeNull();
+    s.stream.end();
+    await asking;
+  });
+
+  it("the first approval fails while the second step asks: its card stays; a refusal is said, no answer is not (1.0.58)", async () => {
+    for (const [err, said] of [[new ApiError(409, "conflict", "too late"), 1], [new ApiError(0, "timeout", "no answer in time"), 0]] as const) {
+      const { s, vm, answer, deciding, asking } = await twoSteps(err);
+      answer.resolve(undefined);
+      await deciding;
+      expect(vm.confirm).toMatchObject({ callId: "c2", busy: false });
+      expect(s.view.banner).toHaveBeenCalledTimes(said);
+      s.stream.end();
+      await asking;
+    }
+  });
+
+  it("a step ends done, failed or, where the server could not tell, unknown (1.0.56)", async () => {
+    const ends = [{ isError: false }, { isError: true }, { isError: true, outcome: "unknown" }, { isError: false, outcome: "unknown" }];
+    const s = setup({
+      events: ends.flatMap((end, i) => [
+        ev("tool.started", { callId: `c${i}`, name: "book", title: "Booking" }),
+        ev("tool.completed", { callId: `c${i}`, name: "book", ...end }),
+      ]),
+    });
+    await s.chat.send("Book a visit");
+    expect(s.chat.messages[1]!.tools.map((x) => x.state)).toEqual(["done", "error", "unknown", "unknown"]);
+  });
 });
 
 describe("loading and leaving a conversation", () => {
@@ -957,8 +1202,18 @@ describe("loading and leaving a conversation", () => {
     expect(s.store.has("conversation")).toBe(false);
     expect(s.view.cleared).toHaveBeenCalledWith(false);
     expect(s.view.refreshHistory).toHaveBeenCalledOnce();
-    // Kept on this device (1.0.49): forgotten there too.
-    expect(s.client.unkeep).toHaveBeenCalledWith("conv_old");
+    // Kept on this device (1.0.49), or the start screen's way back to it (1.0.55): forgotten there too.
+    expect(s.client.gone).toHaveBeenCalledWith("conv_old");
+    // Opened by the visitor: said.
+    expect(s.view.banner).toHaveBeenCalledWith(T.conversationGone);
+  });
+
+  it("a conversation found gone while the chat restores it is not announced", async () => {
+    const s = setup({ stored: "conv_old" });
+    s.client.listMessages.mockRejectedValueOnce(new ApiError(404, "not_found", "gone"));
+    await s.chat.load("conv_old", () => true);
+    expect(s.client.gone).toHaveBeenCalledWith("conv_old");
+    expect(s.view.banner).not.toHaveBeenCalled();
   });
 
   it("restores the handoff state: still waiting for a person, followed", async () => {
@@ -1009,7 +1264,7 @@ describe("loading and leaving a conversation", () => {
     await vi.waitFor(() => expect(s.chat.running?.runId).toBe("run_1"));
     first.resolve({ run: { id: "run_old", conversationId: "conv_old", status: "running", createdAt: NOW }, userMessage: msg({ id: "msg_old", role: "user", content: "Q1" }) });
     await asking;
-    expect(s.client.cancelRun).toHaveBeenCalledWith("run_old");
+    await vi.waitFor(() => expect(s.client.cancelRun).toHaveBeenCalledWith("run_old"));
     expect(s.chat.running?.runId).toBe("run_1");
     expect(s.chat.conversationId).toBe("conv_1");
     expect(s.chat.messages.map((m) => m.content)).toEqual(["Q2", ""]);
@@ -1055,6 +1310,8 @@ describe("a person on the team", () => {
     expect(s.chat.messages[1]!.handoff).toEqual({ message: "Passing you to a colleague.", url: null });
     expect(events(s, "handoff")).toEqual([{ conversationId: "conv_1", trigger: "assistant", message: "Passing you to a colleague.", url: null }]);
     expect(s.chat.human.pending).toBe(true);
+    // The other tabs hear of it too: no request of this page told them (1.0.56).
+    expect(s.view.asks.mock.calls).toEqual([["conv_1"]]);
     expect(s.client.followConversation).toHaveBeenCalledOnce();
   });
 
@@ -1095,7 +1352,7 @@ describe("a person on the team", () => {
   it("the visitor asks for a person", async () => {
     const s = setup();
     await s.chat.human.request();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined, expect.any(Function));
     expect(s.chat.messages).toMatchObject([{ role: "notice", handoff: { message: "A person will answer here.", url: null } }]);
     expect(events(s, "handoff")).toEqual([{ conversationId: "conv_1", trigger: "visitor", message: "A person will answer here.", url: null }]);
     expect(s.chat.human.pending).toBe(true);
@@ -1112,7 +1369,7 @@ describe("a person on the team", () => {
     created.resolve(conv());
     await Promise.all([asking, sending]);
     expect(s.client.createConversation).toHaveBeenCalledOnce();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined, expect.any(Function));
     expect(s.client.createRun.mock.calls[0]![0]).toBe("conv_1");
     expect(s.chat.conversationId).toBe("conv_1");
   });
@@ -1137,7 +1394,7 @@ describe("a person on the team", () => {
     await expect(s.chat.human.request()).rejects.toThrow();
     await s.chat.human.request();
     expect(s.client.createConversation).toHaveBeenCalledTimes(2);
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined, expect.any(Function));
   });
 
   it("a person joins, answers, and hands the conversation back", async () => {
@@ -1153,7 +1410,7 @@ describe("a person on the team", () => {
     expect(s.chat.messages.filter((m) => m.id === "msg_h")).toHaveLength(1);
     expect(s.chat.messages.at(-1)!.author).toBe("Maria Rossi");
     expect(s.view.unread).toHaveBeenCalledOnce();
-    expect(s.view.announce).toHaveBeenLastCalledWith("Maria Rossi: Good morning, how can I help?");
+    expect(s.view.announce).toHaveBeenLastCalledWith("Maria Rossi: Good morning, how can I help?", true);
     expect(events(s, "message").at(-1)).toEqual({ conversationId: "conv_1", messageId: "msg_h", content: reply.content, citations: [], author: { type: "human", name: "Maria Rossi" } });
 
     // In human mode the visitor's messages go to the person; the echo only gives ours its id.
@@ -1169,6 +1426,25 @@ describe("a person on the team", () => {
     await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.backToAssistant }));
   });
 
+  it("two messages alike on their way: the echo of the second, taken for the first, goes to the second once that is answered (1.0.58)", async () => {
+    const s = setup();
+    await s.chat.human.request();
+    s.conversation.push(cev("conversation.updated", { conversation: conv({ mode: "human", agentName: "Maria" }) }));
+    const sent = [deferred<Message>(), deferred<Message>()];
+    for (const d of sent) s.client.sendMessage.mockReturnValueOnce(d.promise);
+    const sending = sent.map(() => s.chat.send("ok"));
+    await vi.waitFor(() => expect(s.client.sendMessage).toHaveBeenCalledTimes(2));
+    const ids = () => s.chat.messages.filter((m) => m.role === "user").map((m) => m.id);
+    s.conversation.push(cev("message.created", { message: msg({ id: "msg_second", role: "user", content: "ok" }) }));
+    expect(ids()).toEqual(["msg_second", null]);
+    sent[1]!.resolve(msg({ id: "msg_second", role: "user", content: "ok" }));
+    await sending[1];
+    expect(ids()).toEqual([null, "msg_second"]);
+    sent[0]!.resolve(msg({ id: "msg_first", role: "user", content: "ok" }));
+    await sending[0];
+    expect(ids()).toEqual(["msg_first", "msg_second"]);
+  });
+
   it("the request is closed before anyone wrote: no longer waiting, and the visitor is told", async () => {
     const s = setup();
     await s.chat.human.request();
@@ -1176,7 +1452,8 @@ describe("a person on the team", () => {
     s.conversation.push(closed);
     expect(s.chat.human).toMatchObject({ mode: "assistant", pending: false });
     expect(s.view.modeChanged).toHaveBeenCalled();
-    await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffClosed }));
+    // Marked as the team's close (views/end.ts reads the mark, not the words).
+    await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffClosed, resolved: true }));
     expect(s.view.announce).toHaveBeenLastCalledWith(T.handoffClosed);
     // The same state again (after a reconnect): nothing new.
     s.conversation.push(closed);
@@ -1195,6 +1472,7 @@ describe("a person on the team", () => {
     expect(s.chat.human.pending).toBe(true);
     // Its text once the settings are read again (a pause since the chat opened changes it).
     await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffReleased }));
+    expect(s.chat.messages.at(-1)!.resolved).toBeUndefined();
     expect(s.view.readPaused).toHaveBeenCalledOnce();
     // The same state again (after a reconnect): nothing new.
     s.conversation.push(released);
@@ -1585,8 +1863,8 @@ describe("an answer still being written when the conversation loads (e.g. after 
 
   it("an answer not started yet (still queued): the conversation's active run is followed from its first event", async () => {
     const s = setup({ hold: true });
-    s.client.listMessages.mockResolvedValueOnce({ items: [question], nextCursor: null });
-    s.client.getConversation.mockResolvedValueOnce(conv({ activeRunId: "run_7" }));
+    s.client.listMessages.mockResolvedValue({ items: [question], nextCursor: null });
+    s.client.getConversation.mockResolvedValue(conv({ activeRunId: "run_7" }));
     await s.chat.load("conv_1");
     expect(s.client.streamRun.mock.calls[0]![0]).toBe("run_7");
     await vi.waitFor(() => expect(s.chat.messages[1]).toMatchObject({ id: "msg_a", content: TEXT, status: "complete" }));
@@ -1605,7 +1883,7 @@ describe("an answer still being written when the conversation loads (e.g. after 
 
   it("a complete answer whose run still sends its follow-up questions: nothing to follow", async () => {
     const s = setup();
-    s.client.listMessages.mockResolvedValueOnce({ items: [question, written], nextCursor: null });
+    s.client.listMessages.mockResolvedValue({ items: [question, written], nextCursor: null });
     s.client.getConversation.mockResolvedValueOnce(conv({ activeRunId: "run_1" }));
     await s.chat.load("conv_1");
     expect(s.client.streamRun).not.toHaveBeenCalled();
@@ -1647,6 +1925,21 @@ describe("an answer still being written when the conversation loads (e.g. after 
       expect(s.chat.messages[1]).toMatchObject({ status: "complete", content: TEXT, phase: null, citations: CITATIONS });
       expect(s.view.announce).toHaveBeenCalledWith(`${T.answerReady}. The office is open Monday to Friday.`);
       expect(s.chat.running).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("checked now and then until written: it takes the language it is written in (read aloud with its voice)", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      s.client.listMessages.mockResolvedValueOnce({ items: [question, writing()], nextCursor: null });
+      await s.chat.load("conv_1");
+      expect(s.chat.messages[1]!.lang).toBeUndefined();
+      s.client.listMessages.mockResolvedValueOnce({ items: [question, { ...written, lang: "en" } as Message], nextCursor: null });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(s.chat.messages[1]).toMatchObject({ status: "complete", lang: "en" });
     } finally {
       vi.useRealTimers();
     }
@@ -2380,7 +2673,7 @@ describe("page tools belong to the page that asked (other tabs, reloads)", () =>
     });
     try {
       const s = tab(() => "A");
-      expect(listening).toBe(2);
+      expect(listening).toBe(3);
       s.chat.destroy();
       expect(listening).toBe(0);
     } finally {
@@ -2591,6 +2884,22 @@ describe("a request for a person, across pages and reloads", () => {
       ["notice", null, T.agentJoined.replace("{name}", "Maria"), null],
       ["assistant", "msg_h", "Hi", null],
     ]);
+  });
+
+  it("the team's close keeps its mark after a reload (views/end.ts reads it)", async () => {
+    const s = setup();
+    await s.chat.send("Q1");
+    await s.chat.human.request();
+    s.conversation.push(cev("conversation.updated", { conversation: conv({ mode: "assistant", handoffRequestedAt: NOW, handoffEnded: "resolved" }) }));
+    await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffClosed, resolved: true }));
+    const again = setup();
+    for (const [k, v] of s.store) again.store.set(k, v);
+    again.client.listMessages.mockResolvedValueOnce({ items: [msg({ id: "msg_u", role: "user", content: "Q1" }), msg({ id: "msg_a", role: "assistant", content: TEXT })], nextCursor: null });
+    again.client.getConversation.mockResolvedValueOnce(conv({ mode: "assistant", handoffRequestedAt: NOW, handoffEnded: "resolved" }));
+    await again.chat.load("conv_1");
+    const closed = again.chat.messages.filter((m) => m.content === T.handoffClosed);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]!.resolved).toBe(true);
   });
 
   it("an assistant's own request keeps its box on the answer after a reload", async () => {
@@ -2828,6 +3137,8 @@ describe("the limit on a wait for a person (1.0.47)", () => {
   it("the end at the limit while the chat is closed: one unread item, read out as the busy text", async () => {
     const s = await asked();
     s.conversation.push(cev("conversation.updated", { conversation: ended("expired") }));
+    // With the text of the notice, once the settings are read again (1.0.54: who is online then).
+    await vi.advanceTimersByTimeAsync(10);
     expect(s.view.unread).toHaveBeenCalledExactlyOnceWith(BUSY);
     // A cancel is the visitor's own doing: nothing unread.
     const c = await asked();
@@ -2847,5 +3158,53 @@ describe("the limit on a wait for a person (1.0.47)", () => {
     expect(s.chat.messages.filter((m) => m.content === T.handoffCancelled)).toHaveLength(1);
     expect(busy(s)).toEqual([]);
     expect(s.client.getConversation).not.toHaveBeenCalled();
+  });
+});
+
+describe("while the answer is prepared (1.0.55)", () => {
+  it("says once that it is being prepared when no words came after a moment", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ events: [ev("retrieval.completed", { sources: CITATIONS })], hold: true });
+      void s.chat.send("Q");
+      await vi.advanceTimersByTimeAsync(THINKING_SAID_MS - 100);
+      expect(s.view.announce).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(s.view.announce.mock.calls).toEqual([[T.thinking]]);
+      // Once only, until SLOW_MS says that it is still waited for (1.0.58): the answer's own announcement follows when it is complete.
+      await vi.advanceTimersByTimeAsync(SLOW_MS - THINKING_SAID_MS - 200);
+      expect(s.view.announce).toHaveBeenCalledOnce();
+      for (const e of ANSWER.slice(1)) s.stream.push(e);
+      s.stream.end();
+      await vi.waitFor(() => expect(s.chat.running).toBeNull());
+      expect(s.view.announce.mock.lastCall).toEqual([`${T.answerReady}. The office is open Monday to Friday.`]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says nothing when words came in time, a step waits for the visitor, or the answer ended", async () => {
+    vi.useFakeTimers();
+    try {
+      const words = setup({ events: [ev("message.started", { messageId: "msg_a" }), ev("message.delta", { messageId: "msg_a", text: "The" })], hold: true });
+      void words.chat.send("Q");
+      await vi.advanceTimersByTimeAsync(2 * THINKING_SAID_MS);
+      expect(words.view.announce).not.toHaveBeenCalled();
+      words.chat.disconnect();
+
+      const step = setup({ events: [ev("tool.input_required", { callId: "call_1", name: "book", title: "Book a visit", kind: "confirmation", input: {}, timeoutMs: 120_000 })], hold: true });
+      void step.chat.send("Q");
+      await vi.advanceTimersByTimeAsync(2 * THINKING_SAID_MS);
+      expect(step.view.announce.mock.calls).toEqual([[`${T.approvalNeeded} Book a visit`]]);
+      step.chat.disconnect();
+
+      const done = setup();
+      await done.chat.send("Q");
+      done.view.announce.mockClear();
+      await vi.advanceTimersByTimeAsync(2 * THINKING_SAID_MS);
+      expect(done.view.announce).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

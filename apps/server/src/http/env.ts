@@ -1,12 +1,12 @@
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
-import type { Sql } from "../db/pool.js";
+import type { DatabaseProbe, Sql } from "../db/pool.js";
 import type { TransactionSql } from "postgres";
 import type { ConfirmAction } from "@m-ai-a/protocol";
 import type { KeyRow, WidgetRow } from "../db/store.js";
 import type { SessionClaims, SessionSigner } from "../auth/session.js";
 import type { CookieSession } from "../auth/cookieSession.js";
-import type { Actor } from "../auth/permissions.js";
+import type { Actor, PlatformActor } from "../auth/permissions.js";
 import type { IngestDeps } from "../knowledge/ingest.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import type { PasswordHasher } from "../auth/password.js";
@@ -23,6 +23,8 @@ export interface Services {
   cfg: Config;
   version: string;
   sql: Sql;
+  /** Whether the database answers in time, asked on a connection apart from the pool (/readyz). */
+  readiness: DatabaseProbe;
   log: Logger;
   models: ModelRegistry;
   /** Loads the AI models tenants connect in the console into `models`. */
@@ -57,16 +59,19 @@ export interface AppEnv {
     apiKey: KeyRow;
     /** Admin API caller (API key or console user). */
     actor: Actor;
+    /** Platform API caller (an operator, a platform key or the shared token), set by platformAuth. */
+    operator: PlatformActor;
     /** Console session token of the caller, when signed in to the console (in Authorization or in the cookie). */
     consoleToken: string;
-    /** The caller's session in the browser's cookie (CONSOLE_PREVIEW), when the request came with it. */
+    /** The caller's session in the browser's cookie (the new console), when the request came with it. Not set in a support session's tab: that caller is the support session. */
     cookieSession: CookieSession;
     /** This request used its proof of confirming again (one per request). */
     confirmed: boolean;
     /**
      * Set on a request with the cookie only: uses this request's proof of confirming again for `action`, or refuses it
      * (403 confirm_required). Without `tx` it returns a function that gives the proof back if the request fails.
-     * Routes call it as `c.get("confirm")?.(...)`: requests in Authorization are never asked.
+     * Routes call it as `c.get("confirm")?.(...)`: requests in Authorization are never asked, except an operator's on
+     * /v1/platform (a current authenticator code in PLATFORM_CODE_HEADER).
      */
     confirm: (action: ConfirmAction, tx?: Sql | TransactionSql<{}>) => Promise<(() => Promise<void>) | null>;
     /**

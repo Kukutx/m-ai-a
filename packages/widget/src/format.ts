@@ -36,9 +36,37 @@ export const fileKind = (name: string | null) => /\.([a-z0-9]{1,5})$/i.exec(name
 /** The server's markers for masked personal data ("[tax id]", "[email]"...), in the widget's language. */
 export const maskedData = (t: Strings, text: string) => text.replace(/\[(?:email|tax id|iban|vat|card|phone)\]/g, `[${t.maskedData}]`);
 
-/** What went wrong, in words for the visitor. */
-export function errorText(t: Strings, err: unknown): string {
+/** Where a sentence ends: a full-width stop, or a stop before a space or the end; a line break ends a line of its own. */
+const SENTENCE_END = /[\u3002\uFF01\uFF1F]|[.!?\u2026]+(?=\s|$)|\n/g;
+
+/**
+ * The first sentence of a text, read out for a new answer (XC-21): up to its first stop or line break after a few words
+ * (so a short heading, «Es.» or «1.» at the start do not make it), on one line, at most `max` characters, else cut at a
+ * word with «…».
+ */
+export function firstSentence(text: string, max = 240): string {
+  const s = text.trim();
+  let end = s.length;
+  SENTENCE_END.lastIndex = 0;
+  for (let m = SENTENCE_END.exec(s); m; m = SENTENCE_END.exec(s)) {
+    if (m.index >= 15) {
+      end = m[0] === "\n" ? m.index : m.index + m[0].length;
+      break;
+    }
+  }
+  const first = s.slice(0, end).replace(/\s+/g, " ").trim();
+  if (first.length <= max) return first;
+  const cut = first.lastIndexOf(" ", max);
+  return `${first.slice(0, cut > max / 2 ? cut : max)}…`;
+}
+
+/**
+ * What went wrong, in words for the visitor. `retry`: a Retry button is beside it (a failed answer), so an error with no
+ * cause of its own says what happened alone; elsewhere it also says to try again.
+ */
+export function errorText(t: Strings, err: unknown, retry = false): string {
   if (err instanceof ApiError) {
+    if (err.code === "timeout") return t.errorNoAnswer;
     if (err.status === 0) return t.errorNetwork;
     if (err.code === "busy") return t.errorBusy;
     if (err.code === "rate_limited") return t.errorRateLimited;
@@ -49,7 +77,7 @@ export function errorText(t: Strings, err: unknown): string {
     // The server's text is technical and in English.
     if (err.code === "conflict") return t.errorConflict;
   }
-  return t.errorGeneric;
+  return retry ? t.errorGeneric : t.errorTryAgain;
 }
 
 /** Why the server did not take a file, by error code. */

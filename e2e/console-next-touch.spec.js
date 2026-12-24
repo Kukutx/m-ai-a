@@ -2,8 +2,9 @@
 // with a touch screen, at 100 % and 125 % text, the side menu's drawer, every page the menu opens in the new console,
 // and the kit's gallery: a finger just inside the edge of a control reaches that control, never a neighbour (rows and
 // segments are taller there, buttons answer a little outside their box: styles.css, touch-target), and just outside
-// a button it reaches that button or nothing else that can be used.
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+// a button it reaches that button or nothing else that can be used. And each control answers over 44 px (Apple's 44 pt),
+// its box or what the kit adds round it: a tick box or a radio with its label's row, an icon round its middle.
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -11,11 +12,7 @@ test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile
 
 async function signIn(page, path) {
   await page.goto(path);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   // The sign-in page has its own heading: the console's is the one once the sign-in has gone.
@@ -28,20 +25,21 @@ async function signIn(page, path) {
  * takes a tap meant for another). Controls under a fixed or sticky bar, disabled, hidden from use (under a modal) or
  * smaller than a finger can aim at on purpose (visually hidden ones) are left out.
  */
-async function overlaps(page) {
-  return page.evaluate(async () => {
+async function overlaps(page, window = null) {
+  return page.evaluate(async (window) => {
     const CONTROLS = "a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=radio], [role=switch]";
     const owner = (x, y) => document.elementFromPoint(x, y)?.closest(CONTROLS) ?? null;
     const related = (a, b) => !b || a === b || a.contains(b) || b.contains(a);
     const name = (el) => `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 30)}"`;
     const problems = new Set();
-    const scroller = document.scrollingElement;
+    const scroller = window ? document.querySelector(window) : document.scrollingElement;
     const check = () => {
       const bars = [...document.querySelectorAll("body *")]
         .filter((el) => ["fixed", "sticky"].includes(getComputedStyle(el).position))
         .map((el) => [el, el.getBoundingClientRect()]);
       for (const el of document.querySelectorAll(CONTROLS)) {
-        if (el.closest("[aria-hidden=true], [inert]") || el.matches(":disabled, [aria-disabled=true]") || getComputedStyle(el).pointerEvents === "none") continue;
+        // What a folded part holds has a place, but is not there.
+        if (el.closest("[aria-hidden=true], [inert]") || el.matches(":disabled, [aria-disabled=true]") || !el.checkVisibility() || getComputedStyle(el).pointerEvents === "none") continue;
         const parts = el.getClientRects();
         if (parts.length !== 1) continue;
         const r = parts[0];
@@ -70,15 +68,61 @@ async function overlaps(page) {
     }
     scroller.scrollTo(0, 0);
     return [...problems];
+  }, window);
+}
+
+/** A finger's target (--target-touch), as the page computes it. */
+const fingerSize = (page) =>
+  page.evaluate(() => {
+    const probe = Object.assign(document.createElement("i"), { style: "position:absolute;height:var(--target-touch)" });
+    document.body.append(probe);
+    const { height } = probe.getBoundingClientRect();
+    probe.remove();
+    return height;
   });
+
+/**
+ * The controls a finger has less than --target-touch for, across or down, counted from their middle on the screen. Left
+ * out: links and disclosures written in a line of text (WCAG 2.5.8's exception).
+ */
+async function tooSmall(page, window = null) {
+  const need = (await fingerSize(page)) - 1;
+  return page.evaluate(([window, need]) => {
+    const CONTROLS = "a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch]";
+    const IN_TEXT = '[data-size="inline"], [data-variant="link"], [data-variant="quiet"], a:not([data-slot], [data-sidebar])';
+    const small = [];
+    for (const el of (window ? document.querySelector(window) : document).querySelectorAll(CONTROLS)) {
+      if (el.closest("[aria-hidden=true], [inert]") || el.matches(`:disabled, ${IN_TEXT}`) || !el.checkVisibility()) continue;
+      el.scrollIntoView({ block: "center", inline: "nearest" });
+      const r = el.getBoundingClientRect();
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      const mine = (x, y) => {
+        const at = document.elementFromPoint(x, y);
+        const owner = at?.closest(CONTROLS) ?? at?.closest("label")?.control;
+        return Boolean(owner) && (owner === el || el.contains(owner));
+      };
+      // Read by a screen reader only.
+      if (r.width < 2 || !mine(x, y)) continue;
+      const reach = (dx, dy) => {
+        let n = 0;
+        while (n < need && mine(x + dx * (n + 1), y + dy * (n + 1))) n++;
+        return n;
+      };
+      const [across, down] = [reach(-1, 0) + reach(1, 0) + 1, reach(0, -1) + reach(0, 1) + 1];
+      if (across < need || down < need) small.push(`${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") ?? el.textContent ?? el.id).trim().slice(0, 40)}": ${across} × ${down}`);
+    }
+    return small;
+  }, [window, need]);
 }
 
 for (const text of [1, 1.25]) {
-  test(`no two tap areas meet, text at ${text * 100} %`, async ({ page, context }) => {
+  test(`each control has 44 px for a finger and no two tap areas meet, text at ${text * 100} %`, async ({ page, context }) => {
     test.setTimeout(120_000);
     if (text !== 1) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
     await signIn(page, "/console/");
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    // A finger does not grow with the text: 44 px, or the control's own 2.25rem where that is more.
+    expect(await fingerSize(page)).toBe(Math.max(44, 36 * text));
 
     // The drawer, open: its entries, and the pages it opens here.
     const opener = page.getByRole("button", { name: "Open the menu" });
@@ -87,12 +131,12 @@ for (const text of [1, 1.25]) {
     await expect(drawer.getByRole("link").first()).toBeVisible();
     await page.waitForTimeout(400);
     expect(await overlaps(page), "the drawer").toEqual([]);
+    expect(await tooSmall(page, '[role="dialog"]'), "the drawer").toEqual([]);
     const here = await drawer.locator('nav a[href^="/console/"]').evaluateAll((links) => [...new Set(links.map((a) => a.getAttribute("href")))]);
     expect(here.length).toBeGreaterThan(0);
     await page.keyboard.press("Escape");
 
-    // Each page is opened from the drawer, as a person does: a new page load would sign out (the sign-in is kept in
-    // memory) and leave the sign-in page, with its own heading, to be checked in the page's place.
+    // Each page is opened from the drawer, as a person does.
     for (const path of here) {
       await opener.tap();
       await settled(page, async () => {
@@ -103,10 +147,32 @@ for (const text of [1, 1.25]) {
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       });
       expect(await overlaps(page), path).toEqual([]);
+      expect(await tooSmall(page), path).toEqual([]);
+      // The windows with a form: a select, radios, a file, tick boxes with their «?».
+      const opens = { "/console/conversations": "Export", "/console/knowledge": "Add knowledge" }[path];
+      if (!opens) continue;
+      await page.getByRole("button", { name: opens }).first().tap();
+      const window = page.getByRole("dialog");
+      await expect(window.getByRole("radio").or(window.getByRole("combobox")).first()).toBeVisible();
+      for (const folded of await window.locator("details:not([open]) > summary").all()) await folded.tap();
+      expect(await overlaps(page, '[role="dialog"]'), `${path}, ${opens}`).toEqual([]);
+      expect(await tooSmall(page, '[role="dialog"]'), `${path}, ${opens}`).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(window).toBeHidden();
     }
-    // The gallery is outside the menu: opened by its address, so signed in again there.
-    await signIn(page, "/console/gallery");
+    // The gallery is outside the menu: opened by its address, still signed in.
+    await page.goto("/console/gallery");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.locator("#signin-key")).toHaveCount(0);
     expect(await overlaps(page), "/console/gallery").toEqual([]);
+    expect(await tooSmall(page), "/console/gallery").toEqual([]);
+    // A field with a button inside it («Show»), on the sign-in step of the gallery.
+    await page.goto("/console/gallery/sign-in?screen=signin&poweredByName=Gallery");
+    // Said by the gallery only: without a session the page at this address is the sign-in itself.
+    await expect(page.locator(".signin-powered", { hasText: "Gallery" })).toBeVisible();
+    const field = '[data-slot="input-group"]:has(#signin-password)';
+    await expect(page.locator(field).getByRole("button", { name: "Show password" })).toBeVisible();
+    expect(await tooSmall(page, field), "a button inside a field").toEqual([]);
+    expect(await overlaps(page), "a button inside a field").toEqual([]);
   });
 }

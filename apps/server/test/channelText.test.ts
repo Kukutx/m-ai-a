@@ -6,12 +6,13 @@
 import { readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EVIDENCE_TOPICS, type Connection, type InboundRequest } from "../src/channels/adapter.js";
+import { EVIDENCE_TOPICS, requiredFor, type Connection, type InboundRequest } from "../src/channels/adapter.js";
 import { ADAPTERS, adapterInfo } from "../src/channels/adapters/index.js";
 import { simulator } from "../src/channels/adapters/simulator.js";
 import { htmlToPlain, telegram, TELEGRAM_SECRET_HEADER } from "../src/channels/adapters/telegram.js";
 import { whatsapp } from "../src/channels/adapters/whatsapp.js";
-import { isStopWord } from "../src/channels/core.js";
+import { isExportWord, isStopWord, optionByWords } from "../src/channels/core.js";
+import { messages } from "../src/i18n/messages.js";
 import { composeForChannel, plainForMarkup, sourceLines, toChannelText } from "../src/channels/text.js";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/channels/${name}`, import.meta.url));
@@ -79,6 +80,36 @@ describe("channel text", () => {
     expect(htmlToPlain("&lt;script&gt;x&lt;/script&gt; 1 < 2")).toBe("<script>x</script> 1 < 2");
   });
 
+  it("reads one sign inside the other, and leaves the stars that are none (1.0.59)", () => {
+    for (const [from, stars, html] of [
+      ["Serve ***subito*** la carta.", "Serve *_subito_* la carta.", "Serve <b><i>subito</i></b> la carta."],
+      ["Serve **la carta *vera***.", "Serve *la carta _vera_*.", "Serve <b>la carta <i>vera</i></b>."],
+      ["Serve **la *carta* nuova** e *la **mia** carta*.", "Serve *la _carta_ nuova* e _la *mia* carta_.", "Serve <b>la <i>carta</i> nuova</b> e <i>la <b>mia</b> carta</i>."],
+      ["### Orari *estivi*", "*Orari _estivi_*", "<b>Orari <i>estivi</i></b>"],
+    ]) {
+      expect(toChannelText(from!, "stars")).toBe(stars);
+      expect(toChannelText(from!, "html")).toBe(html);
+      expect(toChannelText(from!, "plain")).not.toContain("*");
+    }
+    for (const same of ["22 €*, 30 €* e 40 €** (IVA inclusa).", "Campi (*) obbligatori, (*) anche qui.", "Con (**) no, con (**) nemmeno.", "Cerca *.pdf o *.docx.", "5 * 3 e 2*3 metri"])
+      for (const markup of ["stars", "html", "plain"] as const) expect(toChannelText(same, markup)).toBe(same);
+    expect(toChannelText('Vedi [la pagina](https://example.com/a "Titolo") e ![foto](https://example.com/b.png).', "stars")).toBe(
+      "Vedi la pagina (https://example.com/a) e foto (https://example.com/b.png).",
+    );
+    const long = `${"**a *b ".repeat(3000)}\n${"*a ".repeat(3000)}`;
+    const from = process.cpuUsage().user;
+    toChannelText(long, "html");
+    expect((process.cpuUsage().user - from) / 1000).toBeLessThan(2000);
+  });
+
+  it("turns a table with short dashes, or without bars at its sides, into lines too (1.0.59)", () => {
+    const lines = "Orari:\n• Giorno: Lunedì · Ore: 9:00\n• Giorno: Martedì · Ore: 10:00";
+    expect(toChannelText("Orari:\n| Giorno | Ore |\n| :-: | --- |\n| Lunedì | 9:00 |\n| Martedì | 10:00 |", "plain")).toBe(lines);
+    expect(toChannelText("Orari:\nGiorno | Ore\n---|---\nLunedì | 9:00\nMartedì | 10:00", "plain")).toBe(lines);
+    // No line of dashes: words with a bar in them.
+    expect(toChannelText("Lunedì | Martedì\n- sempre", "plain")).toBe("Lunedì | Martedì\n• sempre");
+  });
+
   it("turns tables into lines", () => {
     const table = "| Office | Hours |\n|---|---|\n| Registry | 9–12 |\n| Library | 14–18 |";
     expect(toChannelText(table, "plain")).toBe("• Office: Registry · Hours: 9–12\n• Office: Library · Hours: 14–18");
@@ -134,6 +165,29 @@ describe("channel text", () => {
     for (const w of ["stop the noise", "please stop", "", null, "bus stop times?"]) expect(isStopWord(w), String(w)).toBe(false);
   });
 
+  it("a long message is compared with the words of a request quickly", () => {
+    const t = process.cpuUsage();
+    expect(isStopWord(`stop${" ".repeat(80_000)}x`)).toBe(false);
+    expect(isStopWord(`stop${".".repeat(80_000)}`)).toBe(true);
+    expect(isExportWord(`stop${" ".repeat(80_000)}x`)).toBe(false);
+    const used = process.cpuUsage(t);
+    expect((used.user + used.system) / 1000).toBeLessThan(500);
+  });
+
+  it("picks the option whose words a person types, in the label's earlier wording too (1.0.55)", () => {
+    const card = messages("it").handoffCard;
+    const options = [{ label: card.yes }, { label: card.no }];
+    expect(optionByWords(options, "sì, PARLARE con un operatore!")).toBe(options[0]);
+    expect(optionByWords(options, "Sì, parla con un operatore")).toBe(options[0]);
+    expect(optionByWords(options, "no continua con l'assistente")).toBe(options[1]);
+    // An option stored before the change answers to the current words as well.
+    const stored = [{ label: "Sì, parla con un operatore" }];
+    expect(optionByWords(stored, card.yes)).toBe(stored[0]);
+    // Other words pick nothing; other labels only by their own words.
+    for (const t of ["Sì", "parla con un operatore", "", "!!"]) expect(optionByWords(options, t), t).toBeNull();
+    expect(optionByWords([{ label: "Orari dell'anagrafe" }], "orari dell anagrafe")).toEqual({ label: "Orari dell'anagrafe" });
+  });
+
   it("escapes a plain line for HTML only", () => {
     expect(plainForMarkup("A & B <c>", "html")).toBe("A &amp; B &lt;c&gt;");
     expect(plainForMarkup("A & B <c>", "stars")).toBe("A & B <c>");
@@ -168,7 +222,8 @@ describe("WhatsApp adapter", () => {
     expect(parse("whatsapp-text.json")).toEqual([
       { id: "wamid.HBgLMTY1MDM4Nzk0MzkVAgASGBQzQTRBNjU5OUFFRTAzODEwMTQ0RgA=", address: "16505551234", name: "Sheena Nelson", kind: "text", text: "Does it come in another color?", sentAt: new Date(1749416383_000) },
     ]);
-    expect(parse("whatsapp-image.json").map((m) => [m.kind, m.text])).toEqual([["image", null]]);
+    // A photo: its caption as the words, and the media id to fetch it for a person of the team (1.0.55).
+    expect(parse("whatsapp-image.json").map((m) => [m.kind, m.text, m.media])).toEqual([["image", "Black jacket", { ref: "1003383421387256", mime: "image/jpeg", name: null }]]);
     expect(parse("whatsapp-button-reply.json").map((m) => [m.kind, m.text])).toEqual([["choice", "c_opaque-choice-id"]]);
     expect(parse("whatsapp-reaction.json")).toEqual([]);
     expect(parse("whatsapp-status.json")).toEqual([]);
@@ -180,8 +235,26 @@ describe("WhatsApp adapter", () => {
     const body = fixture("whatsapp-text.json");
     expect(whatsapp.verify(post(body, { "x-webhook-token": "verify-me" }), g)).toBe(true);
     expect(whatsapp.verify(post(body, { "x-webhook-token": "nope" }), g)).toBe(false);
-    expect(whatsapp.requiredFor!({ ...settings, verification: "header" })).toEqual(["verifyHeader"]);
-    expect(whatsapp.requiredFor!(settings)).toEqual(["appSecret"]);
+    expect(requiredFor(whatsapp, { ...settings, verification: "header" })).toEqual(["verifyHeader"]);
+    expect(requiredFor(whatsapp, settings)).toEqual(["appSecret"]);
+    // Empty, the check is its default (the signature); a template asks for its language, an emptied one no more.
+    expect(requiredFor(whatsapp, { ...settings, verification: null })).toEqual(["appSecret"]);
+    expect(requiredFor(whatsapp, { ...settings, reopenTemplate: "riapri_chat" })).toEqual(["appSecret", "reopenLanguage"]);
+    expect(requiredFor(whatsapp, { ...settings, reopenTemplate: " " })).toEqual(["appSecret"]);
+  });
+});
+
+describe("Channel fields", () => {
+  it("name, in every neededWith and onlyWith, another field of the same adapter and, with a value, one of its choices", () => {
+    for (const a of ADAPTERS)
+      for (const f of a.fields)
+        for (const w of [f.neededWith, f.onlyWith]) {
+          if (!w) continue;
+          const other = a.fields.find((x) => x.name === w.field);
+          expect(other, `${a.id}.${f.name}: ${w.field} is a field of ${a.id}`).toBeDefined();
+          expect(w.field, `${a.id}.${f.name}: another field`).not.toBe(f.name);
+          if (w.value !== undefined) expect(other?.options ?? [], `${a.id}.${f.name}: ${w.value} is a choice of ${w.field}`).toContain(w.value);
+        }
   });
 });
 

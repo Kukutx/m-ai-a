@@ -1,6 +1,6 @@
 // The widget and assistant editors in categories (lib/sections.js): every setting is in a category and still saved,
 // a value refused in a hidden category brings it on screen, the footer says what is not saved, links open a category.
-import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { expect, openCategory, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const categories = (dialog) => dialog.getByRole("tablist", { name: "Settings categories" });
 const category = (dialog, name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) });
@@ -15,13 +15,13 @@ async function api(request, method, path, data) {
 
 test.describe.configure({ mode: "serial" });
 
-test("the widget editor: every setting is in a category, and a save without changes keeps the widget as it was", async ({ page, request }) => {
+test("the widget editor: every setting is in a category; nothing changed sends nothing, and a save of one change keeps the rest as it was", async ({ page, request }) => {
   const { widgetId } = seed();
   const before = await api(request, "GET", `/widgets/${widgetId}`);
   await signIn(page);
   await openPage(page, "widgets");
   await page.locator(`tr[data-widget="${widgetId}"]`).getByRole("button", { name: "Edit" }).click();
-  const dialog = page.getByRole("dialog", { name: `Edit ${before.name}` });
+  const dialog = page.getByRole("dialog", { name: `Edit widget: ${before.name}` });
   await expect(categories(dialog).getByRole("tab")).toHaveText(["General", "Appearance", "Button and hint", "Images", "Texts for visitors", "Messages", "Privacy and features", "Embed code"]);
   // One category at a time, the first on screen, the focus on its first field.
   await expect(category(dialog, "General")).toHaveAttribute("aria-selected", "true");
@@ -35,9 +35,22 @@ test("the widget editor: every setting is in a category, and a save without chan
   await page.keyboard.press("ArrowDown");
   await expect(category(dialog, "Appearance")).toBeFocused();
   await expect(dialog.locator('[name="theme.accentColor"]')).toBeVisible();
-  await dialog.getByRole("button", { name: "Save" }).click();
+  // Nothing changed: the button says so, and a press sends nothing (lib/saving.js).
+  const save = dialog.locator('.sf-foot button[type="submit"]');
+  await expect(save).toHaveText("No changes");
+  // Marked unavailable (aria-disabled), which Playwright will not click unless forced; a person can.
+  await save.click({ force: true });
+  await expect(page.locator(".toast-text")).toHaveText("No changes to save.");
+  await expect(dialog).toBeVisible();
+  // One change saved: every other setting is as it was.
+  await category(dialog, "General").click();
+  await dialog.getByRole("textbox", { name: /^Name\b/ }).fill(`${before.name} e2e`);
+  await expect(save).toHaveText("Save");
+  await save.click();
   await expect(dialog).toHaveCount(0);
   const after = await api(request, "GET", `/widgets/${widgetId}`);
+  await api(request, "PATCH", `/widgets/${widgetId}`, { name: before.name });
+  expect(after.name).toBe(`${before.name} e2e`);
   // An empty field is saved as null (cleared) and a feature not set yet as its default, as before the categories: the
   // same widget either way.
   const set = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
@@ -46,15 +59,20 @@ test("the widget editor: every setting is in a category, and a save without chan
   expect(after.allowedOrigins).toEqual(before.allowedOrigins);
 });
 
+const HEADER_IMAGE = "https://example.com/mark.svg";
 test("the widget editor saves a change in each category, and says what is not saved yet", async ({ page, request }) => {
   const { widgetId } = seed();
   const before = await api(request, "GET", `/widgets/${widgetId}`);
+  // The preview shows the header image: given here, so that nothing is asked of a site outside.
+  await page.route(HEADER_IMAGE, (route) =>
+    route.fulfill({ contentType: "image/svg+xml", headers: { "cross-origin-resource-policy": "cross-origin" }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34"/>' }),
+  );
   try {
     await signIn(page);
     await openPage(page, "widgets");
     await page.locator(`tr[data-widget="${widgetId}"]`).getByRole("button", { name: "Edit" }).click();
-    const dialog = page.getByRole("dialog", { name: `Edit ${before.name}` });
-    const unsaved = dialog.getByRole("status").filter({ hasText: "Changes not saved yet" });
+    const dialog = page.getByRole("dialog", { name: `Edit widget: ${before.name}` });
+    const unsaved = dialog.getByRole("status").filter({ hasText: "Unsaved changes" });
     await expect(unsaved).toBeHidden();
 
     await category(dialog, "Appearance").click();
@@ -68,7 +86,7 @@ test("the widget editor saves a change in each category, and says what is not sa
     await dialog.getByLabel("Button size").selectOption("64");
     await dialog.getByLabel("From the bottom").fill("90");
     await category(dialog, "Images").click();
-    await dialog.getByLabel("Header image (optional)").fill("https://example.com/mark.svg");
+    await dialog.getByLabel("Header image (optional)").fill(HEADER_IMAGE);
     await category(dialog, "Messages").click();
     await dialog.getByLabel("Start screen headings").selectOption("true");
     await category(dialog, "Privacy and features").click();
@@ -79,7 +97,7 @@ test("the widget editor saves a change in each category, and says what is not sa
     await expect(dialog).toHaveCount(0);
 
     const after = await api(request, "GET", `/widgets/${widgetId}`);
-    expect(after.theme).toMatchObject({ radius: 6, launcherSize: 64, offsetY: 90, headerIconUrl: "https://example.com/mark.svg", sections: true, subtitle: "Comune di prova" });
+    expect(after.theme).toMatchObject({ radius: 6, launcherSize: 64, offsetY: 90, headerIconUrl: HEADER_IMAGE, sections: true, subtitle: "Comune di prova" });
     expect(after.features.storage).toBe("session");
   } finally {
     await api(request, "PATCH", `/widgets/${widgetId}`, { theme: before.theme, features: before.features });
@@ -158,7 +176,7 @@ test("the assistant editor: categories with the test chat beside them, a change 
     await dialog.getByLabel("Answer length").selectOption(length);
     await category(dialog, "Human handoff").click();
     await dialog.getByLabel("Maximum wait (minutes)").fill("7");
-    await dialog.getByLabel("Note (optional)").fill("categories e2e");
+    await dialog.getByLabel("Note for the history (optional)").fill("categories e2e");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
     const after = await api(request, "GET", `/assistants/${first.id}`);
@@ -258,27 +276,18 @@ for (const width of [768, 1024]) {
   });
 }
 
-test("on a phone the categories' row fades where more of them are, and Save stays at the bottom of the screen", async ({ page }) => {
+test("on a phone the categories' button stays at the top of the screen, and Save at the bottom", async ({ page }) => {
   const { widgetId } = seed();
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.goto(`/admin/#/widgets?open=${widgetId}`);
   const dialog = page.getByRole("dialog");
-  const row = dialog.locator(".sf-nav");
-  await expect(category(dialog, "General")).toHaveAttribute("aria-selected", "true");
-  await expect(row).toHaveClass(/\bmore-end\b/);
-  await expect(row).not.toHaveClass(/\bmore-start\b/);
-  // The last category: scrolled into the row, clear of the fade, which is now on the other side.
-  await category(dialog, "Embed code").click();
-  await expect(row).toHaveClass(/\bmore-start\b/);
-  await expect(row).not.toHaveClass(/\bmore-end\b/);
-  const [box, tab] = [await row.boundingBox(), await category(dialog, "Embed code").boundingBox()];
-  expect(tab.x).toBeGreaterThanOrEqual(box.x);
-  expect(tab.x + tab.width).toBeLessThanOrEqual(box.x + box.width + 1);
+  await openCategory(page, "Embed code");
+  await expect(dialog.locator(".sf-pick")).toHaveText("Embed code");
 
   // Save at the bottom of the screen and the categories at the top, at the start of the form and at its end (the
   // preview, last, above Save).
-  await category(dialog, "General").click();
+  await openCategory(page, "General");
   const body = dialog.locator(".dlg-body");
   const foot = dialog.locator(".sf-foot");
   const edges = async () => {

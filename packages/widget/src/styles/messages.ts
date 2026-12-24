@@ -5,7 +5,7 @@
  */
 export const MESSAGES = /* css */ `
 .ga-msg{margin:0 0 18px;display:flex;flex-direction:column}
-.ga-body:focus,.ga-msg:focus{outline:none}
+.ga-body:focus,.ga-msg:focus,.ga-full:focus{outline:none}
 .ga-msg-user{align-items:flex-end}
 /* The assistant's picture beside its answers (messageIconUrl): everything in the answer starts after it. */
 .ga-msg.ga-with-icon,.ga-greet.ga-with-icon{position:relative;padding-inline-start:38px}
@@ -101,15 +101,44 @@ export const MESSAGES = /* css */ `
 .ga-content pre code{background:none;padding:0;white-space:pre}
 .ga-content blockquote{margin:0 0 10px;padding-inline-start:12px;border-inline-start:3px solid var(--ga-border);color:var(--ga-muted)}
 .ga-content hr{border:0;border-top:1px solid var(--ga-border);margin:12px 0}
-.ga-table{overflow-x:auto;max-width:100%;margin:0 0 10px}
+/* A table wider than the answer scrolls sideways in its own box, with a shadow on each side where more follows: covers
+   in the colour behind the table slide over the shadows at either end (1.0.55). */
+.ga-table{overflow-x:auto;max-width:100%;margin:0 0 10px;
+  background:linear-gradient(to right,var(--ga-table-cover,var(--ga-surface)) 30%,transparent) left/28px 100% no-repeat local,
+    linear-gradient(to left,var(--ga-table-cover,var(--ga-surface)) 30%,transparent) right/28px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--ga-fg) 24%,transparent),transparent) left/12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--ga-fg) 24%,transparent),transparent) right/12px 100% no-repeat scroll}
+.ga-msg-person .ga-table{--ga-table-cover:var(--ga-tint)}
+.ga-article .ga-table{--ga-table-cover:var(--ga-bg)}
 .ga-content table{border-collapse:collapse;font-size:var(--ga-fs-sm)}
 .ga-content th,.ga-content td{border:1px solid var(--ga-border);padding:5px 8px;text-align:start;vertical-align:top}
-/* Table cells wrap between words only: "Giorni" must not break as "Gior/ni"; a wide table scrolls instead. */
+/* Table cells wrap between words only: "Giorni" must not break as "Gior/ni"; a wide table scrolls instead. A short
+   cell (a time, a day, a number: markdown.ts) stays on one line. */
 .ga-content :is(th,td){overflow-wrap:normal;word-break:normal;min-width:4.5em}
+.ga-content :is(th,td).ga-short{white-space:nowrap}
 .ga-content th{background:var(--ga-surface-2)}
+/* In a narrow panel (the 400px panel, a phone) each row is a card instead: "heading: value" lines, the first value in
+   bold, nothing to scroll sideways or hidden past the edge (1.0.55). The headings stay for screen readers, and the roles
+   markdown.ts sets keep the table a table for them; the headings seen in a card are left out of what they read
+   (aria-hidden: markdown.ts). A table whose headings hold a link stays a grid (ga-table-grid). An empty
+   cell takes no room and shows no heading, but stays where it is for screen readers: the cells after it keep their
+   columns. */
+.ga-body{container:ga-body/inline-size}
+.ga-cell-label{display:none}
+@container ga-body (max-width:480px){
+  .ga-content .ga-table:not(.ga-table-grid){overflow:visible;background:none}
+  .ga-content .ga-table:not(.ga-table-grid) :is(table,tbody,tr,td){display:block}
+  .ga-content .ga-table:not(.ga-table-grid) thead{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+  .ga-content .ga-table:not(.ga-table-grid) tr{padding:8px 12px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);background:var(--ga-bg)}
+  .ga-content .ga-table:not(.ga-table-grid) tr+tr{margin-top:6px}
+  .ga-content .ga-table:not(.ga-table-grid) td{min-width:0;padding:1px 0;border:0;white-space:normal;overflow-wrap:anywhere}
+  .ga-content .ga-table:not(.ga-table-grid) td:first-child{padding-bottom:3px;font-weight:600}
+  .ga-content .ga-table:not(.ga-table-grid) .ga-cell-label{display:inline;color:var(--ga-muted);font-weight:400}
+  .ga-content .ga-table:not(.ga-table-grid) td:empty{padding:0}
+}
 /* A source's number: small, raised, muted, tight to the word before it (1.0.50). The muted text on the panel's colour
    with a hairline (1.0.54): at least 4.5:1 in every preset, light and dark, also inside a bubble (test: contrast.test.ts). */
-.ga-cite{display:inline-grid;place-items:center;min-width:1.1em;height:1.3em;padding:0 .25em;margin:0 0 0 .1em;border-radius:var(--ga-radius-sm);font-size:.7em;font-weight:600;
+.ga-cite{display:inline-grid;place-items:center;min-width:1.1em;height:1.3em;padding:0 .25em;margin:0 0 0 .1em;border-radius:var(--ga-radius-sm);font-size:.8em;font-weight:600;
   line-height:1;vertical-align:.5em;background:var(--ga-bg);box-shadow:inset 0 0 0 1px var(--ga-border);color:var(--ga-muted);text-decoration:none!important;border:0;cursor:pointer;font-family:inherit}
 .ga-content .ga-cite{color:var(--ga-muted)}
 a.ga-cite:hover,button.ga-cite:hover,.ga-content a.ga-cite:hover{background:var(--ga-accent);color:var(--ga-accent-text)}
@@ -145,6 +174,10 @@ button.ga-source{font:inherit;font-size:var(--ga-fs-sm);width:100%;text-align:st
 /* Pressed: filled icon and a background, not only another colour. */
 .ga-actions .ga-icon-btn[aria-pressed="true"]{color:var(--ga-accent-link);background:var(--ga-surface)}
 .ga-actions .ga-icon-btn[aria-pressed="true"] svg{fill:currentColor}
+/* The thanks shown for a few seconds beside the rating icons once one is pressed (XC-24). */
+.ga-thanks{padding-inline:4px;font-size:var(--ga-fs-xs);color:var(--ga-muted)}
+/* A link's last word, its hidden words and its new-tab icon: never apart (XC-16). */
+.ga-link-end{white-space:nowrap}
 .ga-actions.ga-actions-text{gap:6px 12px;margin-inline-start:0;margin-top:10px}
 .ga-actions-text .ga-copy{margin-inline-start:auto}
 .ga-rate{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:var(--ga-fs-sm);color:var(--ga-muted)}
@@ -182,6 +215,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-confirm{border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);padding:12px 14px;margin:4px 0 8px;background:var(--ga-surface-2)}
 .ga-confirm p{margin:0 0 4px;font-size:var(--ga-fs-xs);color:var(--ga-muted)}
 .ga-confirm b{display:block;margin-bottom:6px}
+.ga-confirm b+p{margin-bottom:8px;font-size:var(--ga-fs-sm);color:inherit}
 .ga-confirm dl{margin:0 0 10px;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:var(--ga-fs-sm)}
 .ga-confirm dt{color:var(--ga-muted)}
 .ga-confirm dd{margin:0;overflow-wrap:anywhere}
@@ -190,9 +224,12 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-handoff{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-inline-start:3px solid var(--ga-accent-ui,var(--ga-accent));background:var(--ga-surface-2);padding:10px 12px;border-start-start-radius:0;border-end-start-radius:0;border-start-end-radius:var(--ga-radius-md);border-end-end-radius:var(--ga-radius-md);margin:6px 0;font-size:var(--ga-fs-sm)}
 /* The team's message keeps its own lines; a line in the visitor's language before it is small and grey, as notices are. */
 .ga-handoff>span{white-space:pre-line}
+/* The button to change a request's group (1.0.56): on the newest notice, while the request waits (its strip shows) or was not passed on. */
+@supports selector(:has(a)){.ga-panel:has(.ga-wait[hidden]) .ga-handoff:not(.ga-busy)>.ga-btn,.ga-msg:has(~.ga-msg .ga-handoff) .ga-handoff>.ga-btn{display:none}}
 .ga-handoff>.ga-handoff-lead{color:var(--ga-muted);font-size:var(--ga-fs-xs);margin-bottom:-4px}
-.ga-handoff a{max-width:100%;color:var(--ga-accent-link);overflow-wrap:anywhere}
-.ga-handoff a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:3px;vertical-align:-.1em}
+/* The office's contacts look the same wherever they show (a notice, the card while nobody can answer; 1.0.54): compact, the name in the link colour, small icons. */
+:is(.ga-handoff,.ga-contacts) a{max-width:100%;color:var(--ga-accent-link);overflow-wrap:anywhere}
+:is(.ga-handoff,.ga-contacts) a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:3px;vertical-align:-.1em}
 .ga-system{text-align:center;color:var(--ga-muted);font-size:var(--ga-fs-xs);margin:4px 0}
 .ga-msg-notice+.ga-welcome{padding-top:4px}
 /* The visitor's answer to an offer under the assistant's words: a row of its own, spaced as a notice between messages. */
@@ -209,9 +246,22 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-propose .ga-propose-line{margin-top:2px;font-size:var(--ga-fs-sm);color:var(--ga-muted)}
 /* the answers one under the other, as wide as the card: easy to tap, and long labels in any language fit */
 .ga-propose .ga-confirm-row{flex-direction:column;margin-top:10px}
+.ga-propose .ga-propose-note{margin-top:8px}
+/* the office's contacts, the answers and the note under them as wide as the card, under its icon too: one left edge, a
+   value stays on one line as in a notice, and long labels fit (1.0.54) */
+.ga-propose :is(.ga-contacts,.ga-confirm-row,.ga-propose-note,.ga-team-pick){margin-inline-start:-38px}
+/* the groups to write to (1.0.55): their line, then one button each, name first and its marks under it, all starting at one
+   edge; a long name without spaces breaks over lines inside the card */
+.ga-propose .ga-team-pick{margin-top:10px;color:var(--ga-fg);font-weight:600}
+.ga-teams .ga-btn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;text-align:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ga-teams .ga-btn>*{min-width:0;max-width:100%}
+.ga-teams .ga-btn small{font-size:var(--ga-fs-xs);opacity:.8}
+/* a list of rows to tap: 44 px and more on touch screens and phones, as the suggestions (1.0.55) */
+@media (pointer:coarse),(max-width:640px){.ga-propose .ga-teams .ga-btn{min-height:44px}}
+.ga-propose .ga-contacts{margin-top:8px}
 .ga-propose .ga-btn{min-height:40px}
 
-.ga-busy .ga-links{align-self:stretch;margin-top:2px}
+.ga-contacts{align-self:stretch;margin-top:2px;font-size:var(--ga-fs-sm)}
 .ga-author-dot{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
 /* Related questions as quick replies (1.0.50): small chips that wrap, at most 3, in every preset; on the visitor's side and
    at most as wide as the visitor's own message (the bubble's 85%), so a long one wraps there and every one ends at one edge;
@@ -230,4 +280,10 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 
 /* A soft box, no coloured rule (1.0.50: the rule made every answer loud). */
 :host([data-ga-messages=boxed]) :is(.ga-msg-assistant,.ga-greet) .ga-content{width:auto;border-radius:var(--ga-radius-md)}
+
+/* «Nuova conversazione» under a conversation that is over (1.0.55, views/end.ts). */
+.ga-end{display:flex;justify-content:center;margin:4px 0 12px}
+.ga-end-btn{display:inline-flex;align-items:center;gap:8px;min-height:36px}
+.ga-end-btn svg{flex:none;width:16px;height:16px}
+@media (pointer:coarse){.ga-end-btn{min-height:44px}}
 `;

@@ -3,16 +3,16 @@ import { currentBrand, useBrand } from "../lib/brand.js";
 import { LANGS, tx } from "../lib/i18n.js";
 import { installationLanguage, languageBar, languageName, versionField, versionTexts } from "../lib/languages.js";
 import { THEME_ATTRIBUTE } from "../lib/tokens.js";
-import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, notice, setBrand } from "../lib/ui.js";
-import { advanced, field, row } from "../lib/form.js";
+import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, setBrand } from "../lib/ui.js";
+import { advanced, field, row, saveBar, setHint } from "../lib/form.js";
 import { refreshSignInCache } from "./brandSettings.js";
+import { picture, readout } from "../lib/readout.js";
 
-/** What each theme the product ships looks like; a theme this console does not know is shown by its name. */
-const THEME_LABELS = () => ({
-  "m-ai-a": tx("M-AI-A: teal, gradient buttons, rounded corners"),
-  institutional: tx("Institutional: blue, the device's own fonts, flat buttons, small corners"),
+/** Each theme the product ships, by its name and what it looks like; one this console does not know has its name only. */
+const THEMES = () => ({
+  "m-ai-a": ["M-AI-A", tx("Teal, gradient buttons, rounded corners.")],
+  institutional: [tx("Institutional"), tx("Blue, the device's own fonts, flat buttons, small corners.")],
 });
-
 
 /** "Last saved by … on …", or nothing before the first save. */
 function savedLine() {
@@ -29,12 +29,16 @@ function savedLine() {
 /** The installation's theme (GET/PATCH /settings/console-theme): both consoles, every organization. */
 function themeForm(view) {
   const ro = !view.editable;
-  const labels = THEME_LABELS();
+  const themes = THEMES();
   const select = h(
     "select",
     { name: "theme", disabled: ro },
-    view.themes.map((name) => h("option", { value: name, text: labels[name] ?? name, selected: name === view.name })),
+    view.themes.map((name) => h("option", { value: name, text: themes[name]?.[0] ?? name, selected: name === view.name })),
   );
+  // The names are short enough for any width; the chosen one is described under the list.
+  const look = () => [themes[select.value]?.[1], tx("For both consoles and the sign-in page.")].filter(Boolean).join(" ");
+  const themeField = field(tx("Theme"), select, look());
+  select.addEventListener("change", () => setHint(themeField, look()));
   const saved = savedLine();
   saved.show(view);
   const msg = h("div");
@@ -52,17 +56,18 @@ function themeForm(view) {
             else document.documentElement.setAttribute(THEME_ATTRIBUTE, next.name);
             useBrand(currentBrand(), "console");
             refreshSignInCache();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            actions?.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
     },
-    field(tx("Theme"), select, tx("For both consoles and the sign-in page.")),
+    themeField,
     saved.p,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const actions = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(actions?.el ?? msg);
   const done = guardUnsaved(form);
   return form;
 }
@@ -158,7 +163,8 @@ function signInPageForm(view) {
             // The menu and the tab show the installation's mark where the organization has none: draw them again.
             setBrand({ ...currentBrand(), page: next.page }, "console");
             refreshSignInCache();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            actions?.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
             bar.reveal(form.querySelector("[aria-invalid=true]"));
@@ -170,13 +176,13 @@ function signInPageForm(view) {
     row(field(tx("Logo above the texts"), f.logo), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo."), tx("Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
     // The page's extras, which most installations leave as they are.
     advanced(
-      row(field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones, with a greeting.")), field(tx("Page background"), f.background, tx("Light theme only."))),
+      row(field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones.")), field(tx("Background beside the form"), f.background, tx("Fills the panel beside the form when there is no picture; on computers only."))),
       row(field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo)),
     ),
     saved.p,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const actions = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(actions?.el ?? msg);
   // Tab names and counts follow the form: the main texts, their language and each version's fields.
   form.addEventListener("input", () => bar.refresh());
   form.addEventListener("change", () => bar.refresh());
@@ -185,17 +191,50 @@ function signInPageForm(view) {
 }
 
 /**
- * The installation's look: its theme and its sign-in page. One for the whole server; read-only when the operator of
- * a shared server sets it (platform API).
+ * The installation's look: its theme and its sign-in page, a card each with its own Save (1.0.55: one Save per card).
+ * One for the whole server; read-only when the operator of a shared server sets it (platform API).
  */
-export function appearanceCard(theme, page) {
-  return h(
-    "section",
-    { class: "card set-theme", "aria-labelledby": "appearance-title" },
-    h("h2", { id: "appearance-title", text: tx("Theme and sign-in page") }),
-    !theme.editable || !page.editable ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
-    themeForm(theme),
-    h("h3", { class: "card-part", text: tx("Sign-in page") }),
-    signInPageForm(page),
-  );
+export function appearanceCards(theme, page) {
+  const byOperator = (x) => (!x.editable ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null);
+  return [
+    h("section", { class: "card set-theme", "aria-labelledby": "theme-title" }, h("h2", { id: "theme-title", text: tx("Theme") }), byOperator(theme), theme.editable ? themeForm(theme) : themeReadout(theme)),
+    h("section", { class: "card set-signin", "aria-labelledby": "signin-title" }, h("h2", { id: "signin-title", text: tx("Sign-in page") }), byOperator(page), page.editable ? signInPageForm(page) : signInReadout(page)),
+  ];
+}
+
+/** The theme as text, where the operator of the server sets it. */
+function themeReadout(view) {
+  const saved = savedLine();
+  saved.show(view);
+  return [readout([[tx("Theme"), THEMES()[view.name]?.[0] ?? view.name]]), saved.p];
+}
+
+/** The sign-in page's texts and pictures as text and pictures, where the operator sets them; empty ones are the product's own. */
+function signInReadout(view) {
+  const p = view.page;
+  const named = (code) => LANGS[code] ?? languageName(code);
+  const texts = p.title || p.text || p.serviceText;
+  const saved = savedLine();
+  saved.show(view);
+  return [
+    readout([
+      [tx("Language of these texts"), texts ? named(p.language ?? installationLanguage() ?? "en") : null],
+      [tx("Title"), p.title],
+      [tx("Sentence under the title"), p.text],
+      [tx("Service line"), p.serviceText],
+      [tx("Logo of the service line"), picture(p.serviceLogo)],
+      // Each other language's texts, readable as the main ones: its title, the sentence and the service line under it.
+      ...Object.entries(p.texts ?? {}).map(([code, t]) => {
+        const lines = [t?.title, t?.text, t?.serviceText].filter(Boolean).map((text, i) => h("div", { class: i ? "muted" : "", lang: code, text }));
+        return [tx("Texts in {0}", named(code)), lines.length ? lines : null];
+      }),
+      [tx("Logo above the texts"), picture(p.logo, { alt: p.logoName })],
+      [tx("Name beside the logo"), p.logoName],
+      [tx("Picture beside the form"), picture(p.mascot)],
+      [tx("Background beside the form"), picture(p.background)],
+      [tx("\"Powered by\" name"), p.poweredByName],
+      [tx("\"Powered by\" logo"), picture(p.poweredByLogo, { alt: p.poweredByName })],
+    ]),
+    saved.p,
+  ];
 }

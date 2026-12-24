@@ -2,7 +2,7 @@
 // problem, C18), the health report's alerts, and the getting-started steps.
 import { isValidElement, type ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { CapacityAlertCode, type CapacityAlert, type McpServer, type ModelAliasInfo, type Overview, type WidgetReadiness } from "@m-ai-a/protocol";
+import { CapacityAlertCode, McpServerErrorCode, type CapacityAlert, type McpServer, type ModelAliasInfo, type Overview, type WidgetReadiness } from "@m-ai-a/protocol";
 import { format, makeT } from "@m-ai-a/ui/i18n";
 import { formats } from "../src/format";
 import { CATALOGS } from "../src/i18n";
@@ -141,7 +141,29 @@ describe("what needs a person", () => {
     expect(byKind.readiness!.text).toBe("1 widget not ready (1 item to complete)");
   });
 
-  it("gives channels lines of their own, opening Channels: off, and not ready (with their own dialog's words)", () => {
+  it("says why the one MCP server does not connect, by the server's code, in words; several: their names only", () => {
+    const line = (...codes: (McpServerErrorCode | null | undefined)[]) =>
+      attentionLines(lineWords, f, {
+        attention: { ...quiet, failedMcpServers: codes.map((code, i) => ({ id: `x${i}`, name: `Desk ${i}`, error: "fetch failed", ...(code === undefined ? {} : { code }) })) },
+        notReady: [], toApprove: [], alerts: [], can: every, days: 7,
+      }).find((l) => l.kind === "mcp")!;
+    expect(line("timeout")).toMatchObject({ text: "MCP server not reachable: Desk 0", detail: "The server there did not answer in time.", technical: "fetch failed" });
+    expect(line("secret_unreadable").detail).toBe("Headers not readable: enter them again.");
+    // Every code has words of its own; without one (an older server, or not known) the general sentence.
+    const general = "The server could not be reached, or it did not answer as an MCP server.";
+    for (const none of [null, undefined]) expect(line(none).detail).toBe(general);
+    const said = McpServerErrorCode.options.map((code) => line(code).detail);
+    expect(new Set([...said, general]).size).toBe(McpServerErrorCode.options.length + 1);
+    expect(line("timeout", "tls")).toMatchObject({ detail: null, technical: null });
+  });
+
+  it("says that nobody would be told of a request, opening the people's page; nothing when somebody would, or when it is not said", () => {
+    const lines = (nobodyAlerted?: boolean) => attentionLines(lineWords, f, { attention: { ...quiet, ...(nobodyAlerted === undefined ? {} : { nobodyAlerted }) }, notReady: [], toApprove: [], alerts: [], can: every, days: 7 });
+    expect(lines(true)).toMatchObject([{ kind: "alerts", count: "!", text: "With the console closed, nobody gets alerts of new requests", link: { pageId: "team" } }]);
+    expect([lines(false), lines()]).toEqual([[], []]);
+  });
+
+  it("gives channels lines of their own, opening Messaging: off, and not ready (with their own dialog's words)", () => {
     const channel = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetName: `Channel ${id}`, widgetKind: "channel" });
     const site = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetKind: "website" });
     const pausedAt = "2026-12-15T09:00:00Z";
@@ -170,7 +192,7 @@ describe("what needs a person", () => {
     expect(byKind.readiness!.readiness!.map((r) => r.widgetId)).toEqual(["w3"]);
     expect(byKind["channels-readiness"]!.readiness!.map((r) => r.widgetId)).toEqual(["c2"]);
     expect([channelsOnly(byKind.readiness!.readiness!), channelsOnly(byKind["channels-readiness"]!.readiness!), channelsOnly([site("w9", 1), channel("c9", 1)]), channelsOnly([])]).toEqual([false, true, false, false]);
-    // Several channels: Channels itself, their names in the line.
+    // Several channels: Messaging itself, their names in the line.
     const many = attentionLines(lineWords, f, {
       attention: { ...quiet, pausedWidgets: ["c1", "c2"].map((id) => ({ id, name: `Bot ${id}`, kind: "channel" as const, pausedAt, pausedBy: null, mode: "notice" as const })) },
       notReady: [channel("c3", 2), channel("c4", 1)],
@@ -258,6 +280,19 @@ describe("the health report's alerts", () => {
     const failed = alertText({ ...w, plural }, f, { code: "source_sync_failed", severity: "critical", params: { source: "Site", error: "HTTP 503", documents: 0 }, target: null }, 7);
     expect(failed).toMatchObject({ title: "The knowledge source \"Site\" could not be updated", technical: "HTTP 503", link: { pageId: "knowledge" } });
     expect(failed.meaning).toBe("No page has been read: the assistant has no content from this source.");
+    // What only whoever manages the server can do says so, and the setting they look for is folded, not in the sentence.
+    const unreadable = alertText({ ...w, plural }, f, { code: "secret_unreadable", severity: "critical", params: { kind: "sso", names: "", count: 1 }, target: null }, 7);
+    expect(unreadable.technical).toBe("SECRET_KEY, SECRET_KEY_PREVIOUS");
+    expect(`${unreadable.title} ${unreadable.meaning} ${unreadable.action}`).not.toMatch(/SECRET_KEY/);
+    const refused = (fix: string) => alertText({ ...w, plural }, f, { code: "model_unreachable", severity: "warning", params: { deployment: "internal", fix }, target: null }, 7);
+    expect(refused("allow").technical).toBe("OUTBOUND_ALLOW_PRIVATE_NETWORKS=true");
+    expect(refused("allow").action).not.toMatch(/OUTBOUND/);
+    // An address never called: no setting helps, so none is named.
+    expect(refused("address").technical).toBeNull();
+    // A model type by the name people see; one the installation added, as it is called there.
+    const none = (alias: string) => alertText({ ...w, plural }, f, { code: "alias_missing", severity: "warning", params: { alias, assistants: "Desk", count: 1 }, target: null }, 7).title;
+    expect(none("fast")).toBe("No model serves the type \"Fast\": its assistants use the models of the type \"Standard\"");
+    expect(none("support")).toContain("the type \"support\"");
     // Done outside the console: no link.
     expect(alertText({ ...w, plural }, f, { code: "storage_high", severity: "warning", params: { percent: 100, used: 1, cap: 1 }, target: null }, 7).link).toBeNull();
   });

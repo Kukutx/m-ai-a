@@ -1,7 +1,8 @@
 // The classic console's menus («⋯» of a row, «Export») open whole on the screen, 8 px from its edges, on a phone and on
-// a laptop (lib/ui.js placeMenu); on a phone «Filters» opens its panel under the row of buttons, which stays put, with
+// a laptop (lib/ui.js placeMenu); on a phone «Filters» opens its panel under its row, over the list, which stays put, with
 // every filter on a line of its own inside the page's margins (admin.css).
 import { expect, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 /** Opens a page by its address: below the side menu's breakpoint the menu is a drawer. */
 async function go(page, view) {
@@ -61,6 +62,8 @@ for (const [width, height] of [
       let opened = 0;
       for (const view of ["conversations", "widgets", "knowledge"]) {
         await go(page, view);
+        // On a phone a row's «⋯» is in what the row opens (Conversations' rows aside).
+        if (view !== "conversations") for (const row of await page.locator("section.page:not(.pending) tbody>tr").all()) await openRow(row);
         const triggers = page.locator("section.page:not(.pending) button.row-more:visible");
         const n = await triggers.count();
         // The first row's and the last row's: by the start of a phone's card and at the foot of the page.
@@ -89,20 +92,24 @@ for (const [width, height] of [
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("«Filters» opens under the row of buttons, which stays put, with each filter on its own line inside the margins", async ({ page }) => {
+  test("«Filters» opens under its row, over the list, which stays put, with each filter on its own line inside the margins", async ({ page }) => {
     await signIn(page);
     await go(page, "conversations");
     const filters = page.getByRole("button", { name: /^Filters/ });
-    const exportButton = page.getByRole("button", { name: "Export", exact: true });
-    const before = await exportButton.boundingBox();
+    // 1.0.58: beside the search, as in the Inbox; «Export» is at the end of the title's line.
+    const card = page.locator("section.page:not(.pending) .card").first();
+    const before = await card.boundingBox();
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
-    const after = await exportButton.boundingBox();
-    expect(after, "«Export» stays where it was").toEqual(before);
+    expect(await card.boundingBox(), "the list stays where it was").toEqual(before);
     const f = await filters.boundingBox();
-    expect(Math.abs(after.y - f.y), "«Filters» and «Export» share a row").toBeLessThan(2);
+    const search = await page.locator("section.page:not(.pending)").getByRole("searchbox").boundingBox();
+    expect(Math.abs(search.y + search.height / 2 - f.y - f.height / 2), "«Filters» and the search share a row").toBeLessThan(2);
+    const title = await page.locator("section.page:not(.pending) h1").boundingBox();
+    const out = await page.getByRole("button", { name: "Export", exact: true }).boundingBox();
+    expect(Math.abs(title.y + title.height / 2 - out.y - out.height / 2), "«Export» and the title share a line").toBeLessThan(4);
     const layout = await page.evaluate(() => {
-      const panel = document.getElementById("cv-filters");
+      const panel = document.querySelector("section.page:not(.pending) .filter-panel");
       const card = document.querySelector("section.page:not(.pending) .card").getBoundingClientRect();
       const p = panel.getBoundingClientRect();
       return {

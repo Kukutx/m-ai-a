@@ -12,6 +12,7 @@ import { demoOrigins, isLocalAddress, readSeedOptions, SEED_DEFAULTS } from "../
 import { migrate } from "../src/db/migrate.js";
 import { createSql } from "../src/db/pool.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
+import { previousKeyAdvice } from "../src/ops/rotateSecrets.js";
 import { GALLERY_SITES as DEMO_SITES } from "../src/templates/gallery.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -119,7 +120,7 @@ describe("command names in hints", () => {
       // Already seeded: a new key works with a long text in the environment, and texts given are reported as not applied.
       const key = run(["--new-admin-key"], { PUBLIC_BASE_URL: "https://assistant.example.org", SEED_GREETING: "x".repeat(501) });
       expect(key.status, key.stderr).toBe(0);
-      expect(key.stdout).toMatch(/New admin key for tenant Default .*\n\n {2}ga_admin_\S+/);
+      expect(key.stdout).toMatch(/New admin key for tenant My organization .*\n\n {2}ga_admin_\S+/);
       const again = run(["--greeting", "Hello"], { PUBLIC_BASE_URL: "https://assistant.example.org" });
       expect(again.status, again.stderr).toBe(0);
       expect(again.stdout).toContain("Already seeded.");
@@ -153,6 +154,14 @@ describe("command names in hints", () => {
       const italian = run([], { PUBLIC_BASE_URL: "https://assistant.example.org", DEFAULT_LANGUAGE: "it", SEED_DEMO_GALLERY: "false" });
       expect(italian.status, italian.stderr).toBe(0);
       expect(await seeded()).toEqual({ assistant: { ...LANGUAGE_FILES.it.seed, name: LANGUAGE_FILES.it.seed.assistantName, assistantName: undefined }, mainLanguage: "it", locale: "it" });
+      // The organization, the demo widget and the demo source are named in it too (1.0.55).
+      const names = async () => ({
+        organization: (await sql<{ name: string }[]>`SELECT name FROM tenants`)[0]!.name,
+        widget: (await sql<{ name: string }[]>`SELECT name FROM widgets`)[0]!.name,
+        source: (await sql<{ name: string }[]>`SELECT name FROM knowledge_sources`)[0]!.name,
+      });
+      expect(await names()).toEqual(LANGUAGE_FILES.it.seedNames);
+      expect(LANGUAGE_FILES.it.seedNames).toEqual({ organization: "La mia organizzazione", widget: "Widget di prova", source: "Guida introduttiva (prova)" });
       // --lang wins over DEFAULT_LANGUAGE, and a text given still wins over the language's.
       await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
       const german = run(["--lang", "de", "--greeting", "Willkommen!", "--no-demo-gallery"], { PUBLIC_BASE_URL: "https://assistant.example.org", DEFAULT_LANGUAGE: "it" });
@@ -222,6 +231,16 @@ describe("package scripts", () => {
     });
     expect(reading.map(([name]) => name).sort()).toEqual(["console-access", "dev", "migrate", "rotate-secrets", "seed"]);
     for (const [name, cmd] of reading) expect(cmd, name).toContain("--env-file-if-exists=../../.env");
+  });
+});
+
+describe("rotate-secrets: how long the former key stays", () => {
+  it("says to keep SECRET_KEY_PREVIOUS until the newest channel erasure record ends, else to remove it after the sessions", () => {
+    expect(previousKeyAdvice({ count: 0, until: null })).toBe("Remove SECRET_KEY_PREVIOUS once sessions signed with it have expired.");
+    const line = previousKeyAdvice({ count: 3, until: new Date("2026-12-30T03:41:20.500Z") });
+    // Rounded up to the minute: never earlier than the record's end.
+    expect(line).toMatch(/^Keep SECRET_KEY_PREVIOUS until 2026-12-30 03:42 UTC, then remove it: 3 channel erasure records /);
+    expect(previousKeyAdvice({ count: 1, until: new Date("2026-12-30T03:41:00.000Z") })).toMatch(/until 2026-12-30 03:41 UTC, then remove it: 1 channel erasure record match/);
   });
 });
 

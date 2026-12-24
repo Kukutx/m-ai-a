@@ -5,6 +5,7 @@
  */
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
+import { rotateAlertSecrets } from "../inbox/alerts.js";
 import { decrypt, encrypt, isCurrent } from "../lib/crypto.js";
 import { isUnreadable, warnUnreadable } from "../lib/storedSecrets.js";
 
@@ -77,6 +78,11 @@ export interface RotationReport {
   rotated: number;
   /** Values no configured key can decrypt (left unchanged). */
   unreadable: number;
+  /**
+   * Operator alerts (1.0.55): what no key reads there is made again on its own (a computer registers again, the pair is
+   * replaced at start), so it does not hold the rotation up.
+   */
+  remade?: true;
 }
 
 export async function rotateSecrets(sql: Sql, key: Buffer, opts: { dryRun?: boolean } = {}): Promise<RotationReport[]> {
@@ -103,5 +109,21 @@ export async function rotateSecrets(sql: Sql, key: Buffer, opts: { dryRun?: bool
     });
     out.push(report);
   }
+  // The computers' push addresses and the kept pair of operator alerts: under the old key they would be lost once it goes.
+  for (const r of await rotateAlertSecrets(sql, key, opts)) out.push({ ...r, remade: true });
   return out;
+}
+
+/**
+ * What to do with SECRET_KEY_PREVIOUS once the stored secrets use SECRET_KEY: remove it once sessions signed with it
+ * have expired, or, while channel erasure records are kept (1.0.55, they match only under the key that wrote them),
+ * keep it until the newest of them ends, rounded up to the minute.
+ */
+export function previousKeyAdvice(erasures: { count: number; until: Date | null }): string {
+  if (!erasures.count || !erasures.until) return "Remove SECRET_KEY_PREVIOUS once sessions signed with it have expired.";
+  const until = new Date(Math.ceil(erasures.until.getTime() / 60_000) * 60_000).toISOString().slice(0, 16).replace("T", " ");
+  return (
+    `Keep SECRET_KEY_PREVIOUS until ${until} UTC, then remove it: ${erasures.count} channel erasure record${erasures.count === 1 ? "" : "s"} ` +
+    "match only under the key that wrote them, and an erased person could otherwise come back when a provider delivers an earlier message again."
+  );
 }

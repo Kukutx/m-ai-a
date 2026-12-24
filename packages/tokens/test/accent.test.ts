@@ -8,7 +8,7 @@ const SCHEMES = {
   dark: [consoleDark.background, consoleDark.card],
 };
 // Organisations' colours of every kind: pale, mid, dark, saturated, grey.
-const ACCENTS = ["#2563eb", "#d4a017", "#ffeb3b", "#008080", "#e7000b", "#1d4ed8", "#0b1530", "#777777", "#ffffff", "#000000", "#c8a2c8"];
+const ACCENTS = ["#0b7f86", "#2563eb", "#d4a017", "#ffeb3b", "#008080", "#e7000b", "#1d4ed8", "#0b1530", "#777777", "#ffffff", "#000000", "#c8a2c8"];
 
 describe("an organisation's accent in the console", () => {
   for (const [scheme, surfaces] of Object.entries(SCHEMES)) {

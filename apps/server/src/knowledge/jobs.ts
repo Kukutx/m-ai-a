@@ -5,7 +5,7 @@ import type { Sql } from "../db/pool.js";
 import { newId } from "../lib/ids.js";
 import { withSpan } from "../lib/telemetry.js";
 
-export type JobType = "ingest_source" | "deliver_webhook" | "run_eval" | "analyze_topics" | "check_suggestions";
+export type JobType = "ingest_source" | "deliver_webhook" | "run_eval" | "analyze_topics" | "check_suggestions" | "operator_alert" | "operator_escalation";
 export interface JobRow {
   id: string;
   tenant_id: string;
@@ -14,16 +14,48 @@ export interface JobRow {
   attempts: number;
 }
 
-/** Webhooks retry for about 4 hours (30s, 1m, 2m ... 64m); ingestion three times. */
-const MAX_ATTEMPTS: Record<JobType, number> = { ingest_source: 3, deliver_webhook: 9, run_eval: 2, analyze_topics: 2, check_suggestions: 2 };
+/**
+ * Webhooks retry for about 4 hours (30s, 1m, 2m ... 64m); ingestion three times; an alert to the team twice more, 30 s
+ * and a minute later (safe to run again: inbox/alerts.ts tells each computer once, and drops an alert too old to help).
+ */
+const MAX_ATTEMPTS: Record<JobType, number> = { ingest_source: 3, deliver_webhook: 9, run_eval: 2, analyze_topics: 2, check_suggestions: 2, operator_alert: 3, operator_escalation: 3 };
 const STALE_AFTER = "15 minutes";
 /** What a job found stale at its last attempt fails with: no attempt ended it. */
 export const STOPPED_ERROR = "stopped without finishing: its worker stopped, or it ran longer than JOB_MAX_RUN_MS";
 /** How often a running job's lock is renewed, well within STALE_AFTER. */
 const HEARTBEAT_MS = 60_000;
 
+/** How long a server that could not do a job (NotThisServer) takes no other of that type. */
+const LEAVE_MS = 30_000;
+
+/**
+ * What a handler throws when this server cannot do a job and another may, such as one that needs a secret saved under a
+ * SECRET_KEY this server does not have: the job goes back to the queue at once with its attempts as they were, and this
+ * server takes no job of that type for LEAVE_MS, so another takes it first. How long it may go on so is the handler's to
+ * end (an alert too old is given up).
+ */
+export class NotThisServer extends Error {}
+
+/** How many times the job went back unattempted (NotThisServer), kept in its payload: `attempts` counts every claim, so that no two runs of a job hold it alike. */
+const putBack = (job: { payload?: JobRow["payload"] }): number => (typeof job.payload?.putBack === "number" ? job.payload.putBack : 0);
+type Attempt = Pick<JobRow, "type" | "attempts"> & { payload?: JobRow["payload"] };
+/** Which attempt this run is, of how many (as the log says it). */
+const attemptOf = (job: Attempt) => ({ attempt: job.attempts - putBack(job), of: MAX_ATTEMPTS[job.type] ?? 3 });
 /** Whether this run of a job is its last attempt: a failure is not tried again. */
-export const isLastAttempt = (job: Pick<JobRow, "type" | "attempts">): boolean => job.attempts >= (MAX_ATTEMPTS[job.type] ?? 3);
+export const isLastAttempt = (job: Attempt): boolean => attemptOf(job).attempt >= attemptOf(job).of;
+
+/** How often the end of a job that could not be saved is tried again: after 100 ms, then twice as long each time, up to this. */
+const SAVE_EVERY_MS = 5_000;
+/** For how long: a job not renewed for longer is taken for stale, and runs again by itself (STALE_AFTER). */
+const SAVE_FOR_MS = 15 * 60_000;
+/**
+ * Whether saving the end of a job may work a little later: the database is out of reach, starting, stopping, busy or
+ * read-only for now. Not when it refuses what is saved (data, constraints, SQL), nor once the pool is closed.
+ */
+const mayPass = (err: unknown): boolean => {
+  const code = String((err as { code?: unknown } | null)?.code ?? "");
+  return !/^(?:22|23|42)[0-9A-Z]{3}$/.test(code) && code !== "CONNECTION_ENDED" && code !== "CONNECTION_DESTROYED";
+};
 
 /**
  * The job, while it is still this attempt's: no later attempt has claimed it (each claim counts one more) and it has
@@ -33,17 +65,26 @@ export const isLastAttempt = (job: Pick<JobRow, "type" | "attempts">): boolean =
 export const held = (sql: Sql, job: Pick<JobRow, "id" | "attempts">) =>
   sql`id = ${job.id} AND attempts = ${job.attempts} AND status IN ('running', 'queued')`;
 
-export async function enqueueJob(sql: Sql | import("postgres").TransactionSql<{}>, tenantId: string, type: JobType, payload: Record<string, unknown>): Promise<string> {
+/** Queues a job, to run now or `afterSeconds` from now (run_after). */
+export async function enqueueJob(
+  sql: Sql | import("postgres").TransactionSql<{}>,
+  tenantId: string,
+  type: JobType,
+  payload: Record<string, unknown>,
+  options: { afterSeconds?: number } = {},
+): Promise<string> {
   const id = newId("job");
-  await sql`INSERT INTO jobs (id, tenant_id, type, payload) VALUES (${id}, ${tenantId}, ${type}, ${sql.json(payload as never)})`;
+  const after = Math.max(0, options.afterSeconds ?? 0);
+  await sql`INSERT INTO jobs (id, tenant_id, type, payload, run_after)
+    VALUES (${id}, ${tenantId}, ${type}, ${sql.json(payload as never)}, now() + make_interval(secs => ${after}))`;
   return id;
 }
 
 /**
  * Lanes run independently, so slow work (a crawl, an evaluation run) never
- * delays webhook deliveries, nor the checks of suggested questions.
+ * delays webhook deliveries, alerts to the team, nor the checks of suggested questions.
  */
-export const DEFAULT_LANES: JobType[][] = [["deliver_webhook"], ["ingest_source"], ["run_eval", "analyze_topics"], ["check_suggestions"]];
+export const DEFAULT_LANES: JobType[][] = [["deliver_webhook"], ["ingest_source"], ["run_eval", "analyze_topics"], ["check_suggestions"], ["operator_alert", "operator_escalation"]];
 
 /**
  * Postgres-backed job queue (FOR UPDATE SKIP LOCKED): safe with many workers,
@@ -51,7 +92,12 @@ export const DEFAULT_LANES: JobType[][] = [["deliver_webhook"], ["ingest_source"
  */
 export class JobWorker {
   private stopped = false;
+  private wake = () => {};
+  /** Resolved when stop() is called. */
+  private readonly stopping = new Promise<void>((ok) => (this.wake = () => ok()));
   private loop: Promise<unknown> | null = null;
+  /** The types left to other servers for now (NotThisServer), until when. */
+  private readonly left = new Map<JobType, number>();
   private readonly workerId = `${hostname()}:${process.pid}`;
 
   constructor(
@@ -80,15 +126,16 @@ export class JobWorker {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.wake();
     await this.loop;
   }
 
   /** Claim and run one job (of the given types, default any); returns false when the queue is empty. */
   async tick(only?: JobType[]): Promise<boolean> {
-    const types = (only ?? (Object.keys(this.handlers) as JobType[])).filter((t) => this.handlers[t]);
+    const types = (only ?? (Object.keys(this.handlers) as JobType[])).filter((t) => this.handlers[t] && (this.left.get(t) ?? 0) <= Date.now());
     if (!types.length) return false;
     // Stale: its worker stopped, or left it behind (JOB_MAX_RUN_MS). Set back, or failed after its last attempt.
-    const last = () => this.sql`attempts >= coalesce((${this.sql.json(MAX_ATTEMPTS)}::jsonb ->> type)::int, 3)`;
+    const last = () => this.sql`attempts - CASE WHEN jsonb_typeof(payload->'putBack') = 'number' THEN (payload->>'putBack')::int ELSE 0 END >= coalesce((${this.sql.json(MAX_ATTEMPTS)}::jsonb ->> type)::int, 3)`;
     const reset = await this.sql<(JobRow & { status: string })[]>`
       UPDATE jobs SET status = CASE WHEN ${last()} THEN 'failed' ELSE 'queued' END,
         last_error = CASE WHEN ${last()} THEN ${STOPPED_ERROR} ELSE last_error END, locked_at = NULL, locked_by = NULL, updated_at = now()
@@ -97,12 +144,14 @@ export class JobWorker {
     for (const job of reset) if (job.status === "failed") await this.gaveUp(job);
     // Tenants take turns: the ready job of the tenant whose last job of that type was claimed longest ago (or never),
     // the oldest first within a tenant, so one tenant's backlog never holds another's jobs back. Each type keeps its
-    // own turns, so neither type of a shared lane waits behind the other's backlog.
+    // own turns, so neither type of a shared lane waits behind the other's backlog. A suspended organisation's jobs
+    // wait in the queue until it is reactivated.
     const rows = await this.sql<JobRow[]>`
       WITH next AS (
         SELECT j.id FROM jobs j
         LEFT JOIN job_turns t ON t.type = j.type AND t.tenant_id = j.tenant_id
         WHERE j.status = 'queued' AND j.run_after <= now() AND j.type = ANY(${types})
+          AND NOT EXISTS (SELECT 1 FROM tenants s WHERE s.id = j.tenant_id AND s.status = 'suspended')
         ORDER BY t.claimed_at NULLS FIRST, j.created_at
         FOR UPDATE OF j SKIP LOCKED LIMIT 1
       ), claimed AS (
@@ -117,27 +166,72 @@ export class JobWorker {
       SELECT id, tenant_id, type, payload, attempts FROM claimed`;
     const job = rows[0];
     if (!job) return false;
+    let failure: unknown;
+    let failed = false;
     try {
-      const ended = await withSpan(`job ${job.type}`, { attributes: { "m_ai_a.job_id": job.id, "m_ai_a.job_attempt": job.attempts } }, () =>
+      const ended = await withSpan(`job ${job.type}`, { attributes: { "m_ai_a.job_id": job.id, "m_ai_a.job_attempt": attemptOf(job).attempt } }, () =>
         this.beating(job, () => this.handlers[job.type]!(job)),
       );
       // Left behind at the longest run time: nothing is recorded, the stale reset takes the job.
-      if (ended) await this.sql`UPDATE jobs SET status = 'succeeded', last_error = NULL, updated_at = now() WHERE ${held(this.sql, job)}`;
+      if (!ended) return true;
     } catch (err) {
-      const message = (err as Error).message?.slice(0, 1000) ?? String(err);
-      const final = isLastAttempt(job);
-      this.log.warn({ job: job.id, type: job.type, attempt: job.attempts, err: message }, "job failed");
-      await this.sql`
-        UPDATE jobs SET status = ${final ? "failed" : "queued"}, last_error = ${message}, locked_at = NULL,
-          run_after = now() + (${Math.min(3600, 15 * 2 ** job.attempts)} || ' seconds')::interval, updated_at = now()
-        WHERE ${held(this.sql, job)}`;
+      [failure, failed] = [err, true];
     }
+    const at = Date.now();
+    if (!failed) {
+      await this.save(job, () => this.sql`UPDATE jobs SET status = 'succeeded', last_error = NULL, updated_at = now() WHERE ${held(this.sql, job)}`);
+      return true;
+    }
+    // No NUL: PostgreSQL's text takes none.
+    const message = ((failure as Error)?.message ?? String(failure)).replaceAll("\0", "").slice(0, 1000);
+    if (failure instanceof NotThisServer) {
+      this.left.set(job.type, at + LEAVE_MS);
+      this.log.info({ job: job.id, type: job.type, err: message }, "job left to another server");
+      await this.save(job, () => this.sql`
+        UPDATE jobs SET status = 'queued', last_error = ${message}, locked_at = NULL, run_after = now(), updated_at = now(),
+          payload = jsonb_set(payload, '{putBack}', to_jsonb(${putBack(job) + 1}::int))
+        WHERE ${held(this.sql, job)}`);
+      return true;
+    }
+    const final = isLastAttempt(job);
+    const { attempt, of } = attemptOf(job);
+    this.log.warn({ job: job.id, type: job.type, attempt, of, err: message }, final ? "job failed, not tried again" : "job failed");
+    // Its next attempt waits from the failure: one saved only once the database answers again may start at once.
+    const wait = Math.min(3600, 15 * 2 ** attempt);
+    await this.save(job, () => this.sql`
+      UPDATE jobs SET status = ${final ? "failed" : "queued"}, last_error = ${message}, locked_at = NULL,
+        run_after = now() + make_interval(secs => ${Math.max(0, wait - Math.round((Date.now() - at) / 1000))}), updated_at = now()
+      WHERE ${held(this.sql, job)}`);
     return true;
+  }
+
+  /**
+   * Saves how an attempt ended. While the database does not take it (it dropped for a moment, perhaps what the job failed
+   * for) it is kept and tried again, until it answers, the server stops, or the job is stale by now; the lane waits, as
+   * its next job is behind the same database. Safe to repeat: it changes the job only while this attempt holds it.
+   */
+  private async save(job: JobRow, write: () => PromiseLike<unknown>): Promise<void> {
+    const from = Date.now();
+    for (let wait = 100; ; wait = Math.min(SAVE_EVERY_MS, wait * 2)) {
+      try {
+        await write();
+        return;
+      } catch (err) {
+        if (this.stopped || !mayPass(err) || Date.now() - from > SAVE_FOR_MS) {
+          this.log.warn({ job: job.id, type: job.type, err }, "the end of a job could not be saved: it runs again once stale (15 minutes), or fails if that was its last attempt");
+          return;
+        }
+        if (wait === 100) this.log.warn({ job: job.id, type: job.type, err }, "the end of a job could not be saved: tried again until the database answers");
+      }
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([this.stopping, new Promise((ok) => (timer = setTimeout(ok, wait)))]);
+      clearTimeout(timer);
+    }
   }
 
   /** A job failed as stale: said, and its work ended by its type's gaveUp. */
   private async gaveUp(job: JobRow): Promise<void> {
-    this.log.warn({ job: job.id, type: job.type, attempt: job.attempts, err: STOPPED_ERROR }, "job failed");
+    this.log.warn({ job: job.id, type: job.type, ...attemptOf(job), err: STOPPED_ERROR }, "job failed, not tried again");
     const end = this.options.gaveUp?.[job.type];
     if (end) await end(job, STOPPED_ERROR).catch((err: unknown) => this.log.warn({ err, job: job.id }, "the work of a failed job could not be set failed"));
   }

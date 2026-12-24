@@ -9,7 +9,8 @@
  * was given (its `covers`, kept as a fingerprint): when that changes, the item opens again.
  */
 import { createHash } from "node:crypto";
-import { marksOutput, PRIVACY_ACK_TEXTS, type ModelAvailability, type ReadinessConfirmation, type ReadinessItem, type ReadinessSeverity } from "@m-ai-a/protocol";
+import { baseLanguage, marksOutput, PRIVACY_ACK_TEXTS, type AnswerLanguages, type ModelAvailability, type ReadinessConfirmation, type ReadinessItem, type ReadinessSeverity } from "@m-ai-a/protocol";
+import { writes } from "../actions/actions.js";
 import { FEED_KEEP_DAYS, FEED_SYNC_HOURS } from "../suggestions/feed.js";
 import { saysAi } from "./aiNotice.js";
 
@@ -128,6 +129,8 @@ export interface ReadinessLanguages {
   /** The versions by language. */
   assistantVersions: Readonly<Record<string, ReadinessVersion>>;
   widgetVersions: Readonly<Record<string, ReadinessVersion>>;
+  /** The languages the widget answers in (1.0.47); absent: the visitor's, as before. */
+  answer?: AnswerLanguages;
 }
 
 /** One language's suggested questions as visitors of the widget get them (suggestions/lists.ts chosenLists). */
@@ -191,6 +194,8 @@ export interface ReadinessContext {
     };
     /** `everyone`, or `signed-in` (the site sends who the visitor is). */
     access: string;
+    /** The chat does not show the AI notice (`theme.aiNotice` off, 1.0.56); present only while it is off. */
+    noticeOff?: true;
     /** Paused since `at` (ISO) by `by`, with what visitors see; null while it runs (1.0.45). */
     paused: { at: string; by: string | null; mode: string } | null;
   };
@@ -222,6 +227,8 @@ export interface ReadinessContext {
   };
   /** Where visitors' data goes besides the conversation itself (the data-protection review covers it). */
   dataFlows: ReadinessDataFlows;
+  /** The assistant's actions that are on, with whether each asks the visitor first (1.0.57). */
+  actions?: { id: string; title: string; method: string; url: string; confirm: boolean }[];
   /** The template the assistant was created from, if it still exists. */
   template: { id: string; moderation?: boolean; promptInjection?: boolean; redactPii?: boolean } | null;
   /** Audience and sector tags that apply (the template's). */
@@ -234,6 +241,12 @@ export interface ReadinessContext {
   languageModel: boolean;
   /** The language models that may write its answers, first one first (empty with quotes only). */
   writers: ReadinessWriter[];
+  /**
+   * Whether its search of official websites (1.0.50) can run, while it is on: `ready` when a model of its aliases has
+   * a web search, `no_search_model` when none has (AWS Bedrock, an OpenAI-compatible server: only Anthropic's API has
+   * one today), `private` for data kept private (search words never reach a search engine). Absent while it is off.
+   */
+  officialSearch?: "ready" | "no_search_model" | "private";
   /**
    * modelKey of the language models configured to write its answers, sorted: as writers, but also those the
    * address guard refuses or that failed for now, so that a confirmation does not open again with them.
@@ -275,10 +288,17 @@ export interface CheckResult {
 export interface CheckDef {
   id: string;
   severity: ReadinessSeverity;
+  /** The severity as the installation sets it now, when it can (READINESS_PRIVACY_REVIEW); absent: `severity`. */
+  severityNow?: () => ReadinessSeverity;
   /** Applies only when one of these tags applies (an audience or a sector); absent = always. */
   tags?: string[];
   /** Decided by a person: no evaluate, open until confirmed. */
   manual?: boolean;
+  /**
+   * For later (ReadinessItem.later, 1.0.57), while it says so: listed apart, never counted as open, and a confirmation
+   * holds whatever changes after it (`outdated` still says that something it covered has changed).
+   */
+  later?: () => boolean;
   /** An open result an admin may accept as intended. */
   confirmable?: boolean;
   /**
@@ -302,6 +322,13 @@ export interface CheckDef {
   applies?: (ctx: ReadinessContext) => boolean;
   evaluate?: (ctx: ReadinessContext) => CheckResult;
 }
+
+/** The assistant's actions that may write (any method but GET), and those of them that run without asking the visitor. */
+const writeActions = (ctx: ReadinessContext) => (ctx.actions ?? []).filter((x) => writes(x.method));
+const unaskedActions = (ctx: ReadinessContext) => writeActions(ctx).filter((x) => !x.confirm);
+/** Its actions that ask the visitor first: a channel cannot show the question, so there they are never performed. */
+const askingActions = (ctx: ReadinessContext) => (ctx.actions ?? []).filter((x) => x.confirm);
+const named = (actions: { id: string; title: string; method: string }[]) => ({ actions: actions.map(({ id, title, method }) => ({ id, title, method })) });
 
 const ok = (reason: string | null = null, params: Record<string, unknown> = {}): CheckResult => ({ state: "ok", reason, params });
 const todo = (reason: string, params: Record<string, unknown> = {}, extra: Partial<CheckResult> = {}): CheckResult => ({ state: "todo", reason, params, ...extra });
@@ -365,13 +392,47 @@ function versionLines(versions: Versions, main: string, interfaces: readonly str
   return lines;
 }
 
+/** One finding about a widget's answer languages (answer_languages); an item lists them in `params.lines`. */
+interface AnswerLine {
+  reason: "no_interface" | "no_texts" | "note_off";
+  /** no_interface, no_texts: the listed language; main: the widget's main language. */
+  language?: string;
+  main?: string;
+  /** note_off: the listed languages but the main one. */
+  languages?: string[];
+}
+
+/**
+ * What visitors notice of a widget's answer languages (1.0.47, only some languages): a listed language the chat has
+ * no interface for (its buttons and messages stay in another language), one with no texts of its own on screen (the
+ * greeting and suggested questions stay in the main language), and the official text's language left unnamed while
+ * answers come in other languages than the main one. A channel has no chat of its own: only the note counts.
+ */
+function answerLines(l: ReadinessLanguages, channel: boolean): AnswerLine[] {
+  const a = l.answer;
+  if (a?.mode !== "list") return [];
+  const main = shownAs(l);
+  const base = (code: string) => baseLanguage(code) ?? code;
+  const others = a.list.filter((code) => base(code) !== base(main));
+  const shown = (code: string) => [code, base(code)].some((c) => l.assistantVersions[c]?.onScreen || l.widgetVersions[c]?.onScreen);
+  const lines: AnswerLine[] = [];
+  if (!channel)
+    for (const language of others) {
+      if (!l.interfaces.includes(base(language))) lines.push({ reason: "no_interface", language, main });
+      else if (!shown(language)) lines.push({ reason: "no_texts", language, main });
+    }
+  if (others.length && !a.sourceNote) lines.push({ reason: "note_off", languages: others });
+  return lines;
+}
+
 /** Open with every line, or done with what is in place. */
 const byLines = (lines: LanguageLine[], done: Record<string, unknown>): CheckResult => (lines.length ? todo(lines[0]!.reason, { lines }) : ok(null, done));
 
 /**
  * What the data-protection officer's review covers (privacy_review): the settings that change how visitors'
- * personal data is processed. A change to any of them opens the item again; anything else (texts, tone, sources,
- * the look, a save that changes nothing) keeps the confirmation.
+ * personal data is processed. A change to any of them makes the confirmation outdated, and opens the item again where
+ * the installation makes it blocking (READINESS_PRIVACY_REVIEW=block); anything else (texts, tone, sources, the look,
+ * a save that changes nothing) does neither.
  */
 export const PRIVACY_REVIEW_COVERS: Readonly<Record<string, (ctx: ReadinessContext) => unknown>> = {
   /** The assistant whose processing was reviewed. */
@@ -507,7 +568,7 @@ export const CHECKS: CheckDef[] = [
     severity: "blocking",
     page: "widgets",
     fixId: widgetId,
-    // On a channel the notice is linked in the AI notice that opens each conversation, and set under Channels.
+    // On a channel the notice is linked in the AI notice that opens each conversation, and set under Messaging.
     evaluate: (ctx) => {
       const channel = ctx.widget.kind === "channel";
       return ctx.widget.privacyUrl ? ok(channel ? "channel" : null, { url: ctx.widget.privacyUrl }) : todo(channel ? "channel_missing" : "missing");
@@ -525,6 +586,9 @@ export const CHECKS: CheckDef[] = [
       return { text: ctx.assistant.disclaimer?.trim() ?? null, ...(versions.length ? { versions } : {}) };
     },
     evaluate: (ctx) => {
+      // Not shown (1.0.56): the widget has its AI tag beside the assistant's name instead, which no setting removes; the
+      // words of a notice nobody sees do not count. A channel opens each conversation with the notice in any case.
+      if (ctx.widget.noticeOff && ctx.widget.kind !== "channel") return ok("tag");
       const text = ctx.assistant.disclaimer?.trim();
       const versions = unmarkedNotices(ctx);
       if (text && !saysAi(text)) return todo("custom_text", { text, ...(versions.length ? { versions } : {}) });
@@ -584,6 +648,37 @@ export const CHECKS: CheckDef[] = [
       return todo("nobody");
     },
   },
+  // 1.0.57: an action that may write asks the visitor before each call by default (decision rule 9). One turned off
+  // is listed, as advice; a POST that only reads may stay so, and an admin accepts the list as it is (what it calls
+  // included). Not on a channel, which has the item after this one.
+  {
+    id: "actions_confirm",
+    severity: "advice",
+    page: "actions",
+    confirmable: true,
+    covers: (ctx) => unaskedActions(ctx).map((x) => `${x.id}:${x.method}:${x.url}`),
+    fixId: (ctx) => unaskedActions(ctx)[0]?.id ?? null,
+    applies: (ctx) => ctx.widget.kind !== "channel" && writeActions(ctx).length > 0,
+    evaluate: (ctx) => {
+      const open = unaskedActions(ctx);
+      return open.length ? todo("not_asking", named(open)) : ok();
+    },
+  },
+  // 1.0.57: a channel shows texts only, so an action that asks first is never performed there, and since a new action
+  // that writes asks unless told otherwise, somebody must hear of it. Advice: the step may be meant for the website.
+  {
+    id: "actions_channel",
+    severity: "advice",
+    page: "actions",
+    confirmable: true,
+    covers: (ctx) => askingActions(ctx).map((x) => x.id),
+    fixId: (ctx) => askingActions(ctx)[0]?.id ?? null,
+    applies: (ctx) => ctx.widget.kind === "channel" && (ctx.actions?.length ?? 0) > 0,
+    evaluate: (ctx) => {
+      const open = askingActions(ctx);
+      return open.length ? todo("cannot_ask", named(open)) : ok();
+    },
+  },
   // 1.0.45: a paused widget answers nobody. A warning while it lasts, gone on resume; nobody confirms it.
   {
     id: "paused",
@@ -622,6 +717,17 @@ export const CHECKS: CheckDef[] = [
       if (!open.length) return ok(null, { models });
       return todo(open.some((m) => m.marking !== null) ? "none" : "not_stated", { models: open }, { fixId: open.find((m) => m.connected)?.id ?? null });
     },
+  },
+  {
+    // Without a model that can search, the tool is not offered and the answers never check official websites: said here
+    // rather than left silent (a provider without a web search, such as AWS Bedrock, or an assistant kept private).
+    id: "official_sources",
+    severity: "advice",
+    page: "assistants",
+    fixId: assistantId,
+    // With quotes only the model check says it already.
+    applies: (ctx) => ctx.officialSearch !== undefined && ctx.languageModel,
+    evaluate: (ctx) => (ctx.officialSearch === "ready" ? ok() : todo(ctx.officialSearch!, { alias: ctx.assistant.modelAlias })),
   },
   {
     id: "quality_tests",
@@ -697,6 +803,19 @@ export const CHECKS: CheckDef[] = [
       return byLines(lines, { language: W, languages: otherLanguages(versions, W) });
     },
   },
+  // Answer languages (1.0.47): with only some languages, what their visitors notice.
+  {
+    id: "answer_languages",
+    severity: "advice",
+    page: "widgets",
+    fixId: widgetId,
+    applies: (ctx) => ctx.languages.answer?.mode === "list",
+    evaluate: (ctx) => {
+      const a = ctx.languages.answer!;
+      const lines = answerLines(ctx.languages, ctx.widget.kind === "channel");
+      return lines.length ? todo(lines[0]!.reason, { lines }) : ok(null, { languages: a.list, note: a.sourceNote });
+    },
+  },
   // Suggested questions (1.0.43): what the last check against the sources found for the lists visitors of this
   // widget get, in each language it offers, and whether the assistant's feed is read.
   {
@@ -762,11 +881,14 @@ export const CHECKS: CheckDef[] = [
     page: "settings",
     evaluate: (ctx) => (!ctx.installation.securityContact ? todo("not_set") : !ctx.installation.publicHttps ? todo("not_https") : ok()),
   },
-  // D13 item 7: the data-protection officer has reviewed what this site does with visitors' data. A person decides,
-  // for the settings in PRIVACY_REVIEW_COVERS.
+  // D13 item 7: a note of who reviewed what this site does with visitors' data (PRIVACY_REVIEW_COVERS), for the
+  // documents of the contract. For later (1.0.57): no feature waits for it, and it is asked once. An installation that
+  // wants it before going live makes it blocking (1.0.55, READINESS_PRIVACY_REVIEW=block): then it opens again on a change.
   {
     id: "privacy_review",
-    severity: "blocking",
+    severity: "advice",
+    severityNow: () => (privacyReviewMode === "block" ? "blocking" : "advice"),
+    later: () => privacyReviewMode !== "block",
     manual: true,
     scope: "widget",
     page: "widgets",
@@ -803,6 +925,14 @@ export function applies(def: CheckDef, ctx: ReadinessContext): boolean {
  */
 export type StoredConfirmation = Omit<ReadinessConfirmation, "outdated"> & { fingerprint: string | null; recipients?: string[] | null };
 
+/** READINESS_PRIVACY_REVIEW (1.0.55): `block` makes the privacy review a blocking item; `advice` (the default) leaves it for later. */
+let privacyReviewMode: "block" | "advice" = "advice";
+
+/** Sets READINESS_PRIVACY_REVIEW for this process (services start-up). */
+export function setPrivacyReviewMode(mode: "block" | "advice"): void {
+  privacyReviewMode = mode;
+}
+
 /** Confirmations by check id: the widget's own, else the tenant's. */
 export type Confirmations = Map<string, StoredConfirmation>;
 
@@ -831,29 +961,36 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
   const current = byPerson && r.state === "todo" ? fingerprint(def, ctx, r.reason ?? null) : null;
   // A confirmation counts while the item is open for what it covered (or fewer recipients); once that changed it is outdated.
   const stored = current ? (confirmations.get(def.id) ?? null) : null;
-  const holds = !!stored && (stored.fingerprint === current || fewerRecipients(def, ctx, r.reason ?? null, stored));
-  const confirmation = stored ? { by: stored.by, at: stored.at, note: stored.note, scope: stored.scope, outdated: !holds } : null;
+  const same = !!stored && (stored.fingerprint === current || fewerRecipients(def, ctx, r.reason ?? null, stored));
+  // An item for later is asked once: its confirmation holds, says when what it covered has changed since, and can then
+  // be given again in place. One from before 1.0.43 does not say what it covered: no change is claimed for it, while an
+  // ordinary item is open again once.
+  const later = def.later?.() === true;
+  const holds = !!stored && (same || later);
+  const outdated = !!stored && !same && (!later || stored.fingerprint !== null);
+  const confirmation = stored ? { by: stored.by, at: stored.at, note: stored.note, scope: stored.scope, outdated } : null;
   const item: ReadinessItem = {
     id: def.id,
-    severity: r.severity ?? def.severity,
+    severity: r.severity ?? def.severityNow?.() ?? def.severity,
     state: holds ? "confirmed" : r.state,
+    ...(later ? { later } : {}),
     manual: def.manual === true,
     confirmable: def.confirmable === true && r.state === "todo",
     tags: def.tags?.filter((t) => ctx.tags.has(t)) ?? [],
     reason: r.reason ?? null,
     params: r.params ?? {},
-    // A channel widget is set up under Channels, not Widgets.
+    // A channel widget is set up under Messaging, not Widgets.
     fix: { page: def.page === "widgets" && ctx.widget.kind === "channel" ? "channels" : def.page, id: r.fixId !== undefined ? r.fixId : (def.fixId?.(ctx) ?? null) },
     confirmation,
-    fingerprint: holds ? null : current,
+    fingerprint: holds && !outdated ? null : current,
     revision: revisions.get(def.id) ?? 0,
   };
   return { item, fingerprint: current, recipients: current && def.recipients ? [...def.recipients.of(ctx)].sort() : null };
 }
 
-/** The items of the checks that apply, open blocking first, then open advice, then the rest. */
+/** The items of the checks that apply, open blocking first, then open advice, then the rest, then those for later. */
 export function evaluate(ctx: ReadinessContext, confirmations: Confirmations, checks: CheckDef[] = CHECKS, revisions: Revisions = new Map()): ReadinessItem[] {
   const items = checks.filter((def) => applies(def, ctx)).map((def) => assess(def, ctx, confirmations, revisions).item);
-  const rank = (i: ReadinessItem) => (i.state !== "todo" ? 2 : i.severity === "blocking" ? 0 : 1);
+  const rank = (i: ReadinessItem) => (i.later ? 3 : i.state !== "todo" ? 2 : i.severity === "blocking" ? 0 : 1);
   return items.map((item, n) => ({ item, n })).sort((a, b) => rank(a.item) - rank(b.item) || a.n - b.n).map((x) => x.item);
 }

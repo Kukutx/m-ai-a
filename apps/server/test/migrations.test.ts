@@ -81,6 +81,31 @@ function updateProblems(text: string): string[] {
   return problems;
 }
 
+/** Tables that grow with use: an index on one is a full scan that blocks its writes until the update commits. */
+const GROWING = new Set(["audit_log", "chunks", "conversations", "documents", "messages", "runs", "usage_ledger"]);
+/** The repository's note for such an index (022, 026, 029): an operator can build it by hand first, without a lock. */
+const BY_HAND = /create (?:it|the index) by hand first with CREATE INDEX CONCURRENTLY under this name/i;
+
+/**
+ * From 069 on: an index on a growing table already there carries the by-hand note and comes before any change of
+ * tenants, so the organizations are not locked while it builds (a migration is one transaction).
+ */
+function growingIndexProblems(text: string): string[] {
+  const list = statements(text).map((x) => x.sql);
+  const created = new Set(list.flatMap((x) => [...x.matchAll(new RegExp(String.raw`^CREATE TABLE (?:IF NOT EXISTS )?${NAME}`, "gi"))].map((m) => m[1]!.toLowerCase())));
+  const comments = text.replace(/\r?\n\s*--\s*/g, " ");
+  const problems: string[] = [];
+  let tenantsLocked = false;
+  for (const x of list) {
+    if (new RegExp(String.raw`^(?:ALTER TABLE (?:IF EXISTS )?(?:ONLY )?|CREATE (?:UNIQUE )?INDEX .*? ON (?:ONLY )?|CREATE (?:OR REPLACE )?TRIGGER .*? ON (?:ONLY )?)(?:"?public"?\.)?"?tenants"?\b`, "i").test(x)) tenantsLocked = true;
+    const table = new RegExp(String.raw`^CREATE (?:UNIQUE )?INDEX (?:CONCURRENTLY )?(?:IF NOT EXISTS )?(?:\S+ )?ON (?:ONLY )?${NAME}`, "i").exec(x)?.[1]?.toLowerCase();
+    if (!table || !GROWING.has(table) || created.has(table)) continue;
+    if (!BY_HAND.test(comments)) problems.push(`${table}: no by-hand note`);
+    if (tenantsLocked) problems.push(`${table}: built while tenants is locked`);
+  }
+  return problems;
+}
+
 describe("migrations", () => {
   const files = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"));
 
@@ -93,6 +118,18 @@ describe("migrations", () => {
     const later = files.filter((f) => f > "058").sort();
     expect(later.length).toBeGreaterThan(0);
     expect(Object.fromEntries(later.map((f) => [f, updateProblems(readFileSync(join(MIGRATIONS_DIR, f), "utf8"))]))).toEqual(Object.fromEntries(later.map((f) => [f, []])));
+  });
+
+  it("from 069 on, build an index on a growing table with the by-hand note and before any change of tenants", () => {
+    const later = files.filter((f) => f >= "069").sort();
+    expect(later.length).toBeGreaterThan(0);
+    expect(Object.fromEntries(later.map((f) => [f, growingIndexProblems(readFileSync(join(MIGRATIONS_DIR, f), "utf8"))]))).toEqual(Object.fromEntries(later.map((f) => [f, []])));
+    const lock = "SET LOCAL lock_timeout = '5s';\n";
+    const note = "-- On a large table, create the index by\n-- hand first with CREATE INDEX CONCURRENTLY under this name.\n";
+    expect(growingIndexProblems(`${lock}ALTER TABLE tenants ADD COLUMN x text;\nCREATE INDEX a ON audit_log (x);`)).toEqual(["audit_log: no by-hand note", "audit_log: built while tenants is locked"]);
+    expect(growingIndexProblems(`${lock}${note}CREATE INDEX IF NOT EXISTS a ON audit_log (x);\nALTER TABLE tenants ADD COLUMN x text;`)).toEqual([]);
+    expect(growingIndexProblems(`${lock}CREATE TABLE IF NOT EXISTS audit_log (x text);\nCREATE INDEX a ON audit_log (x);`)).toEqual([]);
+    expect(growingIndexProblems(`${lock}ALTER TABLE tenants ADD COLUMN x text;\nCREATE INDEX a ON platform_keys (x);`)).toEqual([]);
   });
 
   it("reads the rules in what a migration says, not in its comments or strings", () => {

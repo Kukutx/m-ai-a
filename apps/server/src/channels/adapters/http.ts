@@ -76,11 +76,41 @@ export async function callProvider(
   return { status: res.status, json, text: res.body, headers: res.headers };
 }
 
+/**
+ * Fetch a file the person sent from the provider (a photo, a document), through the same guard as every call: the
+ * provider's own hosts (`hosts`, added to the connection's for a provider whose files are on another host of its own),
+ * no redirect followed, at most `maxBytes`. Null when the provider has it no more (404, 410). Throws otherwise.
+ */
+export async function downloadFromProvider(
+  conn: Pick<Connection, "allowPrivate" | "hosts">,
+  url: string,
+  opts: { headers?: Record<string, string>; maxBytes: number; hosts?: readonly string[] },
+  signal?: AbortSignal,
+): Promise<{ data: Uint8Array; mime: string | null } | null> {
+  const allowed = conn.hosts && opts.hosts ? [...conn.hosts, ...opts.hosts] : (conn.hosts ?? null);
+  if (!hostAllowed(url, allowed)) throw new ProviderAddressRefused();
+  const res = await safeFetch(url, {
+    allowPrivate: conn.allowPrivate,
+    method: "GET",
+    timeoutMs: PROVIDER_TIMEOUT_MS * 2,
+    maxRedirects: 0,
+    maxBytes: opts.maxBytes,
+    accept: "*/*",
+    userAgent: "m-ai-a-channels/1.0",
+    ...(opts.headers ? { headers: opts.headers } : {}),
+    ...(signal ? { signal } : {}),
+  });
+  if (res.status >= 300 && res.status < 400) throw new ProviderRedirected(res.status);
+  if (res.status === 404 || res.status === 410) return null;
+  if (res.status < 200 || res.status >= 300) throw new Error(`the provider answered HTTP ${res.status} for the file`);
+  return { data: new Uint8Array(res.bytes), mime: res.contentType ? res.contentType.split(";")[0]!.trim().toLowerCase() || null : null };
+}
+
 /** A network failure as a send result: worth trying again; the message names the kind of failure, never a secret. */
 export function networkFailure(err: unknown, allowPrivate: boolean): SendResult {
   if (err instanceof ProviderAddressRefused || err instanceof ProviderRedirected) return { ok: false, retry: false, error: err.message };
   const p = outboundProblem(err, allowPrivate);
-  return { ok: false, retry: p.code !== "blocked_address", error: p.message };
+  return { ok: false, retry: p.code !== "blocked_address", unanswered: true, error: p.message };
 }
 
 /** Seconds from a Retry-After header, in ms. */

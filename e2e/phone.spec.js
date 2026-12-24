@@ -13,6 +13,7 @@ import {
   LONG_ANSWER,
   leftUnder,
   lineSeen,
+  motionEnded,
   partsOf,
   questionEnds,
   scriptedAnswer,
@@ -45,6 +46,16 @@ test("uses the menu drawer on a phone", async ({ page }) => {
 
 test("Conversations on a phone: the filters and the formats behind a button each, the list on the first screen", async ({ page }) => {
   await signIn(page);
+  // One conversation at least, whatever ran before: without any, a phone shows no filters.
+  await page.evaluate(async (widgetId) => {
+    const post = async (path, body, token) => {
+      const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`${path}: ${res.status}`);
+      return res.json();
+    };
+    const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-filters-visitor-${Date.now()}` });
+    await post("/v1/conversations", {}, token);
+  }, seed().widgetId);
   // From the menu drawer, as on a phone.
   await page.locator(".mobilebar button[aria-label='Menu']").click();
   await openPage(page, "conversations");
@@ -89,6 +100,23 @@ test("the full-screen chat covers accessibility and cookie buttons, and closes f
   await expect(panel).not.toHaveClass(/ga-open/);
   await expect(launcher).toBeVisible();
   await expect(launcher).toHaveAttribute("aria-expanded", "false");
+});
+
+test("a question sent with the phone keyboard's Enter: the focus moves to Send without a second ring beside the box's, and a key brings its ring back", async ({ page }) => {
+  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.getByRole("button", { name: "Virtual assistant" }).click();
+  const panel = page.locator(".ga-panel");
+  await expect(panel).toHaveClass(/ga-open/);
+  await send(page, "Which documents do I need?");
+  const button = panel.locator(".ga-send");
+  await expect(button).toBeFocused();
+  const ring = () => button.evaluate((b) => (b.matches(":focus-visible") ? getComputedStyle(b).outlineStyle : "not focused"));
+  expect(await ring()).toBe("none");
+  // The answer over, Send again and not Stop: still none.
+  await expect(panel.locator(".ga-msg-assistant .ga-actions").last()).toBeAttached();
+  expect(await ring()).toBe("none");
+  await page.keyboard.press("Shift");
+  expect(await ring()).toBe("solid");
 });
 
 test("the language menu on a phone: inside the screen, and the choice applies at once", async ({ page, request }) => {
@@ -182,6 +210,8 @@ for (const delivery of ["at once", "streamed"]) {
         const answer = page.locator(".ga-msg-assistant").last();
         await expect(answer.locator(".ga-followup")).toHaveCount(3);
         await expect.poll(() => leftUnder(page)).toBe(0);
+        // Measured and tapped with the panel still: the answer at once can come while it still slides in.
+        await motionEnded(page);
         // The answer's first words are still in view, and the whole conversation was more than the view holds.
         const [body, start] = await Promise.all([page.locator(".ga-body").boundingBox(), answer.boundingBox()]);
         expect(start.y).toBeGreaterThanOrEqual(body.y);

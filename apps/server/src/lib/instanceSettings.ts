@@ -35,7 +35,7 @@ export async function readInstanceSetting(sql: Tx, key: string): Promise<StoredS
 /** Whether a tenant may change them: not with the platform API on, nor once the installation has another tenant. */
 export async function tenantMayChangeInstance(sql: Tx, platformApi: boolean): Promise<boolean> {
   if (platformApi) return false;
-  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants LIMIT 2) t`;
+  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants WHERE kind = 'customer' LIMIT 2) t`;
   return r!.n <= 1;
 }
 
@@ -53,7 +53,7 @@ export async function writeInstanceSetting(
 ): Promise<(StoredSetting & { changed: boolean }) | null> {
   const json = sql.json(change as never);
   const [r] = await sql<(Partial<Row> & { allowed: boolean })[]>`
-    WITH allowed AS (SELECT ${by.tenantId}::text IS NULL OR (SELECT count(*) FROM (SELECT 1 FROM tenants LIMIT 2) t) <= 1 AS ok),
+    WITH allowed AS (SELECT ${by.tenantId}::text IS NULL OR (SELECT count(*) FROM (SELECT 1 FROM tenants WHERE kind = 'customer' LIMIT 2) t) <= 1 AS ok),
     w AS (
       INSERT INTO instance_settings (key, value, updated_at, updated_by, updated_by_tenant)
       SELECT ${key}, jsonb_strip_nulls(${json}::jsonb), now(), ${by.name}, ${by.tenantId}

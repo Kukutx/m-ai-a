@@ -1,12 +1,15 @@
 import { allowed } from "../lib/auth.js";
-import { LANG, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
+import { LANG, plural, tx } from "../lib/i18n.js";
+import { announce, api, ask, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDateTwoLines, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
+import { besideTitle, filterAddress, filterField, filterPanel, onTyped } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
+import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
+import { shortNotice } from "../lib/readiness.js";
 
 /** Visitor kinds and answer states as the API names them. */
 const SUBJECT_KINDS = { user: tx("signed in"), anonymous: tx("anonymous") };
@@ -16,10 +19,23 @@ const MESSAGE_STATUS = { streaming: tx("in progress"), failed: tx("error"), canc
 /** An answer's (or a run's) state; one stopped by a pause of the widget (its run's code) says so, apart from one the visitor stopped. */
 const answerState = (status, t) => (status === "cancelled" && t?.error?.code === "widget_paused" ? tx("stopped by the pause") : (MESSAGE_STATUS[status] ?? status));
 
-/** How the latest request for a person ended without one (1.0.47), in words; null otherwise. */
-export const endedText = (c) => ({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the person") })[c.handoffEnded] ?? null;
-/** The badge of a request: a warning, but for one the visitor cancelled (their own choice, nothing to catch up on). */
-export const endedBadge = (c) => (c.handoffEnded === "cancelled" ? "badge" : "badge warn");
+/**
+ * How the latest request for a person ended (1.0.47; closed by the team, with when and by whom, since 1.0.55), in words;
+ * null otherwise. `when` writes the moment: the date and time in full, or shorter in a list.
+ */
+export const endedText = (c, when = fmtDate) =>
+  c.handoffEnded === "resolved"
+    ? c.handoffResolvedAt
+      ? c.handoffResolvedBy
+        ? tx("Resolved by {0}: {1}", c.handoffResolvedBy, when(c.handoffResolvedAt))
+        : tx("Resolved: {0}", when(c.handoffResolvedAt))
+      : tx("Resolved request")
+    : (({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the person") })[c.handoffEnded] ?? null);
+/** The badge of a request: done when resolved; plain when the visitor cancelled (their own choice); a warning otherwise. */
+export const endedBadge = (c) => (c.handoffEnded === "resolved" ? "badge ok" : c.handoffEnded === "cancelled" ? "badge" : "badge warn");
+/** A request's state in the list: how it ended, else who handles it, else that it waits for a person. */
+const requestText = (c) =>
+  endedText(c) ?? (c.mode === "human" ? (c.assignee?.name ? tx("Handled by {0}", c.assignee.name) : tx("Handled by someone on the team")) : tx("Handoff requested"));
 
 /** How long the visitor waited for the latest request that ended (1.0.47); null while waiting or when not known. */
 export const waitedText = (c) =>
@@ -48,38 +64,68 @@ const inboxTab = (c) => (c.waitingSince && c.mode !== "human" ? "waiting" : c.mo
 const PERIODS = () => [["", tx("Any time")], ["1", tx("Today")], ["7", tx("Last 7 days")], ["30", tx("Last 30 days")]];
 const DAY = 86_400_000;
 
+/** The wait before what is typed in the search is looked for: one, also across a list drawn again meanwhile. */
+let typing;
+
 export async function conversations(main) {
   // Read-only roles get no buttons that would be refused.
   const canDelete = allowed("conversations:delete");
   const table = h("tbody");
   const more = h("button", { class: "btn", type: "button", text: tx("Load more"), hidden: true });
   let cursor = null;
-  /** Conversations on screen, each with its table row (a deleted one's row is no longer connected). */
-  const loaded = [];
+  /** Conversations in the list, each with its table row (a deleted one's row is no longer in the table). */
+  let loaded = [];
+  // What the page shows is asked for from here on.
+  const from = Date.now();
   // Site, assistant and search (1.0.51) go to the server, in the URL, so a filtered list can be shared and reloaded;
   // the period filters what is loaded.
   const f = urlFilters();
+  // The period is in the URL too (1.0.59), so another filter, which draws the page again, keeps it.
+  const days = PERIODS().some(([v]) => v === f.params.get("days")) ? f.params.get("days") : "";
   const src = await sources();
+  const address = (change) => filterAddress("conversations", { site: f.site, assistant: f.assistant, q: "", days: period.value }, { q: search.value.trim(), ...change });
   const go = (change) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: f.q, ...change })) if (v) p.set(k, v);
-    location.hash = `#/conversations${p.size ? `?${p}` : ""}`;
-  };
-  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people"), "aria-label": tx("Search titles and people") });
-  let typing;
-  search.addEventListener("input", () => {
+    // What is typed goes with it.
     clearTimeout(typing);
-    typing = setTimeout(() => go({ q: search.value.trim() }), 500);
+    search.dataset.again = search.value;
+    location.hash = address(change);
+  };
+  // The words searched are part of the address: who goes on typing does so in the page drawn with them (admin.js keepAgain).
+  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people"), "data-again": f.q || true });
+  onTyped(search, {
+    soon: () => {
+      clearTimeout(typing);
+      // Looked for already: Android's keyboard also ends a word it only took up again, when the search is left (Back).
+      if (search.value === search.dataset.again) return;
+      // Who went to another page meanwhile is not brought back; a list drawn again meanwhile still gets the words.
+      typing = setTimeout(() => location.hash.startsWith("#/conversations") && go({}), 500);
+    },
+    now: () => go({}),
+    stop: () => clearTimeout(typing),
   });
-  search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({ q: search.value.trim() })));
-  const period = h("select", { "aria-label": tx("Last activity"), onchange: () => filter() }, PERIODS().map(([v, t]) => h("option", { value: v, text: t })));
+  // A period filters what is loaded: nothing is read again, so the address follows without a new page. Not while another
+  // list is being read or words wait to be searched: then the page drawn next has them all.
+  const choosePeriod = () => {
+    const page = main.closest(".page");
+    if (page.dataset.route !== location.hash || page.parentElement.querySelector(":scope>.pending") || search.value.trim() !== f.q) return go({ days: period.value });
+    filtersControl.stays();
+    history.replaceState(history.state, "", address({ days: period.value }));
+    page.dataset.route = location.hash;
+    filter();
+  };
+  const period = h(
+    "select",
+    { onchange: choosePeriod },
+    PERIODS().map(([v, t]) => h("option", { value: v, text: t, selected: v === days })),
+  );
   const status = h("span", { class: "small muted", "aria-live": "polite" });
   const emptyCell = h("td", { colspan: 5, class: "muted" });
   const empty = h("tr", {}, emptyCell);
   const filter = () => {
     const days = Number(period.value);
     const since = days === 1 ? new Date().setHours(0, 0, 0, 0) : days ? Date.now() - days * DAY : 0;
-    const rows = loaded.filter((x) => x.row.isConnected);
+    // In the table, not «in the page»: the first rows are counted before the page is drawn.
+    const rows = loaded.filter((x) => table.contains(x.row));
     let shown = 0;
     for (const { c, row } of rows) {
       row.hidden = !(!since || Date.parse(c.updatedAt) >= since);
@@ -87,47 +133,71 @@ export async function conversations(main) {
     }
     empty.hidden = shown > 0;
     emptyCell.textContent = rows.length || f.query ? tx("No conversation matches.") : tx("No conversations yet.");
-    status.textContent = !days
+    const text = !days
       ? ""
-      : `${tx("{0} of {1} loaded conversations.", fmtNumber(shown), fmtNumber(rows.length))}${cursor ? ` ${tx("Use Load more to search older ones.")}` : ""}`;
+      : `${tx("Conversations shown: {0} of {1}", fmtNumber(shown), fmtNumber(rows.length))}${cursor ? ` ${tx("Use Load more to search older ones.")}` : ""}`;
+    // Said again to a screen reader only when it changes.
+    if (status.textContent !== text) status.textContent = text;
   };
-  const row = (c) =>
+  /** A deleted row left: when it was the last of those loaded and there are more, these are read at once. */
+  const afterDelete = async () => {
+    if (!cursor || loaded.some((x) => table.contains(x.row))) return filter();
+    more.hidden = true;
+    await load().finally(() => (more.hidden = !cursor));
+  };
+  const row = (x, c = x.c) =>
     h(
       "tr",
-      {},
+      {
+        // The whole row opens the conversation, as its highlight on hover says (its title is the button for the keyboard);
+        // a click on a button or a menu in it does what that one does.
+        onclick: (e) => {
+          if (e.target.closest("button, a, input, select, textarea, [popover], [role=menu]") || getSelection()?.toString()) return;
+          transcript(x.c);
+        },
+      },
       h(
         "td",
         { "data-label": tx("Conversation") },
-        h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
-        c.handoffRequestedAt ? [" ", h("span", { class: endedBadge(c), text: endedText(c) ?? tx("Handoff requested") })] : null,
+        // The request's state stands on the title's first line, or under a title that takes the whole width.
+        h(
+          "div",
+          { class: "cv-title" },
+          h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(x.c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
+          c.handoffRequestedAt ? [" ", h("span", { class: endedText(c) || c.mode !== "human" ? endedBadge(c) : "badge", text: requestText(c) })] : null,
+        ),
         // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
         c.channel
           ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
-          : h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind, h("span", { class: "cv-id" }, " · ", h("span", { class: "mono", text: c.subjectId }))),
+          : h("div", { class: "small muted ellipsis cv-who", title: c.subjectId, dir: "ltr" }, SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind, h("span", { class: "cv-id" }, " · ", h("span", { class: "mono", text: c.subjectId }))),
       ),
       // The channel's name in two lines at most, whole on hover (a narrow column would stack it word by word).
       h("td", { "data-label": tx("Channel") }, fromText(src, c) ? channelLine(c.widgetId, fromText(src, c)) : null),
-      h("td", { "data-label": tx("Messages"), text: fmtNumber(c.messageCount) }),
-      h("td", { class: "small", "data-label": tx("Last activity"), text: fmtDate(c.updatedAt) }),
+      // The count alone under its column's name; in a phone's one line under the title, with its word.
+      h("td", { "data-label": tx("Messages") }, h("span", { class: "cv-count", text: fmtNumber(c.messageCount) }), h("span", { class: "cv-count-words", text: plural(c.messageCount, tx("{0} message", fmtNumber(c.messageCount)), tx("{0} messages", fmtNumber(c.messageCount))) })),
+      // The date may leave its time to the next line, only in a narrow card (look.css).
+      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDateTwoLines(c.updatedAt) }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
       h(
         "td",
         { class: "row" },
-        // Delete behind «⋯», asking first; once the row is gone the focus goes to the next one (else the previous, else the search).
+        // Delete behind «⋯», asking first; once the row is gone the focus goes to the next one (else the previous, else the first, else the search).
         canDelete
           ? rowMenu(tx("More actions for {0}", c.title ? maskedText(c.title).slice(0, 80) : tx("(untitled)")), [
               {
+                glyph: "trash",
                 label: tx("Delete"),
                 danger: true,
                 run: (more) => {
                   const tr = more.closest("tr");
                   return busy(more, async () => {
-                    if (!(await confirmAction(tx("Delete this conversation permanently?"), tx("Delete")))) return;
+                    if (!(await confirmAction(ask(tx("Delete the conversation \"{0}\"? Its messages and files are deleted permanently."), c.title ? shortNotice(maskedText(c.title)) : tx("(untitled)")), tx("Delete")))) return;
                     try {
                       await deleteItem(`/conversations/${c.id}`);
+                      deleted.add(c.id);
                       const next = [tr.nextElementSibling, tr.previousElementSibling].find((x) => x && !x.hidden && x.querySelector(".cell-btn"));
                       tr.remove();
-                      filter();
-                      (next?.querySelector(".cell-btn") ?? search).focus();
+                      await afterDelete();
+                      (next?.querySelector(".cell-btn") ?? table.querySelector("tr:not([hidden]) .cell-btn") ?? search).focus();
                     } catch (err) {
                       showError(errorText(err));
                     }
@@ -138,94 +208,241 @@ export async function conversations(main) {
           : null,
       ),
     );
+  const readPage = (after, background = null, limit = 50) => api("GET", `/conversations?limit=${limit}${f.query ? `&${f.query}` : ""}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, { background });
+  /** A conversation with its row. */
+  const entry = (c) => {
+    const x = { c };
+    x.row = row(x);
+    return x;
+  };
   const load = async () => {
-    const page = await api("GET", `/conversations?limit=50${f.query ? `&${f.query}` : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
-    for (const c of page.items) {
-      const tr = row(c);
-      loaded.push({ c, row: tr });
-      table.append(tr);
+    let added = 0;
+    // Past the ones already here: one that changed since goes to the top, and the next ones are asked for from there.
+    for (let i = 0; i < 5 && !added; i++) {
+      const after = cursor;
+      const page = await readPage(after);
+      // The list started again meanwhile (comeIn): from its end, then.
+      if (cursor !== after) continue;
+      if (!after) top = page.items[0] ?? null;
+      for (const c of page.items) {
+        if (deleted.has(c.id) || loaded.some((x) => x.c.id === c.id)) continue;
+        const x = entry(c);
+        loaded.push(x);
+        table.append(x.row);
+        added++;
+      }
+      cursor = page.nextCursor;
+      if (!cursor) break;
     }
-    cursor = page.nextCursor;
     more.hidden = !cursor;
     filter();
   };
+  /** The newest one when the list was last put in place: the list is whole from it down. Null: there was none. */
+  let top = null;
+  /** Deleted here: a list asked for before does not bring them back. */
+  const deleted = new Set();
   more.onclick = safely(load);
+
+  // ---- the list keeps up by itself (1.0.58, lib/live.js)
+  /** The first page as last read, with what is not in the list yet or stands elsewhere in it. `meets`: nothing is missing between it and the list. */
+  let latest = null;
+  /** Whether a first page reaches down to where the list is whole. One of the list on it says nothing: it may have changed since. */
+  const meets = ({ items, nextCursor }) => !nextCursor || (!!top && (Date.parse(items.at(-1).updatedAt) < Date.parse(top.updatedAt) || items.some((c) => c.id === top.id && c.updatedAt === top.updatedAt)));
+  const newPill = h("button", { class: "btn cv-new", type: "button", hidden: true, onclick: () => comeIn(true) });
+  /** Those of the first page not in the list (not one as old as its last, in the place of one deleted). */
+  const newOnes = () => {
+    const last = Math.min(...loaded.map((x) => Date.parse(x.c.updatedAt)));
+    return latest.items.filter((c) => !deleted.has(c.id) && !loaded.some((x) => x.c.id === c.id) && (last === Infinity || Date.parse(c.updatedAt) > last));
+  };
+  /** Those as recent as the first page and not on it: deleted, or no longer one the filters show. */
+  const goneOnes = () => {
+    const ids = new Set(latest.items.map((c) => c.id));
+    const since = latest.nextCursor ? Date.parse(latest.items.at(-1).updatedAt) : -Infinity;
+    return loaded.filter((x) => table.contains(x.row) && !ids.has(x.c.id) && Date.parse(x.c.updatedAt) > since);
+  };
+  let looking = null;
+  /** Someone is at a row: the rows stay where they are. At the top of the list, with nobody at one, they may move. */
+  const atRows = () => {
+    const chosen = getSelection();
+    return (
+      !!document.querySelector("dialog[open]") ||
+      table.getBoundingClientRect().top < 0 ||
+      handAt(table) ||
+      (!!chosen && !chosen.isCollapsed && table.contains(chosen.anchorNode)) ||
+      !!table.querySelector('[aria-expanded="true"]')
+    );
+  };
+  /** What changed in a conversation already in the list, in its row and in its place; the focus stays. */
+  const update = (x, c) => {
+    if (JSON.stringify(x.c) === JSON.stringify(c)) return;
+    const titled = x.c.title !== c.title;
+    x.c = c;
+    const next = row(x);
+    [...x.row.cells].forEach((cell, i) => {
+      // The row's own menu is the same, unless its name changed.
+      if (cell.isEqualNode(next.cells[i]) || (cell.matches(".row") && (!titled || cell.contains(document.activeElement)))) return;
+      const focused = cell.contains(document.activeElement);
+      cell.replaceChildren(...next.cells[i].childNodes);
+      if (focused) cell.querySelector("button")?.focus({ preventScroll: true });
+    });
+  };
+  /** The latest first page takes its place at the top; until it may (atRows), a button says how many are new. `asked`: pressed. */
+  const comeIn = (asked) => {
+    clearTimeout(looking);
+    if (!latest || !table.isConnected) return;
+    const fresh = newOnes();
+    const lost = goneOnes();
+    for (const x of loaded) {
+      x.row.classList.toggle("is-gone", lost.includes(x));
+      if (lost.includes(x)) x.row.title = tx("No longer in this list");
+      else x.row.removeAttribute("title");
+    }
+    if (asked !== true && atRows()) {
+      const n = fresh.length;
+      const said = `${fmtNumber(n)}${latest.meets ? "" : "+"}`;
+      if (n && newPill.hidden) announce(plural(n, tx("{0} new conversation in this list.", said), tx("{0} new conversations in this list.", said)));
+      newPill.hidden = !n;
+      // Under the page's own heading, which stays at the top while one scrolls (not on a phone).
+      const head = main.closest(".page")?.querySelector(".page-head");
+      newPill.parentElement.style.setProperty("--head-h", head && getComputedStyle(head).position === "sticky" ? `${head.offsetHeight}px` : "0px");
+      if (n) newPill.textContent = plural(n, tx("{0} new conversation ↑", said), tx("{0} new conversations ↑", said));
+      // As soon as nobody is at a row any more.
+      looking = setTimeout(comeIn, HAND_LOOK);
+      return;
+    }
+    const here = new Map(loaded.filter((x) => table.contains(x.row)).map((x) => [x.c.id, x]));
+    const first = latest.items.filter((c) => !deleted.has(c.id)).map((c) => here.get(c.id) ?? entry(c));
+    for (const x of lost) x.row.remove();
+    // The others after them; not when some between were never read: the list starts again from here, and «Load more» goes on.
+    const others = [...here.values()].filter((x) => !first.includes(x) && table.contains(x.row));
+    if (!latest.meets) for (const x of others) x.row.remove();
+    loaded = latest.meets ? [...first, ...others] : first;
+    let at = table.firstElementChild;
+    for (const { row: tr } of loaded) {
+      if (tr === at) at = at.nextElementSibling;
+      else table.insertBefore(tr, at);
+    }
+    // The older ones go on from the end of what was read: from the first page's when nothing older than it is here. A cursor
+    // is a place in the list, so it holds also when the row it came with is gone or has moved.
+    if (!latest.meets || !others.length) cursor = latest.nextCursor;
+    top = latest.items[0] ?? null;
+    more.hidden = !cursor;
+    latest = null;
+    newPill.hidden = true;
+    showTools();
+    filter();
+    const rows = first.filter((x) => fresh.includes(x.c)).map((x) => x.row);
+    for (const tr of rows) {
+      tr.classList.add("cv-fresh");
+      tr.addEventListener("animationend", () => tr.classList.remove("cv-fresh"), { once: true });
+    }
+    if (asked !== true) return;
+    scrollTo({ top: 0 });
+    (rows[0]?.querySelector(".cell-btn") ?? search).focus({ preventScroll: true });
+  };
+  const readAgain = async ({ current, signal }) => {
+    let page = await readPage(null, { signal });
+    // More came than a page holds, as in a tab nobody saw for hours: once more, for up to 200 of them.
+    if (!meets(page)) {
+      const { items, nextCursor } = await readPage(page.nextCursor, { signal }, 200);
+      const ids = new Set(page.items.map((c) => c.id));
+      page = { items: [...page.items, ...items.filter((c) => !ids.has(c.id))], nextCursor };
+    }
+    if (!current()) return false;
+    latest = { ...page, meets: meets(page) };
+    for (const x of loaded) {
+      const c = page.items.find((y) => y.id === x.c.id);
+      if (c) update(x, c);
+    }
+    comeIn();
+    filter();
+  };
   const exportBusy = (fn) => (e) => busy(e.currentTarget, () => fn().catch((err) => showError(err.status !== undefined ? errorText(err) : err.message)));
   const exportNdjson = () => download("/conversations/export?days=30", "conversations.ndjson");
-  // On a phone (admin.css), as in the Inbox: the search, then «Filters» with the channel, the assistant and the period
-  // inside (it says how many are on), and one «Export» with the formats inside; the list starts on the first screen.
-  // Wider screens keep everything on the toolbar's row.
+  // On a phone (admin.css), as in the Inbox: the search and «Filters» beside it, with the channel, the assistant and the
+  // period inside, and at the end of the title's line one «Export» with the formats inside; the list starts on the first
+  // screen. Wider screens keep everything on the toolbar's row.
   const filtersBox = h(
     "div",
-    { class: "cv-filters", id: "cv-filters" },
+    { class: "filter-panel cv-filters" },
     ...sourceSelects(src, f, go, { channels: true }),
-    period,
-    f.query ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) }) : null,
+    filterField(tx("Last activity"), period),
+    // Always there, unseen while nothing is on (admin.css .cv-clear): a mark on a wide screen, words in the phone's panel.
+    h(
+      "button",
+      { class: `btn ghost cv-clear${f.query || days ? "" : " idle"}`, type: "button", title: tx("Clear filters"), onclick: () => ((search.value = ""), filtersControl.cleared(), go({ site: "", assistant: "", days: "" })) },
+      h("span", { class: "cv-clear-x", "aria-hidden": "true", text: "×" }),
+      h("span", { class: "cv-clear-text", text: tx("Clear filters") }),
+    ),
   );
   const filtersOn = () => [f.site, f.assistant, period.value].filter(Boolean).length;
-  const filtersButton = h("button", {
-    class: "btn cv-filters-btn",
-    type: "button",
-    "aria-expanded": "false",
-    "aria-controls": "cv-filters",
-    onclick: (e) => e.currentTarget.setAttribute("aria-expanded", String(filtersBox.classList.toggle("open"))),
+  const filtersControl = filterPanel(filtersBox, { page: "conversations", count: filtersOn() });
+  period.addEventListener("change", () => {
+    filtersControl.setCount(filtersOn());
+    filtersBox.querySelector(".cv-clear").classList.toggle("idle", !(f.query || period.value));
   });
-  const filtersLabel = () => {
-    const n = filtersOn();
-    filtersButton.textContent = n ? tx("Filters ({0})", fmtNumber(n)) : tx("Filters");
-    filtersButton.classList.toggle("on", n > 0);
-  };
-  filtersLabel();
-  period.addEventListener("change", filtersLabel);
   const canExport = allowed("conversations:export");
+  // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
+  await load();
+  const toolbar = h(
+    "div",
+    { class: "row toolbar filters cv-toolbar none", style: "margin-bottom:12px" },
+    filterField(tx("Search titles and people"), search, { short: true }),
+    filtersControl.button,
+    filtersBox,
+    canExport
+      ? [
+          h("span", { class: "cv-gap", style: "flex:1" }),
+          // One short group, so it stays on the filters' row: the formats named, the period said once.
+          h(
+            "span",
+            { class: "row cv-export", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
+            h("span", { id: "cv-export-label", class: "small muted", text: tx("Export the last 30 days:") }),
+            h("button", { class: "btn", type: "button", text: "CSV", onclick: exportBusy(exportCsv) }),
+            h("button", {
+              class: "btn",
+              type: "button",
+              title: tx("One JSON object per line, with every message: for developers and data requests."),
+              text: "NDJSON",
+              onclick: exportBusy(exportNdjson),
+            }),
+          ),
+        ]
+      : null,
+  );
+  // With no conversation at all a phone shows no search, filters or export (look.css): decided with the answer in hand, and
+  // again when the first one comes in by itself (comeIn). Once there, they stay.
+  const showTools = () => {
+    if (!toolbar.classList.contains("none") || (!loaded.length && !f.query && !period.value)) return;
+    toolbar.classList.remove("none");
+    if (!canExport) return;
+    besideTitle(
+      main,
+      menuButton(
+        tx("Export the last 30 days:").replace(/:$/, ""),
+        [
+          { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
+          { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
+        ],
+        { text: tx("Export"), glyph: "download", head: tx("Export the last 30 days:") },
+      ),
+    );
+  };
   main.append(
-    h(
-      "div",
-      { class: "row toolbar cv-toolbar", style: "margin-bottom:12px" },
-      search,
-      filtersButton,
-      filtersBox,
-      status,
-      canExport
-        ? [
-            h("span", { class: "cv-gap", style: "flex:1" }),
-            // One short group, so it stays on the filters' row: the formats named, the period said once.
-            h(
-              "span",
-              { class: "row cv-export", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
-              h("span", { id: "cv-export-label", class: "small muted", text: tx("Export the last 30 days:") }),
-              h("button", { class: "btn", type: "button", text: "CSV", onclick: exportBusy(exportCsv) }),
-              h("button", {
-                class: "btn",
-                type: "button",
-                title: tx("One JSON object per line, with every message: for developers and data requests."),
-                text: "NDJSON",
-                onclick: exportBusy(exportNdjson),
-              }),
-            ),
-            h(
-              "span",
-              { class: "cv-export-menu" },
-              menuButton(
-                tx("Export the last 30 days:").replace(/:$/, ""),
-                [
-                  { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
-                  { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
-                ],
-                { text: tx("Export"), head: tx("Export the last 30 days:") },
-              ),
-            ),
-          ]
-        : null,
-    ),
+    toolbar,
+    h("div", { class: "cv-new-at" }, newPill),
     h(
       "div",
       { class: "card" },
-      h("table", { class: "stacked fit", "data-wrap": "2" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
-      more,
+      h("table", { class: "stacked fit cv-list", "data-wrap": "2" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
+      // How many of the loaded ones the period shows, beside the button that loads more: over the list it pushed it down.
+      h("div", { class: "cv-foot" }, more, status),
     ),
   );
-  await load();
+  showTools();
+  filtersControl.listen();
+  // The requests' changes come by the stream, a conversation with the assistant alone with the slow check: often enough.
+  keepCurrent(table, readAgain, { from, every: () => [30_000, 30_000], messages: () => true });
 }
 
 async function transcript(c) {
@@ -252,7 +469,7 @@ async function transcript(c) {
           m.feedback ? [" ", h("span", { class: `badge ${m.feedback === "up" ? "ok" : "bad"}`, text: m.feedback === "up" ? tx("helpful") : tx("not helpful") })] : null,
           state ? [" ", h("span", { class: "badge warn", text: answerState(state, t) })] : null,
           traceButton(t),
-          correctButton(page.items, i, c.assistantId, t),
+          correctButton(page.items, i, c.assistantId, t, page.corrections),
         ),
         messageBody(m, t),
         attachmentThumbs(c.id, m),
@@ -341,8 +558,8 @@ export function attachmentName(a) {
 export function attachmentThumbs(conversationId, m) {
   if (!m.attachments?.length) return null;
   const row = h("div", { class: "thumbs" });
-  const fetchBlob = (a) =>
-    requestFile(`/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`, (r) => r.blob())
+  const fetchBlob = (a, asked) =>
+    requestFile(`/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`, (r) => r.blob(), asked)
       .then(({ res, data }) => (res?.ok && data ? data : Promise.reject(new Error(`HTTP ${res?.status ?? 0}`))));
   for (const raw of m.attachments) {
     const a = { ...raw, name: attachmentName(raw) };
@@ -350,14 +567,15 @@ export function attachmentThumbs(conversationId, m) {
       // A file: its name and size; clicking downloads it.
       const btn = h("button", { class: "thumb-file", type: "button", title: tx("Download {0}", a.name || "file") }, h("b", { text: a.name || tx("File") }), h("span", { class: "small muted", text: ` ${Math.max(1, Math.round(a.size / 1024))} KB` }));
       btn.onclick = () =>
-        fetchBlob(a)
+        fetchBlob(a, true)
           .then((b) => {
             const url = URL.createObjectURL(b);
             const link = h("a", { href: url, download: a.name || attachmentName({ name: "file", mediaType: a.mediaType }) });
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 10_000);
           })
-          .catch(() => btn.replaceChildren(h("span", { class: "small muted", text: tx("file unavailable") })));
+          // Signed out: the console asks to sign in again, and the file stays to click.
+          .catch((err) => err.code !== "session_ended" && btn.replaceChildren(h("span", { class: "small muted", text: tx("file unavailable") })));
       row.append(btn);
       continue;
     }
@@ -386,7 +604,7 @@ export async function runTraces(conversationId, questions = false) {
 }
 
 export function traceButton(t) {
-  return t ? h("button", { class: "btn small", style: "margin-left:8px;padding:2px 8px", type: "button", text: tx("Details"), onclick: () => traceDialog(t) }) : null;
+  return t ? h("button", { class: "btn small", style: "margin-left:8px", type: "button", text: tx("Details"), onclick: () => traceDialog(t) }) : null;
 }
 
 const ms = (n) => (n === null || n === undefined ? "—" : fmtDuration(n));
@@ -435,7 +653,14 @@ function traceDialog(t) {
             : "",
       t.guardrail ? notice(tx("Stopped by a guardrail: {0}{1}", GUARDRAIL_LABELS[t.guardrail.kind] ?? t.guardrail.kind, t.guardrail.detail ? ` (${t.guardrail.detail})` : "")) : "",
       t.handoff ? notice(tx("Handed off to a person.")) : "",
-      t.handoffProposed ? notice(tx("Asked the person whether they want to talk to someone on the team: nothing reached the team before their Yes.")) : "",
+      // While nobody from the team could answer (1.0.54), the card asked nothing: it said so and offered to leave the request.
+      t.handoffProposed
+        ? notice(
+            t.handoffAway
+              ? tx("Told the person that nobody from the team was available and offered to leave the request: nothing reached the team unless they left it.")
+              : tx("Asked the person whether they want to talk to someone on the team: nothing reached the team before their Yes."),
+          )
+        : "",
       section(
         tx("Knowledge used"),
         h(
@@ -452,7 +677,7 @@ function traceDialog(t) {
         t.tools.length
           ? h(
               "table",
-              {},
+              { class: "stacked" },
               h("thead", {}, h("tr", {}, [tx("Tool"), tx("Kind"), tx("Started"), tx("Took"), tx("Result")].map((x) => h("th", { text: x })))),
               h(
                 "tbody",
@@ -462,10 +687,10 @@ function traceDialog(t) {
                     "tr",
                     {},
                     h("td", {}, x.title ?? x.name, h("div", { class: "muted small mono", text: x.name })),
-                    h("td", { class: "small", text: { server: tx("ran on the server"), confirmation: tx("asked the person"), client: tx("ran in the page") }[x.kind] }),
-                    h("td", { class: "small", text: `+${ms(x.startedMs)}` }),
-                    h("td", { class: "small", text: ms(x.durationMs) }),
-                    h("td", {}, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
+                    h("td", { class: "small", "data-label": tx("Kind"), text: { server: tx("ran on the server"), confirmation: tx("asked the person"), client: tx("ran in the page") }[x.kind] }),
+                    h("td", { class: "small", "data-label": tx("Started"), text: `+${ms(x.startedMs)}` }),
+                    h("td", { class: "small", "data-label": tx("Took"), text: ms(x.durationMs) }),
+                    h("td", { "data-label": tx("Result") }, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : x.outcome === "unknown" ? [h("span", { class: "badge", text: tx("outcome not known") }), h("div", { class: "muted small", text: tx("It may have been done: check in the other system before repeating it.") })] : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
                   ),
                 ),
               ),
@@ -488,7 +713,7 @@ function traceDialog(t) {
 
 /** An export from the server, read with `read`; a failure is thrown with a message for the person. */
 async function fetchExport(path, read) {
-  const { res, data } = await requestFile(path, read);
+  const { res, data } = await requestFile(path, read, true);
   if (res && !res.ok) throw new Error(tx("Export failed (HTTP {0})", res.status));
   // No answer, or one that broke off.
   if (data === null) throw new Error(tx("The server cannot be reached. Check the connection and try again."));
@@ -522,7 +747,8 @@ async function exportCsv() {
       rows.push([title, c.subjectId, fmtDateText(m.createdAt), by, maskedText(m.content), rating, m.feedbackComment ?? ""]);
     }
   }
-  saveFile(`conversations-${new Date().toISOString().slice(0, 10)}.csv`, csvFile(rows), "text/csv;charset=utf-8");
+  // The day where the reader is, as the times in the file.
+  saveFile(`conversations-${new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}.csv`, csvFile(rows), "text/csv;charset=utf-8");
 }
 
 /**

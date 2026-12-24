@@ -18,9 +18,16 @@ const DB = process.env.TEST_DATABASE_URL;
 const BASE = "https://assistant.example.org";
 const SITE = "https://www.comune.example.com";
 
-/** A 1×1 PNG, and a JPEG from its start to its end marker: what the server checks. */
+/** A 1×1 PNG, and a 1×1 JPEG with its JFIF header, frame and scan: what the server checks (a logo is kept without metadata, so it must draw). */
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
-const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
+const JPEG = Buffer.from([
+  0xff, 0xd8,
+  0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0,
+  0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0,
+  0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0,
+  0x00,
+  0xff, 0xd9,
+]);
 const dataUrl = (type: string, bytes: Buffer) => `data:${type};base64,${bytes.toString("base64")}`;
 
 describe.skipIf(!DB)("widget icon from the organization logo (postgres)", () => {
@@ -93,7 +100,9 @@ describe.skipIf(!DB)("widget icon from the organization logo (postgres)", () => 
     const { theme } = await config("a");
     // Visitors get a built-in icon (for older widgets) and the logo's absolute address.
     expect(theme.icon).toBe("chat");
-    expect(theme.iconUrl).toMatch(new RegExp(`^${BASE}/v1/widgets/${org.a.widgetId}/logo\\?v=[\\w-]{16}$`));
+    const icon = new URL(theme.iconUrl!);
+    expect(icon.origin + icon.pathname).toBe(`${BASE}/v1/widgets/${org.a.widgetId}/logo`);
+    expect(icon.search).toMatch(/^\?v=[\w-]{16}$/);
 
     const r = await app.request(theme.iconUrl!.slice(BASE.length));
     expect(r.status).toBe(200);

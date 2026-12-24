@@ -8,13 +8,14 @@ import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
-import { withConsoleTheme } from "../src/http/consolePage.js";
+import { withConsoleTheme, withConsoleVersion } from "../src/http/consolePage.js";
 import type { Services } from "../src/http/env.js";
-import { forgetConsoleTheme, pageTheme } from "../src/lib/consoleTheme.js";
+import { forgetConsoleTheme, pageTheme, THEME_WAIT_MS } from "../src/lib/consoleTheme.js";
 import { createLogger } from "../src/lib/log.js";
 import { PLATFORM_OPERATOR } from "../src/lib/instanceSettings.js";
 import { signInPageFor, type StoredSignInPage } from "../src/lib/signInPage.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import { deleteTenant } from "../src/platform/tenants.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
@@ -34,25 +35,28 @@ describe("the theme on a console's page", () => {
     expect(twice).toContain('data-console-theme="other-theme"');
     for (const bad of ['x" onload="alert(1)', "Institutional", "a b", ""]) expect(withConsoleTheme(page, bad)).toBe(page);
   });
+
+  it("writes the server's version beside it, and nothing that is not a version", () => {
+    expect(withConsoleTheme(withConsoleVersion(page, "1.2.3-rc.1+x"), "institutional")).toContain('<html lang="it" data-console-version="1.2.3-rc.1+x" data-console-theme="institutional">');
+    for (const bad of ['1.2.3" onload="alert(1)', "1 2", "", "<b>"]) expect(withConsoleVersion(page, bad)).toBe(page);
+  });
 });
 
 describe("the sign-in page's mark in a signed-in console", () => {
   const page = { title: "Accedi", logo: "/immagini/marchio.png", logoName: "Marchio" } as unknown as StoredSignInPage["page"];
   const saved = (updatedByTenant: string | null, updatedBy: string | null = "owner user"): StoredSignInPage => ({ page, updatedAt: new Date(), updatedBy, updatedByTenant });
-  const tenants = (n: number) => (async () => [{ n }]) as unknown as Sql;
   const kept = { logo: page.logo, logoName: "Marchio" };
   const left = { logo: null, logoName: null, title: "Accedi" };
 
-  it("is kept when the operator, this organization or the only one saved it; another organization's is left out (1.0.52)", async () => {
-    expect(await signInPageFor(tenants(2), saved(null, PLATFORM_OPERATOR), "t1")).toMatchObject(kept);
-    expect(await signInPageFor(tenants(2), saved("t1"), "t1")).toMatchObject(kept);
-    expect(await signInPageFor(tenants(2), saved("t2"), "t1")).toMatchObject(left);
-    expect(await signInPageFor(tenants(1), saved("t2"), "t1")).toMatchObject(kept);
-    // An organization deleted since keeps no author on its save: not the operator's, so the count decides.
-    expect(await signInPageFor(tenants(2), saved(null, null), "t1")).toMatchObject(left);
-    expect(await signInPageFor(tenants(1), saved(null, null), "t1")).toMatchObject(kept);
+  it("is kept when the operator or this organization saved it; another organization's is left out, also one since deleted (1.0.52, 1.0.55)", () => {
+    expect(signInPageFor(saved(null, PLATFORM_OPERATOR), "t1")).toMatchObject(kept);
+    expect(signInPageFor(saved("t1"), "t1")).toMatchObject(kept);
+    expect(signInPageFor(saved("t2"), "t1")).toMatchObject(left);
+    // An organization deleted since keeps no author on its save: not the operator's, nor this one's, also when this one is
+    // the only organization left.
+    expect(signInPageFor(saved(null, null), "t1")).toMatchObject(left);
     // Never saved: the page as it is (the product's, without a mark).
-    expect(await signInPageFor(tenants(2), { page, updatedAt: null, updatedBy: null, updatedByTenant: null }, "t1")).toMatchObject(kept);
+    expect(signInPageFor({ page, updatedAt: null, updatedBy: null, updatedByTenant: null }, "t1")).toMatchObject(kept);
   });
 });
 
@@ -226,6 +230,36 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     forgetConsoleTheme();
   });
 
+  it("opens the console's page while the database does not answer, in the theme last read", async () => {
+    await admin("PATCH", "/settings/console-theme", { name: "institutional" });
+    expect(await pageTheme(sql)).toBe("institutional");
+    forgetConsoleTheme();
+    // Whoever holds the table keeps every read of the theme waiting.
+    const holder = createSql(DB!, 1);
+    let release = () => {};
+    const free = new Promise<void>((r) => (release = r));
+    let held = () => {};
+    const locked = new Promise<void>((r) => (held = r));
+    const lock = holder.begin(async (tx) => {
+      await tx`LOCK TABLE instance_settings IN ACCESS EXCLUSIVE MODE`;
+      held();
+      await free;
+    });
+    try {
+      await locked;
+      const page = await Promise.race([pages.request("/admin/"), new Promise<null>((r) => setTimeout(() => r(null), THEME_WAIT_MS + 5_000))]);
+      expect(page?.status).toBe(200);
+      expect(await page!.text()).toContain('data-console-theme="institutional"');
+    } finally {
+      release();
+      await lock;
+      await holder.end();
+    }
+    await admin("PATCH", "/settings/console-theme", { name: null });
+    forgetConsoleTheme();
+    expect(await pageTheme(sql)).toBe("m-ai-a");
+  });
+
   it("lets owners and admins read and change them, no other role", async () => {
     for (const role of ["owner", "admin"]) {
       expect((await call(app, tokens[role]!, "GET", "/v1/admin/settings/sign-in-page")).status).toBe(200);
@@ -306,7 +340,8 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     const gone = await createTenant(sql, "Comune Chiuso");
     await sql`UPDATE instance_settings SET updated_by_tenant = ${gone}, updated_by = 'owner user' WHERE key = 'sign-in-page'`;
     expect((await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${gone}`, { status: "suspended" })).status).toBe(200);
-    expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${gone}`)).status).toBe(204);
+    // Deleted as its scheduled deletion does (1.0.55: DELETE schedules it; platformLifecycle.test.ts).
+    expect(await deleteTenant(sql, gone)).toBe("deleted");
     const [row] = await sql`SELECT updated_by, updated_by_tenant FROM instance_settings WHERE key = 'sign-in-page'`;
     expect(row).toEqual({ updated_by: null, updated_by_tenant: null });
     expect(await page(adminKey)).toMatchObject({ logo: null, logoName: null });

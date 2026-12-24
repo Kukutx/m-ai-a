@@ -19,8 +19,9 @@ import {
   visitorLanguage,
 } from "../src/i18n/messages.js";
 import { buildSystemPrompt } from "../src/runs/prompt.js";
-import { handoffResult, handoffToolDef } from "../src/runs/tools.js";
+import { handoffResult, handoffToolDef, proposeToolDef } from "../src/runs/tools.js";
 import { templateTexts } from "../src/templates/assistants.js";
+import { STRINGS } from "../../../packages/widget/src/i18n/index.js";
 
 /** Page, session or widget locales a question may arrive with (none included). */
 const LOCALES = ["it-IT", "en", "es-ES", "pt-PT", "fr-FR", "de-DE", "ro", undefined];
@@ -225,7 +226,11 @@ describe("built-in texts stored by older servers and consoles", () => {
   const refusals = [
     "Mi dispiace, non posso aiutarti con questo. Posso aiutarti in altro modo?",
     "Mi dispiace, su questo non posso aiutarti. Posso esserti utile in altro modo?",
+    "Mi dispiace, non posso aiutarti con questa richiesta. Posso esserti utile in altro modo?",
     "抱歉，这个我帮不上忙。还有其他可以帮你的吗？",
+  ];
+  const supports = [
+    "Sembra che tu stia attraversando un momento difficile. Non devi affrontarlo senza aiuto: parlane con una persona di cui ti fidi oppure, se sei in pericolo, chiama il 112 o un servizio di ascolto.",
   ];
 
   it("shows each visitor the default in their language, and stores it in English", () => {
@@ -237,6 +242,10 @@ describe("built-in texts stored by older servers and consoles", () => {
     for (const text of refusals) {
       for (const l of LANGUAGES) expect(localizedDefault(text, l, "guardrailRefusal"), `${text} for ${l}`).toBe(messages(l).guardrailRefusal);
       expect(storedText(text, "guardrailRefusal"), text).toBe(messages("en").guardrailRefusal);
+    }
+    for (const text of supports) {
+      for (const l of LANGUAGES) expect(localizedDefault(text, l, "guardrailSupport"), `${text} for ${l}`).toBe(messages(l).guardrailSupport);
+      expect(storedText(text, "guardrailSupport"), text).toBe(messages("en").guardrailSupport);
     }
     // An earlier built-in wording that a template also uses: the template's text, still per language.
     const shared = "已将对话转给我们的团队，我们会尽快回复你。";
@@ -509,6 +518,21 @@ describe("base answering rules", () => {
     expect(buildSystemPrompt(base)).not.toContain("handoff_to_human");
   });
 
+  it("while nobody from the team can answer (1.0.54): never a promise of a reply; the three variants differ only at the end", () => {
+    const t = { search: true, handoff: true, actions: false };
+    for (const handoffConfirm of [false, true]) {
+      const [someone, recorded, closed] = ([undefined, "recorded", "closed"] as const).map((handoffAway) => buildSystemPrompt({ ...base, tools: t, handoffConfirm, handoffAway, playbooks: [{ name: "certificates", description: "How to ask for a certificate" }] }));
+      expect(recorded).toMatch(/never promise that someone will reply or say when/);
+      expect(recorded).not.toMatch(/replies when someone is available|will reply soon/);
+      if (!handoffConfirm) expect(recorded).toMatch(/offer to leave their request to the team, without promising a reply/);
+      // All before the rule on asking for a person is the same (a provider that caches by prefix reuses it), playbooks too.
+      const head = someone!.slice(0, someone!.indexOf("\nA person from the team:\n"));
+      expect(head).toContain("Playbooks");
+      expect(head).not.toContain("handoff_to_human right away");
+      for (const v of [recorded, closed]) expect(v!.startsWith(`${head}\nA person from the team:\n- When the user explicitly asks`)).toBe(true);
+    }
+  });
+
   it("asks for links with descriptive text, the main action alone on its line (shown as a button)", () => {
     const system = buildSystemPrompt(base);
     expect(system).toMatch(/link as Markdown with short text, in the language of your answer.*never a bare address and never text like "click here"/);
@@ -521,6 +545,38 @@ describe("base answering rules", () => {
     expect(handoffToolDef.description).toMatch(/right away when the user explicitly asks for a person/);
     expect(handoffToolDef.description).toMatch(/offer it first and use it only if they accept/);
     expect(handoffToolDef.description).not.toMatch(/Use it when[^.]*or when you cannot solve/);
+    // One description whoever can answer (1.0.54): it promises no person, and says what shows while nobody can.
+    for (const d of [handoffToolDef.description, proposeToolDef.description]) {
+      expect(d).toMatch(/when nobody from the team can answer now/);
+      expect(d).not.toMatch(/Hand the conversation over to a human/);
+    }
+  });
+
+  it("the texts while nobody from the team can answer (1.0.54): one line on when the team answers, one form of address, one mood per card", () => {
+    const plain = (s: string) => s.replace(/’/g, "'");
+    // The reply to a request left while nobody is there ends saying when the team answers: no time, no «soon», nobody «logs in».
+    const reply = (l: (typeof LANGUAGES)[number]) => plain(messages(l).handoffRecordedSoon).split(/(?<=[.。])\s*/).filter(Boolean).at(-1)!;
+    // The card's note sits under both buttons, so it says whose choice it follows (1.0.54): a condition, then what that
+    // reply says once the request is left (its words; German and Slovenian put the verb or its clitics first after the
+    // condition, so there its last clause, on when). The names of the office's contacts on a card are the widget's own, so
+    // a card is in one language.
+    const REORDERED = new Set(["de", "sl"]);
+    for (const l of LANGUAGES) {
+      const note = plain(messages(l).handoffCard.leaveNote);
+      const line = reply(l);
+      expect(note, l).not.toBe(line);
+      const end = REORDERED.has(l) ? line.slice(line.lastIndexOf(",")) : line.charAt(0).toLocaleLowerCase(l) + line.slice(1);
+      expect(note.endsWith(end), `${l}: ${note} / ${end}`).toBe(true);
+      expect(messages(l).contactNames, l).toEqual({ page: STRINGS[l].contactPage, call: STRINGS[l].contactCall, mail: STRINGS[l].contactMail, newTab: STRINGS[l].newTab });
+      // The strip's cancel button in a request's language is the widget's own (1.0.54), the server's word for word.
+      expect(STRINGS[l].cancelRequest, l).toBe(messages(l).handoffCard.cancel);
+    }
+    expect(messages("it").handoffCard.leaveNote).toBe("Se la richiesta viene lasciata, il team risponderà qui quando qualcuno sarà disponibile.");
+    expect(messages("it").handoffRecordedSoon).not.toMatch(/a breve|si collega/);
+    expect(messages("en").handoffRecordedSoon).not.toMatch(/soon|comes online/);
+    for (const text of [messages("zh").handoffCard.busy, messages("zh").handoffCard.none, messages("zh").handoffRecordedSoon]) expect([text.includes("您"), text.includes("你")], text).toEqual([true, false]);
+    expect([messages("sl").handoffCard.leave, messages("sl").handoffCard.stay]).toEqual(["Pustite zahtevo ekipi", "Nadaljujte s pomočnikom"]);
+    expect([messages("sq").handoffCard.leave, messages("sq").handoffCard.stay]).toEqual(["Dua ta lë kërkesën për ekipin", "Dua të vazhdoj me asistentin"]);
   });
 
   it("follows a verified answer over other sources and cites it, without telling the user it is verified", () => {

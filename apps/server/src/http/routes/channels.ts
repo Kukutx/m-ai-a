@@ -42,6 +42,7 @@ import {
   resolveConnection,
   saveConnection,
   saveLearned,
+  SILENT,
   toChannelConnection,
   unregisterAll,
   type ConnectionRow,
@@ -72,7 +73,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
   const tid = (c: Context<AppEnv>) => c.get("tenantId");
   const deps = () => connectionDeps(s);
   /** Only people who may reply to visitors see a person's address (a phone number). */
-  const mayReply = (c: Context<AppEnv>) => can(c.get("actor").role, "conversations:reply");
+  const mayReply = (c: Context<AppEnv>) => can(c.get("actor"), "conversations:reply");
   const toThread = (r: ThreadRowLite, showAddress: boolean): ChannelThread => ({
     id: r.id,
     widgetId: r.widget_id,
@@ -250,13 +251,14 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
         "For adapters that can (`capabilities.register`; Telegram: getMe, then setWebhook with the generated secret token, `allowed_updates` " +
         "message and callback_query, one connection at a time). Others are set in the provider's own console with `webhookUrl`. Needs " +
         "PUBLIC_BASE_URL to be the server's public https address (`not_https`). A failure is kept as the connection's last error (1.0.52) until a register works; " +
-        "a check, a test or a send that works does not clear it. When the connection was saved again during the call, it is set again with the newer one.",
+        "a check, a test or a send that works does not clear it. Registers of one channel follow each other, each with the connection as saved when its turn comes (1.0.55); when the connection was saved again during the call, it is set again with the newer one.",
       auth: "admin", response: { status: 200, schema: ChannelActionResult },
     },
     async (c) => {
-      const { widget, conn, adapter } = await connectionOf(c);
+      const { widget, adapter } = await connectionOf(c);
       if (!adapter.register) return c.json({ ok: false, code: "not_supported", detail: "set the address in the provider's console" });
-      const r = await registerConnection(sql, deps(), widget.id, adapter, conn, c.req.raw.signal);
+      // One register of a channel at a time (1.0.55): this one waits for one in progress, then sets what is saved then.
+      const r = await registerConnection(sql, deps(), widget, adapter, c.req.raw.signal);
       return c.json({ ok: r.ok, code: r.code, detail: r.detail });
     });
 
@@ -357,11 +359,15 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       const [counts] = await sql<{ kept: string; waiting: string; failed: string }[]>`
         SELECT count(*) FILTER (WHERE state = 'kept') AS kept, count(*) FILTER (WHERE state = 'waiting') AS waiting, count(*) FILTER (WHERE state = 'failed') AS failed
         FROM channel_outbound WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")}`;
-      const out = await sql<{ id: string; seq: string; kind: string; text: string; choices: { id: string; label: string }[] | null; state: "waiting" | "sent" | "failed" | "kept" | "cancelled"; attempts: number; error: string | null; message_id: string | null; created_at: Date; sent_at: Date | null }[]>`
-        SELECT id, seq, kind, text, choices, state, attempts, error, created_at, sent_at,
+      // The mark is a text of this conversation, as in the other lists.
+      const after = query.cursor
+        ? sql`AND seq > (SELECT seq FROM channel_outbound WHERE id = ${query.cursor} AND tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")})`
+        : sql``;
+      const out = await sql<{ id: string; kind: string; text: string; choices: { id: string; label: string }[] | null; state: "waiting" | "sent" | "failed" | "kept" | "cancelled"; attempts: number; error: string | null; message_id: string | null; created_at: Date; sent_at: Date | null }[]>`
+        SELECT id, kind, text, choices, state, attempts, error, created_at, sent_at,
           CASE WHEN source LIKE 'msg:%' THEN split_part(substr(source, 5), '#', 1) END AS message_id
         FROM channel_outbound
-        WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} ${query.cursor ? sql`AND seq > ${query.cursor}` : sql``}
+        WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} AND kind <> ${SILENT} ${after}
         ORDER BY seq LIMIT ${query.limit + 1}`;
       const page = out.slice(0, query.limit);
       const adapter = adapterOf(t.provider);
@@ -388,7 +394,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
           sentAt: isoOrNull(o.sent_at),
           expiresAt: o.state === "kept" && keptDays ? iso(new Date(o.created_at.getTime() + keptDays * 86_400_000)) : null,
         })),
-        nextCursor: out.length > query.limit ? String(page.at(-1)!.seq) : null,
+        nextCursor: out.length > query.limit ? page.at(-1)!.id : null,
       });
     });
 

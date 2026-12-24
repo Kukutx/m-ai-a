@@ -71,18 +71,18 @@ mkdir -p "$DIR" && cd "$DIR"
 if [ -f .env ] && ! grep -q '^POSTGRES_DB=' .env; then
   project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -1 | tr -d "\"' ")
   if docker volume inspect "${project:-$(project_of "$DIR")}_db-data" >/dev/null 2>&1; then
-    echo "This install was made before 1.0.45: upgrade it to 1.0.55 first with the install.sh of 1.0.55 (VERSION=1.0.55), keep it running for 10 minutes, then run this again. Nothing was changed in $DIR."
+    echo "This install was made before 1.0.45: upgrade it to 1.0.58 first with the install.sh of 1.0.58 (VERSION=1.0.58), keep it running for 10 minutes, then run this again. Nothing was changed in $DIR."
     exit 1
   fi
 fi
-# docker-compose.yml, backup.sh, status.sh and upgrade.sh are replaced on every run (settings live in .env);
-# Caddyfile only when missing, since you may edit it (other sites go in sites/*.caddy).
-for f in docker-compose.yml backup.sh status.sh upgrade.sh Caddyfile; do
+# docker-compose.yml, backup.sh, status.sh, upgrade.sh and night-upgrade.sh are replaced on every run (settings live
+# in .env); Caddyfile only when missing, since you may edit it (other sites go in sites/*.caddy).
+for f in docker-compose.yml backup.sh status.sh upgrade.sh night-upgrade.sh Caddyfile; do
   [ "$f" = Caddyfile ] && [ -f "$f" ] && continue
   if [ -n "$HERE" ] && [ -f "$HERE/$f" ] && [ "$HERE" != "$DIR" ]; then cp "$HERE/$f" "$f.new"; else curl -fsSL "$RAW/$f" -o "$f.new"; fi
   mv "$f.new" "$f"
 done
-chmod +x backup.sh status.sh upgrade.sh
+chmod +x backup.sh status.sh upgrade.sh night-upgrade.sh
 mkdir -p sites
 
 rand() { head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-"$1"; }
@@ -104,6 +104,10 @@ setenv DOMAIN "$DOMAIN"
 setenv M_AI_A_VERSION "$VERSION"
 setenv SECRET_KEY "$(rand 48)"
 setenv POSTGRES_PASSWORD "$(rand 32)"
+# The command the console shows with a newer version (1.0.55), {version} replaced by it: this folder's absolute path,
+# written only when it has no character a shell or .env would read otherwise (else the console points to the guide).
+# Quoted: backup.sh reads .env as shell, and Docker Compose takes the quotes off.
+if [[ $PWD =~ ^/[A-Za-z0-9._/-]+$ ]]; then setenv UPDATE_COMMAND "'sudo $PWD/upgrade.sh {version}'"; fi
 if [ -n "${KEYS_FILE:-}" ]; then
   [ -f "$KEYS_FILE" ] || { echo "KEYS_FILE not found: $KEYS_FILE"; exit 1; }
   # Only KEY=value lines; later values for the same key replace earlier ones.
@@ -143,6 +147,10 @@ for _ in $(seq 1 60); do
   docker compose exec -T server node -e "fetch('http://127.0.0.1:8787/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null && break
   sleep 2
 done
+# The version the server runs, as a number in .env from now on (VERSION=latest included): the nightly update goes only
+# forward from it, and a later `docker compose up` stays on it.
+pinversion() { local id v; id=$(docker compose ps -q server 2>/dev/null | head -1 || true); v=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$id" 2>/dev/null || true); if [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then sed -i -E "s/^M_AI_A_VERSION=.*/M_AI_A_VERSION=$v/" .env; fi; }
+grep -qE '^M_AI_A_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' .env || pinversion
 
 say "First-run setup"
 if [ ! -f first-run.txt ]; then
@@ -155,6 +163,11 @@ fi
 say "Daily backup at 03:30"
 echo "30 3 * * * root $DIR/backup.sh >> /var/log/m-ai-a-backup.log 2>&1" > /etc/cron.d/m-ai-a-backup
 chmod 644 /etc/cron.d/m-ai-a-backup
+# The nightly update (1.0.55): asks the server every quarter of an hour, off the minutes other jobs start at (the
+# backup's 03:30 included), and does nothing unless NIGHT_UPDATE=true in .env, «Aggiorna automaticamente di notte» is
+# on in the console and the time is within its window.
+echo "5,20,35,50 * * * * root $DIR/night-upgrade.sh >> /var/log/m-ai-a-night-upgrade.log 2>&1" > /etc/cron.d/m-ai-a-night-upgrade
+chmod 644 /etc/cron.d/m-ai-a-night-upgrade
 
 # Deploy-gate actions (../ssh-deploy), where they were set up: m-ai-a, -status and -backup run this install's scripts.
 gate=/etc/deploy-gate

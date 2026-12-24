@@ -3,7 +3,7 @@
  * classic console's setupCard). Quick setup itself is still the classic console's (wave 4): its entry opens it
  * there at once (#/overview?open=quick-setup).
  */
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Assistant, KnowledgeSource, ModelAliasInfo, UsageSummary, Widget } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -71,23 +71,43 @@ export function whole(text: string): ReactNode[] {
   );
 }
 
-export function SetupCard() {
-  const { t } = useI18n();
+/** How long figures that are ready wait for the card above them. */
+const HELD_MS = 1_000;
+
+/**
+ * What the card needs: the same reads as the pages they come from (one cache). `waiting`: until all have answered or one
+ * failed; the page shows its figures only then, or the card would arrive above them and push them down. Figures that are
+ * `ready` wait for a slow read no longer than HELD_MS: after it the card comes when it can.
+ */
+export function useSetup(enabled: boolean, ready: boolean): { facts: SetupFacts | null; waiting: boolean } {
   const key = useQueryKey();
-  const { can } = useSession();
-  // The same reads as the pages they come from (one cache): nothing is shown until all have answered, and nothing
-  // when one fails, as in the classic console.
-  const [models, sources, assistants, widgets, usage30] = useQueries({
+  const [late, setLate] = useState(false);
+  const reads = useQueries({
     queries: [
-      { queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }) },
-      { queryKey: key("sources"), queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }) },
-      { queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) },
-      { queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }) },
-      { queryKey: key("usage", 30), queryFn: ({ signal }) => api<UsageSummary>("/v1/admin/usage?days=30", { signal }) },
+      { queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }), enabled },
+      { queryKey: key("sources"), queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }), enabled },
+      { queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }), enabled },
+      { queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }), enabled },
+      { queryKey: key("usage", 30), queryFn: ({ signal }) => api<UsageSummary>("/v1/admin/usage?days=30", { signal }), enabled },
     ],
   });
-  if (!models.data || !sources.data || !assistants.data || !widgets.data || !usage30.data) return null;
-  const { steps, quick } = setupSteps({ models: models.data, sources: sources.data, assistants: assistants.data, widgets: widgets.data, usage30: usage30.data });
+  const [models, sources, assistants, widgets, usage30] = reads;
+  const waiting = enabled && reads.some((r) => !r.data) && !reads.some((r) => r.failureCount > 0 || r.isError);
+  useEffect(() => {
+    if (!waiting || !ready) return;
+    const timer = setTimeout(() => setLate(true), HELD_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, ready]);
+  if (!models.data || !sources.data || !assistants.data || !widgets.data || !usage30.data) return { facts: null, waiting: waiting && !late };
+  return { facts: { models: models.data, sources: sources.data, assistants: assistants.data, widgets: widgets.data, usage30: usage30.data }, waiting: false };
+}
+
+/** Nothing is shown until all its reads have answered, and nothing when one fails, as in the classic console. */
+export function SetupCard({ facts }: { facts: SetupFacts | null }) {
+  const { t } = useI18n();
+  const { can } = useSession();
+  if (!facts) return null;
+  const { steps, quick } = setupSteps(facts);
   const done = steps.filter((s) => s.done).length;
   if (done === steps.length) return null;
   return (
@@ -127,7 +147,7 @@ function Steps({ steps }: { steps: SetupStep[] }) {
   return (
     <ol ref={ref} className="setup-steps grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3">
       {steps.map((s) => (
-        <li key={s.title} className="flex flex-col items-start gap-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+        <li key={s.title} className="flex flex-col items-start gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
           <Badge variant={s.done ? "success" : "warning"} className="mt-0.5 justify-self-start">
             {s.done ? t("done") : t("to do")}
           </Badge>

@@ -5,6 +5,8 @@ import { ModelError, WebSearchFailed, failsOver } from "./types.js";
 import { injectTraceHeaders } from "../lib/telemetry.js";
 import { callDeadline, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, type CallDeadline } from "./deadline.js";
 import { estimateTokens } from "./usageEstimate.js";
+import { AWS_BEDROCK } from "./endpointRegions.js";
+import { serviceName } from "./region.js";
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -37,7 +39,10 @@ export interface AnthropicOptions {
 /** Models that accept the server-side `fallbacks: "default"` parameter. */
 const FALLBACK_MODELS = /^claude-(opus-5-5|opus-5|sonnet-5-5|fable-5-1|fable-5-2)$/;
 
-/** Claude via the official Anthropic SDK (Messages API, streaming). */
+/**
+ * Claude via the official Anthropic SDK (Messages API, streaming): Anthropic's API, or another address that serves the
+ * same API, such as AWS Bedrock's (`https://bedrock-runtime.<region>.amazonaws.com/anthropic`, with a Bedrock API key).
+ */
 export class AnthropicChat implements ChatModel {
   readonly provider = "anthropic";
   readonly vision = true;
@@ -48,6 +53,8 @@ export class AnthropicChat implements ChatModel {
   readonly outside: boolean | undefined;
   readonly refusedAddress: "outbound" | "address" | undefined;
   readonly region: Region | undefined;
+  /** Claude's web search (1.0.50); none on AWS Bedrock, which has no web search tool for Claude. */
+  readonly webSearch: ((req: WebSearchRequest, onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void) => Promise<WebResult[]>) | undefined;
   private client: Anthropic | null = null;
 
   constructor(private readonly o: AnthropicOptions) {
@@ -58,6 +65,7 @@ export class AnthropicChat implements ChatModel {
     this.outside = o.outside;
     this.refusedAddress = o.refusedAddress;
     this.region = o.region;
+    this.webSearch = serviceName({ provider: "anthropic", baseUrl: o.baseUrl }) === AWS_BEDROCK ? undefined : (req, onUsage) => this.searchWeb(req, onUsage);
   }
 
   available(): boolean {
@@ -80,7 +88,7 @@ export class AnthropicChat implements ChatModel {
    * Claude's web search, limited to `req.domains` (1.0.50): one search, the pages it found (addresses and titles;
    * their text is encrypted for the model, so this server reads the pages itself). Not streamed: the call is short.
    */
-  async webSearch(req: WebSearchRequest, onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void): Promise<WebResult[]> {
+  private async searchWeb(req: WebSearchRequest, onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void): Promise<WebResult[]> {
     let res;
     try {
       res = await this.getClient().messages.create(

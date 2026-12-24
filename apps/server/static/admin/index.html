@@ -6,12 +6,97 @@
 <meta name="referrer" content="no-referrer">
 <title>Admin console</title>
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
+<script>
+// Asks again for a script or a stylesheet of this page that did not come whole (a server too busy for every request, 503
+// or 508; a connection lost; a file cut on its way, which the hash in its tag tells): three times, a little later each
+// time. It is written in the page because a busy server can refuse any file. Until everything is there nothing half drawn
+// shows; from the second refusal the page says why, with a button. The build makes it small (scripts/bundleConsole.mjs)
+// and the server allows it by its hash (consolePage.ts).
+(() => {
+  const WAITS_MS = [800, 2500, 6000];
+  const TEXTS = {
+    en: ["The server is very busy and the page did not load completely.", "Try again"],
+    it: ["Il server è molto occupato e la pagina non si è caricata del tutto.", "Riprova"],
+    zh: ["服务器繁忙，页面没有完全加载。", "重试"],
+  };
+  const root = document.documentElement;
+  let missing = 0;
+  let box = null;
+  const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const say = () => {
+    if (box) return;
+    // The console's own choice of language (lib/i18n.js).
+    const lang = [kept("m-ai-a-admin-lang"), ...navigator.languages, kept("m-ai-a-admin-install-lang")].map((l) => String(l).slice(0, 2).toLowerCase()).find((l) => TEXTS[l]) ?? "en";
+    const [text, label] = TEXTS[lang];
+    box = document.createElement("div");
+    box.lang = lang;
+    // Its own look, in the theme's colours when they are there: the stylesheet may be what is missing.
+    box.style.cssText = `visibility:visible;position:fixed;inset:0;z-index:99;display:grid;grid-template-columns:minmax(0,26rem);place-content:center;justify-items:center;gap:1.25rem;padding:1rem;text-align:center;text-wrap:balance;font:1rem/1.5 system-ui,sans-serif;color-scheme:${root.dataset.theme ?? "light dark"};background:var(--bg,Canvas);color:var(--fg,CanvasText)`;
+    const again = document.createElement("button");
+    again.type = "button";
+    again.textContent = label;
+    again.style.cssText = "font:inherit;font-weight:600;padding:.625rem 1.5rem;border:0;border-radius:.5rem;background:var(--accent,CanvasText);color:var(--accent-fg,Canvas);cursor:pointer";
+    // A new alert each time: a screen reader does not read again one that is there already.
+    const announce = () => {
+      const alert = document.createElement("div");
+      alert.setAttribute("role", "alert");
+      alert.textContent = text;
+      if (box.firstChild !== again) box.firstChild.remove();
+      box.prepend(alert);
+    };
+    // The page is asked for first: while the server still refuses it, this message stays instead of the host's error page.
+    // Meanwhile the button is off by aria-disabled: `disabled` would take the keyboard's focus away from it.
+    again.onclick = async () => {
+      if (again.hasAttribute("aria-disabled")) return;
+      again.setAttribute("aria-disabled", "true");
+      again.style.opacity = 0.5;
+      if (await fetch("", { cache: "no-cache" }).then((r) => r.ok, () => false)) return location.reload();
+      again.removeAttribute("aria-disabled");
+      again.style.opacity = 1;
+      announce();
+    };
+    box.append(again);
+    announce();
+    root.append(box);
+  };
+  // These events do not bubble: caught on their way down. Only the page's own tags, not what a page loads later.
+  document.addEventListener("error", ({ target: t }) => {
+    if (!t.matches?.('link[rel=stylesheet][href^="./"],script[type=module][src^="./"]')) return;
+    const n = t.tries ?? 0;
+    if (n) say();
+    else {
+      missing++;
+      root.style.visibility = "hidden";
+    }
+    if (n < WAITS_MS.length) setTimeout(() => {
+      const next = document.createElement(t.localName);
+      for (const { name, value } of t.attributes) next.setAttribute(name, value);
+      // At an address never used before: at one it knows a browser may give again what it has, a file that came damaged or,
+      // before mid-2026, a module that failed, and it may keep that for a year.
+      const address = t.src ? "src" : "href";
+      next.setAttribute(address, `${t.getAttribute(address).split("?")[0]}?${Date.now()}`);
+      next.tries = n + 1;
+      t.replaceWith(next);
+    }, WAITS_MS[n] * (0.75 + Math.random() / 2));
+  }, true);
+  document.addEventListener("load", ({ target: t }) => {
+    if (!t.tries || --missing) return;
+    root.style.visibility = "";
+    box?.remove();
+    // What was drawn while hidden could not take the focus: the sign-in page's first field has it when it opens.
+    if (document.activeElement === document.body) document.querySelector(".login input")?.focus();
+  }, true);
+})();
+</script>
 <link rel="stylesheet" href="./fonts/fonts.css">
 <link rel="stylesheet" href="./admin.css">
 <link rel="stylesheet" href="./inbox.css">
 <link rel="stylesheet" href="./look.css">
 <link rel="stylesheet" href="./form.css">
+<link rel="stylesheet" href="./help.css">
+<link rel="stylesheet" href="./updates.css">
 <link rel="stylesheet" href="./themes.css">
+<link rel="stylesheet" href="./frame.css">
 <script src="./theme.js"></script>
 <script type="module" src="./admin.js"></script>
 </head>

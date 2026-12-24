@@ -1,4 +1,5 @@
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 // Channels (1.0.52) on a phone: a channel's connection form fits the dialog, and a saved secret's hint keeps its link
 // («Where to find it») after «Saved: leave empty to keep it.», not the link's address as text; a value to copy takes the
@@ -15,14 +16,18 @@ test("a channel's connection form fits a phone, a saved secret's hint with its l
   expect(created.status()).toBe(201);
   const id = (await created.json()).widget.id;
   try {
+    // Not connected yet: the list says it once, in the badge.
+    await signIn(page);
+    await page.goto("/admin/#/channels");
+    await expect(page.locator("tr", { hasText: name }).locator(".row-head-line")).toHaveText(/^\s*not connected\s*$/i);
     // Saved while off: nothing is sent to the provider.
     const saved = await request.put(`/v1/admin/widgets/${id}/channel`, { headers: headers(), data: { provider: "whatsapp", settings: { phoneNumberId: "100000000000001" }, secrets: { accessToken: "e2e-token-not-real" } } });
     expect(saved.status()).toBe(200);
-    await signIn(page);
+    await page.reload();
     // The menu is a drawer on a phone.
     await page.locator(".mobilebar button[aria-label='Menu']").click();
     await openPage(page, "channels");
-    await page.locator("tr", { hasText: name }).getByRole("button", { name: "Set up" }).click();
+    await (await openRow(page.locator("tr", { hasText: name }))).getByRole("button", { name: "Set up" }).click();
     const form = page.locator("dialog[open]");
     await expect(form.locator('input[name="secrets.accessToken"]')).toBeVisible();
     // Nothing in the dialog is wider than it: every field can be read to its end.

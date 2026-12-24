@@ -1,11 +1,14 @@
 // Shared building blocks: DOM helper, numbers, API client and its errors, dialogs, unsaved-changes guard,
 // form fields, icons, theme and language pickers.
-import { LANG, LANGS, setLang, tx } from "./i18n.js";
-import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
-import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
+import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
+import { brandLogos, brandName, contactHref, currentBrand, PRODUCT_MARK, useBrand } from "./brand.js";
+import { frameBand, frameFooter, mountFrame } from "./frame.js";
+import { retryAfter } from "./busy.js";
+import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, saidByServer, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
 import { bareLabel } from "./labels.js";
+import { MENU_ICONS } from "./tokens.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -41,6 +44,17 @@ export const fmtDateText = (s) => (s ? new Date(s).toLocaleString(LANG, { year: 
  * spaces, as «17/12/2026», does not break on its own).
  */
 export const fmtDate = (s) => fmtDateText(s).replace(/ /g, "\u00a0");
+/** The same for a list that is short of width: the date may leave its time to the next line, each of them whole. */
+export const fmtDateTwoLines = (s) => fmtDate(s).replace("\u00a0", " ");
+/** A time in few characters, as in mail lists: the time today, the day this year, else the date. */
+export function fmtShortWhen(s) {
+  if (!s) return "—";
+  const d = new Date(s);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" });
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(LANG, { day: "numeric", month: "short" });
+  return d.toLocaleDateString(LANG, { year: "numeric", month: "numeric", day: "numeric" });
+}
 /** The browser's IANA time zone for the server's day counts (`tz`); UTC when it has none or gives an offset. */
 export const viewerZone = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -100,16 +114,62 @@ export const MAX_TOKEN_BUDGET = 2147483647;
 /** An access tag in words: public and users have a meaning of their own; other tags are the organization's groups. */
 export const accessLabel = (tag) => ({ public: tx("Everyone"), users: tx("Anyone signed in") })[tag] ?? tag;
 /**
- * A text with addresses (web addresses, sites, e-mails) in a table, with a break point after each run of their punctuation
- * (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `,`), which only a narrow card uses (admin.css .addr).
+ * A text with addresses (web addresses, sites, e-mails) or a code name (a tool's, an action's) in a table, with a break
+ * point after each run of their punctuation (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `_`, `,`), which only a narrow
+ * card uses (admin.css .addr), and a list's code name of more than 32 characters (`long`) at any width. The text itself,
+ * copied or read aloud, stays the same.
  */
 export const address = (text) =>
-  h("span", { class: "addr" }, String(text).split(/(?<=[/.?&=,-])(?=[^\s/.?&=,:-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
+  h("span", { class: String(text).length > 32 ? "addr long" : "addr" }, String(text).split(/(?<=[/.?&=,_-])(?=[^\s/.?&=,:_-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
 
 // ------------------------------------------------------------------ screen readers
 const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
 /** Text only screen readers read, such as the name of a column of buttons. */
 export const srOnly = (text) => h("span", { style: HIDDEN_STYLE, text });
+/**
+ * The names in a table's cell: up to three in full; of a longer list the first two and a button with how many more
+ * («+10»), which shows them all and back, so a row stays a row. `draw` makes the text shown (such as `address`); each
+ * name keeps its own direction.
+ */
+export function fewNames(names, draw = (text) => text) {
+  const list = (some) => some.flatMap((name, i) => [...(i ? [", "] : []), h("bdi", {}, draw(name))]);
+  if (names.length <= 3) return list(names);
+  const cell = h("span", {});
+  const more = h("button", { class: "more-names", type: "button", onclick: () => show(more.getAttribute("aria-expanded") !== "true") });
+  const show = (all) => {
+    more.setAttribute("aria-expanded", String(all));
+    more.title = all ? "" : names.slice(2).join(", ");
+    more.replaceChildren(...(all ? [tx("Show less")] : [`+${names.length - 2}`, srOnly(` ${tx("Show all")}`)]));
+    const focused = document.activeElement === more;
+    // All of them take the width the column had: the two first stay under them, unseen, and it is they who give it
+    // (admin.css .names-all, .names-room), so no column moves.
+    if (all) cell.replaceChildren(h("span", { class: "names-all" }, list(names), " ", more), h("span", { class: "names-room", "aria-hidden": "true" }, list(names.slice(0, 2)), ` +${names.length - 2}`));
+    else cell.replaceChildren(...list(names.slice(0, 2)), " ", more);
+    if (focused) more.focus({ preventScroll: true });
+  };
+  show(false);
+  return [cell];
+}
+/** The days a page's figures cover, as one control: `pick(days, event)` when one is pressed; `show(days)` marks it once
+ * the page has its figures. */
+export function periodPick(days, pick) {
+  const buttons = [7, 30, 90].map((d) => h("button", { class: "btn", type: "button", text: tx("{0} days", d), "aria-pressed": String(d === days), "data-again": true, onclick: (e) => pick(d, e) }));
+  const el = h("div", { class: "period", role: "group", "aria-label": tx("Period") }, buttons);
+  return { el, show: (d) => [7, 30, 90].forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === d))) };
+}
+
+/** Runs `fn` once the page `el` is in takes the place of the one before, before it is painted. */
+export function whenShown(el, fn) {
+  const page = el.closest(".page");
+  if (!page?.classList.contains("pending")) return fn();
+  const shown = new MutationObserver(() => {
+    if (page.classList.contains("pending")) return;
+    shown.disconnect();
+    fn();
+  });
+  shown.observe(page, { attributes: true, attributeFilter: ["class"] });
+}
+
 /** A table's header row; an empty label is the column of a row's buttons, named for screen readers. */
 export const headRow = (...labels) =>
   h("thead", {}, h("tr", {}, labels.flat().map((t) => (t ? h("th", { scope: "col", text: t }) : h("th", { scope: "col" }, srOnly(tx("Row actions")))))));
@@ -170,9 +230,56 @@ let sessionEnded = () => false;
 /**
  * What happens when the server no longer accepts the key of a signed-in session (401); auth.js sets
  * it. It returns true when it took over: the page stays as it is, so nothing typed is lost. It is given the key the
- * request was sent with and, without one, the id of the browser's console session it was sent on (null: none).
+ * request was sent with, without one the id of the browser's console session it was sent on (null: none), and whether
+ * the person caused the request (personAsks).
  */
 export const onSessionEnd = (handler) => (sessionEnded = handler);
+
+/** Whether `el` is where a person writes. */
+const writesIn = (el) => !!el?.matches?.("textarea, [contenteditable], input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=image],[type=file],[type=range],[type=color])");
+let typedAt = 0;
+document.addEventListener("input", (e) => e.isTrusted && writesIn(e.target) && (typedAt = Date.now()), true);
+/** Whether the person is writing: the focus is in a text field and, with `ms`, something was typed in that time and nothing done since. */
+export const writing = (ms = Infinity) => writesIn(document.activeElement) && Date.now() - typedAt < ms;
+/**
+ * The person's acts being handled now: a click that is not one into a text, a form sent, a choice made, Enter (which
+ * sends what is written where the page takes it). Each lasts until the last listener has it, with what they awaited that
+ * was ready; the timer is for one that stops it on the way.
+ */
+let acts = 0;
+for (const type of ["click", "submit", "change", "keydown"])
+  document.addEventListener(
+    type,
+    (e) => {
+      if (!e.isTrusted || (type === "keydown" ? e.key !== "Enter" : type !== "submit" && writesIn(e.target))) return;
+      acts++;
+      let over = false;
+      const end = () => {
+        if (over) return;
+        over = true;
+        acts--;
+        if (type !== "keydown" || e.defaultPrevented) typedAt = 0;
+      };
+      window.addEventListener(type, end, { once: true });
+      setTimeout(end);
+    },
+    true,
+  );
+/** What the page sends by itself: how far a request was read, this computer's alerts, the news seen. */
+const BY_ITSELF = /^\/me\/(?:reads|alerts\/device|whats-new\/seen)$/;
+/**
+ * Whether the person causes a request that starts now: one made while an act of theirs is handled (it opens, sends or
+ * saves something), or one that changes something (a Save goes after its question was answered). Not what the page reads
+ * by itself, whatever is clicked or typed meanwhile, nor what it looks up while they write.
+ */
+const personAsks = (method, path) => acts > 0 || (method !== "GET" && !BY_ITSELF.test(path) && !writing(1500));
+
+/**
+ * Whether an answer says the sign-in is no longer accepted: a 401 of the server's own, but for one that refuses the code
+ * of an authenticator app typed while signed in (My account): that one is about the code, and its message goes beside the
+ * field.
+ */
+const signInRefused = (res, data) => res.status === 401 && saidByServer(data?.error) && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
 
 let confirmAgain = null;
 /**
@@ -182,16 +289,21 @@ let confirmAgain = null;
 export const onConfirmRequired = (handler) => (confirmAgain = handler);
 
 const unreachable = () => new ApiError(0, { error: { code: "unreachable", message: "network error" } });
+/** What a request throws once the console asks to sign in again (see onSessionEnd); `details` say more than that the session ended. */
+const signedOut = (data, details) => new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended", details } });
 
 /**
  * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
- * resolves (see changeIdentity): nothing done with its answer happens for the next one.
+ * resolves (see changeIdentity): nothing done with its answer happens for the next one. `once`, `background`: see
+ * requestAs. `again`: sent a second time.
  */
-export async function api(method, path, body, again = false) {
+export async function api(method, path, body, { once = false, background = null, again = false } = {}) {
   const form = body instanceof FormData;
   const key = getKey();
   const onCookie = !key && !!cookieSession();
+  const asker = cookieSession()?.actor;
   const sentOn = key ? null : (cookieSession()?.id ?? null);
+  const asked = personAsks(method, path);
   const signal = identitySignal();
   const { res, data } = await requestAs(
     `/v1/admin${path}`,
@@ -201,61 +313,69 @@ export async function api(method, path, body, again = false) {
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     },
     (r) => (r.status === 204 ? null : r.json()),
+    { once, background },
   );
   // No answer at all: the network or the server is down.
   if (!res) throw unreachable();
+  // The browser's session is someone else's and this page stays that of the one before (they chose so, it was loaded
+  // again already, or this tab lost its own session meanwhile): a refused request.
+  let notTheirs = null;
   if (onCookie && !again) {
     const details = data?.error?.details;
     // Signed in again in another tab: the same person goes on with that session; anyone else gets the page afresh.
     if (res.status === 409 && details?.reason === "session_changed") {
-      if (sameOwner(details.session)) return api(method, path, body, true);
-      changeIdentity();
-      location.reload();
-      return NEVER;
+      if (sameOwner(details.session)) return api(method, path, body, { once, background, again: true });
+      if (cookieSession()) await reloadFor(details.session);
+      if (signal.aborted) return NEVER;
+      notTheirs = method !== "GET" && details.session?.actor?.id !== asker?.id ? { reason: "someone_else" } : {};
     }
     if (res.status === 403 && details?.reason === "confirm_required" && !form && confirmAgain) {
       const confirmed = await confirmAgain({ method, path, body, action: details.action, methods: details.methods ?? [] });
       // Signed out while it was asked: the call is no longer anyone's.
       if (signal.aborted) return NEVER;
-      if (confirmed) return api(method, path, body, true);
+      if (confirmed) return api(method, path, body, { again: true });
     }
   }
-  if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
-  if (!res.ok) throw new ApiError(res.status, data);
+  const ended = (notTheirs || signInRefused(res, data)) && sessionEnded(key, sentOn, asked);
+  if (ended || notTheirs) throw signedOut(data, notTheirs);
+  if (!res.ok) throw Object.assign(new ApiError(res.status, data), { retryAfter: retryAfter(res) });
   return data;
 }
 
 /**
- * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data, sentOn }, data read with
- * `read` when the answer is ok and the error's JSON when not, sentOn as api() passes it on. On the browser's console
- * session a 409 session_changed is met as api() meets it: the same person goes on with the new session, anyone else
- * gets the page afresh (and this never answers).
+ * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data }, data read with `read` when
+ * the answer is ok and the error's JSON when not. A session that ended, and on the browser's console session a 409
+ * session_changed, are met as api() meets them: the console asks to sign in again (`asked`: the person asked for the
+ * file) and this throws; the same person goes on with the new session, anyone else gets the page afresh (and this never
+ * answers), once: for whoever stays it throws too.
  */
-export async function requestFile(path, read) {
+export async function requestFile(path, read, asked = personAsks("GET", path)) {
   const key = getKey();
   const onCookie = !key && !!cookieSession();
+  const signal = identitySignal();
   const once = () => {
     const sentOn = key ? null : (cookieSession()?.id ?? null);
     return requestAs(`/v1/admin${path}`, { headers: authHeaders(key) }, (r) => (r.ok ? read(r) : r.json())).then((r) => ({ ...r, sentOn }));
   };
+  const answered = ({ res, data, sentOn }) => {
+    if (res && signInRefused(res, data) && sessionEnded(key, sentOn, asked)) throw signedOut(data);
+    return { res, data };
+  };
   const first = await once();
   const details = first.data?.error?.details;
-  if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return first;
-  if (sameOwner(details.session)) return once();
-  changeIdentity();
-  location.reload();
-  return NEVER;
+  if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return answered(first);
+  if (sameOwner(details.session)) return answered(await once());
+  if (cookieSession()) await reloadFor(details.session);
+  if (signal.aborted) return NEVER;
+  sessionEnded(key, first.sentOn, asked);
+  throw signedOut(first.data);
 }
 
 /** Downloads a file the API makes (an export) under the server's file name; errors are thrown as by api(). */
 export async function downloadFile(path, fallbackName) {
-  const key = getKey();
-  const { res, data, sentOn } = await requestFile(path, (r) => r.blob());
+  const { res, data } = await requestFile(path, (r) => r.blob(), true);
   if (!res) throw unreachable();
-  if (!res.ok) {
-    if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
-    throw new ApiError(res.status, data);
-  }
+  if (!res.ok) throw new ApiError(res.status, data);
   // The answer broke off while it was read.
   if (!data) throw unreachable();
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
@@ -269,6 +389,8 @@ export async function downloadFile(path, fallbackName) {
 
 // ------------------------------------------------------------------ errors
 export const roleName = (role) => ({ owner: tx("Owner"), admin: tx("Admin"), editor: tx("Editor"), analyst: tx("Analyst"), agent: tx("Agent"), viewer: tx("Viewer") })[role] ?? role;
+/** The provider's operators have a platform role instead (the platform organization's people). */
+export const platformRoleName = (role) => ({ platform_owner: tx("Provider administrator"), operations: tx("Operations"), support: tx("Support"), billing: tx("Billing"), viewer: tx("Viewer") })[role] ?? role;
 
 /** Plain texts for the API's error codes (stable), in the console's language. */
 const ERROR_TEXTS = () => ({
@@ -310,7 +432,7 @@ const CONFLICTS = () => ({
   name_taken: tx("This name is already in use: choose another one."),
   already_handled: tx("Someone else has already handled this. Reload the page to see the current state."),
   not_open: tx("This item is not open any more: it changed meanwhile. Close this window to see the list as it is now."),
-  not_a_channel: tx("This widget is for a website: channels are widgets of their own, under Channels."),
+  not_a_channel: tx("This widget is for a website: messaging channels are widgets of their own, under Messaging."),
   not_connected: tx("Connect the channel before switching it on."),
   missing_fields: tx("Fill in the required fields before switching the channel on."),
   secret_unreadable: tx("The channel's secrets cannot be read on this server: enter them again."),
@@ -318,6 +440,8 @@ const CONFLICTS = () => ({
   not_simulator: tx("Only the simulator can play a message."),
   changed: tx("This item changed while you were reading it. Close this window to see the list as it is now."),
   already_running: tx("This is already running or waiting to run. Try again once it has finished."),
+  mail_not_configured: tx("This server does not send e-mail: the addresses are saved, but nothing goes out. Ask whoever runs the server to set up e-mail."),
+  no_addresses: tx("Save the addresses first: the test goes to the saved ones."),
 });
 /** Actions only an Owner may take (403 `owner_only`, by `details.action`); without one, the admin keys of 1.0.42. */
 const OWNER_ONLY = () => ({
@@ -343,6 +467,7 @@ const FIELD_LABELS = () => ({
   allowedOrigins: tx("Allowed websites"),
   dailyTokenBudget: tx("Daily token budget"),
   retentionDays: tx("Delete conversations after (days)"),
+  sector: tx("Type of organization"),
   supportContact: tx("Support contact"),
   "brand.supportContact": tx("Support contact"),
   "style.timeZone": tx("Time zone"),
@@ -389,6 +514,13 @@ const REASONS = {
   logo_type: (f) => tx("{0}: the image must be PNG, JPEG or WebP.", f),
   logo_size: (f) => tx("{0}: the image is too large.", f),
   logo_invalid: (f) => tx("{0}: the image is damaged or incomplete.", f),
+  // The consoles' frame (1.0.55): its pictures, the band's colour and the logos' names.
+  image_type: (f) => tx("{0}: the image must be PNG, JPEG or WebP.", f),
+  image_size: (f) => tx("{0}: the image is too large.", f),
+  image_invalid: (f) => tx("{0}: the image is damaged or incomplete.", f),
+  color: (f) => tx("{0}: write a colour such as #0a6a71.", f),
+  band_contrast: (f) => tx("{0}: white text on this colour is not readable enough (at least 4.5:1).", f),
+  logo_name: (f) => tx("{0}: a logo needs its name, which is read out in its place.", f),
   unknown_feed: (f) => tx("{0}: this feed no longer exists. Choose another, or None.", f),
   // Items a list names that were deleted meanwhile, by their names in the form (see errorParts), else their ids.
   unknown_source: goneText("unknown_source"),
@@ -407,16 +539,23 @@ const REASONS = {
   channel_access: () => tx("A channel is for everyone: nobody signs in on a messaging service."),
   channel_credentials: (f) => tx("{0}: write the address without a user name or password. Tokens and keys go in their own fields.", f),
   channel_host: (f) => tx("{0}: this server calls only the provider's own https:// address. Another address or port must first be allowed by whoever runs the server.", f),
+  // A model on AWS Bedrock (1.0.55).
+  region_outside_eu: (f) => tx("{0}: In the EU is not true for this AWS Region or inference profile. Use an AWS Region in the EU in the address with the model's eu. profile, or choose another value.", f),
+  bedrock_address_required: (f) => tx("{0}: this is an AWS Bedrock key or model, sent only to AWS Bedrock's own address in your AWS Region. Choose AWS Bedrock (Claude) as the provider, or correct the address.", f),
+  bedrock_address_path: (f) => tx("{0}: Claude on AWS Bedrock answers at the address ending in /anthropic, for example https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic.", f),
+  key_format: (f) => tx("{0}: paste only the key, without spaces or line breaks, quotes, «Bearer» or a variable's name.", f),
+  bedrock_address_https: (f) => tx("{0}: AWS Bedrock's address starts with https://, so that the key is never sent unencrypted.", f),
   secret_origin_changed: (f) => tx("{0}: what is saved is sent only to the address it was saved for. Enter it again to use this address.", f),
   placeholder_in_host: (f) => tx("{0}: write the site in the address. Only the path and the query may take values from the arguments.", f),
   country: (f) => tx("{0}: choose a country from the list.", f),
   range_empty: () => tx("The end of the period must come after its start."),
   hours_time: (f) => tx("{0}: write a time such as 09:00 (24-hour clock).", f),
-  hours_order: (f) => tx("{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 00:00 and start the next day at 00:00.", f),
+  hours_order: (f) => tx("{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 24:00 and start the next day at 00:00.", f),
   hours_overlap: (f) => tx("{0}: overlaps another range of the same day.", f),
   hours_date: (f) => tx("{0}: not a day of the calendar.", f),
   hours_duplicate_date: (f) => tx("{0}: this day is already in the list.", f),
   hours_never_open: () => tx("Add at least one range, on a week day or a special day. To stop requests for a person altogether, turn off human handoff in the assistant."),
+  office_email: (f) => tx("{0}: write e-mail addresses such as office@example.org, one per line.", f),
   speaks_as_ai: (f) => tx("{0}: a person answers under this name: not a name for the AI assistant or a bot.", f),
   name_is_email: (f) => tx("{0}: visitors would see this e-mail address: write a name.", f),
   range_too_long: (f, d) => tx("This period is too long for these figures: at most {0} days. Choose a longer step (a day or a month) or a shorter period.", fmtNumber(d.maximum)),
@@ -459,8 +598,18 @@ function pathLabel(path, form) {
 /** Why a test call was not made (its `code`), in words; null for any other code. */
 export function notCalledText(code) {
   if (code === "secret_unreadable") return tx("Headers not readable: enter them again.");
+  if (code === "invalid_arguments") return tx("Not called: the arguments do not match the action's parameters.");
   // In a test both mean that the arguments move the call to another site: the address has to change, not the headers.
   return code === "placeholder_in_host" || code === "secret_origin_changed" ? REASONS.placeholder_in_host(pathLabel("url")) : null;
+}
+
+/** The arguments at fault in a test call refused as `invalid_arguments` (its `details`), one line each, named as typed. */
+export function argumentProblems(details) {
+  return (Array.isArray(details) ? details : []).flatMap((d) =>
+    d.code === "unrecognized_keys" && Array.isArray(d.keys)
+      ? d.keys.map((k) => tx("{0}: the action has no parameter with this name.", String(k)))
+      : [issueText(d, d.path || null) ?? `${d.path || tx("A value")}: ${d.message}`],
+  );
 }
 
 /** One validation problem in words, or null when its kind is unknown. */
@@ -495,12 +644,21 @@ function issueText(d, label) {
   }
 }
 
+/** An error the browser threw at the console's own code, not one written for the person (those are plain Errors). */
+export const isFault = (err) => [TypeError, ReferenceError, RangeError, SyntaxError].some((kind) => err instanceof kind) && !err.field;
+/** The server too busy for a request: it says so itself, or what stands in front of it refused it (lib/busy.js), without a code of its own. */
+export const serverBusy = (err) => err instanceof ApiError && (err.code ? err.code === "busy" : err.status === 503 || err.status === 508);
+
 /**
  * An error in words for the person: the sentence to show, the fields at fault, and the server's own
  * text (English, technical) when the sentence had to be a generic one.
  */
 function errorParts(err, form) {
-  if (!(err instanceof ApiError)) return { text: err?.message ?? String(err), fields: [], technical: null };
+  if (!(err instanceof ApiError)) {
+    // A fault of the console itself says what broke in code: a plain sentence, and its own words folded away.
+    if (isFault(err)) return { text: tx("This part of the console did not work. Reload the page; if it keeps happening, tell whoever runs the server."), fields: [], technical: `${err.name}: ${err.message}` };
+    return { text: err?.message ?? String(err), fields: [], technical: null };
+  }
   const texts = ERROR_TEXTS();
   const d = err.details;
   const raw = [err.message, d && typeof d === "object" ? JSON.stringify(d) : d].filter(Boolean).join("\n");
@@ -546,8 +704,12 @@ function errorParts(err, form) {
   if (err.code === "file_too_large" && d?.limit) return { text: tx("The file is too large (at most {0}).", fmtBytes(d.limit)), fields: [], technical: null };
   // A key, header or secret saved with another server key (SECRET_KEY): it must be entered again where it is edited.
   if (d?.reason === "secret_unreadable") return { text: tx("A saved key or secret cannot be read: enter it again."), fields: [], technical: raw };
+  // Sent for the one before, with another person's session in the browser's cookie by now (the page was not left).
+  if (err.code === "session_ended" && d?.reason === "someone_else")
+    return { text: tx("Nothing was saved: someone else is signed in to this browser now. Sign in again, then try again."), fields: [], technical: null };
   if (err.code === "session_ended" || err.code === "unreachable") return { text: texts[err.code], fields: [], technical: null };
   if (texts[err.code]) return { text: texts[err.code], fields: [], technical: err.code === "internal_error" ? (err.requestId ? `request id: ${err.requestId}` : null) : raw };
+  if (serverBusy(err)) return { text: texts.busy, fields: [], technical: null };
   // A code this console does not know (an older or newer server, a proxy): a plain sentence, the rest folded away.
   return {
     text: err.status ? tx("The server could not do this (error {0}). Try again; if it keeps happening, tell whoever runs the server.", err.status) : texts.unreachable,
@@ -573,7 +735,7 @@ export const technicalDetails = (text) =>
   text
     ? h(
         "details",
-        { class: "fm-more fm-more-inline small", style: "margin-top:6px" },
+        { class: "fm-more fm-more-inline small" },
         h("summary", {}, h("span", { text: tx("Technical details") })),
         h("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px", text }),
       )
@@ -595,6 +757,8 @@ export function errorNotice(err, form) {
 }
 
 let fieldMessages = 0;
+/** Controls marked for a browser's refusal (not the server's): their mark goes once they are valid. */
+const browserMarks = new WeakSet();
 /** Marks one control as wrong, with the reason next to it (after `at`: a box's label); typing in it clears the mark. */
 export function markField(el, text, at = el) {
   unmarkField(el);
@@ -609,6 +773,8 @@ export function markField(el, text, at = el) {
 }
 /** Clears markField's mark. */
 export function unmarkField(el) {
+  // A mark set again later (the server's, say) is not the browser's.
+  browserMarks.delete(el);
   const id = el.dataset.errorId;
   if (!id) return;
   document.getElementById(id)?.remove();
@@ -639,8 +805,70 @@ function markFields(form, fields) {
 function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
+  inSight(el);
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
-  nextFrame(() => clearOfFooter(el));
+  nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
+}
+
+/**
+ * After the focus's own scroll (by the least, or none for a control in sight; for a text field only its caret): its
+ * message in sight, then the control's top, from its name when they fit together (see shownPart), each by the least.
+ * Where nothing is laid out (tests without a browser), nothing moves.
+ */
+function inSight(el) {
+  if (typeof getComputedStyle !== "function" || !el.getBoundingClientRect) return;
+  const scroller = scrollerOf(el);
+  // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
+  const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
+  const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
+  const { name, label, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
+  said?.scrollIntoView?.({ block: "nearest" });
+  // A box too tall for its window (a long text), its name and its top in sight already: the window stays where it is.
+  if (!name && scroller) {
+    const view = scroller.getBoundingClientRect();
+    if (starts(el, label, view.top, view.bottom - covered)) return;
+  }
+  (name ?? el).scrollIntoView?.({ block: "nearest" });
+}
+
+/** The control's name (`label`) and its top are both in sight, between `top` and `bottom`. */
+const starts = (el, label, top, bottom) => !!label && label.getBoundingClientRect().top >= top && el.getBoundingClientRect().top < bottom;
+
+// Tab into a field of a window half under its head: the browser brings only the field's caret into view, so the field
+// stayed cut and its name hidden (a select, by its box). After that scroll, the name and the field by the least, as a
+// refused field is shown; a click leaves the window where it is.
+let tabbing = false;
+document.addEventListener("keydown", (e) => (tabbing = e.key === "Tab"), true);
+document.addEventListener("pointerdown", () => (tabbing = false), true);
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (!tabbing || !el?.matches?.("input:not([type=checkbox],[type=radio]), select, textarea") || !el.closest?.("dialog .dlg-body")) return;
+  nextFrame(() => document.activeElement === el && inSight(el));
+});
+
+/**
+ * What of a control to keep in sight as it is shown (its mark, the focus): its message (`said`), and its name above it
+ * when the name is its own (a field's label, the legend of a group that is only this field), measures (not one with
+ * display:none), and fits with the control and its message in `view` px; otherwise `name` is null and the control and
+ * its message win, so that a long group's legend far above never pushes them out of sight. `label`: the name, fitting or
+ * not. `top`: where that starts.
+ */
+function shownPart(el, view) {
+  const said = document.getElementById(el.dataset.errorId ?? "");
+  const own = el.getBoundingClientRect();
+  const message = said?.getBoundingClientRect();
+  const top = Math.min(own.top, message?.top ?? own.top);
+  const bottom = Math.max(own.bottom, message?.bottom ?? own.bottom);
+  const label = el.closest?.(".fm-field")?.querySelector(".fm-label") ?? el.labels?.[0] ?? el.closest?.("fieldset.field")?.querySelector(":scope>legend") ?? null;
+  const at = label?.getBoundingClientRect();
+  const name = at?.height && bottom - Math.min(at.top, top) <= view ? label : null;
+  return { name, label: at?.height ? label : null, said, top: name ? Math.min(at.top, top) : top };
+}
+/** The box a control scrolls in (a dialog's body), or null for the page. */
+function scrollerOf(el) {
+  let scroller = el.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  return scroller;
 }
 
 /** After the next layout (at once where there is none, as in tests without a browser). */
@@ -650,35 +878,185 @@ const nextFrame = (fn) => (typeof requestAnimationFrame === "function" ? request
  * Scrolls a dialog's body so that a control, with its message, is not under the form's sticky footer (on a phone the
  * footer holds the notice and can take half the dialog).
  */
-export function clearOfFooter(el) {
-  const foot = el.isConnected ? el.closest("form")?.querySelector(".sf-foot") : null;
+export function clearOfFooter(el, footer = ".sf-foot") {
+  const foot = el.isConnected ? el.closest("form")?.querySelector(footer) : null;
   if (!foot || getComputedStyle(foot).position !== "sticky" || foot.contains(el)) return;
-  let scroller = foot.parentElement;
-  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  const scroller = scrollerOf(foot);
   if (!scroller) return;
   const said = document.getElementById(el.dataset.errorId ?? "");
   const bottom = Math.max((el.closest("label") ?? el).getBoundingClientRect().bottom, said?.getBoundingClientRect().bottom ?? 0);
   const free = foot.getBoundingClientRect().top - 8;
-  // Never so far that the control's own top leaves the view (a tall text box).
-  const room = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+  const start = scroller.getBoundingClientRect().top + 8;
+  // Never so far that the control leaves the view at its top (a tall text box), nor its name when it fits with it.
+  const part = shownPart(el, free - start);
+  // Too tall to stand whole over the footer, its name and its top in sight already: it stays, as in inSight.
+  if (!part.name && !said && starts(el, part.label, scroller.getBoundingClientRect().top, free)) return;
+  const room = part.top - start;
   if (bottom > free && room > 0) scroller.scrollBy({ top: Math.min(bottom - free, room) });
 }
 
 // Any control that gets the focus (Tab, a label clicked) is not left under a form's sticky footer either.
 document.addEventListener("focusin", (e) => nextFrame(() => e.target instanceof Element && clearOfFooter(e.target)));
 
-// A field the browser finds invalid inside a closed fold: the browser cannot point at it, so Save seemed to do nothing.
-// The fold opens and the browser's message shows on the field, in every form.
+/**
+ * What a control the browser refuses lacks, in the console's language and words (the browser's own bubble speaks the
+ * browser's language, hides when the field scrolls, and cannot point into a closed fold).
+ */
+export function validityText(el) {
+  const v = el.validity;
+  if (v.customError) return el.validationMessage;
+  if (v.valueMissing) {
+    if (el.type === "checkbox") return tx("Tick this box to go on.");
+    if (el.type === "radio" || el.tagName === "SELECT") return tx("Choose one of the options.");
+    if (el.type === "file") return tx("Choose a file.");
+    return tx("Fill in this field.");
+  }
+  if (v.typeMismatch && el.type === "email") return tx("Enter an e-mail address, such as name@example.com.");
+  if (v.typeMismatch && el.type === "url") return tx("Enter a full address, starting with https://.");
+  // explainPattern's words (its title), else a general reason.
+  if (v.patternMismatch || v.typeMismatch) return el.title || tx("This value is not in the expected form.");
+  if (v.tooShort) return tx("At least {0} characters.", fmtNumber(el.minLength));
+  if (v.tooLong) return tx("At most {0} characters.", fmtNumber(el.maxLength));
+  if (v.rangeUnderflow) return tx("At least {0}.", el.min);
+  if (v.rangeOverflow) return tx("At most {0}.", el.max);
+  if (v.stepMismatch) return Number.isInteger(Number(el.step || 1)) && Number(el.step || 1) === 1 ? tx("Enter a whole number.") : tx("Enter a value in steps of {0}.", el.step);
+  if (v.badInput && el.type === "number") return tx("Enter a number.");
+  return tx("Enter a complete value.");
+}
+
+// A form the browser refuses (Save with a required field empty, a value of the wrong form): each refused control is
+// marked as the server's refusals are, its reason next to it in the console's language, instead of the browser's
+// bubble; the first in the page's order gets the focus, with the folds and tabs around it opened (a field under
+// «Advanced settings» seemed to make Save do nothing). The browser sends one "invalid" per control, in that order, in
+// one go; the hidden-tab handlers (languages.js, sections.js) show the first one's tab during it, so the focus moves
+// once they are done. Screen readers hear the first control's reason with the focus, and how many more there are.
+// A part of a form whose page says and focuses its own refusals carries data-own-validity and is left to that page.
+// Should the first control be in a part of the form hidden now (a page that hides a field without turning it off), the
+// same words stay in sight by the form's Save, since a mark beside a hidden control is not seen.
+let refused = null;
 document.addEventListener(
   "invalid",
   (e) => {
     const el = e.target;
-    if (!el.closest?.("details:not([open])")) return;
-    reveal(el);
-    requestAnimationFrame(() => el.reportValidity());
+    if (!(el instanceof HTMLElement)) return;
+    if (!refused) {
+      clearValidMarks(el.form ?? el.closest("form"));
+      refused = [];
+      // The page's own refusal first: the page gives the focus and says it, the others are only marked.
+      refused.ownFirst = !!el.closest("[data-own-validity]");
+      setTimeout(sayRefused);
+    }
+    if (el.closest("[data-own-validity]")) return;
+    e.preventDefault();
+    // One mark for a group of radio buttons, under the group's first.
+    if (el.type === "radio" && refused.some((x) => x.type === "radio" && x.name === el.name && x.form === el.form)) return;
+    markField(el, validityText(el), el.type === "checkbox" || el.type === "radio" ? (el.closest("label") ?? el) : el);
+    browserMarks.add(el);
+    refused.push(el);
   },
   true,
 );
+/** Once the browser has sent all its "invalid" events: the first refused control focused and the refusal said. */
+function sayRefused() {
+  const list = refused;
+  refused = null;
+  const [first] = list;
+  if (list.ownFirst || !first?.isConnected) return;
+  reveal(first);
+  const form = first.form ?? first.closest("form");
+  // Focused, its reason is read with it: only how many more there are is said.
+  if (document.activeElement === first) {
+    dropRefusedNote(form);
+    if (list.length > 1) announce(moreToCorrect(list.length - 1));
+    return;
+  }
+  // Hidden itself but with its words in sight (a field shown in its place): those words are brought into view and said.
+  const mark = document.getElementById(first.dataset.errorId ?? "");
+  if (mark?.getClientRects().length) {
+    dropRefusedNote(form);
+    mark.scrollIntoView({ block: "nearest" });
+    announce(refusedText(list));
+    return;
+  }
+  showRefusedNote(form, first, refusedText(list));
+}
+
+// A value the page sets (a name from a template, a model picked from the list, a field another choice turns off)
+// fires no input event on that control: after each input or change in a form, once the page has done its part, the
+// marks of the browser's refusals go from controls now valid. A submit that goes ahead takes them, and the line of the
+// last refused one, with it.
+const marksToCheck = new Set();
+const recheckSoon = (e) => {
+  const form = e.target instanceof Element ? (e.target.form ?? e.target.closest("form")) : null;
+  if (!form || marksToCheck.has(form)) return;
+  marksToCheck.add(form);
+  setTimeout(() => {
+    marksToCheck.delete(form);
+    clearValidMarks(form);
+  });
+};
+document.addEventListener("input", recheckSoon, true);
+document.addEventListener("change", recheckSoon, true);
+document.addEventListener(
+  "submit",
+  (e) => {
+    dropRefusedNote(e.target);
+    clearValidMarks(e.target);
+  },
+  true,
+);
+
+/** The marks of the browser's refusals on controls now valid, or no longer checked (turned off). */
+function clearValidMarks(form) {
+  for (const c of form?.querySelectorAll?.("[data-error-id]") ?? []) if (browserMarks.has(c) && (!c.willValidate || c.validity?.valid)) unmarkField(c);
+}
+
+/** What a person calls a control, for words away from it: its label as shown, else the name read to screen readers. */
+function controlName(el) {
+  const named = (el.getAttribute("aria-labelledby") ?? "")
+    .split(/\s+/)
+    .map((id) => (id && document.getElementById(id)?.textContent) || "")
+    .join(" ");
+  const text = el.dataset.label || el.getAttribute("aria-label") || named.trim() || el.labels?.[0]?.textContent || "";
+  return bareLabel(text.replace(/\s+/g, " ")).slice(0, 120);
+}
+
+/** A refused submit in one sentence: the first control by its name with its reason, and how many more there are. */
+function refusedText(list) {
+  const [first] = list;
+  const name = controlName(first);
+  const why = validityText(first);
+  // No «Not saved»: the form may sign in or search.
+  const said = name ? tx("«{0}»: {1}", name, why) : why;
+  return list.length > 1 ? `${said} ${moreToCorrect(list.length - 1)}` : said;
+}
+const moreToCorrect = (more) => plural(more, tx("{0} more field to correct.", more), tx("{0} more fields to correct.", more));
+
+const refusedNotes = new WeakMap();
+/** The refused submit's words beside the form's Save (in its sticky footer, when it has one), until it is valid. */
+function showRefusedNote(form, first, said) {
+  const host = form ?? first.parentElement;
+  dropRefusedNote(host);
+  const note = h("div", { class: "notice error", role: "alert", "data-refused-note": "" }, said, " ", tx("It is in a part of the form that is not shown now."));
+  const foot = form?.querySelector(".sf-foot");
+  const actions = form?.querySelector(".form-actions") ?? form?.querySelector("button[type=submit], button:not([type])")?.parentElement;
+  if (foot) foot.prepend(note);
+  else if (actions && actions !== form && form.contains(actions)) actions.before(note);
+  else host.append(note);
+  // Gone as soon as that control is valid, however it got there (corrected, or its part of the form changed).
+  const check = () => first.validity.valid && dropRefusedNote(host);
+  host.addEventListener("input", check, true);
+  host.addEventListener("change", check, true);
+  refusedNotes.set(host, { note, off: () => (host.removeEventListener("input", check, true), host.removeEventListener("change", check, true)) });
+  note.scrollIntoView({ block: "nearest" });
+}
+function dropRefusedNote(form) {
+  const was = form && refusedNotes.get(form);
+  if (!was) return;
+  refusedNotes.delete(form);
+  was.off();
+  was.note.remove();
+}
 
 /** JSON.parse with a plain message that says where the mistake is; `input`, when given, is marked with it. */
 export function parseJson(text, input) {
@@ -723,6 +1101,14 @@ export const ownerNote = (text) => h("p", { class: "owner-note muted small", tex
  * On a field of a form that holds a service's secret (its client id, a name, an address): password managers (the
  * browser's own, 1Password, LastPass, Bitwarden, Dashlane) fill in no sign-in of the person's there.
  */
+/**
+ * A phone number to show as an example, in the console's language (each catalog's own, of a country that speaks it):
+ * never one country's number for everyone. `prefix`: only its country code, as «+39…».
+ */
+export const phoneExample = (prefix = false) => {
+  const n = tx("+1 202 555 0100");
+  return prefix ? `${n.split(" ")[0]}…` : n;
+};
 export const NOT_SIGN_IN = { autocomplete: "off", "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "", "data-form-type": "other" };
 /**
  * A service's secret (a client secret, an API key, a channel's token, an admin key asked again), never the person's own
@@ -739,6 +1125,17 @@ const drawn = new WeakMap();
 const touched = new WeakMap();
 /** Forms changed in a way no field's value shows (rows or languages added or removed, markUnsaved): changed until saved. */
 const reshaped = new WeakSet();
+/**
+ * The person's edits, counted per guarded form: the count at each field's last input or change, and at the form's last
+ * change of shape. A save sends the form as it is at its submit (`sent`: that count and each field's value); its done()
+ * takes as saved only what was not edited since, so what is typed while it runs stays unsaved.
+ */
+const edits = new WeakMap();
+const editedAt = new WeakMap();
+const reshapedAt = new WeakMap();
+const sent = new WeakMap();
+/** Per form, the save running now (busySubmit), until it ends: leaving waits for it, and a second submit adds nothing. */
+const running = new WeakMap();
 
 /** A field's value as the unsaved check compares it: on or off, the options chosen, else its text. */
 export function fieldValue(el) {
@@ -761,11 +1158,69 @@ function differs(form) {
   for (const el of touched.get(form)) if (form.contains(el) && (!drawn.has(el) || fieldValue(el) !== drawn.get(el))) return true;
   return false;
 }
+/**
+ * Whether a field differs from what was drawn or saved, also when it sent no event: a browser's autofill or restore,
+ * or a script. Fields the person cannot change (read-only, off, hidden) and those of a one-off action are left out.
+ * The form is marked changed when one does.
+ */
+function recheck(form) {
+  if (differs(form)) return true;
+  for (const el of fieldsIn(form)) {
+    if (el.type === "file" || el.type === "hidden" || el.readOnly || el.disabled || !drawn.has(el) || el.closest('[data-unsaved="ignore"]')) continue;
+    if (fieldValue(el) === drawn.get(el)) continue;
+    touched.get(form).add(el);
+    form.dataset.dirty = "1";
+    return true;
+  }
+  return false;
+}
 function settle(form) {
   touched.get(form)?.clear();
   reshaped.delete(form);
+  sent.delete(form);
   delete form.dataset.dirty;
 }
+/** Whether the person changed `el` (or, without it, anything in the form) since the form was sent, to a value not sent. */
+function changedSince(form, at, el = null) {
+  for (const f of el ? [el] : fieldsIn(form)) if ((editedAt.get(f) ?? 0) > at.count && (!at.values.has(f) || fieldValue(f) !== at.values.get(f))) return true;
+  return !el && (reshapedAt.get(form) ?? 0) > at.count;
+}
+/**
+ * Whether the person changed `el`, or anything in `form`, while its save was running: a view that redraws the form or
+ * empties a field after the save does not then, and keeps what was typed (with its «Unsaved changes»).
+ */
+export function changedWhileSaving(form, el = null) {
+  const at = sent.get(form);
+  return !!at && changedSince(form, at, el);
+}
+/**
+ * Whether `form` submitted with `button` (else its first submit button) saves it: the button says «Save», or the save
+ * pattern draws it (lib/saving.js trackSave). A form that sends something (a reply, an invitation) is emptied after,
+ * as before: nothing of it stays unsaved.
+ */
+const savesWith = (form, button) => {
+  const b = button ?? form.querySelector?.('button[type="submit"], button:not([type])');
+  return !!b && (b.dataset?.saves !== undefined || b.textContent.trim() === tx("Save"));
+};
+/**
+ * Whether `form` submitted with `button` sends a message it empties at once (a reply): leaving does not wait for it, as
+ * nothing of it is left to lose. Every other submit (a save, a Create, an Add, an Invite) is waited for.
+ */
+const sendsWith = (form, button) => {
+  const b = button ?? form.querySelector?.('button[type="submit"], button:not([type])');
+  return !!b && b.textContent.trim() === tx("Send");
+};
+// A guarded form's save (its button, Enter, requestSubmit) sends it as it is now: noted before the view's handler
+// runs. One sent again while its save still runs sends nothing more (busySubmit).
+document.addEventListener(
+  "submit",
+  (e) => {
+    const form = e.target;
+    if (!touched.has(form) || running.has(form) || !savesWith(form, e.submitter)) return;
+    sent.set(form, { count: edits.get(form) ?? 0, values: new Map(fieldsIn(form).map((el) => [el, fieldValue(el)])) });
+  },
+  true,
+);
 
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
@@ -791,8 +1246,15 @@ export function guardUnsaved(form) {
     const update = (e) => {
       const t = e.target;
       if (t?.closest?.('[data-unsaved="ignore"]')) return;
-      if (t?.matches?.(FIELDS) && t.type !== "file") touched.get(form).add(t);
-      else reshaped.add(form);
+      const count = (edits.get(form) ?? 0) + 1;
+      edits.set(form, count);
+      if (t?.matches?.(FIELDS) && t.type !== "file") {
+        touched.get(form).add(t);
+        editedAt.set(t, count);
+      } else {
+        reshaped.add(form);
+        reshapedAt.set(form, count);
+      }
       if (differs(form)) form.dataset.dirty = "1";
       else delete form.dataset.dirty;
     };
@@ -801,8 +1263,28 @@ export function guardUnsaved(form) {
   }
   guarded.add(form);
   return () => {
-    remember(form, form, "all");
-    settle(form);
+    const at = sent.get(form);
+    if (!at) {
+      remember(form, form, "all");
+      settle(form);
+      return true;
+    }
+    // Saved as it was sent: a field the person changed since keeps what was sent as its saved value, so it stays
+    // unsaved; any other takes what it shows now (also a value the view set after the save, such as a secret emptied).
+    sent.delete(form);
+    const sentTouched = touched.get(form);
+    for (const el of fieldsIn(form)) {
+      if ((editedAt.get(el) ?? 0) > at.count) {
+        if (at.values.has(el)) drawn.set(el, at.values.get(el));
+        continue;
+      }
+      drawn.set(el, fieldValue(el));
+      sentTouched.delete(el);
+    }
+    if ((reshapedAt.get(form) ?? 0) <= at.count) reshaped.delete(form);
+    if (differs(form)) form.dataset.dirty = "1";
+    else delete form.dataset.dirty;
+    return !form.dataset.dirty;
   };
 }
 /**
@@ -813,8 +1295,17 @@ export function guardUnsaved(form) {
 const inClosedDialog = (el) => !!el.closest("dialog[data-modal]:not([open])");
 function dirtyForms(within = document) {
   for (const f of guarded) if (!f.isConnected) guarded.delete(f);
-  return [...guarded].filter((f) => f.dataset.dirty && within.contains(f) && !inClosedDialog(f));
+  // Fields compared one by one only in a form that saves (an autofill on Settings): a reply box or a search that a page
+  // fills itself is a change only once the person types.
+  return [...guarded].filter((f) => within.contains(f) && !inClosedDialog(f) && (f.dataset.dirty || (savesWith(f) && recheck(f))));
 }
+/** Whether `form` is watched for unsaved changes (guardUnsaved): only then can its save tell «no changes» (lib/saving.js). */
+export const isGuarded = (form) => touched.has(form);
+/**
+ * Whether guarded `form` has changes not saved, its fields compared one by one with what was drawn or saved (also a
+ * change that sent no event): what its button checks before it says «No changes» (lib/saving.js).
+ */
+export const hasChanges = (form) => !!form.dataset.dirty || recheck(form);
 /** Whether a guarded form in `within` (default: anywhere) has changes not saved yet. */
 export const hasUnsaved = (within) => dirtyForms(within).length > 0;
 /** Whether `el` is in a guarded form with nothing unsaved: its fields show what was drawn or saved, not a draft. */
@@ -823,19 +1314,137 @@ export const inSavedForm = (el) => [...guarded].some((f) => f.contains(el) && !f
 export function markUnsaved(el) {
   for (const f of guarded) {
     if (!f.contains(el)) continue;
+    const count = (edits.get(f) ?? 0) + 1;
+    edits.set(f, count);
     reshaped.add(f);
+    reshapedAt.set(f, count);
     f.dataset.dirty = "1";
   }
 }
 /**
- * A secret shown once and not copied yet (widgets.js secretBox): it carries the question that names what is lost, in
- * `data-uncopied`, until its Copy works. Leaving it is asked like leaving unsaved changes.
+ * A secret shown once and not copied yet (widgets.js secretBox; the recovery codes, lib/signin.js): it carries the
+ * question that names what is lost, in `data-uncopied`, until its Copy works (the codes: until they are said to be saved). Leaving it is asked like leaving unsaved changes.
  */
-const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
-/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person agrees to lose them. */
+export const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
+/**
+ * The button that saves `form`: its first submit button that can be pressed, when it saves (it says «Save», or the save
+ * pattern draws it, lib/saving.js trackSave). None when the form cannot be saved from here, or when its button does
+ * something else (sends a reply or an invitation, imports, erases): leaving then offers no «Save», which would do that.
+ */
+const saveButtonOf = (form) => {
+  const button = [...form.querySelectorAll('button[type="submit"], button:not([type])')].find((b) => !b.disabled && b.form === form && b.getClientRects().length > 0);
+  return button && savesWith(form, button) ? button : null;
+};
+/**
+ * Saves `form` with its own button (its submit handler, as a press would) and resolves whether that worked: the form
+ * has no unsaved changes left, or it went away with its dialog or a page drawn again. A field the browser finds
+ * invalid, or a save that fails, keeps the form as it is, with the message in it. A save that takes long says so and
+ * can be left (savesEnd): true then too.
+ */
+async function saveBeforeLeaving(form, button) {
+  const settled = () => !form.isConnected || inClosedDialog(form) || !hasChanges(form);
+  // A save already running ends first (a failure shows in the form): what it saved is not sent again.
+  const wait = async (run) => {
+    const end = await savesEnd([run]);
+    return end === "ended" ? null : end === "leave";
+  };
+  if (running.has(form)) {
+    const left = await wait(running.get(form));
+    if (left !== null) return left;
+  }
+  if (settled()) return true;
+  form.requestSubmit(button);
+  // A save that does not go through busySubmit runs while its button is busy: its end is when the button is given back.
+  const run =
+    running.get(form) ??
+    (working.has(button)
+      ? new Promise((resolve) => {
+          const watch = new MutationObserver(() => {
+            if (working.has(button)) return;
+            watch.disconnect();
+            resolve();
+          });
+          watch.observe(button, { attributes: true, attributeFilter: ["aria-busy"] });
+        })
+      : null);
+  if (run) {
+    const left = await wait(run);
+    if (left !== null) return left;
+  }
+  return settled();
+}
+/** How long leaving waits for a save without a word: most end sooner, and a question that flashes helps nobody. */
+const LEAVE_QUIET_MS = 500;
+/** The saves running in `within`: leaving waits for them, so one that fails stays on the page with its reason. */
+const savesIn = (within) => [...guarded].filter((f) => running.has(f) && within.contains(f)).map((f) => running.get(f));
+/**
+ * Waits for `runs` to end: "ended" once they have. One still running after a moment says so («Still saving…») and goes
+ * on by itself when it ends; the person may also leave now ("leave", without waiting) or stay (null).
+ */
+async function savesEnd(runs) {
+  const ended = Promise.allSettled(runs).then(() => "ended");
+  let timer;
+  const quick = await Promise.race([ended, new Promise((resolve) => (timer = setTimeout(() => resolve(null), LEAVE_QUIET_MS)))]);
+  clearTimeout(timer);
+  if (quick) return quick;
+  return new Promise((resolve) => {
+    let choice = null;
+    const id = `dlg-msg-${++dialogMessages}`;
+    const leave = h("button", { class: "btn danger", type: "button", text: tx("Leave without saving"), onclick: () => ((choice = "leave"), dlg.close()) });
+    const stay = h("button", { class: "btn", type: "button", text: tx("Keep editing"), onclick: () => dlg.close() });
+    const dlg = modal(tx("Still saving…"), h("div", { class: "confirm" }, h("p", { id, text: tx("The page changes once it is saved. If you leave now, what is not saved yet may be lost.") }), h("div", { class: "row end" }, leave, stay)));
+    dlg.setAttribute("aria-describedby", id);
+    dlg.classList.add("narrow");
+    dlg.addEventListener("close", () => resolve(choice));
+    ended.then(() => {
+      if (!dlg.open) return;
+      choice = "ended";
+      dlg.close();
+    });
+    stay.focus();
+  });
+}
+/**
+ * Asks what to do with unsaved changes before leaving: «Save» (when one form has them and can be saved from here),
+ * «Leave without saving» or «Keep editing». Resolves "save", "leave" or null (stay).
+ */
+function leaveChoice(canSave) {
+  // «Keep editing», not «Cancel», which could be read as dropping the changes.
+  if (!canSave) return confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving"), { cancelLabel: tx("Keep editing") }).then((ok) => (ok ? "leave" : null));
+  return new Promise((resolve) => {
+    let choice = null;
+    const pick = (value) => () => {
+      choice = value;
+      dlg.close();
+    };
+    const id = `dlg-msg-${++dialogMessages}`;
+    const save = h("button", { class: "btn primary", type: "button", text: tx("Save"), onclick: pick("save") });
+    const leave = h("button", { class: "btn danger", type: "button", text: tx("Leave without saving"), onclick: pick("leave") });
+    const cancel = h("button", { class: "btn", type: "button", text: tx("Keep editing"), onclick: () => dlg.close() });
+    const { title, rest } = splitQuestion(tx("Save your changes before leaving? If you leave without saving, they are lost."));
+    const dlg = modal(title, h("div", { class: "confirm" }, rest ? h("p", { id, text: rest }) : null, h("div", { class: "row end leave-choice" }, leave, h("span", { class: "leave-gap" }), cancel, save)));
+    if (rest) dlg.setAttribute("aria-describedby", id);
+    // Three buttons on one row: a little wider than a yes-or-no question.
+    dlg.classList.add("narrow", "leave-dialog");
+    dlg.addEventListener("close", () => resolve(choice));
+    // Saving loses nothing: it has the focus, so Enter saves and Escape stays.
+    save.focus();
+  });
+}
+/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them. */
 export async function mayLeave(within = document) {
+  // Saved and left at once: the save ends first, and only what it did not save is asked about. One that takes long
+  // says so, and «Leave without saving» there leaves without waiting for it.
+  const runs = savesIn(within);
+  const during = runs.length ? await savesEnd(runs) : "ended";
+  if (!during) return false;
   const dirty = dirtyForms(within);
-  if (dirty.length && !(await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")))) return false;
+  if (dirty.length && during !== "leave") {
+    const button = dirty.length === 1 ? saveButtonOf(dirty[0]) : null;
+    const choice = await leaveChoice(!!button);
+    if (!choice) return false;
+    if (choice === "save" && !(await saveBeforeLeaving(dirty[0], button))) return false;
+  }
   const secret = uncopiedSecret(within);
   if (secret && !(await confirmAction(secret.dataset.uncopied, tx("Close anyway"), { danger: false }))) return false;
   for (const f of dirty) settle(f);
@@ -861,7 +1470,11 @@ export function readOnly(form) {
 }
 
 // ------------------------------------------------------------------ dialogs
-export function modal(title, content, { wide = false, full = false } = {}) {
+/**
+ * A dialog with `title` and `content`. `subtitle`: what it is about (a source's or a site's name) on a line under the
+ * title, so the title stays the action; a long title or subtitle shows two lines, the rest on hover.
+ */
+export function modal(title, content, { wide = false, full = false, subtitle = null } = {}) {
   // Where the focus goes back when the dialog closes: the control that opened it, also when it was busy (disabled) meanwhile.
   const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
   // Asks first when a form in it has unsaved changes (see guardUnsaved), or a secret shown once was not copied.
@@ -870,10 +1483,12 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   };
   // Only the body scrolls: the title and Close stay in view in long dialogs. data-modal: it leaves the page at its close,
   // so what is in it stops counting as unsaved once it closed (inClosedDialog).
+  const heading = h("h2", { text: title });
+  const sub = subtitle ? h("p", { class: "dlg-sub", dir: "auto", text: subtitle }) : null;
   const dlg = h(
     "dialog",
-    { "aria-label": title, "data-modal": true },
-    h("div", { class: "top" }, h("h2", { text: title }), h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
+    { "aria-label": subtitle ? `${title}: ${subtitle}` : title, "data-modal": true },
+    h("div", { class: "top" }, sub ? h("div", { class: "dlg-title" }, heading, sub) : heading, h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
     h("div", { class: "dlg-body" }, content),
   );
   if (wide) dlg.style.width = "min(900px, calc(100vw - 32px))";
@@ -898,6 +1513,8 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   });
   document.body.append(dlg);
   dlg.showModal();
+  // A title or subtitle cut at two lines (a long name, a visitor's question) shows whole on hover.
+  for (const el of [heading, sub]) if (el && el.scrollHeight > el.clientHeight + 1) el.title = el.textContent;
   focusStart(dlg);
   // A dialog asked meanwhile would open over this one (see opener).
   for (const attempt of opening) attempt.abort("dialog");
@@ -923,7 +1540,9 @@ function focusStart(dlg) {
  * title (heading and accessible name), and the focus on its Close (the caller removes its other buttons).
  */
 export function asMessage(dlg, title) {
-  dlg.querySelector(".top h2").textContent = title;
+  const heading = dlg.querySelector(".top h2");
+  heading.textContent = title;
+  heading.removeAttribute("title");
   dlg.setAttribute("aria-label", title);
   dlg.querySelector(".top button").focus();
 }
@@ -938,13 +1557,19 @@ let dialogMessages = 0;
 let rowMenus = 0;
 
 /**
+ * How wide the page is: the window without the room of its scrollbar, which admin.css keeps on every page. innerWidth
+ * counts that room, and so does clientWidth where a page is too short to scroll.
+ */
+export const pageWidth = () => document.documentElement.getBoundingClientRect().width;
+
+/**
  * Where a menu goes by its button, always whole on the screen and 8 px from its edges, as Floating UI's flip and shift
  * do: under the button (above it when only there it fits), its end on the button's end, or its start on the button's
  * start when that leaves it whole (a button near the start of a phone's screen), else moved just inside the edge.
  * `r`: the button's box; the menu is open (fixed, in the top layer) so it has its size.
  */
 export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
-  const w = innerWidth;
+  const w = pageWidth();
   const hgt = innerHeight;
   const m = menu.getBoundingClientRect();
   const rtl = getComputedStyle(menu).direction === "rtl";
@@ -964,37 +1589,62 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
  * first as before. The menu is a popover in the top layer, by its button, so a card that scrolls sideways never cuts it.
  * The arrow keys, Home and End move between its items; Escape, Tab or a click elsewhere closes it, and the focus goes back
  * to «⋯». An item closes the menu before it runs, so the confirmation it opens gives the focus back to «⋯» too.
- * `items`: { label, run, danger }, null ones left out; `run` gets the «⋯» button. Null when no item is left.
+ * `items`: { label, glyph, run, danger }, null ones left out (`glyph`: the icon the same action has in a row); `run` gets the «⋯» button. Null when no item is left.
  */
 export function rowMenu(label, items) {
   return menuButton(label, items);
 }
 
 /**
- * The same menu behind a button with a text (`text`, e.g. «Export»), else behind «⋯» named `label`. `head`: a line at the
- * menu's top that says what its items share (read with the menu's name, `label`).
+ * One action of a list's row (1.0.56): its icon (ICONS) on every screen, as Gmail's and Linear's lists have them, named by
+ * its word; the word shows over it under the pointer and on keyboard focus (lib/tip.js). The same action has the same icon
+ * on every page (consoleIconNames.test.ts); one that no icon says by itself goes behind «⋯» with its word (rowMenu). `danger`:
+ * it deletes or revokes: red once pointed at, and it asks first. `props` as h()'s: onclick, disabled, data-…
  */
-export function menuButton(label, items, { text = null, head = null } = {}) {
+export function rowAction(glyph, text, { class: cls = "", danger = false, ...props } = {}) {
+  return h("button", { type: "button", ...props, class: `btn row-act${danger ? " danger" : ""} ${cls}`.trim() }, icon(glyph), h("span", { class: "row-act-name", text }));
+}
+
+/**
+ * The same menu behind a button with a text (`text`, e.g. «Export»; with `glyph` an icon named so), else behind «⋯» named
+ * `label`. `head`: a line at the menu's top that says what its items share (read with the menu's name, `label`).
+ */
+export function menuButton(label, items, { text = null, glyph = null, head = null } = {}) {
   const list = items.filter(Boolean);
   if (!list.length) return null;
   const id = `row-menu-${++rowMenus}`;
-  const trigger = text
+  const trigger = glyph
+    ? rowAction(glyph, text, { class: "ghost", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false" })
+    : text
     ? h("button", { class: "btn menu-btn", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", text })
-    : h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, title: label }, icon("more"));
-  const entries = list.map((it) => h("button", { class: `row-menu-item${it.danger ? " danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", text: it.label, onclick: () => {
+    : h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, "data-tip": tx("More actions") }, icon("more"));
+  const entries = list.map((it) => h("button", { class: `row-menu-item${it.danger ? " danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", onclick: () => {
     trigger.focus();
     menu.hidePopover();
     it.run(trigger);
-  } }));
+  } }, it.glyph ? icon(it.glyph) : null, h("span", { text: it.label })));
   // A line before the first risky item, when safer ones come before it.
   const firstDanger = list.findIndex((it) => it.danger);
   const kids = entries.flatMap((el, i) => (i > 0 && i === firstDanger ? [h("div", { class: "row-menu-sep", role: "separator" }), el] : [el]));
   const menu = h("div", { class: "row-menu", id, role: "menu", popover: "auto", "aria-label": label }, head ? h("div", { class: "row-menu-head", "aria-hidden": "true", text: head }) : null, kids);
-  // Without scrolling: a scroll closes the menu (below).
-  const move = (to) => entries[(to + entries.length) % entries.length].focus({ preventScroll: true });
+  // The page does not scroll (that would close the menu, below); a menu taller than the screen scrolls itself so the
+  // entry focused shows.
+  const move = (to) => {
+    const el = entries[(to + entries.length) % entries.length];
+    el.focus({ preventScroll: true });
+    const box = menu.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (r.top < box.top) menu.scrollTop -= box.top - r.top + 4;
+    else if (r.bottom > box.bottom) menu.scrollTop += r.bottom - box.bottom + 4;
+  };
   const at = () => entries.indexOf(document.activeElement);
   let firstFocus = 0;
   const close = () => menu.hidePopover();
+  // The page scrolling moves the menu's button away: closed. The menu's own scroll keeps it open.
+  const pageScrolled = (e) => {
+    if (e.target instanceof Node && menu.contains(e.target)) return;
+    close();
+  };
   // Placed once it has its size (hidden until then, so it never shows in the wrong place): see place().
   menu.addEventListener("beforetoggle", (e) => {
     if (e.newState !== "open") return;
@@ -1009,10 +1659,10 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
       move(firstFocus);
       firstFocus = 0;
       // A page that scrolls or resizes would leave the menu away from its button.
-      addEventListener("scroll", close, { capture: true, passive: true, once: true });
+      addEventListener("scroll", pageScrolled, { capture: true, passive: true });
       addEventListener("resize", close, { once: true });
     } else {
-      removeEventListener("scroll", close, { capture: true });
+      removeEventListener("scroll", pageScrolled, { capture: true });
       removeEventListener("resize", close);
       if (menu.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
     }
@@ -1043,10 +1693,10 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
  * is pressed; Cancel, Escape, Close and leaving the page resolve false. Cancel has the focus, so Enter does not act.
  * `details` (elements) go under the message. `message`: a text, or ask(template, …values) when values fill it.
  */
-export function confirmAction(message, actionLabel, { danger = true, details = null } = {}) {
+export function confirmAction(message, actionLabel, { danger = true, details = null, cancelLabel = tx("Cancel") } = {}) {
   return new Promise((resolve) => {
     let ok = false;
-    const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
+    const cancel = h("button", { class: "btn", type: "button", text: cancelLabel, onclick: () => dlg.close() });
     const act = h("button", { class: `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
     const id = `dlg-msg-${++dialogMessages}`;
     // The question is the title, what follows from it the line under it (docs/console-texts.md, rule 9). A message
@@ -1111,7 +1761,11 @@ export async function savedMeanwhile(method, path, body, base, texts, msg) {
 export function showError(what) {
   const id = `dlg-msg-${++dialogMessages}`;
   const deleted = what instanceof DeletedMeanwhile;
-  const body = deleted ? h("p", { class: "notice pre", text: what.message }) : what instanceof Error ? errorNotice(what) : h("p", { class: "notice error pre", text: what });
+  const body = deleted
+    ? h("p", { class: "notice pre", text: what.message })
+    : what instanceof Error
+      ? errorNotice(what)
+      : h("p", { class: "notice error pre", "data-session-ended": what === ERROR_TEXTS().session_ended, text: what });
   body.id = id;
   // A refusal by a rule (the last owner, an owner-only action, a clash) is not a failure: its title and a plain notice
   // say so, and the Close in the title bar is the only button. Nor is an item someone else deleted meanwhile.
@@ -1178,12 +1832,17 @@ export async function busy(button, action) {
   working.add(button);
   button.setAttribute("aria-disabled", "true");
   button.setAttribute("aria-busy", "true");
+  // A Save button says it is saving (Stripe, GitHub): a press seen to do nothing is pressed again.
+  const label = button.childElementCount === 0 && button.textContent === tx("Save") ? button.textContent : null;
+  if (label) button.textContent = tx("Saving…");
   try {
     return await action();
   } finally {
     working.delete(button);
     button.removeAttribute("aria-disabled");
     button.removeAttribute("aria-busy");
+    // Unless the save drew the button anew meanwhile (lib/saving.js: «No changes»).
+    if (label && button.textContent === tx("Saving…")) button.textContent = label;
   }
 }
 // Also the clicks its own handler does not pass through busy, such as Import CSV opening the file picker again.
@@ -1197,11 +1856,64 @@ document.addEventListener(
   true,
 );
 
+/** Text fields a dialog's form makes read-only while it saves; its other controls ignore clicks and keys then. */
+const TYPED = 'textarea, input:is([type=text],[type=url],[type=email],[type=number],[type=search],[type=tel],[type=password],:not([type]))';
+/** What can change a form, besides typing: what readOnly() turns off, as it lets tabs, help and Copy work. */
+const CHANGES = 'input:not([type=hidden]), select, [contenteditable="true"], [contenteditable=""], button:not([type=submit]):not([role=tab]):not(.sf-peek):not(.sf-aside-close):not(.hint-more):not([data-reads])';
+/**
+ * Holds off changes to a dialog's `form` while its save `run` runs: its text fields are read-only (the focus and the
+ * cursor stay, and text can be selected and copied) and its other controls ignore clicks and keys. A dialog closes once
+ * saved, so what would be changed meanwhile would be lost without a word. A page form, and a dialog's form that stays
+ * open after its save (saveBar's `staysOpen`, data-stays-open), stay open to changes: what is typed while it saves stays
+ * unsaved (guardUnsaved).
+ */
+const holding = new WeakSet();
+function holdWhileSaving(form, run) {
+  if (holding.has(form)) return;
+  holding.add(form);
+  const held = fieldsIn(form).filter((el) => el.matches(TYPED) && !el.readOnly && !el.disabled);
+  for (const el of held) el.readOnly = true;
+  const stop = (e) => {
+    const t = e.target instanceof Element ? e.target.closest(CHANGES) : null;
+    if (!t || !form.contains(t) || t.readOnly) return;
+    if (e.type === "keydown" && (e.key === "Tab" || e.key === "Escape")) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const kinds = ["click", "keydown", "mousedown", "beforeinput", "paste", "drop"];
+  for (const k of kinds) form.addEventListener(k, stop, true);
+  form.setAttribute("aria-busy", "true");
+  const end = () => {
+    holding.delete(form);
+    for (const el of held) el.readOnly = false;
+    for (const k of kinds) form.removeEventListener(k, stop, true);
+    form.removeAttribute("aria-busy");
+  };
+  run.then(end, end);
+}
+
 /** The same for a form's submit event: the button that submitted it (or the first submit button) is busy. */
 export function busySubmit(event, action) {
   event.preventDefault();
   const form = event.currentTarget ?? event.target;
-  return busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
+  const isForm = typeof HTMLFormElement === "function" && form instanceof HTMLFormElement;
+  // Leaving waits for every submit but a Send, a reply emptied at once (busy() relabels only «Save», never «Send»).
+  const waits = isForm && !sendsWith(form, event.submitter);
+  const run = busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
+  if (!isForm) return run;
+  // A dialog closes once its form is saved: what would be typed meanwhile is held off instead of lost.
+  if (form.closest("dialog[data-modal]") && !form.hasAttribute("data-stays-open")) holdWhileSaving(form, run);
+  // The form's save, Create or Add while it runs (leaving waits for it); what it sent is forgotten once it ends unsaved.
+  if (waits && !running.has(form)) {
+    const at = sent.get(form);
+    running.set(form, run);
+    const end = () => {
+      if (running.get(form) === run) running.delete(form);
+      if (sent.get(form) === at) sent.delete(form);
+    };
+    run.then(end, end);
+  }
+  return run;
 }
 
 /**
@@ -1404,11 +2116,54 @@ export function helpLine(line, more, cls = "muted small", id = undefined) {
 
 /**
  * The buttons at the foot of a dialog's form: «Cancel» (it closes the dialog, asking first about unsaved changes)
- * and the primary button, bottom-right.
+ * and the primary button, bottom-right. `msg`: the element where the form writes what Save answers; it stands above them,
+ * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer).
  */
-export function formActions(primary) {
+export function formActions(primary, { msg = null } = {}) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
-  return h("div", { class: "row end form-actions" }, cancel, primary);
+  // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
+  const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
+  if (msg) formAnswer(msg, ".form-actions");
+  return keepClear(h("div", { class: "row end form-actions" }, msg, unsaved, cancel, primary));
+}
+/**
+ * `msg`, where a form writes what Save answers, in the bar that stays in view (`bar`, its selector): at most a third of
+ * the window, then it scrolls (form.css .form-answer), from its first line at every new answer.
+ */
+export function formAnswer(msg, bar) {
+  msg.classList.add("form-answer");
+  if (typeof MutationObserver === "function") new MutationObserver(() => (msg.scrollTop = 0)).observe(msg, { childList: true });
+  if (typeof ResizeObserver !== "function") return;
+  let tall = 0;
+  new ResizeObserver(() => {
+    // An answer longer than its room scrolls: with the arrow keys too, in every browser.
+    if (msg.scrollHeight > msg.clientHeight + 1) msg.tabIndex = 0;
+    else msg.removeAttribute("tabindex");
+    // Longer than it was (its technical details opened): a refused field it would cover moves up with it.
+    const grown = tall && msg.offsetHeight - tall;
+    tall = msg.offsetHeight;
+    const refused = grown > 0 && msg.closest("form")?.querySelector('[aria-invalid="true"]');
+    if (refused && refused.getBoundingClientRect().bottom <= msg.parentElement.getBoundingClientRect().top + grown) clearOfFooter(refused, bar);
+  }).observe(msg);
+}
+/**
+ * A bar that stays at the bottom of what scrolls (a dialog's body, else the page): its height, kept there in
+ * --sticky-foot-h, is the room that area keeps free when a field is scrolled into view (form.css scroll-padding-bottom),
+ * so a field reached with Tab is never left under it. An area with more than one bar (Team, Settings: one per card)
+ * keeps the tallest one's height free, whichever changed last. Returns `bar`.
+ */
+export function keepClear(bar) {
+  if (typeof ResizeObserver !== "function") return bar;
+  bar.dataset.keepClear = "";
+  const areaOf = (el) => el.closest(".dlg-body") ?? document.documentElement;
+  new ResizeObserver(() => {
+    if (!bar.isConnected) return;
+    const area = areaOf(bar);
+    const bars = [...area.querySelectorAll("[data-keep-clear]")].filter((b) => areaOf(b) === area);
+    const tallest = Math.max(...bars.map((b) => b.getBoundingClientRect().height));
+    area.style.setProperty("--sticky-foot-h", `${Math.ceil(tallest)}px`);
+  }).observe(bar);
+  return bar;
 }
 export const lines = (v) => v.split("\n").map((s) => s.trim()).filter(Boolean);
 export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
@@ -1459,40 +2214,57 @@ export function copyButton(text) {
 }
 
 
-// Line icons (24×24, drawn with the current text color).
+// Line icons (24×24, drawn with the current text color): the menu's pages, «Help» and the phone's menu button, drawn once for
+// both consoles (packages/tokens/src/icons.ts), then this console's own.
 const ICONS = {
-  overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
-  inbox: "M3 13h5l1.5 3h5l1.5-3h5M5.5 5h13L21 13v6H3v-6z",
-  hours: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
-  conversations: "M4 5h16v11H9.5L5 20v-4H4z",
-  insights: "M5 20V11M12 20V4M19 20v-6",
+  ...MENU_ICONS,
+  // Under this name the assistants' work (a draft with AI); their page has the robot.
+  robot: MENU_ICONS.assistants,
   assistants: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",
-  knowledge: "M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3",
-  actions: "M13 2L4.5 13.5H11L10 22l8.5-11.5H12z",
-  playbooks: "M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5",
-  models: "M7 7h10v10H7zM10 10h4v4h-4zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
-  mcp: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
-  widgets: "M3 5h18v14H3zM3 9h18M10 13l-2 2 2 2M14 13l2 2-2 2",
-  channels: "M7 3h10v18H7zM11 17.5h2M10 6h4",
-  evals: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5",
-  webhooks: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
-  team: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21a6.5 6.5 0 0 1 13 0M16 3.3a4 4 0 0 1 0 7.4M18 14.2a6.5 6.5 0 0 1 3.5 6.8",
-  audit: "M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7.5V12l3 2",
-  settings: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
-  menu: "M4 6h16M4 12h16M4 18h16",
   close: "M6 6l12 12M18 6L6 18",
+  // What a thing was before: a clock turned back. The menu's «audit» is the activity log's page.
+  history: "M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7.5V12l3 2",
+  // Alerts on this computer (1.0.55): on and off.
+  bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
+  belloff: "M8.7 3A6 6 0 0 1 18 8c0 2.2.3 3.8.6 5M17 17H3s3-2 3-9c0-.6.1-1.2.3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20",
   external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   signout: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11",
   account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0",
-  logo: "M5 5h14v10H10l-5 4z",
   chevron: "M7 14l5-5 5 5",
   key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0 4.1-4.1m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4",
   globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3C9.5 5.6 8.2 8.6 8.2 12s1.3 6.4 3.8 9",
+  up: "M6 15l6-6 6 6",
   down: "M6 9l6 6 6-6",
+  // What a row's actions do (rowAction).
+  edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  view: "M2.5 12S6 5.5 12 5.5s9.5 6.5 9.5 6.5S18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
+  download: "M12 4v12M7 11l5 5 5-5M4 16v4h16v-4",
+  refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
+  document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  code: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5",
+  play: "M7 4.5v15l12-7.5z",
+  trash: "M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",
+  pause: "M8.5 5v14M15.5 5v14",
+  send: "M21 3L10 14M21 3l-7 18-4-7-7-4z",
+  // A bubble with lines (what it answers), and with a plus (a question to suggest).
+  answers: "M4 5h16v11H9.5L5 20v-4H4zM8 9h8M8 12h5",
+  suggest: "M4 5h16v11H9.5L5 20v-4H4zM12 7.5v6M9 10.5h6",
+  open: "M5 12h14M13 6l6 6-6 6",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  // A list with a plus: a question added to a test set.
+  listplus: "M4 6h13M4 12h8M4 18h7M17 12.5v7M13.5 16h7",
+  // A tick box: choosing several of a list.
+  pick: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 12.2l2.4 2.4 4.6-5",
+  plus: "M12 5v14M5 12h14",
+  copy: "M9 9h11v11H9zM5.5 15H4V4h11v1.5",
+  power: "M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0",
+  tools: "M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.9 1.9 0 0 0 2.7 2.7l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.3-.2-.2-2.3z",
   // The sign-in steps: back, and the picture of each step.
   back: "M15 18l-6-6 6-6",
   phone: "M8.5 2.5h7a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18h2",
   lock: "M7 10.5h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 10.5V8a4 4 0 0 1 8 0v2.5",
+  unlock: "M7 10.5h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 10.5V8a4 4 0 0 1 7.8-1.3",
   mail: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.5 7l8.5 6 8.5-6",
   shield: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM9 12l2 2 4-4",
   more: "M5 12h.01M12 12h.01M19 12h.01",
@@ -1510,11 +2282,11 @@ export function icon(name) {
 }
 /**
  * The organization's name and logo (Settings), else the installation's mark, else the product's (brandName,
- * brandLogos); a picture that does not load gives way to the next, then to the built-in icon, as the tab's icon does.
+ * brandLogos); a picture that does not load gives way to the next, then to the product's mark, as the tab's icon does.
  * `subtitle` is the default line under the name (none in the mobile bar); `b` draws another brand, for a preview.
  */
 export function brand(subtitle, b = currentBrand()) {
-  const builtIn = () => h("span", { class: "mark" }, icon("logo"));
+  const builtIn = () => h("span", { class: "mark product" }, h("img", { src: PRODUCT_MARK, alt: "" }));
   const markOf = ([first, ...rest]) => {
     if (!first) return builtIn();
     const el = h("span", { class: "mark logo" }, h("img", { src: first, alt: "", onerror: () => el.replaceWith(markOf(rest)) }));
@@ -1522,7 +2294,14 @@ export function brand(subtitle, b = currentBrand()) {
   };
   const mark = markOf(brandLogos(b));
   const sub = subtitle ? b.subtitle || subtitle : null;
-  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text" }, brandName(b), sub ? h("small", { text: sub }) : null));
+  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text", title: [brandName(b), sub].filter(Boolean).join("\n") }, keeps("span", {}, brandName(b)), sub ? keeps("small", {}, sub) : null));
+}
+/** Words of the side menu, which stay on the lines they take in one of the usual width (look.css). */
+export function keeps(tag, attrs, ...words) {
+  const el = h(tag, attrs, h("span", {}, h("span", {}, ...words)));
+  el.classList.add("keeps");
+  el.dataset.text = el.textContent;
+  return el;
 }
 
 /** "Need help? …" with the support contact set in Settings; empty and hidden without one. */
@@ -1537,11 +2316,32 @@ export function supportLine(b = currentBrand()) {
   );
 }
 
+/**
+ * The installation's frame around the signed-in console (#app's .layout), or none while it is off (lib/frame.js). The
+ * sign-in page never has it. Called after the console is drawn and when the brand changes.
+ */
+export function drawFrame(b = currentBrand()) {
+  const box = document.getElementById("app")?.querySelector(":scope > .layout");
+  if (!box) return;
+  const f = b.frame;
+  const who = { name: brandName(b), subtitle: b.subtitle || tx("Admin console"), mark: brandLogos(b)[0] ?? null };
+  mountFrame(box, f ? { band: frameBand(f, who), foot: frameFooter(f, { poweredBy: b.page?.poweredByName ?? null }) } : null);
+  // On a phone the bar at the top is the band: the frame's first logo at its end, before «Help».
+  const bar = box.querySelector(".mobilebar");
+  bar?.querySelector(".cf-bar-logo")?.remove();
+  if (bar && f?.bandLogo) {
+    const img = h("img", { class: "cf-bar-logo", src: f.bandLogo, alt: f.bandLogoName, decoding: "async" });
+    img.addEventListener("error", () => img.remove(), { once: true });
+    bar.insertBefore(img, bar.querySelector(".help-open"));
+  }
+}
+
 /** Uses a brand (from the server or the cache) and draws it again wherever the console shows it. */
 export function setBrand(b, slot) {
   useBrand(b, slot);
   for (const el of document.querySelectorAll(".side .brand, .mobilebar .brand")) el.replaceWith(brand(el.dataset.subtitle || undefined));
   for (const el of document.querySelectorAll(".account-menu [data-support], .login [data-support]")) el.replaceWith(supportLine());
+  drawFrame();
   // The sign-in page draws its own parts again (lib/signin.js).
   document.dispatchEvent(new Event("m-ai-a-brand"));
 }
@@ -1577,4 +2377,17 @@ export function langSelect() {
       else e.target.value = LANG;
     },
   }, Object.entries(LANGS).map(([v, name]) => h("option", { value: v, text: name, selected: v === LANG })));
+}
+
+/**
+ * A select of names people gave (assistants, sources): any length, so a long one is cut where the select is narrow
+ * (its open list shows it whole). The chosen name is also the select's tip, kept in step with the choice.
+ */
+export function namesSelect(sel) {
+  sel.dataset.names = "";
+  const tip = () => (sel.title = sel.selectedOptions[0]?.text ?? "");
+  for (const type of ["change", "focus", "pointerenter"]) sel.addEventListener(type, tip);
+  // After the caller sets the saved value.
+  queueMicrotask(tip);
+  return sel;
 }

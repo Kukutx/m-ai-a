@@ -16,10 +16,10 @@ import { LanguageTabs, useLanguageTabs } from "../src/languages/LanguageTabs";
 import { languagesToAdd, missingTexts, versionNotes, versionTexts, versionValue } from "../src/languages/versions";
 import { CHECK_TITLES, describeItem } from "../src/readiness/readinessText";
 
-const api = vi.hoisted(() => vi.fn());
+const { api, rights } = vi.hoisted(() => ({ api: vi.fn(), rights: { write: true } }));
 vi.mock("../src/session/api", async (orig) => ({ ...(await orig<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
-  useSession: () => ({ can: () => true }),
+  useSession: () => ({ can: (p: string) => p !== "config:write" || rights.write }),
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
 const { ReadinessList } = await import("../src/readiness/ReadinessList");
@@ -37,7 +37,10 @@ const installation = {
 const en = { t: (s: string, ...a: unknown[]) => format(s, a), plural: (n: number, one: string, other: string) => format(n === 1 ? one : other, [n]), lang: "en" as const };
 const it_ = { t: makeT("it", CATALOGS), plural: (n: number, one: string, other: string) => makeT("it", CATALOGS)(n === 1 ? one : other, n), lang: "it" as const };
 
-beforeEach(() => api.mockReset());
+beforeEach(() => {
+  api.mockReset();
+  rights.write = true;
+});
 afterEach(cleanup);
 
 describe("readiness in words", () => {
@@ -51,7 +54,7 @@ describe("readiness in words", () => {
   it("words a channel's items as the classic console does", () => {
     const item = (reason: string | null, params: Record<string, unknown>, state: ReadinessItem["state"] = "todo") => ({ id: "channel", reason, params, state });
     expect(describeItem(en, installation, item("not_registered", { provider: "telegram" }))).toBe(
-      "Telegram does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.",
+      "Telegram does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Messaging, check the connection, then switch the channel off and on again.",
     );
     expect(describeItem(it_, installation, item("missing_fields", { fields: ["botToken", "customField"] }))).toBe("Campi del canale ancora da compilare: Token del bot, customField.");
     expect(describeItem(it_, installation, item(null, { provider: "simulator" }, "ok"))).toBe("Collegato a Simulatore e acceso.");
@@ -60,13 +63,22 @@ describe("readiness in words", () => {
     );
   });
 
+  it("names the widget editor's category of the privacy notice by the editor's own label", () => {
+    // The label of the category in the widget editor (the classic console's views/widgets.js): a renamed category fails here.
+    const widgets = readFileSync(join(import.meta.dirname, "../../server/static/admin/views/widgets.js"), "utf8");
+    expect(widgets).toMatch(/key: "texts",\s*label: tx\("Texts for visitors"\)/);
+    const missing = { id: "privacy_notice", reason: "missing", params: {}, state: "todo" as const };
+    expect(describeItem(en, installation, missing)).toBe("The chat links no privacy notice. Enter its address in the widget, under “Texts for visitors”.");
+    expect(describeItem(it_, installation, missing)).toBe("La chat non rimanda a nessuna informativa privacy. Inserisci l'indirizzo nel widget, in «Testi per i visitatori».");
+  });
+
   it("says what an item found, by its check and reason", () => {
     const item = (id: string, reason: string | null, params: Record<string, unknown> = {}, state: ReadinessItem["state"] = "todo") => ({ id, reason, params, state });
     expect(describeItem(en, installation, item("sources", "failed", { sources: ["Website", "Guide"] }))).toBe(
       "Last sync failed: Website, Guide. Open the source to see why and sync it again.",
     );
     expect(describeItem(en, installation, item("privacy_review", null))).toBe(
-      "A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.",
+      "Note here who reviewed the privacy notice and how this chat processes visitors' data.",
     );
     // A count that is not {0} still takes each language's singular or plural.
     const lines = (n: number) => item("assistant_languages", "missing", { lines: [{ reason: "missing", language: "de", texts: Array(n).fill("greeting") }] });
@@ -74,6 +86,23 @@ describe("readiness in words", () => {
     expect(describeItem(en, installation, lines(3))).toBe("Deutsch: 3 texts are only in the main language.");
     expect(describeItem(it_, installation, lines(3))).toBe(makeT("it", CATALOGS)("{0}: {1} texts are only in the main language.", "Deutsch", "3"));
     expect(describeItem(en, installation, item("a_new_check", "something"))).toBe("");
+    // Answer languages (1.0.47): what visitors of a listed language notice, by language names.
+    const answer = item("answer_languages", "no_texts", {
+      lines: [
+        { reason: "no_texts", language: "en", main: "it" },
+        { reason: "no_interface", language: "hr", main: "it" },
+        { reason: "note_off", languages: ["en", "hr"] },
+      ],
+    });
+    expect(describeItem(en, installation, answer)).toContain(
+      "English: answers come in this language, but the widget has no texts in it, so these visitors read the greeting and the suggested questions in Italiano. Add texts in English.",
+    );
+    expect(describeItem(en, installation, answer)).toContain("Hrvatski: answers come in this language, but the chat has no interface in it");
+    expect(describeItem(it_, installation, answer)).toContain("Le risposte in English e Hrvatski non dicono in quale lingua è il testo ufficiale");
+    expect(describeItem(en, installation, item("answer_languages", null, { languages: ["it", "en"], note: true }, "ok"))).toBe(
+      "Answers only in Italiano and English; under them the language of the official text is named.",
+    );
+    expect(describeItem(it_, installation, item("answer_languages", null, { languages: ["it"], note: false }, "ok"))).toBe("Risponde solo in Italiano.");
   });
 });
 
@@ -132,6 +161,124 @@ describe("readiness list", () => {
     expect(open.getAttribute("target")).toBe(opensHere(fix) ? null : "_blank");
     expect(within(items[1]!).getByText("Done")).toBeTruthy();
     expect(within(items[1]!).queryByRole("button")).toBeNull();
+  });
+
+  it("names the server's setting folded under «Technical details», never in the sentence", async () => {
+    show(<ReadinessList readiness={readiness([{ id: "security_contact", severity: "advice", manual: false, reason: "not_https", fingerprint: null }, { id: "retention", manual: false, reason: "forever", fingerprint: null }])} />);
+    const [contact, other] = await screen.findAllByRole("listitem");
+    const details = contact!.querySelector("details")!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("PUBLIC_BASE_URL");
+    details.remove();
+    expect(contact!.textContent).toMatch(/not https/);
+    expect(contact!.textContent).not.toMatch(/PUBLIC_BASE_URL/);
+    expect(other!.querySelector("details")).toBeNull();
+  });
+
+  it("lists what is for later in a group of its own, after the things to do, and never counts it", async () => {
+    const outdated = { by: "Ada", at: "2026-12-01T10:00:00Z", note: "Opinion 12", scope: "widget", outdated: true } as ReadinessItem["confirmation"];
+    const items = [{ id: "retention", manual: false, reason: "forever", fingerprint: null }, { severity: "advice" as const, later: true }];
+    const view = show(<ReadinessList readiness={readiness(items)} />);
+    const group = await screen.findByRole("group", { name: "When you sign the contract" });
+    expect(within(group).getByText("For later")).toBeTruthy();
+    expect(within(group).getByText("For the contract's documents: the chat works without it.")).toBeTruthy();
+    expect(within(group).getByRole("button", { name: "Confirm…" })).toBeTruthy();
+    const [todo, later] = screen.getAllByRole("list");
+    expect(todo!.querySelector('[data-check="privacy_review"]')).toBeNull();
+    expect(todo!.querySelector('[data-check="retention"]')).toBeTruthy();
+    expect(later!.querySelector('[data-check="privacy_review"]')).toBeTruthy();
+    view.unmount();
+    // Confirmed, then a setting changed: said, not asked again; the person's note stands on its own line.
+    show(<ReadinessList readiness={readiness([items[0]!, { severity: "advice", later: true, state: "confirmed", confirmation: outdated }])} />);
+    const done = await screen.findByRole("group", { name: "When you sign the contract" });
+    expect(within(done).getByText("Confirmed")).toBeTruthy();
+    expect(within(done).getByText(/^Confirmed by Ada on .+\. Something in the chat has changed since\.$/)).toBeTruthy();
+    expect(within(done).getByText("Note: Opinion 12")).toBeTruthy();
+    expect(within(done).queryByRole("button", { name: "Confirm…" })).toBeNull();
+    expect(done.textContent).not.toContain("confirm it again");
+  });
+
+  it("offers neither the update nor the withdrawal to who may not change the configuration", async () => {
+    rights.write = false;
+    const confirmation = { by: "Ada", at: "2026-12-01T10:00:00Z", note: "Opinion 12", scope: "widget", outdated: true } as ReadinessItem["confirmation"];
+    show(<ReadinessList readiness={readiness([{ severity: "advice", later: true, state: "confirmed", confirmation }])} />);
+    const done = await screen.findByRole("group", { name: "When you sign the contract" });
+    expect(within(done).getByText("Note: Opinion 12")).toBeTruthy();
+    expect(within(done).queryAllByRole("button")).toEqual([]);
+  });
+
+  it("shows the note someone else saved meanwhile before replacing it, with who and when", async () => {
+    const by = (name: string, at: string, note: string) => ({ by: name, at, note, scope: "widget", outdated: true }) as ReadinessItem["confirmation"];
+    const review = { severity: "advice", later: true, state: "confirmed" } as const;
+    const mine = { ...review, confirmation: by("Ada", "2026-12-01T10:00:00Z", "Opinion 12"), revision: 3 };
+    // The list behind is read again while the dialog is open, as on a page: the item it was opened on becomes the new one.
+    let read: (r: WidgetReadiness) => void = () => {};
+    const Page = () => {
+      const [r, set] = React.useState(() => readiness([mine]));
+      read = set;
+      return <ReadinessList readiness={r} />;
+    };
+    show(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: "Update the confirmation…" }));
+    fireEvent.change(await screen.findByLabelText("Note (optional)"), { target: { value: "Opinion 14" } });
+    const intoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const meet = async (now: WidgetReadiness) => {
+      api.mockRejectedValueOnce(new ApiError(409, "conflict", "changed", undefined, "changed"));
+      api.mockResolvedValueOnce(now);
+      const calls = api.mock.calls.length;
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await waitFor(() => expect(api.mock.calls.length).toBe(calls + 2));
+      act(() => read(now));
+      expect(await screen.findByText(/^This item changed while you were reading it\./)).toBeTruthy();
+    };
+    // Only a setting changed: the saved note is still the one it started from.
+    await meet(readiness([{ ...mine, fingerprint: "fp-2" }]));
+    expect(screen.queryByText(/^Note saved meanwhile/)).toBeNull();
+    // A colleague confirmed with another note, and a setting changed again.
+    intoView.mockClear();
+    await meet(readiness([{ ...review, confirmation: by("Grace", "2026-12-05T10:00:00Z", "Opinion 13"), fingerprint: "fp-3", revision: 4 }]));
+    expect(await within(screen.getByRole("dialog")).findByText(/^Note saved meanwhile by Grace on .*2026.*: Opinion 13$/)).toBeTruthy();
+    expect((screen.getByLabelText("Note (optional)") as HTMLTextAreaElement).value).toBe("Opinion 14");
+    // Brought into view again: on a phone it opens below the fold.
+    expect((intoView.mock.contexts.at(-1) as Element | undefined)?.textContent).toContain("Opinion 13");
+    intoView.mockRestore();
+    api.mockResolvedValue({});
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(api.mock.calls.at(-1)![1].body).toEqual({ check: "privacy_review", note: "Opinion 14", fingerprint: "fp-3", revision: 4 }));
+  });
+
+  it("updates in place a confirmation once something has changed since, from its own note", async () => {
+    const confirmation = { by: "Ada", at: "2026-12-01T10:00:00Z", note: "Opinion 12", scope: "widget", outdated: true } as ReadinessItem["confirmation"];
+    show(<ReadinessList readiness={readiness([{ severity: "advice", later: true, state: "confirmed", confirmation, revision: 3 }])} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Update the confirmation…" }));
+    const note = (await screen.findByLabelText("Note (optional)")) as HTMLTextAreaElement;
+    expect(note.value).toBe("Opinion 12");
+    expect(within(screen.getByRole("dialog")).getByText("Note here who reviewed the privacy notice and how this chat processes visitors' data.")).toBeTruthy();
+    fireEvent.change(note, { target: { value: "Opinion 14" } });
+    api.mockResolvedValue({});
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.mock.calls[0]).toEqual(["/v1/admin/widgets/w1/readiness/confirm", { method: "POST", body: { check: "privacy_review", note: "Opinion 14", fingerprint: "fp-1", revision: 3 } }]);
+  });
+
+  it("asks who reviewed it only while it is open, and claims no change it does not know of", async () => {
+    const asked = "Note here who reviewed the privacy notice and how this chat processes visitors' data.";
+    const view = show(<ReadinessList readiness={readiness([{ severity: "advice", later: true }])} />);
+    expect(await screen.findByText(asked)).toBeTruthy();
+    view.unmount();
+    const confirmation = { by: "Ada", at: "2026-12-01T10:00:00Z", note: null, scope: "widget", outdated: false } as ReadinessItem["confirmation"];
+    show(<ReadinessList readiness={readiness([{ severity: "advice", later: true, state: "confirmed", confirmation, fingerprint: null }])} />);
+    expect(await screen.findByText(/^Confirmed by Ada on [^.]+\.$/)).toBeTruthy();
+    expect(screen.queryByText(asked)).toBeNull();
+    expect(screen.queryByText(/^Note:/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update the confirmation…" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+  });
+
+  it("has no group when nothing is for later", async () => {
+    show(<ReadinessList readiness={readiness([{}])} />);
+    expect(await screen.findByText("To do")).toBeTruthy();
+    expect(screen.queryByRole("group")).toBeNull();
   });
 
   it("confirms with the item's fingerprint and revision, and shows it again when it changed meanwhile, keeping the note", async () => {

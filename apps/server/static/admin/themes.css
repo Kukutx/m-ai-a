@@ -52,7 +52,7 @@
   --ring:#0b7a81;
   --active-from:#ddedee;
   --active-to:#e7f7f1;
-  --active-fg:#06747a;
+  --active-fg:#06737a;
   --danger:#b3261e;
   --danger-fg:#ffffff;
   --danger-hover:#a1221b;
@@ -84,6 +84,9 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 6px 14px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 :root[data-theme="dark"]{
@@ -143,6 +146,9 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 6px 14px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
@@ -202,6 +208,9 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 6px 14px color-mix(in srgb, var(--accent) 22%, transparent);
 }}
 /* The theme "institutional". */
@@ -254,7 +263,7 @@
   --ring:#0066cc;
   --active-from:#eef0f2;
   --active-to:#eef0f2;
-  --active-fg:#0066cc;
+  --active-fg:#0062c5;
   --danger:#c6314b;
   --danger-fg:#ffffff;
   --danger-hover:#b22c44;
@@ -286,6 +295,9 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 0 #0000;
 }
 :root:where([data-console-theme="institutional"])[data-theme="dark"]{
@@ -313,7 +325,7 @@
   --ring:#4791da;
   --active-from:#262626;
   --active-to:#262626;
-  --active-fg:#4892db;
+  --active-fg:#4a94dd;
   --danger:#ff6467;
   --danger-fg:#2a0508;
   --danger-hover:#ff7476;
@@ -345,6 +357,9 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 0 #0000;
 }
 @media (prefers-color-scheme:dark){:root:where([data-console-theme="institutional"]):not([data-theme="light"]){
@@ -372,7 +387,7 @@
   --ring:#4791da;
   --active-from:#262626;
   --active-to:#262626;
-  --active-fg:#4892db;
+  --active-fg:#4a94dd;
   --danger:#ff6467;
   --danger-fg:#2a0508;
   --danger-hover:#ff7476;
@@ -404,5 +419,8 @@
   --fill-primary-hover:linear-gradient(var(--gradient-angle), var(--fill-hover-from), var(--fill-hover-via) var(--gradient-via), var(--fill-hover-to));
   --fill-active:linear-gradient(var(--gradient-angle), var(--active-from), var(--active-to));
   --fill-decor:linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via), var(--decor-to));
+  --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
+  --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
+  --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
   --shadow-primary:0 0 #0000;
 }}

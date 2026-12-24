@@ -2,8 +2,9 @@
 // Models this tenant connects itself (a cloud API key or its own model server), and which model
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, unmarkField, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
+import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, unmarkField, viewerZone, helpLine, typeName, formActions, ask, rowAction } from "../lib/ui.js";
 import { advanced, check, field, follow, note, row, setHint, unit } from "../lib/form.js";
+import { clock, toast } from "../lib/saving.js";
 import { allowed } from "../lib/auth.js";
 import { route } from "../lib/nav.js";
 import { fmtDay } from "../lib/readiness.js";
@@ -21,8 +22,17 @@ const KNOWN_MODELS = {
   "claude-sonnet-5-5": { name: "Claude Sonnet 5.5", input: 2, output: 10, currency: "USD" },
   "claude-haiku-5-5": { name: "Claude Haiku 5.5", input: 0.1, output: 0.5, currency: "USD" },
 };
-/** A model's name as people read it: the provider's own when the console knows the model, else its id. */
-const modelTitle = (id) => KNOWN_MODELS[id]?.name ?? id;
+/** AWS Bedrock's ids of Claude models: an inference profile (`eu.`, `global.`…) or none, `anthropic.`, then Claude's own id. */
+const BEDROCK_MODEL = /^(?:[a-z]{2,6}(?:-[a-z]+)?\.)?anthropic\.(.+)$/i;
+/**
+ * A model's name as people read it: the provider's own when the console knows the model, a Claude model on AWS Bedrock
+ * by its name there (without a list price: AWS sets its own), else its id.
+ */
+const modelTitle = (id) => {
+  if (KNOWN_MODELS[id]) return KNOWN_MODELS[id].name;
+  const claude = KNOWN_MODELS[BEDROCK_MODEL.exec(id ?? "")?.[1]];
+  return claude ? tx("{0} on AWS Bedrock", claude.name) : id;
+};
 
 /**
  * Ready-made settings for the usual kinds of model server; the API only knows two protocols. `models`: the ones to
@@ -32,6 +42,21 @@ const modelTitle = (id) => KNOWN_MODELS[id]?.name ?? id;
  */
 const PRESETS = [
   { id: "anthropic", label: "Anthropic (Claude)", provider: "anthropic", baseUrl: "", key: "required", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], recommended: "claude-opus-5-5" },
+  // Claude through AWS Bedrock's Messages API with a Bedrock API key (`address: "required"`: without its address the key
+  // would go to Anthropic's API). The models are EU inference profiles, which keep the data in the EU from an EU Region;
+  // Bedrock lists no models here (`noList`).
+  {
+    id: "bedrock",
+    label: "AWS Bedrock (Claude)",
+    provider: "anthropic",
+    baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic",
+    address: "required",
+    noList: true,
+    key: "required",
+    models: ["eu.anthropic.claude-opus-5-5", "eu.anthropic.claude-sonnet-5-5", "eu.anthropic.claude-haiku-5-5"],
+    recommended: "eu.anthropic.claude-opus-5-5",
+    example: "eu.anthropic.claude-haiku-5-5",
+  },
   { id: "openai", label: "OpenAI", provider: "openai-compatible", baseUrl: "https://api.openai.com/v1", key: "required", example: "gpt-5-mini" },
   { id: "ollama", label: "Ollama", provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", key: "none", local: true, example: "llama3.3" },
   { id: "vllm", label: "vLLM", provider: "openai-compatible", baseUrl: "http://localhost:8000/v1", key: "optional", local: true, example: "Qwen/Qwen3-8B" },
@@ -40,10 +65,21 @@ const PRESETS = [
 const presetLabel = (p) => p.label || tx("Another OpenAI-compatible server");
 /** Claude's own API: where a Claude connection without an address of its own sends its calls (the server's ANTHROPIC_API_URL). */
 const ANTHROPIC_API = "https://api.anthropic.com";
+/** AWS Bedrock's own endpoints, as the server tells them (ENDPOINT_FAMILIES). */
+const BEDROCK_HOST = /^(?:vpce-[a-z0-9-]+\.)?bedrock-(?:runtime(?:-fips)?|mantle)\.[a-z0-9-]+\.(?:amazonaws\.com|vpce\.amazonaws\.com|api\.aws)$/i;
+const onBedrock = (url) => {
+  try {
+    return BEDROCK_HOST.test(new URL(url).hostname.replace(/\.$/, ""));
+  } catch {
+    return false;
+  }
+};
 const presetOf = (x) =>
   x.provider === "anthropic"
-    ? PRESETS[0]
+    ? PRESETS.find((p) => p.id === (x.baseUrl && onBedrock(x.baseUrl) ? "bedrock" : "anthropic"))
     : (PRESETS.find((p) => p.provider === x.provider && p.baseUrl && x.baseUrl?.replace(/\/$/, "") === p.baseUrl) ?? PRESETS.at(-1));
+/** Whether a test's answer is about AWS Bedrock: by the kind chosen, the address or the model id. */
+const aboutBedrock = (preset, baseUrl, model) => preset?.id === "bedrock" || (preset?.provider === "anthropic" && (onBedrock(baseUrl ?? "") || BEDROCK_MODEL.test((model ?? "").trim())));
 
 /** What the usual aliases are for; the names themselves are fixed (assistants refer to them). */
 const ALIAS_INFO = () => ({
@@ -87,7 +123,7 @@ export async function models(main) {
       list.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Name"), tx("Model"), tx("Used for"), tx("Status"), ""),
             h(
               "tbody",
@@ -95,21 +131,26 @@ export async function models(main) {
               list.map((x) =>
                 h(
                   "tr",
-                  {},
-                  h("td", {}, h("strong", { dir: "auto", text: x.name }), h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
-                  h("td", {}, h("code", { text: x.model }), " ", placeBadge(x), regionResetNote(x), x.baseUrl ? h("div", { class: "small muted mono" }, address(x.baseUrl)) : null),
-                  h("td", {}, x.aliases.map((a) => h("span", { class: "badge", title: ALIAS_INFO()[a] ?? "", text: typeName(a) })), " "),
+                  { "data-id": x.id },
+                  h("td", {}, h("strong", { dir: "auto", text: x.name }), x.name === presetLabel(presetOf(x)) ? null : h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
+                  h("td", { "data-label": tx("Model") }, h("code", { text: x.model }), " ", placeBadge(x), regionResetNote(x), x.baseUrl ? h("div", { class: "small muted mono" }, address(x.baseUrl)) : null),
+                  h("td", { "data-label": tx("Used for") }, x.aliases.map((a) => h("span", { class: "badge", title: ALIAS_INFO()[a] ?? "", text: typeName(a) })), " "),
                   h(
                     "td",
-                    { class: "small" },
+                    { class: "small", "data-label": tx("Status") },
                     // A key saved with another server key (SECRET_KEY): the model does not answer, whatever its switch says.
                     x.enabled && x.apiKeyUnreadable
                       ? h("span", { class: "badge bad", text: tx("Key not readable") })
-                      : h("span", { class: `badge ${x.enabled ? "ok" : ""}`, text: x.enabled ? tx("On") : tx("Off") }),
+                      : x.enabled && (x.addressRefused || x.loadFailed)
+                        ? h("span", { class: "badge bad", text: tx("Needs attention") })
+                        : h("span", { class: `badge ${x.enabled ? "ok" : ""}`, text: x.enabled ? tx("On") : tx("Off") }),
                     x.vision ? h("span", { class: "badge", text: tx("sees images") }) : null,
                     x.apiKeyUnreadable
                       ? h("div", { class: "bad", text: x.enabled ? tx("Enter it again with Edit.") : tx("Key not readable: enter it again.") })
                       : h("div", { class: "muted", text: x.hasApiKey ? tx("API key …{0}", x.apiKeyHint ?? "••••") : tx("No API key") }),
+                    // Saved before AWS Bedrock's address rules (its key elsewhere, or over http): it answers no calls.
+                    x.addressRefused ? h("div", { class: "bad", text: tx("Not used: an AWS Bedrock key goes only to AWS Bedrock's own address, over https. Correct the address or the key with Edit.") }) : null,
+                    x.loadFailed ? h("div", { class: "bad", text: tx("Not used: the server cannot load it. Check its details with Edit, or disconnect it and connect it again.") }) : null,
                     x.inputPricePerMillion != null || x.outputPricePerMillion != null
                       ? h("div", { class: "muted", text: tx("Price per million tokens: {0} in, {1} out", price(x.inputPricePerMillion), price(x.outputPricePerMillion)) })
                       : null,
@@ -118,14 +159,12 @@ export async function models(main) {
                   ),
                   h(
                     "td",
-                    { class: "row" },
-                    write ? h("button", { class: "btn", type: "button", onclick: () => testDialog(x), text: tx("Test") }) : null,
-                    write ? h("button", { class: "btn", type: "button", onclick: () => modelForm(x, names, markings, first, list.map((c) => c.name)), text: tx("Edit") }) : null,
+                    { class: "row keep-line" },
+                    write ? rowAction("play", tx("Test"), { onclick: () => testDialog(x) }) : null,
+                    write ? rowAction("edit", tx("Edit"), { onclick: () => modelForm(x, names, markings, first, list.map((c) => c.name)) }) : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Disconnect"),
+                      ? rowAction("unlink", tx("Disconnect"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Disconnect \"{0}\"? Assistants that use it switch to the next model in the list."), x.name), tx("Disconnect")))) return;
                             await deleteItem(`/model-connections/${x.id}`);
@@ -149,7 +188,7 @@ export async function models(main) {
         tx("The order in which models are tried."),
         tx("Use the arrows to change the order. Quotes only answers with passages from your knowledge, without a model, and always comes last."),
       ),
-      h("table", {}, headRow(tx("Type"), tx("Order")), h("tbody", {}, aliases.map((m) => h("tr", {}, h("td", {}, aliasName(m.alias)), aliasChain(m, write, list, first))))),
+      h("table", { class: "stacked" }, headRow(tx("Type"), tx("Order")), h("tbody", {}, aliases.map((m) => h("tr", {}, h("td", {}, aliasName(m.alias)), aliasChain(m, write, list, first))))),
     ),
   );
 }
@@ -159,7 +198,7 @@ const LOCATION = () => ({
   external: { text: tx("external service"), title: tx("The questions and the passages from your knowledge go to this outside service.") },
   trusted: {
     text: tx("external service, approved for confidential data"),
-    title: tx("An outside service approved for confidential data by your data protection officer: it may answer for Private."),
+    title: tx("An outside service approved for confidential data: it may answer for Private."),
   },
   network: { text: tx("on your network"), title: tx("Its address is on your own network: what this model receives stays there, unless that server passes it on.") },
 });
@@ -213,7 +252,7 @@ function searchModels(s) {
  * page's firstModels, to offer the quality tests again when another model answers first.
  */
 function aliasChain(m, write, connections, first) {
-  const cell = h("td", {});
+  const cell = h("td", { "data-label": tx("Order") });
   const show = (info, focus) => {
     const used = info.deployments.filter((d) => d.provider !== "builtin");
     const last = info.deployments.filter((d) => d.provider === "builtin");
@@ -324,13 +363,13 @@ function aliasChain(m, write, connections, first) {
           ? h("p", { class: "small notice", role: "status", text: tx("No model on your network is left for this type: its data goes to the outside services approved for confidential data.") })
           : null,
         refused.some((p) => p.fix !== "address")
-          ? h("p", { class: "small notice", role: "status", text: tx("This server does not call addresses on your network: ask whoever manages the server to set OUTBOUND_ALLOW_PRIVATE_NETWORKS=true. Until then the models marked \"cannot be called\" never answer.") })
+          ? h("div", { class: "small notice", role: "status" }, tx("This server does not call addresses on your network: ask whoever manages the server to allow it. Until then the models marked \"cannot be called\" never answer."), technicalDetails("OUTBOUND_ALLOW_PRIVATE_NETWORKS=true"))
           : null,
         refused.some((p) => p.fix === "address")
           ? h("p", { class: "small notice", role: "status", text: tx("This server never calls the address of a model marked \"cannot be called\" (for example a cloud metadata service): give it another address.") })
           : null,
         info.problems?.some((p) => p.code === "private_outside_first")
-          ? h("p", { class: "small notice", role: "status", text: tx("By the saved order an outside service approved for confidential data answers this type first. Put a model on your network first, unless your data protection officer wants otherwise.") })
+          ? h("p", { class: "small notice", role: "status", text: tx("By the saved order an outside service approved for confidential data answers this type first. To have a model on your network answer first, move it to the top.") })
           : null,
         searchModels(info.search),
         write && info.ordered
@@ -365,11 +404,34 @@ function aliasNames(aliases) {
   return [...new Set(["standard", "fast", "private", ...aliases.map((m) => m.alias)])];
 }
 
-/** Why a model test failed, by the API's code (auth_failed, no_credit…); null for an unknown code. */
-function modelProblem(code, status) {
+/**
+ * What to fix on AWS Bedrock, by the API's code; null where the usual words fit. A refusal and a model not found are
+ * AWS's words only when AWS answered (`status`): a key missing is found before any call.
+ */
+function bedrockProblem(code, status) {
+  const bedrock = PRESETS.find((p) => p.id === "bedrock");
   switch (code) {
     case "auth_failed":
-      return tx("The API key was refused: check that it is right and still active.");
+      return status == null ? null : tx("AWS refused the call: check that the Bedrock API key is right and not expired, that its permissions allow this model, and that the model is enabled for the AWS account.");
+    case "model_not_found":
+      return status == null ? null : tx("AWS did not find this model in that Region: check the inference profile id (for example {0}) and the Region in the address.", bedrock.example);
+    case "unreachable":
+      return tx("AWS Bedrock could not be reached at this address: Claude answers at Bedrock's address in your AWS Region, ending in /anthropic, for example {0}.", bedrock.baseUrl);
+    case "bad_response":
+      return tx("AWS answered, but not with Claude's API: check that the address ends in /anthropic.");
+    default:
+      return null;
+  }
+}
+
+/** Why a model test failed, by the API's code (auth_failed, no_credit…); null for an unknown code. `bedrock`: the model is on AWS Bedrock. */
+function modelProblem(code, status, bedrock = false) {
+  const aws = bedrock ? bedrockProblem(code, status) : null;
+  if (aws) return aws;
+  switch (code) {
+    case "auth_failed":
+      // Without an answer of the server, no key was sent.
+      return status == null ? tx("The API key is missing: enter it.") : tx("The API key was refused: check that it is right and still active.");
     case "no_credit":
       return tx("The account has no credit left: top it up with the provider.");
     case "model_not_found":
@@ -393,17 +455,17 @@ function modelProblem(code, status) {
   }
 }
 
-function testResult(r) {
+function testResult(r, bedrock = false) {
   if (r.ok) return h("div", { class: "notice", role: "status" }, h("span", { class: "badge ok", text: tx("Works") }), " ", tx("Replied in {0}: {1}", fmtDuration(r.durationMs), r.reply || "…"));
-  const why = modelProblem(r.code, r.status) ?? tx("The model did not answer.");
+  const why = modelProblem(r.code, r.status, bedrock) ?? tx("The model did not answer.");
   return h("div", { class: "notice error", role: "alert" }, tx("It did not work: {0}", why), technicalDetails(r.error));
 }
 
-/** A failed request about a model (listing its models), with the API's code in words when it gives one. */
-function requestProblem(err, form) {
+/** A failed request about a model (listing its models), with the API's code in words when it gives one. `bedrock`: the model is on AWS Bedrock. */
+function requestProblem(err, form, bedrock = false) {
   const d = err.details && !Array.isArray(err.details) ? err.details : null;
   // The API's stable code is details.reason (older servers: code).
-  const why = modelProblem(d?.reason ?? d?.code, d?.status);
+  const why = modelProblem(d?.reason ?? d?.code, d?.status, bedrock);
   return why ? h("div", { class: "notice error", role: "alert" }, why, technicalDetails(err.message)) : errorNotice(err, form);
 }
 
@@ -454,6 +516,8 @@ function modelForm(x, names, markings, first, taken = []) {
     name: h("input", { ...NOT_SIGN_IN, name: "name", value: x?.name ?? "", required: true, maxlength: 100 }),
     baseUrl: h("input", { ...NOT_SIGN_IN, name: "baseUrl", value: x?.baseUrl ?? "", type: "url", maxlength: 2048, placeholder: tx("e.g. {0}", "https://…/v1") }),
     apiKey: secretInput({ name: "apiKey", maxlength: 4096, value: "" }),
+    // Takes out the key saved for this server on purpose, where the server may go without one (a form's «Clear» box).
+    removeKey: h("input", { type: "checkbox", name: "removeKey" }),
     vision: h("input", { type: "checkbox", checked: x?.vision ?? false }),
     contextTokens: h("input", { name: "contextTokens", type: "number", min: MIN_CONTEXT, max: MAX_CONTEXT, step: 1, value: x?.contextTokens ?? "" }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
@@ -547,15 +611,23 @@ function modelForm(x, names, markings, first, taken = []) {
   };
   f.inPrice.addEventListener("input", showPrice);
   f.outPrice.addEventListener("input", showPrice);
-  const modelChanged = () => {
+  // A field the person emptied follows the model again once the person changes the model, never when the server's
+  // list, answering later by itself, does: it stays empty until then.
+  const emptiedByHand = new Set();
+  for (const input of [f.name, f.inPrice, f.outPrice])
+    input.addEventListener("input", () => (input.value.trim() === "" ? emptiedByHand.add(input) : emptiedByHand.delete(input)));
+  /** The name and the list price follow the model: `byList` when the server's list changed it, not the person. */
+  const modelChanged = (byList = false) => {
     const model = modelValue();
     const known = listed(model);
-    nameFollows.set(model ? unique(modelTitle(model)) : "");
+    const fill = (follows, input, value) => (byList && emptiedByHand.has(input) ? undefined : follows.set(value));
+    fill(nameFollows, f.name, model ? unique(modelTitle(model)) : "");
     // Only the filled-in prices follow: a price typed by the person stays, and a model without a list price gets none.
     if (pricesFollow) {
-      inFollows.set(known ? String(known.input) : "");
-      outFollows.set(known ? String(known.output) : "");
+      fill(inFollows, f.inPrice, known ? String(known.input) : "");
+      fill(outFollows, f.outPrice, known ? String(known.output) : "");
     }
+    if (!byList) emptiedByHand.clear();
     showPrice();
     placeSoon();
   };
@@ -572,8 +644,9 @@ function modelForm(x, names, markings, first, taken = []) {
     regionNote.hidden = (f.region.value || autoRegion) !== "non_eu";
   };
   const regionNote = note(
-    tx("Processes the data outside the EU: check with your data protection officer that the provider's contract allows it."),
+    tx("Processes the data outside the EU. Remember to say so in your privacy notice."),
     tx("Where it processes the data is under Advanced settings: Automatic works it out from the model's address. Choose another value when the provider's contract says otherwise."),
+    { plain: true },
   );
   const askPlace = async () => {
     const q = new URLSearchParams({ provider: preset.provider });
@@ -612,8 +685,8 @@ function modelForm(x, names, markings, first, taken = []) {
   const trusted = check(
     f.trusted,
     tx("Approved for confidential data"),
-    tx("Only with your data protection officer's approval."),
-    tx("For services outside your network: it lets this model answer for Private. The change is recorded in the audit log."),
+    tx("Lets this outside service answer for Private too."),
+    tx("If ticked, this service may also receive the conversations of assistants on Private (questions, attachments, page address) and the passages from their knowledge. The change is recorded in the audit log."),
   );
   const syncPrivate = () => {
     const out = outside();
@@ -631,6 +704,10 @@ function modelForm(x, names, markings, first, taken = []) {
   const urlHelp = () => tx("Where the server answers the OpenAI-style API, usually ending in /v1. Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.");
   // A Claude address is a relay's or a gateway's, which passes the calls on to Anthropic's API: its own paths follow it.
   const relayHelp = () => tx("A relay or gateway that passes the calls on to Anthropic's API: its address without the API version at the end (no /v1). Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.");
+  // AWS Bedrock's address names the AWS Region that processes the calls: an EU Region with an eu. profile keeps the data in the EU.
+  const bedrockHelp = () => tx("AWS Bedrock's address in the AWS Region you call, ending in /anthropic, for example {0}. Use the Region your Bedrock API key was made for.", PRESETS.find((q) => q.id === "bedrock").baseUrl);
+  /** The model field's line for a server that lists no models (AWS Bedrock): which ids it takes. */
+  const modelLine = () => (preset.noList ? tx("Bedrock lists no models here: pick one, or Other… for another inference profile id. A profile starting with eu. keeps the data in the EU.") : null);
   const urlField = field(tx("Server address"), f.baseUrl, null, urlHelp());
   const ctxField = field(tx("Context window (optional)"), f.contextTokens, tx("In tokens; only for small local models."));
   const vision = check(f.vision, tx("The model can see images"), tx("Visitors may attach screenshots."));
@@ -647,10 +724,25 @@ function modelForm(x, names, markings, first, taken = []) {
     }
   };
   /**
-   * The server's address as the form shows it, the one place every request and the save read it from: the field's
-   * while it is shown; a hidden field (Claude without a relay) gives none, whatever it holds.
+   * Where the calls go, as the dialog decides it (never read back from what the page shows): "own" for Anthropic's own
+   * API (Claude without a relay), "address" for the address in its field. The field is shown and on exactly while it
+   * is "address" (applyPreset).
    */
-  const shownAddress = () => (urlField.hidden ? "" : f.baseUrl.value.trim());
+  let endpoint = "address";
+  /** The server's address, the one place every request and the save read it from: none for Anthropic's own API. */
+  const shownAddress = () => (endpoint === "own" ? "" : f.baseUrl.value.trim());
+  /**
+   * Whether the address the calls go to can be seen: one hidden by other means than the dialog's (a style, a script)
+   * is where nothing goes; the test and saving say so, and the model list is not asked for.
+   */
+  const addressInView = () => endpoint === "own" || (!urlField.hidden && (f.baseUrl.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true));
+  // A problem of the address while none is on screen (Claude's own API, as with a Bedrock key or model id): said at the
+  // provider, where AWS Bedrock (Claude) is chosen, not on the hidden address field.
+  const atShown = (err) => {
+    if (endpoint === "own" && Array.isArray(err?.details)) for (const d of err.details) if (d?.path === "baseUrl") d.path = "provider";
+    return err;
+  };
+  const addressHidden = () => notice(tx("The server's address is not on screen, so nothing was sent. Close this window and open it again."), true);
   /** The address the calls go to: the one shown, else Claude's own API; "" for no address yet. */
   const addressNow = () => shownAddress() || (preset.provider === "anthropic" ? ANTHROPIC_API : "");
   // The address and the model each provider had in this dialog: going back to one gives them back (a Claude relay's
@@ -671,10 +763,12 @@ function modelForm(x, names, markings, first, taken = []) {
   const savedKeyHere = () => !!x?.hasApiKey && preset.provider === savedAt.provider && savedAt.origin !== null && destination().origin === savedAt.origin;
   const keyHint = () =>
     savedKeyHere()
-      ? // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
-        x.apiKeyUnreadable
-        ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
-        : tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
+      ? removing()
+        ? tx("The saved key (…{0}) is removed on saving.", x.apiKeyHint ?? "••••")
+        : // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
+          x.apiKeyUnreadable
+          ? h("span", { class: "bad", text: tx("Key not readable: enter it again.") })
+          : tx("A key is saved (…{0}). Leave empty to keep it.", x.apiKeyHint ?? "••••")
       : x?.hasApiKey
         ? preset.key === "required"
           ? tx("The saved key stays with the server it was saved for: enter the key for this one.")
@@ -687,7 +781,12 @@ function modelForm(x, names, markings, first, taken = []) {
     const usable = savedKeyHere();
     // A server that needs no key asks for none, unless one saved for it is kept.
     keyField.hidden = preset.key === "none" && !usable;
-    f.apiKey.disabled = keyField.hidden;
+    // Removing the saved key on purpose: offered for it here, where the server may go without one; hidden, it is not ticked.
+    removeBox.hidden = !usable || preset.key === "required";
+    f.removeKey.disabled = removeBox.hidden;
+    if (removeBox.hidden) f.removeKey.checked = false;
+    // While the saved key is to go, no key is typed in its place: unticking gives the field back.
+    f.apiKey.disabled = keyField.hidden || removing();
     f.apiKey.required = preset.key === "required" && !usable;
     // Optional where the provider needs none or a key is saved already: its label says so (form pattern rule 5).
     keyField.fmParts.name.textContent = f.apiKey.required ? tx("API key") : tx("API key (optional)");
@@ -697,6 +796,9 @@ function modelForm(x, names, markings, first, taken = []) {
     else keyGone.remove();
   };
   const keyGone = note(tx("The saved key stays with the server it was saved for: saving removes it, as this server needs none."));
+  const removeBox = check(f.removeKey, tx("Remove the saved key"), tx("On saving. Until then the test and the model list go without it."));
+  /** Whether the saved key is to be removed on saving: its box ticked, while it is offered. */
+  const removing = () => !removeBox.hidden && f.removeKey.checked;
   // The key typed and where it was typed for. It is sent only there, once that has an address the person has left in
   // its field, only while the field still holds it, and never from a hidden field.
   let keyFor = null;
@@ -730,23 +832,53 @@ function modelForm(x, names, markings, first, taken = []) {
   /** Said in the key's hint after its rules (keyRules), with what becomes of a saved key. */
   const keyDropped = () =>
     setHint(keyField, h("span", {}, tx("The key typed was removed: the provider or the server changed. Enter it again."), ...(x?.hasApiKey ? [" ", keyHint()] : [])));
-  // A saved connection's approval and Private are for its own provider and server.
-  let approvedFor = destination();
+  /**
+   * The key a saved connection's calls use, for its approval: the saved one, one typed for this server, or none (to be
+   * removed). Another key can be another account, with other terms. A new connection's approval is given with it.
+   */
+  const keyNow = () => (!x ? "" : removing() ? "removed" : typedKey() ? `typed:${typedKey()}` : "saved");
+  // A saved connection's approval and Private are for its own provider and server, and its approval for its key.
+  let approvedFor = { ...destination(), key: keyNow() };
   // Said under the provider while they are unticked that way (they are under Advanced settings, closed).
   const approvalNote = note(tx("The provider or the server changed: \"Approved for confidential data\" and {0} are no longer ticked. Tick them again under Advanced settings if they apply to this one too.", typeName("private")));
+  // Said under the key while the approval is unticked for another key.
+  const keyApprovalNote = note(tx("The key changed: \"Approved for confidential data\" is no longer ticked, nor {0} with it. Tick them again under Advanced settings if they apply with this key too.", typeName("private")));
+  // Taken back for another key as its field was left by pressing Save (whose click comes after the field's change) or
+  // by Enter, so not read yet: that Save waits for a second one.
+  let keyApprovalUnread = false;
+  // What another key took back, as it was ticked for the key it was given with: given back once that key is back (the
+  // field cleared, the removal unticked), as nothing then changes; a tick given meanwhile was for the other key, gone
+  // with it. Not on another server: what was given for this one stays there.
+  let keyTook = null;
+  /** Unticks what was given for other details; says whether anything ticked was taken back. */
   const approvalsFollow = () => {
     bindTo(approvedFor);
-    if (!movedFrom(approvedFor)) return;
-    const had = f.trusted.checked || !!privateBox?.checked;
+    const moved = movedFrom(approvedFor);
+    if (!moved && approvedFor.key === keyNow()) return false;
+    if (!moved && keyTook?.key === keyNow()) {
+      f.trusted.checked = keyTook.trusted;
+      syncPrivate();
+      if (privateBox) privateBox.checked = keyTook.private;
+      approved();
+      keyTook = null;
+      return false;
+    }
+    // Another server: the approval and Private. Another key: the approval, and Private where it needs it (syncPrivate).
+    const had = moved ? f.trusted.checked || !!privateBox?.checked : outside() && f.trusted.checked;
+    if (moved) keyTook = null;
+    else if (had && !keyTook) keyTook = { key: approvedFor.key, trusted: true, private: !!privateBox?.checked };
     f.trusted.checked = false;
-    if (privateBox) privateBox.checked = false;
-    approvedFor = destination();
+    if (moved && privateBox) privateBox.checked = false;
+    approvedFor = { ...destination(), key: keyNow() };
     syncPrivate();
-    if (had) regionNote.after(approvalNote);
+    if (had) (moved ? regionNote : removeBox).after(moved ? approvalNote : keyApprovalNote);
+    return had;
   };
   const approved = () => {
-    approvedFor = destination();
+    approvedFor = { ...destination(), key: keyNow() };
     approvalNote.remove();
+    keyApprovalNote.remove();
+    keyApprovalUnread = false;
   };
   /**
    * After the server's address was changed and left: what was given or found for another server goes, a key typed
@@ -764,7 +896,7 @@ function modelForm(x, names, markings, first, taken = []) {
     if (dropped) keyDropped();
     // A model picked from the old server's list stays, typed.
     offer(preset.models ?? [], modelValue() || null);
-    setHint(modelField, null);
+    setHint(modelField, modelLine());
     ruled();
   };
   // Where the calls went when the dialog's lines about the key and the approval were last drawn (serverChanged, a
@@ -773,7 +905,7 @@ function modelForm(x, names, markings, first, taken = []) {
   const ruled = () => (ruledFor = JSON.stringify(destination()));
   /** What the dialog says about the key and the approval, to tell whether their rules changed it. */
   const saying = () =>
-    JSON.stringify([f.apiKey.value, keyField.hidden, keyField.fmParts.hint?.textContent ?? "", keyGone.isConnected, f.trusted.checked, !!privateBox?.checked, approvalNote.isConnected]);
+    JSON.stringify([f.apiKey.value, keyField.hidden, keyField.fmParts.hint?.textContent ?? "", keyGone.isConnected, f.trusted.checked, !!privateBox?.checked, approvalNote.isConnected, keyApprovalNote.isConnected]);
   /**
    * Saving reads the details as they are now: an address changed without its change event (a form filler, Enter in its
    * field) gets its rules first. Whether that changed what the dialog says, which the person then reads before saving again.
@@ -788,18 +920,27 @@ function modelForm(x, names, markings, first, taken = []) {
   const applyPreset = (fromUser) => {
     const p = preset;
     const claude = p.provider === "anthropic";
+    // Another provider processes the data where it does: the region found for the last one, and its note, go until this
+    // one's answer (an answer still on its way for the last one is dropped).
+    if (fromUser) {
+      autoRegion = null;
+      asked = "";
+      showRegion();
+    }
     // The address and the model this provider had in the dialog (a hidden address counts as none), else its usual ones.
     const had = fromUser ? hadFor.get(p.id) : null;
     if (fromUser) f.baseUrl.value = had?.address ?? p.baseUrl;
     // Claude answers at its own API: an address shows only for a Claude connection with one (a relay), which stays its
     // address until the person clears it.
-    urlField.hidden = claude && !f.baseUrl.value.trim();
+    // A preset whose address is required (AWS Bedrock) always calls its address.
+    endpoint = claude && !p.address && !f.baseUrl.value.trim() ? "own" : "address";
+    urlField.hidden = endpoint === "own";
     // A field that does not apply is off as well as hidden: kept for when it applies again, and not checked on saving.
-    f.baseUrl.disabled = urlField.hidden;
-    f.baseUrl.placeholder = claude ? tx("e.g. {0}", "https://…") : tx("e.g. {0}", "https://…/v1");
-    urlField.fmParts.help.replaceChildren(claude ? relayHelp() : urlHelp());
-    // An OpenAI-style model needs its server's address (the server refuses one without it).
-    f.baseUrl.required = !claude;
+    f.baseUrl.disabled = endpoint === "own";
+    f.baseUrl.placeholder = p.address ? tx("e.g. {0}", p.baseUrl) : claude ? tx("e.g. {0}", "https://…") : tx("e.g. {0}", "https://…/v1");
+    urlField.fmParts.help.replaceChildren(p.address ? bedrockHelp() : claude ? relayHelp() : urlHelp());
+    // An OpenAI-style model needs its server's address, and so does Claude on AWS Bedrock (the server refuses either without it).
+    f.baseUrl.required = !claude || !!p.address;
     ctxField.hidden = claude;
     f.contextTokens.disabled = claude;
     // Claude models always see images.
@@ -808,11 +949,12 @@ function modelForm(x, names, markings, first, taken = []) {
     // A local server's address is reached from this server, not from the browser: the usual mistake, said where it is typed.
     setHint(
       urlField,
-      claude ? tx("Empty: Anthropic's own API.") : p.local ? tx("Reachable from this server, not from your browser: in Docker, localhost is the container itself.") : null,
+      p.address ? tx("Ends in /anthropic.") : claude ? tx("Empty: Anthropic's own API.") : p.local ? tx("Reachable from this server, not from your browser: in Docker, localhost is the container itself.") : null,
     );
     keyRules();
     const saved = x && presetOf(x) === p ? x.model : null;
     offer(p.models ?? [], fromUser ? had?.model || null : saved);
+    setHint(modelField, modelLine());
   };
 
   // ---- trying the details before saving: the server's model list (by itself, once a key or an address is given) and a test
@@ -824,8 +966,8 @@ function modelForm(x, names, markings, first, taken = []) {
     const body = { provider: preset.provider, baseUrl: shownAddress() || null, model: modelValue() || undefined };
     const key = typedKey();
     if (key) body.apiKey = key;
-    // The saved key stands in only for an empty field, never for a key shown there (keyUnbound).
-    else if (savedKeyHere() && !f.apiKey.value.trim()) body.connectionId = x.id;
+    // The saved key stands in only for an empty field, never for a key shown there (keyUnbound), nor once it is to go.
+    else if (savedKeyHere() && !removing() && !f.apiKey.value.trim()) body.connectionId = x.id;
     return body;
   };
   /** What a request was about, but the model: its answer no longer applies once this changes. */
@@ -835,10 +977,13 @@ function modelForm(x, names, markings, first, taken = []) {
   let listRun = 0;
   const loadModels = async () => {
     const body = probe();
+    // AWS Bedrock lists no models here (the server says so with no_model_list): its ids are offered instead.
+    if (preset.noList) return;
     if (preset.provider !== "anthropic" && !body.baseUrl) return;
     if (preset.key === "required" && !body.apiKey && !body.connectionId) return;
-    // A key that cannot be sent (typed before any address, say) waits: nothing is asked without it meanwhile.
-    if (keyUnbound()) return;
+    // A key that cannot be sent (typed before any address, say), or an address out of view, waits: nothing is asked
+    // meanwhile.
+    if (keyUnbound() || !addressInView()) return;
     const run = ++listRun;
     const at = target();
     // Dropped when the kind of server, its address or the key changed meanwhile.
@@ -851,9 +996,9 @@ function modelForm(x, names, markings, first, taken = []) {
       // The model chosen stays; a listed one the console knows keeps its name in the list.
       offer(r.models, modelValue() || null);
       setHint(modelField, plural(r.models.length, tx("{0} model on the server.", r.models.length), tx("{0} models on the server.", r.models.length)));
-      modelChanged();
+      modelChanged(true);
     } catch (err) {
-      if (current()) found.replaceChildren(requestProblem(err, form));
+      if (current()) found.replaceChildren(requestProblem(atShown(err), form, aboutBedrock(preset, shownAddress(), modelValue())));
     }
   };
   const loadSoon = () => {
@@ -872,18 +1017,24 @@ function modelForm(x, names, markings, first, taken = []) {
     text: tx("Test the connection"),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
+        // AWS Bedrock's address first: without it nothing is asked (the key would be for Anthropic's API). Then the key and the model.
+        if (preset.address && !f.baseUrl.checkValidity()) return f.baseUrl.reportValidity();
+        if (f.apiKey.required && !f.apiKey.checkValidity()) return f.apiKey.reportValidity();
         if (!modelValue()) return f.model.reportValidity();
         if (keyUnbound()) return keyAgain(false);
+        if (!addressInView()) return result.replaceChildren(addressHidden());
         const run = ++testRun;
         result.replaceChildren(notice(tx("Asking the model for a one-word reply…")));
         const at = JSON.stringify(probe());
         // Shown only while the details are the ones tested (forgetTest).
         const current = () => run === testRun && JSON.stringify(probe()) === at;
+        // AWS's own words for what to fix, for the kind chosen or a Bedrock address or model id.
+        const aws = aboutBedrock(preset, shownAddress(), modelValue());
         try {
           const r = await api("POST", "/model-connections/test", probe());
-          if (current()) result.replaceChildren(testResult(r));
+          if (current()) result.replaceChildren(testResult(r, aws));
         } catch (err) {
-          if (current()) result.replaceChildren(requestProblem(err, form));
+          if (current()) result.replaceChildren(requestProblem(atShown(err), form, aws));
         }
       }),
   });
@@ -893,7 +1044,6 @@ function modelForm(x, names, markings, first, taken = []) {
     preset = PRESETS.find((p) => p.id === f.preset.value);
     const dropped = dropKey();
     forgetTest();
-    setHint(modelField, null);
     applyPreset(true);
     if (dropped) keyDropped();
     approvalsFollow();
@@ -929,7 +1079,27 @@ function modelForm(x, names, markings, first, taken = []) {
   });
   // A key pasted is complete: its list loads at once; a key typed, when the field is left.
   f.apiKey.addEventListener("paste", () => setTimeout(loadSoon));
-  f.apiKey.addEventListener("change", loadSoon);
+  // The approval follows the key once its field is left. Left for another field (Tab), the line under the key is read
+  // before saving; left by pressing Save, or where the focus cannot be told (a browser that does not focus a button it
+  // clicks), or by Enter (no focus moves at all), it is not yet.
+  let takenOnLeaving = false;
+  f.apiKey.addEventListener("change", () => {
+    takenOnLeaving = approvalsFollow();
+    loadSoon();
+  });
+  f.apiKey.addEventListener("focusout", (e) => {
+    if (takenOnLeaving && (!e.relatedTarget || e.relatedTarget.type === "submit")) keyApprovalUnread = true;
+    takenOnLeaving = false;
+  });
+  // The saved key to go, or kept after all: what was tried or listed with it, or without it, is for other details.
+  f.removeKey.addEventListener("change", () => {
+    if (f.removeKey.checked) dropKey();
+    forgetTest();
+    found.replaceChildren();
+    keyRules();
+    approvalsFollow();
+    loadSoon();
+  });
   f.trusted.addEventListener("change", syncPrivate);
   f.trusted.addEventListener("change", approved);
   privateBox?.addEventListener("change", approved);
@@ -946,6 +1116,12 @@ function modelForm(x, names, markings, first, taken = []) {
           // A key in the field not tied to the server shown is asked again: it is neither sent elsewhere nor dropped
           // with the saved one.
           if (keyUnbound()) return keyAgain();
+          // Another key: the approval given for the saved one, taken back, is read before saving.
+          if (approvalsFollow() || keyApprovalUnread || takenOnLeaving) {
+            keyApprovalUnread = takenOnLeaving = false;
+            return msg.replaceChildren(notice(tx("The key changed: read what that changes above, then save again."), true));
+          }
+          if (!addressInView()) return msg.replaceChildren(addressHidden());
           if (!otherAlias.reportValidity()) return;
           const chosen = [...new Set([...aliasBoxes.filter((b) => b.checked).map((b) => b.value), ...(otherAlias.value.trim() ? [otherAlias.value.trim()] : [])])];
           if (!chosen.length) {
@@ -970,19 +1146,29 @@ function modelForm(x, names, markings, first, taken = []) {
           };
           if (typedKey()) body.apiKey = typedKey();
           // A saved key that cannot go to the new server (the field said so): removed, rather than refused on saving.
-          else if (x?.hasApiKey && !savedKeyHere()) body.apiKey = null;
+          else if (x?.hasApiKey && (!savedKeyHere() || removing())) body.apiKey = null;
           // Leaving the key field by pressing Save asks for the model list a moment later: saving wins, nothing is asked.
           forgetList();
           msg.replaceChildren();
+          // For what it was opened with: saved only while the model still has its provider and address (a key above
+          // all), its key and, to approve, the approval it was read with.
+          const asRead = x
+            ? { expectedProvider: x.provider, expectedBaseUrl: x.baseUrl, expectedTrustedPrivate: x.trustedPrivate, ...(x.apiKeyVersion !== undefined && { expectedApiKeyVersion: x.apiKeyVersion }) }
+            : {};
           try {
-            const saved = await api(x ? "PATCH" : "POST", x ? `/model-connections/${x.id}` : "/model-connections", body);
+            const saved = await api(x ? "PATCH" : "POST", x ? `/model-connections/${x.id}` : "/model-connections", { ...body, ...asRead });
             // The admin's region stayed in the form, but the new address or model set it back to automatic.
             if (x?.regionAuto === false && body.region === x.region && saved?.regionAuto) regionReset.add(x.id);
             dlg.close();
             route();
+            toast(x ? tx("Saved at {0}", clock()) : tx("Model connected"));
             offerRunsAfter(first).catch(showError);
           } catch (err) {
-            msg.replaceChildren(errorNotice(err, form));
+            if (err?.code === "conflict" && err.details?.reason === "destination_changed")
+              return msg.replaceChildren(notice(tx("Someone changed this model's provider or server address while this window was open, so nothing was saved. Close it and open the model again."), true));
+            if (err?.code === "conflict" && ["key_changed", "approval_changed"].includes(err.details?.reason))
+              return msg.replaceChildren(notice(tx("Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again."), true));
+            msg.replaceChildren(errorNotice(atShown(err), form));
           }
         }),
     },
@@ -1023,12 +1209,12 @@ function modelForm(x, names, markings, first, taken = []) {
     regionNote,
     urlField,
     keyField,
+    removeBox,
     found,
     h("div", { class: "row" }, testButton),
     result,
     more,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") }), { msg }),
   );
 
   applyPreset(false);
@@ -1049,9 +1235,10 @@ function modelForm(x, names, markings, first, taken = []) {
 async function testDialog(x) {
   const out = h("div", { "aria-live": "polite" }, notice(tx("Asking the model for a one-word reply…")));
   modal(tx("Test {0}", x.name), out);
+  const aws = aboutBedrock(presetOf(x), x.baseUrl, x.model);
   try {
-    out.replaceChildren(testResult(await api("POST", "/model-connections/test", { provider: x.provider, baseUrl: x.baseUrl, model: x.model, connectionId: x.id })));
+    out.replaceChildren(testResult(await api("POST", "/model-connections/test", { provider: x.provider, baseUrl: x.baseUrl, model: x.model, connectionId: x.id }), aws));
   } catch (err) {
-    out.replaceChildren(requestProblem(err));
+    out.replaceChildren(requestProblem(err, undefined, aws));
   }
 }

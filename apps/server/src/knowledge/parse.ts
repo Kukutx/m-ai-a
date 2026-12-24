@@ -3,11 +3,15 @@
  * file is read in a short-lived worker thread with a time limit, a heap limit and a
  * page cap, a few at a time. A hostile or broken file (a PDF that never finishes, a
  * Word file that unpacks to gigabytes) costs one worker, never the server.
+ *
+ * What reads the text itself (readText.ts: pages, Markdown, plain text, and what the PDF and Word parsers give) runs in
+ * a worker with the same time limit, kept between files because starting one takes longer than reading a small file.
  */
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
-import { Worker } from "node:worker_threads";
+import { Worker, type WorkerOptions } from "node:worker_threads";
+import type { ReadResult, ReadTask } from "./readText.js";
 
 export interface ParseLimits {
   /** Pages read from a PDF; later pages are left out and the result says so. */
@@ -160,7 +164,7 @@ class Lane {
   async run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     if (signal?.aborted) throw cancelled();
     if (this.running >= this.concurrency) {
-      if (this.waiting.length >= this.maxWaiting) throw new ParseError("the server is busy reading other files: try again in a minute", false);
+      if (this.waiting.length >= this.maxWaiting) throw busy();
       // A finishing task hands its slot straight to the next waiter, so no newcomer can take it in between.
       // A waiter whose request is cancelled leaves the queue at once.
       await new Promise<void>((resolve, reject) => {
@@ -193,6 +197,16 @@ class Lane {
 }
 
 const cancelled = () => new ParseError("the upload was cancelled", false);
+const busy = (detail?: string) => new ParseError("the server is busy reading other files: try again in a minute", false, detail);
+
+/** A worker running `source`. When the system gives no thread for it, the server is busy: the file is not the problem. */
+function startWorker(source: string, options: WorkerOptions): Worker {
+  try {
+    return new Worker(source, { ...options, eval: true });
+  } catch (err) {
+    throw busy((err as Error).message);
+  }
+}
 
 const LANES = { knowledge: new Lane(2, 32, 512), visitor: new Lane(1, 16, 256) };
 
@@ -204,8 +218,7 @@ export function parseInWorker(kind: "pdf" | "docx", bytes: Buffer, limits: Parse
       new Promise<ParseResult>((resolve, reject) => {
         // A copy, so the caller's buffer stays usable after the transfer.
         const copy = new Uint8Array(bytes).buffer;
-        const worker = new Worker(WORKER, {
-          eval: true,
+        const worker = startWorker(WORKER, {
           workerData: { kind, bytes: copy, maxPages: limits.maxPages, maxUnpackedBytes: limits.maxUnpackedBytes, ...resolveModules() },
           transferList: [copy],
           resourceLimits: { maxOldGenerationSizeMb: lane.heapMb, maxYoungGenerationSizeMb: 64 },
@@ -245,8 +258,117 @@ export function parseInWorker(kind: "pdf" | "docx", bytes: Buffer, limits: Parse
             ),
           ),
         );
-        worker.on("exit", (code) => finish(() => reject(new ParseError(`the reader stopped (exit ${code})`, false))));
+        // It ended with no answer and no error: this file, not the server (a new reader is started for each one).
+        worker.on("exit", (code) => finish(() => reject(new ParseError(`the reader stopped (exit ${code})`, true))));
       }),
     signal,
   );
+}
+
+/** The reader's worker: loads the readers once, then answers one task at a time. From the sources (.ts) tsx loads them. */
+const READER = `
+import("node:worker_threads").then(async ({ parentPort, workerData: w }) => {
+  if (w.tsx) (await import(w.tsx)).register();
+  const { readTask } = await import(w.reader);
+  parentPort.on("message", (task) => {
+    let answer;
+    try {
+      answer = { ok: true, result: readTask(task) };
+    } catch (err) {
+      answer = { ok: false, message: String((err && err.message) || err) };
+    }
+    parentPort.postMessage(answer);
+  });
+});
+`;
+/**
+ * The largest page within HTML_LIMITS takes about half of this heap. The stack stays a worker's own.
+ * The range for compiled code takes less address space than by default, and still leaves far more room than reading uses:
+ * keep that margin.
+ */
+const READER_LIMITS = { maxOldGenerationSizeMb: 1024, maxYoungGenerationSizeMb: 64, codeRangeSizeMb: 64 };
+/** A reader without work this long is stopped, and its memory given back. */
+const READER_IDLE_MS = 60_000;
+
+/** One worker that reads texts, one at a time (its lane sees to that): started on first use, and again after it was stopped. */
+class TextReader {
+  private worker: Worker | null = null;
+  private idle: NodeJS.Timeout | undefined;
+
+  private start(): Worker {
+    clearTimeout(this.idle);
+    if (this.worker) return this.worker;
+    const own = import.meta.url;
+    const fromSources = own.endsWith(".ts");
+    const worker = startWorker(READER, {
+      workerData: {
+        reader: new URL(fromSources ? "./readText.ts" : "./readText.js", own).href,
+        ...(fromSources ? { tsx: pathToFileURL(req.resolve("tsx/esm/api")).href } : {}),
+      },
+      resourceLimits: READER_LIMITS,
+    });
+    const gone = () => {
+      if (this.worker === worker) this.worker = null;
+    };
+    worker.on("error", gone);
+    worker.on("exit", gone);
+    return (this.worker = worker);
+  }
+
+  private stop(): Promise<unknown> {
+    const worker = this.worker;
+    this.worker = null;
+    return worker ? worker.terminate() : Promise.resolve();
+  }
+
+  read<T extends ReadTask>(task: T, timeoutMs: number, signal?: AbortSignal): Promise<ReadResult<T>> {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(cancelled());
+      const worker = this.start();
+      const settle = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        worker.off("message", answered).off("error", failed).off("exit", ended);
+      };
+      // Only a worker still reading is stopped; the next text waits until it is gone.
+      const giveUp = (err: ParseError) => {
+        settle();
+        void this.stop().then(() => reject(err), () => reject(err));
+      };
+      const answered = (m: { ok: true; result: ReadResult<T> } | { ok: false; message: string }) => {
+        settle();
+        // Between two texts it does not keep the process running.
+        worker.unref();
+        this.idle = setTimeout(() => void this.stop(), READER_IDLE_MS);
+        this.idle.unref();
+        if (m.ok) resolve(m.result);
+        else reject(new ParseError("the text could not be read", true, m.message));
+      };
+      const failed = (err: Error & { code?: string }) =>
+        giveUp(err.code === "ERR_WORKER_OUT_OF_MEMORY" ? new ParseError("the file needs too much memory to read", true) : new ParseError("the text could not be read", false, err.message));
+      const ended = (code: number) => giveUp(new ParseError(`the reader stopped (exit ${code})`, false));
+      const abort = () => giveUp(cancelled());
+      const timer = setTimeout(() => giveUp(new ParseError("the file took too long to read", true)), timeoutMs);
+      signal?.addEventListener("abort", abort, { once: true });
+      worker.on("message", answered).on("error", failed).on("exit", ended);
+      worker.ref();
+      if ("bytes" in task) {
+        // A copy, so the caller's buffer stays usable after the transfer.
+        const bytes = new Uint8Array(task.bytes);
+        worker.postMessage({ ...task, bytes }, [bytes.buffer]);
+      } else worker.postMessage(task);
+    });
+  }
+}
+
+/** Texts are read one at a time in each lane. Knowledge has no limit of its own: its uploads and syncs wait for their texts. */
+const READERS = {
+  knowledge: { lane: new Lane(1, Number.POSITIVE_INFINITY, READER_LIMITS.maxOldGenerationSizeMb), reader: new TextReader() },
+  visitor: { lane: new Lane(1, 32, READER_LIMITS.maxOldGenerationSizeMb), reader: new TextReader() },
+};
+
+/** Read a text (readText.ts) in the lane's worker, within the time limit; `signal` stops it (queued or running). */
+export function readInWorker<T extends ReadTask>(task: T, limits: Pick<ParseLimits, "timeoutMs" | "lane">, signal?: AbortSignal): Promise<ReadResult<T>> {
+  const { lane, reader } = READERS[limits.lane ?? "knowledge"];
+  return lane.run(() => reader.read(task, limits.timeoutMs, signal), signal);
 }

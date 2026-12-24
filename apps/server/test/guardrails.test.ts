@@ -84,9 +84,10 @@ describe("evaluation scoring", () => {
     expect(bad.map((x) => [x.name, x.passed])).toEqual([["must_include", false], ["must_not_include", false], ["sources", false], ["outcome", false]]);
     expect(bad[0]!.score).toBe(0.5);
     expect(bad[3]!.detail).toBe("expected answer, got handoff");
-    expect(summarize(bad, null, "x").passed).toBe(false);
-    expect(summarize([], null, "an answer")).toEqual({ passed: true, score: 1 });
-    expect(summarize(ok, "timed out", "x")).toEqual({ passed: false, score: 0 });
+    expect(summarize(bad, null, true).passed).toBe(false);
+    expect(summarize([], null, true)).toEqual({ passed: true, score: 1 });
+    expect(summarize([], null, false)).toEqual({ passed: false, score: 0 });
+    expect(summarize(ok, "timed out", true)).toEqual({ passed: false, score: 0 });
   });
 
   it("falls back to key-term recall without a judge model", () => {
@@ -119,6 +120,13 @@ describe("evaluation scoring", () => {
       expect(await judged(r), r).toMatchObject({ code: "judge_score", params: { score: 4, reason: "minor omission" }, passed: true, score: 0.75 });
     }
     expect(await judged("SCORE: 2")).toMatchObject({ code: "judge_score", params: { score: 2 }, passed: false, detail: "score 2/5" });
+    // A long reason is read quickly, and its start kept.
+    const t = process.cpuUsage();
+    expect(await judged(`SCORE: 4\nREASON: minor${" ".repeat(80_000)}omission **`)).toMatchObject({ params: { score: 4, reason: `minor${" ".repeat(295)}` } });
+    expect(await judged(`SCORE: 4\nREASON: minor${"`".repeat(80_000)}omission`)).toMatchObject({ params: { score: 4, reason: `minor${"`".repeat(295)}` } });
+    expect(await judged("SCORE: 4\nREASON: minor omission**`")).toMatchObject({ params: { score: 4, reason: "minor omission" } });
+    const used = process.cpuUsage(t);
+    expect((used.user + used.system) / 1000).toBeLessThan(500);
     expect(warned).toEqual([]);
 
     // A judge model that gave no score: key terms, with the reason kept and logged (never the texts).

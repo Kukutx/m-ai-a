@@ -15,12 +15,13 @@
  * SEED_SUGGESTIONS, SEED_DISCLAIMER. The demo widget allows PUBLIC_BASE_URL's own site, and local
  * development servers only when PUBLIC_BASE_URL is this computer.
  */
-import { AssistantInput, DEFAULT_ANSWER_LANGUAGES, DEFAULT_HANDOFF_MESSAGE } from "@m-ai-a/protocol";
+import { AssistantInput, DEFAULT_ACCENT_COLOR, DEFAULT_ANSWER_LANGUAGES, DEFAULT_HANDOFF_MESSAGE } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../auth/adminKey.js";
 import { loadConfigOrExit } from "../config.js";
 import { createSql } from "../db/pool.js";
 import { debugLevel, exitOnDatabaseProblem, prepareDatabase } from "../db/startup.js";
 import { createAssistant, createSource, createTenant, createWidget, insertAdminKey, setSourceStatus } from "../db/store.js";
+import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import { setDefaultLanguage } from "../i18n/messages.js";
 import { upsertDocument } from "../knowledge/ingest.js";
 import { deriveKey, encrypt } from "../lib/crypto.js";
@@ -31,6 +32,7 @@ import { installDemoGallery } from "../templates/gallery.js";
 import { commandName } from "./command.js";
 import { DEMO_DOCS } from "./demoDocs.js";
 import { demoOrigins, readSeedOptions, SeedUsageError, type SeedTexts } from "./seedSetup.js";
+import { markFirstRunOrganization } from "../lib/firstRunOrganization.js";
 
 /** This tool as it was started, for its hints. */
 const seed = commandName("seed");
@@ -74,7 +76,7 @@ const allowedOrigins = demoOrigins(cfg.PUBLIC_BASE_URL);
 
 try {
   await prepareDatabase(sql, cfg.DATABASE_URL, console.warn).catch((err: unknown) => exitOnDatabaseProblem(err, debugLevel(cfg.LOG_LEVEL)));
-  const existing = await sql<{ id: string; name: string }[]>`SELECT id, name FROM tenants ORDER BY created_at LIMIT 1`;
+  const existing = await sql<{ id: string; name: string }[]>`SELECT id, name FROM tenants WHERE kind = 'customer' ORDER BY created_at LIMIT 1`;
 
   if (opts.newAdminKey) {
     const tenant = existing[0];
@@ -94,13 +96,17 @@ try {
     console.error(`The assistant's texts do not fit: ${textProblem(opts.texts)}`);
     process.exitCode = 2;
   } else {
-    const tenantId = await createTenant(sql, "Default");
+    // Named in the first assistant's language; the console's first run asks the organization's name. Until then the
+    // console and its e-mails do not show the seeded name (firstRunOrganization.ts), which the mark keeps.
+    const names = LANGUAGE_FILES[opts.language].seedNames;
+    const tenantId = await createTenant(sql, names.organization);
+    await markFirstRunOrganization(sql, tenantId, names.organization);
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "seed", k.hash, k.prefix);
 
     const models = new ModelRegistry(loadModelsFile(cfg));
     const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
-    const source = await createSource(sql, tenantId, { name: "Getting started (demo)", type: "manual", url: null, access: ["public"], maxPages: 1 });
+    const source = await createSource(sql, tenantId, { name: names.source, type: "manual", url: null, access: ["public"], maxPages: 1 });
     for (const d of DEMO_DOCS) await upsertDocument(deps, source, { externalId: d.slug, title: d.title, url: null, content: d.content });
     await setSourceStatus(sql, tenantId, source.id, "succeeded");
 
@@ -111,9 +117,9 @@ try {
       tenantId,
       {
         assistantId: assistant.id,
-        name: "Demo widget",
+        name: names.widget,
         allowedOrigins,
-        theme: { preset: "default", accentColor: "#2563eb", mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] },
+        theme: { preset: "default", accentColor: DEFAULT_ACCENT_COLOR, mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] },
         defaultLocale: opts.language,
         features: { feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false },
         dailyTokenBudget: null,
@@ -147,7 +153,7 @@ m-ai-a is ready.
 
   if (!opts.newAdminKey && (galleryAsked || (firstRun && opts.demoGallery === "first-run"))) {
     try {
-      const [tenant] = await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY created_at LIMIT 1`;
+      const [tenant] = await sql<{ id: string }[]>`SELECT id FROM tenants WHERE kind = 'customer' ORDER BY created_at LIMIT 1`;
       const models = new ModelRegistry(loadModelsFile(cfg));
       const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
       const sites = await installDemoGallery(deps, tenant!.id, {

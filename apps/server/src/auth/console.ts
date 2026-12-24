@@ -1,10 +1,10 @@
 /** Console users, single sign-on configuration, login codes and console sessions. */
-import type { ConsoleUser, OwnerAction, Role, SsoConfig } from "@m-ai-a/protocol";
+import type { ConsoleUser, OwnerAction, PlatformRole, Role, SsoConfig } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 import { encrypt, sha256 } from "../lib/crypto.js";
 import { isUnreadable, readSecret } from "../lib/storedSecrets.js";
-import { OidcError } from "./oidc.js";
+import { OidcError, SSO_SETTINGS_CHANGED } from "./oidc.js";
 import { newId, randomToken } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { HOLD_KEEP_DAYS, SECOND_FACTOR_GRACE_DAYS } from "./limits.js";
@@ -29,6 +29,8 @@ export interface UserRow {
   last_login_at: Date | null;
   /** The sites (widget ids) this person works on (1.0.51); null: every site. */
   widget_scope?: string[] | null;
+  /** The platform organization's people only: their platform role (`role` is always `viewer`). */
+  platform_role?: PlatformRole | null;
   /** argon2id PHC string; null: no password (single sign-on only, or an invitation not taken up). */
   password_hash: string | null;
   password_changed_at: Date | null;
@@ -77,6 +79,7 @@ export const toConsoleUser = (r: UserRow): ConsoleUser => ({
   ...(r.held !== undefined ? { signInHeld: r.held } : {}),
   // The limit that applies: none for owners and admins, whose stored one comes back if they become limitable again.
   widgetScope: scopable(r.role) ? (r.widget_scope ?? null) : null,
+  ...(r.platform_role ? { platformRole: r.platform_role } : {}),
 });
 
 export async function listUsers(sql: Tx, tenantId: string): Promise<UserRow[]> {
@@ -198,7 +201,19 @@ export interface SsoRow {
   updated_at: Date;
   /** When setting it up turned the organization's passwords off (once per setup). */
   passwords_off_at: Date | null;
+  /**
+   * The issuer an owner said never tells whether an e-mail address is verified (no `email_verified`); null: none, the
+   * default (1.0.56). See omitsEmailVerified.
+   */
+  omits_email_verified_issuer: string | null;
 }
+
+/**
+ * The provider never says whether an e-mail address is verified: its addresses count as verified when it says nothing.
+ * One it says is not verified never does. An owner said it of one provider: it does not hold for another issuer, also
+ * one saved by a server before 1.0.56, which does not know the setting.
+ */
+export const omitsEmailVerified = (r: Pick<SsoRow, "issuer" | "omits_email_verified_issuer">): boolean => r.omits_email_verified_issuer === r.issuer;
 
 export const ssoRedirectUri = (publicBaseUrl: string) => `${publicBaseUrl.replace(/\/+$/, "")}/auth/oidc/callback`;
 
@@ -215,6 +230,7 @@ export const toSsoConfig = (r: SsoRow | null, publicBaseUrl: string, key: Buffer
   updatedAt: r ? iso(r.updated_at) : null,
   passwordsOffAt: isoOrNull(r?.passwords_off_at ?? null),
   ownerLinked,
+  providerOmitsEmailVerified: r !== null && omitsEmailVerified(r),
 });
 
 export async function getSso(sql: Tx, tenantId: string): Promise<SsoRow | null> {
@@ -232,14 +248,17 @@ export interface SsoSettings {
   clientSecret?: string | undefined;
   allowedDomains: string[];
   autoProvisionRole: Role | null;
+  /** Not sent: the saved value stays for the same issuer; off for another one, and when first set up. */
+  providerOmitsEmailVerified?: boolean | undefined;
 }
 
 /**
  * The owner-only actions that saving `next` over `saved` takes: setting up or changing the provider
  * (`sso.issuer`), switching single sign-on off (`sso.disable`), and changing anything else
- * (`sso.settings`: the client id or secret, the e-mail domains, accounts on first sign-in, switching
- * it on). Values sent as they are saved change nothing (domains in any order). Any client secret sent
- * counts as a change: comparing it with the stored one would tell another role whether a guess is right.
+ * (`sso.settings`: the client id or secret, the e-mail domains, accounts on first sign-in, trusting
+ * addresses the provider says nothing about, switching it on). Values sent as they are saved change
+ * nothing (domains in any order), and so does a value not sent. Any client secret sent counts as a
+ * change: comparing it with the stored one would tell another role whether a guess is right.
  */
 export function ssoChanges(saved: SsoRow | null, next: SsoSettings): OwnerAction[] {
   if (!saved) return ["sso.issuer"];
@@ -252,7 +271,8 @@ export function ssoChanges(saved: SsoRow | null, next: SsoSettings): OwnerAction
     saved.client_id !== next.clientId ||
     next.clientSecret !== undefined ||
     domains(saved.allowed_domains) !== domains(next.allowedDomains) ||
-    saved.auto_provision_role !== next.autoProvisionRole
+    saved.auto_provision_role !== next.autoProvisionRole ||
+    (next.providerOmitsEmailVerified !== undefined && omitsEmailVerified(saved) !== next.providerOmitsEmailVerified)
   ) {
     out.push("sso.settings");
   }
@@ -265,12 +285,14 @@ export async function putSso(sql: Tx, key: Buffer, tenantId: string, c: SsoSetti
   if (saved?.client_secret_enc && secretMoves(saved.issuer, c.issuer)) throw secretOriginChanged("clientSecret", "client secret", saved.issuer);
   const secret = c.clientSecret !== undefined ? encrypt(key, c.clientSecret) : null;
   const [r] = await sql<SsoRow[]>`
-    INSERT INTO sso_configs (tenant_id, enabled, issuer, client_id, client_secret_enc, allowed_domains, auto_provision_role)
-    VALUES (${tenantId}, ${c.enabled}, ${c.issuer}, ${c.clientId}, ${secret}, ${c.allowedDomains}, ${c.autoProvisionRole})
+    INSERT INTO sso_configs (tenant_id, enabled, issuer, client_id, client_secret_enc, allowed_domains, auto_provision_role, omits_email_verified_issuer)
+    VALUES (${tenantId}, ${c.enabled}, ${c.issuer}, ${c.clientId}, ${secret}, ${c.allowedDomains}, ${c.autoProvisionRole}, ${c.providerOmitsEmailVerified ? c.issuer : null})
     ON CONFLICT (tenant_id) DO UPDATE SET
       enabled = EXCLUDED.enabled, issuer = EXCLUDED.issuer, client_id = EXCLUDED.client_id,
       client_secret_enc = coalesce(EXCLUDED.client_secret_enc, sso_configs.client_secret_enc),
-      allowed_domains = EXCLUDED.allowed_domains, auto_provision_role = EXCLUDED.auto_provision_role, updated_at = now()
+      allowed_domains = EXCLUDED.allowed_domains, auto_provision_role = EXCLUDED.auto_provision_role,
+      omits_email_verified_issuer = ${c.providerOmitsEmailVerified === undefined ? sql`CASE WHEN sso_configs.omits_email_verified_issuer = EXCLUDED.issuer THEN EXCLUDED.issuer END` : sql`EXCLUDED.omits_email_verified_issuer`},
+      updated_at = now()
     RETURNING *`;
   return r!;
 }
@@ -290,7 +312,7 @@ export function ssoClientSecret(key: Buffer, r: SsoRow, log?: { warn: (obj: obje
 
 /** Tenants with SSO switched on (used to start a sign-in without naming the tenant). */
 export async function enabledSsoTenants(sql: Tx, limit = 2): Promise<string[]> {
-  return (await sql<{ tenant_id: string }[]>`SELECT s.tenant_id FROM sso_configs s JOIN tenants t ON t.id = s.tenant_id WHERE s.enabled AND t.status = 'active' ORDER BY s.tenant_id LIMIT ${limit}`).map((r) => r.tenant_id);
+  return (await sql<{ tenant_id: string }[]>`SELECT s.tenant_id FROM sso_configs s JOIN tenants t ON t.id = s.tenant_id WHERE s.enabled AND t.status = 'active' AND t.kind = 'customer' ORDER BY s.tenant_id LIMIT ${limit}`).map((r) => r.tenant_id);
 }
 
 // ------------------------------------------------------------------ sign-in
@@ -298,23 +320,33 @@ export async function enabledSsoTenants(sql: Tx, limit = 2): Promise<string[]> {
 export type LoginResult = { ok: true; user: UserRow } | { ok: false; reason: string };
 
 /**
- * Find (or provision) the console user for a verified identity:
+ * Find (or provision) the console user for a verified identity, with the single sign-on settings `sso` the sign-in
+ * ran with (saved again or switched off since: refused, to start over with the new ones):
  * 1. a user already linked to this issuer + subject;
  * 2. otherwise an invited user with the same verified e-mail, which gets linked;
  * 3. otherwise a new user, if the tenant auto-provisions and the domain is allowed.
+ * An address is verified when the provider says so (`emailVerified` true), or says nothing about it (null) and the
+ * settings say it never does (omitsEmailVerified).
  */
 export async function resolveLogin(
   sql: Sql,
   sso: SsoRow,
-  id: { issuer: string; subject: string; email: string | null; emailVerified: boolean; name: string | null },
+  id: { issuer: string; subject: string; email: string | null; emailVerified: boolean | null; name: string | null },
 ): Promise<LoginResult> {
   const domain = id.email?.split("@")[1] ?? "";
   const domainOk = sso.allowed_domains.length === 0 || sso.allowed_domains.includes(domain);
+  const verified = id.emailVerified === true || (id.emailVerified === null && omitsEmailVerified(sso));
   return sql.begin(async (tx) => {
+    // Held until the link is made: a save of the settings (switching them off included) waits for it, or this sees
+    // the save, or the removal, and stops.
+    const [now] = await tx<{ updated_at: Date }[]>`SELECT updated_at FROM sso_configs WHERE tenant_id = ${sso.tenant_id} FOR SHARE`;
+    if (!now || now.updated_at.getTime() !== sso.updated_at.getTime()) {
+      return { ok: false, reason: SSO_SETTINGS_CHANGED } as const;
+    }
     let [user] = await tx<UserRow[]>`
       SELECT * FROM console_users WHERE tenant_id = ${sso.tenant_id} AND oidc_issuer = ${id.issuer} AND oidc_subject = ${id.subject}`;
     if (!user) {
-      if (!id.email || !id.emailVerified) return { ok: false, reason: "your identity provider did not share a verified e-mail address" } as const;
+      if (!id.email || !verified) return { ok: false, reason: "your identity provider did not share a verified e-mail address" } as const;
       if (!domainOk) return { ok: false, reason: `sign-in is not allowed for ${domain}` } as const;
       [user] = await tx<UserRow[]>`
         UPDATE console_users SET oidc_issuer = ${id.issuer}, oidc_subject = ${id.subject}, updated_at = now()

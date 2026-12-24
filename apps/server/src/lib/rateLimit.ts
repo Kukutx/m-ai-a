@@ -72,6 +72,24 @@ export class RateLimiter {
     throw new ApiError(ErrorCode.RateLimited, "too many requests, slow down", { limit, windowSeconds }, retryAfter);
   }
 
+  /** How many more requests `hit` would let through now under `key`, 0 at the least; counts nothing. */
+  async left(key: string, limit: number, windowSeconds: number): Promise<number> {
+    const now = this.clock();
+    const span = windowSeconds * 1000;
+    const start = this.windowOf(windowSeconds, now);
+    const previous = new Date(start.getTime() - span);
+    const weight = 1 - (now - start.getTime()) / span;
+    const [r] = await this.sql<{ n: number }[]>`
+      SELECT coalesce(sum(CASE WHEN window_start = ${start} THEN count ELSE count * ${weight}::float8 END), 0)::float8 AS n
+      FROM rate_limits WHERE key = ${this.storedKey(key)} AND window_start IN (${previous}, ${start})`;
+    return Math.max(0, Math.floor(limit - r!.n));
+  }
+
+  /** Whether the last `windowSeconds` already hold `limit` requests under `key`; counts nothing. */
+  async full(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+    return (await this.left(key, limit, windowSeconds)) === 0;
+  }
+
   /**
    * Seconds until one more request fits, if none comes meanwhile: while this window's count leaves
    * room, until enough of the previous window has slid out; else into the next window, until
@@ -101,9 +119,9 @@ export class RateLimiter {
     if (!rows.length) throw this.limited(windowStart, windowSeconds, now, limit, message);
   }
 
-  /** Delete expired windows; called periodically. */
-  async sweep(): Promise<void> {
-    await this.sql`DELETE FROM rate_limits WHERE window_start < now() - interval '2 days'`;
+  /** Delete expired windows; called periodically, on `db` (maintenance passes its own connection). */
+  async sweep(db: Sql = this.sql): Promise<void> {
+    await db`DELETE FROM rate_limits WHERE window_start < now() - interval '2 days'`;
   }
 }
 

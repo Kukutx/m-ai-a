@@ -3,7 +3,7 @@
  * language, every demo site's knowledge answers its own evaluation questions, and
  * installing the gallery twice changes nothing.
  */
-import { AssistantInput } from "@m-ai-a/protocol";
+import { AssistantInput, WidgetInput } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -35,7 +35,7 @@ describe("assistant templates", () => {
         // unless a text has its own for operators who edit them in that language.
         expect(t.assistant.greeting).not.toBe(en[i]!.assistant.greeting);
         expect(t.name).not.toBe(en[i]!.name);
-        if (!TEMPLATES[i]!.text[locale].instructions) expect(t.assistant.instructions).toBe(en[i]!.assistant.instructions);
+        if (!TEMPLATES.find((d) => d.id === t.id)!.text[locale].instructions) expect(t.assistant.instructions).toBe(en[i]!.assistant.instructions);
       });
     }
     for (const locale of ["en", "it", "zh"] as const) {
@@ -49,6 +49,14 @@ describe("assistant templates", () => {
     }
   });
 
+  it("list what serves the public first, and what is written for the organization's own sector before the others", () => {
+    const ids = (sector?: "general" | "public") => listTemplates("it", sector).map((t) => t.id);
+    // Every template has its place: a new one is put in LISTED (templates/assistants.ts), not left at the end.
+    expect(ids()).toEqual(["customer-support", "public-services", "online-store", "education", "it-helpdesk", "hr-policies", "developer-docs"]);
+    expect(ids("general")).toEqual(ids());
+    expect(ids("public")).toEqual(["public-services", "customer-support", "online-store", "education", "it-helpdesk", "hr-policies", "developer-docs"]);
+  });
+
   it("sets up the public services template for an Italian municipality", () => {
     const pa = listTemplates("it").find((t) => t.id === "public-services")!;
     expect(pa.widget).toMatchObject({ preset: "institutional", defaultLocale: "it", helpCenter: true, attachments: false });
@@ -56,8 +64,40 @@ describe("assistant templates", () => {
     expect(pa.assistant.handoff.enabled).toBe(true);
     // AI Act art. 50: the disclaimer says the assistant uses AI.
     expect(pa.assistant.disclaimer).toMatch(/intelligenza artificiale/);
-    expect(pa.assistant.instructions).toMatch(/dai del tu/);
     expect(listTemplates("en").find((t) => t.id === "public-services")!.widget.defaultLocale).toBeUndefined();
+  });
+
+  it("a public body's template addresses visitors formally (Lei) in its setting and its instructions; the others keep each language's usual form (1.0.55)", () => {
+    for (const locale of ["en", "it", "zh"] as const)
+      for (const t of listTemplates(locale)) {
+        if (t.id !== "public-services") {
+          expect(t.assistant.style.address, t.id).toBeUndefined();
+          continue;
+        }
+        expect(t.assistant.style.address, locale).toBe("formal");
+        // A value the assistant API takes as it is.
+        expect(AssistantInput.parse({ name: t.name, ...t.assistant }).style.address).toBe("formal");
+      }
+    const words = listTemplates("it").find((t) => t.id === "public-services")!.assistant.instructions;
+    expect(words).toMatch(/dai del Lei\./);
+    expect(words).not.toMatch(/dai del tu/);
+  });
+
+  it("the public services template keeps conversations in the open tab only and asks at the close whether to keep them on the device; the other templates keep the general defaults", () => {
+    for (const locale of ["en", "it", "zh"] as const)
+      for (const t of listTemplates(locale)) {
+        if (t.id !== "public-services") {
+          expect(t.widget.features, t.id).toBeUndefined();
+          expect(t.widget.theme, t.id).toBeUndefined();
+          continue;
+        }
+        // Tab storage; kept on the device only where the visitor says yes, for the default days (1.0.56); a reopened chat
+        // starts a new one.
+        expect(t.widget.features).toEqual({ storage: "session", keep: true, keepAsk: true });
+        expect(t.widget.theme).toEqual({ resumeConversation: "new" });
+        // Values the widget API takes as they are.
+        expect(() => WidgetInput.parse({ assistantId: "ast_1", name: "Sito", allowedOrigins: [], theme: { ...t.widget.theme }, features: { ...t.widget.features } })).not.toThrow();
+      }
   });
 
   it("has one demo site per template, with knowledge behind every evaluation question", () => {
@@ -115,8 +155,18 @@ describe.skipIf(!DB)("demo gallery", () => {
     const res = await app.request("/v1/admin/assistant-templates?locale=it", { headers: { authorization: `Bearer ${adminKey}` } });
     expect(res.status).toBe(200);
     const list = await res.json();
-    expect(list.map((t: { id: string }) => t.id)).toEqual(TEMPLATES.map((t) => t.id));
-    expect(list[0].assistant.greeting).toBe(TEMPLATES[0]!.text.it.greeting);
+    expect(list.map((t: { id: string }) => t.id)).toEqual(listTemplates("it").map((t) => t.id));
+    expect(list[0].assistant.greeting).toBe(TEMPLATES.find((t) => t.id === list[0].id)!.text.it.greeting);
+    // A public body finds the template written for it first, once the organization's sector says so.
+    const settings = (body: unknown) => app.request("/v1/admin/settings", { method: "PATCH", headers: { authorization: `Bearer ${adminKey}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect((await settings({ sector: "public" })).status).toBe(200);
+    try {
+      const own = await (await app.request("/v1/admin/assistant-templates?locale=it", { headers: { authorization: `Bearer ${adminKey}` } })).json();
+      expect(own.map((t: { id: string }) => t.id)).toEqual(listTemplates("it", "public").map((t) => t.id));
+      expect(own[0].id).toBe("public-services");
+    } finally {
+      expect((await settings({ sector: "general" })).status).toBe(200);
+    }
     expect((await app.request("/v1/admin/assistant-templates?locale=xx", { headers: { authorization: `Bearer ${adminKey}` } })).status).toBe(400);
     expect((await app.request("/v1/admin/assistant-templates")).status).toBe(401);
   });
@@ -157,6 +207,13 @@ describe.skipIf(!DB)("demo gallery", () => {
     const def = TEMPLATES.find((t) => t.id === DEMO_SITES[1]!.template)!;
     expect(widget!.features).toMatchObject(def.widget);
     expect(new Set(TEMPLATES.map((t) => t.widget.helpCenter))).toEqual(new Set([true, false]));
+    // And its design preset where it has one: public services in the institutional look (1.0.55).
+    const pa = DEMO_SITES.findIndex((x) => x.template === "public-services");
+    const [paWidget] = await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[pa]!.widgetId}`;
+    expect(paWidget!.theme.preset).toBe("institutional");
+    expect((await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[1]!.widgetId}`)[0]!.theme.preset).toBe("default");
+    // New widgets: the AI tag beside the name, no notice (1.0.56), whatever the template.
+    expect((await sql<{ at: string }[]>`SELECT DISTINCT theme->>'aiNotice' AS at FROM widgets WHERE tenant_id = ${tenantId}`).map((r) => r.at)).toEqual(["off"]);
 
     // An operator's assistant with the same name and source is never taken over.
     await sql`UPDATE assistant_versions SET created_by = 'someone' WHERE assistant_id = ${first[2]!.assistantId}`;
@@ -204,6 +261,26 @@ describe.skipIf(!DB)("demo gallery", () => {
     const opts = { allowedOrigins: ["http://localhost:8787"], secretKey: "test-secret-key-0123456789abcdefghijkl", dailyTokenBudget: 1000 };
     const installed = await installDemoGallery(deps, tenantId, opts);
     expect(await galleryWidgets()).toEqual(installed.map((x) => x.widgetId));
+
+    // Each page in the colour its widget is saved with, so page and chat agree. A gallery installed before 1.0.55 (or
+    // recoloured in the console) keeps its widget's colour, on the widget and on the page: installing again changes neither.
+    const accents = async () => ((await (await createApp(s).request("/demo/sites.json")).json()) as { accent: string }[]).map((x) => x.accent);
+    expect(await accents()).toEqual(DEMO_SITES.map((x) => x.accent));
+    const pa = installed.findIndex((x) => x.lang === "it" && x.template === "public-services");
+    const paTheme = async () => (await sql<{ theme: { accentColor: string; preset: string } }[]>`SELECT theme FROM widgets WHERE id = ${installed[pa]!.widgetId}`)[0]!.theme;
+    const saved = await paTheme();
+    expect(saved).toMatchObject({ accentColor: DEMO_SITES[pa]!.accent, preset: "institutional" });
+    await sql`UPDATE widgets SET theme = theme || '{"accentColor":"#15803d","preset":"default"}'::jsonb WHERE id = ${installed[pa]!.widgetId}`;
+    try {
+      expect(await installDemoGallery(deps, tenantId, opts)).toEqual(installed);
+      expect(await paTheme()).toMatchObject({ accentColor: "#15803d", preset: "default" });
+      expect(await accents()).toEqual(DEMO_SITES.map((x, i) => (i === pa ? "#15803d" : x.accent)));
+      // A saved value that is not a colour never reaches the page: the site's own instead.
+      await sql`UPDATE widgets SET theme = theme || '{"accentColor":"red;x"}'::jsonb WHERE id = ${installed[pa]!.widgetId}`;
+      expect((await accents())[pa]).toBe(DEMO_SITES[pa]!.accent);
+    } finally {
+      await sql`UPDATE widgets SET theme = ${sql.json(saved as never)} WHERE id = ${installed[pa]!.widgetId}`;
+    }
 
     // Another organization's gallery is not this server's demo.
     const other = await createTenant(sql, "Other");
@@ -288,7 +365,8 @@ describe.skipIf(!DB)("demo gallery", () => {
     expect((await app.request("/demo/demo.js")).headers.get("content-type")).toMatch(/^text\/javascript/);
     // No inline script, which the rule would block: the page's script is its own file.
     const html = await (await app.request("/demo")).text();
-    expect(html.match(/<script\b[^>]*>/g)).toEqual(['<script src="/demo/demo.js">']);
+    expect(html).toContain('<script src="/demo/demo.js">');
+    expect(html.toLowerCase().split("<script")).toHaveLength(2);
   });
 
   it("serves the console with a rule that lets a form post to this server only", async () => {

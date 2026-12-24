@@ -2,9 +2,14 @@
 
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
+import { flushSync } from "react-dom"
+import { menuIcon } from "../../lib/menu-icon"
+import { footMoves } from "../../lib/menu-foot"
+import { keepMenu, menuFolded, watchMenuEdge } from "../../lib/menu-width"
+import { holdMenu, moveWithPage } from "../../lib/moving-menu"
+import { onlyOnce } from "../../lib/only-once"
 import { cn } from "../../lib/utils"
 import { kitText } from "../../i18n" // m-ai-a: the kit's few texts in the console's language
-import { PanelLeftIcon } from "lucide-react"
 import { Slot } from "radix-ui"
 
 import { useIsMobile } from "../../hooks/use-mobile"
@@ -22,13 +27,18 @@ import { Skeleton } from "./skeleton"
 import {
   Tooltip,
   TooltipContent,
-  TooltipProvider,
   TooltipTrigger,
 } from "./tooltip"
 
 // m-ai-a: the widths are tokens (--sidebar-width, --sidebar-width-icon, --sidebar-width-mobile in
-// packages/tokens/src/console.ts). The phone drawer is at most 85 % of the screen, so it can be closed by tapping
-// beside it even at 130 % text on a 320 px phone.
+// packages/tokens/src/console.ts); the person makes the menu narrower or wider and folds it to its icons (SidebarEdge,
+// SidebarFold). The phone drawer is at most 85 % of the screen, so it can be closed by tapping beside it even at 130 % text
+// on a 320 px phone.
+//
+// m-ai-a: the menu is one piece: the header, the pages and the footer follow one another, and nothing in it scrolls by
+// itself (shadcn scrolls the pages between the other two): one taller than the window moves with the page
+// (lib/moving-menu.ts). The phone's drawer scrolls, whole (SidebarScroll). Its measures (rows, gaps, text sizes, the account
+// card) are the classic console's, so both consoles have one menu; closer rows in a short window (short-menu:), as there.
 const SIDEBAR_WIDTH_MOBILE = "min(var(--sidebar-width-mobile), 85vw)"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
@@ -40,6 +50,10 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void
   isMobile: boolean
   toggleSidebar: () => void
+  /** m-ai-a: the menu's id, for what changes its width. */
+  menuId: string
+  /** m-ai-a: the name under which this browser keeps the menu's form and width, if it does. */
+  kept?: string
 }
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null)
@@ -54,6 +68,7 @@ function useSidebar() {
 }
 
 function SidebarProvider({
+  kept,
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
@@ -63,6 +78,11 @@ function SidebarProvider({
   ref,
   ...props
 }: React.ComponentProps<"div"> & {
+  /**
+   * m-ai-a: the name under which this browser keeps the menu, folded or open and how wide (lib/menu-width.ts; the app calls
+   * applyMenuWidth with it before the first paint). Without one nothing is read or written.
+   */
+  kept?: string
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -79,6 +99,20 @@ function SidebarProvider({
     [ref]
   )
   const [openMobile, setOpenMobile] = React.useState(false)
+  // m-ai-a: a phone's Back closes the drawer, where the browser tells the page of it, instead of leaving the page. Where it
+  // does not, the page changes and the drawer closes with it.
+  React.useEffect(() => {
+    if (!openMobile) return
+    const close = () => setOpenMobile(false)
+    window.addEventListener("popstate", close)
+    const { CloseWatcher: Watcher } = window as { CloseWatcher?: new () => { onclose: (() => void) | null; destroy: () => void } }
+    const back = Watcher && new Watcher()
+    if (back) back.onclose = close
+    return () => {
+      window.removeEventListener("popstate", close)
+      back?.destroy()
+    }
+  }, [openMobile])
   // m-ai-a: the drawer closes when the side menu takes its place (a tablet turned sideways), so turning the tablet back
   // does not open it by itself.
   React.useEffect(() => {
@@ -87,7 +121,8 @@ function SidebarProvider({
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
-  const [_open, _setOpen] = React.useState(defaultOpen)
+  const menuId = React.useId()
+  const [_open, _setOpen] = React.useState(() => (kept ? !menuFolded(kept) : defaultOpen))
   const open = openProp ?? _open
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
@@ -99,8 +134,9 @@ function SidebarProvider({
       }
 
       // m-ai-a: no cookie for the sidebar's state (the console's only cookie is its session). See DESIGN.md.
+      if (kept) keepMenu(kept, { rail: openState ? undefined : true })
     },
-    [setOpenProp, open]
+    [setOpenProp, open, kept]
   )
 
   // Helper to toggle the sidebar.
@@ -139,50 +175,54 @@ function SidebarProvider({
       openMobile,
       setOpenMobile,
       toggleSidebar,
+      menuId,
+      kept,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, menuId, kept]
   )
 
   return (
     <SidebarContext.Provider value={contextValue}>
-      <TooltipProvider delayDuration={0}>
-        <div
-          ref={setWrapper}
-          data-slot="sidebar-wrapper"
-          style={style}
-          className={cn(
-            "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
-            className
-          )}
-          {...props}
-        >
-          {children}
-        </div>
-      </TooltipProvider>
+      <div
+        ref={setWrapper}
+        data-slot="sidebar-wrapper"
+        style={style}
+        className={cn(
+          "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
+          className
+        )}
+        {...props}
+      >
+        {children}
+      </div>
     </SidebarContext.Provider>
   )
 }
 
 function Sidebar({
-  side = "left",
   variant = "sidebar",
   collapsible = "offcanvas",
   className,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
-  side?: "left" | "right"
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const { isMobile, state, openMobile, setOpenMobile, menuId } = useSidebar()
+  const menu = React.useRef<HTMLDivElement>(null)
+  React.useLayoutEffect(() => {
+    const el = menu.current
+    if (isMobile || !el) return
+    return moveWithPage(el)
+  }, [isMobile, collapsible])
 
   if (collapsible === "none") {
     return (
       <div
         data-slot="sidebar"
         className={cn(
-          "flex h-full w-(--sidebar-width) flex-col bg-sidebar text-sidebar-foreground",
+          "flex h-full w-(--sidebar-width) flex-col bg-(--menu-ground) text-sidebar-foreground",
           className
         )}
         {...props}
@@ -199,73 +239,146 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+          className="w-(--sidebar-width) bg-(--menu-ground) p-0 text-sidebar-foreground [&>button]:hidden"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
             } as React.CSSProperties
           }
-          side={side}
+          side="left"
+          onOpenAutoFocus={(event) => {
+            // m-ai-a: the keyboard starts at the page open now. (Radix passes over links and would start at the account.)
+            const here = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[aria-current="page"]')
+            if (!here) return
+            event.preventDefault()
+            here.focus()
+          }}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>{kitText("Menu")}</SheetTitle>
             <SheetDescription>{kitText("The pages of the console")}</SheetDescription>
           </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
+          <SidebarScroll>{children}</SidebarScroll>
         </SheetContent>
       </Sheet>
     )
   }
 
-  // m-ai-a: side-menu: (the tokens' breakpoint, as useIsMobile reads it) in place of shadcn's md:.
+  // m-ai-a: side-menu: (the tokens' breakpoint, as useIsMobile reads it) in place of shadcn's md:. The menu is in the page,
+  // in a column as tall as it, not fixed over it beside a gap; the column has the menu's ground and the line at its side.
+  // Folded to its icons (collapsible="icon") or open, its edge is pulled (SidebarEdge): --menu-now is where the edge is
+  // meanwhile, and what is in an open menu keeps the width it has when the edge rests.
+  // m-ai-a: the column is a landmark, named by the caller, so what is in the menu beside its list of pages, and its edge,
+  // have one too. It stands at the page's left: shadcn's `side` is not offered, as the edge is pulled from there.
   return (
-    <div
-      className="group peer hidden text-sidebar-foreground side-menu:block"
+    <aside
+      className={cn(
+        "menu-column group peer relative hidden w-[var(--menu-now,var(--sidebar-width))] shrink-0 bg-(--menu-ground) text-sidebar-foreground side-menu:flex motion-safe:transition-[width] motion-safe:duration-180 motion-safe:ease-out in-data-pulling:transition-none! data-[collapsible=icon]:w-[var(--menu-now,var(--sidebar-width-icon))] data-[collapsible=offcanvas]:hidden border-r"
+      )}
       data-state={state}
       data-collapsible={state === "collapsed" ? collapsible : ""}
       data-variant={variant}
-      data-side={side}
+      data-side="left"
       data-slot="sidebar"
+      {...props}
     >
-      {/* This is what handles the sidebar gap on desktop */}
       <div
-        data-slot="sidebar-gap"
-        className={cn(
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear",
-          "group-data-[collapsible=offcanvas]:w-0",
-          "group-data-[side=right]:rotate-180",
-          variant === "floating" || variant === "inset"
-            ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)"
-        )}
-      />
-      <div
+        ref={menu}
+        id={menuId}
         data-slot="sidebar-container"
+        data-sidebar="sidebar"
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear side-menu:flex",
-          side === "left"
-            ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
-            : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
-          // Adjust the padding for floating and inset variants.
-          variant === "floating" || variant === "inset"
-            ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4.5)))]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+          "z-10 flex w-full flex-col overflow-x-clip group-data-[state=expanded]:[&>*]:w-[calc(max(var(--menu-now,var(--sidebar-width)),var(--sidebar-least))-(--spacing(0.25)))]",
           className
         )}
-        {...props}
       >
-        <div
-          data-sidebar="sidebar"
-          data-slot="sidebar-inner"
-          className="flex h-full w-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm"
-        >
-          {children}
-        </div>
+        {children}
       </div>
+      {collapsible === "icon" ? <SidebarEdge /> : null}
+    </aside>
+  )
+}
+
+/**
+ * m-ai-a: the menu's edge, in place of shadcn's SidebarRail (a strip that only folds): it is pulled to make the menu narrower
+ * or wider and to fold it, and moved with the keyboard (lib/menu-width.ts).
+ */
+function SidebarEdge() {
+  const { open, setOpen, menuId, kept } = useSidebar()
+  const edge = React.useRef<HTMLDivElement>(null)
+  const now = React.useRef({ open, setOpen })
+  const watch = React.useRef<ReturnType<typeof watchMenuEdge> | null>(null)
+  React.useLayoutEffect(() => {
+    now.current = { open, setOpen }
+    watch.current?.say()
+  })
+  React.useLayoutEffect(() => {
+    watch.current = watchMenuEdge(edge.current!, {
+      key: kept,
+      folded: () => !now.current.open,
+      // At once: the edge is under the pointer, and its next step reads the menu's form.
+      turn: (folded) => flushSync(() => now.current.setOpen(!folded)),
+      words: () => kitText("Collapsed"),
+    })
+    watch.current.say()
+    return () => watch.current?.stop()
+  }, [kept])
+  return (
+    <div ref={edge} data-slot="sidebar-edge" className="menu-edge">
+      <div role="separator" tabIndex={0} aria-orientation="vertical" aria-controls={menuId} aria-label={kitText("Menu width")} />
     </div>
   )
 }
 
+const FoldIcon = menuIcon("fold")
+const UnfoldIcon = menuIcon("unfold")
+
+/** m-ai-a: the button that folds the menu to its icons and opens it again, as wide as a finger needs on a touch screen; nothing in the phone's drawer. */
+function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof SidebarMenuButton>, "tooltip" | "children">) {
+  const { open, isMobile, toggleSidebar, menuId } = useSidebar()
+  if (isMobile) return null
+  const name = open ? kitText("Collapse the menu") : kitText("Expand the menu")
+  const Icon = open ? FoldIcon : UnfoldIcon
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        type="button"
+        aria-label={name}
+        aria-expanded={open}
+        aria-controls={menuId}
+        tooltip={{ children: name, hidden: false }}
+        onClick={(event) => {
+          if (event.detail) onlyOnce(event)
+          toggleSidebar()
+        }}
+        {...props}
+        data-slot="sidebar-fold"
+        className={cn("w-auto group-data-[collapsible=icon]:w-full pointer-coarse:group-data-[state=expanded]:px-3.25", className)}
+      >
+        <Icon aria-hidden="true" />
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  )
+}
+
+/**
+ * m-ai-a: words of the menu that may take more than one line, the brand's and those of who is signed in. In the side menu they
+ * keep the lines they take at its usual width, so nothing under them moves as it is made narrower (styles.css). A parent
+ * says how much room they have there: --words-room.
+ */
+function SidebarWords({ children }: { children: string }) {
+  return (
+    <span data-slot="sidebar-words" data-text={children}>
+      <span>
+        <span>{children}</span>
+      </span>
+    </span>
+  )
+}
+
+const MenuIcon = menuIcon("menu")
+
+// m-ai-a: the classic console's three lines; on a touch screen as large as a finger needs.
 function SidebarTrigger({
   className,
   onClick,
@@ -279,41 +392,16 @@ function SidebarTrigger({
       data-slot="sidebar-trigger"
       variant="ghost"
       size="icon"
-      className={cn("size-7", className)}
+      className={cn("pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)", className)}
       onClick={(event) => {
         onClick?.(event)
         toggleSidebar()
       }}
       {...props}
     >
-      <PanelLeftIcon />
+      <MenuIcon className="size-4.5" />
       <span className="sr-only">{kitText("Open or close the menu")}</span>
     </Button>
-  )
-}
-
-function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
-  const { toggleSidebar } = useSidebar()
-
-  return (
-    <button
-      data-sidebar="rail"
-      data-slot="sidebar-rail"
-      aria-label={kitText("Open or close the menu")}
-      tabIndex={-1}
-      onClick={toggleSidebar}
-      title={kitText("Open or close the menu")}
-      className={cn(
-        "absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 hover:after:bg-sidebar-border sm:flex",
-        "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
-        "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
-        "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar",
-        "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
-        "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
-        className
-      )}
-      {...props}
-    />
   )
 }
 
@@ -354,22 +442,44 @@ function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-header"
       data-sidebar="header"
-      // m-ai-a: the designer's menu keeps 14 px from its sides and starts lower.
-      className={cn("flex flex-col gap-2 px-3.5 pt-5 pb-2", className)}
+      className={cn("flex shrink-0 flex-col gap-2 px-3 pt-3 pb-2 short-menu:pt-2 short-menu:pb-1", className)}
       {...props}
     />
   )
 }
 
-function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
+/** Takes the foot from one form of the menu to the other (lib/menu-foot.ts), the menu held in its place meanwhile. A class: only one is told just before the page changes. */
+class FootMoves extends React.Component<{ state: string; foot: React.RefObject<HTMLDivElement | null> }> {
+  moves = footMoves()
+  override getSnapshotBeforeUpdate(was: { state: string }) {
+    const { state, foot } = this.props
+    if (was.state === state || !foot.current) return null
+    holdMenu(foot.current.closest("[data-slot=sidebar]"))
+    return this.moves(foot.current)
+  }
+  override componentDidUpdate(_was: unknown, _state: unknown, go: (() => void) | null) {
+    go?.()
+  }
+  override render() {
+    return null
+  }
+}
+
+function SidebarFooter({ className, children, ...props }: Omit<React.ComponentProps<"div">, "ref">) {
+  const { state, isMobile } = useSidebar()
+  const foot = React.useRef<HTMLDivElement>(null)
   return (
+    // m-ai-a: after the pages; where there is room to spare it rests at the menu's foot.
     <div
+      ref={foot}
       data-slot="sidebar-footer"
       data-sidebar="footer"
-      // m-ai-a: the person's block at the foot, under a line.
-      className={cn("mx-3.5 flex flex-col gap-2 border-t border-sidebar-border pt-2.5 pb-3", className)}
+      className={cn("flex shrink-0 grow flex-col justify-end gap-2 px-2 pt-1 pb-2", className)}
       {...props}
-    />
+    >
+      {children}
+      {isMobile ? null : <FootMoves state={state} foot={foot} />}
+    </div>
   )
 }
 
@@ -392,12 +502,56 @@ function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-content"
       data-sidebar="content"
+      // m-ai-a: as tall as its pages (it does not scroll by itself).
+      className={cn("flex shrink-0 flex-col gap-2 pt-1 pb-2", className)}
+      {...props}
+    />
+  )
+}
+
+/** SidebarFooter's pb-2, in pixels. */
+const FOOT_BLANK = 8
+
+/**
+ * m-ai-a: the drawer's one box: the header, the pages and the footer. It scrolls while they are taller than it, whole: a
+ * soft shade at the bottom says that there is more than the blank under the footer (data-more).
+ */
+function SidebarScroll({ className, children, ...props }: React.ComponentProps<"div">) {
+  const box = React.useRef<HTMLDivElement>(null)
+  // Before the effects of what is inside, which may scroll it to the page open now.
+  React.useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const tell = () => {
+      const scrolls = el.scrollHeight > el.clientHeight + 1
+      el.toggleAttribute("data-scrolls", scrolls)
+      el.toggleAttribute("data-more", scrolls && el.scrollTop + el.clientHeight < el.scrollHeight - FOOT_BLANK - 1)
+    }
+    tell()
+    el.addEventListener("scroll", tell, { passive: true })
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(tell)
+    for (const part of [el, ...el.children]) watch?.observe(part)
+    return () => {
+      el.removeEventListener("scroll", tell)
+      watch?.disconnect()
+    }
+  }, [])
+  return (
+    <div
+      ref={box}
+      data-sidebar="sidebar"
       className={cn(
-        "flex min-h-0 flex-1 flex-col gap-2 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
+        "group/scroll quiet-scrollbar flex min-h-0 w-full grow flex-col bg-(--menu-ground) data-scrolls:overflow-x-hidden data-scrolls:overflow-y-auto",
         className
       )}
       {...props}
-    />
+    >
+      {children}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none sticky bottom-0 -mt-5 hidden h-5 shrink-0 bg-linear-to-b from-transparent to-(--menu-ground) group-data-more/scroll:block"
+      />
+    </div>
   )
 }
 
@@ -406,7 +560,11 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-group"
       data-sidebar="group"
-      className={cn("relative flex w-full min-w-0 flex-col px-3.5 py-0.5", className)}
+      // m-ai-a: folded, a group's name is a line over its icons.
+      className={cn(
+        "relative flex w-full min-w-0 flex-col gap-px px-2 not-first:mt-2 short-menu:not-first:mt-1.5 before:absolute before:inset-x-2 before:top-0 before:hidden before:border-t before:border-sidebar-border group-data-[collapsible=icon]:has-data-[sidebar=group-label]:before:block",
+        className
+      )}
       {...props}
     />
   )
@@ -424,9 +582,8 @@ function SidebarGroupLabel({
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
       className={cn(
-        // m-ai-a: section titles as small upper-case labels (the designer's 10 px #8EA3A5, 2.65:1, made readable).
-        "flex min-h-8 shrink-0 items-end rounded-md px-2.5 pt-2.5 pb-1.5 text-2xs font-semibold tracking-label text-muted-foreground uppercase ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-200 ease-linear focus-visible:ring-(length:--focus-width) [&>svg]:size-4 [&>svg]:shrink-0",
-        "group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0",
+        "flex h-[calc(1lh+--spacing(1))] shrink-0 items-end overflow-hidden rounded-md px-2.5 py-0.5 text-2xs leading-normal font-medium tracking-wide text-muted-foreground opacity-(--menu-words,1) ring-sidebar-ring outline-hidden motion-safe:transition-[height,margin,padding,opacity] motion-safe:duration-180 motion-safe:ease-out motion-safe:in-data-pulling:transition-[height,margin,padding]! focus-visible:ring-(length:--focus-width) [&>svg]:size-4 [&>svg]:shrink-0",
+        "group-data-[collapsible=icon]:mb-2 group-data-[collapsible=icon]:h-0 group-data-[collapsible=icon]:py-0 group-data-[collapsible=icon]:opacity-0",
         className
       )}
       {...props}
@@ -476,7 +633,7 @@ function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
     <ul
       data-slot="sidebar-menu"
       data-sidebar="menu"
-      className={cn("flex w-full min-w-0 flex-col gap-0.5", className)}
+      className={cn("flex w-full min-w-0 flex-col gap-px", className)}
       {...props}
     />
   )
@@ -494,20 +651,24 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 // m-ai-a: on a touch screen an entry is as tall as a finger needs (--target-touch), as phones' own drawers; folded to
-// its icon it keeps its size.
+// its icon it is as tall, and its name, which fades as the edge closes over it, stays for screen readers (shadcn's is a
+// square). A long name, or one with the person's own text spacing, goes on to a second line; the page open now has the
+// same weight as the others, so its name takes no more room.
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button pointer-coarse:min-h-(--target-touch) pointer-coarse:group-data-[collapsible=icon]:min-h-0 flex w-full items-center gap-2.75 overflow-hidden rounded-lg px-2.5 py-2 text-left text-sm font-medium ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-(length:--focus-width) active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-(image:--tint-fill) data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:[&>svg]:text-sidebar-primary data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4.25 [&>svg]:shrink-0 [&>svg]:text-icon",
+  "peer/menu-button pointer-coarse:min-h-(--target-touch) flex w-full items-center gap-2 rounded-lg px-2 py-1.25 text-left text-(length:--sidebar-text) leading-(--sidebar-leading) font-medium short-menu:py-1 ring-sidebar-ring outline-hidden group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:px-3 motion-safe:group-data-[collapsible=icon]:transition-[padding] motion-safe:group-data-[collapsible=icon]:duration-180 motion-safe:group-data-[collapsible=icon]:ease-out group-data-[collapsible=icon]:[&>span:last-child]:flex-[1_1_0] group-data-[collapsible=icon]:[&>span:last-child]:overflow-x-clip group-data-[collapsible=icon]:[&>span:last-child]:whitespace-nowrap group-data-[collapsible=icon]:[&>span:last-child]:opacity-0 hover:bg-(--menu-hover) hover:text-sidebar-accent-foreground hover:[&>svg]:text-sidebar-foreground focus-visible:ring-(length:--focus-width) active:bg-(--menu-hover) active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-(--menu-chosen) data-[active=true]:text-sidebar-primary data-[active=true]:[&>svg]:text-sidebar-primary data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>span:last-child]:min-w-0 [&>span:last-child]:wrap-break-word [&>span:last-child]:opacity-(--menu-words,1) motion-safe:[&>span:last-child]:transition-opacity motion-safe:[&>span:last-child]:duration-150 in-data-pulling:[&>span:last-child]:transition-none! [&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:text-icon",
   {
     variants: {
       variant: {
-        default: "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        default: "",
         outline:
           "bg-background ring-1 ring-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:ring-sidebar-accent",
+        // m-ai-a: who is signed in, at the menu's foot: a card of its own, as in the classic console; on the rail its picture.
+        card: "group/card gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:border-transparent! group-data-[collapsible=icon]:bg-transparent! group-data-[collapsible=icon]:shadow-none [&_[data-slot=avatar]]:ring-(--menu-hover) group-data-[collapsible=icon]:hover:[&_[data-slot=avatar]]:ring-5 group-data-[collapsible=icon]:data-[state=open]:[&_[data-slot=avatar]]:ring-5 group-data-[collapsible=icon]:[&>span:last-child]:h-0 group-data-[collapsible=icon]:[&>span:last-child]:content-center",
       },
       size: {
-        default: "h-8 text-sm",
-        sm: "h-7 text-xs",
-        lg: "h-12 text-sm group-data-[collapsible=icon]:p-0!",
+        default: "",
+        sm: "text-xs",
+        lg: "min-h-12 text-sm",
       },
     },
     defaultVariants: {
@@ -532,12 +693,14 @@ function SidebarMenuButton({
 } & VariantProps<typeof sidebarMenuButtonVariants>) {
   const Comp = asChild ? Slot.Root : "button"
   const { isMobile, state } = useSidebar()
+  const [over, setOver] = React.useState(false)
 
   const button = (
     <Comp
       data-slot="sidebar-menu-button"
       data-sidebar="menu-button"
       data-size={size}
+      data-variant={variant}
       data-active={isActive}
       className={cn(sidebarMenuButtonVariants({ variant, size }), className)}
       {...props}
@@ -548,21 +711,20 @@ function SidebarMenuButton({
     return button
   }
 
-  if (typeof tooltip === "string") {
-    tooltip = {
-      children: tooltip,
-    }
-  }
-
+  // m-ai-a: only while the menu is folded to its icons, unless it says otherwise (shadcn draws it hidden the rest of the
+  // time, and screen readers read it after the name); beside the menu, over the page; a line for each of the text's. One
+  // line is the entry's name, which they read already.
+  const tip: React.ComponentProps<typeof TooltipContent> = typeof tooltip === "string" ? { children: tooltip } : tooltip
+  const { children: words, hidden = state !== "collapsed" || isMobile, ...rest } = tip
+  const named = typeof words === "string" && !words.includes("\n")
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent
-        side="right"
-        align="center"
-        hidden={state !== "collapsed" || isMobile}
-        {...tooltip}
-      />
+    <Tooltip open={over && !hidden} onOpenChange={setOver}>
+      <TooltipTrigger asChild {...(named ? { "aria-describedby": undefined } : {})}>
+        {button}
+      </TooltipTrigger>
+      <TooltipContent side="right" align="center" sideOffset={12} {...rest}>
+        <span className="whitespace-pre-line">{words}</span>
+      </TooltipContent>
     </Tooltip>
   )
 }
@@ -610,10 +772,9 @@ function SidebarMenuBadge({
       className={cn(
         // m-ai-a: the counter of an entry (people waiting): a solid dot with its number.
         "pointer-events-none absolute right-1.5 flex h-5 min-w-5 items-center justify-center rounded-pill bg-count px-1.5 text-2xs font-semibold text-count-foreground tabular-nums select-none",
-        "peer-data-[size=sm]/menu-button:top-1",
-        "peer-data-[size=default]/menu-button:top-1.5",
-        "peer-data-[size=lg]/menu-button:top-2.5",
-        "group-data-[collapsible=icon]:hidden",
+        "inset-y-0 my-auto",
+        // m-ai-a: folded, at the icon's corner (shadcn hides it).
+        "group-data-[collapsible=icon]:-top-0.5 group-data-[collapsible=icon]:right-auto group-data-[collapsible=icon]:bottom-auto group-data-[collapsible=icon]:left-1/2 group-data-[collapsible=icon]:my-0 group-data-[collapsible=icon]:h-4 group-data-[collapsible=icon]:min-w-4 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:ring-2 group-data-[collapsible=icon]:ring-(--menu-ground)",
         className
       )}
       {...props}
@@ -723,6 +884,8 @@ function SidebarMenuSubButton({
 export {
   Sidebar,
   SidebarContent,
+  SidebarFold,
+  SidebarWords,
   SidebarFooter,
   SidebarGroup,
   SidebarGroupAction,
@@ -741,7 +904,6 @@ export {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
   SidebarProvider,
-  SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
   useSidebar,

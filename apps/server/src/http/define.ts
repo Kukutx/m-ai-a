@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { ErrorCode, isStorableText, PROTOCOL_VERSION, STORABLE_TEXT_HINT, type ConfirmAction, type OwnerAction } from "@m-ai-a/protocol";
-import { can, requireOwner, routePermission } from "../auth/permissions.js";
+import { ErrorCode, isStorableText, PROTOCOL_VERSION, STORABLE_TEXT_HINT, type ConfirmAction, type OwnerAction, type PlatformPermission } from "@m-ai-a/protocol";
+import { can, requireOwner, requirePlatform, routePermission } from "../auth/permissions.js";
 import { ApiError, badRequest, forbidden, unauthorized } from "../lib/errors.js";
 import type { AppEnv } from "./env.js";
 
@@ -14,7 +14,8 @@ export type Auth = "none" | "session" | "admin" | "platform";
 
 /**
  * A call that gives or widens a way in (ADR 0008): on a console session in the browser's cookie it is refused until the
- * person confirms again (POST /v1/admin/session/confirm). Requests in Authorization are never asked.
+ * person confirms again (POST /v1/admin/session/confirm). Requests in Authorization are never asked, except an operator's
+ * session on /v1/platform, which sends a current authenticator code in PLATFORM_CODE_HEADER.
  * - `always`: every call; route() takes the proof for this exact request before the handler, and gives it back if the
  *   call fails.
  * - `on-change`: only when the request gives or widens access (a raised role, passwords turned on or off); the handler
@@ -49,8 +50,13 @@ export interface RouteSpec<B extends z.ZodType | undefined, Q extends z.ZodType 
   unstorableCode?: ErrorCode;
   /** An owner-only action: other roles get 403 `owner_only`, even with the route's permission. */
   owner?: OwnerAction;
-  /** Confirming again on a console session in the browser's cookie (see ConfirmMark). */
+  /**
+   * Confirming again on a console session in the browser's cookie (see ConfirmMark); on a platform route, also an
+   * operator's session in Authorization, with a code in PLATFORM_CODE_HEADER (http/platformAuth.ts).
+   */
   confirm?: ConfirmMark;
+  /** A platform route (`auth: "platform"`): the platform permission it needs. One without it is refused to everyone. */
+  permission?: PlatformPermission;
 }
 
 type Infer<T> = T extends z.ZodType ? z.infer<T> : undefined;
@@ -65,6 +71,22 @@ const registry: RouteSpec<z.ZodType | undefined, z.ZodType | undefined>[] = [];
 /** A JSON media type (`application/json`, or a `+json` one), with or without parameters. */
 export const isJsonType = (type: string | null | undefined): boolean => /^application\/(?:[\w.-]+\+)?json\s*(?:;|$)/i.test(type ?? "");
 
+/** Media types an answer is written in piece by piece, as long as it lasts. */
+const STREAMED = new Set(["text/event-stream", "application/x-ndjson"]);
+
+/**
+ * For the pattern of a GET route as Hono knows it (`/v1/runs/:id/events`): the methods its path takes (`GET`, as an `Allow`
+ * header lists them) when the route declares a streamed answer, else null.
+ */
+export function streamedRoute(pattern: string | undefined): string | null {
+  const spec = registry.find((r) => r.method === "get" && honoPath(r.path) === pattern);
+  if (!spec || !STREAMED.has(spec.response.contentType ?? "")) return null;
+  return registry.filter((r) => r.path === spec.path).map((r) => r.method.toUpperCase()).join(", ");
+}
+
+/** A declared path in Hono's own notation: `{id}` is `:id`. */
+const honoPath = (path: string): string => path.replace(/\{(\w+)\}/g, ":$1");
+
 /** Every route declared with route(), for the tests that walk them. */
 export const routeRegistry = (): readonly RouteSpec<z.ZodType | undefined, z.ZodType | undefined>[] => registry;
 
@@ -74,16 +96,22 @@ export function route<B extends z.ZodType | undefined = undefined, Q extends z.Z
   handler: (c: Context<AppEnv>, input: Input<B, Q>) => Promise<Response> | Response,
 ): void {
   if (!registry.some((r) => r.method === spec.method && r.path === spec.path)) registry.push(spec);
-  const honoPath = spec.path.replace(/\{(\w+)\}/g, ":$1");
   const permission = spec.auth === "admin" ? routePermission(spec.method, spec.path) : null;
-  app.on(spec.method.toUpperCase(), honoPath, async (c) => {
+  app.on(spec.method.toUpperCase(), honoPath(spec.path), async (c) => {
     if (spec.auth === "admin") {
       const actor = c.get("actor");
-      if (!actor || !can(actor.role, permission)) {
+      // A caller with an allow-list (support access, the platform organization's own console) reaches nothing else.
+      if (actor?.allows && !actor.allows(spec.method, spec.path)) {
+        throw actor.type === "support"
+          ? forbidden("support access does not reach this", { reason: "support_scope" })
+          : forbidden("the platform organization's console does not reach this: use the platform API", { reason: "platform_route" });
+      }
+      if (!actor || !can(actor, permission)) {
         throw forbidden(`your role (${actor?.role ?? "none"}) does not allow this (needs ${permission})`, { permission, role: actor?.role ?? null });
       }
-      if (spec.owner) requireOwner(actor.role, spec.owner);
+      if (spec.owner) requireOwner(actor, spec.owner);
     }
+    if (spec.auth === "platform") requirePlatform(c.get("operator"), spec.permission);
     // Fail closed if a session route was mounted without the session middleware.
     if (spec.auth === "session" && !c.get("session")) throw unauthorized();
     // A marked call on a session in the cookie: its proof binds the request's JSON body (http/consoleSession.ts), so the
@@ -246,10 +274,10 @@ export function openApiDocument(baseUrl: string, version: string): Record<string
     const op: Record<string, unknown> = {
       tags: [r.tag],
       summary: r.summary,
-      ...(r.description || r.auth === "admin"
-        ? { description: [r.description, r.auth === "admin" ? requiredPermissionText(r.method, r.path, r.owner) : null, r.confirm ? confirmText(r.confirm) : null].filter(Boolean).join("\n\n") }
+      ...(r.description || r.auth === "admin" || r.auth === "platform"
+        ? { description: [r.description, r.auth === "admin" ? requiredPermissionText(r.method, r.path, r.owner) : null, r.auth === "platform" ? platformPermissionText(r.permission) : null, r.confirm ? confirmText(r.confirm, r.auth) : null].filter(Boolean).join("\n\n") }
         : {}),
-      ...(r.auth === "admin" ? { "x-permission": routePermission(r.method, r.path) } : {}),
+      ...(r.auth === "admin" ? { "x-permission": routePermission(r.method, r.path) } : r.auth === "platform" ? { "x-platform-permission": r.permission ?? null } : {}),
       ...(r.owner ? { "x-owner-only": true } : {}),
       ...(r.confirm ? { "x-confirm": r.confirm } : {}),
       operationId: `${r.method}${r.path.replace(/\/v1/, "").replace(/[{}]/g, "").replace(/[/-](\w)/g, (_, ch: string) => ch.toUpperCase())}`,
@@ -297,7 +325,13 @@ export function openApiDocument(baseUrl: string, version: string): Record<string
       securitySchemes: {
         sessionToken: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
         adminKey: { type: "http", scheme: "bearer", description: "Tenant admin key (ga_admin_..., every permission) or console session token (ga_cs_..., the user's role decides)" },
-        platformToken: { type: "http", scheme: "bearer", description: "PLATFORM_ADMIN_TOKEN of the installation (operators only; the platform API is off when it is unset)" },
+        platformToken: {
+          type: "http",
+          scheme: "bearer",
+          description:
+            "An operator's console session (ga_cs_..., a person of the platform organization with a second factor), a platform key (ga_platform_...) " +
+            "or the installation's PLATFORM_ADMIN_TOKEN (scripts). The platform API exists only when it is on (PLATFORM_API).",
+        },
       },
       schemas: {
         Error: {
@@ -321,9 +355,14 @@ export function openApiDocument(baseUrl: string, version: string): Record<string
   };
 }
 
-function confirmText(m: ConfirmMark): string {
+function confirmText(m: ConfirmMark, auth: Auth): string {
   const when = m.when === "always" ? "" : m.when === "on-change" ? " when it gives or widens access" : " with the proof in the body (a code when the person has an authenticator app)";
-  return `On a console session in the browser's cookie, confirm again first${when}: \`403 confirm_required\` (action \`${m.action}\`), then POST /v1/admin/session/confirm.`;
+  const cookie = `On a console session in the browser's cookie, confirm again first${when}: \`403 confirm_required\` (action \`${m.action}\`), then POST /v1/admin/session/confirm.`;
+  return auth === "platform" ? `${cookie} An operator's session in Authorization sends a current code of their authenticator app in \`x-m-ai-a-code\`.` : cookie;
+}
+
+function platformPermissionText(p: PlatformPermission | undefined): string {
+  return p ? `Requires the \`${p}\` platform permission.` : "Closed: no platform permission opens it.";
 }
 
 function requiredPermissionText(method: string, path: string, owner?: OwnerAction): string {

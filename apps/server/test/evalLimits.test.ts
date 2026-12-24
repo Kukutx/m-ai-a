@@ -130,6 +130,49 @@ describe.skipIf(!DB)("evaluation limits (postgres)", () => {
     expect(await admin("GET", `/eval-runs/${next.id}`, undefined, 200)).toMatchObject({ status: "completed", error: null });
   });
 
+  it("leaves a run cancelled as it starts as cancelled: nothing asked, no error", async () => {
+    const assistant = await admin("POST", "/assistants", { name: "Annullata", followUps: false, queryRewrite: false, guardrails: { moderation: false, promptInjection: false } }, 201);
+    const suite = await admin("POST", "/evals", { name: "Annullata", assistantId: assistant.id }, 201);
+    await admin("POST", `/evals/${suite.id}/cases`, { cases: [{ question: "Orari del Comune?" }] }, 201);
+    const run = await admin("POST", `/evals/${suite.id}/runs`, {}, 202);
+    const [job] = await sql<JobRow[]>`
+      UPDATE jobs SET status = 'running', attempts = 1, locked_at = now() WHERE type = 'run_eval' AND payload->>'runId' = ${run.id}
+      RETURNING id, tenant_id, type, payload, attempts`;
+    const warn = vi.spyOn(s.log, "warn");
+    let warned: unknown[] = [];
+    const other = createSql(DB!, 1);
+    try {
+      // The cancel (as the console's) is written as the run reads its row, and committed once the run waits to start.
+      let commit!: () => void;
+      const committing = new Promise<void>((r) => (commit = r));
+      let written!: () => void;
+      const isWritten = new Promise<void>((r) => (written = r));
+      const cancel = other.begin(async (tx) => {
+        await tx`UPDATE eval_runs SET status = 'cancelled', finished_at = now() WHERE id = ${run.id} AND status IN ('queued', 'running')`;
+        written();
+        await committing;
+      });
+      await isWritten;
+      const started = runEvalJob({ sql, models: s.models, log: s.log, limits: { concurrency: 1, caseTimeoutMs: 5000 } }, job!);
+      try {
+        for (let i = 0; !(await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'UPDATE eval_runs SET status = ''running''%'`).length; i++) {
+          if (i > 200) throw new Error("the run never waited for the cancel");
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      } finally {
+        commit();
+      }
+      await cancel;
+      await started;
+    } finally {
+      warned = warn.mock.calls.map((c) => c[1]);
+      warn.mockRestore();
+      await other.end({ timeout: 5 });
+    }
+    expect(await admin("GET", `/eval-runs/${run.id}`, undefined, 200)).toMatchObject({ status: "cancelled", completed: 0, error: null });
+    expect(warned).toEqual([]);
+  });
+
   /**
    * A run of three cases whose job this attempt claimed (attempt 1, its lock a few minutes old), with `meanwhile`
    * done as the second case is asked, which takes longer than a beat (10 s, on the clock the run reads).

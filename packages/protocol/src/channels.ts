@@ -53,6 +53,11 @@ export const ChannelField = z.object({
   hosts: z.array(z.string()).optional(),
   /** Used only while the `choice` field `field` holds `value` (1.0.52): a console shows it only then. */
   onlyWith: z.object({ field: z.string(), value: z.string() }).optional(),
+  /**
+   * Required while the field `field` holds `value`, or holds anything when `value` is absent (1.0.57), its default
+   * counting when it is empty: the server lists it as missing then, and a console says so while the form is typed.
+   */
+  neededWith: z.object({ field: z.string(), value: z.string().optional() }).optional(),
 });
 export type ChannelField = z.infer<typeof ChannelField>;
 
@@ -66,6 +71,16 @@ export const ChannelCapabilities = z.object({
   replyWindowHours: z.number().nullable(),
   /** Buttons one message may carry (0 = choices become numbered lines). */
   buttons: z.number().int(),
+  /**
+   * The longest label a button takes (WhatsApp's reply buttons: 20 characters); null or absent: any. Options that do not
+   * all fit, or are more than `buttons`, come as numbered lines (1.0.55).
+   */
+  buttonLabelMax: z.number().int().nullable().optional(),
+  /**
+   * The longest text in UTF-8 bytes, where the provider counts bytes and not characters (Instagram: 1,000); texts are
+   * split to fit both this and `maxText` (1.0.55). Null or absent: `maxText` only.
+   */
+  maxTextBytes: z.number().int().nullable().optional(),
   /** Outgoing messages per second for the whole connection, and per chat. */
   perSecond: z.number(),
   perChatPerSecond: z.number().nullable(),
@@ -75,6 +90,13 @@ export const ChannelCapabilities = z.object({
   simulate: z.boolean(),
   /** Whether the person sees that an answer is being written (Telegram's "typing…"), with the settings as saved. */
   typing: z.boolean(),
+  /**
+   * Whether a reply written after the reply window closed sends a message that reopens the chat (WhatsApp: an approved
+   * template, billed by the provider), with the settings as saved (1.0.55). Absent: false.
+   */
+  reopen: z.boolean().optional(),
+  /** Whether a photo or document the person sends can reach the person of the team handling the chat (1.0.55). Absent: false. */
+  media: z.boolean().optional(),
 });
 export type ChannelCapabilities = z.infer<typeof ChannelCapabilities>;
 
@@ -286,7 +308,7 @@ export const ConversationChannel = z.object({
 });
 export const ConversationChannelQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
-  cursor: z.string().regex(/^\d{1,19}$/).optional(),
+  cursor: z.string().max(64).optional(),
 });
 export type ConversationChannel = z.infer<typeof ConversationChannel>;
 

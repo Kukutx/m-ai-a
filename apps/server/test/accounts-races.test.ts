@@ -812,11 +812,14 @@ describe.skipIf(!DB)("console accounts across organizations and at the same mome
       await createUser(t.sql, t.tenantId, { email: "rotate.a@acme.example", name: null, role: "editor" }),
       await createUser(t.sql, t.tenantId, { email: "rotate.b@acme.example", name: null, role: "editor" }),
     ].sort((a, b) => (a!.id < b!.id ? -1 : 1));
-    // The lower id written last: a table scan meets the higher one first (checked, as it depends on where rows land).
     for (const u of [hi, lo]) await t.sql`UPDATE console_users SET totp_secret_enc = ${encrypt(t.s.secretsKey, newTotpSecret())} WHERE id = ${u!.id}`;
-    const scanned = async () => (await t.sql<{ id: string }[]>`SELECT id FROM console_users WHERE totp_secret_enc IS NOT NULL`).map((r) => r.id);
-    for (let i = 0; i < 5 && (await scanned())[0] !== hi!.id; i++) await t.sql`UPDATE console_users SET updated_at = now() WHERE id = ${lo!.id}`;
-    expect(await scanned()).toEqual([hi!.id, lo!.id]);
+    // The table written again with the higher ids first, so a scan of it meets the higher one first: where an update puts a
+    // row depends on the room the server has cleared meanwhile.
+    await t.sql`CREATE INDEX higher_first ON console_users (id DESC)`;
+    await t.sql`CLUSTER console_users USING higher_first`;
+    await t.sql`DROP INDEX higher_first`;
+    const scanned = (await t.sql<{ id: string }[]>`SELECT id FROM console_users WHERE totp_secret_enc IS NOT NULL`).map((r) => r.id);
+    expect(scanned).toEqual([hi!.id, lo!.id]);
     // Turning passwords off (or removing single sign-on) has taken the lower one and goes on to the higher one.
     let release!: () => void;
     const released = new Promise<void>((r) => (release = r));

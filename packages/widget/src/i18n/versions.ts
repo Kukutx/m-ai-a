@@ -2,7 +2,24 @@
 import type { PublicTextVersion, PublicWidgetConfig } from "@m-ai-a/protocol";
 
 /** Version fields that stand for a field of the saved theme of the same name. */
-const THEME = ["subtitle", "intro", "notice", "noticeUrl", "links", "suggestionsTitle", "linksTitle", "launcherLabel", "teaser", "privacyUrl"] as const;
+const THEME = [
+  "subtitle",
+  "intro",
+  "notice",
+  "noticeUrl",
+  "links",
+  "suggestionsTitle",
+  "linksTitle",
+  "launcherLabel",
+  "teaser",
+  "privacyUrl",
+  "keepAskQuestion",
+  "keepAskText",
+  "keepAskYes",
+  "keepAskNo",
+  "keepAskReplaces",
+  "humanNotice",
+] as const;
 
 /**
  * The config with its texts in `lang`: the main texts for the main language or a language without a version; else
@@ -29,6 +46,6 @@ export function localized(cfg: PublicWidgetConfig, lang: string): PublicWidgetCo
     theme,
     signInMessage: v.signInMessage ?? cfg.signInMessage,
     signInUrl: v.signInUrl ?? cfg.signInUrl,
-    ...(cfg.handoff ? { handoff: { ...cfg.handoff, label: v.handoffLabel ?? cfg.handoff.label } } : {}),
+    ...(cfg.handoff ? { handoff: { ...cfg.handoff, label: v.handoffLabel ?? cfg.handoff.label, urlLabel: v.handoffUrlLabel ?? cfg.handoff.urlLabel } } : {}),
   };
 }

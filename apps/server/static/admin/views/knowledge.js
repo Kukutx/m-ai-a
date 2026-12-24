@@ -1,9 +1,13 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask } from "../lib/ui.js";
-import { advanced, field, narrow, row, setHint } from "../lib/form.js";
+import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { cardColumns } from "../lib/columns.js";
+import { filterField } from "../lib/filters.js";
+import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
+import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
+import { installation, questionLanguages } from "../lib/languages.js";
 import { answersDialog } from "./answers.js";
 import { outboundProblem } from "./webhooks.js";
 
@@ -17,10 +21,8 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
-  // A row's actions, two sets (admin.css .row-wide/.row-narrow, as the other lists): in a wide card all of them as
-  // buttons, Delete behind «⋯»; in a narrow one (a tablet, a phone) the main one (Edit; for those who only read, the
-  // documents or the answers) and the rest under «⋯», Delete last, as GitHub's and Linear's lists, instead of a stack
-  // of buttons four high.
+  // A row's actions (lib/ui.js rowAction); Delete behind «⋯», asking first, as on Widgets and Conversations. In a narrow
+  // card (a tablet) Upload and Sync join it there (below).
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
     const syncing = s.status === "queued" || s.status === "running";
@@ -34,28 +36,31 @@ export async function knowledge(main) {
       await deleteItem(`/sources/${s.id}`);
       route();
     });
-    // Each action once, for a button (an event) or a menu item (its «⋯»).
-    const main = s.type === "answers" ? { label: tx("Answers"), run: () => answersDialog(s) } : s.type === "suggestions" ? null : { label: tx("Documents"), run: () => documentsDialog(s) };
-    const upload = s.type === "manual" && canEdit() ? { label: tx("Upload files"), run: () => uploadDialog(s) } : null;
-    const editIt = editable ? { label: tx("Edit"), run: (e) => edit(s)(e) } : null;
-    const syncIt = sync ? { label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
-    // Delete behind «⋯», asking first, as on Widgets and Conversations.
-    const del = canEdit() ? { label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
-    const button = (it, cls) => h("button", { class: `btn ${cls}`.trim(), type: "button", onclick: it.run, text: it.label, disabled: it.disabled });
+    const main =
+      s.type === "answers"
+        ? rowAction("answers", tx("Answers"), { onclick: () => answersDialog(s) })
+        : s.type === "suggestions"
+          ? null
+          : rowAction("document", tx("Documents"), { onclick: () => documentsDialog(s) });
+    const upload = s.type === "manual" && canEdit() ? { glyph: "upload", label: tx("Upload files"), run: () => uploadDialog(s) } : null;
+    const syncIt = sync ? { glyph: "refresh", label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
+    const del = canEdit() ? { glyph: "trash", label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
     // A menu item runs with its «⋯» as the button it was asked from.
-    const item = (it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) };
     const menu = (items, cls) => {
-      const box = rowMenu(tx("More actions for {0}", s.name), items.map(item));
+      const box = rowMenu(tx("More actions for {0}", s.name), items.map((it) => it && !it.disabled && { glyph: it.glyph, label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) }));
       box?.classList.add(cls);
       return box;
     };
-    const first = editIt ?? main;
-    const rest = menu([first === main ? null : main, upload, syncIt, del], "row-narrow-menu");
+    // The main action and Edit always; Upload and Sync beside them in a wide card, under «⋯» with Delete in a narrow
+    // one (a tablet: admin.css .row-wide, .row-narrow), so the row's buttons never push its columns past the card.
+    // What only some rows have comes first: the row ends at the right, so the others keep one column down the list.
     return [
-      ...[main, upload, editIt, syncIt].filter(Boolean).map((it) => button(it, "row-wide")),
+      upload ? rowAction(upload.glyph, upload.label, { class: "row-wide", onclick: upload.run }) : null,
+      syncIt ? rowAction(syncIt.glyph, syncIt.label, { class: "row-wide", onclick: syncIt.run, disabled: syncIt.disabled }) : null,
+      main,
+      editable ? rowAction("edit", tx("Edit"), { onclick: (e) => edit(s)(e) }) : null,
       del ? menu([del], "row-wide") : null,
-      // One box, so the two stay on one line in a narrow column.
-      first || rest ? h("span", { class: "row-narrow", style: "gap:6px;align-items:center" }, first ? button(first, "") : null, rest) : null,
+      menu([upload, syncIt, del], "row-narrow"),
     ];
   };
   const badge = (src) => {
@@ -65,6 +70,9 @@ export async function knowledge(main) {
     if (held) return h("span", { class: "badge warn", text: held });
     return h("span", { class: `badge ${s === "succeeded" ? "ok" : s === "failed" ? "bad" : s === "idle" ? "" : "warn"}`, text: SOURCE_STATUS[s] ?? s });
   };
+  // Test search and the search glossary side by side on a wide screen (lib/columns.js), the sources' list across the
+  // page above them: only these two cards go in columns.
+  const tools = h("div", {}, ...present(list.length ? await searchTester() : null, await glossaryCard()));
   main.append(...present(
     canEdit() ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => sourceForm(() => route()), text: tx("Add knowledge") })) : null,
     h(
@@ -73,7 +81,7 @@ export async function knowledge(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked fit" },
+            { class: "stacked fit ks-list" },
             headRow(tx("Source"), tx("Access"), tx("Status"), tx("Documents"), tx("Last update"), ""),
             h(
               "tbody",
@@ -81,7 +89,7 @@ export async function knowledge(main) {
               list.map((s) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": s.id },
                   h(
                     "td",
                     { "data-label": tx("Source") },
@@ -91,8 +99,8 @@ export async function knowledge(main) {
                     readsWithHeaders(s) && !canEditApi() ? h("div", { class: "muted small", text: tx("Only the Owner and Admin roles can change it.") }) : null,
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
-                  h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge", text: accessLabel(a) }))),
-                  h("td", { "data-label": tx("Status") }, badge(s), s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
+                  h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
+                  h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
                   h(
                     "td",
                     { "data-label": tx("Documents") },
@@ -109,10 +117,18 @@ export async function knowledge(main) {
           )
         : h("p", { class: "muted", text: tx("No knowledge yet. Add a website, a sitemap, or push documents through the API.") }),
     ),
-    list.length ? await searchTester() : null,
+    // The glossary is the organization's, with or without sources: a change typed before the last source is removed stays
+    // on screen.
+    tools.childElementCount ? tools : null,
   ));
-  if (list.some((s) => s.status === "queued" || s.status === "running")) refreshLater(() => route(), 3000);
+  cardColumns(tools);
+  if (list.some((s) => s.status === "queued" || s.status === "running")) {
+    redrawLater(3000);
+  }
 }
+
+/** Draws the page again after `ms`: not while the search glossary has unsaved changes or is saving, it would show the saved one instead. */
+const redrawLater = (ms) => refreshLater(() => (glossaryHeld() ? redrawLater(3000) : route()), ms);
 
 /**
  * Why the last sync of a crawled source read it only in part, and what to do (the source's `syncNotes`, and
@@ -416,7 +432,7 @@ function acceptShorterList(s) {
  * latest of another period, with a line that says which period it covers.
  */
 export async function topicsCard(days) {
-  const card = h("div", { class: "card", style: "margin-bottom:16px" });
+  const card = h("div", { class: "card" });
   const draw = async () => {
     const { items } = await api("GET", "/insights/topics").catch(() => ({ items: [] }));
     const latest = items[0];
@@ -439,11 +455,12 @@ export async function topicsCard(days) {
       h("div", { class: "top" }, h("h2", { text: tx("Topics") }), allowed("knowledge:write") ? start : running ? h("span", { class: "muted small", text: tx("Analyzing…") }) : null),
       helpLine(tx("Questions grouped by topic, the hardest first."), tx("Each group shows how it went, with the article to write or fix.")),
       // replaceChildren() would write a null as the text "null": nothing is spread instead.
+      // The newest thing to know comes first; the analysis under it is an earlier one.
+      ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
       ...(done && done.days !== days
         ? [h("p", { class: "small notice", text: plural(done.days, tx("This analysis covers 1 day, not the period chosen."), tx("This analysis covers {0} days, not the period chosen.", fmtNumber(done.days))) })]
         : []),
       done ? topicsTable(done) : h("p", { class: "muted", text: running ? tx("The first analysis is running…") : tx("No analysis yet.") }),
-      ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
     );
     if (running) setTimeout(() => card.isConnected && draw(), 3000);
   };
@@ -451,12 +468,40 @@ export async function topicsCard(days) {
   return card;
 }
 
+/**
+ * A suggested article's outline: its first two points, the rest behind «Show all» (aria-expanded, the focus staying on
+ * it), so one long article does not make its row many times taller than the others.
+ */
+function outline(points) {
+  const SHOWN = 2;
+  const items = points.map((o, i) => h("li", { text: o, hidden: i >= SHOWN }));
+  const list = h("ul", { class: "small" }, ...items);
+  const all = points.length > SHOWN
+    ? h("button", {
+        class: "link-btn small",
+        type: "button",
+        "aria-expanded": "false",
+        text: tx("Show all"),
+        onclick: (e) => {
+          const open = e.currentTarget.getAttribute("aria-expanded") !== "true";
+          items.slice(SHOWN).forEach((li) => (li.hidden = !open));
+          e.currentTarget.setAttribute("aria-expanded", String(open));
+          e.currentTarget.textContent = open ? tx("Show less") : tx("Show all");
+        },
+      })
+    : null;
+  return [list, all];
+}
+
 function topicsTable(r) {
   const pctOf = (x) => `${Math.round(x * 100)}%`;
+  // «Closest docs: A, B» in a line; on a phone the words before the colon are the label over the names (admin.css).
+  const closest = tx("Closest docs: {0}", "");
   return h(
     "div",
     {},
-    h("p", { class: "small muted", text: tx("{0} – {1} · {2} distinct questions · grouped {3}{4}", fmtDate(r.from), fmtDate(r.to), fmtNumber(r.questionCount), r.method === "model" ? tx("by the AI model") : tx("by shared words"), r.trigger === "schedule" ? tx(" · weekly digest") : "") }),
+    // A line of facts, not a text to read: the whole card's width, not 66ch (admin.css, from 1600 px).
+    h("p", { class: "small muted", style: "max-width:none", text: tx("{0} – {1} · {2} distinct questions · grouped {3}{4}", fmtDate(r.from), fmtDate(r.to), fmtNumber(r.questionCount), r.method === "model" ? tx("by the AI model") : tx("by shared words"), r.trigger === "schedule" ? tx(" · weekly digest") : "") }),
     r.summary?.leftOutQuestions
       ? h("p", {
           class: "small notice",
@@ -475,7 +520,7 @@ function topicsTable(r) {
       ? h(
           "table",
           // On phones each topic becomes a card, each value under its column's name.
-          { class: "stacked" },
+          { class: "stacked topics-table" },
           headRow(tx("Topic"), tx("Questions"), tx("Problems"), tx("Suggested article")),
           h(
             "tbody",
@@ -491,7 +536,7 @@ function topicsTable(r) {
                   t.name ? h("strong", { dir: "auto", text: t.name }) : h("strong", { class: "muted", text: tx("Group {0}", i + 1) }),
                   // Left out for roles that cannot read conversations.
                   t.examples.length ? h("div", { class: "small muted", dir: "auto", text: t.examples.slice(0, 3).map((e) => `“${e}”`).join(" · ") }) : null,
-                  t.relatedDocuments.length ? h("div", { class: "small", text: tx("Closest docs: {0}", t.relatedDocuments.map((d) => d.title).join(", ")) }) : null,
+                  t.relatedDocuments.length ? h("div", { class: "small", "data-label": closest.replace(/\s*[:：]\s*$/, "") }, h("span", { class: "said-wide", text: closest }), t.relatedDocuments.map((d) => d.title).join(", ")) : null,
                 ),
                 h("td", { "data-label": tx("Questions"), text: fmtNumber(t.questions) }),
                 h(
@@ -508,7 +553,7 @@ function topicsTable(r) {
                         "div",
                         { dir: "auto" },
                         h("strong", { text: `${t.suggestion.action === "update" ? tx("Update") : tx("Write")}: ${t.suggestion.title}` }),
-                        t.suggestion.outline.length ? h("ul", { class: "small" }, ...t.suggestion.outline.map((o) => h("li", { text: o }))) : null,
+                        t.suggestion.outline.length ? outline(t.suggestion.outline) : null,
                       )
                     : h("span", { class: "muted small", text: "—" }),
                 ),
@@ -528,7 +573,7 @@ async function searchTester() {
   // said in its label; the question's example stays as its placeholder.
   const pick = h("select", { name: "assistant" }, ...assistants.map((a) => h("option", { value: a.id, text: a.name })));
   const q = h("input", { type: "search", name: "q", required: true, placeholder: tx("e.g. What are the opening hours?") });
-  const groups = h("input", { name: "access", placeholder: "staff" });
+  const groups = h("input", { name: "access", placeholder: tx("e.g. {0}", "staff") });
   const out = h("div", { style: "margin-top:12px", "aria-live": "polite" });
   const run = (e) =>
     busySubmit(e, async () => {
@@ -553,6 +598,8 @@ async function searchTester() {
                     "li",
                     { dir: "auto" },
                     /^https?:\/\//i.test(x.url ?? "") ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer", text: x.title }) : h("strong", { text: x.title }),
+                    // Not in what the question's own words find: added by the search glossary (below), as answers get it.
+                    x.glossary ? h("div", { class: "small muted", text: tx("Found through the search glossary") }) : null,
                     h("div", { class: "small muted", text: x.snippet }),
                   ),
                 ),
@@ -565,7 +612,7 @@ async function searchTester() {
     });
   return h(
     "div",
-    { class: "card", style: "margin-top:16px" },
+    { class: "card" },
     h("h2", { text: tx("Test search") }),
     h("p", { class: "muted small", text: tx("The passages the assistant would read for this question.") }),
     h(
@@ -577,6 +624,181 @@ async function searchTester() {
     ),
     out,
   );
+}
+
+/** Search glossary limits, as the server's (MAX_GLOSSARY_GROUPS, MAX_GLOSSARY_TERMS, MAX_GLOSSARY_TERM, MAX_GLOSSARY_TERM_WORDS). */
+const GLOSSARY = { groups: 200, terms: 10, term: 80, words: 8, alternatives: 32 };
+/** Terms the server keeps once: the same in another case (NFKC, lower case); spellings with and without accents both stay. */
+const sameTerm = (t) => t.normalize("NFKC").toLowerCase();
+/** The server's refusals of a glossary, in the console's words (`n`: the row). */
+const GLOSSARY_REFUSED = {
+  glossary_term_empty: (n) => tx("Group {0}: each word or phrase needs a letter or a digit.", n),
+  glossary_term_words: (n) => tx("Group {0}: a phrase can have at most {1} words.", n, GLOSSARY.words),
+  glossary_group_short: (n) => tx("Group {0}: write two to {1} different words or phrases, one per line.", n, GLOSSARY.terms),
+  glossary_group_unsearchable: (n) => tx("Group {0}: add a word the search looks for: common words and single letters alone are not searched in pages.", n),
+  glossary_language_unknown: (n) => tx("Group {0}: choose a language from the list.", n),
+};
+/**
+ * Whether the glossary on screen has unsaved changes or is being saved: the page waits to redraw itself meanwhile. A
+ * redraw that runs anyway (Sync, one already under way) keeps the card as it is (data-keep, admin.js keepUnsaved).
+ */
+const glossaryHeld = () => {
+  const form = document.querySelector('section.page:not(.pending) [data-keep="search-glossary"] form');
+  return !!(form?.dataset.dirty || form?.dataset.saving);
+};
+
+/**
+ * The organization's search glossary (1.0.55): one group of words or phrases that mean the same per row, one per line,
+ * for the search of every assistant. Read-only roles see it; those who write the knowledge change it. A save names the
+ * revision it started from: when someone saved meanwhile, the person is asked first, with their rows kept.
+ */
+async function glossaryCard() {
+  const [saved] = await Promise.all([api("GET", "/search-glossary"), installation()]);
+  const edit = canEdit();
+  if (!edit && !saved.groups.length) return null;
+  const base = { revision: saved.revision };
+  const languages = questionLanguages();
+  const rows = h("div", { class: "stack", style: "gap:8px" });
+  const numbered = () =>
+    [...rows.children].forEach((row, i) => {
+      row.querySelector("textarea").setAttribute("aria-label", tx("Group {0}: words or phrases that mean the same, one per line", i + 1));
+      row.querySelector("select").setAttribute("aria-label", tx("Group {0}: questions in", i + 1));
+      row.querySelector("button")?.setAttribute("aria-label", tx("Remove group {0}", i + 1));
+    });
+  const addRow = (g = { terms: [], language: null }) => {
+    const terms = h("textarea", { rows: Math.max(2, Math.min(g.terms.length, 5)), placeholder: tx("e.g. waste collection\nrefuse collection"), style: "flex:1;min-width:220px", readonly: !edit, "data-optional-unmarked": "a group left empty is left out when saving" });
+    terms.value = g.terms.join("\n");
+    const known = languages.some(([code]) => code === g.language);
+    const language = h(
+      "select",
+      { disabled: !edit },
+      h("option", { value: "", text: tx("Every language") }),
+      ...languages.map(([code, name]) => h("option", { value: code, text: name, selected: g.language === code })),
+      g.language && !known ? h("option", { value: g.language, text: g.language, selected: true }) : null,
+    );
+    const row = h(
+      "div",
+      { class: "row glossary-row", style: "align-items:flex-start" },
+      terms,
+      language,
+      edit
+        ? h("button", {
+            class: "btn",
+            type: "button",
+            text: tx("Remove"),
+            onclick: () => {
+              const next = row.nextElementSibling ?? row.previousElementSibling;
+              row.remove();
+              numbered();
+              // A removed row is a change to save, like typing (see guardUnsaved).
+              rows.dispatchEvent(new Event("change", { bubbles: true }));
+              (next?.querySelector("textarea") ?? addButton)?.focus();
+            },
+          })
+        : null,
+    );
+    rows.append(row);
+    numbered();
+    return terms;
+  };
+  const draw = (groups) => {
+    rows.replaceChildren();
+    for (const g of groups) addRow(g);
+    if (!groups.length && edit) addRow();
+  };
+  draw(saved.groups);
+  const msg = h("div", { "aria-live": "polite" });
+  /** The rows as groups, or the first mistake in the console's words. */
+  const read = () => {
+    const groups = [];
+    for (const [i, row] of [...rows.children].entries()) {
+      const input = row.querySelector("textarea");
+      const terms = input.value.split("\n").map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+      if (!terms.length) continue;
+      const long = terms.find((t) => t.length > GLOSSARY.term);
+      if (long) return { error: tx("Group {0}: “{1}” is longer than {2} characters.", i + 1, long, GLOSSARY.term), input };
+      if (terms.some((t) => !/[\p{L}\p{N}]/u.test(t))) return { error: GLOSSARY_REFUSED.glossary_term_empty(i + 1), input };
+      if (terms.some((t) => (t.match(/[\p{L}\p{N}]+/gu) ?? []).length > GLOSSARY.words)) return { error: GLOSSARY_REFUSED.glossary_term_words(i + 1), input };
+      const distinct = new Set(terms.map(sameTerm)).size;
+      if (distinct < 2 || distinct > GLOSSARY.terms) return { error: GLOSSARY_REFUSED.glossary_group_short(i + 1), input };
+      groups.push({ terms, language: row.querySelector("select").value || null });
+    }
+    if (groups.length > GLOSSARY.groups) return { error: tx("At most {0} groups.", GLOSSARY.groups) };
+    return { groups };
+  };
+  const addButton = edit ? h("button", { class: "btn", type: "button", text: tx("Add group"), onclick: () => addRow().focus() }) : null;
+  const controls = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0" }, rows, edit ? h("div", { class: "row", style: "margin-top:8px" }, addButton) : null);
+  const form = h(
+    "form",
+    {
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          const r = read();
+          if (r.error) {
+            msg.replaceChildren(notice(r.error, true));
+            r.input?.focus();
+            return;
+          }
+          // Nothing changes while the save runs: what it sends is what the rows show.
+          form.dataset.saving = "1";
+          controls.disabled = true;
+          try {
+            const now = await savedMeanwhile(
+              "PUT",
+              "/search-glossary",
+              { groups: r.groups },
+              base,
+              {
+                ask: tx("Someone saved the search glossary since this page showed it. Save yours anyway? It replaces theirs."),
+                notSaved: tx("Not saved: your rows are still here. To see the other changes, copy yours and open Knowledge again."),
+              },
+              msg,
+            );
+            if (now) {
+              draw(now.groups);
+              card.dataset.revision = String(base.revision);
+              done();
+              bar?.saved();
+              // A term in groups with more other terms than one search looks for: some are left out, the same each time.
+              const crowded = (now.crowded ?? []).map((c) =>
+                notice(tx("“{0}” brings {1} other terms across its groups, and a question with it searches only {2} of them. Remove some, or move them to groups without it.", c.term, c.alternatives, GLOSSARY.alternatives)),
+              );
+              msg.replaceChildren(notice(tx("Saved. The next question uses it.")), ...crowded);
+            }
+          } catch (err) {
+            const refused = GLOSSARY_REFUSED[err?.details?.reason];
+            msg.replaceChildren(refused && Number.isInteger(err.details.group) ? notice(refused(err.details.group + 1), true) : errorNotice(err, form));
+          } finally {
+            controls.disabled = false;
+            delete form.dataset.saving;
+          }
+        }),
+    },
+    controls,
+  );
+  // Saved as every page form is: the save's state beside Save, in view at the bottom while there is something to save
+  // (lib/form.js saveBar); what the save answers above it.
+  const bar = edit ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : null;
+  form.append(bar ? bar.el : msg);
+  const done = guardUnsaved(form);
+  const card = h(
+    "div",
+    { class: "card", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
+    h("h2", { text: tx("Search glossary") }),
+    helpLine(
+      tx("Words visitors use and the words on your pages for the same thing: one per line."),
+      tx("One group per box, one word or phrase per line. Only names of the same office or service, never another office or a whole other area. A question with one of them also finds the pages that use another, for every assistant. Whole words, in any case; write them as your pages spell them (the search also tries them without accents). A phrase matches its words in that order. Common words and single letters alone (such as IT) are recognised in questions but not searched in pages. Check the result with Test search above."),
+    ),
+    form,
+  );
+  return card;
+}
+
+/** The last update under a source's status, in a narrow card on a tablet or a small laptop (admin.css .ks-when), where
+ *  its own column is left out; the date keeps one line, as in that column. */
+function lastUpdate(at) {
+  const [before, after = ""] = tx("Last update: {0}", "\u0001").split("\u0001");
+  return h("div", { class: "small muted ks-when" }, before, h("span", { style: "white-space:nowrap", text: fmtDate(at) }), after);
 }
 
 /** Sources filled from the console or the API, never crawled. */
@@ -785,11 +1007,12 @@ function sourceForm(done) {
     more,
     apiBox.test,
     feedBox.test,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") }), { msg }),
   );
   guardUnsaved(form);
-  const dlg = modal(tx("Add knowledge"), form);
+  // Adding and editing a source open at one size, whatever its type: the type chosen here can be an API, whose fields
+  // go two to a row, and the same source does not change shape between Add and Edit.
+  const dlg = modal(tx("Add knowledge"), form, { wide: true });
 }
 
 const SYNC_OPTIONS = [[0, tx("Only when I click Sync")], [6, tx("Every 6 hours")], [24, tx("Daily")], [168, tx("Weekly")]];
@@ -832,12 +1055,14 @@ function sourceEdit(s) {
         busySubmit(e, async () => {
           msg.replaceChildren();
           try {
-            const body = { name: f.name.value.trim(), description: f.description.value.trim() || null, access: access ? access.tags() : s.access };
+            // A feed shows no description: one it holds is left as it is, not sent back from a field nobody sees.
+            const body = { name: f.name.value.trim(), ...(s.type === "suggestions" ? {} : { description: f.description.value.trim() || null }), access: access ? access.tags() : s.access };
             if (crawled) Object.assign(body, { url: f.url.value.trim(), maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
             if (apiBox) body[s.type === "suggestions" ? "feed" : "config"] = apiBox.value();
             if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this source meanwhile. Replace their version with yours? To see their changes, close this window and open the source again."), notSaved: tx("Not saved. To see their changes, close this window and open the source again.") }, msg))) return;
             dlg.close();
             route();
+            toast(tx("Source “{0}” saved at {1}.", body.name, clock()));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -853,11 +1078,11 @@ function sourceEdit(s) {
     // an API's or a feed's own folded settings follow, and its test comes last, when all is filled in.
     crawled ? advanced(sizing, apiBox?.more) : null,
     apiBox?.test,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
   );
   guardUnsaved(form);
-  const dlg = modal(tx("Edit {0}", s.name), form, apiBox ? { wide: true } : undefined);
+  // The size of «Add knowledge», for every type.
+  const dlg = modal(tx("Edit {0}", s.name), form, { wide: true });
 }
 
 const BODY_FORMATS = [["text", tx("Plain text")], ["markdown", tx("Markdown")], ["html", tx("HTML")]];
@@ -931,7 +1156,7 @@ function apiSettings(s, currentUrl) {
     bodyFormat: select(BODY_FORMATS, c.bodyFormat ?? "text", "config.bodyFormat"),
     dateOrder: select(DATE_ORDERS, c.dateOrder ?? "dmy", "config.dateOrder"),
     template: h("textarea", { name: "config.template", class: "mono", rows: 3, value: c.template ?? "", placeholder: tx("e.g. {0}", "# {{title}}\n\n{{body}}") }),
-    urlTemplate: h("input", { name: "config.urlTemplate", class: "mono", value: c.urlTemplate ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news/{{id}}") }),
+    urlTemplate: h("input", { name: "config.urlTemplate", class: "mono", value: c.urlTemplate ?? "", placeholder: "" }),
     pagination: select(PAGINATION, p.type, "config.pagination.type"),
     // Empty: the server sends the parameter by the name its placeholder shows.
     param: h("input", { name: "config.pagination.param", class: "mono", value: p.param ?? "", "data-placeholder": "default" }),
@@ -1038,7 +1263,7 @@ function apiSettings(s, currentUrl) {
       f.dateOrder,
       tx("How a date with the year last is read, e.g. 05/01/2026. ISO dates (2026-01-05) and Unix times are read either way. A date inside other text (Thu, 01/15/2026 - 11:40) is read when it is the only one there."),
     ),
-    row(field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address."))),
+    row(field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address, e.g. {0}", "https://example.com/news/{{id}}"))),
     field(tx("Document template (optional)"), f.template, tx("The document text, with {{field}} placeholders (dotted paths allowed); {{field|url}} reads a field as a link, without HTML. Empty: the title, then the content fields.")),
     field(tx("Pagination"), f.pagination),
     paramField,
@@ -1165,7 +1390,7 @@ function feedSettings(s, currentUrl) {
     "div",
     { class: "ks-more", style: "display:contents" },
     row(field(tx("Language field (optional)"), f.language), field(tx("Language of items without one (optional)"), f.fallback, tx("Empty: the installation's language."))),
-    row(field(tx("Rank field (optional)"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
+    row(field(tx("Rank field (optional)"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page that should answer the question: the check of the sources notes whether the answer quotes it."))),
     row(field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response (optional)"), f.nextPath, tx("Empty: one request."))),
   );
   const test = h("div", { class: "ks-test", style: "display:grid;gap:var(--space-3)" }, h("div", { class: "row" }, testBtn), out);
@@ -1208,25 +1433,83 @@ function uploadProblem(r) {
       // The limits themselves (`pageLimits`) are in the server's words under Technical details.
       if (r.pageLimits) return tx("The file has too much content to read whole: split it into smaller files.");
       return r.limit ? tx("The file is too large (at most {0}).", fmtBytes(r.limit)) : tx("The file is too large.");
+    case "busy":
+      return tx("The server is busy. Try again in a moment.");
     default:
       return null;
   }
 }
 
+/** What one upload may carry (POST /sources/{id}/files): files, bytes in all, and bytes of one file. */
+const MB = 1024 * 1024;
+const FILES_AT_ONCE = 25;
+const BYTES_AT_ONCE = 100 * MB;
+const FILE_BYTES = 20 * MB;
+
 function uploadDialog(s) {
   const input = h("input", { type: "file", multiple: true, accept: ".pdf,.docx,.md,.markdown,.txt,.html,.htm,.csv,.json" });
-  const out = h("div", { "aria-live": "polite" });
+  // What Upload does not send, said under the field with the focus on it, as any refused control (lib/ui.js, "invalid").
+  const wrongWith = (files) => {
+    const n = files.length;
+    const large = files.filter((f) => f.size > FILE_BYTES).map((f) => f.name);
+    const all = files.reduce((sum, f) => sum + f.size, 0);
+    if (!n || n > FILES_AT_ONCE) return !n ? tx("Choose one or more files.") : tx("At most {0} files at a time: {1} are chosen.", FILES_AT_ONCE, fmtNumber(n));
+    if (large.length) return tx("Files over {0} are not accepted: {1}", fmtBytes(FILE_BYTES), large.slice(0, 3).join(", ") + (large.length > 3 ? ", …" : ""));
+    // Rounded up: never «at most 100 MB: 100 MB are chosen».
+    return all > BYTES_AT_ONCE ? tx("At most {0} at a time: the files chosen are {1} in all.", fmtBytes(BYTES_AT_ONCE), fmtBytes(Math.ceil(all / MB) * MB)) : "";
+  };
+  const checkFiles = () => input.setCustomValidity?.(wrongWith([...(input.files ?? [])]));
+  checkFiles();
+  input.addEventListener("change", () => {
+    checkFiles();
+    if (!input.files.length) return;
+    // Too many or too large: said as soon as they are chosen, once this same event has taken the mark of the choice before.
+    setTimeout(() => {
+      if (input.validity.valid) return;
+      markField(input, input.validationMessage);
+      announce(input.validationMessage);
+    });
+  });
+  // The files with their results in the body, under the field; the foot says only how it went, or what failed.
+  const out = h("div");
+  const msg = h("div", { "aria-live": "polite" });
+  // The upload running now. The window may be closed meanwhile: it goes on, and a message on the page says how it went.
+  let reading = false;
+  const foot = formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") }), { msg });
   const form = h(
     "form",
     {
       onsubmit: (e) =>
         busySubmit(e, async () => {
-          if (!input.files.length) return;
           const fd = new FormData();
           for (const file of input.files) fd.append("file", file);
-          out.replaceChildren(h("p", { class: "muted", text: plural(input.files.length, tx("Reading {0} file…", input.files.length), tx("Reading {0} files…", input.files.length)) }));
+          reading = true;
+          // The files are sent: from here the button at the foot takes nothing back, it closes the window, also while they
+          // are read (data-reads: not held off as what changes the form).
+          const leave = foot.querySelector(".btn:not(.primary)");
+          leave.textContent = tx("Close");
+          leave.dataset.reads = "";
+          out.replaceChildren();
+          msg.replaceChildren(
+            h("p", { class: "muted", text: plural(input.files.length, tx("Reading {0} file…", input.files.length), tx("Reading {0} files…", input.files.length)) }),
+            h("p", { class: "muted small", text: tx("This window can be closed; keep the console open until the reading ends.") }),
+          );
           try {
             const { results } = await api("POST", `/sources/${s.id}/files`, fd);
+            const read = results.filter((r) => !r.error).length;
+            const left = results.length - read;
+            msg.replaceChildren(
+              !left
+                ? notice(plural(read, tx("1 file read."), tx("{0} files read.", read)))
+                : notice(
+                    !read
+                      ? tx("No file was read: the list above says why.")
+                      : left === 1
+                        ? plural(read, tx("1 of {0} files read: the list above says why the other one was not.", results.length), tx("{0} of {1} files read: the list above says why the other one was not.", read, results.length))
+                        : plural(read, tx("1 of {0} files read: the list above says why the others were not.", results.length), tx("{0} of {1} files read: the list above says why the others were not.", read, results.length)),
+                    true,
+                  ),
+            );
             out.replaceChildren(
               h(
                 "table",
@@ -1254,17 +1537,36 @@ function uploadDialog(s) {
                 ),
               ),
             );
+            if (!dlg.open) closedMeanwhile(read, results.length);
           } catch (err) {
-            out.replaceChildren(errorNotice(err));
+            if (dlg.open) msg.replaceChildren(errorNotice(err));
+            else toast(tx("Upload to “{0}” failed: {1}", s.name, errorText(err)), { tone: "warn", until: "closed" });
+          } finally {
+            reading = false;
           }
         }),
     },
-    field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.")),
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
+    field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON: at most {0} files and {1} at a time, up to {2} each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.", FILES_AT_ONCE, fmtBytes(BYTES_AT_ONCE), fmtBytes(FILE_BYTES))),
     out,
+    foot,
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
-  dlg.addEventListener("close", () => route());
+  dlg.addEventListener("close", () => {
+    if (reading) toast(tx("The upload to “{0}” goes on: a message will say how it went.", s.name), { tone: "info" });
+    route();
+  });
+  /**
+   * Read with this window closed: how it went, and the list counts the files again. The files not read are one press away,
+   * and nowhere else: that message stays until it is closed; that all were read, until the page has been in front.
+   */
+  const closedMeanwhile = (read, all) => {
+    toast(plural(all, tx("Upload to “{0}”: {1} of 1 file read.", s.name, read), tx("Upload to “{0}”: {1} of {2} files read.", s.name, read, all)), {
+      tone: read < all ? "warn" : "ok",
+      until: read < all ? "closed" : "seen",
+      action: read < all ? { label: tx("See the results"), run: () => modal(tx("Upload to {0}", s.name), h("div", { style: "display:grid;gap:1rem" }, out, msg), { wide: true }) } : null,
+    });
+    if (/^#\/knowledge\b/.test(location.hash)) redrawLater(300);
+  };
 }
 
 
@@ -1277,11 +1579,11 @@ async function documentsDialog(s) {
   // As listed on the page (it may be older than the documents); and whether the server has more.
   let total = s.documentCount ?? 0;
   let more = false;
-  const filter = h("input", { type: "search", placeholder: tx("Filter by title"), "aria-label": tx("Filter by title"), style: "max-width:320px" });
-  const filterRow = h("div", { class: "row", style: "margin-bottom:8px" }, filter);
+  const filter = h("input", { type: "search", placeholder: tx("Filter by title"), style: "max-width:320px" });
+  const filterRow = h("div", { class: "row filters", style: "margin-bottom:8px" }, filterField(tx("Filter by title"), filter, { short: true }));
   const count = h("p", { class: "small muted", "aria-live": "polite" });
   const rows = h("tbody");
-  const table = h("table", {}, headRow(tx("Title"), tx("Passages"), tx("Updated"), canEdit() ? "" : []), rows);
+  const table = h("table", { class: "stacked" }, headRow(tx("Title"), tx("Passages"), tx("Updated"), canEdit() ? "" : []), rows);
   const empty = h("p", { class: "muted", text: tx("No documents.") });
   const moreBtn = h("button", { class: "btn", type: "button", text: tx("Show more") });
   const draw = () => {
@@ -1302,18 +1604,16 @@ async function documentsDialog(s) {
   const docRow = (d) =>
     h(
       "tr",
-      {},
+      { "data-id": d.id },
       h("td", { dir: "auto" }, d.url ? h("a", { href: d.url, target: "_blank", rel: "noopener noreferrer", text: d.title }) : d.title),
-      h("td", { text: fmtNumber(d.chunkCount) }),
-      h("td", { class: "small", text: fmtDate(d.updatedAt) }),
+      h("td", { "data-label": tx("Passages"), text: fmtNumber(d.chunkCount) }),
+      h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(d.updatedAt) }),
       canEdit()
         ? h(
             "td",
             { class: "row" },
-            h("button", {
-              class: "btn danger",
-              type: "button",
-              text: tx("Delete"),
+            rowAction("trash", tx("Delete"), {
+              danger: true,
               onclick: safely(async () => {
                 // An uploaded file is gone for good; a crawled page comes back at the next sync.
                 const question = ask(
@@ -1360,7 +1660,7 @@ async function documentsDialog(s) {
                 try {
                   await api("PUT", `/sources/${s.id}/documents`, { title: f.title.value.trim(), url: f.url.value.trim() || null, content: f.content.value });
                   saved();
-                  msg.replaceChildren(notice(tx("Saved.")));
+                  toast(tx("Saved at {0}", clock()));
                   await load(true);
                 } catch (err) {
                   msg.replaceChildren(errorNotice(err, pushForm));
@@ -1370,7 +1670,7 @@ async function documentsDialog(s) {
           row(field(tx("Title"), f.title), field(tx("Page address (optional)"), f.url)),
           field(tx("Content"), f.content, tx("Markdown or plain text.")),
           msg,
-          h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
+          h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
         );
   const saved = pushForm ? guardUnsaved(pushForm) : () => {};
   try {

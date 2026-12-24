@@ -6,25 +6,52 @@ import { DEDUPE_DAYS } from "../channels/timing.js";
  * (or the server default), legacy soft-deleted conversations, and finished
  * job rows older than 30 days. Bounded batches keep each pass cheap.
  */
-export async function purgeExpired(sql: Sql, defaultDays: number): Promise<number> {
+/** Conversations one pass deletes: batches of PURGE_BATCH, at most PURGE_BATCHES of them; the rest go in the next pass. */
+const PURGE_BATCH = 500;
+const PURGE_BATCHES = 20;
+
+export interface RetentionOptions {
+  /** The pass stopped at its limit with conversations perhaps still past their period: `deleted` went in this pass. */
+  onBacklog?: ((deleted: number) => void) | undefined;
+}
+
+export async function purgeExpired(sql: Sql, defaultDays: number, opts: RetentionOptions = {}): Promise<number> {
   let total = 0;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < PURGE_BATCHES; i++) {
+    // One in use at this moment is left to the next pass: waiting for it with others locked could wait for ever.
     const rows = await sql`
-      DELETE FROM conversations WHERE id IN (
+      DELETE FROM conversations WHERE id = ANY(ARRAY(
         SELECT c.id FROM conversations c JOIN tenants t ON t.id = c.tenant_id
         WHERE c.deleted_at IS NOT NULL
            OR (coalesce(t.retention_days, ${defaultDays}) > 0
                AND c.updated_at < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays})))
-        LIMIT 500)
+        LIMIT ${PURGE_BATCH} FOR UPDATE OF c SKIP LOCKED))
       RETURNING id`;
     total += rows.length;
-    if (rows.length < 500) break;
+    if (rows.length < PURGE_BATCH) break;
+    if (i === PURGE_BATCHES - 1) opts.onBacklog?.(total);
   }
   // Memories not used within the retention period go too.
   await sql`
     DELETE FROM memories m USING tenants t
     WHERE t.id = m.tenant_id AND coalesce(t.retention_days, ${defaultDays}) > 0
       AND greatest(m.updated_at, m.last_used_at) < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays}))`;
+  // An anonymous id closed to a conversation or ended (1.0.55) is kept while it owns one, while its conversation goes on
+  // under another id (moveIdentity: erasing the earlier id erases it too), or while its days run (a closure whose
+  // conversation the visitor deleted): then nothing of it is left to protect.
+  await sql`
+    DELETE FROM closed_identities ci
+    WHERE (ci.revoked_at IS NOT NULL OR ci.until <= now())
+      AND NOT EXISTS (SELECT 1 FROM conversations c
+                      WHERE c.tenant_id = ci.tenant_id AND c.widget_id = ci.widget_id AND c.subject_id = ci.subject_id)
+      AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = ci.conversation_id AND c.tenant_id = ci.tenant_id)`;
+  // A link between anonymous ids of one tab (1.0.55) only counts visitors: it goes once its id owns no conversation (a
+  // day after it was made, as the conversation may follow the session).
+  await sql`
+    DELETE FROM visitor_links vl
+    WHERE vl.created_at < now() - interval '1 day'
+      AND NOT EXISTS (SELECT 1 FROM conversations c
+                      WHERE c.tenant_id = vl.tenant_id AND c.widget_id = vl.widget_id AND c.subject_id = vl.subject_id)`;
   // Recorded searches follow the conversation retention.
   await sql`
     DELETE FROM searches x USING tenants t
@@ -52,6 +79,8 @@ export async function purgeExpired(sql: Sql, defaultDays: number): Promise<numbe
   // Channels: incoming rows only stop a provider's repeated call (their text is already in the conversation), and a
   // person's thread (their address) goes once their conversations have and nothing happened within the retention period.
   await sql`DELETE FROM channel_inbound WHERE created_at < now() - make_interval(days => ${DEDUPE_DAYS})`;
+  // An erasure's hash is kept as long as a repeat of what came before it can arrive (channels/core.ts storeIncoming).
+  await sql`DELETE FROM channel_erasures WHERE erased_at < now() - make_interval(days => ${DEDUPE_DAYS})`;
   await sql`
     DELETE FROM channel_threads x USING tenants t
     WHERE t.id = x.tenant_id AND coalesce(t.retention_days, ${defaultDays}) > 0 AND x.conversation_id IS NULL

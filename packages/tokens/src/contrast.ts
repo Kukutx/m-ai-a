@@ -6,6 +6,7 @@
  */
 import { HOVER_ALPHA } from "./accent.ts";
 import { contrast, mix, toHex } from "./color.ts";
+import { floatColors, floatContrast, type FloatKind } from "./float.ts";
 import { THEME_NAMES, THEMES, themeColors, worstOnGradient, type ThemeName } from "./themes.ts";
 import { widgetDark, widgetLight, widgetProfiles, type ProfileName } from "./widget.ts";
 
@@ -103,6 +104,22 @@ export const consolePairs: readonly Pair[] = [
   ui("chart-3", "card"),
 ];
 
+/** A row's icon under the pointer, with the focus or its menu open: on its own colour at 12 % (Button, `action`). */
+const ROW_ICON = 0.12;
+export const rowIconPairs: readonly Pair[] = [
+  { ...ui("primary", "primary"), over: "card", alpha: ROW_ICON },
+  { ...ui("destructive", "destructive"), over: "card", alpha: ROW_ICON },
+];
+
+/** What is written on a floating surface (float.ts); on the entry with the focus, the icon before its word, and a delete. */
+export const floatTexts: readonly { fg: string; kind: FloatKind }[] = [
+  { fg: "popover-foreground", kind: "tooltip" },
+  { fg: "popover-foreground", kind: "menu" },
+  { fg: "popover-muted", kind: "menu" },
+  { fg: "popover-destructive", kind: "menu" },
+];
+export const floatPairs: readonly Pair[] = [ui("popover-muted", "accent"), text("popover-destructive", "destructive-soft")];
+
 /** Text on a gradient, measured at its worst point (themes.ts, worstOnGradient). */
 export interface GradientPair {
   fg: string;
@@ -141,6 +158,8 @@ export const knownBelow: Readonly<Record<string, number>> = {
   "widget/minimal/dark --ga-border|--ga-bg": 1.3,
   "widget/rounded/light --ga-border|--ga-bg": 1.24,
   "widget/rounded/dark --ga-border|--ga-bg": 1.3,
+  "widget/mascot/light --ga-border|--ga-bg": 1.24,
+  "widget/mascot/dark --ga-border|--ga-bg": 1.3,
 };
 
 /**
@@ -194,8 +213,13 @@ export function measureGradients(prefix: string, map: Readonly<Record<string, st
 /** Every console pair of one theme and scheme, with an organisation's colour in the accent's place when given. */
 export function measureTheme(name: ThemeName, scheme: "light" | "dark", accent?: string): Measured[] {
   const prefix = `console/${name}/${scheme}${accent ? `/${accent}` : ""}`;
-  const map = themeColors(name, scheme, accent);
-  return [...measure(prefix, map, consolePairs), ...measureGradients(prefix, map, THEMES[name].gradient?.via ?? 50)];
+  const map: Record<string, string> = { ...themeColors(name, scheme, accent), ...floatColors(name, scheme) };
+  const onFloat = floatTexts.map(({ fg, kind }): Measured => ({ fg, bg: "popover", min: 4.5, key: `${prefix} ${fg}|${kind}`, ratio: round2(floatContrast(map[fg]!, map["popover"]!, kind, scheme)) }));
+  return [
+    ...measure(prefix, map, [...consolePairs, ...rowIconPairs, ...floatPairs]),
+    ...measureGradients(prefix, map, THEMES[name].gradient?.via ?? 50),
+    ...onFloat,
+  ];
 }
 
 /** Every pair of every surface, theme, profile and scheme, measured. */

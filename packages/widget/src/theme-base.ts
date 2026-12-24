@@ -86,14 +86,15 @@ export function resolveTheme(options: ThemeOptions, saved: SavedTheme | undefine
   const wantsHost = options.accentColor === "auto" || (!explicit && base.accentFromHost);
   const accent = explicit ?? (wantsHost ? hostAccent(options.accentProbe) : undefined) ?? toHex(saved?.accentColor) ?? base.accent ?? fallbackAccent;
   const mode = options.mode ?? saved?.mode ?? "auto";
+  const num = (key: "zIndex" | "offsetX" | "offsetY", max: number) => intIn(options[key], max) ?? intIn(saved?.[key], max);
   return {
     preset,
     accent: base.accessibleAccent ? accessibleAccent(accent) : accent,
     dark: mode === "dark" || (mode === "auto" && prefersDark),
     radius: saved?.radius,
-    zIndex: intIn(options.zIndex, MAX_Z) ?? intIn(saved?.zIndex, MAX_Z) ?? base.zIndex ?? DEFAULT_Z_INDEX,
-    offsetX: intIn(options.offsetX, 400) ?? intIn(saved?.offsetX, 400),
-    offsetY: intIn(options.offsetY, 400) ?? intIn(saved?.offsetY, 400),
+    zIndex: num("zIndex", MAX_Z) ?? base.zIndex ?? DEFAULT_Z_INDEX,
+    offsetX: num("offsetX", 400),
+    offsetY: num("offsetY", 400),
     launcherShape: launcherShape(options.launcherShape) ?? launcherShape(saved?.launcherShape),
     font: fontOf(saved),
     textScale: round(textSizeFactor(saved?.textSize) * visitorTextScale()),

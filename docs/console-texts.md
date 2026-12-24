@@ -65,6 +65,14 @@ Each rule has an example from the console, before and after.
 14. **A value is typed in the unit people use**, and stored as the API needs it.
     «Timeout (ms): da 1.000 a 30.000» → «Tempo massimo (secondi): da 1 a 30» (kept in milliseconds).
 
+15. **A switch says what it does and, where that is not obvious, where the data go: never whom to ask first.** At most
+    one reminder: «Ricordati di scriverlo nell'informativa privacy.» What to write there has one place, the guide's
+    [Che cosa scrivere nell'informativa](guide/it/privacy-e-dati.md#che-cosa-scrivere-nellinformativa). A fact is said
+    in the normal tone, not as a warning.
+    «Tratta i dati fuori dall'UE: verifica con il responsabile della protezione dei dati…» → «Tratta i dati fuori
+    dall'UE. Ricordati di scriverlo nell'informativa privacy.» (`apps/server/test/consolePrivacyWords.test.ts` checks
+    the catalogs of both consoles.)
+
 ## Glossary
 
 | Italiano | English | 中文 | Meaning |
@@ -72,6 +80,7 @@ Each rule has an example from the console, before and after.
 | assistente | assistant | 助手 | what answers, with its instructions and knowledge |
 | widget | widget | 聊天组件 | the chat on a website |
 | canale | channel | 渠道 | where people write to an assistant: a widget, Telegram, WhatsApp… |
+| Messaggistica | Messaging | 消息服务 | the page of the channels on messaging services (Telegram, WhatsApp…), never of the websites |
 | persona | person | 对方 | whoever writes to an assistant, on any channel |
 | visitatore | visitor | 访客 | only where the text is about the website widget |
 | operatore | operator | 工作人员（人工） | a person of the team who answers a request |
@@ -79,7 +88,7 @@ Each rule has an example from the console, before and after.
 | Base di conoscenza, fonte, documento | Knowledge, source, document | 知识库、来源、文档 | what the assistant answers from |
 | Solo citazioni | Quotes only | 仅引用 | answers quoted from the knowledge, without a model |
 | tipo di modello: Standard, Veloce, Privato | model type: Standard, Fast, Private | 模型类型：标准、快速、私有 | which models an assistant uses (`standard`, `fast`, `private` in the API) |
-| autorizzato ai dati riservati | approved for confidential data | 获准处理机密数据 | an outside model the data protection officer approved; Private uses only these and the models on your network |
+| autorizzato ai dati riservati | approved for confidential data | 获准处理机密数据 | an outside model that may receive confidential data; Private uses only these and the models on your network |
 | Tutti, Chi ha effettuato l'accesso, gruppi | Everyone, Anyone signed in, groups | 所有人、已登录的用户、群组 | who may read some knowledge (`public`, `users`, the groups' names in the API) |
 | chiave API | API key | API 密钥 | |
 
@@ -96,7 +105,7 @@ MCP server); «Invita» adds a person; «Elimina» deletes a thing, «Rimuovi» 
   `helpLine(text, more, cls)` gives a line on a page or in a dialog with its «?»; `helpToggle` is the «?» alone, for
   a layout of its own. The editors in categories (`lib/sections.js`) still cut a hint that runs past one line,
   with «?» to read it, as a safety net: a hint written by these rules never needs it.
-- Dialogs: `modal(title, form)` has the × (named Close) at the top; `formActions(primaryButton)` ends the form with
+- Dialogs: `modal(title, form)` has the × (named Close) at the top; `formActions(primaryButton, { msg })` ends the form with
   «Annulla» and the primary button, bottom-right. `confirmAction(message, actionLabel, { details })` takes the
   message's question as the title and the rest as the line under it; with values, pass `ask(tx("template"), …values)`,
   so a value's own «?» or «. » (a page title, «Uff. Tributi») stays inside the title (`consoleAsk.test.ts` checks
@@ -108,7 +117,9 @@ MCP server); «Invita» adds a person; «Elimina» deletes a thing, «Rimuovi» 
   `accessChoice` / `accessTags` behind `accessChooser` (`lib/ui.js`; a new API key's tags, which always include
   everyone's knowledge, come from `keyAccessTags`), `groupsProblem` (no group, or `public` / `users`
   typed as a group), `askParts` behind `ask`. `typeName` gives a model type's name.
-- New console: the same rules. `apps/console/DESIGN.md` covers its components.
+- New console: the same rules. `apps/console/DESIGN.md` covers its components; `apps/console/src/shell/form.tsx` is
+  the form pattern, and its `HelpLine` is `helpLine`'s twin: a line outside a field (a dialog's description, a list's
+  line) with its «?».
 - Every changed text changes in every catalog that has it (`apps/server/static/admin/i18n/*.json`,
   `apps/console/src/i18n/it/*.json`) and where `docs/guide/` quotes it. `console-i18n.test.ts` and
   `apps/console/test/catalog.test.ts` fail on a missing or unused text.

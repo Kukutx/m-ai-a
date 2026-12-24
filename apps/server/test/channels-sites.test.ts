@@ -269,8 +269,9 @@ describe.skipIf(!DB)("channels for a person limited to some sites (postgres, sim
     expect((await messageIds()).filter((id) => !known.has(id))).toEqual([reply.id]);
     const texts = (await anna("GET", `/conversations/${A.conv}/channel`)).items as { messageId: string | null; kind: string }[];
     expect(texts.filter((i) => i.messageId && !known.has(i.messageId)).map((i) => i.messageId)).toEqual([reply.id]);
-    expect(await anna("POST", `/conversations/${A.conv}/release`, { resolve: false })).toMatchObject({ mode: "assistant" });
-    expect(await anna("POST", `/conversations/${A.conv}/release`, { resolve: true })).toMatchObject({ mode: "assistant" });
+    const read = async () => (await anna("GET", `/conversations/${A.conv}`)).assignment as string;
+    expect(await anna("POST", `/conversations/${A.conv}/release`, { resolve: false, ifAssignment: await read() })).toMatchObject({ mode: "assistant" });
+    expect(await anna("POST", `/conversations/${A.conv}/release`, { resolve: true, ifAssignment: await read() })).toMatchObject({ mode: "assistant" });
 
     // Owners, admins and keys reach every conversation.
     const admin = as(adminKey);

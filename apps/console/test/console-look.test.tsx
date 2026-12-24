@@ -37,7 +37,7 @@ vi.mock("../src/session/session", async (original) => {
     useQueryKey: () => (...parts: unknown[]) => ["t1", "u1", ...parts],
   };
 });
-const { SettingsPage } = await import("../src/pages/SettingsPage");
+const { SettingsPage } = await import("../src/pages/settings/SettingsPage");
 
 afterEach(cleanup);
 

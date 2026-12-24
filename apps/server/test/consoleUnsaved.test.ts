@@ -6,7 +6,10 @@
  * language added, markUnsaved) stays a change until saved. A service's secret is a field password managers do not fill
  * with the person's sign-in. The console's ui.js runs on happy-dom, in English.
  */
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The sign-in's file leads to every page; the widget editor reads the widget's own bundle, which no test builds.
+vi.mock("../static/admin/views/widgets.js", () => ({ widgets: () => {}, choice: () => null, disclosure: () => null, secretBox: () => null }));
 
 let ui: any;
 
@@ -210,6 +213,27 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     expect(await left).toBe(true);
   });
 
+  it("recovery codes are asked about until they are said to be saved", async () => {
+    const { recoveryCodesPanel } = await import("../static/admin/lib/signin.js");
+    const panel = recoveryCodesPanel(["aaaa-bbbb-cccc"], "anna@example.org", () => {});
+    document.body.append(panel);
+    /** Whether the browser asks before the page is reloaded or closed. */
+    const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const saved = panel.querySelector("input[type=checkbox]");
+    const say = (yes: boolean) => ((saved.checked = yes), saved.dispatchEvent(new Event("change")));
+    expect(asks()).toBe(true);
+    const left = ui.mayLeave();
+    const ask = [...document.querySelectorAll("dialog")].at(-1)!;
+    expect(ask.textContent).toContain("Close without saving the recovery codes?");
+    [...ask.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
+    expect(await left).toBe(false);
+    say(true);
+    expect(asks()).toBe(false);
+    expect(await ui.mayLeave()).toBe(true);
+    say(false);
+    expect(asks()).toBe(true);
+  });
+
   it("a dialog not of modal() that closed and stays may be shown again: its changed form and its secret still count", async () => {
     const { form, name } = drawForm();
     const dlg = document.createElement("dialog");
@@ -228,6 +252,37 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     expect(asked().textContent).toContain("Close without copying the key?");
     [...asked().querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
     expect(await left).toBe(false);
+  });
+
+  it("offers Save on leaving only where the form's button saves, never where it sends", async () => {
+    // happy-dom lays nothing out: every button counts as shown.
+    const rects = HTMLElement.prototype.getClientRects;
+    HTMLElement.prototype.getClientRects = function () {
+      return [{ width: 1, height: 1 }] as unknown as DOMRectList;
+    };
+    try {
+      const buttonsAsked = async (button: HTMLButtonElement) => {
+        document.body.replaceChildren();
+        const { form, name } = drawForm();
+        form.append(button);
+        name.value = "x";
+        send(name);
+        const left = ui.mayLeave();
+        const ask = [...document.querySelectorAll("dialog")].at(-1)!;
+        const texts = [...ask.querySelectorAll(".confirm button, .leave-choice button")].map((b) => b.textContent);
+        [...ask.querySelectorAll("button")].find((b) => b.textContent === "Keep editing")!.click();
+        expect(await left).toBe(false);
+        return texts;
+      };
+      expect(await buttonsAsked(ui.h("button", { type: "submit", text: "Save" }))).toContain("Save");
+      // A reply, an invitation: «Save» would send it.
+      expect(await buttonsAsked(ui.h("button", { type: "submit", text: "Send" }))).not.toContain("Save");
+      expect(await buttonsAsked(ui.h("button", { type: "submit", text: "Invite" }))).not.toContain("Save");
+      // A button the save pattern draws saves, whatever it reads.
+      expect(await buttonsAsked(ui.h("button", { type: "submit", text: "Save answer", "data-saves": "" }))).toContain("Save");
+    } finally {
+      HTMLElement.prototype.getClientRects = rects;
+    }
   });
 
   it("guarding a form twice keeps one state and both saved() work", () => {
@@ -251,7 +306,7 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     const cancelled = ui.mayLeave();
     const ask = document.querySelector("dialog")!;
     expect(ask.textContent).toContain("Leave without saving your changes?");
-    [...ask.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
+    [...ask.querySelectorAll("button")].find((b) => b.textContent === "Keep editing")!.click();
     expect(await cancelled).toBe(false);
     expect(changed(form)).toBe(true);
 

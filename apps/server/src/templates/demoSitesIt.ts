@@ -314,7 +314,7 @@ Per lavorare da un altro Paese serve l'approvazione preventiva dell'ufficio del 
     nav: ["Servizi", "Rifiuti", "Eventi", "Contatti"],
     headline: "Servizi per chi vive a Valfiorita",
     lead: "Trova servizi, requisiti, scadenze e orari degli uffici comunali.",
-    accent: "#15803d",
+    accent: "#0066cc",
     docs: [
       {
         slug: "carta-identita",

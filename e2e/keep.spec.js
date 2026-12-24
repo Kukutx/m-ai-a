@@ -2,7 +2,8 @@ import { expect, seed, test } from "./helpers.js";
 
 // Keeping a conversation on this device (1.0.49) in a real browser, on a widget that keeps the rest only in the open tab:
 // nothing in localStorage until the visitor chooses, the menu item by keyboard, the conversation back in a new tab (as
-// after the browser is closed), History with only what was kept, stopping and the end of the days.
+// after the browser is closed), History with only what was kept, stopping and the end of the days. The close question is
+// off (its flows: keep-ask.spec.js): the chat asks nothing, and what the device keeps opens that conversation only.
 
 test.use({ locale: "it-IT", timezoneId: "Europe/Rome" });
 
@@ -53,6 +54,13 @@ const stored = (page) => page.evaluate(() => Object.keys(localStorage).filter((k
 const keptRecord = (page, widgetId) => page.evaluate((w) => JSON.parse(localStorage.getItem(`m-ai-a:${w}:kept`) ?? "null"), widgetId);
 const menuButton = (panel) => panel.locator("[aria-haspopup=menu]");
 const keepItem = (panel) => panel.getByRole("menuitem", { name: /^(Conserva per 7 giorni|Non conservare più)$/ });
+/** What the server gives for an anonymous id: its conversations' titles, or why it gives none. */
+async function reaches(request, widgetId, anonymousId) {
+  const s = await request.post("/v1/sessions", { headers: { origin: `http://localhost:${process.env.E2E_PORT ?? 8788}` }, data: { widgetId, anonymousId } });
+  if (!s.ok()) return (await s.json()).error.details.reason;
+  const list = await request.get("/v1/conversations?limit=50", { headers: { authorization: `Bearer ${(await s.json()).token}` } });
+  return (await list.json()).items.map((c) => c.title);
+}
 
 test("kept from the menu by keyboard: back in a new tab, History lists only it, stopping leaves nothing on the device", async ({ page, request }) => {
   const w = await keepWidget(request);
@@ -69,6 +77,8 @@ test("kept from the menu by keyboard: back in a new tab, History lists only it, 
     // under it is its description.
     await menuButton(panel).focus();
     await page.keyboard.press("Enter");
+    // There once the server said the conversation has an id of its own.
+    await expect(keepItem(panel)).toBeVisible();
     await page.keyboard.press("End");
     await expect(panel.getByRole("menuitem", { name: "Cancella conversazione" })).toBeFocused();
     await page.keyboard.press("ArrowUp");
@@ -87,14 +97,30 @@ test("kept from the menu by keyboard: back in a new tab, History lists only it, 
     await page.screenshot({ path: test.info().outputPath("kept-notice.png") });
     expect(await stored(page)).toEqual([`m-ai-a:${w.widget.id}:kept`]);
     const [record] = await keptRecord(page, w.widget.id);
-    // 7 calendar days in the visitor's time zone, shown with the weekday and the time.
+    // It opens the conversation kept, not the other one of that tab.
+    expect(await reaches(request, w.widget.id, record.a)).toEqual([expect.stringContaining("anagrafe")]);
+    // 7 calendar days in the visitor's time zone, shown in figures with the time (1.0.55), the year when it is not this one.
     const shown = await page.evaluate(({ t, u }) => {
       const end = new Date(t);
       end.setDate(end.getDate() + 7);
-      return { same: end.getTime() === u, text: new Date(u).toLocaleString("it", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }) };
+      const year = new Date(u).getFullYear() !== new Date().getFullYear() ? "numeric" : undefined;
+      return {
+        // The server's end, a moment sooner than this device's clock says.
+        same: end.getTime() - u >= 0 && end.getTime() - u < 60_000,
+        text: new Date(u).toLocaleString("it", { day: "numeric", month: "numeric", year, hour: "numeric", minute: "2-digit" }),
+        // The menu says it with the weekday and the month in words, as before.
+        long: new Date(u).toLocaleString("it", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }),
+      };
     }, record);
     expect(shown.same).toBe(true);
     await expect(banner).toContainText(`fino a ${shown.text}`);
+
+    // In this tab, History still finds both; the chat closed asks nothing.
+    await menuButton(panel).click();
+    await panel.getByRole("menuitem", { name: "Conversazioni" }).click();
+    await expect(panel.locator(".ga-history-open")).toHaveCount(2);
+    await panel.getByRole("button", { name: "Chiudi la chat" }).click();
+    await expect(panel).not.toHaveClass(/ga-open/);
 
     // A new tab, as after the browser is closed (its sessionStorage starts empty): the kept conversation is there.
     await page.close();
@@ -103,20 +129,23 @@ test("kept from the menu by keyboard: back in a new tab, History lists only it, 
     await expect(panel2.locator(".ga-msg-user").filter({ hasText: SECOND })).toBeVisible();
     await menuButton(panel2).click();
     await expect(keepItem(panel2)).toHaveAccessibleName("Non conservare più");
-    await expect(keepItem(panel2)).toHaveAccessibleDescription(`Conservata fino a ${shown.text}`);
+    await expect(keepItem(panel2)).toHaveAccessibleDescription(`Conservata fino a ${shown.long}`);
     await again.screenshot({ path: test.info().outputPath("menu-stop.png") });
 
-    // History: the first conversation has the same anonymous id but was not kept.
+    // History: the first conversation was not kept.
     await panel2.getByRole("menuitem", { name: "Conversazioni" }).click();
     await expect(panel2.locator(".ga-history-open")).toHaveCount(1);
     await panel2.locator(".ga-history-open").first().click();
     await expect(panel2.locator(".ga-msg-user").filter({ hasText: SECOND })).toBeVisible();
 
-    // Stop keeping: nothing of the widget is left in localStorage; this tab still shows it.
+    // Stop keeping: nothing of the widget is left in localStorage, and the id it was kept with opens nothing; this tab
+    // still shows it, and goes on with it.
     await menuButton(panel2).click();
     await keepItem(panel2).click();
     await expect(panel2.locator(".ga-banner")).toContainText("La conversazione non è più conservata su questo dispositivo");
     expect(await stored(again)).toEqual([]);
+    await expect.poll(() => reaches(request, w.widget.id, record.a)).toBe("identity_ended");
+    await ask(panel2, "E il sabato?");
     await expect(panel2.locator(".ga-msg-user").filter({ hasText: SECOND })).toBeVisible();
 
     await again.close();
@@ -129,7 +158,7 @@ test("kept from the menu by keyboard: back in a new tab, History lists only it, 
   }
 });
 
-test("two tabs: one stops keeping, the other's menu follows; past its days nothing comes back and the record goes", async ({ page, request }) => {
+test("two tabs: one stops keeping, and it goes from the other; past its days nothing comes back and the record goes", async ({ page, request }) => {
   const w = await keepWidget(request);
   try {
     const panel = await openChat(page, w.widget.id);
@@ -142,14 +171,17 @@ test("two tabs: one stops keeping, the other's menu follows; past its days nothi
     const panelB = await openChat(other, w.widget.id);
     await expect(panelB.locator(".ga-msg-user").filter({ hasText: FIRST })).toBeVisible();
 
-    // Tab A stops keeping; tab B's menu says so when opened.
+    // Tab A stops keeping: it goes on there, and leaves tab B, which had it from the device.
     await menuButton(panel).click();
     await keepItem(panel).click();
     expect(await stored(page)).toEqual([]);
-    await menuButton(panelB).click();
-    await expect(keepItem(panelB)).toHaveAccessibleName("Conserva per 7 giorni");
-    // Kept again from tab B, then its days pass (the record is moved 8 days back).
-    await keepItem(panelB).click();
+    await expect(panelB.locator(".ga-msg-user")).toHaveCount(0);
+    await expect(panel.locator(".ga-msg-user").filter({ hasText: FIRST })).toBeVisible();
+    // Kept again from tab A, then its days pass (the record is moved 8 days back).
+    await menuButton(panel).click();
+    await expect(keepItem(panel)).toHaveAccessibleName("Conserva per 7 giorni");
+    await keepItem(panel).click();
+    await expect.poll(() => stored(page)).toEqual([`m-ai-a:${w.widget.id}:kept`]);
     await other.evaluate((id) => {
       const key = `m-ai-a:${id}:kept`;
       const back = 8 * 86_400_000;

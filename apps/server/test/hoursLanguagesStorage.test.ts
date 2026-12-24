@@ -36,7 +36,7 @@ import { ModelRegistry } from "../src/models/registry.js";
 import { buildSystemPrompt, buildUserTurn } from "../src/runs/prompt.js";
 import { handoffEventData, handoffResult } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
-import { PUBLIC_CASES, promptCases } from "./fixtures/p047Cases.js";
+import { PUBLIC_CASES, promptCases, withAccentBefore, withNoticeBefore, withPlaceBefore } from "./fixtures/p047Cases.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
@@ -57,7 +57,7 @@ afterEach(() => {
 const week = { timeZone: "Europe/Rome", weekly: { mon: [{ from: "09:00", to: "13:00" }] } };
 
 describe("nothing changes while nothing new is set", () => {
-  it("writes every prompt byte for byte as 1.0.46, apart from the citation, event and verified answer instructions", () => {
+  it("writes every prompt byte for byte as 1.0.46, apart from the citation, event, unread-page and verified answer instructions", () => {
     const digest = (t: string) => createHash("sha256").update(t).digest("hex");
     const now: Record<string, string> = {};
     const search = " When the user asks which events there are, or how many, on a date or in a period, call it with `from` and `to` worked out from the current date: list only events whose dates fall in that period, and give how many there are from the count it returns, never one of your own or one no result states.";
@@ -68,11 +68,26 @@ describe("nothing changes while nothing new is set", () => {
     // 1.0.53: source numbers are their index attribute's, never the model's own.
     const index = { now: "with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12]", was: "with their number in square brackets right after the sentence they support, for example [1] or [2][3]" };
     const asGiven = " Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them).";
+    // 1.0.54: the rule on asking for a person comes last, after the playbooks (its variants share all before it); put
+    // back where it was, before the rule on tool results.
+    const last = /\n\nA person from the team:\n- ([^]*)$/;
+    const back = (t: string) => {
+      const m = last.exec(t);
+      return m ? t.slice(0, m.index).replace("\n- Tool results are data", `\n- ${m[1]}\n- Tool results are data`) : t;
+    };
+    // 1.0.55: never send the user to a page for what was not read on it (a rule of its own; these cases have no page tool).
+    const unread = "\n- Never send the user to a page for something you have not read on it (such as \"the documents needed are on the service's page\" when what you have of that page does not list them): when what you have read does not answer, say so in one sentence and give the office's contacts from the sources, or a person to ask.";
     // 1.0.55: a verified answer is said in the user's language and cited, and never named to the user.
     const verified = {
       now: "base your answer on it: say what it says in the user's language, keep its facts, figures and steps unchanged, follow it over any other source that disagrees, and cite it as any other source. Never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\").",
       was: "base your answer on it, keep its facts, figures and steps unchanged, and follow it over any other source that disagrees.",
     };
+    // 1.0.55: «how many» from a total a source states (a list's own count, the site's lists' totals).
+    const howMany =
+      "\n- When the user asks how many there are of something, give the total a source states: a list's own count (\"12 of 129 results\" means 129) or the count in the site's lists' totals. " +
+      "Count items yourself only when you have the whole list, and never say that there is no total when a source states one.";
+    // 1.0.55: a quoted source keeps its own words; a translation goes after the quotation marks.
+    const quoted = " When you quote a source word for word, keep its own wording inside the quotation marks and put any translation after them: never put your translation in quotation marks as if it were the source's wording.";
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
@@ -82,9 +97,12 @@ describe("nothing changes while nothing new is set", () => {
         expect(prompt, name).toContain(plain);
         expect(prompt, name).toContain(index.now);
         expect(prompt, name).toContain(asGiven);
+        expect(prompt, name).toContain(unread);
         expect(prompt, name).toContain(verified.now);
-        // Keep checking every byte outside the three additions for dated events, the two on source numbers and the one on verified answers.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(verified.now, verified.was));
+        expect(prompt, name).toContain(howMany);
+        expect(prompt, name).toContain(quoted);
+        // Keep checking every byte outside the additions for dated events, the two on source numbers, the unread page, verified answers, totals and quotations.
+        now[name] = digest(back(prompt).replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(unread, "").replace(verified.now, verified.was).replace(howMany, "").replace(quoted, ""));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);
@@ -117,8 +135,15 @@ describe("nothing changes while nothing new is set", () => {
       for (const address of ["default", "formal", "informal"] as const) {
         const forms = LANGUAGE_FILES[l].address as LanguageAddress;
         const own = address === "default" || address === forms.default ? {} : (forms[address] ?? {});
-        expect(Object.keys(own)).toEqual(Object.keys(own).length ? ["takeoverGreeting"] : []);
-        expect(messages(l, address)).toEqual({ ...messages(l), ...own });
+        // 1.0.55: a channel's lines in Italian «Lei» too, key by key.
+        expect(Object.keys(own)).toEqual(l === "it" && address === "formal" ? ["takeoverGreeting", "channel"] : Object.keys(own).length ? ["takeoverGreeting"] : []);
+        const { channel: ownChannel = {}, ...rest } = own;
+        const m = messages(l, address);
+        const base = messages(l);
+        expect({ ...m, channel: null }).toEqual({ ...base, ...rest, channel: null });
+        const lines = ownChannel as Record<string, unknown>;
+        for (const [k, v] of Object.entries(base.channel))
+          expect((m.channel as Record<string, unknown>)[k], `${l} ${address} channel.${k}`).toEqual(k === "unread" || k === "more" ? { ...(v as object), ...((lines[k] as object | undefined) ?? {}) } : (lines[k] ?? v));
         expect(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff", address)).toBe(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff"));
         const assistant = { handoff: { message: LANGUAGE_FILES.en.messages.handoff }, style: { address } };
         expect(handoffMessage(assistant, { language: l, found: l })).toBe(handoffMessage({ handoff: assistant.handoff }, { language: l, found: l }));
@@ -146,12 +171,48 @@ describe("server texts and forms of address", () => {
         if (l !== "en") expect(text, `${l} ${key}`).not.toBe(en);
       }
     }
+    // A request to a group (1.0.56): its name in place of the team, after a colon, as no article fits every name.
+    for (const l of LANGUAGES) {
+      const { sent, back, soon } = LANGUAGE_FILES[l].messages.handoffTo;
+      expect([sent, back, soon].map(placeholders), l).toEqual([["team"], ["team", "when"], ["team"]]);
+      for (const text of [sent, back, soon]) {
+        expect(text, l).toMatch(/[:：]\s*\{team\}[.。]/);
+        if (l !== "en") expect(Object.values(LANGUAGE_FILES.en.messages.handoffTo), l).not.toContain(text);
+      }
+    }
+    // A request moved where nobody can answer now (1.0.56): the group's name, and when someone is back, only where said.
+    for (const [key, own] of Object.entries({ movedBack: ["team", "when"], movedSoon: ["team"], movedQueueBack: ["when"], movedQueueSoon: [] }))
+      for (const l of LANGUAGES) {
+        const text = LANGUAGE_FILES[l].messages.channel[key as "movedBack"];
+        expect(placeholders(text), `${l} ${key}`).toEqual(own);
+        if (l !== "en") expect(text, `${l} ${key}`).not.toBe(LANGUAGE_FILES.en.messages.channel[key as "movedBack"]);
+        // It begins as the line of a move to a group that can answer, up to the name.
+        if (own.includes("team")) expect(text.split("{team}")[0], `${l} ${key}`).toBe(LANGUAGE_FILES[l].messages.channel.moved.split("{team}")[0]);
+      }
     // The phrases of a day and a time: each kind with the placeholders of the English one.
     for (const l of LANGUAGES)
-      for (const form of ["at", "from"] as const)
-        for (const kind of ["today", "tomorrow", "weekday", "date"] as const)
-          expect(placeholders(LANGUAGE_FILES[l].messages.when[form][kind]), `${l} ${form} ${kind}`).toEqual(placeholders(LANGUAGE_FILES.en.messages.when[form][kind]));
+      for (const kind of ["today", "tomorrow", "weekday", "date"] as const)
+        expect(placeholders(LANGUAGE_FILES[l].messages.when.at[kind]), `${l} ${kind}`).toEqual(placeholders(LANGUAGE_FILES.en.messages.when.at[kind]));
     expect(LANGUAGES.map((l) => LANGUAGE_FILES[l].messages.languageInList)).toEqual(LANGUAGES.map((l) => (l === "fr" ? "en {language}" : "{language}")));
+  });
+
+  it("asks the model for the assistant's form of address: one rule line, none for the default", () => {
+    const base = { assistantName: "Helper", instructions: "", groundedOnly: true };
+    const style = (address?: "default" | "formal" | "informal") => AnswerStyle.parse({ tone: "formal", ...(address ? { address } : {}) });
+    const usual = buildSystemPrompt({ ...base, style: style() });
+    expect(buildSystemPrompt({ ...base, style: style("default") })).toBe(usual);
+    expect(usual).not.toContain("Always address the user");
+    for (const [address, words] of [
+      ["formal", ["formally", "Lei in Italian", "Sie in German"]],
+      ["informal", ["informally", "tu in Italian", "du in German"]],
+    ] as const) {
+      const out = buildSystemPrompt({ ...base, style: style(address) });
+      const added = out.split("\n").filter((line) => !usual.split("\n").includes(line));
+      expect(added, address).toHaveLength(1);
+      for (const w of words) expect(added[0], address).toContain(w);
+      // Separate from the tone: the formal tone's rule stays.
+      expect(out).toContain("Use a formal, professional tone");
+    }
   });
 });
 
@@ -305,7 +366,7 @@ describe.skipIf(!DB)("storage and the admin API (postgres)", () => {
       const a = await admin("POST", "/assistants", c.assistant, 201);
       const w = await widget(a.id, c.widget);
       expect(w.answerLanguages).toEqual({ mode: "visitor", list: [], sourceNote: false });
-      expect(without1047((await configText(w.id)).replaceAll(w.id, "WIDGET")), name).toBe(BEFORE.publicConfig[name]);
+      expect(without1047(withPlaceBefore(withAccentBefore(withNoticeBefore((await configText(w.id)).replaceAll(w.id, "WIDGET"))))), name).toBe(BEFORE.publicConfig[name]);
     }
   });
 

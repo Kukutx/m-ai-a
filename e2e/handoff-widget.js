@@ -1,14 +1,14 @@
-import { expect, seed } from "./helpers.js";
+import { expect, seed, testPage } from "./helpers.js";
 
 /**
  * An Italian assistant and widget of their own with a person on call (1.0.47): by default the card before a request,
  * a 3-minute limit and the office's contacts (page, phone, e-mail); `handoff` changes these, `theme` sets the widget's.
  * The other tests keep the seeded ones as they are. `admin(method, path, body)` calls the admin API; `remove()` deletes
- * both.
+ * both, once the test's page has left the widget. `adminKey`: another tenant's key (the seeded tenant's by default).
  */
-export async function handoffWidget(request, handoff = {}, theme = undefined) {
+export async function handoffWidget(request, handoff = {}, { adminKey = seed().adminKey, theme } = {}) {
   const origin = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
-  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const headers = { authorization: `Bearer ${adminKey}` };
   const admin = async (method, path, data) => {
     const res = await request.fetch(`/v1/admin${path}`, { method, headers, ...(data === undefined ? {} : { data }) });
     expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBe(true);
@@ -36,6 +36,9 @@ export async function handoffWidget(request, handoff = {}, theme = undefined) {
     /** The conversation the page's widget keeps. */
     conversation: (page) => page.evaluate((w) => localStorage.getItem(`m-ai-a:${w}:conversation`), widget.id),
     remove: async () => {
+      // The test's page first: a chat still open asks for news, and what it no longer finds is an error in its console.
+      const page = testPage();
+      if (page?.url().includes(widget.id)) await page.goto("about:blank").catch(() => {});
       await request.delete(`/v1/admin/widgets/${widget.id}`, { headers });
       await request.delete(`/v1/admin/assistants/${assistant.id}`, { headers });
     },
@@ -48,6 +51,8 @@ export async function openChat(page, widgetId, { goto = true } = {}) {
   await page.getByRole("button", { name: "Assistente virtuale" }).click();
   const panel = page.locator(".ga-panel");
   await expect(panel).toHaveClass(/ga-open/);
+  // Come to rest: what is measured from here on does not move with the panel as it opens.
+  await panel.evaluate((p) => Promise.allSettled(p.getAnimations().map((a) => a.finished)));
   // Its name says whether a person was asked for already.
   const person = panel.locator('button[aria-label="Parla con un operatore"], button[aria-label="Richiesta inviata"]');
   await expect(person).toBeVisible();

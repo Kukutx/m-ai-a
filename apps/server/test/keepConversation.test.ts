@@ -119,4 +119,19 @@ describe.skipIf(!DB)("keeping a conversation on the device: the widget setting (
     expect(f).not.toHaveProperty("keep");
     expect(f).not.toHaveProperty("keepDays");
   });
+
+  it("the question at the first close (keepAsk, 1.0.55): saved and sent only with keeping offered; absent while off", async () => {
+    const saved = await admin("PATCH", `/widgets/${widgetId}`, { features: { ...BASE, storage: "session", keep: true, keepAsk: true } }, 200);
+    expect(saved.features).toMatchObject({ keep: true, keepAsk: true });
+    expect(await publicFeatures()).toMatchObject({ storage: "session", keep: true, keepDays: 7, keepAsk: true });
+    // Without keeping (off, or with local storage): nothing to ask about, so nothing of it in the config.
+    for (const features of [{ storage: "session", keep: false }, { storage: "local", keep: true }]) {
+      await admin("PATCH", `/widgets/${widgetId}`, { features: { ...BASE, ...features, keepAsk: true } }, 200);
+      expect(await publicFeatures(), JSON.stringify(features)).not.toHaveProperty("keepAsk");
+    }
+    await admin("PATCH", `/widgets/${widgetId}`, { features: { ...BASE, storage: "session", keep: true, keepAsk: false } }, 200);
+    expect(await publicFeatures()).not.toHaveProperty("keepAsk");
+    const err = await admin("PATCH", `/widgets/${widgetId}`, { features: { ...BASE, storage: "session", keep: true, keepAsk: "yes" } }, 400);
+    expect(JSON.stringify(err)).toContain("keepAsk");
+  });
 });

@@ -4,17 +4,26 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
-import { refreshLater, route } from "../lib/nav.js";
-import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
+import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, pageWidth, placeMenu, present, safely, showError, whenShown } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
+import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
+import { route } from "../lib/nav.js";
+import { presenceBox } from "../lib/presence.js";
+import { alertSettings, checkWaitingNow, chime, countSince, saveAlertSettings, showWith } from "../lib/waiting.js";
+import { alertsOn, alertsPanel, answers, blockedText, notificationsSupported, turnAlertsOn } from "../lib/alerts.js";
+import { readMarker, readPosition, reminderSwitch } from "../lib/reminders.js";
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
+import { teamEventsOf, teamHistory, teamWords, transferDialog } from "./teams.js";
 import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personAddress, personLabel, personText, windowBar, windowOpen } from "./channels.js";
 import { INBOX_LAST, quickReplies } from "./replies.js";
+import { mailReplyButton, mailReplyMark } from "./inboxMailReply.js";
 import { onIdentityChange } from "../lib/session.js";
+import { filterPanel, onTyped } from "../lib/filters.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
 import { loadMarkdown } from "../lib/markdown.js";
+import { followEvents } from "../lib/follow.js";
 
 /** The last activity in few characters, as in mail lists: the time today, the day this year, else the date. */
 function shortWhen(s) {
@@ -71,6 +80,12 @@ const subjectText = (c) => (c.channel ? personText(c.channel) : c.subjectKind ==
 const titleText = (c) => maskedText(c?.title) || tx("A person asks to talk to someone on the team");
 
 /**
+ * Whether a request's group and its history show (1.0.55): with groups, or when it is in one, or when it had one (the
+ * server's `hasTeamHistory`: its group deleted since, or every group gone; the moves stay readable).
+ */
+export const showsTeam = (state, teams = me?.teams?.count) => !!(teams || state?.team || state?.hasTeamHistory);
+
+/**
  * Whether a request's reason only repeats its title: the same words, or the title and more (spaces and case aside). The
  * whole reason stays in the conversation's header.
  */
@@ -115,11 +130,11 @@ export function nameForm(onSaved = () => {}, { dialog = false } = {}) {
           out.replaceChildren();
           try {
             Object.assign(me, await api("PUT", "/me/public-name", { publicName: input.value.trim() || null }));
-            input.value = me.publicName ?? "";
+            if (!changedWhileSaving(form, input)) input.value = me.publicName ?? "";
             input.placeholder = first();
             help.textContent = hint();
             saved();
-            announce(tx("Saved."));
+            toast(tx("Saved at {0}", clock()));
             onSaved();
           } catch (err) {
             out.replaceChildren(errorNotice(err, form));
@@ -160,6 +175,9 @@ export async function adoptBrowserName() {
   }
 }
 
+/** The request the address names, on the Inbox; null on any other page. */
+const addressId = () => (location.hash.startsWith("#/inbox?") ? new URLSearchParams(location.hash.split("?")[1]).get("c") : null);
+
 /** Whether the Inbox's filters are open: kept while the console is open, so choosing in them does not close them. */
 let filtersOpen = false;
 /** The channels' order in the column of views: set when the Inbox first opens in this console, then kept (channelOrder). */
@@ -172,11 +190,20 @@ let railOrder = null;
 let focusNext = null;
 const wantFocus = (to) => (focusNext = { to, at: Date.now() });
 /**
+ * After a choice in the list or in the views (a view, a channel, a filter, the search) the focus stays on the same control
+ * of the page drawn next: `find` gives it there, in that page's box. `typing`: the search as it was, whose text goes on.
+ */
+const wantControl = (find, typing = null) => (focusNext = { to: "control", find, typing, at: Date.now() });
+/** A click that opens this page's link elsewhere (a new tab) leaves this one as it is. */
+const elsewhere = (e) => e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
+/**
  * What is being written in an open request's reply box when one's own action on it (taking it over, resolving it,
  * handing it back) draws the page again: the reply box drawn anew takes its text, cursor and focus, and the conversation
  * stays where it was read (redraw). Taken by the very next drawing of the Inbox, for that request only.
  */
 let carried = null;
+/** The conversation on screen: the page drawn again on the same request, whatever the reason, takes from it what is written and where it is read. */
+let paneNow = null;
 // A request just resolved from its page (redraw): said once above the list the person is back in, with a way to it.
 let resolvedNote = null;
 /**
@@ -184,10 +211,19 @@ let resolvedNote = null;
  * belongs there, but the rows under the pointer do not move; it leaves the list once another request or view opens.
  */
 let openRow = null;
+/** Where the list was read (its view and filters, how far down; on a phone, where the page scrolls, how far that), for the page drawn next. */
+let listRead = null;
+/** Whether the list has room for two lines of title in every row (evenRows): kept while the same list is drawn again. */
+let listTall = null;
 // Requests left out of a bulk «Resolve» because a colleague took them over during its question: named once above the list.
 let bulkSkipped = null;
+/** What has or last had the focus, and what had it just before. */
 let lastFocused = null;
-document.addEventListener("focusin", (e) => (lastFocused = e.target));
+let focusedBefore = null;
+document.addEventListener("focusin", (e) => {
+  focusedBefore = e.relatedTarget;
+  lastFocused = e.target;
+});
 // Someone else signs in in this tab: the Inbox opens for them as for anyone new (filters closed, the channels' order set
 // from their own requests, no focus left to move from the one before). Where it was goes too (replies.js).
 onIdentityChange(() => {
@@ -195,6 +231,9 @@ onIdentityChange(() => {
   railOrder = null;
   focusNext = null;
   openRow = null;
+  listRead = null;
+  paneNow = null;
+  heldPlace = null;
 });
 /** Focuses `el` once its page is on screen (a page is drawn hidden, then shown), then runs `done`. */
 function focusWhenShown(el, done, tries = 60) {
@@ -205,6 +244,35 @@ function focusWhenShown(el, done, tries = 60) {
     done();
   });
 }
+/**
+ * A second press on the place of a button already pressed: a double press, or one made because nothing seemed to happen.
+ * What it asked for is done or on its way, and another button may stand there by then («Hand back» where «Take over» was),
+ * so it does nothing: from the first press until a moment after the page shows the change. Another place, a dialog, the
+ * keyboard and a later press work as ever; whoever pressed elsewhere meanwhile, or opened another request, comes back to
+ * the place on purpose.
+ */
+const PRESS_AGAIN_MS = 1000;
+let heldPlace = null;
+/** Holds the place of `button`, on the request `id`; returns what lets it go, after `ms`. */
+function holdPlace(button, id = null) {
+  const r = button?.getBoundingClientRect?.();
+  if (!r?.width) return () => {};
+  const mine = (heldPlace = { left: r.left - 8, right: r.right + 8, top: r.top - 8, bottom: r.bottom + 8, id, until: Infinity });
+  return (ms) => (mine.until = performance.now() + ms);
+}
+for (const type of ["mousedown", "click"])
+  document.addEventListener(
+    type,
+    (e) => {
+      const p = heldPlace;
+      if (!p || !e.detail || e.target.closest?.("dialog")) return;
+      const there = e.clientX >= p.left && e.clientX <= p.right && e.clientY >= p.top && e.clientY <= p.bottom;
+      if (!there || performance.now() > p.until) return void (heldPlace = null);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
 
 // Saved views: a name and its filters, per person, in this browser.
 const viewsKey = () => `m-ai-a-admin-inbox-views:${me?.id ?? ""}`;
@@ -216,54 +284,172 @@ function savedViews() {
     return [];
   }
 }
+/** How many views a person keeps in this browser. */
+const VIEWS_MAX = 30;
+// Every group's requests, or only those of the caller's groups and the general queue (1.0.56). Someone who belongs to a
+// group sees theirs, until they choose otherwise: the last choice is kept, per person, in this browser. Without a group of
+// one's own, every request, as before. The address says it (`team=mine`, `groups=all`) wherever a choice is possible, so a
+// link or the way back shows the same list. Every group's is not a value of `team`: a console before 1.0.56 (a tab left
+// open, a return to it) would look for a group of that name, and find nobody waiting.
+const teamKey = () => `m-ai-a-admin-inbox-team:${me?.id ?? ""}`;
+const hasOwnTeam = () => !!(me?.teams?.count && me.teams.mine);
+/** The filter by group for the address's `params` ("" : every request). */
+function teamShown(params) {
+  const asked = params.get("team");
+  if (!me?.teams?.count || params.get("groups") === "all") return "";
+  if (asked || !hasOwnTeam()) return asked ?? "";
+  try {
+    return localStorage.getItem(teamKey()) === "all" ? "" : "mine";
+  } catch {
+    return "mine";
+  }
+}
+/** What the address says of the filter by group `team`. */
+const teamInAddress = (team) => (team ? { team } : hasOwnTeam() ? { groups: "all" } : {});
+/**
+ * Keeps the choice `v`. An address that says nothing of it follows the last choice: the one being left says first which list
+ * it showed, so the way back shows that list again.
+ */
+const keepTeam = (v) => {
+  const p = new URLSearchParams(location.hash.split("?")[1] ?? "");
+  if (hasOwnTeam() && !p.has("team") && !p.has("groups")) {
+    for (const [k, x] of Object.entries(teamInAddress(teamShown(p)))) p.set(k, x);
+    document.querySelector(`main > .page[data-route="${CSS.escape(location.hash)}"]`)?.setAttribute("data-route", `#/inbox?${p}`);
+    history.replaceState(history.state, "", `#/inbox?${p}`);
+  }
+  try {
+    localStorage.setItem(teamKey(), v || "all");
+  } catch {}
+};
+/** Keeps `list` in this browser: false when it refuses (storage off or full), and then nothing changed. */
 function storeViews(list) {
-  try { localStorage.setItem(viewsKey(), JSON.stringify(list.slice(0, 30))); } catch {}
+  try {
+    localStorage.setItem(viewsKey(), JSON.stringify(list.slice(0, VIEWS_MAX)));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-/** Sound and browser notification for new requests, chosen per browser; both off at first. In a dialog, behind a click. */
+/** A row at the foot of the column of views: its icon, its name and, when it has one, its value now (inbox.css). */
+function footRow(tag, attrs, name, label, value = null) {
+  return h(tag, { class: "ib-foot-link", ...attrs }, icon(name), h("span", { class: "ib-foot-text" }, h("span", { class: "ib-foot-name", text: label }), value === null ? null : [" ", h("span", { class: "ib-foot-value", text: value })]));
+}
+
+/**
+ * Alerts on this computer and the sound, in a dialog behind a click (1.0.55: the notification is the person's, per
+ * computer); for people who answer, with whether they are on here, as the bell in the list's title row.
+ */
 function alertsBox() {
-  return h("button", { class: "ib-foot-link", type: "button", text: tx("Alerts"), onclick: () => modal(tx("Alerts"), alertsBody()) });
+  const b = footRow("button", { type: "button", onclick: () => modal(tx("Alerts"), alertsBody()) }, "bell", tx("Alerts"), answers() ? "" : null);
+  if (answers()) {
+    b.classList.add("ib-foot-alerts");
+    drawAlertsRow(b);
+  }
+  return b;
+}
+function drawAlertsRow(b) {
+  const on = alertsOn();
+  b.title = on ? tx("Alerts: on for this device") : tx("Alerts: off for this device");
+  b.querySelector(".icon").replaceWith(icon(on ? "bell" : "belloff"));
+  // «on» and «off» are said of the alerts (plural where the language has it).
+  b.querySelector(".ib-foot-value").textContent = on ? tx("on") : tx("off");
 }
 
 function alertsBody() {
-  const s = alertSettings();
-  const supported = "Notification" in window;
-  const note = h("span", { class: "small muted", "aria-live": "polite" });
-  const sound = h("input", { type: "checkbox", checked: s.sound });
-  const notify = h("input", { type: "checkbox", checked: s.notify && supported && Notification.permission === "granted", disabled: !supported });
+  const sound = h("input", { type: "checkbox", checked: alertSettings().sound });
   sound.onchange = () => {
     saveAlertSettings({ sound: sound.checked });
     // A sample now, which also lets the browser play sounds later.
     if (sound.checked) chime();
   };
-  notify.onchange = async () => {
-    note.textContent = "";
-    if (!notify.checked) return saveAlertSettings({ notify: false });
-    // The browser asks the person only now, after their click.
-    const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
-    if (permission !== "granted") {
-      notify.checked = false;
-      saveAlertSettings({ notify: false });
-      note.textContent = tx("The browser blocks notifications for this site: allow them in the browser's site settings, then turn this on again.");
-      return;
-    }
-    saveAlertSettings({ notify: true });
-  };
-  if (!supported) note.textContent = tx("This browser cannot show notifications.");
   return h(
-      "div",
-      { class: "ib-more-body" },
-      h("label", { class: "check" }, sound, tx("Sound when someone starts waiting")),
-      h("label", { class: "check" }, notify, tx("Browser notification when someone starts waiting")),
-      h("span", { class: "muted small", text: tx("Only in this browser, while the console is open in a tab.") }),
-      note,
+    "div",
+    { class: "ib-more-body" },
+    answers() ? alertsPanel({ onChange: () => (checkWaitingNow(), drawBells()) }) : null,
+    h("label", { class: "check" }, sound, tx("Sound when a request comes, while the console is open")),
+    answers() ? reminderSwitch() : null,
   );
+}
+
+/** In the list's title row, for people who answer: a bell that says whether alerts are on here and opens them. */
+function alertsButton() {
+  if (!answers()) return null;
+  const b = h("button", { class: "btn ghost ib-bell", type: "button", onclick: () => modal(tx("Alerts"), alertsBody()) });
+  drawBell(b);
+  return b;
+}
+function drawBell(b) {
+  const on = alertsOn();
+  const label = on ? tx("Alerts: on for this device") : tx("Alerts: off for this device");
+  b.classList.toggle("on", on);
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.replaceChildren(icon(on ? "bell" : "belloff"));
+}
+/** After alerts were turned on or off here: what on screen shows it says so, and the offer goes once they are on. */
+function drawBells() {
+  document.querySelectorAll(".ib-bell").forEach(drawBell);
+  document.querySelectorAll(".ib-foot-alerts").forEach(drawAlertsRow);
+  if (alertsOn()) document.querySelectorAll(".ib-alerts-offer").forEach((o) => o.remove());
+}
+
+const OFFER_CLOSED = () => `m-ai-a-admin-alerts-offer:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
+/**
+ * Above the list, for people who answer, until they turn alerts on here or close it: one line with the button that turns
+ * them on (the browser asks only after that click). What alerts do is said in the dialog behind the bell.
+ */
+function alertsOffer() {
+  if (!answers() || !notificationsSupported() || alertsOn() || Notification.permission === "denied") return null;
+  try {
+    if (localStorage.getItem(OFFER_CLOSED())) return null;
+  } catch {}
+  const box = h("div", { class: "notice ib-alerts-offer", role: "region", "aria-label": tx("Alerts") });
+  const close = h("button", {
+    class: "ib-x",
+    type: "button",
+    "aria-label": tx("Close"),
+    title: tx("Close"),
+    text: "×",
+    onclick: () => {
+      try {
+        localStorage.setItem(OFFER_CLOSED(), "1");
+      } catch {}
+      box.remove();
+    },
+  });
+  const note = h("span", { class: "ib-offer-note", role: "status" });
+  const text = h("span", { class: "ib-offer-text", id: "ib-offer-text", text: tx("Alerts for new requests") });
+  const turnOn = h("button", {
+    class: "btn",
+    type: "button",
+    "aria-describedby": text.id,
+    text: tx("Turn on"),
+    onclick: (e) =>
+      busy(e.currentTarget, async () => {
+        note.textContent = "";
+        const r = await turnAlertsOn();
+        if (!r.on) {
+          note.textContent = blockedText() ?? tx("The browser did not allow notifications. Try again and choose Allow.");
+          return;
+        }
+        // The offer goes: the focus on the bell, which says they are on.
+        const bell = box.closest(".ib-listpane")?.querySelector(".ib-bell");
+        checkWaitingNow();
+        drawBells();
+        bell?.focus({ preventScroll: true });
+        toast(tx("Notifications are on for this device."));
+      }),
+  });
+  box.append(text, turnOn, close, note);
+  return box;
 }
 
 /** When a request counts as unanswered: the organization's setting, for those who may change it. */
 function staleSetting(hours) {
   if (!allowed("security:manage")) return null;
-  return h("button", { class: "ib-foot-link", type: "button", text: tx("Unanswered after"), onclick: () => modal(tx("Unanswered after"), staleBody(hours)) });
+  const time = new Intl.NumberFormat(LANG, { style: "unit", unit: "hour", unitDisplay: "short" }).format(hours);
+  return footRow("button", { type: "button", onclick: () => modal(tx("Unanswered after"), staleBody(hours)) }, "hours", tx("Unanswered after"), time);
 }
 
 function staleBody(hours) {
@@ -302,40 +488,92 @@ function staleBody(hours) {
 }
 
 export async function inbox(main) {
-  // Only the drawing that follows one's own action keeps what was written (redraw); any later one starts afresh.
-  const carry = carried;
+  const params = new URLSearchParams(location.hash.split("?")[1] ?? "");
+  const openId = params.get("c");
+  if (openId && heldPlace?.id && heldPlace.id !== openId) heldPlace = null;
+  // Drawn again on the same request, after one's own action (redraw) or for any other reason, a colleague's change, say: what
+  // is being written and where it is read stay.
+  const carry = carried ?? (openId && paneNow?.id === openId && paneNow.pane.isConnected ? paneNow.carry() : null);
   carried = null;
   const resolved = resolvedNote;
   resolvedNote = null;
   const skipped = bulkSkipped;
   bulkSkipped = null;
+  // Its height from the first moment it shows (inbox.css), also while what it needs is read.
+  main.closest(".page")?.classList.add("ib-page");
   await adoptBrowserName();
-  const params = new URLSearchParams(location.hash.split("?")[1] ?? "");
+  // What the page shows is asked for from here on.
+  const from = Date.now();
   const tab = params.get("tab") ?? "waiting";
-  const openId = params.get("c");
   const site = params.get("site") ?? "";
   const assistant = params.get("assistant") ?? "";
   const q = params.get("q") ?? "";
+  // 1.0.55: «mine», the caller's groups and the general queue (only with groups).
+  const team = teamShown(params);
   const filtered = !!(site || assistant || q);
-  const state = { tab, c: openId, site, assistant, q };
+  const state = { tab, c: openId, site, assistant, q, team };
+  /**
+   * One's own actions on the open request: how many are running, and whether one changed it. Until the page is drawn again
+   * with what it changed, what the server tells of the request is no news (checkOnce, the conversation's events), and its
+   * other buttons are off (`tell`, conversationPane).
+   */
+  const running = { acts: 0, changed: false };
+  const own = {
+    tell: () => {},
+    get acts() {
+      return running.acts;
+    },
+    set acts(n) {
+      running.acts = n;
+      own.tell();
+    },
+    get changed() {
+      return running.changed;
+    },
+    set changed(on) {
+      running.changed = on;
+      own.tell();
+    },
+  };
+  /** The page drawn again with what one's own action changed. */
+  const drawAgain = async () => {
+    own.changed = true;
+    let later = null;
+    try {
+      later = await route();
+    } finally {
+      // Still this page: it could not be drawn again, and says what changes as before. Under the question about leaving it
+      // is drawn once that is answered (admin.js).
+      void Promise.resolve(later?.drawn).finally(() => (own.changed = false));
+    }
+  };
+  /** The address of a list: its view, what narrows it and the request open. */
+  const addressOf = ({ tab, site, assistant, q, team, c }) => `#/inbox?${new URLSearchParams(Object.entries({ tab, site, assistant, q, ...teamInAddress(team), c }).filter(([, x]) => x))}`;
   const go = (next, quiet = false) => {
-    const s = { ...state, ...next };
-    const p = new URLSearchParams();
-    p.set("tab", s.tab);
-    for (const k of ["site", "assistant", "q", "c"]) if (s[k]) p.set(k, s[k]);
-    const hash = `#/inbox?${p}`;
+    const hash = addressOf({ ...state, ...next });
     // After one's own action the address follows without asking about leaving what is written: the page drawn again
     // keeps it (act).
     if (!quiet) location.hash = hash;
     else if (location.hash !== hash) history.pushState(null, "", hash);
   };
-  const filterQuery = () => {
+  const filterQuery = (everyTeam = false) => {
     const p = new URLSearchParams();
     if (site) p.set("widgetId", site);
     if (assistant) p.set("assistantId", assistant);
     if (q) p.set("q", q);
+    if (team && !everyTeam) p.set("team", team);
     return p.toString();
   };
+  // The counts beside the views; with only the caller's groups shown, those of every group too (`everywhere`). By the
+  // page itself (`background`) asked one after the other (readAgain).
+  const readCounts = async (background = null) => {
+    const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`, undefined, { background }).catch(() => null);
+    const mine = read(filterQuery());
+    const [own, all] = await Promise.all([mine, team === "mine" ? (background ? mine.then((n) => n && read(filterQuery(true))) : read(filterQuery(true))) : null]);
+    return own && { ...own, everywhere: all };
+  };
+  /** Whether every number had an answer. */
+  const allCounted = (n) => !!n && (team !== "mine" || !!n.everywhere);
   const withFilters = (base) => [base, filterQuery()].filter(Boolean).join("&");
   // Where «← Inbox» on Quick replies goes back to: this list, with its view, channel and open request.
   try {
@@ -344,19 +582,34 @@ export async function inbox(main) {
 
   // What the page needs, at once: the counts, the sites' and assistants' names, the hours (only for roles that may read them).
   const [counts, src, hoursView] = await Promise.all([
-    api("GET", `/conversations/counts${filterQuery() ? `?${filterQuery()}` : ""}`).catch(() => null),
+    readCounts(),
     sources(),
     allowed("config:read") ? api("GET", "/operator-hours").catch(() => null) : null,
+    // Groups made since the console opened (1.0.55): their filter and «Transfer to…» without a reload.
+    me && !me.teams?.count ? api("GET", "/me").then((m) => m?.teams && (me.teams = m.teams), () => null) : null,
   ]);
+  // Groups made meanwhile, the caller in one of them: drawn again, on theirs.
+  if (teamShown(params) !== team) {
+    [carried, resolvedNote, bulkSkipped] = [carry, resolved, skipped];
+    return inbox(main);
+  }
   const hours = counts?.staleHours ?? 24;
   const views = VIEWS(hours);
   const view = views.find((v) => v.id === tab) ?? views[0];
   const { widgets, assistants, siteName } = src;
-  const fetchPage = (after) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`);
-  const first = await fetchPage();
-  let conv = null;
+  const fetchPage = (after, background = null) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, { background });
+  // The request open, read with the list: its page is drawn once, whole.
+  const [first, conv] = await Promise.all([
+    fetchPage(),
+    openId
+      ? api("GET", `/conversations/${encodeURIComponent(openId)}`).catch((err) => {
+          if (err?.status !== 404) throw err;
+          return null;
+        })
+      : null,
+  ]);
   // The request open keeps its row where it was (openRow), with what it is now; the others as the server gives them.
-  const listKey = JSON.stringify([view.id, site, assistant, q]);
+  const listKey = JSON.stringify([view.id, site, assistant, q, team]);
   const keepOpen = (fresh) => {
     if (!openId || openRow?.id !== openId || openRow.key !== listKey || fresh.some((c) => c.id === openId)) return fresh;
     const out = [...fresh];
@@ -368,7 +621,11 @@ export async function inbox(main) {
   const canReply = allowed("conversations:reply");
 
   // ------------------------------------------------------------ views (left)
+  /** Chosen in the column of views: the focus stays on the choice, or on the button that opens the views in a panel. */
+  const wantRail = (selector) => wantControl((box) => box.querySelector(".ib-views-btn") ?? box.querySelector(`.ib-rail ${selector}`));
   const countOf = (v, from = counts) => (from ? from[v.count] : null);
+  /** This list's address, with `change`. */
+  const hrefOf = ({ c = null, ...change }) => addressOf({ ...state, tab: view.id, ...change, c });
   const viewLink = (v, from = counts) => {
     const n = countOf(v, from);
     const current = v.id === view.id;
@@ -376,10 +633,11 @@ export async function inbox(main) {
       "a",
       {
         class: `ib-view${current ? " current" : ""}${v.warn && n ? " warn" : ""}${v.urgent && n ? " urgent" : ""}`,
-        href: `#/inbox?${new URLSearchParams({ tab: v.id, ...(site ? { site } : {}), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}) })}`,
+        href: hrefOf({ tab: v.id }),
         "aria-current": current ? "page" : "false",
         "data-view": v.id,
         title: v.hint ?? "",
+        onclick: (e) => elsewhere(e) || wantRail(`[data-view="${v.id}"]`),
       },
       h("span", { class: "ib-view-name", text: v.label }),
       n === null || n === undefined || (v.warn && !n) ? null : h("span", { class: "ib-count", text: fmtNumber(n) }),
@@ -406,31 +664,47 @@ export async function inbox(main) {
       "a",
       {
         class: `ib-view ib-site${w.id === site ? " current" : ""}`,
-        href: `#/inbox?${new URLSearchParams({ tab: view.id, ...(w.id === site ? {} : { site: w.id }), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}) })}`,
+        href: hrefOf({ site: w.id === site ? "" : w.id }),
         "aria-current": w.id === site ? "true" : "false",
         "data-site": w.id,
+        onclick: (e) => elsewhere(e) || wantRail(`[data-site="${CSS.escape(w.id)}"]`),
         title: w.id === site ? `${w.name} · ${tx("Show every channel")}` : tx("Only {0}", w.name),
       },
       kindMark(w),
       h("span", { class: "ib-view-name", dir: "auto", text: w.name }),
       siteCount(by[w.id]),
     );
-  // The idle ones behind a click, counted: open from the start when the channel chosen is one of them. Requests that
+  // The others behind a click, counted: the idle ones and those the column has no room for (fitChannels). Requests that
   // start waiting there meanwhile are counted on it until the page is drawn again, which brings that channel in sight.
-  // In the bar of a narrower screen, also the channels past its two rows (fitBar).
   let behind = chans.hidden;
-  const moreText = (by) => {
-    const n = behind.reduce((sum, w) => sum + (by[w.id] ?? 0), 0);
-    return [tx("More channels ({0})", fmtNumber(behind.length)), ...(n ? [h("span", { class: "ib-more-wait", text: ` · ${waitingText(n)}` })] : [])];
-  };
+  const moreText = (by) => present(h("span", { class: "ib-more-name", text: tx("More channels ({0})", fmtNumber(behind.length)) }), siteCount(behind.reduce((sum, w) => sum + (by[w.id] ?? 0), 0)));
   const moreList = h("div", { class: "ib-views" }, chans.hidden.map((w) => siteLink(w)));
-  const moreSites =
-    widgets.length > 1 ? h("details", { class: "ib-more", open: chans.open, hidden: !behind.length }, h("summary", {}, ...moreText(bySite)), moreList) : null;
+  const moreSites = widgets.length > 1 ? h("details", { class: "ib-more", hidden: !behind.length }, h("summary", {}, ...moreText(bySite)), moreList) : null;
   const mine = savedViews();
+  // With groups (1.0.55): everything, or only the caller's groups and the general queue. Everyone still sees all.
+  // While only the caller's show, «All groups» says how many wait in all, as the menu does. What «My groups» also has is
+  // said under it (1.0.56), the whole of it in its tip.
+  const teamLinks = (from = counts) =>
+    [["", teamWords().all], ["mine", teamWords().mine]].map(([v, label]) =>
+      h(
+        "a",
+        {
+          class: `ib-view${team === v ? " current" : ""}`,
+          href: hrefOf({ team: v }),
+          "aria-current": team === v ? "true" : "false",
+          "data-team": v || "all",
+          title: v ? teamWords().mineTip : "",
+          onclick: (e) => (keepTeam(v), elsewhere(e) || wantRail(`[data-team="${v || "all"}"]`)),
+        },
+        h("span", { class: "ib-view-name" }, label, ...(v ? [" ", h("small", { class: "ib-view-also", text: teamWords().mineAlso })] : [])),
+        v ? null : siteCount(from?.everywhere?.waiting),
+      ),
+    );
   const rail = h(
     "nav",
     { class: "ib-rail", "aria-label": tx("Inbox views") },
     h("div", { class: "ib-views" }, views.map((v) => viewLink(v))),
+    me?.teams?.count ? h("div", { class: "ib-rail-group ib-teams" }, h("div", { class: "ib-rail-label", text: teamWords().title }), h("div", { class: "ib-views" }, teamLinks())) : null,
     widgets.length > 1
       ? h("div", { class: "ib-rail-group ib-sites" }, h("div", { class: "ib-rail-label", text: tx("Channels") }), h("div", { class: "ib-views" }, chans.shown.map((w) => siteLink(w))), moreSites)
       : null,
@@ -446,112 +720,227 @@ export async function inbox(main) {
               h(
                 "div",
                 { class: "ib-saved" },
-                h("a", { class: "ib-view", href: `#/inbox?${new URLSearchParams(Object.entries({ tab: v.tab, site: v.site, assistant: v.assistant, q: v.q }).filter(([, x]) => x))}`, dir: "auto", text: v.name }),
+                h("a", { class: "ib-view", href: addressOf(v), dir: "auto", text: v.name }),
                 h("button", { class: "ib-x", type: "button", "aria-label": tx("Remove the view {0}", v.name), text: "×", onclick: () => (storeViews(mine.filter((_, j) => j !== i)), route()) }),
               ),
             ),
           ),
         )
       : null,
-    h("div", { class: "ib-rail-foot" }, alertsBox(), staleSetting(hours), canReply ? h("a", { class: "ib-foot-link", href: "#/replies", text: tx("Quick replies") }) : null),
+    // First: whether I count as available for visitors (1.0.55), for those who answer.
+    h("div", { class: "ib-rail-foot" }, canReply ? presenceBox() : null, alertsBox(), staleSetting(hours), canReply ? footRow("a", { href: "#/replies" }, "actions", tx("Quick replies")) : null),
   );
 
   // ------------------------------------------------------------ list (middle)
   const list = h("div", { class: "ib-list", role: "list" });
   const nodes = new Map();
-  const selected = new Set();
+  /** Rows no longer in the list, kept where they are while someone's hand is at it (arrange). */
+  const gone = new Set();
+  // Each request picked, with how it was handled when picked (1.0.55): a bulk close sends that, so one that changed
+  // hands before the close was asked stays as it is and is named, even when a refresh drew the change on its row.
+  const selected = new Map();
   const emptyText = filtered
     ? tx("Nothing here with these filters.")
     : view.id === "waiting"
       ? tx("Nobody is waiting. Requests appear here as soon as someone asks for a person.")
       : view.id === "unanswered"
         ? tx("Every request has been taken within {0} hours.", fmtNumber(hours))
-        : tx("Nothing here.");
-  const empty = h("p", { class: "ib-empty", text: emptyText });
+        : tx("No requests here.");
+  // Nobody waits for the caller's groups (1.0.56), or nobody for that long, while others do elsewhere: said, with the way there.
+  // The same in every view and with filters: an empty list says that only the caller's groups were looked at. «Mine» has
+  // every request the caller handles, whatever its group, so nothing is left out there.
+  const nobody = team === "mine" && (view.id !== "mine" || !filtered);
+  const offices = me?.teams?.label === "offices";
+  const nobodyText = () => {
+    if (view.id === "mine") return offices ? tx("You are not handling any request, in any office.") : tx("You are not handling any request, in any group.");
+    if (filtered) return offices ? tx("Nothing for your offices with these filters.") : tx("Nothing for your groups with these filters.");
+    if (view.id === "waiting") return offices ? tx("Nobody is waiting for your offices.") : tx("Nobody is waiting for your groups.");
+    if (view.id === "unanswered") return offices ? tx("Nobody has been waiting over {0} h for your offices.", fmtNumber(hours)) : tx("Nobody has been waiting over {0} h for your groups.", fmtNumber(hours));
+    if (view.id === "active") return offices ? tx("No request in progress for your offices.") : tx("No request in progress for your groups.");
+    return offices ? tx("No request resolved in the last 30 days for your offices.") : tx("No request resolved in the last 30 days for your groups.");
+  };
+  const others = nobody ? h("a", { class: "btn", href: hrefOf({ team: "" }), onclick: () => keepTeam("") }) : null;
+  const drawOthers = (from) => {
+    if (!others) return;
+    const n = from?.everywhere && countOf(view, from.everywhere);
+    others.hidden = !n;
+    others.textContent = `${teamWords().all} (${fmtNumber(n ?? 0)})`;
+  };
+  drawOthers(counts);
+  const empty = h(
+    "p",
+    { class: "ib-empty" },
+    h("span", { text: nobody ? nobodyText() : emptyText }),
+    others,
+  );
   const more = h("button", { class: "btn ghost", type: "button", style: "margin:8px auto;display:flex", text: tx("Load more"), hidden: true });
   const staleMs = hours * 3600_000;
+  // Ticked to be taken over or resolved together: in the views where that can be done.
+  const pickable = canReply && view.id !== "resolved";
+  let lastPicked = null;
+  // On a touch screen, which has no pointer to show a row's tick box, the rows have none until «Select» asks for them
+  // (inbox.css); then a tap anywhere on a row ticks it, and «×» ends it.
+  let picking = false;
+  const pickButton = pickable
+    ? h("button", { class: "btn ghost ib-pick", type: "button", "aria-pressed": "false", "aria-label": tx("Select"), title: tx("Select"), onclick: () => (picking ? clearPicked() : pick(true)) }, icon("pick"), h("span", { text: tx("Select") }))
+    : null;
+  const pick = (on) => {
+    picking = on;
+    list.classList.toggle("picking", on);
+    pickButton.setAttribute("aria-pressed", String(on));
+    pickButton.classList.toggle("on", on);
+    drawBulk();
+    if (on) list.querySelector(".ib-check")?.focus({ preventScroll: true });
+  };
   const bulkBar = h("div", { class: "ib-bulk", hidden: true });
+  /** What the bar was drawn for: the same ones, and it stays as it is, with the focus on its buttons. */
+  let bulkFor = "";
   const drawBulk = () => {
-    bulkBar.hidden = !selected.size;
-    if (!selected.size) return bulkBar.replaceChildren();
-    const ids = [...selected];
+    const ids = [...selected.keys()];
+    const now = `${picking} ${ids.join()}`;
+    if (now === bulkFor) return;
+    bulkFor = now;
+    bulkBar.hidden = !ids.length && !picking;
+    if (bulkBar.hidden) return bulkBar.replaceChildren();
+    const focused = [...bulkBar.children].indexOf(document.activeElement);
     const each = async (button, fn, done, list = ids) =>
       busy(button, async () => {
+        const letGo = holdPlace(button);
         let ok = 0;
         const failed = [];
+        // The open request may be one of them.
+        own.acts++;
         for (const id of list) {
           try {
-            await fn(id);
-            ok++;
+            // false: left out on purpose (not counted, not a failure).
+            if ((await fn(id)) !== false) ok++;
           } catch (err) {
             failed.push(errorText(err));
           }
         }
         selected.clear();
         checkWaitingNow();
-        announce(done(ok));
+        toast(done(ok));
         if (failed.length) showError(failed[0]);
-        route();
+        try {
+          await drawAgain();
+        } finally {
+          own.acts--;
+          letGo(PRESS_AGAIN_MS);
+        }
       });
-    bulkBar.replaceChildren(
+    const parts = present(
       h("span", { class: "ib-bulk-n", text: tx("Selected: {0}", fmtNumber(ids.length)) }),
-      canReply && view.id !== "resolved"
+      pickable
         ? h("button", {
             class: "btn",
             type: "button",
+            disabled: !ids.length,
             text: tx("Take over"),
             onclick: (e) => each(e.currentTarget, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/assign`, {}), (n) => tx("{0} taken over.", fmtNumber(n))),
           })
         : null,
-      canReply && view.id !== "resolved"
+      pickable
         ? h("button", {
             class: "btn",
             type: "button",
+            disabled: !ids.length,
             text: tx("Resolve"),
             onclick: async (e) => {
               const b = e.currentTarget;
-              // Read again after the question (1.0.55): one a colleague took over while it was open is theirs to close.
-              const was = new Map(items.map((c) => [c.id, c.mode]));
+              // How each one was handled when it was picked (1.0.55): the server closes only those still so, under the
+              // request's lock, so one a colleague or a key took over, or one that changed otherwise, stays as it is and is named.
+              const picked = new Map(selected);
+              const seen = new Map(items.map((c) => [c.id, c]));
               if (!(await confirmAction(ask(plural(ids.length, tx("Close {0} request?"), tx("Close {0} requests?")), fmtNumber(ids.length)), tx("Resolve"), { danger: false }))) return;
-              const now = await Promise.all(ids.map((id) => api("GET", `/conversations/${encodeURIComponent(id)}`).catch(() => null)));
-              const taken = now.filter((c) => c?.mode === "human" && was.get(c.id) !== "human");
-              if (taken.length) bulkSkipped = taken.map((c) => `«${titleText(c)}»`);
-              const keep = new Set(taken.map((c) => c.id));
-              each(b, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true }), (n) => tx("{0} closed.", fmtNumber(n)), ids.filter((id) => !keep.has(id)));
+              const taken = [];
+              const close = async (id) => {
+                const c = seen.get(id);
+                const assignment = picked.get(id);
+                try {
+                  // Never without what this page read: the server would refuse it.
+                  if (!assignment) throw Object.assign(new Error("changed"), { status: 409, details: { reason: "request_changed" } });
+                  await api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true, ifAssignment: assignment });
+                } catch (err) {
+                  const reason = err?.status === 409 ? err.details?.reason : null;
+                  if (reason !== "already_handled" && reason !== "request_changed" && reason !== "refresh") throw err;
+                  taken.push({ c: c ?? { id }, reason });
+                  bulkSkipped = { titles: taken.map((x) => `«${titleText(x.c)}»`), taken: taken.every((x) => x.reason === "already_handled") };
+                  return false;
+                }
+              };
+              each(b, close, (n) => tx("{0} closed.", fmtNumber(n)), ids);
             },
           })
         : null,
-      h("button", { class: "btn ghost ib-bulk-x", type: "button", "aria-label": tx("Clear selection"), title: tx("Clear selection"), text: "×", onclick: () => (selected.clear(), list.querySelectorAll(".ib-check").forEach((x) => (x.checked = false)), drawBulk()) }),
+      h("button", { class: "btn ghost ib-bulk-x", type: "button", "aria-label": tx("Clear selection"), title: tx("Clear selection"), text: "×", onclick: clearPicked }),
     );
+    bulkBar.replaceChildren(...parts);
+    if (focused >= 0) bulkBar.children[focused]?.focus({ preventScroll: true });
   };
+  // «×»: nothing ticked any more, and the focus back on the last tick, or on «Select».
+  const clearPicked = () => {
+    selected.clear();
+    for (const el of list.querySelectorAll(".ib-item.picked")) {
+      el.classList.remove("picked");
+      el.querySelector(".ib-check").checked = false;
+    }
+    if (!picking) {
+      drawBulk();
+      return lastPicked?.focus({ preventScroll: true });
+    }
+    pick(false);
+    pickButton.focus({ preventScroll: true });
+  };
+  // The titles more than one row of the list has.
+  let twins = new Set();
   const itemOf = (c) => {
     let el = nodes.get(c.id);
     if (!el) {
       const check = h("input", { type: "checkbox", class: "ib-check", "aria-label": tx("Select") });
       check.onchange = () => {
-        if (check.checked) selected.add(c.id);
+        // The row as drawn now, not as it was when its row was made.
+        if (check.checked) selected.set(c.id, (items.find((x) => x.id === c.id) ?? c).assignment);
         else selected.delete(c.id);
         el.classList.toggle("picked", check.checked);
+        lastPicked = check;
         drawBulk();
       };
       const open = h("a", { class: "ib-open", href: "#" });
       // Opened from the list (by click or Enter): the conversation's heading takes the focus.
-      open.addEventListener("click", () => wantFocus("heading"));
-      el = h("div", { class: "ib-item", role: "listitem" }, canReply ? check : null, open);
+      open.addEventListener("click", () => picking || wantFocus("heading"));
+      // While choosing, a row is ticked and not opened, by Enter on its link too; the focus goes to its box.
+      const tickRow = (e) => {
+        if (!picking || e.target === check) return;
+        e.preventDefault();
+        check.focus({ preventScroll: true });
+        check.click();
+      };
+      el = h("div", { class: "ib-item", role: "listitem", "data-id": c.id, onclick: tickRow }, pickable ? check : null, open);
       nodes.set(c.id, el);
     }
     const open = el.querySelector(".ib-open");
-    open.href = `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, c: c.id }).filter(([, x]) => x))}`;
+    open.href = hrefOf({ c: c.id });
     el.classList.toggle("current", c.id === openId);
+    el.classList.toggle("is-gone", gone.has(c.id));
+    if (gone.has(c.id)) el.title = tx("No longer in this list");
+    else el.removeAttribute("title");
     if (c.id === openId) open.setAttribute("aria-current", "true");
     else open.removeAttribute("aria-current");
     const check = el.querySelector(".ib-check");
-    if (check) check.setAttribute("aria-label", tx("Select: {0}", titleText(c)));
+    if (check) {
+      check.setAttribute("aria-label", tx("Select: {0}", titleText(c)));
+      check.disabled = gone.has(c.id);
+    }
     // In the waiting views, how long the request has waited (see waitedSince); elsewhere, the last activity.
     const since = (view.id === "waiting" || view.id === "unanswered") && c.waitingSince ? waitedSince(c) : null;
     const age = since ? Date.now() - Date.parse(since) : null;
     const time = since ? fmtElapsed(age) : shortWhen(c.updatedAt);
-    const ended = since ? null : endedText(c);
+    // In the list's short form (a time today, a day this year), as the row's time: with who closed it, the whole date
+    // would be cut; the whole text is its tip.
+    const ended = since ? null : endedText(c, shortWhen);
+    // The request open that ended keeps its row where it was (openRow), as tall as it was.
+    const endsHere = !!ended && view.id !== "resolved" && c.id === openId;
     const from = fromText(src, c);
     // Where it came from, only where the list can hold more than one (1.0.54): with a channel or an assistant chosen,
     // or only one of them, the same name on every row is noise.
@@ -562,14 +951,16 @@ export async function inbox(main) {
     const title = person ?? titleText(c);
     // The reason for the request, unless it only repeats the title above it: then who asked.
     const reason = c.handoffReason && !repeats(c.handoffReason, c.title) ? maskedText(c.handoffReason) : null;
-    const second = reason ?? (person ? titleText(c) : subjectText(c));
-    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null]);
+    // Two rows with the same title: who asked before the reason, where it is known.
+    const asker = reason && !person && c.subjectKind !== "anonymous" && twins.has(titleText(c)) ? subjectText(c) : null;
+    const second = [asker, reason ?? (person ? titleText(c) : subjectText(c))].filter(Boolean).join(" · ");
+    const key = JSON.stringify([endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       const line1 = h(
         "span",
         { class: "ib-line1" },
-        // Cut to the column with «…»: the whole text is its tip.
+        // Two lines, then «…»: the whole text is its tip.
         // A person on a channel with no name: «Person on Telegram», and their id in the tip.
         h("span", { class: "ib-title", dir: "auto", title: person && personAddress(c.channel) && personAddress(c.channel) !== title ? `${title} · ${personAddress(c.channel)}` : title, text: title }),
         h("span", { class: `ib-time${age !== null && age > staleMs ? " late" : ""}`, title: since ? tx("Waiting since {0}", fmtDate(since)) : [fmtDate(c.updatedAt), waitedText(c)].filter(Boolean).join(" · "), text: time }),
@@ -578,31 +969,78 @@ export async function inbox(main) {
         "span",
         // An anonymous person's full id in the tip, to tell two of them apart.
         { class: "ib-line2", dir: "auto", title: reason || c.channel || c.subjectKind !== "anonymous" ? second : `${second} · ${c.subjectId}` },
+        // Who handles it, or how it ended while it was open here, before what was asked: on a line of its own it would make
+        // the row taller than the others, and the rows under it would move. Not in Mine, where it is always you.
+        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok as-is ib-by", dir: "auto", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
+        endsHere ? h("span", { class: `${endedBadge(c)} ib-by`, title: endedText(c), text: ended }) : null,
         // The channel's mark before what they asked: the name above keeps the whole width.
         c.channel ? h("span", { class: "ib-chan", text: channelName(c.channel.provider) }) : null,
         second,
       );
+      const group = c.team ? h("span", { class: "badge ib-team", title: `${teamWords().one}: ${c.team.name}`, dir: "auto", text: c.team.name }) : null;
       // The third line only when it has something to say; it wraps rather than running past the column.
       const third = present(
         // The channel, its mark and name as one, on a line of its own (the assistant is in its tip and in the
-        // conversation's header); who handles it, how it ended and the wait go below.
-        chanName ? h("span", { class: "ib-from", title: from }, siteDot(c.widgetId), h("span", { class: "ib-from-site", dir: "auto", text: chanName })) : null,
-        // Who handles it; not in Mine, where it is always you.
-        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
+        // conversation's header); how it ended and the wait go below.
+        // Its group (1.0.55), when it has one, on the same line: a row with a group is as tall as one without.
+        chanName ? h("span", { class: "ib-from", title: from }, siteDot(c.widgetId), h("span", { class: "ib-from-site", dir: "auto", text: chanName }), group) : group,
         // Cut with «…» where the column is narrow (a tablet with larger text): whole in its tip, as the title and reason.
-        ended ? h("span", { class: endedBadge(c), title: ended, text: ended }) : null,
+        ended && !endsHere ? h("span", { class: endedBadge(c), title: endedText(c), text: ended }) : null,
         // How long the person waited, on a request that ended without anyone joining (1.0.47).
-        ended && waitedText(c) ? h("span", { class: "ib-waited", title: waitedText(c), text: waitedText(c) }) : null,
+        ended && !endsHere && waitedText(c) ? h("span", { class: "ib-waited", title: waitedText(c), text: waitedText(c) }) : null,
         // The person left an e-mail or a phone (1.0.49): the team gets back to them. The most useful badge, shown first.
         c.handoffContact ? h("span", { class: "badge warn", text: c.channel && !c.handoffContact.email && !c.handoffContact.phone ? tx("Request left") : tx("Contact left") }) : null,
         c.handoffOutsideHours ? h("span", { class: "badge", text: tx("Left outside hours") }) : null,
       );
-      open.replaceChildren(line1, line2, ...(third.length ? [h("span", { class: "ib-line3" }, third)] : []));
+      open.replaceChildren(h("span", { class: "ib-text" }, line1, line2), ...(third.length ? [h("span", { class: "ib-line3" }, third)] : []));
     }
     return el;
   };
+  /** Scrolls `box`, and nothing else, until `el` is in its sight. */
+  const intoSight = (box, el) => {
+    if (!el) return;
+    const b = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 12;
+    else if (r.top < b.top) box.scrollTop -= b.top - r.top + 12;
+  };
+  let openInSight = !!openId;
+  // Rows of one height whatever their title's length (inbox.css .ib-open): only the browser knows where a text wraps, so
+  // the lines are counted once drawn, and again when the column's width or the fonts change. A list drawn again (a refresh,
+  // one's own action) keeps the height it had: a request that comes in or leaves changes no other row's.
+  const evenRows = () => {
+    const texts = [...list.querySelectorAll(".ib-text")];
+    const width = list.clientWidth;
+    if (!texts.length || !width) return;
+    const line = parseFloat(getComputedStyle(texts[0].querySelector(".ib-title")).lineHeight);
+    const short = texts.map((t) => t.querySelector(".ib-title").offsetHeight < 1.5 * line);
+    texts.forEach((t, i) => t.classList.toggle("short", short[i]));
+    if (listTall?.key !== listKey || listTall.width !== width || listTall.line !== line) {
+      // What is under the text (the channel, the group, how it ended): the height most rows give it, kept in the others.
+      const under = texts.map((t) => (t.nextElementSibling ? Math.ceil(t.nextElementSibling.getBoundingClientRect().bottom - t.getBoundingClientRect().bottom) : 0)).sort((a, b) => a - b);
+      listTall = { key: listKey, width, line, tall: short.includes(false), under: under[Math.floor(under.length / 2)] };
+    }
+    list.classList.toggle("tall", listTall.tall);
+    list.style.setProperty("--row-under", `${listTall.under}px`);
+    // Over the text of a row with nothing under it, which stands in the middle: its tick box goes with it.
+    const spare = texts.map((t) => (t.nextElementSibling ? 0 : Math.max(0, t.firstElementChild.getBoundingClientRect().top - t.getBoundingClientRect().top)));
+    texts.forEach((t, i) => t.closest(".ib-item").style.setProperty("--spare", `${spare[i]}px`));
+  };
+  let listWidth = 0;
+  new ResizeObserver(() => {
+    if (list.clientWidth !== listWidth) {
+      listWidth = list.clientWidth;
+      evenRows();
+    }
+    // The request open stays in sight when the list gets lower (the page shown after another, a smaller window), unless
+    // the person has scrolled away from it.
+    if (openInSight) intoSight(list, nodes.get(openId));
+  }).observe(list);
+  document.fonts?.ready.then(evenRows);
   const drawList = () => {
     const focused = [...nodes].find(([, el]) => el.contains(document.activeElement))?.[0];
+    const titles = items.map(titleText);
+    twins = new Set(titles.filter((t, i) => titles.indexOf(t) !== i));
     const wanted = items.map(itemOf);
     for (const [id, el] of nodes) {
       if (!items.some((c) => c.id === id)) {
@@ -621,29 +1059,61 @@ export async function inbox(main) {
     // A list only with items in it (an empty "list" role is an error for screen readers).
     if (items.length) list.setAttribute("role", "list");
     else list.removeAttribute("role");
+    // Nothing in the view and nothing that narrows it: no search and no filters over it until a request comes. Not while
+    // someone is using them.
+    const used = searched || !filters.hidden || filtersButton === document.activeElement;
+    listPane.classList.toggle("ib-bare", !items.length && !filtered && !used);
+    evenRows();
     more.hidden = !cursor;
+    if (pickButton) pickButton.hidden = !items.length;
+    if (picking && !items.length) pick(false);
     drawBulk();
     const place = openId ? items.findIndex((c) => c.id === openId) : -1;
     if (place >= 0) openRow = { id: openId, key: listKey, at: place, item: items[place] };
     if (focused && nodes.has(focused) && !nodes.get(focused).contains(document.activeElement)) nodes.get(focused).querySelector(".ib-open")?.focus({ preventScroll: true });
   };
+  let kept = null;
   more.onclick = safely(async () => {
+    arrange(true);
     const page = await fetchPage(cursor);
     const known = new Set(items.map((c) => c.id));
     items = [...items, ...page.items.filter((c) => !known.has(c.id))];
     cursor = page.nextCursor;
     drawList();
+    // A round asked before has the list without them.
+    kept?.drop();
   });
-  drawList();
 
   // Search and filters: the search always there, the rest behind «Filters».
   const search = h("input", { type: "search", class: "ib-search", value: q, placeholder: tx("Search requests"), "aria-label": tx("Search requests") });
+  // In use since the focus was on it, on this page or on the one it was drawn from.
+  let searched = !!focusNext?.typing;
+  search.addEventListener("focus", () => (searched = true));
   let typing;
-  search.addEventListener("input", () => {
+  /** What narrows the list in the address now: ahead of this page while the next one is read. */
+  const asked = () => {
+    if (!location.hash.startsWith("#/inbox")) return { q };
+    const p = new URLSearchParams(location.hash.split("?")[1] ?? "");
+    return { tab: p.get("tab") ?? "waiting", site: p.get("site") ?? "", assistant: p.get("assistant") ?? "", q: p.get("q") ?? "", team: teamShown(p) };
+  };
+  /** The list with `change`, on top of what was chosen and typed before it. */
+  const narrowTo = (change) => {
     clearTimeout(typing);
-    typing = setTimeout(() => go({ q: search.value.trim(), c: null }), 400);
-  });
-  search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({ q: search.value.trim(), c: null })));
+    search.dataset.asked = search.value;
+    go({ ...asked(), q: search.value.trim(), ...change, c: null });
+  };
+  const find = () => {
+    clearTimeout(typing);
+    if (search.value.trim() === asked().q) return;
+    // What is typed while the list is read goes on in the page drawn with it, with the cursor.
+    wantControl((box) => box.querySelector(".ib-search"), search);
+    narrowTo({});
+  };
+  const findSoon = () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => search.isConnected && find(), 400);
+  };
+  onTyped(search, { soon: findSoon, now: find, stop: () => clearTimeout(typing) });
   const saveName = h("input", { placeholder: tx("Name of the view"), maxlength: 40, "aria-label": tx("Name of the view") });
   const saveView = h(
     "form",
@@ -651,54 +1121,58 @@ export async function inbox(main) {
       e.preventDefault();
       const name = saveName.value.trim();
       if (!name) return saveName.focus();
-      storeViews([...savedViews().filter((v) => v.name !== name), { name, tab: view.id, site, assistant, q }]);
-      announce(tx("View saved."));
+      const others = savedViews().filter((v) => v.name !== name);
+      // Said «saved» only once it is: a view past the limit, or one the browser refuses, keeps the name typed.
+      if (others.length >= VIEWS_MAX) {
+        toast(tx("You have {0} views: remove one before saving another.", VIEWS_MAX), { tone: "warn" });
+        return saveName.focus();
+      }
+      if (!storeViews([...others, { name, tab: view.id, site, assistant, q, team }])) {
+        toast(tx("The view could not be saved: this browser keeps no more data for the console."), { tone: "warn" });
+        return saveName.focus();
+      }
+      toast(tx("View saved."));
       route();
     } },
     saveName,
     h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
   );
   // Closed until asked for (1.0.54), active filters or not: «Filters (1)» says one is on, and the channel chosen is
-  // marked in the column of views. Once opened it stays open while the page changes with what is chosen in it.
+  // marked in the column of views. Over the list, which does not move. Once opened it stays open while the page changes with
+  // what is chosen in it, until a click elsewhere or Escape.
   const filters = h(
     "div",
-    { class: "ib-filters", hidden: !filtersOpen },
-    ...sourceSelects(src, { site, assistant }, (change) => go({ ...change, c: null }), { channels: true }),
+    { class: "filters ib-filters", hidden: !filtersOpen },
+    ...sourceSelects(src, { site, assistant }, (change) => choose(change), { channels: true }),
     filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Save as a view"), onclick: () => ((saveView.hidden = false), saveName.focus()) }) : null,
-    filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "", c: null }) }) : null,
+    filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => (wantControl((box) => box.querySelector(".ib-filters-btn")), (search.value = ""), narrowTo({ site: "", assistant: "" })) }) : null,
     saveView,
   );
+  const choose = (change) => {
+    const at = [...filters.querySelectorAll("select")].indexOf(document.activeElement);
+    wantControl((box) => box.querySelectorAll(".ib-filters select")[at] ?? box.querySelector(".ib-filters-btn"));
+    narrowTo(change);
+  };
   const filterCount = [site, assistant].filter(Boolean).length;
-  const filtersButton =
-    widgets.length > 1 || assistants.length > 1
-      ? h("button", {
-          class: `btn ghost ib-filters-btn${filterCount ? " on" : ""}`,
-          type: "button",
-          "aria-expanded": String(!filters.hidden),
-          text: filterCount ? tx("Filters ({0})", fmtNumber(filterCount)) : tx("Filters"),
-          onclick: (e) => {
-            filters.hidden = !filters.hidden;
-            filtersOpen = !filters.hidden;
-            e.currentTarget.setAttribute("aria-expanded", String(filtersOpen));
-          },
-        })
-      : null;
+  const filtersControl = filterPanel(filters, { count: filterCount, open: filtersOpen, onShow: (open) => (filtersOpen = open), cls: "ib-filters-btn" });
+  const filtersButton = widgets.length > 1 || assistants.length > 1 ? filtersControl.button : null;
+  const listTitle = h("h2", { text: view.heading ?? view.label });
   const n = countOf(view);
   const listCount = h("span", { class: "muted", hidden: n === null || n === undefined, text: n === null || n === undefined ? "" : fmtNumber(n) });
-  // The channel chosen, named and removable here too, where the column of views cannot show it: on a phone, and on a
-  // narrower screen when the channel is not among those in sight there (inbox.css: off-rail).
-  const chip = site
-    ? h(
-        "div",
-        { class: `ib-chips${chans.shown.some((w) => w.id === site) ? "" : " off-rail"}` },
-        h(
-          "span",
-          { class: "ib-chip", title: siteName.get(site) ?? site },
-          h("span", { dir: "auto", text: tx("Channel: {0}", siteName.get(site) ?? site) }),
-          h("button", { type: "button", class: "ib-chip-x", title: tx("Remove the channel filter"), "aria-label": tx("Remove the channel filter"), text: "×", onclick: () => go({ site: "", c: null }) }),
-        ),
-      )
-    : null;
+  // What narrows the list, named and removable here where the views are behind its title (a narrower window, inbox.css):
+  // the caller's groups and the channel chosen.
+  const chip = (text, remove, change, tip) =>
+    h(
+      "span",
+      { class: "ib-chip", title: tip },
+      h("span", { dir: "auto", text }),
+      h("button", { type: "button", class: "ib-chip-x", title: remove, "aria-label": remove, text: "×", onclick: () => ("team" in change && keepTeam(change.team), wantControl((box) => box.querySelector(".ib-chip-x, .ib-views-btn") ?? box.querySelector(".ib-view.current")), narrowTo(change)) }),
+    );
+  const siteTitle = siteName.get(site) ?? site;
+  const chips = present([
+    team === "mine" ? chip(teamWords().mine, teamWords().all, { team: "" }, teamWords().mineTip) : null,
+    site ? chip(tx("Channel: {0}", siteTitle), tx("Remove the channel filter"), { site: "" }, siteTitle) : null,
+  ]);
   // Requests that came in since the last refresh (tick): their rows lit up a moment, and a way to them when they land out
   // of sight (in «Waiting», at the end: the longest waiting first). The way goes once the row is in sight.
   const newPill = h("button", { class: "btn ib-newpill", type: "button", hidden: true });
@@ -709,6 +1183,7 @@ export async function inbox(main) {
     return b.top < Math.min(box.bottom, innerHeight) && b.bottom > Math.max(box.top, 0);
   };
   newPill.addEventListener("click", () => {
+    arrange(true);
     newRow?.scrollIntoView({ block: "nearest" });
     newRow?.querySelector(".ib-open")?.focus({ preventScroll: true });
     newPill.hidden = true;
@@ -719,6 +1194,10 @@ export async function inbox(main) {
   };
   list.addEventListener("scroll", seen, { passive: true });
   addEventListener("scroll", seen, { passive: true });
+  const pillText = (n, up) =>
+    (newPill.textContent = up
+      ? plural(n, tx("{0} new request ↑", fmtNumber(n)), tx("{0} new requests ↑", fmtNumber(n)))
+      : plural(n, tx("{0} new request ↓", fmtNumber(n)), tx("{0} new requests ↓", fmtNumber(n))));
   const showNew = (ids) => {
     const rows = ids.map((cid) => nodes.get(cid)).filter(Boolean);
     for (const r of rows) {
@@ -727,9 +1206,9 @@ export async function inbox(main) {
       r.classList.add("ib-new");
     }
     const out = rows.filter((r) => !inSight(r));
-    newRow = out[0] ?? null;
+    newRow = out[0] ?? rows[0] ?? null;
     newPill.hidden = !out.length;
-    if (out.length) newPill.textContent = plural(out.length, tx("{0} new request ↓", fmtNumber(out.length)), tx("{0} new requests ↓", fmtNumber(out.length)));
+    if (out.length) pillText(out.length, newRow.getBoundingClientRect().top < list.getBoundingClientRect().top);
   };
   const resolvedBox = resolved
     ? h("div", { class: "notice ok ib-resolved", role: "status", tabindex: "-1" }, h("span", { dir: "auto", text: tx("Request resolved: {0}.", resolved.title) }), " ", h("a", { href: `#/inbox?${new URLSearchParams({ tab: "resolved", c: resolved.id })}`, text: tx("Open") }))
@@ -740,84 +1219,206 @@ export async function inbox(main) {
     h(
       "div",
       { class: "ib-listhead" },
-      h("div", { class: "ib-listtitle" }, h("h2", { text: view.heading ?? view.label }), listCount, filtersButton),
-      chip,
-      search,
-      filters,
-      ...present(outsideHoursBanner(hoursView)),
-      bulkBar,
+      // The notices first: what comes and goes under them (the search, with the first request) moves none of them.
+      ...present(outsideHoursBanner(hoursView, new Date(), { short: true })),
+      alertsOffer(),
       resolvedBox,
-      skipped ? h("div", { class: "notice warn ib-skipped", role: "status" }, tx("Not resolved, a colleague took them over meanwhile: {0}.", skipped.join(", "))) : null,
+      skipped
+        ? h(
+            "div",
+            { class: "notice warn ib-skipped", role: "status" },
+            skipped.taken ? tx("Not resolved, a colleague took them over meanwhile: {0}.", skipped.titles.join(", ")) : tx("Not resolved, they changed meanwhile: {0}.", skipped.titles.join(", ")),
+          )
+        : null,
+      // What the actions for the requests ticked stand in for; the notices over it stay.
+      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, pickButton, alertsButton()), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
     ),
     list,
     more,
     newPill,
   );
+  drawList();
 
   // ------------------------------------------------------------ conversation (right)
   const pane = h("section", { class: "ib-pane", "aria-label": tx("Conversation") });
-  main.closest(".page")?.classList.add("ib-page");
-  main.append(h("div", { class: `ib${openId ? " has-open" : ""}` }, rail, listPane, pane));
+  const box = h("div", { class: `ib${openId ? " has-open" : ""}` }, rail, listPane, pane);
+  // A narrower window has no room for a column of views (1.0.56): the list's title is a button with the view's name and
+  // number that opens them in a panel over the page (a popover: a click elsewhere closes it, and so does Escape, with the
+  // focus back on the button). A choice in it closes it at once; the switch stays under the finger. The same limit as inbox.css.
+  const inPanel = matchMedia("(width<1280px),(width<75em)");
+  const viewsButton = h("button", { class: "ib-views-btn", type: "button", title: tx("Inbox views"), "aria-expanded": "false" }, h("span", { class: "ib-views-name", text: view.heading ?? view.label }));
+  const placeViews = () => {
+    const had = document.activeElement === viewsButton;
+    if (inPanel.matches) {
+      rail.popover = "auto";
+      viewsButton.popoverTargetElement = rail;
+      viewsButton.append(listCount);
+      listTitle.replaceChildren(viewsButton);
+    } else {
+      rail.popover = null;
+      rail.removeAttribute("style");
+      listTitle.replaceChildren(view.heading ?? view.label);
+      listTitle.after(listCount);
+      if (had) rail.querySelector(".ib-view.current")?.focus({ preventScroll: true });
+    }
+  };
+  let placed = inPanel.matches;
+  placeViews();
+  new ResizeObserver(() => {
+    if (placed === inPanel.matches) return;
+    placed = inPanel.matches;
+    placeViews();
+  }).observe(box);
+  // Its size is known once it is open: placed then, and drawn from the next frame.
+  rail.addEventListener("beforetoggle", (e) => {
+    if (e.newState === "open") rail.style.visibility = "hidden";
+  });
+  // In a low window the panel covers the button it opens from: the second press of a double click there lands on a view,
+  // and chooses none. Only a press that begins in the panel counts.
+  let pressed = false;
+  rail.addEventListener("mousedown", (e) => (pressed ||= e.detail < 2), true);
+  rail.addEventListener("toggle", (e) => {
+    const open = e.newState === "open";
+    pressed = false;
+    viewsButton.setAttribute("aria-expanded", String(open));
+    rail.style.maxHeight = "";
+    if (!open) return;
+    fitChannels();
+    placeMenu(rail, viewsButton.getBoundingClientRect());
+    // «More channels» opens in its place: the panel grows down to the window's edge, no further, and scrolls inside.
+    rail.style.maxHeight = `${Math.floor(innerHeight - 8 - rail.getBoundingClientRect().top)}px`;
+    rail.style.visibility = "";
+    rail.querySelector(".ib-view.current")?.focus({ preventScroll: true });
+  });
+  rail.addEventListener(
+    "click",
+    (e) => {
+      if (!inPanel.matches) return;
+      if (e.detail > 1 && !pressed) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (e.target.closest("a, button.ib-foot-link")) rail.hidePopover();
+    },
+    true,
+  );
+  main.append(box);
+  filtersControl.listen();
+  // What was chosen or typed on the page before: the focus stays there, and what was typed since goes on.
+  const wanted = focusNext?.find && Date.now() - focusNext.at < 5000 ? focusNext : null;
+  if (wanted)
+    whenShown(box, () => {
+      if (focusNext !== wanted) return;
+      focusNext = null;
+      const to = wanted.find(box);
+      // Gone somewhere else meanwhile: the focus is left there.
+      const from = wanted.typing;
+      if (!to || (from && lastFocused !== from)) return;
+      to.focus({ preventScroll: true });
+      // Nothing typed since, and the address has other words (Back while the list was read): those.
+      if (!from || (from.value === from.dataset.asked && from.value.trim() !== q)) return;
+      to.value = from.value;
+      to.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
+      if (to.value.trim() !== q) findSoon();
+    });
+  // On a phone the page scrolls, not the list: back from a request, the list is where it was left, its row in sight.
+  const phone = matchMedia("(max-width:900px)");
+  const left = paneNow?.id;
+  if (!openId && phone.matches && document.querySelector("main > .page:not(.pending) .ib.has-open"))
+    whenShown(box, () => {
+      scrollTo(0, listRead?.key === listKey ? (listRead.page ?? 0) : 0);
+      // The browser's own Back too: the focus on the row of the request left.
+      if (left && !focusNext && !resolvedBox) nodes.get(left)?.querySelector(".ib-open").focus({ preventScroll: true });
+      const row = list.querySelector(".ib-item:focus-within") ?? null;
+      if (row && !inSight(row)) row.scrollIntoView({ block: "center" });
+    });
   // Resolved from its page: the focus on what says so (it was left on the page), with **Open** next.
   if (resolvedBox) focusWhenShown(resolvedBox, () => {});
-  // The column and the list are drawn anew with the page: the channel chosen (behind «More channels» too) and the
-  // request open (from a link, say) are scrolled into their sight, inside their own column only.
-  const intoSight = (box, el) => {
-    if (!el) return;
-    const b = box.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 12;
-    else if (r.top < b.top) box.scrollTop -= b.top - r.top + 12;
-  };
-  requestAnimationFrame(() => {
-    if (chans.open) intoSight(rail, rail.querySelector(".ib-site.current"));
+  // The list is drawn anew with the page: it stays where it was read, with the request open (from a link, say) in sight,
+  // before the page shows, so no row moves under the pointer.
+  const placeList = () => {
+    evenRows();
+    if (listRead?.key === listKey) list.scrollTop = listRead.top;
     if (openId) intoSight(list, nodes.get(openId));
+  };
+  placeList();
+  // Again once the page shows: the first drawing after another page has another height until then.
+  requestAnimationFrame(() => {
+    placeList();
+    const read = () => {
+      if (!list.isConnected || list.closest(".pending")) return;
+      listRead = { key: listKey, top: list.scrollTop, page: listRead?.key === listKey ? listRead.page : 0 };
+      const row = nodes.get(openId);
+      openInSight = !!row && inSight(row);
+    };
+    list.addEventListener("scroll", read, { passive: true });
   });
-  // From 901 to 1180 px the column of views is a bar above the list (inbox.css): its channels take two rows at most,
-  // in their order, and those past them go behind «More channels», a list that opens under it, counted with their
-  // requests waiting, so the list, the messages and the reply box keep their room. The chip above the list names the
-  // channel chosen when the bar does not show it. Fitted again when the width changes.
-  const barQuery = matchMedia("(min-width:901px) and (max-width:1180px)");
-  const fitBar = () => {
-    const row = rail.querySelector(".ib-sites > .ib-views");
-    if (!row || !moreSites || !rail.isConnected) return;
-    const links = [...row.children];
-    for (const a of links) a.classList.remove("ib-off");
-    let over = [];
-    if (barQuery.matches && links.length) {
-      if (!moreSites.dataset.bar) moreSites.open = false;
-      moreSites.dataset.bar = "1";
-      moreSites.hidden = false;
-      // A third row starts at least two rows below the first.
-      const limit = links[0].offsetTop + 2 * links[0].offsetHeight;
-      over = links.filter((a) => a.offsetTop >= limit);
-      for (const a of over) a.classList.add("ib-off");
-      const shown = links.filter((a) => !a.classList.contains("ib-off"));
-      while (moreSites.offsetTop >= limit && shown.length) {
-        const last = shown.pop();
-        last.classList.add("ib-off");
-        over.unshift(last);
-      }
-    } else if (moreSites.dataset.bar) {
-      // Back in the column: open again while the channel chosen is behind it, as when the page was drawn.
-      delete moreSites.dataset.bar;
-      moreSites.open = chans.open;
-    }
+  if (!openId) {
+    const readPage = () => {
+      if (!list.isConnected) return removeEventListener("scroll", readPage);
+      if (!list.closest(".pending") && phone.matches) listRead = { key: listKey, top: list.scrollTop, page: scrollY };
+    };
+    addEventListener("scroll", readPage, { passive: true });
+  }
+
+  // The column of views never scrolls while there is a way to fit it (1.0.56): every channel in sight when all fit, else
+  // only those with requests waiting and the one chosen, as many as fit, in their order; the others are behind «More
+  // channels», counted with their requests waiting. Measured again when the column's height or width changes. In the
+  // panel of a narrower window (above) it is the same, for the panel's height.
+  const fitChannels = () => {
+    const links = [...(rail.querySelector(".ib-sites > .ib-views")?.children ?? [])];
+    if (!moreSites || !rail.clientHeight) return;
     const byId = new Map(widgets.map((w) => [w.id, w]));
-    const next = [...over.map((a) => byId.get(a.dataset.site)).filter(Boolean), ...chans.hidden];
+    const off = new Set();
+    const over = () => rail.scrollHeight > rail.clientHeight;
+    const draw = () => {
+      for (const a of links) a.classList.toggle("ib-off", off.has(a));
+      behind = [...links.filter((a) => off.has(a)).map((a) => byId.get(a.dataset.site)), ...chans.hidden];
+      moreSites.hidden = !behind.length;
+      moreSites.querySelector("summary").replaceChildren(...moreText(lastBy));
+    };
+    moreSites.open = false;
+    draw();
+    if (over()) {
+      for (const a of links) if (a.dataset.site !== site && !lastBy[a.dataset.site]) off.add(a);
+      draw();
+    }
+    for (const a of links.toReversed()) {
+      if (!over()) break;
+      if (a.dataset.site === site || off.has(a)) continue;
+      off.add(a);
+      draw();
+    }
     // Drawn again only when it changes, so a focus inside it stays.
-    if (next.map((w) => w.id).join() !== [...moreList.children].map((a) => a.dataset.site).join()) moreList.replaceChildren(...next.map((w) => siteLink(w)));
-    behind = next;
-    moreSites.querySelector("summary").replaceChildren(...moreText(lastBy));
-    moreSites.hidden = !behind.length;
-    const inBar = links.some((a) => a.dataset.site === site && !a.classList.contains("ib-off"));
-    chip?.classList.toggle("off-rail", !inBar);
+    if (behind.map((w) => w.id).join() !== [...moreList.children].map((a) => a.dataset.site).join()) moreList.replaceChildren(...behind.map((w) => siteLink(w)));
   };
   if (moreSites) {
-    typeof ResizeObserver === "function" ? new ResizeObserver(() => fitBar()).observe(rail) : requestAnimationFrame(fitBar);
-    // The list under the bar closes when the focus leaves it (it would hide what the focus went to), with a click
-    // elsewhere, and with Escape from anywhere on the page: the focus goes back to «More channels» only from inside it.
-    const dropped = () => moreSites.open && moreSites.dataset.bar;
+    // Fitted before the page shows; again when the column, or its foot (the switch is read after the page), changes size.
+    const foot = rail.querySelector(".ib-rail-foot");
+    if (!inPanel.matches) fitChannels();
+    let size = "";
+    const fit = new ResizeObserver(() => {
+      const now = `${rail.clientWidth}x${rail.clientHeight}x${foot?.offsetHeight ?? 0}`;
+      if (now === size || inPanel.matches) return;
+      size = now;
+      fitChannels();
+    });
+    fit.observe(rail);
+    if (foot) fit.observe(foot);
+    // In the column «More channels» opens a list by its button, over the page, placed before it shows. It closes when the
+    // focus leaves it (it would hide what the focus went to), with a click elsewhere and with Escape from anywhere on the
+    // page: the focus goes back to «More channels» only from inside it. In the panel it opens in its place.
+    const dropped = () => moreSites.open && !inPanel.matches;
+    const summary = moreSites.querySelector("summary");
+    summary.addEventListener("click", (e) => {
+      if (inPanel.matches) return;
+      e.preventDefault();
+      moreSites.open = !moreSites.open;
+      if (!moreSites.open) return;
+      const at = summary.getBoundingClientRect();
+      placeMenu(moreList, at);
+      // From the column towards the list, never over the menu at its side.
+      moreList.style.left = `${Math.round(Math.min(at.left, pageWidth() - 8 - moreList.offsetWidth))}px`;
+    });
     moreSites.addEventListener("focusout", (e) => {
       if (dropped() && e.relatedTarget instanceof Node && !moreSites.contains(e.relatedTarget)) moreSites.open = false;
     });
@@ -829,7 +1430,7 @@ export async function inbox(main) {
       if (e.key !== "Escape" || e.defaultPrevented || !dropped()) return;
       const inside = moreSites.contains(document.activeElement);
       moreSites.open = false;
-      if (inside) moreSites.querySelector("summary").focus();
+      if (inside) summary.focus();
     };
     document.addEventListener("keydown", onEscape);
   }
@@ -840,7 +1441,7 @@ export async function inbox(main) {
   const oldestSlot = h("p", { class: "ib-oldest" }, oldestLink);
   const drawOldest = () => {
     const oldest = !openId && (view.id === "waiting" || view.id === "unanswered") ? items[0] : null;
-    if (oldest) oldestLink.href = `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, c: oldest.id }).filter(([, x]) => x))}`;
+    if (oldest) oldestLink.href = hrefOf({ c: oldest.id });
     oldestSlot.hidden = !oldest;
   };
   if (!openId) {
@@ -855,17 +1456,10 @@ export async function inbox(main) {
       ),
     );
   } else {
-    conv = await api("GET", `/conversations/${encodeURIComponent(openId)}`).catch((err) => {
-      if (err?.status !== 404) throw err;
-      return null;
-    });
-    const kept = conv ? items.findIndex((c) => c.id === openId) : -1;
-    if (kept >= 0 && items[kept] === openRow?.item && !first.items.some((c) => c.id === openId)) {
-      items[kept] = conv;
-      drawList();
-    }
     // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
-    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), carried: carry?.id === openId ? carry : null });
+    // Back to the list: the focus on the row of the request left.
+    const back = () => (wantControl((box) => box.querySelector(`.ib-item[data-id="${CSS.escape(openId)}"] .ib-open`)), go({ c: null }));
+    if (conv) await conversationPane(pane, conv.id, conv, canReply, { src, siteName, own, drawAgain, back, follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), carried: carry?.id === openId ? carry : null, changed: () => checkOpen() });
     else
       pane.append(
         h(
@@ -880,71 +1474,217 @@ export async function inbox(main) {
   // Refresh the queue and the counts while the page is open, without redrawing what someone is using.
   const stateOf = (c) => JSON.stringify([c.mode ?? null, c.assignee?.id ?? null, c.assignee?.name ?? null, c.handoffRequestedAt ?? null, c.handoffResolvedAt ?? null, c.handoffReleasedAt ?? null, c.handoffEnded ?? null]);
   let stale = null;
-  let lastWaiting = counts?.waiting;
-  const tick = async () => {
-    if (!list.isConnected) return;
-    try {
-      const pages = Math.max(1, Math.ceil(items.length / PAGE));
-      const fresh = [];
-      let next = null;
-      for (let i = 0; i < pages; i++) {
-        const page = await fetchPage(next);
-        fresh.push(...page.items);
-        next = page.nextCursor;
-        if (!next) break;
-      }
-      if (!list.isConnected) return;
-      const known = new Set(items.map((c) => c.id));
-      const newIds = fresh.filter((c) => !known.has(c.id)).map((c) => c.id);
-      const added = newIds.length;
-      items = keepOpen(fresh);
-      cursor = next;
-      drawList();
-      if (added) showNew(newIds);
-      drawOldest();
-      // The counts beside the views, in place.
-      const now = await api("GET", `/conversations/counts${filterQuery() ? `?${filterQuery()}` : ""}`).catch(() => null);
-      if (now && rail.isConnected) {
-        // Every number on the page at once (the views, the channels, the list's own, the menu's), so none disagree.
-        for (const v of views) {
-          const link = rail.querySelector(`[data-view="${v.id}"]`);
-          if (link) link.replaceWith(viewLink(v, now));
-        }
-        // The channels keep their places: only their numbers change.
-        const by = now.waitingBySite ?? {};
-        lastBy = by;
-        for (const a of rail.querySelectorAll(".ib-site[data-site]")) {
-          a.querySelector(".ib-count")?.remove();
-          const c = siteCount(by[a.dataset.site]);
-          if (c) a.append(c);
-        }
-        rail.querySelector(".ib-more > summary")?.replaceChildren(...moreText(by));
-        const m = countOf(view, now);
-        listCount.hidden = m === null || m === undefined;
-        listCount.textContent = listCount.hidden ? "" : fmtNumber(m);
-        // The menu's number and the tab's title, asked again as soon as the number waiting changed.
-        if (now.waiting !== lastWaiting) checkWaitingNow();
-        lastWaiting = now.waiting;
-      }
-      if (added) announce(plural(added, tx("{0} new conversation in this list.", fmtNumber(added)), tx("{0} new conversations in this list.", fmtNumber(added))));
-      if (conv && !stale) {
-        const latest = await api("GET", `/conversations/${encodeURIComponent(openId)}`);
-        if (stateOf(latest) !== stateOf(conv)) {
-          const active = document.activeElement;
-          if (!active || active === document.body || active === main || !main.contains(active)) return route();
-          // Ended with nobody joining (1.0.47): on a website a reply still reaches the person while their chat is open; on
-          // a messaging channel it goes out there, as the line above the reply box says.
-          const said = changedText(latest, latest.handoffEnded !== conv.handoffEnded && endedText(latest));
-          stale = h("div", { class: "notice warn row", role: "status" }, h("span", { text: said }), h("button", { class: "btn", type: "button", text: tx("Show the latest"), onclick: () => route() }));
-          (pane.querySelector(".ib-conv") ?? pane).prepend(stale);
-        }
-      }
-    } catch {
-      // Tried again at the next refresh.
+  // What the page shows of the request, or was told and put away.
+  let told = conv && stateOf(conv);
+  /**
+   * The open request changed (taken over, handed back, resolved, the wait ended): drawn again when nobody is working on
+   * the page, else said above it with a way to the latest. Asked by the list's refresh and, at once, by the open
+   * request's events; one at a time. True when the page is drawn again.
+   */
+  const waits = new WeakSet();
+  const checkOnce = async () => {
+    // One's own action changes it, or just did (own): the page is drawn again with that, and it is no news.
+    const quiet = () => stale || own.acts > 0 || own.changed || !list.isConnected;
+    if (!conv || quiet()) return false;
+    const latest = await api("GET", `/conversations/${encodeURIComponent(openId)}`);
+    if (quiet() || stateOf(latest) === told) return false;
+    // Nothing changes under an open dialog, nor while the address is another page's already: looked at again once it closes.
+    const dialog = document.querySelector("dialog[open]");
+    if (dialog) {
+      if (!waits.has(dialog)) dialog.addEventListener("close", () => setTimeout(() => (waits.delete(dialog), checkOpen().catch(() => {}))), { once: true });
+      waits.add(dialog);
+      return false;
     }
-    refreshLater(tick, 8000);
+    if (addressId() !== openId) return false;
+    const active = document.activeElement;
+    // Nor with requests ticked, wherever the focus is.
+    if (!selected.size && (!active || active === document.body || active === main || !main.contains(active))) {
+      route();
+      return true;
+    }
+    // Ended with nobody joining (1.0.47): on a website a reply still reaches the person while their chat is open; on
+    // a messaging channel it goes out there, as the line above the reply box says.
+    const said = changedText(latest, latest.handoffEnded !== conv.handoffEnded && endedText(latest));
+    // Under the header, over the messages: nothing on the page moves (inbox.css).
+    stale = h(
+      "div",
+      { class: "notice warn row ib-stale", role: "status" },
+      h("span", { text: said }),
+      h("button", {
+        class: "btn",
+        type: "button",
+        text: tx("Show the latest"),
+        onclick: () => {
+          // Back to what one was writing.
+          if (pane.querySelector(".ib-input")?.value.trim()) wantFocus("reply");
+          route();
+        },
+      }),
+      h("button", { class: "ib-x", type: "button", "aria-label": tx("Close"), title: tx("Close"), text: "×", onclick: () => (stale.remove(), (stale = null), (told = stateOf(latest))) }),
+    );
+    (pane.querySelector(".ib-head-top") ?? pane).append(stale);
+    return false;
   };
-  refreshLater(tick, 8000);
+  let checking = null;
+  const checkOpen = () => (checking ??= checkOnce().finally(() => (checking = null)));
+  /** The list as far as it was read: { fresh, next }. */
+  const readList = async (background) => {
+    const pages = Math.max(1, Math.ceil(items.length / PAGE));
+    const fresh = [];
+    let next = null;
+    for (let i = 0; i < pages; i++) {
+      const page = await fetchPage(next, background);
+      fresh.push(...page.items);
+      next = page.nextCursor;
+      if (!next) break;
+    }
+    return { fresh, next };
+  };
+  // Every request waiting is in this list: the menu's number is read from it.
+  const everyWaiting = view.id === "waiting" && !filterQuery();
+  /** The numbers as they were when the list was last read. */
+  let listed = counts;
+  /** The list as last read ({ fresh, next }), while someone's hand is at the rows (lib/live.js handAt). */
+  let latest = null;
+  let arranging = null;
+  /** The one the rows show already, as far as they may; and the new ones the button is about: their place is above. */
+  let laid = null;
+  let above = [];
+  /** New ones said to a screen reader already. */
+  const announced = new Set();
+  /** Someone is at the rows, or at a question about them: a dialog over the page, their own action on its way. */
+  const atRows = () => handAt(list) || !!document.querySelector("dialog[open]") || own.acts > 0;
+  /**
+   * The latest list takes its place. While someone is at the rows (atRows) none of them moves: what changed in a row shows
+   * in it, one no longer in the list stays there, pale, and new ones come in only after the last; a button says how many
+   * others there are. `asked`: the button, or «Load more».
+   */
+  const arrange = (asked) => {
+    clearTimeout(arranging);
+    if (!latest || !list.isConnected) return;
+    const free = asked === true || !atRows();
+    if (!free && laid === latest) return void (arranging = setTimeout(arrange, HAND_LOOK));
+    const fresh = keepOpen(latest.fresh);
+    const now = new Map(fresh.map((c) => [c.id, c]));
+    const here = new Set(items.map((c) => c.id));
+    const after = fresh.map((c) => here.has(c.id)).lastIndexOf(true);
+    const last = fresh.slice(after + 1);
+    // The button's own words go with those it was about.
+    if (above.length) newPill.hidden = true;
+    above = fresh.slice(0, after + 1).filter((c) => !here.has(c.id));
+    const stay = fresh.filter((c) => here.has(c.id));
+    const still = !above.length && stay.length === items.length && stay.every((c, i) => c.id === items[i].id);
+    // Rows that only moved up from the next page, which was not on the screen, are not news.
+    const news = cursor ? above : [...above, ...last];
+    const unheard = news.filter((c) => !announced.has(c.id)).length;
+    news.forEach((c) => announced.add(c.id));
+    gone.clear();
+    cursor = latest.next;
+    if (still || free) {
+      items = fresh;
+      latest = null;
+      above = [];
+      drawList();
+      if (news.length) showNew(news.map((c) => c.id));
+    } else {
+      laid = latest;
+      for (const c of items) {
+        if (now.has(c.id)) continue;
+        gone.add(c.id);
+        // Its tick goes at once: what the bar does is for the others.
+        selected.delete(c.id);
+        const el = nodes.get(c.id);
+        el?.classList.remove("picked");
+        if (el?.querySelector(".ib-check")) el.querySelector(".ib-check").checked = false;
+      }
+      items = [...items.map((c) => now.get(c.id) ?? c), ...last];
+      drawList();
+      if (last.length && news.includes(last[0])) showNew(last.map((c) => c.id));
+      if (above.length) {
+        newRow = null;
+        newPill.hidden = false;
+        pillText(above.length, true);
+      }
+      // As soon as the hand has gone.
+      arranging = setTimeout(arrange, HAND_LOOK);
+    }
+    if (unheard) announce(plural(unheard, tx("{0} new conversation in this list.", fmtNumber(unheard)), tx("{0} new conversations in this list.", fmtNumber(unheard))));
+  };
+  /** One round of the page's refresh (lib/live.js): the list, the numbers beside the views, the menu's and the title's, drawn at once. */
+  const readAgain = async ({ at, all, request, ids, signal, current }) => {
+    // «Mine» and «Active» hold what people handle: a request that is not in them changes them only with their number.
+    const theirs = all || !request || (view.id !== "mine" && view.id !== "active") || items.some((c) => ids.has(c.id));
+    // One thing asked at a time: every console reads at about the same moment, and holds one place on the server at most.
+    // The number of requests waiting and those beside the views change with a request, not with a message in one.
+    const list = theirs ? readList({ signal }) : null;
+    const numbers = request ? Promise.resolve(list).then(() => readCounts({ signal })) : null;
+    const rows = list ?? numbers.then((now) => (now && countOf(view, now) === countOf(view, listed) ? null : readList({ signal })));
+    const lent = everyWaiting ? { at: Date.now(), items: rows.then((r) => (r.next ? null : r.fresh)), signal } : null;
+    lent?.items.catch(() => {});
+    const read = Promise.all([rows, numbers]);
+    // The menu's number: from the list, when every request waiting is in it.
+    const number = !request ? null : lent ? countSince(at, lent, true) : read.then(() => countSince(at, null, true), () => {});
+    if (request) showWith(Promise.allSettled([read, number]), 1500);
+    const [found, now] = await read;
+    // Another tab may be asking for it: the list does not wait for long.
+    if (number) await Promise.race([number, new Promise((go) => setTimeout(go, 1000))]);
+    if (!current()) return false;
+    if (found) {
+      latest = found;
+      arrange();
+      if (request) listed = now;
+    }
+    drawOldest();
+    if (now) drawCounts(now);
+    // Its own events tell of the request open; read again with the slow check too, in case.
+    if (all || (request && ids.has(openId))) checkOpen().catch(() => {});
+    // The numbers without an answer: the round is not over (lib/live.js).
+    if (request && !allCounted(now)) throw new Error("the numbers had no answer");
+  };
+  /** The counts beside the views, in place: every number on the page at once (the views, the channels, the list's own), so none disagree. */
+  const drawCounts = (now) => {
+    for (const v of views) {
+      const link = rail.querySelector(`[data-view="${v.id}"]`);
+      if (!link) continue;
+      const next = viewLink(v, now);
+      if (next.isEqualNode(link)) continue;
+      const focused = link === document.activeElement;
+      link.replaceWith(next);
+      if (focused) next.focus({ preventScroll: true });
+    }
+    // The channels keep their places: only their numbers change.
+    const by = now.waitingBySite ?? {};
+    lastBy = by;
+    for (const a of rail.querySelectorAll(".ib-site[data-site]")) {
+      a.querySelector(".ib-count")?.remove();
+      const c = siteCount(by[a.dataset.site]);
+      if (c) a.append(c);
+    }
+    rail.querySelector(".ib-more > summary")?.replaceChildren(...moreText(by));
+    const all = rail.querySelector('[data-team="all"]');
+    all?.querySelector(".ib-count")?.remove();
+    all?.append(...present([siteCount(now.everywhere?.waiting)]));
+    drawOthers(now);
+    if (!inPanel.matches && rail.scrollHeight > rail.clientHeight) fitChannels();
+    const m = countOf(view, now);
+    listCount.hidden = m === null || m === undefined;
+    listCount.textContent = listCount.hidden ? "" : fmtNumber(m);
+  };
+  // Someone who asked for a person before writing anything: what they write to the assistant meanwhile names their request,
+  // and the stream does not tell of it.
+  const unnamed = () => items.some((c) => !c.title && c.waitingSince && Date.now() - Date.parse(c.waitingSince) < 10 * 60_000);
+  kept = keepCurrent(list, readAgain, {
+    from,
+    owed: !allCounted(counts),
+    light: unnamed,
+    // A message changes the time and the place of a request in this list; one that is not in it is further down in what
+    // people handle, when there is more of it.
+    messages: (id, e) => items.some((c) => c.id === id) || (!!cursor && (view.id === "active" || (view.id === "mine" && e.kind === "message"))),
+    number: true,
+    redraw: drawList,
+    // One's own action draws the page again when it ends.
+    held: () => own.acts > 0 || own.changed,
+  });
 }
 
 /** A day line between messages of different days; times alone otherwise. */
@@ -1018,10 +1758,16 @@ function nameLine() {
   return line;
 }
 
+/** An open request follows its own stream for this long in a tab nobody looks at. */
+const UNSEEN_MS = 60_000;
+
 async function conversationPane(pane, id, conv, canReply, ctx) {
   const thread = h("div", { class: "ib-thread", "aria-live": "off" });
   const state = conv;
-  let lastCount = -1;
+  /** The messages drawn: how many, and the newest (the page holds the latest 200, so a new one may keep the count). */
+  let drawnKey = null;
+  // The reads of the messages, one at a time (set with the live updates, at the end).
+  let refresh = () => draw();
   // A channel conversation (1.0.52): the provider's reply window (WhatsApp: 24 hours after the person's last message)
   // and what became of each text sent, so a reply's fate shows before and after it is written.
   const provider = state?.channel?.provider ?? null;
@@ -1081,6 +1827,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const s = scroller();
     return s === thread ? atThreadEnd() : Math.abs(s.scrollTop - newestAt(s)) < 2;
   };
+  /** At the newest message or a few pixels from it: a new one is then brought in sight. */
+  const nearNewest = () => anchor.newest || atThreadEnd() || Math.abs(scroller().scrollTop - newestAt(scroller())) < 40;
+  /** Where the room for the messages ends: at the reply box. */
+  const viewBottom = (s) => (s === thread ? thread.getBoundingClientRect().bottom : (form?.getBoundingClientRect().top ?? innerHeight));
   /**
    * What the reader is at, noted as they scroll, so a phone turned or a window made wider or narrower (across 900 px too)
    * keeps it: the newest message, the top of the request, or the message they were reading, where it was.
@@ -1088,12 +1838,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   let anchor = { newest: true };
   const noteAnchor = () => {
     if (!live() || !pane.isConnected) return;
+    seeUnseen();
     const s = scroller();
     if (atNewest()) return (anchor = { newest: true });
     if (s.scrollTop < 2) return (anchor = { top: true });
     // The first message that starts in the room, else the one that fills it (a long one, partly above).
     const top = viewTop(s);
-    const bottom = s === thread ? thread.getBoundingClientRect().bottom : (form?.getBoundingClientRect().top ?? innerHeight);
+    const bottom = viewBottom(s);
     const msgs = [...thread.querySelectorAll(".ib-msg[data-id]")];
     const msg =
       msgs.find((m) => m.getBoundingClientRect().top >= top - 1 && m.getBoundingClientRect().top < bottom) ?? msgs.find((m) => m.getBoundingClientRect().bottom > top);
@@ -1106,6 +1857,52 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const msg = thread.querySelector(`.ib-msg[data-id="${CSS.escape(anchor.id)}"]`);
     if (msg) s.scrollTop += msg.getBoundingClientRect().top - viewTop(s) - anchor.offset;
   };
+  /**
+   * What came in while the person reads further up: the place read stays, and a button over the reply box counts it and goes
+   * to it, as in a chat. A message counts until it is in sight. What one writes oneself (the greeting of taking over) does not.
+   */
+  const unseen = new Set();
+  let shownMsgs = [];
+  // The name alone would take a colleague of the same name for oneself: only what comes with one's own action.
+  const ours = (m) => (wrote > 0 || ctx.own.acts > 0 || ctx.own.changed || acted) && !!m.author && m.author.name === visitorName();
+  let acted = false;
+  const msgOf = (mid) => thread.querySelector(`.ib-msg[data-id="${CSS.escape(mid)}"]`);
+  const newButton = h("button", { class: "btn ib-newmsg", type: "button", hidden: true, onclick: () => toUnseen() });
+  const drawUnseen = () => {
+    const n = unseen.size;
+    newButton.hidden = !n;
+    if (n) newButton.textContent = plural(n, tx("{0} new message ↓", fmtNumber(n)), tx("{0} new messages ↓", fmtNumber(n)));
+    seen.mark(readPosition(state, shownMsgs.filter((m) => !unseen.has(m.id))));
+  };
+  const seeUnseen = () => {
+    if (!unseen.size) return;
+    const bottom = viewBottom(scroller()) - 16;
+    const was = unseen.size;
+    for (const mid of unseen) if (!(msgOf(mid)?.getBoundingClientRect().top >= bottom)) unseen.delete(mid);
+    if (unseen.size !== was) drawUnseen();
+  };
+  const missed = (msgs) => {
+    const was = unseen.size;
+    for (const m of msgs) if (!ours(m)) unseen.add(m.id);
+    seeUnseen();
+    if (unseen.size > was) announce(plural(unseen.size, tx("{0} new message", fmtNumber(unseen.size)), tx("{0} new messages", fmtNumber(unseen.size))));
+    drawUnseen();
+  };
+  /** To the first of them, or to the newest when they are all in sight from there. */
+  const toUnseen = () => {
+    const s = scroller();
+    const first = [...unseen].map(msgOf).find(Boolean);
+    const gap = parseFloat(getComputedStyle(thread).rowGap) || 0;
+    const at = first ? Math.round(s.scrollTop + first.getBoundingClientRect().top - viewTop(s) - gap) : Infinity;
+    s.scrollTop = Math.min(newestAt(s), Math.max(0, at));
+    // Those still further down stay counted, and the button leads to them.
+    seeUnseen();
+    if (!first) return;
+    first.tabIndex = -1;
+    first.focus({ preventScroll: true });
+  };
+  /** How the conversation is read now, for the page that takes this one's place. */
+  const readAt = () => ({ anchor, unseen: new Set(unseen), known: new Set(shownMsgs.map((m) => m.id)), whole: lines.classList.contains("open") });
   const hintText = () => {
     // A closed reply window is said once, in the line above the reply field.
     if (provider && chan?.window && !windowOpen(chan.window)) return tx("Ctrl+Enter to send");
@@ -1257,20 +2054,25 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (now) chan = now;
     drawChannel();
   };
+  const answerActions = (...buttons) => (present(buttons).length ? h("span", { class: "ib-msg-acts" }, buttons) : null);
   // Who wrote: a person on a channel by name, else as the list says it («Anonymous person»); a team member by name.
   const who = (m) => (m.role === "user" ? (provider ? personLabel(state.channel) : subjectText(state)) : m.author ? m.author.name : tx("Assistant"));
+  // What this person has seen of it, for the e-mail reminder (lib/reminders.js): sent while the page is in front of them.
+  const seen = readMarker(id, () => pane.isConnected && live());
   const draw = async () => {
     const [msgs] = await Promise.all([api("GET", `/conversations/${id}/messages?limit=200`), loadMarkdown()]);
-    const changed = msgs.items.length !== lastCount;
-    const first = lastCount === -1;
+    const key = `${msgs.items.length}:${msgs.items.at(-1)?.id ?? ""}`;
+    const changed = key !== drawnKey;
+    const first = drawnKey === null;
     let giveBack = null;
     if (changed) {
-      lastCount = msgs.items.length;
-      giveBack = keepThread();
+      drawnKey = key;
       const traces = await runTraces(id);
+      giveBack = keepThread();
       slots.clear();
       let day = null;
       const out = [];
+      const had = new Set([...thread.querySelectorAll(".ib-msg")].map((el) => el.dataset.id));
       msgs.items.forEach((m, i) => {
         if (dayOf(m.createdAt) !== day) {
           day = dayOf(m.createdAt);
@@ -1288,8 +2090,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               { class: "ib-msg-who" },
               h("span", { dir: "auto", text: who(m) }),
               h("time", { datetime: m.createdAt, title: fmtDate(m.createdAt), text: timeOf(m.createdAt) }),
-              traceButton(traces.get(m.id)),
-              correctButton(msgs.items, i, state?.assistantId, traces.get(m.id)),
+              mailReplyMark(m),
+              // The answer's buttons as one group: on a narrow screen they go under who wrote together, not one by one.
+              answerActions(traceButton(traces.get(m.id)), correctButton(msgs.items, i, state?.assistantId, traces.get(m.id), msgs.corrections)),
             ),
             h("div", { class: "ib-msg-body" }, messageBody(m, traces.get(m.id)), attachmentThumbs(id, m)),
             slot,
@@ -1298,13 +2101,23 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       });
       // Asked for someone from the team before writing anything (the button in the chat): said, not an empty pane.
       if (!out.length) out.push(h("p", { class: "ib-empty", text: tx("The person has not written anything yet.") }));
+      const follow = first || wrote || (live() && nearNewest());
       thread.replaceChildren(...out);
+      shownMsgs = msgs.items;
       eventsKey = null;
-      // A new message: the newest in sight. The first drawing is placed once the page shows (the open rule), except a
-      // thread that scrolls by itself (a wider screen), placed at once as before.
-      if (first ? scroller() === thread : live()) toNewest();
+      // A new message: the newest in sight, for who was there. Who reads further up stays there, and is told of it
+      // (missed). The first drawing is placed once the page shows (the open rule), except a thread that scrolls by itself (a
+      // wider screen), placed at once as before.
+      if (first ? scroller() === thread : live()) {
+        if (follow) toNewest();
+        else {
+          toAnchor();
+          missed(msgs.items.filter((m) => !had.has(m.id)));
+        }
+      }
       chanUntil = Date.now() + 15_000;
     }
+    seen.mark(readPosition(state, msgs.items.filter((m) => !unseen.has(m.id))));
     if (provider) {
       if (changed || !chan || chan.kept || chan.waiting || Date.now() < chanUntil) await loadChannel();
       // The window closes with time alone.
@@ -1320,37 +2133,72 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
    * drawn again and the person stays there. A dialog opened meanwhile (the name, say) is finished first: the page changes
    * once it closes, not under it.
    */
-  const redraw = (nextTab, toList = false) => {
-    const [where, query] = location.hash.split("?");
-    if (where !== "#/inbox" || new URLSearchParams(query ?? "").get("c") !== id) {
-      // Not for the request the person went to.
+  const own = ctx.own;
+  /** True when the page was drawn again. */
+  const redraw = async (nextTab, toList = false) => {
+    // The change one's own action made, heard on the stream, is not news on this page.
+    own.changed = true;
+    // Once a dialog open meanwhile is closed, the question about leaving too: its answer puts the address back, or goes there.
+    const dialog = document.querySelector("dialog[open]");
+    if (dialog) return void dialog.addEventListener("close", () => setTimeout(() => redraw(nextTab, toList)), { once: true });
+    if (addressId() !== id) {
+      // Not for the request the person went to. Whoever is still on this page goes on with it.
+      own.changed = false;
       if (focusNext?.to === "reply") focusNext = null;
       return;
     }
-    const dialog = document.querySelector("dialog[open]");
-    if (dialog) return dialog.addEventListener("close", () => redraw(nextTab, toList), { once: true });
     // Left and opened again meanwhile: what is written is in the reply box on screen now, not in this one.
     const shown = pane.isConnected ? input : document.querySelector(`main > .page[data-route="${CSS.escape(location.hash)}"] .ib-pane .ib-input`);
     // Resolved with nothing being written: back to the list, which says so (resolvedNote).
     if (toList && !shown?.value.trim()) {
       resolvedNote = { id, title: titleText(state) };
       ctx.toList();
-      return route();
+      await ctx.drawAgain();
+      return true;
     }
-    carried = { id, from: form ? shown : null, toFill: pane.isConnected ? toFill : [], anchor: pane.isConnected ? () => anchor : null };
+    const latest = pane.isConnected ? carry() : paneNow?.id === id ? paneNow.carry() : null;
+    carried = latest && { ...latest, acted: true };
     ctx.follow(nextTab, true);
-    route();
+    await ctx.drawAgain();
+    return true;
   };
-  const act = async (fn, nextTab, toList = false) => {
+  /**
+   * One's own action on the request, by `button`, until the page shows what it changed: meanwhile no other starts on what the
+   * page still shows, and a second press on the same place counts once (holdPlace).
+   */
+  const act = async (button, fn, nextTab, toList = false) => {
+    if (own.acts || own.changed) return;
+    const letGo = holdPlace(button, id);
+    let drawn = false;
+    own.acts++;
     try {
       // False: the person chose not to go on.
       if ((await fn()) === false) return;
       checkWaitingNow();
-      redraw(nextTab, toList);
+      drawn = await redraw(nextTab, toList);
     } catch (err) {
       showError(errorText(err));
+    } finally {
+      own.acts--;
+      letGo(drawn ? PRESS_AGAIN_MS : 0);
     }
   };
+  // Replies of one's own, each from its sending until it is drawn: the newest in sight, wherever the conversation was read.
+  let wrote = 0;
+  /** Sent: until the read that begins now draws it, but no longer than a moment: a slow server holds no button. */
+  const drawSent = () => Promise.race([Promise.resolve(refresh()).catch(() => {}).finally(() => wrote--), new Promise((go) => setTimeout(go, 1000))]);
+  /** Sent, on a request drawn again with what it changed: the page that takes this one's place opens at the reply too. */
+  const redrawAtReply = () => {
+    toNewest();
+    anchor = { newest: true };
+    checkWaitingNow();
+    wantFocus("reply");
+    return redraw();
+  };
+  /** What the page that takes this one's place needs of it: the reply box, the draft's parts still to fill in and where it is read. */
+  const carry = () => ({ id, from: form ? input : null, toFill: () => toFill, reading: readAt });
+  /** The reply box of this request on screen: this one, or the one of the page drawn again meanwhile. */
+  const boxNow = () => (pane.isConnected ? input : paneNow?.id === id && paneNow.pane.isConnected ? paneNow.pane.querySelector(".ib-input") : null);
   const human = state?.mode === "human";
   /**
    * Someone else is handling it (409 `already_handled`, with their name): asks before taking it from
@@ -1403,11 +2251,17 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     hidden: true,
     "aria-expanded": "false",
     text: tx("Show all"),
-    onclick: (e) => {
+    onclick: () => {
+      const before = whyAll.getBoundingClientRect().top;
       const open = lines.classList.toggle("open");
       wholeTitle.hidden = !open || !cut(heading);
-      e.currentTarget.textContent = open ? tx("Show less") : tx("Show all");
-      e.currentTarget.setAttribute("aria-expanded", String(open));
+      whyAll.textContent = open ? tx("Show less") : tx("Show all");
+      whyAll.setAttribute("aria-expanded", String(open));
+      // It stays where it was pressed, so a second press closes: the lines grow under it. A title shown whole above it
+      // moves it by that much.
+      Object.assign(whyAll.style, { alignSelf: open ? "start" : "", marginTop: "" });
+      measureWhy();
+      if (open) whyAll.style.marginTop = `${Math.max(0, Math.round((before - whyAll.getBoundingClientRect().top) * 10) / 10)}px`;
     },
   });
   // A title cut past its two lines (look.css): shown whole under the row with «Show all», or a tap on it, and hidden again.
@@ -1419,6 +2273,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // the title, the buttons and the name. Each line only when there is something to say.
   const siteLabel = ctx.src.siteName.get(state?.widgetId);
   const asstLabel = ctx.src.assistantName.get(state?.assistantId);
+  // With groups (1.0.55): what happened to its group, read once for the header and the details.
+  const teamEvents = showsTeam(state) ? teamEventsOf(id) : null;
   const detail = (label, ...value) => (value.some(Boolean) ? [h("dt", { text: label }), h("dd", { dir: "auto" }, ...value)] : []);
   const details = h(
     "aside",
@@ -1431,43 +2287,118 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       ...detail(tx("Channel"), siteLabel ? siteDot(state.widgetId) : null, siteLabel),
       ...detail(tx("Assistant"), asstLabel),
       ...detail(tx("Status"), waitState(state)),
+      ...(showsTeam(state) ? detail(teamWords().one, state?.team?.name ?? teamWords().none) : []),
       ...detail(tx("Reason"), state?.handoffReason ? maskedText(state.handoffReason) : null),
     ),
     state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
+    teamEvents ? teamHistory(teamEvents) : null,
   );
   // The buttons for the request's state; the first is its main action (on a phone the only one beside the title).
   // The reply box takes the focus at once, before the server answers: what is typed meanwhile goes there and stays with
   // its cursor when the request is drawn again (redraw).
+  // Resolved: taken over again only to reopen it, not the step it waits for, and said so.
+  const reopens = !!state?.handoffResolvedAt && !human;
   const takeButton = () =>
     h("button", {
-      // Resolved: taken over again only to reopen it, not the step it waits for.
-      class: state?.handoffResolvedAt && !human ? "btn" : "btn primary",
+      class: reopens ? "btn" : "btn primary",
       type: "button",
-      text: tx("Take over"),
+      "data-other": reopens ? undefined : tx("Hand back"),
+      text: reopens ? tx("Reopen") : tx("Take over"),
+      title: reopens ? tx("The request opens again, handled by you.") : undefined,
       onclick: (e) => {
         if (form && !e.currentTarget.hasAttribute("aria-busy")) input.focus({ preventScroll: true });
-        return busy(e.currentTarget, () => act(async () => ((await takeOver()) === false ? false : wantFocus("reply"))));
+        const button = e.currentTarget;
+        return busy(button, () => act(button, async () => ((await takeOver()) === false ? false : wantFocus("reply"))));
       },
     });
-  const resolveButton = () => h("button", { class: "btn", type: "button", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: true }), "resolved", true)) });
+  /**
+   * Resolve or hand back the request as this page shows it: the server refuses (409) when it was taken over (by someone
+   * else, a key, or forced) or changed otherwise meanwhile; then it is left as it is, said, and drawn again as it is now.
+   */
+  const release = (resolve) => async () => {
+    try {
+      // Never without what this page read: the server would refuse it.
+      if (!state.assignment) throw Object.assign(new Error("changed"), { status: 409, details: { reason: "request_changed" } });
+      await api("POST", `/conversations/${id}/release`, { resolve, ifAssignment: state.assignment });
+    } catch (err) {
+      const reason = err?.status === 409 ? err.details?.reason : null;
+      if (reason !== "already_handled" && reason !== "request_changed" && reason !== "refresh") throw err;
+      const who = reason === "already_handled" && typeof err.details?.assignee === "string" && err.details.assignee ? err.details.assignee : null;
+      showError(
+        who
+          ? tx("{0} took this request over meanwhile: it was left as it is.", who)
+          : reason === "already_handled"
+            ? tx("Someone took this request over meanwhile: it was left as it is.")
+            : tx("This request changed meanwhile: it was left as it is."),
+      );
+      checkWaitingNow();
+      await redraw();
+      return false;
+    }
+  };
+  const press = (button, ...action) => busy(button, () => act(button, ...action));
+  const resolveButton = () => h("button", { class: "btn", type: "button", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => press(e.currentTarget, release(true), "resolved", true) });
+  // In a narrow conversation only its first words show (inbox.css), its whole name for screen readers.
   const handBackButton = () =>
+    h(
+      "button",
+      {
+        class: "btn",
+        type: "button",
+        "aria-label": tx("Hand back to assistant"),
+        "data-other": tx("Take over"),
+        title: tx("The assistant answers again and the request goes back to Waiting, for a colleague to pick up."),
+        onclick: (e) => press(e.currentTarget, release(false), "waiting"),
+      },
+      h("span", { class: "ib-long", text: tx("Hand back to assistant") }),
+      h("span", { class: "ib-short", text: tx("Hand back") }),
+    );
+  // Taken over, the conversation stays open (in Mine) with the focus in the reply box, as after a reply. Handled by a
+  // person, the main action closes it; waiting, it is taking it over (a request resolved can only be taken over again).
+  // To another group (1.0.55), with a note: a request waiting, or one a person handles (as the caller sees it now).
+  const openRequest = human || (!!state?.waitingSince && !state?.handoffResolvedAt);
+  /** The transfer itself, asked from its dialog's `button`: one's own action too. */
+  const moving = async (send, button) => {
+    const letGo = holdPlace(button, id);
+    own.acts++;
+    try {
+      await send();
+      own.changed = true;
+    } finally {
+      own.acts--;
+      letGo(PRESS_AGAIN_MS);
+    }
+  };
+  const transferButton = () =>
     h("button", {
       class: "btn",
       type: "button",
-      text: tx("Hand back to assistant"),
-      title: tx("The assistant answers again and the request goes back to Waiting, for a colleague to pick up."),
-      onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: false }), "waiting")),
+      text: teamWords().transfer,
+      onclick: (e) =>
+        busy(e.currentTarget, async () => {
+          if (own.acts || own.changed) return;
+          await transferDialog(state, () => (checkWaitingNow(), redraw("waiting")), moving);
+        }),
     });
-  // Taken over, the conversation stays open (in Mine) with the focus in the reply box, as after a reply. Handled by a
-  // person, the main action closes it; waiting, it is taking it over (a request resolved can only be taken over again).
-  const [mainButton, ...others] = !canReply ? [] : human ? [resolveButton(), handBackButton()] : [takeButton(), ...(state?.handoffResolvedAt ? [] : [resolveButton()])];
-  // In the order a laptop shows them: Take over, Resolve; Hand back, Resolve.
-  const allButtons = human ? [...others, mainButton] : [mainButton, ...others];
+  const moves = canReply && openRequest && me?.teams?.count ? [transferButton()] : [];
+  const taking = !canReply ? null : human ? handBackButton() : takeButton();
+  const closing = canReply && (human || !state?.handoffResolvedAt) ? resolveButton() : null;
+  // One order before and after taking over: Take over or Hand back, Transfer, Resolve. On a phone the next step stands
+  // beside the title (Take over, then Resolve), and Transfer comes first under it, so it keeps its place there too.
+  const allButtons = present([taking, ...moves, closing]);
+  const mainButton = human ? closing : taking;
+  const others = present([...moves, human ? taking : closing]);
   const buttons = canReply ? h("div", { class: "ib-buttons" }, ...allButtons) : null;
+  // While one's own action is on its way the others would do nothing: off until the page shows what it changed.
+  own.tell = () => {
+    for (const b of allButtons) if (!b.hasAttribute("aria-busy")) b.disabled = own.acts > 0 || own.changed;
+  };
   mainButton?.classList.add("ib-main");
   // Under the buttons, who the person will meet before taking over: the name of My account, changed in a dialog
   // without leaving («· Change» never apart from the name).
-  const actionsBox = canReply ? h("div", { class: "ib-actions" }, buttons, !human && me?.type === "user" ? nameLine() : null) : null;
+  // It stays once the request is one's own: the header keeps its height.
+  const meets = me?.type === "user" && (!human || (!!me.id && state?.assignee?.id === me.id));
+  const actionsBox = canReply ? h("div", { class: "ib-actions" }, buttons, meets ? nameLine() : null) : null;
   // On a phone: the other buttons and the name, under the row that stays in sight (placeHead).
   const rest = h("div", { class: "ib-head-rest" });
   const header = h(
@@ -1485,7 +2416,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     rest,
     // Who asks, where from, the wait and the reason, the contact left: here, or in «Details» beside the conversation
     // when the pane is wide enough for both (inbox.css).
-    h("div", { class: "ib-head-info" }, wholeTitle, lines, whyAll, state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null),
+    h("div", { class: "ib-head-info" }, wholeTitle, lines, whyAll, state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null, teamEvents ? teamHistory(teamEvents, state?.team ?? null) : null),
     // Who may not reply still sees whether a reply would reach the person.
     provider && !canReply ? bar : null,
   );
@@ -1511,7 +2442,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (had && had !== document.activeElement && header.contains(had)) had.focus({ preventScroll: true });
   };
   placeHead();
-  const input = h("textarea", { class: "ib-input", placeholder: !human ? tx("Replying takes the conversation over from the assistant…") : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Write a reply…  Type / for quick replies"), rows: 3, "aria-label": tx("Reply") });
+  const input = h("textarea", { class: "ib-input", placeholder: !human ? (state?.handoffResolvedAt ? tx("Replying reopens the request…") : tx("Replying takes the conversation over from the assistant…")) : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Write a reply…  Type / for quick replies"), rows: matchMedia("(min-width:901px) and (max-height:760px)").matches ? 2 : 3, "aria-label": tx("Reply") });
   const draftNote = h("div", { class: "ib-note", "aria-live": "polite" });
   // Bumped on every edit and send, so a draft that arrives after the person changed the reply is dropped.
   let revision = 0;
@@ -1593,11 +2524,19 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               return;
             }
             // Emptied while sending, so a refresh meanwhile cannot carry the sent text into a new composer.
-            input.value = "";
-            // Also counts as an edit (a draft still being written is dropped) and clears the unsaved mark.
-            input.dispatchEvent(new Event("input", { bubbles: true }));
+            // Also in the box that took this one's place meanwhile (the page drawn again under the question).
+            const shown = boxNow();
+            for (const box of shown && shown !== input && shown.value.trim() === content ? [input, shown] : [input]) {
+              box.value = "";
+              // Also counts as an edit (a draft still being written is dropped) and clears the unsaved mark.
+              box.dispatchEvent(new Event("input", { bubbles: true }));
+            }
             draftNote.replaceChildren();
             const routeAtSend = pane.closest(".page")?.dataset.route;
+            wrote++;
+            // A reply to a request nobody handles takes it over: one's own action too, until the page shows it.
+            const takes = human ? 0 : 1;
+            own.acts += takes;
             try {
               try {
                 await api("POST", `/conversations/${id}/reply`, { content });
@@ -1606,20 +2545,15 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
                 if (err.status !== 409) throw err;
                 if (!(await takeFromOther(err))) throw Object.assign(new Error(""), { declined: true });
                 await api("POST", `/conversations/${id}/reply`, { content });
-                checkWaitingNow();
-                wantFocus("reply");
-                return redraw();
+                return redrawAtReply();
               }
-              if (!human) {
-                checkWaitingNow();
-                wantFocus("reply");
-                return redraw();
-              }
-              await draw();
+              if (!human) return redrawAtReply();
+              await drawSent();
               // Sent: the focus back in the reply box for the next one, unless the person moved it meanwhile.
               const active = document.activeElement;
               if (input.isConnected && (!active || active === document.body || form.contains(active))) input.focus({ preventScroll: true });
             } catch (err) {
+              wrote--;
               // Give the text back to this conversation's composer, or the one that replaced it during a
               // refresh of the same route; if that conversation is no longer open, show it in the message.
               const composer = input.isConnected
@@ -1633,6 +2567,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               // Not sent because the person chose not to take it over: the text is back, nothing to explain.
               if (err.declined && composer) return;
               showError(err.declined ? `${tx("Not sent:")}\n${content}` : composer ? errorText(err) : `${errorText(err)}\n\n${tx("Not sent:")}\n${content}`);
+            } finally {
+              own.acts -= takes;
             }
           }),
         },
@@ -1646,6 +2582,21 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
           { class: "ib-tools" },
           replies?.button,
           draftButton,
+          mailReplyButton(id, state, input, {
+            boxNow,
+            // One's own reply, as one written in the box: in sight, and not counted as new.
+            sending: async (send) => {
+              wrote++;
+              try {
+                const sent = await send();
+                await drawSent();
+                return sent;
+              } catch (err) {
+                wrote--;
+                throw err;
+              }
+            },
+          }),
           sendHint,
           h("button", { class: "btn primary", type: "submit", text: tx("Send") }),
         ),
@@ -1662,8 +2613,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) form?.requestSubmit();
   });
   sendHint.textContent = hintText();
-  pane.append(h("div", { class: "ib-body" }, h("div", { class: "ib-conv" }, ...present(header, thread, form)), details));
-  const want = focusNext && Date.now() - focusNext.at < 5000 ? focusNext : null;
+  // Over the reply box, or at the end of the conversation for who may not reply.
+  if (form) form.append(newButton);
+  pane.append(h("div", { class: "ib-body" }, h("div", { class: "ib-conv" }, ...present(header, thread, form ?? h("div", { class: "ib-newmsg-at" }, newButton))), details));
+  const want = focusNext && !focusNext.find && Date.now() - focusNext.at < 5000 ? focusNext : null;
   if (want) focusWhenShown(want.to === "reply" && form ? input : heading, () => focusNext === want && (focusNext = null));
   // «Show all» only when the title, the person, where from or the reason is cut (or all are shown whole after a click),
   // measured again when the width changes. The title is cut past its two lines (look.css), the others on their line.
@@ -1671,8 +2624,11 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const measureWhy = () => {
     const open = lines.classList.contains("open");
     // The reason on a line of its own (a phone): the wait ends its line, without the «·» that would dangle there.
-    waitPart?.classList.toggle("alone", !open && !!reasonPart && reasonPart.offsetTop > waitPart.offsetTop);
-    whyAll.hidden = !open && ![heading, person, fromPart, waitPart, reasonPart].some(cut);
+    // The same with no room for the reason beside it.
+    waitPart?.classList.toggle("alone", !open && !!reasonPart && (reasonPart.offsetTop > waitPart.offsetTop || reasonPart.clientWidth < 24));
+    // In a narrow conversation some parts show only with it (inbox.css), never what one can do.
+    const folded = [...header.querySelectorAll(".ib-as, .ib-team-history:not(:empty), .ib-head-from, .ib-head-meta")].some((el) => getComputedStyle(el).display === "none");
+    whyAll.hidden = !open && !folded && ![heading, person, fromPart, waitPart, reasonPart].some(cut);
   };
   if (typeof ResizeObserver === "function") {
     const measure = new ResizeObserver(measureWhy);
@@ -1680,6 +2636,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     measure.observe(heading);
   } else requestAnimationFrame(measureWhy);
   await draw();
+  // With groups: the note and the history are in the header from the start, not a moment later.
+  await teamEvents;
   // The open rule: a request opens at its newest message, at its start when it is taller than the room between the row
   // in sight and the reply box (a wider screen: the thread's end). Once the page shows, drawn whole: from the list,
   // another page, a link or a reload alike, and after a slow load too, whose page shows early and moves when done.
@@ -1689,18 +2647,36 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // and where the conversation was read stay, as the page before had them when this one took its place.
   const kept = ctx.carried;
   const place = () => {
+    // Left before it was drawn: another request is on screen.
+    if (!pane.isConnected) return;
     const from = kept?.from;
-    if (form && from?.value && !input.value) {
-      input.value = from.value;
+    // As it is now, typed while this page was read too. Not what was given up on leaving, opened again before the page left
+    // is gone (no longer marked as unsaved, lib/ui.js mayLeave).
+    const text = from?.closest("form")?.dataset.dirty ? from.value : "";
+    // The draft's parts still to fill in are asked about when sending, as on the page before, also where the shell gave the
+    // text back first (admin.js keepDrafts).
+    if (form && text && (!input.value || input.value === text)) toFill = kept.toFill();
+    if (form && text && !input.value) {
+      input.value = text;
       // An edit, as typed: the reply box counts as unsaved, so leaving still asks.
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      // The draft's parts still to fill in are asked about when sending, as on the page before.
-      toFill = kept.toFill ?? [];
-      if (lastFocused === from) input.focus({ preventScroll: true });
+      // The title has it when the shell found no such field on this page (admin.js keepFocus).
+      if (lastFocused === from || (focusedBefore === from && lastFocused?.id === "page-title")) input.focus({ preventScroll: true });
       input.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
     }
-    if (kept?.anchor) anchor = kept.anchor();
+    const was = kept?.reading?.();
+    if (was?.whole && !lines.classList.contains("open")) {
+      measureWhy();
+      if (!whyAll.hidden) whyAll.click();
+    }
+    if (was) anchor = was.anchor;
     toAnchor();
+    acted = !!kept?.acted;
+    if (was && !anchor.newest) missed(shownMsgs.filter((m) => was.unseen.has(m.id) || !was.known.has(m.id)));
+    acted = false;
+    // Also what is being written: the reply box of a request that changed meanwhile has another hint, so the shell does not
+    // take it for the same field (admin.js keepDrafts).
+    paneNow = { id, pane, carry };
   };
   if (ready()) place();
   else if (page) {
@@ -1733,6 +2709,83 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   thread.addEventListener("scroll", noteAnchor, { passive: true });
   addEventListener("scroll", onScroll, { passive: true });
   addEventListener("resize", onResize);
-  // Live updates of the open conversation.
-  const timer = setInterval(() => (pane.isConnected ? draw().catch(() => {}) : (clearInterval(timer), stopWatching())), 2500);
+  // Live updates of the open conversation: its events as they happen (a message, taken over, handed back, resolved), from
+  // the server's stream (lib/follow.js), each read at once. Read again every 2.5 s while the stream is not open (an older
+  // server, a drop), while the assistant answers (its answers are not on the stream), or while a channel's texts are on
+  // their way (what became of them is not on the stream), and every 15 s otherwise, in case. Everything stops once the
+  // page goes, and in a tab nobody has looked at for a minute until someone does (1.0.58): each stream takes a place on the
+  // server, and what comes is told by the inbox's own, one for all tabs (lib/waiting.js).
+  let reading = null;
+  let following = null;
+  // One read at a time, in order: one asked during a read follows it (a newer answer never drawn over by an older one). Each
+  // resolves at its own end, however many are asked meanwhile. One that fails: again at the next event or check.
+  refresh = () => {
+    if (reading) return (following ??= reading.then(() => ((following = null), refresh())));
+    const read = pane.isConnected ? draw().catch(() => {}) : Promise.resolve();
+    return (reading = read.finally(() => (reading = null)));
+  };
+  let mode = state?.mode;
+  let timer = null;
+  let due = 0;
+  // A channel text queued, kept or being sent, or a reply just written: its delivery line follows within seconds.
+  const textsMoving = () => !!provider && (!chan || chan.kept || chan.waiting || Date.now() < chanUntil);
+  const next = () => (events?.live() && mode === "human" && !textsMoving() ? 15_000 : 2500);
+  // The next read in `ms` at the latest: one already due sooner stays.
+  const plan = (ms) => {
+    if (!events || (timer && due <= Date.now() + ms)) return;
+    clearTimeout(timer);
+    due = Date.now() + ms;
+    timer = setTimeout(check, ms);
+  };
+  /** The stream; null while nobody looks. */
+  let events = null;
+  const listen = () => (events = followEvents(`/conversations/${encodeURIComponent(id)}/events`, {
+    onOpen: refresh,
+    onEvent: (e) => {
+      if (!pane.isConnected) return;
+      if (e.type === "conversation.updated") {
+        mode = e.data?.conversation?.mode ?? mode;
+        if (!own.acts && !own.changed) ctx.changed?.()?.catch(() => {});
+      }
+      // A reply on a channel starts its texts on their way: read again soon, not at the next check 15 s on.
+      Promise.resolve(refresh())
+        .catch(() => {})
+        .finally(() => pane.isConnected && plan(next()));
+    },
+  }));
+  let away = null;
+  const letGo = () => {
+    clearTimeout(timer);
+    timer = null;
+    events?.stop();
+    events = null;
+  };
+  const onSight = () => {
+    clearTimeout(away);
+    if (!pane.isConnected) return stop();
+    if (document.visibilityState === "hidden") away = setTimeout(letGo, UNSEEN_MS);
+    else if (!events) {
+      listen();
+      check();
+    }
+  };
+  const stop = () => {
+    clearTimeout(away);
+    document.removeEventListener("visibilitychange", onSight);
+    letGo();
+    gone.disconnect();
+    stopWatching();
+  };
+  const check = () => {
+    timer = null;
+    if (!pane.isConnected) return stop();
+    refresh();
+    plan(next());
+  };
+  const gone = new MutationObserver(() => pane.isConnected || stop());
+  gone.observe(page?.parentElement ?? document.body, { childList: true });
+  listen();
+  plan(2500);
+  document.addEventListener("visibilitychange", onSight);
+  onSight();
 }

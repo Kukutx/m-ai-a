@@ -20,6 +20,11 @@ Docker gives a container 64 MB there. Both compose files give the database
 more slowly, and logs a warning saying how much shared memory the build asked
 for.
 
+**A limit on address space** (`ulimit -v`, on some shared hosts): leave the
+server at least 8 GB. With all the threads that read files running it reserves
+about 5 GB of addresses, many times the memory it uses; with less, it may not
+run. To limit memory, use the container's memory limit instead.
+
 **One VM with HTTPS** (a free Oracle Cloud Arm instance, any VPS):
 [`deploy/single-server`](../deploy/single-server/) installs Docker, Postgres,
 the server and Caddy (automatic certificates), opens the firewall and
@@ -54,10 +59,32 @@ Answers stream as Server-Sent Events. Proxies in front of the server must not
 buffer responses and must allow long-lived requests (ingress-nginx:
 `proxy-buffering: "off"`, `proxy-read-timeout: "3600"`).
 
+Serve the console over HTTP/2 at the proxy (ingress-nginx and the
+[single-server Caddyfile](../deploy/single-server/Caddyfile) do with HTTPS).
+The console keeps event streams open (the Inbox and the request open); over
+HTTP/1.1 a browser opens only six connections to one server, and with several
+console tabs open its other requests wait.
+
+### Idle connections
+
+A proxy keeps connections to the server open and reuses them. The proxy must be
+the one that closes an idle connection: when it sends a request on one the
+server is just closing, it answers 502, and it does not send a request that
+changes something again. The server keeps an idle connection open for
+`KEEP_ALIVE_TIMEOUT_MS` (130 seconds, 1.0.59; 5 seconds before), longer than
+the defaults of Caddy (2 minutes) and ingress-nginx (60 seconds): nothing to
+set with the installation files of this repository. Raise it for a proxy that
+waits longer: Google Cloud's application load balancers keep connections for
+10 minutes and [ask for 620 seconds](https://docs.cloud.google.com/load-balancing/docs/https/request-distribution)
+(`620000`). It counts between requests only: an answer still streaming is not
+idle. Each idle connection holds a socket and a file descriptor for that long:
+behind a proxy the proxy keeps their number down, on a server that browsers
+reach directly nothing does; a lower value (`5000`) suits it.
+
 ### Images of the sign-in page
 
-The sign-in page's logos, picture and background (*Settings → Theme and sign-in
-page*, 1.0.51) are addresses on the console's own server, such as
+The sign-in page's logos, picture and background (*Settings → Sign-in page*,
+1.0.51) are addresses on the console's own server, such as
 `/immagini/logo.png`: the console loads images from there only
 (`img-src 'self'`). The server has no folder for them, so the reverse proxy in
 front of it publishes them on the same name, under a path the server does not
@@ -91,7 +118,7 @@ results for a monitoring job. It checks that:
 - HTTPS works, with a `Strict-Transport-Security` header from the proxy (the
   [single-server Caddyfile](../deploy/single-server/Caddyfile) has the line);
 - `loader.js` and the chat UI file it loads come as JavaScript that other
-  sites may load, and the loader is not cached for long (the server sends
+  sites may load, and the loader is today's and not cached for long (the server sends
   `no-cache` for the widget's files without a hash, so browsers ask on every
   load whether they changed and get a 304 while they have not, and
   `immutable` for the hashed bundles);
@@ -133,8 +160,9 @@ a certificate from your organization's own authority: run the check with
   its stream can be read on any instance. When an instance stops, answers in
   progress get `SHUTDOWN_GRACE_MS` to finish (see
   [stopping and restarting](#stopping-and-restarting)); when it dies, the
-  others end its answers as failed (`executor_lost`) once they had no
-  heartbeat for `RUN_REAPER_STALE_MS` (12 seconds), checking every
+  others end its answers as failed (`executor_lost`), or as completed when
+  they were already stored (1.0.57), once they had no heartbeat for
+  `RUN_REAPER_STALE_MS` (12 seconds), checking every
   `RUN_REAPER_INTERVAL_MS` (5 seconds). A visitor then waits 12 to 17
   seconds, not until the stream times out. An answer marked lost while its
   instance was only stalled (a long database pause) is stopped there at its
@@ -149,10 +177,14 @@ a certificate from your organization's own authority: run the check with
 - **Maintenance** (retention, compaction of streamed text, scheduled crawls,
   the embedding backfill, rate-limit, session and audit clean-up) runs on a
   timer in every instance, but each task runs on one instance at a time: the
-  instance that takes the task's advisory lock (`pg_try_advisory_xact_lock`)
+  instance that takes the task's advisory lock (`pg_try_advisory_lock`)
   runs it and the others skip that round. The lock is held on a connection of
-  its own, opened for the task and closed after it, so the task never waits
-  for its own pool. Weekly digests work the same way.
+  its own, opened for the task and closed after it, and the task's statements
+  run there, one after another: they never wait for the pool, and
+  `DATABASE_STATEMENT_TIMEOUT_MS` does not apply to them, so a clean-up after a
+  long pause ends however many rows it has. Weekly digests work the same way.
+  The embedding backfill and the move of stored secrets to a new salt use the
+  pool instead: small statements only.
 - **Jobs** (crawling, webhook delivery, evaluations) run on every instance with
   `RUN_WORKER=true` and are claimed with `FOR UPDATE SKIP LOCKED`. Each kind
   has its own lane, so a long crawl never delays webhooks. Within a lane the
@@ -163,13 +195,37 @@ a certificate from your organization's own authority: run the check with
   with `RUN_WORKER=false` on the web tier and `worker.separate=true` in Helm.
 - **Database**: size the pool with `DATABASE_POOL_MAX` per instance. Each
   instance also keeps one connection for live events (`LISTEN`), one for
-  announcing them while answers stream (closed after 30 idle seconds), and
-  opens one more while a maintenance task runs, so plan for
-  `DATABASE_POOL_MAX + 3` per instance; the sum over all instances must stay below the server's
+  announcing them while answers stream (closed after 30 idle seconds), one
+  for `/readyz` (closed after a minute without checks), and opens one more
+  while a maintenance task runs (a round with nothing to do takes
+  milliseconds; the hourly ones start together, each with its own), so plan for
+  `DATABASE_POOL_MAX + 4` per instance and a few more for those moments; the sum over all instances must stay below the server's
   `max_connections`. A pooler such as PgBouncer must run in **session** mode:
   transaction mode breaks `LISTEN` (streams on other instances would stop
-  receiving events) and the session lock taken while the vector index is
-  built. Each open chat stream holds no
+  receiving events) and the session locks taken while the vector index is
+  built, while a maintenance task runs and while a channel's address is set at
+  its provider. The server sends its statement
+  limit (`DATABASE_STATEMENT_TIMEOUT_MS`) as `statement_timeout` when a
+  connection opens; PgBouncer refuses a parameter it does not know (the server
+  then stops at start and says so), so list it in `ignore_startup_parameters`,
+  which leaves statements without the limit, or set the limit to `0`.
+  A statement of a request or a job that runs past the limit is stopped and
+  the request gets 503 `busy`; when all of the pool's connections are busy
+  (held by work, or behind slow queries), a request waits at most
+  `DATABASE_POOL_WAIT_MS` for the pool to answer again before it starts, then
+  gets the same answer with nothing of it done. Work already started (a
+  request past that point, a job, an alert, an e-mail) waits for its
+  connection, so a full pool delays it and never loses or repeats it.
+  A job whose statement is stopped keeps what it had already saved, and is
+  tried again as after any other failure, if its kind has attempts left: after
+  30 seconds, then after twice as long each time. After the last attempt it is
+  marked as failed, with the database's message. In a sync, a page whose
+  statement is stopped counts as a page that failed: the others go on, and the
+  next sync reads it again.
+  Migrations, vector index builds, maintenance tasks, the conversations export
+  and what takes longer the more there is (deleting a knowledge source, an
+  assistant, a channel or an organization, erasing a person) run without the
+  statement limit. Each open chat stream holds no
   connection; it waits on a shared notification channel. Each event of an
   answer is stored and announced with its content in the notification (up to
   7.5 KB). Postgres commits transactions that notify one at a time across the
@@ -200,7 +256,8 @@ On SIGTERM (a rolling update, `docker compose stop`, a node drain) an instance:
 
 1. stops taking questions at once: `/readyz` answers 503 and a new question
    gets 503 `model_unavailable` with `Retry-After`, so the load balancer and
-   the widget move to another instance;
+   the widget move to another instance. Idle connections are closed, the others
+   with the answer they carry;
 2. lets the answers in progress finish for up to `SHUTDOWN_GRACE_MS`
    (default 25 seconds);
 3. stops the rest: they end with `run.failed` and the code `executor_lost`
@@ -463,6 +520,13 @@ from `SECRET_KEY`: under another key they stop working too. People who have
 neither a readable authenticator app nor a working code need **Reset
 verification**; a person who also used passkeys signs in with one.
 
+Operators' notifications need nothing entered: the server uses another key
+pair, says so once in the log, and each device registers again when its
+person next opens the console there. Until then it gets none, unless the old
+key is in `SECRET_KEY_PREVIOUS`, which reaches every device again. If the
+server went back to 1.0.55 after that and was then upgraded again, a device
+registered in between gets none until its person opens the console there.
+
 The server says which ones: at start the log has one warning per secret
 (`a saved secret cannot be read`, with its kind in `secret`, its `id` and
 `name`; a webhook's description, else its host), the overview shows a
@@ -488,15 +552,23 @@ indexes). The usual procedure:
 In production the server keeps the files of the widget and the consoles in
 memory once read, until it restarts: files replaced by hand while it runs are
 served only after a restart. An upgrade that starts a new process needs nothing
-more.
+more. Since 1.0.56 the console at `/admin/` is served from the files the build
+makes (`dist/admin/`): a file changed by hand in `static/admin/` has no effect
+until the server is built again, or runs with `CONSOLE_BUNDLE=false`
+([configuration](configuration.md)). Look for such changes before upgrading.
 
-All pending migrations run in one transaction, and every table lock they take
-is held until the last one commits. A migration that alters a busy table (or
-builds an index on a large one) makes old instances wait on that table for the
-whole batch. The changelog says when a release does this (1.0.41: migrations
-022 to 026; 1.0.42: 029, an index on `conversations`); then create its
-indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
-maintenance window.
+Each pending migration runs in a transaction of its own, and the table locks it
+takes are held until it commits (up to 1.0.58 all pending ones shared one
+transaction, and the locks of the first lasted until the last). A migration that
+alters a busy table (or builds an index on a large one) makes old instances wait
+on that table meanwhile. The changelog says when a release does this (1.0.41:
+migrations 022 to 026; 1.0.42: 029, an index on `conversations`); then create
+its indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
+maintenance window. When a migration fails, the ones before it stay, the old
+instances go on, and the next start goes on from the one that failed; the error at
+start-up names it. Until then it is as after an upgrade gone back from: what a
+migration copied when it ran is not copied again. A new, empty database gets all
+of them in one transaction.
 
 Rolling back the image is safe after an additive migration; the database is
 not rolled back. Versions before 1.0.45 are outside this: their stored secrets use
@@ -524,6 +596,13 @@ Moving it takes an administrator's SSH access to it:
    without it the daily backups stay on the VM.
 
 Then it upgrades as any other server.
+
+Going back from 1.0.56 to 1.0.55, a notification to the operators that was
+waiting for its next attempt reaches the devices already told a second time:
+1.0.55 does not read whom it told.
+Going back from 1.0.59 to 1.0.58, reload the console's pages left open: the lists
+they were reading do not go on («Load more» adds nothing), as 1.0.58 does not know
+the marks of 1.0.59's.
 
 ### The database image
 
@@ -647,7 +726,8 @@ schedule. No downtime, no lost sessions:
 1. Deploy with the new key as `SECRET_KEY` and the old one in
    `SECRET_KEY_PREVIOUS`. New secrets use the new key; existing ones still
    decrypt; session tokens signed with the old key stay valid.
-2. Re-encrypt everything stored:
+2. Once every instance runs with the new key, re-encrypt everything stored,
+   the devices registered for operators' notifications included:
    ```bash
    node dist/cli/rotateSecrets.js --dry-run   # what would change
    node dist/cli/rotateSecrets.js
@@ -660,7 +740,17 @@ schedule. No downtime, no lost sessions:
    ask the people who sign in with a password to make new ones in **My
    account** (**Make new recovery codes**) before you remove it.
 4. After the longest session lifetime (`SESSION_TTL_SECONDS`, 12 hours by
-   default), remove `SECRET_KEY_PREVIOUS` and redeploy.
+   default), remove `SECRET_KEY_PREVIOUS` and redeploy. Where messaging
+   channels are in use, keep it until the date `rotateSecrets` prints instead
+   (8 days after the newest channel erasure kept at that moment): a channel
+   person's erasure is remembered for 8 days as a keyed hash that only the key
+   that wrote it matches, and once that key is removed, a message from before
+   the erasure that the provider delivers again can bring the person back as a
+   new thread.
+   The audit log names an erased visitor or user by a hash keyed with
+   `SECRET_KEY`: once the former key is removed, erasures recorded before the
+   rotation are found by action and date, no longer by the person's id
+   (`?targetId=`). Look up the ones you still need to show before removing it.
 
 Single sign-on attempts in progress during the switch (a few minutes) may
 need to be retried, and held sign-in attempts start over (they are keyed with
@@ -671,26 +761,85 @@ individually in the console or API if they may have leaked.
 ## Tenants
 
 One installation can serve many tenants (customers, business units or
-environments), fully isolated in every query. With `PLATFORM_ADMIN_TOKEN` set,
-operators manage them over the platform API:
+environments), fully isolated in every query. The provider's staff, the
+**operators**, manage them over the platform API (`/v1/platform`, on with
+`PLATFORM_API=on`, or, unset, when `PLATFORM_ADMIN_TOKEN` is set):
 
 | Call | |
 | --- | --- |
 | `POST /v1/platform/tenants` `{ name, externalId?, metadata?, adminKeyName? }` | Create a tenant; returns its first admin key once. |
 | `GET /v1/platform/tenants?limit=&cursor=&status=&externalId=&q=` | List with 30-day usage: conversations stored, and tokens of the last 30 UTC days from the usage ledger (deleted conversations included). |
 | `GET /v1/platform/tenants/{id}` | One tenant. |
-| `PATCH /v1/platform/tenants/{id}` `{ name?, externalId?, metadata?, status? }` | Rename, relabel, `suspended` or `active`. |
+| `PATCH /v1/platform/tenants/{id}` `{ name?, externalId?, metadata?, status?, suspensionReason? }` | Rename, relabel, `suspended` (with a reason; an operator confirms it with a code) or `active`. |
 | `POST /v1/platform/tenants/{id}/keys` `{ name }` | Recovery admin key for a tenant locked out of its console. |
-| `DELETE /v1/platform/tenants/{id}` | Delete the tenant and all its data. Only after suspending it. |
+| `DELETE /v1/platform/tenants/{id}` `{ confirmName, reason }` | Schedule the deletion of a suspended tenant and all its data, `TENANT_DELETION_DAYS` ahead (a named operator only, who confirms it with a code: never the shared token or a platform key); `DELETE /v1/platform/tenants/{id}/deletion` cancels it. The server deletes it once due, if still suspended (1.0.55). |
+| `PUT /v1/platform/tenants/{id}/token-ceiling` `{ dailyTokenCeiling }` | Tokens a day for the whole tenant, every site together; past it its answers are quotes from its sources until midnight UTC. A soft ceiling: each answer checks it as it starts, so answers already running may go a little past it. `null`: none (1.0.55). |
+| `GET`, `POST /v1/platform/tenants/{id}/recoveries`, `POST /v1/platform/recoveries/{id}/approve`, `/cancel` | Recovery of access when no owner can sign in: a set-password link e-mailed after `TENANT_RECOVERY_WAIT_HOURS`, which the tenant's owners can cancel (1.0.55; [provider console](provider-console.md#a-customers-lifecycle)). |
 | `GET`, `PATCH /v1/platform/vendor` | The vendor settings of the installation (1.0.45): who supplies and runs it, shown to every tenant. With the platform API on, or more than one tenant, only the operator changes them, here; each change is in every tenant's audit log ([API](api.md#vendor-settings)). |
 | `GET`, `PATCH /v1/platform/sign-in-page`, `/v1/platform/console-theme` | The console's sign-in page (texts, images, who provides the service) and the consoles' theme (1.0.51), by the same rules as the vendor settings ([API](api.md#sign-in-page-and-console-theme)). |
+| `GET /v1/platform/tenants?health=true`, `GET /v1/platform/tenants/{id}` | `GET /v1/platform/tenants?health=true` adds `health` (TenantHealth) to each organisation of the page; `GET /v1/platform/tenants/{id}` always has it, with `siteList`. Figures only, computed for the page asked: [provider-console.md](provider-console.md#health). |
+| `GET /v1/platform/me` | Who is calling: an operator, a platform key or the token, with role and permissions (1.0.55). |
+| `GET`, `POST /v1/platform/operators`, `PATCH`, `DELETE /v1/platform/operators/{id}` | The operators and their platform roles: invite, change, disable, remove (1.0.55). |
+| `GET`, `POST /v1/platform/keys`, `DELETE /v1/platform/keys/{id}` | Named platform keys for automation, with a role and an expiry (1.0.55). |
+| `GET /v1/platform/log` | The platform log: every operator's, key's and the token's action (1.0.55). |
+| `GET`, `PATCH /v1/platform/console-frame` | The optional frame around both consoles (1.0.55): band, background picture and footer, off by default ([API](api.md#sign-in-page-and-console-theme)). |
+
+**Operators (1.0.55).** Operators are the people of one reserved organization,
+the *platform organization* (made on first need, named «Platform operators»;
+until it is renamed, its people read the console's name in their invitations,
+e-mails and authenticator app).
+They sign in to the console like anyone else, with an authenticator app
+(without one the platform API refuses them; a passkey alone is not enough),
+and each holds one platform role: `platform_owner`, `operations`, `support`,
+`billing` or `viewer` ([API](api.md#platform-api) lists what each may do). The
+first `platform_owner` is invited with the token:
+
+```sh
+curl -X POST "$PUBLIC_BASE_URL/v1/platform/operators" \
+  -H "Authorization: Bearer $PLATFORM_ADMIN_TOKEN" -H 'content-type: application/json' \
+  -d '{"email":"owner@example.org","role":"platform_owner"}'
+```
+
+They open the invitation (e-mailed, or `invitation.url` in the answer without
+e-mail), set a password and a second factor, and invite the others from then
+on; the token cannot invite once there is a provider administrator. An address is an
+operator's or a customer's person's, never both. Operators never reach a
+customer's `/v1/admin`: their own organization's console shows only My
+account, Team, Audit and Settings, and they act on customers through the
+platform API only. A new role, disabling or removing an operator ends their
+sessions at once.
+
+Every link made for an operator (the invitation, a new link or a reset sent by
+an administrator, the command line's `password-link`) opens the new console
+where it is served to them (`CONSOLE_PREVIEW` `platform` or `true`): the
+password, the authenticator app, the recovery codes, then their customers. A
+reset asked for on a sign-in page opens the console it was asked from. With
+`false` every link opens the classic console.
+
+**Platform keys** (`ga_platform_…`) are for automation: one role
+(`operations`, `billing` or `viewer`), 90 days by default (at most 365),
+revoked at once. They open `/v1/platform` only. Prefer them, and operators'
+own sessions, to the shared token: each key and person is named in the logs.
+
+**The shared token** stays for scripts and recovery: it holds what it did
+before 1.0.55 except support access, person search, exports and the managing
+of operators and keys, and it alone issues recovery admin keys. Unset it once
+operators and keys do its work (`PLATFORM_API=on` keeps the API on without
+it); `PLATFORM_API=off` turns the whole API off (`404`) whatever is set.
 
 A **suspended** tenant keeps its data, but its widgets disappear (within
-5 seconds), and its admin keys, MCP keys, console sessions and single sign-on
-stop working until it is reactivated. Scheduled crawls pause. Every platform
-action is written to the tenant's own audit log as the actor
-`platform operator`, so tenants can see what the operator did, with secrets
-redacted like the admin API's entries ([audit log](api.md#audit-log)).
+5 seconds; a visitor's next question is refused at once), and its admin keys,
+MCP keys, console sessions and single sign-on stop working until it is
+reactivated. Its answers in progress end within a few seconds, as a visitor's
+Stop does, and so do its quality-test runs; its queued jobs wait and scheduled
+crawls pause. Jobs already running when it is suspended (a crawl, a topic
+analysis, a suggestion check, a webhook delivery in flight) finish; channel
+messages it received wait, unanswered and unsent, until it is reactivated. Every platform
+action is written to the platform log and, when it is about a customer, to
+that customer's own audit log too: as the operator (actor type `operator`,
+their address, or a platform key's name), or as `platform operator` for the
+token, so tenants can see what the provider did, with secrets redacted like
+the admin API's entries ([audit log](api.md#audit-log)).
 
 `externalId` holds your own customer or billing id (unique), and `metadata`
 up to 30 string labels such as plan or region.
@@ -705,15 +854,30 @@ the end, and from then on every upload is refused with 507; the capacity
 report warns at `CAPACITY_ALERT_STORAGE_PERCENT` (80%) first. Set retention
 days, and raise the cap where a site keeps many files.
 
-Keep the platform token out of tenant hands: it controls every tenant. Put
-the platform API behind your internal network if you can (it lives under
-`/v1/platform/`).
+Keep the platform token and platform keys out of tenant hands: they act on
+every tenant. Put the platform API behind your internal network if you can (it
+lives under `/v1/platform/`). An address that sends 30 wrong credentials in
+15 minutes is refused (`429`) before its next one is checked.
+
+**Rolling back from 1.0.55.** Migration 069 adds the organization kind, the
+platform role, platform keys and two columns of the audit log; an earlier
+server ignores them. Its rules stay in the database: there, an invitation of a
+customer's person with an operator's address fails (`500`), as does suspending
+or deleting the platform organization, which an earlier server lists and
+counts as one more tenant; operators cannot use the platform API (only the
+token works).
 
 ## Console access
 
+Both consoles need Chrome or Edge 117, Firefox 128 or Safari 17 (iOS 17), or
+later: they use `:has()`, container queries, subgrid, `color-mix()`,
+`@property` and the Popover API. An older browser gets a notice on the
+sign-in page. The chat widget runs from Chrome 90, Firefox 90 and Safari 15.
+
 People sign in to the console with single sign-on or with a password of the
 console's own ([access.md](access.md)). For the e-mails that passwords need
-(set-password links, forgot password, notices), set `SMTP_URL` and
+(set-password links, forgot password, notices) and the e-mail to the office
+about requests for a person, set `SMTP_URL` and
 `MAIL_FROM` ([configuration](configuration.md#data)); without them, admins copy
 links and hand them over. Behind a reverse proxy, set `TRUST_PROXY`: sign-in
 attempts are held per client address, and without it every person shares the
@@ -774,29 +938,34 @@ attention**. Over the API: `GET /v1/admin/widgets/{id}/readiness` and `GET /v1/a
 Each item has a stable id, a severity (`blocking`: do not go live without it; `advice`: worth doing) and
 a state (`ok`, `todo`, or `confirmed` by a person). Some apply only to some audiences: a check with a tag
 applies only to widgets whose assistant was created from a template with that tag (`minors` for public
-services and education).
+services and education). An item with `later: true` (1.0.57; the data protection officer's review) is for when the
+contract is signed: it is listed last, in a group of its own (*When you sign the contract*), and never counted as
+open.
 
 | Check | Severity | Open when (`reason`) | Fix |
 |---|---|---|---|
 | `allowed_websites` | blocking | no site listed (`none`), or `*` (`any_site`) | Widgets → Allowed websites |
 | `model` | blocking, can be confirmed | no language model answers the assistant's alias, so it answers with quotes only (`quotes_only`); confirm it when quotes only is intended | AI models |
 | `privacy_notice` | blocking | the widget links no privacy notice (`missing`) | Widgets → Privacy notice |
-| `ai_disclosure` | blocking, can be confirmed | the assistant's own notice does not name AI (`custom_text`): it is searched for the terms of the widget's languages (such as "artificial intelligence", "intelligenza artificiale", "chatbot", "人工智能"; `AI_TERMS` in `apps/server/src/readiness/aiNotice.ts`) and the short forms AI, IA, KI written in capitals as a word of their own. A notice that says it in other words is confirmed by a person. Empty uses the widget's built-in notice, which says it. The notice judged is the one the widget shows: for a widget in another language than the assistant's `mainLanguage`, the assistant's version in the widget's language. Each other language the widget offers with a notice of its own is judged too: one without the words opens the item (`version_text`, or with `custom_text`; `params.versions`: `language`, `text`). A confirmation covers those notices only when there are some | Assistants → Disclaimer, Texts for visitors |
+| `ai_disclosure` | blocking, can be confirmed | the assistant's own notice does not name AI (`custom_text`): it is searched for the terms of the widget's languages (such as "artificial intelligence", "intelligenza artificiale", "chatbot", "人工智能"; `AI_TERMS` in `apps/server/src/readiness/aiNotice.ts`) and the short forms AI, IA, KI written in capitals as a word of their own. A notice that says it in other words is confirmed by a person. Empty uses the widget's built-in notice, which says it. The notice judged is the one the widget shows: for a widget in another language than the assistant's `mainLanguage`, the assistant's version in the widget's language. Each other language the widget offers with a notice of its own is judged too: one without the words opens the item (`version_text`, or with `custom_text`; `params.versions`: `language`, `text`). A confirmation covers those notices only when there are some. Only a notice that shows is judged: when the widget does not show it (`theme.aiNotice` `off`, 1.0.56) the item is done (`tag`), since the "AI" tag beside the assistant's name tells visitors | Assistants → Disclaimer, Texts for visitors |
 | `sources` | blocking; advice when every source synced | an assistant that answers only from knowledge has none (`none`), a source failed (`failed`) or never synced (`not_synced`); as advice (1.0.46), a source whose last sync read it only in part (`partial`) or refused a much shorter list that waits to be accepted (`list_refused`), with `params.partial` and `params.refused` (their names) | Knowledge |
 | `retention` | blocking | conversations are kept forever (`forever`) | Settings (owners) or `DEFAULT_RETENTION_DAYS` |
 | `safeguards` | blocking, can be confirmed | a safeguard the assistant's template turns on is off (`off`: moderation, prompt-injection checks, masking of personal data); confirm a deliberate difference, with a note on why | Assistants |
 | `handoff` | blocking | handoff is on and nobody receives the requests: no contact page, nobody who answers in the Inbox, no webhook for `handoff.requested` (`nobody`) | Assistants → Human handoff, Team, Webhooks |
 | `paused` | advice, not confirmable | the widget is paused (`paused`; `params`: `since`, `by`, `mode`): it answers nobody until it is resumed ([pausing a widget](api.md#pausing-a-widget)); only while it lasts | Widgets → Resume |
+| `actions_confirm` | advice, can be confirmed | an action of the assistant that may write (any method but GET) runs without asking the visitor first (`not_asking`; `params.actions`: `id`, `title`, `method`). Only for assistants with such actions, and not on a channel (1.0.57). Confirm the list when they only read: it opens again when one is added or its method changes | Actions → Ask the visitor before each call |
+| `actions_channel` | advice, can be confirmed | the widget is a channel and an action of the assistant asks the visitor first (`cannot_ask`; `params.actions`: `id`, `title`, `method`): a channel cannot show the question, so the action is never performed there and the assistant sends people to the website (1.0.57). Only for assistants with actions. Confirm the list when they are meant for the website: it opens again when one is added | Actions → Ask the visitor before each call |
 | `model_expiry` | advice; blocking once a date has passed | a model connection that may answer the assistant is near its *Available until* date (`expiring`) or past it (`expired`) | AI models |
 | `output_marking` | advice | a model that may write the assistant's answers (failovers included) marks nothing (`none`), or nobody stated how (`not_stated`); `params.models` lists them, `connected: false` for the server's own. Only while a language model answers and answers may be longer than 200 tokens (the threshold of the AI Act's Code of Practice; they may be up to 4096) | AI models → How answers are marked; the server's own: `outputMarking` in `models.json` or `*_OUTPUT_MARKING` |
+| `official_sources` | advice | the assistant searches official websites (`officialSources` on, with websites listed), but no model of its aliases has a web search (`no_search_model`: today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), or it keeps its data private (`private`), so the tool is not offered and the answers never check those websites; `params.alias`. Only while a language model answers (1.0.54) | Assistants: a model with a web search, or `officialSources.enabled: false` |
 | `quality_tests` | advice | no quality test with questions (`no_suite`), never run (`never_run`), running (`running`), last run not finished (`run_failed`), fewer than `READINESS_EVAL_PASS_PERCENT` of the questions passed (`below`), the assistant had another model alias at the last run (`alias_changed`), the last run did not record which model answered (`model_not_recorded`: runs before 1.0.43), or the model that answers first now is not the one that answered most questions of the last run (`model_changed`: another connection or order, the first one turned off or removed, or calling another provider, address or model; failovers after it do not count) | Quality tests |
-| `assistant_languages` | advice | the assistant's visitor texts in other languages ([texts in other languages](api.md#texts-in-other-languages)): it has versions the chat shows but no language for its main texts (`not_set`), a version in that language, which is not used (`version_in_main`), its main texts are in another language than this widget's and it has no version in the widget's (`no_version_for_widget`: they show under the widget's interface), a version the chat shows lacks texts the main ones have (`missing`, one line per language with `texts`; a version with only texts the server picks by the language visitors write in, such as the handoff message, is not offered as a language of the chat, so it lacks none), or a version the chat shows is in a language the widget has no interface for (`no_interface`: kept, not shown). `params.lines` lists each finding, the first gives `reason`. Only for an assistant with versions, or with main texts in another language than the widget's | Assistants → Texts for visitors |
+| `assistant_languages` | advice | the assistant's visitor texts in other languages ([texts in other languages](api.md#texts-in-other-languages)): it has versions the chat shows but no language for its main texts (`not_set`), a version in that language, which is not used (`version_in_main`), its main texts are in another language than this widget's and it has no version in the widget's (`no_version_for_widget`: they show under the widget's interface), a version the chat shows lacks texts the main ones have (`missing`, one line per language with `texts`; a version with only texts the server picks by the language visitors write in, such as the handoff message, is not offered as a language of the chat, so it lacks none; the disclaimer is asked for only on a channel and on a widget that shows the AI notice, `theme.aiNotice` not `off`), or a version the chat shows is in a language the widget has no interface for (`no_interface`: kept, not shown). `params.lines` lists each finding, the first gives `reason`. Only for an assistant with versions, or with main texts in another language than the widget's | Assistants → Texts for visitors |
 | `widget_languages` | advice | the widget's language is "auto" while it or its assistant has versions the chat shows (`auto`: the language of the main texts is unknown), and as above for the widget's own versions (`version_in_main`, `missing`, `no_interface`) | Widgets → Default UI language, Texts for visitors |
 | `suggestions_answered` | advice | a typed suggested question of a language the widget offers has no answer in the sources (`no_answer`: the [check](knowledge.md#suggested-questions-and-the-sources) finds no passage to quote; it still shows while a model answers and is hidden while answers are only quotes; `params.lines`, one per language with `texts`), or some have not been checked yet (`not_checked`, `params.count`: the check runs in the background after each change). Only for a widget whose languages have typed suggested questions, of an assistant with knowledge sources | Assistants → Suggested questions, or Knowledge |
 | `suggestions_feed` | advice | the assistant's [feed of suggested questions](knowledge.md#a-feed-of-suggested-questions) has failed for more than a day, or for one read less often for longer than its interval (by an hour: the next read has failed too; 25 hours for a daily feed or one synced by hand), counted from its first failed read since the last good one (`failing`; `params.lastReadAt`, and `keepDays`: its last items show for 7 days after that read; a read in progress is not a failure). A shorter outage is not shown: it loses nothing. Whatever its status, also for a feed synced only by hand: its items stop showing within a day (`expiring`) or have stopped (`expired`); `params.until`. Only for an assistant with a feed | Knowledge → the feed |
 | `suggestions_quotes` | advice | a language the widget offers has suggested questions while a model answers, but none while answers are only quotes: none of them is ready for quotes (`none_left`), or some have not been checked yet (`not_checked`); `params.languages`. Only for a widget with suggested questions, of an assistant with knowledge sources | Assistants → Suggested questions, or Knowledge |
 | `security_contact` | advice | the installation has no security contact in its vendor settings (`not_set`): `/.well-known/security.txt` answers 404 and the page `/security` names no one; or `PUBLIC_BASE_URL` is not `https://` (`not_https`), so security.txt cannot name its own address or its policy ([reporting vulnerabilities](security.md#reporting-vulnerabilities)). The same on every widget | Settings → Vendor details (the operator with the platform API) |
-| `privacy_review` | blocking, manual | until a person confirms that the data-protection officer has reviewed the privacy notice and the processing of this chat; open again when a setting that changes how visitors' personal data is processed changes (listed below) | Confirm in the readiness list |
+| `privacy_review` | advice, manual, for later (`later: true`); blocking with `READINESS_PRIVACY_REVIEW=block` | until a person confirms that the data protection officer has reviewed the privacy notice and the processing of this chat. Once confirmed it stays confirmed; with `block`, it is open again when a setting that changes how visitors' personal data is processed changes (listed below) | Confirm in the readiness list |
 | `minors_safeguards` (tag `minors`) | advice, manual | until a person confirms that the safeguards are on and that the AI model's terms allow these users; open again when the safeguards or the models that may write the answers (as configured) change | Confirm in the readiness list |
 
 Manual items are never decided by the server. A person with `config:write` confirms them, and the open items
@@ -808,21 +977,24 @@ assistant, deletes its confirmations.
 A confirmation holds for what the item judged when it was given (its `covers` in `checks.ts`, kept as a
 fingerprint): the notice's text, the assistant and alias for quotes only, the safeguard settings and the
 template's, and for the manual items what the table says. When that changes, the item is open again and shows
-the earlier confirmation as outdated (`confirmation.outdated: true`), to be confirmed again. Only an open item
-can be confirmed: otherwise the API answers `409` with `reason: "not_open"`. A confirmation covers what the person
-read: each open item that can be confirmed carries its `fingerprint`, sent back with the confirmation; when the
+the earlier confirmation as outdated (`confirmation.outdated: true`), to be confirmed again; an item for later
+keeps its confirmation instead, says that something has changed since, and *Update the confirmation…* gives it again
+as it is now (who, when and the note are replaced). Only an open item, or one for later whose confirmation is
+outdated, can be confirmed: otherwise the API answers `409` with `reason: "not_open"`. A confirmation covers what the
+person read: each item that can be confirmed now carries its `fingerprint`, sent back with the confirmation; when the
 item changed meanwhile (another tab or admin saved another text), nothing is recorded, the API answers `409` with
-`reason: "changed"` and the console shows the item again as it is now. A confirmation stored by someone else after
+`reason: "changed"` and the console shows the item again as it is now, with the note someone else saved meanwhile. A confirmation stored by someone else after
 the item was read is kept, never replaced (`409`: `not_open` when it covers the same, else `changed`); one sent
 while the widget is being deleted is not stored. Each item also carries a `revision`, which counts its
 confirmations and withdrawals and is sent back with both: once another one was recorded since the item was read
 (also one confirmed and withdrawn again, which looks the same), nothing is recorded (`409 changed`), so a
 confirmation read before a withdrawal does not bring it back and a withdrawal removes only the confirmation it
-showed. A withdrawn confirmation keeps its row for the revision only, without who, the note or what it covered. Confirmations given before 1.0.43 have no fingerprint and are
-open again once.
+showed. A withdrawn confirmation keeps its row for the revision only, without who, the note or what it covered. Confirmations given before 1.0.43 have no fingerprint and
+count as outdated once, except on an item for later: there they stay, with no change claimed (`outdated: false`).
 
 The data-protection officer's review (`privacy_review`) covers the settings that change how visitors' personal
-data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of these opens it again:
+data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of these marks its confirmation as
+outdated: by default the item stays confirmed, says so and can be confirmed again in place, with `READINESS_PRIVACY_REVIEW=block` it opens again:
 
 - the assistant the widget uses;
 - the websites the widget may run on (`allowedOrigins`): another site is another place visitors' data comes
@@ -839,7 +1011,7 @@ data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of t
   connection, address or model does (a `vertex` deployment's address is its project and location: moving it to
   another location, `global` included, is another address; its region follows the location,
   [regions](configuration.md#where-a-model-processes-the-data)). Fewer of them does not: the review holds while each model is one it covered (a model
-  disconnected, an alias whose last run left the 90 days), and opens again once one is new;
+  disconnected, an alias whose last run left the 90 days), and is outdated once one is new;
 - masking of personal data;
 - how long conversations are kept;
 - memory of a visitor across conversations;
@@ -859,9 +1031,9 @@ data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of t
   of the site;
 - attachments, voice input (the browser's speech service), and signed-in visitors only.
 
-Anything else keeps the confirmation: a save that changes nothing, the greeting, the tone, the instructions
+Anything else changes nothing: a save that changes nothing, the greeting, the tone, the instructions
 and other texts, the sources, the safeguards (their own item), the look. The websites and feedback comments are
-in the list as a safe default, until the customer's data-protection officer decides they need no new review. A
+in the list as a safe default. A
 setting added later that changes the processing is added to `PRIVACY_REVIEW_COVERS`, its test and this list.
 
 A new check is one entry in `apps/server/src/readiness/checks.ts` (id, severity, optional tags, fix page,
@@ -890,8 +1062,9 @@ names tenants and connections: keep its output out of logs that others can read.
 
 ## Monitoring
 
-`/healthz` (process alive) and `/readyz` (database reachable, and not
-shutting down) for probes; `/metrics` in Prometheus format. Without
+`/healthz` (process alive) and `/readyz` (the database answers within
+`READYZ_TIMEOUT_MS`, asked on a connection of its own so a busy pool does not
+hold the check back, and not shutting down) for probes; `/metrics` in Prometheus format. Without
 `METRICS_TOKEN`, `/metrics` is public (in production a warning is logged at
 start): set the token, or block the path at the proxy. Every metric is named `ga_*` (the names
 before 1.0.45 are no longer served). Useful alerts:
@@ -904,6 +1077,7 @@ before 1.0.45 are no longer served). Useful alerts:
 | Model deployment paused after failures | `increase(ga_model_circuit_open_total[15m]) > 0` |
 | Daily token budget used up (answers in extractive mode) | `increase(ga_budget_extractive_runs_total[1h]) > 0` |
 | Questions waiting or refused for capacity (the widget gets 429 `busy`) | `ga_queued_runs > 0`, `rate(ga_rejected_total[5m])` by `reason` |
+| Requests refused because the database did not answer in time (503 `busy`): every connection busy for `DATABASE_POOL_WAIT_MS` before it started (`database_wait`), or a statement stopped at `DATABASE_STATEMENT_TIMEOUT_MS` (`database_statement`) | `rate(ga_rejected_total{reason=~"database_.*"}[5m])` by `reason` |
 | Webhooks failing | `rate(ga_webhook_deliveries_total{status="error"}[15m])` |
 | Guardrail classifier unavailable | `rate(ga_guardrail_checks_total{result="error"}[15m])` |
 | Spend | `increase(ga_model_tokens_total[1d])` by deployment |

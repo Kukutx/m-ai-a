@@ -19,6 +19,7 @@ import { storedSettings } from "../src/knowledge/connectors/jsonApi.js";
 import { upsertDocument } from "../src/knowledge/ingest.js";
 import { enqueueJob } from "../src/knowledge/jobs.js";
 import { createSourceChecked, updateSourceChecked } from "../src/knowledge/sources.js";
+import { personActor } from "../src/auth/permissions.js";
 import { createLogger } from "../src/lib/log.js";
 import { createMcpServer, updateMcpServer } from "../src/mcp/servers.js";
 import type { ModelRegistry } from "../src/models/registry.js";
@@ -152,8 +153,9 @@ describe.skipIf(!DB)("functions that run in the caller's transaction (postgres)"
   });
 
   describe("the rules of creating and changing a source", () => {
-    const admin = () => ({ tenantId, role: "admin" as const, secretsKey: KEY });
-    const editor = () => ({ ...admin(), role: "editor" as const });
+    const person = (role: "admin" | "editor") => personActor({ id: "usr_x", name: null, email: "x@example.com", role, tenant_id: tenantId });
+    const admin = () => ({ tenantId, actor: person("admin"), secretsKey: KEY });
+    const editor = () => ({ ...admin(), actor: person("editor") });
     const named = (tx: Sql | import("postgres").TransactionSql<{}>, name: string) => tx<SourceRow[]>`SELECT * FROM knowledge_sources WHERE tenant_id = ${tenantId} AND name = ${name}`;
     const withHeaders = { ...apiInput, headers: { Authorization: "Bearer marker-key" } };
 
@@ -303,7 +305,7 @@ describe.skipIf(!DB)("functions that run in the caller's transaction (postgres)"
     }
     const shutGate = () => holding((tx) => tx`SELECT pg_advisory_xact_lock(${GATE})`);
     async function atGate() {
-      for (let i = 0; !(await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${GATE} AND NOT granted`).length; i++) {
+      for (let i = 0; !(await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${GATE} AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).length; i++) {
         if (i > 300) throw new Error("nothing reached the gate");
         await new Promise((ok) => setTimeout(ok, 10));
       }
@@ -681,13 +683,13 @@ describe.skipIf(!DB)("functions that run in the caller's transaction (postgres)"
         let second: Promise<unknown> | undefined;
         try {
           first = k.update(midway, row.id, { title: "Changed by the first" });
-          for (let i = 0; !(await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${GATE} AND NOT granted`).length; i++) {
+          for (let i = 0; !(await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${GATE} AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).length; i++) {
             if (i > 300) throw new Error("the first save never reached the gate");
             await new Promise((ok) => setTimeout(ok, 10));
           }
-          // The second, from another tab, switches it off meanwhile: it waits for the first (or, without the lock, ends first).
+          // The second, from another tab, switches it off meanwhile: it waits for the first.
           second = k.update(sql, row.id, { enabled: false });
-          await waitsForLock(second, 1500, 1);
+          expect(await waitsForLock(second, 3000, 1), "the second save waits for the first").toBe(true);
         } finally {
           gate.release();
           await Promise.allSettled([gate.done, first, second]);

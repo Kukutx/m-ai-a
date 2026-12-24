@@ -13,8 +13,8 @@ test("a viewer opens every page of their menu without a refusal", async ({ page 
   const failed = watchApi(page);
   await signInAs(page, "viewer");
   const views = await menuViews(page);
-  // Statistics and configuration to read; no conversations, team, audit log or settings.
-  expect(views).toEqual(["overview", "hours", "insights", "assistants", "models", "knowledge", "actions", "playbooks", "mcp", "evals", "widgets", "channels", "webhooks"]);
+  // Statistics and configuration to read (the groups too, 1.0.55); no conversations, team, audit log or settings.
+  expect(views).toEqual(["overview", "hours", "teams", "insights", "assistants", "models", "knowledge", "actions", "playbooks", "mcp", "evals", "widgets", "channels", "webhooks"]);
   for (const view of views) {
     await openPage(page, view);
     await expect(title(page)).toHaveText(await page.locator(`.nav [data-view="${view}"]`).innerText());
@@ -26,12 +26,19 @@ test("a viewer opens every page of their menu without a refusal", async ({ page 
   await expect(page.getByRole("heading", { name: "Knowledge gaps" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Top questions" })).toHaveCount(0);
   await expectAccessible(page);
-  // A page outside the menu, typed in the address bar, shows the first page instead.
-  await page.goto("/admin/#/conversations");
-  await expect(title(page)).toHaveText("Overview");
-  await page.goto("/admin/#/settings");
-  await page.reload();
-  await expect(title(page)).toHaveText("Overview");
+  // A page outside the menu, typed in the address bar: the first page opens instead, whole, and the address, the menu and
+  // the line above its title are its own, not those of the page asked for.
+  for (const asked of ["conversations", "settings", "nowhere"]) {
+    await page.goto(`/admin/#/${asked}`);
+    if (asked === "settings") await page.reload();
+    await expect(title(page), asked).toHaveText("Overview");
+    await expect(page, asked).toHaveURL(/#\/overview$/);
+    await expect(page.locator('.nav [aria-current="page"]'), asked).toHaveText("Overview");
+    const shown = page.locator("section.page:not(.pending)");
+    await expect(shown, asked).toHaveAttribute("data-route", "#/overview");
+    await expect(shown.locator(".eyebrow"), asked).toHaveCount(0);
+    await openPage(page, "insights");
+  }
   expect(failed).toEqual([]);
 });
 
@@ -51,7 +58,7 @@ test("read-only roles see no stray \"null\" on any page or in the verified answe
     }
     await openPage(page, "knowledge");
     await page.getByRole("row").filter({ has: page.getByText("Answers e2e", { exact: true }) }).getByRole("button", { name: "Answers" }).click();
-    const dialog = page.getByRole("dialog", { name: "Answers e2e · verified answers" });
+    const dialog = page.getByRole("dialog", { name: "Verified answers: Answers e2e" });
     await expect(dialog.getByRole("button", { name: "Export CSV" })).toBeVisible();
     await expect(dialog).not.toContainText(strayNull, { useInnerText: true });
   } finally {
@@ -105,16 +112,20 @@ test("an admin is not offered the owner-only controls, and an owner is", async (
     const sso = page.locator("form", { has: page.locator('input[name="issuer"]') });
     await expect(sso.locator('input[name="issuer"]')).toHaveValue("https://login.example.com");
     for (const name of ["issuer", "clientId", "allowedDomains"]) await expect(sso.locator(`input[name="${name}"]`)).toHaveAttribute("readonly", "");
-    await expect(sso.locator('input[name="clientSecret"], select, input[type="checkbox"]')).toHaveCount(3);
+    // The secret, the accounts at first sign-in, the provider that never marks addresses as verified, and the switch.
+    await expect(sso.locator('input[name="clientSecret"], select, input[type="checkbox"]')).toHaveCount(4);
     for (const el of await sso.locator('input[name="clientSecret"], select, input[type="checkbox"]').all()) await expect(el).toBeDisabled();
-    await expect(sso.getByRole("button")).toHaveCount(0);
+    // Nothing to save or remove: the only button is the «?» that opens a setting's explanation.
+    await expect(sso.getByRole("button")).toHaveCount(1);
+    await expect(sso.getByRole("button", { name: "Read more" })).toBeEnabled();
     await expect(sso.locator(".owner-note")).toHaveText("Only an Owner can change single sign-on: a wrong setting can lock everyone out of signing in with it.");
     await expectAccessible(page);
     // An owner can change and remove it.
     await openPage(owner, "team");
     const ownerSso = owner.locator("form", { has: owner.locator('input[name="issuer"]') });
     await expect(ownerSso.locator('input[name="clientId"]')).not.toHaveAttribute("readonly", "");
-    await expect(ownerSso.getByRole("button", { name: "Save" })).toBeVisible();
+    // Its save button: «No changes» until something is changed (lib/saving.js).
+    await expect(ownerSso.locator('.save-bar button[type="submit"]')).toBeVisible();
     await expect(ownerSso.getByRole("button", { name: "Remove single sign-on" })).toBeVisible();
   } finally {
     await withTestDatabase((sql) => sql`DELETE FROM sso_configs`);
@@ -153,7 +164,7 @@ test("saves a visitor's question copied from Insights with personal data masked"
 test("offers to confirm or withdraw a readiness item only to those who may change the configuration", async ({ page, browser }) => {
   const auth = { authorization: `Bearer ${seed().adminKey}` };
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name: "Readiness roles e2e", disclaimer: "Replies from the front office.", followUps: false, queryRewrite: false } })).json();
-  const widgetId = (await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name: "Readiness roles e2e" } })).json()).widget.id;
+  const widgetId = (await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name: "Readiness roles e2e", theme: { aiNotice: "always" } } })).json()).widget.id;
   const shown = (await (await page.request.get(`/v1/admin/widgets/${widgetId}/readiness`, { headers: auth })).json()).items.find((i) => i.id === "privacy_review");
   expect((await page.request.post(`/v1/admin/widgets/${widgetId}/readiness/confirm`, { headers: auth, data: { check: "privacy_review", note: "DPO", fingerprint: shown.fingerprint, revision: shown.revision } })).status()).toBe(200);
   const panelOf = async (p) => {

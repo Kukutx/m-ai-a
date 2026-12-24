@@ -1,0 +1,297 @@
+/* The consoles' frame (1.0.55): a band on top, the page in a box on a background picture, a footer. One stylesheet for
+   both consoles, served to the classic console at /admin/frame.css and built into the new one. Nothing here applies
+   until a signed-in console sets data-console-frame on <html> ("classic" or "app"), which it does only while the
+   installation's frame is on: with it off, and on the sign-in pages, the consoles are exactly as without this file.
+
+   Each console draws the same markup (.cf-band, .cf-box on its own layout, .cf-foot) and sets on <html>:
+     --cf-band-color       the frame's own band colour; absent: the theme's. With it, --cf-band-color-fg: var(--cf-on-band)
+     --cf-picture          url() of the background picture; --cf-picture-dark for the dark theme (absent: none there)
+     --cf-picture-w        the width of one repetition of the picture
+   Colours otherwise come from the theme, by either console's names: the classic console's (--fill-from, --bg, --side)
+   or the new one's (--button-from, --background, --sidebar). No colour, font or text size of its own.
+
+   Phones (below each console's menu breakpoint: 900 px classic, 64rem new): the band is the bar at the top, one row;
+   no picture and no box; the footer after the content. */
+
+html[data-console-frame] {
+  --cf-band-h: 3.5rem;
+  --cf-gutter: 1rem;
+  --cf-gap: 1rem;
+  --cf-radius: 1.25rem;
+  /* The blank above the menu's first entry. */
+  --cf-lead: 0.75rem;
+  /* The text on a band colour of the frame's own: the server accepts such a colour only when white reads on it (4.5:1). */
+  --cf-on-band: #fff;
+  --cf-band: var(--cf-band-color, var(--fill-from, var(--button-from)));
+  --cf-band-fg: var(--cf-band-color-fg, var(--fill-fg, var(--button-foreground)));
+  --cf-surface: var(--bg, var(--background));
+  /* The page around the box: the theme's surface with a trace of the band's colour, under the picture. */
+  --cf-page: color-mix(in srgb, var(--cf-band) 8%, var(--cf-surface));
+  /* What the band, the gap under it and the box's border take from the window. The box goes on to the window's bottom on
+     every page, and the footer comes after it. The side menu and a page that fills the window (the Inbox) leave this out of
+     their height, so they are the same on every page and nothing in the menu moves as the band goes. */
+  --cf-top: calc(var(--cf-band-h) + var(--cf-gap) + 1px);
+}
+/* From 1280 px the picture shows around the box as a frame of its own, not as a thin border: wider gutters. */
+@media (min-width: 80rem) {
+  html[data-console-frame] {
+    --cf-gutter: 2rem;
+    --cf-gap: 1.5rem;
+  }
+}
+html[data-console-frame] body {
+  background: var(--cf-page) var(--cf-picture, none) repeat center top / var(--cf-picture-w, auto);
+}
+html[data-console-frame="classic"][data-theme="dark"] body,
+html[data-console-frame="app"].dark body {
+  background-image: var(--cf-picture-dark, none);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-console-frame="classic"]:not([data-theme="light"]) body {
+    background-image: var(--cf-picture-dark, none);
+  }
+}
+
+/* ---- the band */
+.cf-band {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  min-height: var(--cf-band-h);
+  padding: 0.375rem calc(var(--cf-gutter) + 1.25rem);
+  background: var(--cf-band);
+  color: var(--cf-band-fg);
+  font-family: var(--font-text, var(--font-sans));
+  line-height: 1.25;
+}
+.cf-org {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.cf-org-mark {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 2rem;
+  max-width: 8rem;
+  object-fit: contain;
+}
+.cf-org-text {
+  display: grid;
+  min-width: 0;
+}
+.cf-org-name {
+  overflow: hidden;
+  font-family: var(--font-heading);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cf-org-sub {
+  overflow: hidden;
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cf-logos {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1rem;
+}
+.cf-logos img {
+  display: block;
+  width: auto;
+  height: 1.75rem;
+  max-width: 11rem;
+  object-fit: contain;
+}
+.cf-logos img + img {
+  padding-left: 1rem;
+  border-left: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+}
+
+/* ---- the box: the console's own layout, as wide as without the frame less the gutters */
+html[data-console-frame] .cf-box {
+  box-sizing: border-box;
+  margin: var(--cf-gap) var(--cf-gutter);
+  border: 1px solid var(--border);
+  border-radius: var(--cf-radius);
+  box-shadow: var(--shadow-xl);
+  overflow: clip;
+  min-height: calc(100dvh - var(--cf-top) + 2px); /* its borders */
+}
+
+/* ---- the footer */
+.cf-foot {
+  box-sizing: border-box;
+  padding: 1.25rem calc(var(--cf-gutter) + 1.25rem) 1.5rem;
+  background: var(--cf-band);
+  color: var(--cf-band-fg);
+  font-family: var(--font-text, var(--font-sans));
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.cf-foot p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0;
+}
+/* A long text or name wraps inside the window, also a single long word, instead of widening the page. */
+.cf-foot p > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cf-foot-main img {
+  display: block;
+  width: auto;
+  height: 1.875rem;
+  max-width: 14rem;
+  object-fit: contain;
+}
+.cf-foot-main + .cf-foot-meta {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+.cf-foot-meta > span + span {
+  padding-left: 0.75rem;
+  border-left: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+
+/* ---- the classic console (/admin/) */
+html[data-console-frame="classic"] .layout.cf-box {
+  background: var(--bg);
+}
+/* The band carries the organisation's mark and name: the menu does not repeat them. */
+html[data-console-frame="classic"] .cf-box .side > .brand {
+  display: none;
+}
+html[data-console-frame="classic"] .cf-box .side > .nav {
+  padding-top: var(--cf-lead);
+}
+@media (max-width: 900px) {
+  html[data-console-frame="classic"] {
+    --cf-band-h: 0px;
+    --cf-gap: 0px;
+    --cf-gutter: 0px;
+    --cf-top: 0px;
+  }
+  html[data-console-frame="classic"] body {
+    background: var(--bg);
+  }
+  html[data-console-frame="classic"] .cf-band {
+    display: none;
+  }
+  html[data-console-frame="classic"] .layout.cf-box {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+    background: var(--bg);
+  }
+  /* The bar at the top is the band: its colour, the organisation's mark and name, the first logo. */
+  html[data-console-frame="classic"] .mobilebar {
+    background: var(--cf-band);
+    color: var(--cf-band-fg);
+    border-bottom-color: transparent;
+  }
+  html[data-console-frame="classic"] .mobilebar :is(.btn, .brand, .brand small) {
+    color: inherit;
+  }
+  /* Hover and focus in the band's own colours: the console's (a light hover, the primary colour's ring) would leave a
+     white icon on white and a ring the colour of the band. The ring reads at 4.5:1 or more on the band; the icon on
+     the hover at 3:1 or more. */
+  html[data-console-frame="classic"] .mobilebar :is(.btn, button):hover {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+  }
+  /* The ring inside the button: on a touch screen the bar is 2 px taller than its 44 px buttons, so a ring outside
+     would fall off the bar at the top and bottom. */
+  html[data-console-frame="classic"] .mobilebar :focus-visible {
+    outline: 2px solid var(--cf-band-fg);
+    outline-offset: -4px;
+    box-shadow: none;
+  }
+  html[data-console-frame="classic"] .mobilebar .cf-bar-logo {
+    display: block;
+    flex: none;
+    width: auto;
+    height: 1.25rem;
+    max-width: 30vw;
+    object-fit: contain;
+  }
+  .cf-foot {
+    padding: 1rem var(--space-4, 1rem) 1.25rem;
+  }
+}
+.cf-bar-logo {
+  display: none;
+}
+
+/* ---- the new console (/console/) */
+@media (width >= 64rem) {
+  html[data-console-frame="app"] .cf-box [data-slot="sidebar-header"] {
+    display: none;
+  }
+  html[data-console-frame="app"] .cf-box [data-slot="sidebar-content"] {
+    padding-top: var(--cf-lead);
+  }
+}
+@media (width < 64rem) {
+  html[data-console-frame="app"] {
+    --cf-band-h: 0px;
+    --cf-gap: 0px;
+    --cf-gutter: 0px;
+    --cf-top: 0px;
+  }
+  html[data-console-frame="app"] body {
+    background: var(--background);
+  }
+  html[data-console-frame="app"] .cf-band {
+    display: none;
+  }
+  html[data-console-frame="app"] .cf-box {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+  html[data-console-frame="app"] .cf-phone-bar {
+    background: var(--cf-band);
+    color: var(--cf-band-fg);
+    border-bottom-color: transparent;
+  }
+  html[data-console-frame="app"] .cf-phone-bar :is(button, span) {
+    color: inherit;
+  }
+  /* As in the classic console: hover and focus in the band's colours, not the ghost button's light hover and ring. */
+  html[data-console-frame="app"] .cf-phone-bar button:hover {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+  }
+  html[data-console-frame="app"] .cf-phone-bar :focus-visible {
+    outline: 2px solid var(--cf-band-fg);
+    outline-offset: 2px;
+    box-shadow: none;
+    border-color: transparent;
+  }
+  html[data-console-frame="app"] .cf-phone-bar .cf-bar-logo {
+    display: block;
+    flex: none;
+    width: auto;
+    height: 1.25rem;
+    max-width: 30vw;
+    object-fit: contain;
+  }
+  .cf-foot {
+    padding: 1rem 1rem 1.25rem;
+  }
+}

@@ -1,16 +1,19 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ErrorCode } from "@m-ai-a/protocol";
 import { configWarnings, type Config } from "./config.js";
 import { SessionSigner } from "./auth/session.js";
-import { createSql, type Sql } from "./db/pool.js";
+import { createSql, databaseProbe, type Sql } from "./db/pool.js";
 import { onUnreadableValue } from "./db/store.js";
 import { setDefaultLanguage } from "./i18n/messages.js";
+import { setPrivacyReviewMode } from "./readiness/checks.js";
 import type { Services } from "./http/env.js";
 import { deriveKey, keyring, previousKeys } from "./lib/crypto.js";
 import { createLogger, type Logger } from "./lib/log.js";
 import { metrics } from "./lib/metrics.js";
 import { RateLimiter } from "./lib/rateLimit.js";
+import { ApiError } from "./lib/errors.js";
 import { createMailer, type Mailer } from "./lib/mail.js";
 import { commonPasswords, PasswordHasher } from "./auth/password.js";
 import { setPasskeyHost } from "./auth/console.js";
@@ -43,8 +46,9 @@ export function serverVersion(): string {
  * instances' streams first (for up to 5 seconds, then their connection closes), then the pool closes
  * (in up to 5 seconds): 10 seconds at most, when the database does not answer.
  */
-export async function closeDatabase(s: Pick<Services, "bus" | "sql">): Promise<void> {
+export async function closeDatabase(s: Pick<Services, "bus" | "sql"> & Partial<Pick<Services, "readiness">>): Promise<void> {
   await s.bus.close();
+  await s.readiness?.close();
   await s.sql.end({ timeout: 5 });
 }
 
@@ -54,10 +58,12 @@ export function createServices(
   overrides: { sql?: Sql; log?: Logger; models?: ModelRegistry; mailer?: Mailer; passwords?: PasswordHasher; announcer?: () => Sql; officialReader?: OfficialPageReader; inputTimeoutMs?: number } = {},
 ): Services {
   const log = overrides.log ?? createLogger(cfg.LOG_LEVEL);
-  const sql = overrides.sql ?? createSql(cfg.DATABASE_URL, cfg.DATABASE_POOL_MAX);
+  const limits = { statementTimeoutMs: cfg.DATABASE_STATEMENT_TIMEOUT_MS };
+  const sql = overrides.sql ?? createSql(cfg.DATABASE_URL, cfg.DATABASE_POOL_MAX, limits);
   for (const w of configWarnings(cfg)) log.warn(w);
   // The installation's language: the last fallback of every text (one per process).
   setDefaultLanguage(cfg.DEFAULT_LANGUAGE);
+  setPrivacyReviewMode(cfg.READINESS_PRIVACY_REVIEW);
   onUnreadableValue((where) => log.warn(where, "a stored value could not be read; its default is used"));
   setFetchUserAgent(cfg.FETCH_USER_AGENT);
   configureLawProviders({ localDir: cfg.LAW_TEXTS_DIR, log });
@@ -90,6 +96,7 @@ export function createServices(
       minSimilarity: cfg.RETRIEVAL_MIN_SIMILARITY,
       quotesMinRelevance: cfg.QUOTES_MIN_RELEVANCE,
       quotesMinSimilarity: cfg.QUOTES_MIN_SIMILARITY,
+      dailyTokenBudget: cfg.DEFAULT_DAILY_TOKEN_BUDGET,
       vectorSearch: { efSearch: cfg.RETRIEVAL_HNSW_EF_SEARCH, iterativeScan: cfg.RETRIEVAL_HNSW_ITERATIVE_SCAN },
       helperTimeouts: {
         guardrailMs: cfg.GUARDRAIL_TIMEOUT_MS,
@@ -101,16 +108,19 @@ export function createServices(
   // Model calls outside runs are counted per hour for the usage export (runs keep their own).
   models.setUsageListener(usageMeter(sql, log));
   // Run events are announced on a connection of their own (see RunEventBus), opened with the first.
-  const bus = new RunEventBus(sql, { announcer: overrides.announcer ?? (() => createSql(cfg.DATABASE_URL, 1)) });
+  const bus = new RunEventBus(sql, { announcer: overrides.announcer ?? (() => createSql(cfg.DATABASE_URL, 1, limits)) });
   // SECRET_KEY rotation: older keys still decrypt stored secrets and verify session tokens.
   const secretsKey = keyring(
     deriveKey(cfg.SECRET_KEY, "widget-secret-encryption"),
     cfg.SECRET_KEY_PREVIOUS.map((k) => deriveKey(k, "widget-secret-encryption")),
   );
+  const limiter = new RateLimiter(sql, deriveKey(cfg.SECRET_KEY, "rate-limit-keys"));
   const services: Services = {
     cfg,
     version: serverVersion(),
     sql,
+    // /readyz asks the database on a connection of its own, with the pool's address (the tests' too).
+    readiness: databaseProbe(sql, cfg.READYZ_TIMEOUT_MS),
     log,
     models,
     connections: new ConnectionSync({ sql, key: secretsKey, allowPrivate: cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS, firstTokenTimeoutMs: cfg.MODEL_FIRST_TOKEN_TIMEOUT_MS, stallTimeoutMs: cfg.MODEL_STALL_TIMEOUT_MS }, models, log),
@@ -124,8 +134,19 @@ export function createServices(
       perIpMax: cfg.MAX_ACTIVE_RUNS_PER_IP,
       ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
       ...(overrides.inputTimeoutMs !== undefined ? { inputTimeoutMs: overrides.inputTimeoutMs } : {}),
+      // The person button's limits (chat.ts), for the assistant's own requests for a person.
+      handoffAllowed: async ({ widgetId, subject, address }) => {
+        try {
+          await limiter.hit(`handoff:sub:${subject}`, 10, 3600);
+          await limiter.hit(`handoff:ip:${widgetId}:${address}`, cfg.HANDOFFS_PER_HOUR_IP, 3600);
+          return true;
+        } catch (err) {
+          if (err instanceof ApiError && err.code === ErrorCode.RateLimited) return false;
+          throw err;
+        }
+      },
     }),
-    limiter: new RateLimiter(sql, deriveKey(cfg.SECRET_KEY, "rate-limit-keys")),
+    limiter,
     sessions: new SessionSigner(
       deriveKey(cfg.SECRET_KEY, "session-token"),
       cfg.SESSION_TTL_SECONDS,

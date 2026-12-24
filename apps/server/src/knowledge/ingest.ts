@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { Logger } from "pino";
-import type { Sql } from "../db/pool.js";
+import { liftStatementLimit, type Sql } from "../db/pool.js";
 import { dueSources, feedSettingsOf, getSource, isPushedSource, queueSourceSync, setSourceStatus, type SourceRow } from "../db/store.js";
 import { isLastAttempt, STOPPED_ERROR, type JobRow } from "./jobs.js";
 import { apiScopeKey, isListSource, isLlmsTxt, listBaseline, listedBy, type ApiSyncState, type ListBaseline, type RefusedList } from "./apiSyncState.js";
@@ -11,8 +11,8 @@ import { sha256Hex } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
-import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extract.js";
-import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, RobotsUnreachable, robotsAllows } from "./crawl.js";
+import { extractDocument, readLlmsTxt, UnsupportedDocumentError } from "./extract.js";
+import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, pauses, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
 import { blockedBy, conditionalHeaders, safeFetch } from "./safeFetch.js";
@@ -359,6 +359,9 @@ async function buildVectorIndex(sql: Sql, dim: number, log?: Logger): Promise<bo
   // CONCURRENTLY cannot run in a transaction: a connection of its own, outside one.
   const conn = await sql.reserve();
   try {
+    // A build on many passages, and its waits for other transactions, may take longer than the pool's statement
+    // limit: lifted on this connection, and back to the pool's before it returns there.
+    await conn`SET statement_timeout = 0`;
     // The key 1.0.44 takes too: never two builds of one dimension.
     const [lock] = await conn<{ ok: boolean }[]>`SELECT pg_try_advisory_lock(${VECTOR_INDEX_LOCK}::int, ${dim}::int) AS ok`;
     if (!lock?.ok) return false;
@@ -408,6 +411,7 @@ async function buildVectorIndex(sql: Sql, dim: number, log?: Logger): Promise<bo
       await conn`SELECT pg_advisory_unlock(${VECTOR_INDEX_LOCK}::int, ${dim}::int)`.catch(() => {});
     }
   } finally {
+    await conn`RESET statement_timeout`.catch(() => {});
     conn.release();
   }
 }
@@ -625,7 +629,7 @@ export interface ShorterListAcceptance {
   /** The settings the refused sync read with (apiScopeKey): under others the acceptance does not hold. */
   scope: string;
   /** Who accepted it, and the request that did: the audit row of the outcome names them. */
-  actor: { type: "api_key" | "user"; id: string | null; name: string | null };
+  actor: { type: "api_key" | "user" | "support"; id: string | null; name: string | null };
   requestId: string | null;
 }
 
@@ -636,7 +640,7 @@ export function acceptanceOf(payload: Record<string, unknown>): ShorterListAccep
   const text = (v: unknown) => (typeof v === "string" ? v : null);
   const count = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
   if (!a || !count(a.items) || !count(a.toRemove) || typeof a.digest !== "string" || typeof a.scope !== "string") return undefined;
-  if (!actor || (actor.type !== "api_key" && actor.type !== "user")) return undefined;
+  if (!actor || (actor.type !== "api_key" && actor.type !== "user" && actor.type !== "support")) return undefined;
   return {
     items: a.items,
     toRemove: a.toRemove,
@@ -1205,7 +1209,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         // llms.txt: a markdown index of the pages that matter, often with .md versions.
         const res = await safeFetch(source.url!, { ...fetchOpts, accept: "text/markdown,text/plain,*/*;q=0.5" });
         if (res.status >= 400) throw new SyncFailure(`llms.txt HTTP ${res.status}`, { code: "http_status", params: { status: res.status, url: res.url } });
-        const listedPages = parseLlmsTxt(res.body, res.url);
+        const listedPages = await readLlmsTxt(res.body, res.url);
         pages = listedPages.slice(0, source.max_pages);
         if (listedPages.length > pages.length) pageLimit("llms.txt");
       } else {
@@ -1246,6 +1250,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let removed = 0;
     // Pruning and the final status are written under the lease, in one transaction.
     await lease.write(async (tx) => {
+      // What is gone from the source goes with all its passages, however many.
+      await liftStatementLimit(tx);
       const keep = [...seen, ...kept];
       // An acceptance is used once: taken off its job first. When another run of the job took it, that run
       // recorded it, and this sync does what it would do without it.
@@ -1414,9 +1420,11 @@ function isPrivateRefusal(err: unknown): boolean {
 
 /**
  * Version of the page reader (HTML to text; chunking has CHUNKER_VERSION). Bump it when a change alters what a page
- * yields, so re-syncs read every page again instead of trusting 304 Not Modified.
+ * yields, so re-syncs read every page again instead of trusting 304 Not Modified. 8: a card's heading of its section
+ * heading's level is written below it (1.0.55). Only a page whose text changes is cut and embedded again: the others
+ * keep their passages and vectors (their content hash is the same).
  */
-export const PAGE_READER_VERSION = 7;
+export const PAGE_READER_VERSION = 8;
 /** Pages with more links than this are always fetched in full, so a 304 never replays a cut list. */
 const MAX_REPLAY_LINKS = 2000;
 
@@ -1701,7 +1709,7 @@ export const MAX_SITEMAP_FILES = 50;
  * that answers an error fails the read; with `skipGone`, one the site no longer has (404, 410) lists nothing instead.
  * With `accept`, only the pages it takes are listed and counted against `max`.
  */
-async function collectSitemapUrls(
+export async function collectSitemapUrls(
   root: string,
   max: number,
   opts: { allowPrivate: boolean },
@@ -1710,6 +1718,7 @@ async function collectSitemapUrls(
   const urls: string[] = [];
   const listed = new Set<string>();
   const pending = [root];
+  const pause = pauses();
   const visited = new Set<string>();
   let more = false;
   while (pending.length && !more) {
@@ -1732,6 +1741,8 @@ async function collectSitemapUrls(
     }
     pending.push(...parsed.sitemaps);
     for (const u of parsed.urls) {
+      const turn = pause();
+      if (turn) await turn;
       if (listed.has(u) || (accept && !accept(u))) continue;
       if (urls.length >= max) {
         more = true;

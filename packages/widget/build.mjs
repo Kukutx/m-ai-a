@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
+import { TARGETS, newerApis, shippedProblems, shippedScripts, unsupportedApis } from "./compat.mjs";
 
 const pkg = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
 
@@ -24,12 +25,25 @@ const css = {
     });
   },
 };
-const common = { bundle: true, minify: true, format: "iife", target: ["es2020", "chrome90", "firefox90", "safari15"], legalComments: "none", write: false, plugins: [css] };
+const common = { bundle: true, minify: true, format: "iife", target: TARGETS, legalComments: "none", write: false, plugins: [css] };
 
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist", { recursive: true });
 
-const app = await build({ ...common, entryPoints: ["src/app.ts"], define: { __VERSION__: JSON.stringify(pkg.version) } });
+// Larger text and answers read aloud (access.ts, 1.0.55): fetched by the chat UI only for the widgets that offer them.
+const accessChunk = await build({ ...common, entryPoints: ["src/access.ts"] });
+const accessCode = accessChunk.outputFiles[0].contents;
+const accessFile = `access.${createHash("sha256").update(accessCode).digest("hex").slice(0, 10)}.js`;
+await writeFile(`dist/${accessFile}`, accessCode);
+
+// The chat UI and the loader keep `?.` as written. For chrome90 esbuild rewrites every `a?.b` as `a == null ? void 0 : a.b`
+// (10 KB in the chat UI, 126 B gzip in the loader, paid on every page view), only because V8 8.0-9.0 (Chrome 80-90)
+// mishandle spread arguments in a call inside an optional chain, `a?.(...b)` or `a?.b(...c)` (crbug.com/v8/11558; Babel's
+// bugfix-v8-spread-parameters-in-optional-chaining rewrites just those). Neither has such a call: a check below, on the
+// files as shipped, keeps it so. Every other `?.` and `??` runs natively in all the targets.
+const chains = { "optional-chain": true };
+
+const app = await build({ ...common, entryPoints: ["src/app.ts"], supported: chains, define: { __VERSION__: JSON.stringify(pkg.version), __ACCESS_FILE__: JSON.stringify(accessFile) } });
 const appCode = app.outputFiles[0].contents;
 const hash = createHash("sha256").update(appCode).digest("hex").slice(0, 10);
 const appFile = `assistant.${hash}.js`;
@@ -43,15 +57,10 @@ const lookCode = lookChunk.outputFiles[0].contents;
 const lookFile = `launcher.${createHash("sha256").update(lookCode).digest("hex").slice(0, 10)}.js`;
 await writeFile(`dist/${lookFile}`, lookCode);
 
-// The loader keeps `?.` as written. For chrome90 esbuild rewrites every `a?.b` as `a == null ? void 0 : a.b` (126 B gzip
-// here, paid on every page view), only because V8 8.0-9.0 (Chrome 80-90) mishandle spread arguments in a call inside an
-// optional chain, `a?.(...b)` or `a?.b(...c)` (crbug.com/v8/11558; Babel's bugfix-v8-spread-parameters-in-optional-chaining
-// rewrites just those). The loader has no such call: a check below, on the file as shipped, keeps it so. Every other `?.`
-// and `??` runs natively in all the targets.
 const loader = await build({
   ...common,
   entryPoints: ["src/loader.ts"],
-  supported: { "optional-chain": true },
+  supported: chains,
   define: { __VERSION__: JSON.stringify(pkg.version), __APP_FILE__: JSON.stringify(appFile), __LOOK_FILE__: JSON.stringify(lookFile) },
 });
 await writeFile("dist/loader.js", loader.outputFiles[0].contents);
@@ -62,17 +71,22 @@ await writeFile("dist/markdown.js", markdown.outputFiles[0].contents);
 // The built-in icons and the text colour on the accent, so the console's preview draws the button as the widget does.
 const look = await build({ ...common, format: "esm", entryPoints: ["src/shared.ts"] });
 await writeFile("dist/look.js", look.outputFiles[0].contents);
-await writeFile("dist/manifest.json", JSON.stringify({ version: pkg.version, loader: "loader.js", app: appFile, launcher: lookFile }, null, 2));
+await writeFile("dist/manifest.json", JSON.stringify({ version: pkg.version, loader: "loader.js", app: appFile, launcher: lookFile, access: accessFile }, null, 2));
 
 // The interface texts of each language but English (which the chat UI holds): dist/i18n/<code>.json, fetched only for
 // the language in use (src/i18n/load.ts). UTF-8 JSON: fetch reads it as UTF-8 whatever the charset, so letters stay unescaped.
 const i18n = await build({ ...common, format: "esm", entryPoints: ["src/i18n/index.ts"] });
-const { STRINGS } = await import(`data:text/javascript;base64,${Buffer.from(i18n.outputFiles[0].contents).toString("base64")}`);
+const { STRINGS, ADDRESS_FORMS, textsIn } = await import(`data:text/javascript;base64,${Buffer.from(i18n.outputFiles[0].contents).toString("base64")}`);
 await mkdir("dist/i18n", { recursive: true });
 const langFiles = Object.entries(STRINGS)
   .filter(([code]) => code !== "en")
   .map(([code, t]) => [`i18n/${code}.json`, Buffer.from(JSON.stringify(t))]);
-for (const [name, body] of langFiles) await writeFile(`dist/${name}`, body);
+// The same in each form of address (1.0.47), for an assistant set to one: <code>.formal.json and <code>.informal.json, the
+// language's texts in that form where index.ts VARIANTS has them, else its usual texts (so no form is ever a 404).
+const formFiles = Object.keys(STRINGS)
+  .filter((code) => code !== "en")
+  .flatMap((code) => ADDRESS_FORMS.map((form) => [`i18n/${code}.${form}.json`, Buffer.from(JSON.stringify(textsIn(code, form)))]));
+for (const [name, body] of [...langFiles, ...formFiles]) await writeFile(`dist/${name}`, body);
 // One language in the chat UI: the texts of every language in it mean that index.ts was imported there.
 if (app.outputFiles[0].text.match(/\bcloseChat:/g)?.length !== 1) {
   console.error("widget: the chat UI holds the texts of more than one language (import i18n/en.ts, not i18n/index.ts)");
@@ -87,6 +101,13 @@ for (const [what, text] of [["the close cross (CLOSE_ICON)", CLOSE_ICON], ["the 
     process.exit(1);
   }
 }
+// What only the reading aids need stays in their own file (access.ts), checked by their class names on both files.
+for (const text of ["ga-text-group", "ga-speak", "voiceschanged"]) {
+  if (!accessChunk.outputFiles[0].text.includes(text) || app.outputFiles[0].text.includes(text) || loader.outputFiles[0].text.includes(text)) {
+    console.error(`widget: the chat UI or the loader holds the reading aids' "${text}", or ${accessFile} lacks it: keep them in access.ts`);
+    process.exit(1);
+  }
+}
 // What only the button styles and moving hints of 1.0.47 need stays in their own file (launcher-look.ts), checked by
 // their class names on both files, so a renamed class cannot pass unseen.
 for (const text of ["ga-l-capsule", "ga-line", "ga-lines"]) {
@@ -95,7 +116,7 @@ for (const text of ["ga-l-capsule", "ga-line", "ga-lines"]) {
     process.exit(1);
   }
 }
-// No call with spread arguments inside an optional chain in the loader as shipped (Chrome 80-90, see the loader's build).
+// No call with spread arguments inside an optional chain in the chat UI and the loader as shipped (Chrome 80-90, see `chains`).
 // ESLint's parser finds them; it is tried on such calls first, so a check that finds nothing cannot pass unseen.
 const { Linter } = await import("eslint");
 const spreadInChain = (code) =>
@@ -105,9 +126,9 @@ const spreadInChain = (code) =>
       rules: { "no-restricted-syntax": ["error", { selector: "ChainExpression CallExpression > SpreadElement", message: "spread argument in an optional chain" }] },
     },
   ]);
-const spreadFound = spreadInChain(loader.outputFiles[0].text);
+const spreadFound = [app, loader].flatMap((b) => spreadInChain(b.outputFiles[0].text));
 if (spreadInChain("a?.(...b); c?.d(...e); f?.g.h(...i); j?.k(l)?.m(...n); o(...p); q?.(r);").length !== 4 || spreadFound.length) {
-  console.error(`widget: loader.js has a call with spread arguments inside an optional chain, or the check failed: ${spreadFound.map((m) => `${m.line}:${m.column} ${m.message}`).join("; ") || "the check found none in its sample"}`);
+  console.error(`widget: the chat UI or loader.js has a call with spread arguments inside an optional chain, or the check failed: ${spreadFound.map((m) => `${m.line}:${m.column} ${m.message}`).join("; ") || "the check found none in its sample"}`);
   process.exit(1);
 }
 
@@ -145,8 +166,8 @@ ${PUBLIC.map(pick).join("\n").replace(/^(?=.)/gm, "  ")}
     /** Element read for the host brand colour, "tag.class.class" (default ".btn.btn-primary"; "" = none). */
     accentProbe?: string;
     mode?: "light" | "dark" | "auto";
-    /** Design preset: "default", "institutional", "minimal" or "rounded" (docs/theming.md). */
-    preset?: "default" | "institutional" | "minimal" | "rounded";
+    /** Design preset: "default", "institutional", "minimal", "rounded" or "mascot" (docs/theming.md). */
+    preset?: "default" | "institutional" | "minimal" | "rounded" | "mascot";
     icon?: "chat" | "help" | "support" | "sparkle";
     iconUrl?: string;
     launcherLabel?: string;
@@ -183,16 +204,39 @@ ${PUBLIC.map(pick).join("\n").replace(/^(?=.)/gm, "  ")}
 );
 
 // ASCII only: a CDN may serve the chunks without a charset on a page in another encoding (write \u escapes in regexes).
-for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, lookChunk], ["markdown.js", markdown], ["look.js", look]]) {
-  const at = out.outputFiles[0].text.search(/[\u0080-￿]/);
+for (const [name, code] of shippedScripts("dist")) {
+  const at = code.search(/[\u0080-￿]/);
   if (at >= 0) {
-    console.error(`widget: ${name} has a non-ASCII character at ${at}: ${JSON.stringify(out.outputFiles[0].text.slice(at - 30, at + 10))}`);
+    console.error(`widget: ${name} has a non-ASCII character at ${at}: ${JSON.stringify(code.slice(at - 30, at + 10))}`);
     process.exit(1);
   }
 }
 
+// Nothing newer than the supported browsers (compat.mjs), in our code or a dependency's: it would throw there. The
+// check is tried on samples first, so a check that finds nothing cannot pass unseen: one of each kind it finds, none
+// in a string, a field of ours or a use checked for first, and syntax newer than ES2020. Every script of dist/ is read,
+// whatever wrote it.
+const sampled = newerApis(
+  'a.at(-1); const { hasOwn: h } = Object; const c = structuredClone; /a/v; "b.at(-1)"; f.at + 1; /(?i:a)/; ' +
+    'globalThis.AbortSignal.timeout(1); new TextDecoderStream(); typeof structuredClone == "function" && structuredClone(c);',
+).map((f) => f.key);
+if (sampled.sort().join() !== "AbortSignal.timeout,TextDecoderStream,at,hasOwn,regex,structuredClone,v" || newerApis("o.k ??= 1").length !== 1) {
+  console.error("widget: the check for newer built-ins (compat.mjs) does not find them in its samples");
+  process.exit(1);
+}
+// And eslint-plugin-compat on the same browsers (compat.mjs's unsupportedApis), also tried on samples first.
+if (unsupportedApis("new TextDecoderStream(); new BroadcastChannel('a'); navigator.locks.request('a', f);", []).length !== 3) {
+  console.error("widget: eslint-plugin-compat (compat.mjs) does not find the Web APIs of its samples");
+  process.exit(1);
+}
+const problems = shippedProblems("dist");
+if (problems.length) {
+  for (const p of problems) console.error(`widget: ${p}`);
+  process.exit(1);
+}
+
 const kb = (b) => `${(b.length / 1024).toFixed(1)} KB`;
-console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].contents)}, ${appFile} ${kb(appCode)}, ${lookFile} ${kb(lookCode)}, ${langFiles.map(([n, b]) => `${n} ${kb(b)}`).join(", ")}`);
+console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].contents)}, ${appFile} ${kb(appCode)}, ${lookFile} ${kb(lookCode)}, ${accessFile} ${kb(accessCode)}, ${langFiles.map(([n, b]) => `${n} ${kb(b)}`).join(", ")}, ${formFiles.length} files in a form of address`);
 
 // Size budget: catches a runtime import that drags a library (e.g. zod from the protocol package) into the bundle.
 // The loader runs on every page view, so it also has a gzip budget (what visitors actually download).
@@ -349,9 +393,50 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // ResizeObserver on the messages), the placeholder for a person without a name, :has() only under @supports.
 // App 235 KB (2026-12-17, 1.0.55; measured 240,108 / 71,882 B gzip, 3,817 / 697 B more than 231 KB's 236,291 / 71,185):
 // the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
+// App 237 KB (2026-12-21, 1.0.55; measured 242,251 / 72,405 B gzip, 2,143 / 523 B more than 235 KB's 240,108 / 71,882):
+// the question at the first close whether to keep the conversation on this device (features.keepAsk), its English texts.
+// App 238 KB (2026-12-21, 1.0.55; measured 243,014 / 72,606 B gzip, 763 / 201 B more than 237 KB's 242,251 / 72,405):
+// that question's review fixes (focus, storage full, paused, inline) and the way back to the previous conversation kept
+// for the tab.
+// App 240 KB (2026-12-21, 1.0.55; measured 245,165 / 73,298 B gzip, 2,151 / 692 B more than 238 KB's 243,014 / 72,606):
+// each kept conversation kept on its own (a new anonymous id per conversation, the server's count before keeping), the
+// card's own-device line, the box emptied with Delete conversation.
 // App 280 KB (2026-12-21): 1.0.55 working value while the night lines land; measured release 244,261 B; the final value is
 // set at the cut.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 280 * 1024, look: 27.5 * 1024 };
+// App 290 KB (2026-12-22, 1.0.55; measured 287,316 B with release 37d1a6b3 and #280, 596 B over 280 KB; loader 21,376 B and
+// 9,091 B gzip, 22 B of gzip left): still the working value, with room for the lines behind it. The growth is features, no
+// library: #265 about 9.6 KB, #280 about 7 KB, #293 and #296 about 17 KB. The final value is set at the cut from the
+// measured bundle.
+// App 303 KB (2026-12-22, 1.0.56; measured 309,933 B, 861 B more than release e917bc44's 309,072): a request that finds its
+// group by itself: the server's card for the person button, the card with every group in its place, the button that changes
+// the group while the request waits.
+// App 304 KB (2026-12-22, 1.0.56; a few bytes over 303 KB): on a phone, after sending, one ring around the box and none on
+// the send button the page moved the focus to.
+// App 307 KB (2026-12-23, 1.0.58; measured 313,968 B, 3,349 B more than release 1.0.57's 310,619): an end for every request
+// that gets no answer (client.ts, bounded), Stop at once whatever is on its way, a question asked again by its key.
+// App 308 KB (2026-12-23, 1.0.58; measured 314,533 B, 565 B more): words that come back join what the visitor typed since,
+// in the order they were sent, with the caret and the files kept.
+// App 309 KB (2026-12-23, 1.0.58; measured 315,463 B): the words that come back, a silent connection, the contact form kept and
+// the double tap together 71 B over 308 KB.
+// App 318 KB (2026-12-23, 1.0.58; measured 325,446 B, was 315,463). 4,848 B: the second request beside the first, answers
+// that come late, a stop that finds its question again, messages to a person told apart. 5,135 B: reading in the chat:
+// earlier messages on scrolling up, new ones counted instead of moving the reader, what another tab added, CSS zoom.
+// App 309 KB (2026-12-24, 1.0.59; measured 315,838 B, was 325,626 before), lowered so the saving is not used up unseen: `?.`
+// kept as written, as in the loader (see `chains`), 10,178 B less. 390 B more: a proxy's 404 told from the API's own, what
+// another tab asked before a person wrote, a text with many masked addresses compared at once.
+// App 310 KB (2026-12-24, 1.0.59; measured 316,441 B): a conversation opened while a new one is being made keeps its place and id.
+// App 313 KB (2026-12-24, 1.0.59; measured 320,141 B, was 316,561). 3,580 B: an answer being written or stopped without its
+// Markdown signs (begun in markdown.ts), an answered offer and its notice in one frame, the header one height with the whole
+// name of who answers.
+// App 314 KB (2026-12-24, 1.0.59; measured 321,104 B): in an answer being written the stars of a note ("22 €*") told from an
+// italic's, one sign inside the other, a table right under a line of text.
+// Loader gzip 9 KB (2026-12-24, 1.0.59; measured 9,170 B with the hash, 58 B more): the settings asked again when the
+// server did not answer (a restart), so the button comes by itself.
+// App 315 KB (2026-12-24, 1.0.59; measured 322,537 B): while a person answers the header's title is them, and their
+// joining, the close and the next message each change in one step.
+// App 316 KB (2026-12-24, 1.0.59; measured 322,602 B): a person's stream that is cut as soon as it opens is opened again after
+// 2.5 seconds, not ten times a second.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 9 * 1024, app: 316 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

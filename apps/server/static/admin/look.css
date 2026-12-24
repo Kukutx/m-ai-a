@@ -4,57 +4,211 @@
    Calm and formal: tinted surfaces instead of gradients, one accent for what is current, soft depth. */
 
 /* ---------------------------------------------------------------- sidebar */
-.side{background:color-mix(in srgb,var(--accent) 3%,var(--side));border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
-.side .brand{--mark:36px;gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
-/* «Console di amministrazione» on one line beside the larger mark. */
-.side .brand small{font-size:var(--text-2xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side{background:var(--menu-ground);border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
+/* The menu's column is as tall as the page. In it the menu is at least as tall as the window with the frame's band in sight
+   (or as the column), and its foot is never higher than the window's bottom. One taller than the window (data-moves) is
+   never lower than with its top at the window's either, and goes from one edge to the other with the page. --side-h its
+   height, --side-at where it rests in the column; as it folds, opens or gets another width (data-turns), --side-top is
+   where its top is in the window, however the browser moves the page: lib/menu.js. The place kept above it adds nothing to
+   the column's height, so to the page's. */
+@media (min-width:901px){
+  .side-col{display:flex;flex-direction:column;overflow-anchor:none;background:var(--menu-ground);border-right:1px solid color-mix(in srgb,var(--border) 80%,transparent)}
+  .side-col::before{content:"";flex:none;height:max(0px,min(var(--side-at,0px),100% - var(--side-h,0px)))}
+  .side{flex:none;position:sticky;top:calc(100dvh - var(--side-h,100dvh));min-height:min(100dvh - var(--cf-top,0px),100%)}
+  .side-col[data-moves]>.side{bottom:calc(100dvh - var(--side-h))}
+  .side-col[data-turns]>.side{top:var(--side-top);bottom:calc(100dvh - var(--side-top) - var(--side-h))}
+}
+/* The mark keeps its size up to text of 125 % and then grows with it, as the menu's width does. */
+.side .brand{--mark:max(36px,1.8rem);gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
+/* «Console di amministrazione» is on one line beside the larger mark; with larger text, or longer words, it goes on below. */
+.side .brand small{font-size:var(--text-2xs)}
 .side .brand .mark{border-radius:calc(var(--radius-base) * 1.1)}
-.side .brand .mark svg{width:20px;height:20px}
+.mobilebar .icon{width:max(18px,.9rem);height:max(18px,.9rem)}
 .side .brand .brand-text{padding-top:0}
 .nav{padding:var(--space-1) var(--space-2) var(--space-2)}
 .nav-group{gap:1px;margin-top:var(--space-2)}
 .nav-label{font-size:var(--text-2xs);font-weight:500;letter-spacing:.02em;text-transform:none;color:var(--muted);padding:2px 10px 2px}
 .nav-item{gap:8px;padding:5px 8px;border-radius:var(--radius-control);color:var(--fg);font-weight:500;font-size:.8125rem}
-.nav-item>.icon{color:var(--icon)}
-.nav-item:hover{background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--ink)}
+.nav-item>.icon{width:1.125rem;height:1.125rem;color:var(--icon)}
+.nav-item:hover{background:var(--menu-hover);color:var(--ink)}
 .nav-item:hover>.icon{color:var(--fg)}
-.nav-item[aria-current="page"]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg);font-weight:600}
-.nav-item[aria-current="page"]>.icon{color:var(--accent)}
-.nav-count{min-width:18px;padding:0 6px;font-size:var(--text-2xs);line-height:18px;font-weight:600}
-/* A laptop's short window (1366×768 and the like): the whole menu still fits without scrolling. */
-@media (min-width:901px) and (max-height:820px){.nav-item{padding-block:4px}.nav-group{margin-top:6px}.side .brand{padding-block:var(--space-2) var(--space-1)}}
-.account{border-top:0;padding:var(--space-1) var(--space-2) var(--space-2)}
+.nav-item[aria-current="page"]{background:var(--menu-chosen);color:var(--active-fg)}
+.nav-item[aria-current="page"]>.icon{color:inherit}
+/* A contrast theme drops the tints: there the page open now is filled with its highlight colour, as in the new console. */
+@media (forced-colors:active){
+  .nav-item[aria-current="page"]{forced-color-adjust:none;background:Highlight;color:HighlightText}
+  .nav-item[aria-current="page"]:focus-visible{outline-color:HighlightText;outline-offset:-4px}
+  .nav-item[aria-current="page"]>.nav-count{background:HighlightText;color:Highlight}
+}
+.nav-count{min-width:1.125rem;padding:0 .375rem;font-size:var(--text-2xs);line-height:1.125rem;font-weight:600}
+/* The Inbox's entry keeps room for its number («99+» at most), so it is as tall without one. In a menu narrower than the
+   usual one (under 247 px less its paddings, 1rem; with text of 118 % and more it cannot be made so) the name needs that
+   room, and the number stands at the entry's upper corner: icon, name and number are whole. */
+.nav-item[data-view="inbox"]{position:relative;padding-inline-end:calc(8px + 2.375rem)}
+.nav-item[data-view="inbox"]>.nav-count{position:absolute;inset-inline-end:8px}
+/* A laptop's short window (1366×768 and the like): closer rows. */
+@media (min-width:901px) and (max-height:820px){.nav-item{padding-block:4px}.nav-group{margin-top:6px}.side .brand{padding-block:var(--space-2) var(--space-1)}.side .help-entry{padding-bottom:var(--space-1)}.side .account{padding-block:0 var(--space-1)}.side .account>.who{padding-block:6px}}
+/* The menu is one piece (1.0.56): the pages, «Help» and the account follow one another, nothing is held over them. Where
+   there is room to spare, «Help» and the account rest at the menu's foot. Only the phone's drawer scrolls by itself, whole:
+   a soft shade at the bottom says that there is more (data-more, lib/menu.js). */
+.side>*{flex:none}
+.side>.side-foot{flex:1 0 auto;display:flex;flex-direction:column;justify-content:flex-end}
+/* «Help», and beside it the way back to the new console for who came from there (admin.js). */
+.help-entry{display:flex}
+.help-entry>.nav-item{flex:none;width:auto}
+.help-entry>.help-open{flex:1}
+@media (max-width:900px){
+  .side[data-more]::after{content:"";flex:none;position:sticky;bottom:0;height:20px;margin-top:-20px;background:linear-gradient(transparent,var(--menu-ground));pointer-events:none}
+  .side::-webkit-scrollbar{width:6px}
+}
+.account{border-top:0;padding:var(--space-1) var(--space-2) var(--space-2);z-index:1}
+/* As wide as in a menu of the usual width, however narrow the menu is. */
+.account-menu{right:auto;width:max(100% - 2 * var(--space-2),14.5rem)}
+/* Whose account it is, at its menu's head: only beside the rail, where the card does not say it. */
+.account-who{display:none;gap:2px;margin:0;font-size:.8125rem;overflow-wrap:anywhere}
+.account-who>span{font-size:.75rem;color:var(--muted)}
 /* The account card only: «.who» also names the speaker of a message in Conversations and in the assistant's test chat. */
 .account>.who{padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-xs)}
 .account>.who:hover,.account[open]>.who{background:var(--panel);border-color:var(--border-strong)}
 .account>.who .avatar{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
-/* Who is signed in and as what, a line each, cut at the end (the whole text is in the card's tip). */
-.account>.who .role{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who-text .role,.who-text .place{overflow-wrap:anywhere}
+
+/* The menu's width (1.0.57, lib/side.js). The edge is the line between the menu and the page, as long as the page: it is
+   pulled from 5 px on both sides of it, and has a grip at the window's middle; on a touch screen from as much of the blank
+   on both sides as leaves the menu's entries and the page's controls free. Under 901 px the menu is the phone's drawer. */
+.side-edge,.side-fold{display:none}
+@media (min-width:901px){
+  .side-col{position:relative}
+  .side-edge{--edge-in:5px;--edge-out:5px;display:block;position:absolute;inset-block:0;inset-inline-end:calc(0px - var(--edge-out));width:calc(var(--edge-in) + var(--edge-out));z-index:21;cursor:col-resize;touch-action:pan-y;-webkit-user-select:none;user-select:none}
+  .side-edge::before{content:"";position:absolute;inset-block:0;inset-inline-start:calc(var(--edge-in) - 1px);width:2px;transition:background-color .12s}
+  .side-edge:is(:hover,:has(:focus-visible))::before{background:color-mix(in srgb,var(--accent) 55%,transparent)}
+  .side-edge>[role=separator]{position:sticky;top:0;display:grid;align-items:center;padding-inline-start:calc(var(--edge-in) - 1.5px);height:min(100dvh - var(--cf-top,0px),100%);border-radius:var(--radius-small)}
+  .side-edge>[role=separator]:focus-visible{outline-offset:-1px}
+  .side-edge>[role=separator]::before{content:"";width:3px;height:1.75rem;border-radius:var(--radius-pill);background:color-mix(in srgb,var(--border-strong) 50%,var(--menu-ground));transition:background-color .12s}
+  .side-edge:is(:hover,:has(:focus-visible))>[role=separator]::before,[data-pulling] .side-edge>[role=separator]::before{background:var(--accent)}
+  [data-pulling] .side-edge::before{background:var(--accent)!important}
+  /* The account's menu goes over it. */
+  .side-col:has(.account[open])>.side-edge{z-index:19}
+  [data-pulling]{cursor:col-resize;-webkit-user-select:none;user-select:none}
+  [data-pulling] body *{cursor:inherit!important}
+  /* The button that folds the menu stands at the end of the line of «Help»; the way back to the new console under them. */
+  .help-entry{flex-wrap:wrap}
+  .side-fold{display:flex}
+  .help-entry>.nav-item:not(.help-open,.side-fold){flex:1 0 100%}
+  .nav{container-type:inline-size}
+  @container (width<calc(246.5px - 1rem)){
+    .nav-item[data-view="inbox"]{padding-inline-end:8px}
+    .nav-item[data-view="inbox"]>.nav-count{inset-inline-end:-3px;top:calc(50% - 1.5rem);min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
+  }
+  .nav-label{height:calc(1lh + 4px)}
+
+  /* The brand, and who is signed in: at any width on the lines they take in a menu of the usual width, so nothing under
+     them moves (::before is the text as it stands there, out of sight; --keeps, its room there). With less room the last
+     line ends in «…»: the tip has them whole. */
+  .side .brand{--keeps:calc(var(--side-usual) - 1px - 2 * var(--space-3) - var(--mark) - 10px)}
+  .side .who-text{--keeps:calc(var(--side-usual) - 1px - 2 * var(--space-2) - 2px - 2 * var(--space-3) - 32px - 10px)}
+  .side .who-text>.name{--keeps:calc(var(--side-usual) - 1px - 2 * var(--space-2) - 2px - 2 * var(--space-3) - 32px - 2 * 10px - 18px)}
+  .side .keeps{display:grid;grid-template-columns:minmax(0,max-content)}
+  .side .keeps::before{content:attr(data-text);grid-area:1/1;width:var(--keeps);white-space:normal;visibility:hidden}
+  .side .keeps>span{grid-area:1/1;container-type:size}
+  .side .keeps>span>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  @container (height>2em){.side .keeps>span>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}}
+  @container (height>3.4em){.side .keeps>span>span{-webkit-line-clamp:3}}
+  @container (height>4.9em){.side .keeps>span>span{-webkit-line-clamp:4}}
+  @container (height>6.2em){.side .keeps>span>span{-webkit-line-clamp:none}}
+
+  /* On its way to the rail or back. The menu is cut where the edge is; until its words have gone it keeps its width. */
+  [data-resize]>.side-col>.side{overflow-x:clip}
+  [data-resize] .side .nav-label{overflow:hidden}
+  [data-curtain]>.side>*{width:calc(var(--side-in) - 1px)}
+  [data-curtain] :is(.nav-item>span:not(.nav-count),.nav-label,.brand-text,.who-text,.side-fold){opacity:var(--side-words,1)}
+
+  /* Folded: the icons, as high as the entries were, and the account's picture; each group under a line, which takes no room
+     of its own. The names stay for screen readers and show beside the icon (lib/tip.js). The number of requests stands on
+     the Inbox's icon. */
+  :root[data-side="rail"]{--side-w:var(--rail-w);--rail-in:calc(var(--rail-w) - 1px - 2 * var(--space-2))}
+  [data-side="rail"] .side .nav-item{gap:0;padding-inline:calc((var(--rail-in) - 1.125rem) / 2)}
+  [data-side="rail"] .side :is(.nav-item>span:not(.nav-count),.brand-text,.who-text){flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;opacity:0}
+  [data-side="rail"] .side .nav-group{grid-template-columns:minmax(0,1fr)}
+  [data-side="rail"] .side .nav-group:has(>.nav-label){position:relative}
+  [data-side="rail"] .side .nav-group:has(>.nav-label)::before{content:"";position:absolute;inset:0 0 auto;border-top:1px solid var(--border)}
+  [data-side="rail"] .side .nav-label{height:0;margin-bottom:var(--space-2);padding:0;overflow:hidden;opacity:0}
+  [data-side="rail"] .side .nav-count{inset-inline:calc(var(--rail-in) / 2 + 1px) auto;translate:min(0px,calc(var(--rail-in) / 2 + var(--space-2) - 1px - 100%));top:-3px;min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
+  [data-side="rail"] .side .brand{gap:0;padding-inline:calc((var(--rail-w) - 1px - var(--mark)) / 2)}
+  [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap}
+  [data-side="rail"] .side .help-entry>.nav-item{flex:none;width:100%}
+  [data-side="rail"] .side .account>.who{gap:0;padding-inline:calc((var(--rail-in) - 2px - 32px) / 2);border-color:transparent;background:none;box-shadow:none}
+  /* As tall as the picture; its words fade around the middle, where they were. */
+  [data-side="rail"] .side .account>.who{overflow-y:clip}
+  [data-side="rail"] .side .account>.who>.who-text{height:0;align-content:center;overflow-x:clip;overflow-y:visible}
+  [data-side="rail"] .side .account>.who:hover>.avatar,[data-side="rail"] .side .account[open]>.who>.avatar{box-shadow:0 0 0 5px var(--menu-hover)}
+  /* Away, on the picture: the word is in the name beside it. */
+  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar{position:relative}
+  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{content:"";position:absolute;inset:auto -1px -1px auto;width:.625rem;height:.625rem;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--menu-ground)}
+  [data-side="rail"] .side .account-menu{left:calc(100% + var(--space-1));bottom:var(--space-2)}
+  [data-side="rail"] .side .account-who{display:grid}
+}
+@media (min-width:901px) and (pointer:coarse){
+  .side-edge{--edge-in:8px;--edge-out:20px}
+  .side-fold{min-width:44px;justify-content:center}
+  /* The icons are as wide as a finger needs. */
+  :root{--rail-w:max(45px + 2 * var(--space-2),3.125rem)}
+}
+@media (min-width:901px) and (forced-colors:active){
+  .side-edge::before,.side-edge>[role=separator]::before{forced-color-adjust:none}
+  .side-edge>[role=separator]::before{background:ButtonBorder}
+  .side-edge:is(:hover,:has(:focus-visible))::before,[data-pulling] .side-edge::before,
+  .side-edge:is(:hover,:has(:focus-visible))>[role=separator]::before,[data-pulling] .side-edge>[role=separator]::before{background:Highlight!important}
+  /* The dot of who is away on the rail is a fill with a ring, which the theme drops: in the words' colour, and its ground. */
+  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{forced-color-adjust:none;background:CanvasText;box-shadow:0 0 0 2px Canvas}
+}
+@media (min-width:901px) and (prefers-reduced-motion:no-preference){
+  [data-resize~="alone"]{transition:grid-template-columns .18s cubic-bezier(.2,.7,.3,1)}
+  [data-resize~="alone"] :is(.page,.update-slot){transition:max-width .18s cubic-bezier(.2,.7,.3,1)}
+  [data-resize] .side :is(.nav-item,.nav-item>span,.nav-label,.brand,.brand-text,.who,.who-text){transition:padding .18s ease-out,gap .18s ease-out,height .18s ease-out,margin .18s ease-out,opacity .15s,background-color .12s}
+  [data-resize="pulled"] .side :is(.nav-item>span,.brand-text,.who-text){transition:none}
+  [data-resize="pulled"] .side .nav-label{transition:height .18s ease-out,margin .18s ease-out}
+  /* The room for the number comes and goes at once: closing slowly in a menu already narrower, it sent the name to a second line. */
+  [data-resize] .side .nav-item[data-view="inbox"]{transition:padding-inline-start .18s ease-out,gap .18s ease-out,background-color .12s}
+  /* The number changes place between the entry's end and its icon once the words have gone from there. */
+  [data-resize~="folds"] .side .nav-count{animation:side-count .18s}
+}
+@keyframes side-count{from,60%{opacity:0}}
 
 /* ---------------------------------------------------------------- page header: slim, it stays at the top while the
    page scrolls, with a line under it once something passes beneath. */
 .page-head{position:sticky;top:0;z-index:15;align-items:center;margin-bottom:var(--space-5);padding:var(--space-3) 0;background:var(--bg)}
 .page-head h1{font-size:1.5rem;font-weight:600;letter-spacing:-.015em}
 .eyebrow{font-size:var(--text-xs);font-weight:500;letter-spacing:0;text-transform:none;margin-bottom:0}
+/* A page of no group (Overview, My account, Quick replies) keeps that line's room, so every page's title stands at one place. */
+.page-head>div:not(:has(>.eyebrow))::before{content:"\200b";display:block;font-size:var(--text-xs)}
 main{padding-top:calc(var(--main-pad-top) - var(--space-3))}
 .page.pending{inset:calc(var(--main-pad-top) - var(--space-3)) var(--main-pad-x) auto}
 @supports (animation-timeline:scroll()){
   .page:not(.ib-page)>.page-head{animation:page-head-line linear both;animation-timeline:scroll(root);animation-range:0 var(--space-6)}
   @keyframes page-head-line{to{box-shadow:0 1px 0 var(--border),0 10px 12px -12px color-mix(in srgb,var(--ink) 30%,transparent)}}
 }
-/* The Inbox does not scroll as a page: its height (inbox.css: the window less 44 px, 40 px up to 1100 px) counts main's
-   padding in pixels, the same at every text size. */
-main:has(>.page.ib-page){padding-top:var(--main-pad-top)}
-@media (min-width:901px){main:has(>.page.ib-page){padding-top:28px}}
-@media (min-width:901px) and (max-width:1100px){main:has(>.page.ib-page){padding-top:24px}}
-.ib-page>.page-head{position:static;padding:0;background:none}
+/* The Inbox does not scroll as a page: its height (inbox.css) counts main's padding in pixels (--ib-top), the same at every
+   text size. While it is drawn, hidden, the page before it keeps its own padding, and does not move. */
+main:has(>.page.ib-page:not(.pending)){padding-top:var(--main-pad-top)}
+@media (min-width:901px){
+  main{--ib-top:28px}
+  main:has(>.page.ib-page:not(.pending)){padding-top:var(--ib-top)}
+  /* It stays where it is while a menu taller than the window goes by with the page: its part of the page is as tall as the
+     menu's column, and it is held in it at its own place. In the frame the footer, after the box, then moves it up. */
+  .layout>div:has(>main>.page.ib-page:not(.pending)){display:flex;flex-direction:column}
+  .layout>div>main:has(>.page.ib-page:not(.pending)){flex:1 0 auto}
+  .page.ib-page:not(.pending){position:sticky;top:calc(var(--ib-top) + var(--cf-top,0px) + var(--update-h,0px))}
+}
+@media (min-width:901px) and (max-width:1100px){main{--ib-top:24px}}
+.ib-page>.page-head{position:static;z-index:auto;padding:0;background:none}
 /* What the keyboard reaches is scrolled clear of the header; on a phone or a tablet the bar at the top (admin.css) is
    the one that stays, and the page's title scrolls with the page. */
 @media (min-width:901px){html{scroll-padding-top:calc(var(--space-10) * 2)}}
 @media (max-width:900px){.page-head{position:static}}
 
 /* ---------------------------------------------------------------- cards */
-.card{border-color:color-mix(in srgb,var(--border) 85%,transparent);border-radius:var(--radius);padding:var(--space-5) var(--space-6);margin-bottom:var(--space-5);
+.card{--pin-out:var(--space-6);border-color:color-mix(in srgb,var(--border) 85%,transparent);border-radius:var(--radius);padding:var(--space-5) var(--pin-out);margin-bottom:var(--space-5);
   box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
 .card>h2,.card>.top h2,.card>details>summary h2{font-size:var(--text-base);font-weight:600;letter-spacing:-.005em}
 .grid{--tile-gap:var(--space-4);margin-bottom:var(--space-5)}
@@ -73,7 +227,12 @@ label{gap:6px}
 /* ---------------------------------------------------------------- tables and lists */
 th{font-size:var(--text-xs);font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted);padding-block:var(--space-2)}
 td{padding-block:var(--space-3)}
+/* A choice in a row: its text on the row's first line, so the cell starts higher by what the control has over it. */
+@media (min-width:761px){td:has(>select:first-child){padding-block:calc(var(--space-3) - 7px)}}
+/* The pill stands on the line's text without making the line taller above it: a row's values stay on one line. */
 .badge{padding:2px 9px;font-weight:500;line-height:1.4}
+/* In a line of text the pill grows upwards, not the line: rows with one are as tall as the others. */
+:is(td,li,p,.chain-name)>.badge{margin-top:-3px}
 /* A line of details under a row's name stays a line of its own, however wide the column. */
 td>div.ellipsis{display:block}
 /* Conversations: the title opens the conversation and reads as the row's name, not as one more button. */
@@ -83,26 +242,76 @@ td>div.ellipsis{display:block}
 .btn.cell-btn:hover>.clamp{text-decoration:underline;text-underline-offset:2px}
 /* A phone's stacked rows name each value as the header does, in sentence case. */
 table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transform:none;letter-spacing:0;font-size:var(--text-xs)}
-/* The actions of a row are quiet until the row is pointed at or one of them has the focus; a touch screen shows them as
-   always. */
+/* The actions of a row: icons (lib/ui.js rowAction), a word only where no icon says it, all of one height and with room to
+   press. Quiet, the same in every row, and tinted under the pointer, on focus or with the menu open, as Gmail's and
+   Linear's lists have them; a touch screen, where nothing can be pointed at, shows them as buttons. A row outside a table
+   marks the group of its actions row-acts. */
+td.row,.row-acts{--row-action-h:2.25rem}
+@media (pointer:coarse){td.row,.row-acts{--row-action-h:max(44px,2.25rem)}}
+.row-acts{gap:2px}
+:is(td.row,.row-acts) .btn{min-height:var(--row-action-h);justify-content:center}
+.btn.row-act,:is(td.row,.row-acts) .btn:is(.row-act,.row-more){position:relative;justify-content:center;gap:0;min-width:var(--row-action-h,2.25rem);min-height:var(--row-action-h,2.25rem);padding:0;line-height:0}
+.btn.row-act>.icon,:is(td.row,.row-acts) .btn.row-more>.icon{width:1.125rem;height:1.125rem;margin:0}
+/* The name is read, and shown by lib/tip.js. */
+.row-act,.row-more{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.row-act-name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (hover:hover){
-  td.row .btn:not(.primary):not(:focus-visible){border-color:transparent;background:transparent}
-  tbody tr:hover td.row .btn:not(.primary),td.row:focus-within .btn:not(.primary){border-color:color-mix(in srgb,var(--border-strong) 75%,var(--panel));background:var(--panel)}
+  td.row>:not(:first-child){margin-inline-start:2px}
+  :is(td.row,.row-acts) .btn:not(.primary):not(.danger-solid):not(.ghost){border-color:transparent;background:transparent;color:var(--accent)}
+  :is(td.row,.row-acts) .btn:is(.row-act,.row-more):not(.primary):not(.ghost){color:var(--muted)}
+  :is(td.row,.row-acts) .btn:not(.primary):not(.danger-solid):not(:disabled):is(:hover,:focus-visible,[aria-expanded="true"]){border-color:transparent;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+  :is(td.row,.row-acts) .btn.danger:not(.primary):not(.danger-solid):not(:disabled):is(:hover,:focus-visible){background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger)}
 }
 
+/* What floats over the page (the name over an icon, a row's menu, a chart's values): the panel's colour lets the page
+   through, blurred, as today's systems and component libraries draw it. What is behind is softened first (contrast) and
+   brought near the panel's own light (brightness), so the text keeps 4.5:1 over anything in every theme (float-look.spec.js). Solid where the browser cannot blur or the
+   person asked for less transparency, for more contrast or for their own colours. */
+:root{--float:var(--panel);--float-tip:var(--panel);--float-blur:none}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+  :root{--float-light:1.4;--float-ground:80%;--float:color-mix(in srgb,var(--panel) var(--float-ground),transparent);--float-tip:color-mix(in srgb,var(--panel) 66%,transparent);--float-blur:blur(14px) contrast(.4) brightness(var(--float-light)) saturate(1.8)}
+  :root[data-theme="dark"]{--float-light:.45;--float-ground:92%}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--float-light:.45;--float-ground:92%}}
+}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){:root{--float:var(--panel);--float-tip:var(--panel);--float-blur:none}}
+:is(.row-menu,.chart-tip,.tip){-webkit-backdrop-filter:var(--float-blur);backdrop-filter:var(--float-blur);background:var(--float);border-color:color-mix(in srgb,var(--border-strong) 45%,transparent)}
+.tip{position:fixed;inset:auto;margin:0;width:max-content;max-width:min(20rem,calc(100vw - 16px));padding:5px 10px;border:1px solid color-mix(in srgb,var(--border-strong) 45%,transparent);border-radius:calc(var(--radius-base) * .8);background:var(--float-tip);color:var(--ink);box-shadow:var(--shadow-lg);font-size:var(--text-xs);font-weight:500;line-height:1.4;text-align:center;overflow-wrap:anywhere;white-space:pre-line}
+@media (prefers-reduced-motion:no-preference){.tip:popover-open{animation:tip-in .12s ease-out}}
+@keyframes tip-in{from{opacity:0;transform:translateY(2px)}}
+/* In «⋯» the icon a row would show stands before the word, so it is learnt there, on a phone too. */
+.row-menu-item{gap:10px;min-height:36px}
+.row-menu-item>.icon{width:1.125rem;height:1.125rem;flex:none;color:var(--muted)}
+.row-menu-item:is(:hover,:focus-visible){background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.row-menu-item.danger,.row-menu-item.danger>.icon{color:color-mix(in srgb,var(--danger) 78%,var(--ink))}
+.row-menu-item.danger:is(:hover,:focus-visible){background:color-mix(in srgb,var(--danger) 10%,transparent)}
+.row-menu-head{color:var(--fg)}
+@media (pointer:coarse){.row-menu-item{min-height:44px}}
+
+/* On a phone a row's only action sits beside what it acts on, not on a line of its own under it. */
+@media (max-width:760px){
+  table.stacked>tbody>tr:has(>td.row>.row-act:only-child){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-3)}
+  table.stacked>tbody>tr>td.row:has(>.row-act:only-child){grid-area:1/2/span 9}
+  table.stacked td.row>.row-act:only-child{margin:0}
+}
+
+/* API keys (Settings): a key's actions on one line, and each under the one of the row above; the key in use has one less. */
+@media (min-width:761px){.set-keys td.row{width:1%;white-space:nowrap;text-align:start}}
+
 /* ---------------------------------------------------------------- Overview */
-/* The period as one control: the three buttons side by side, the current one tinted. */
-:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn:nth-child(-n+3){border-radius:0;box-shadow:none;margin-inline-start:calc(-8px - var(--control-border))}
-:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn:first-child{border-radius:var(--radius-control) 0 0 var(--radius-control);margin-inline-start:0}
-:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn:nth-child(3){border-radius:0 var(--radius-control) var(--radius-control) 0;margin-inline-end:var(--space-2)}
-:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn.primary:nth-child(-n+3){position:relative;z-index:1;background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--active-fg);border-color:var(--accent);font-weight:600}
+/* The period as one control (lib/ui.js periodPick): the three buttons side by side, the current one tinted. */
+.period{display:inline-flex;flex-wrap:wrap;max-width:100%;margin-inline-end:var(--space-2)}
+.period>.btn{border-radius:0;box-shadow:none;margin-inline-start:calc(-1 * var(--control-border))}
+.period>.btn:first-child{border-start-start-radius:var(--radius-control);border-end-start-radius:var(--radius-control);margin-inline-start:0}
+.period>.btn:last-child{border-start-end-radius:var(--radius-control);border-end-end-radius:var(--radius-control)}
+.period>.btn[aria-pressed=true]{position:relative;z-index:1;background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--active-fg);border-color:var(--accent);font-weight:600}
 /* Figures: the label above, the number large, the detail quiet; on the Overview a mark of what each counts. */
 .page[data-route^="#/overview"] .kpi{position:relative;gap:var(--space-1);padding:var(--space-5)}
 .page[data-route^="#/overview"] .kpi .k{font-size:var(--text-xs);font-weight:500;color:var(--muted)}
 .page[data-route^="#/overview"] .kpi .v{font-family:var(--font-heading);font-size:var(--text-3xl);font-weight:600;line-height:1.15;color:var(--ink);margin-top:var(--space-1)}
 .page[data-route^="#/overview"] .kpi .small.muted,.page[data-route^="#/overview"] .kpi .delta{font-size:var(--text-xs)}
 @media (hover:hover){a.kpi:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}}
-.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi{padding-inline-end:calc(var(--space-5) + 40px)}
+/* Only the name stands beside the mark: the number and its lines under it have the tile's whole width. */
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi>.k{padding-inline-end:40px}
 .page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::before,.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::after{content:"";position:absolute;top:var(--space-4);right:var(--space-4);width:36px;height:36px;border-radius:50%}
 .page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::before{background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
 .page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::after{background:var(--accent);-webkit-mask-position:center;mask-position:center;-webkit-mask-size:18px;mask-size:18px;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
@@ -116,7 +325,7 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 .page[data-route^="#/overview"] .steps>li{display:grid;grid-template-columns:22px minmax(0,max-content) auto minmax(0,1fr);column-gap:var(--space-3);row-gap:2px;align-items:center;padding:var(--space-2) var(--space-3);border-radius:var(--radius-control);background:color-mix(in srgb,var(--bg) 55%,var(--panel))}
 .page[data-route^="#/overview"] .steps>li::before{content:"";grid-column:1;grid-row:1;width:20px;height:20px;border-radius:50%;border:var(--control-border) solid var(--border-strong);box-sizing:border-box}
 .page[data-route^="#/overview"] .steps>li.done::before{border:0;background:var(--ok);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm5.3 7.7-6.5 7a1 1 0 0 1-1.5 0l-3-3.2 1.4-1.4 2.3 2.4 5.8-6.2z' fill='black'/%3E%3C/svg%3E") center/100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm5.3 7.7-6.5 7a1 1 0 0 1-1.5 0l-3-3.2 1.4-1.4 2.3 2.4 5.8-6.2z' fill='black'/%3E%3C/svg%3E") center/100% no-repeat}
-.page[data-route^="#/overview"] .steps>li>.badge{grid-column:3;grid-row:1;justify-self:start;font-size:var(--text-2xs)}
+.page[data-route^="#/overview"] .steps>li>.badge{grid-column:3;grid-row:1;margin-top:0;justify-self:start;font-size:var(--text-2xs)}
 .page[data-route^="#/overview"] .steps>li>:is(a,strong){grid-column:2;grid-row:1;font-weight:600}
 .page[data-route^="#/overview"] .steps>li>a{color:var(--accent);text-decoration:none}
 .page[data-route^="#/overview"] .steps>li>a:is(:hover,:focus-visible){text-decoration:underline}
@@ -128,7 +337,6 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 .attention a{text-decoration:none;font-weight:500}
 .attention a:is(:hover,:focus-visible){text-decoration:underline}
 /* The chart: rounded bars on a light grid. */
-.chart{background:repeating-linear-gradient(to top,var(--chart-grid) 0 1px,transparent 1px 25%)}
 .chart .bar{rx:3px}
 .chart .axis{stroke:var(--chart-grid)}
 
@@ -136,14 +344,14 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 dialog{border-radius:calc(var(--radius-base) * 1.6);border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xl)}
 dialog::backdrop{-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
-.dlg-body{padding:var(--space-5) var(--space-6) var(--space-6)}
+.dlg-body{--dlg-pad-t:var(--space-5);--dlg-pad-x:var(--space-6);--dlg-pad-b:var(--space-6);padding:var(--dlg-pad-t) var(--dlg-pad-x) var(--dlg-pad-b)}
 
 /* ---------------------------------------------------------------- Inbox (on inbox.css) */
 .ib{border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
-.ib-rail{background:color-mix(in srgb,var(--accent) 3%,var(--side))}
+.ib-rail{background:var(--menu-ground)}
 .ib-view{padding:6px 10px}
 .ib-rail-label{text-transform:none;letter-spacing:.02em;font-weight:500}
-.ib-view.current{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg)}
+.ib-view.current{background:var(--menu-chosen);color:var(--active-fg)}
 .ib-listpane{background:color-mix(in srgb,var(--bg) 70%,var(--panel))}
 .ib-listhead{background:var(--panel)}
 /* The requests as cards: the visitor, the last message, the time and the state; the open one tinted. */
@@ -199,52 +407,61 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
   .ib-head-top>.ib-actions{flex:1 0 100%;max-width:none;align-items:flex-start;margin-inline-start:8px}
   .ib-head-top .ib-buttons{justify-content:flex-start}
 }
-/* A phone: the views in one row that scrolls sideways, so the first request shows near the top; the alerts, the
-   unanswered setting and the quick replies after the list. */
-@media (max-width:900px){
-  .ib:not(.has-open){display:flex;flex-direction:column;gap:var(--space-2)}
-  .ib:not(.has-open)>.ib-rail{display:contents}
-  .ib-rail>.ib-views{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(-1 * var(--main-pad-x));padding:2px var(--main-pad-x)}
-  .ib-rail>.ib-views::-webkit-scrollbar{display:none}
-  .ib-rail>.ib-views>.ib-view{flex:none}
-  .ib:not(.has-open)>.ib-rail>.ib-rail-foot{order:1;display:flex;flex-wrap:wrap;gap:2px var(--space-2);padding-top:var(--space-1)}
-}
-
 /* ---------------------------------------------------------------- every screen */
 /* The bar at the top of a phone or a tablet is solid: the text scrolling under it does not show through. */
 @media (max-width:900px){.mobilebar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
 /* A box of fields shrinks with its card (a fieldset keeps its content's width otherwise): Operator hours on a phone. */
-fieldset.box{min-width:0}
+fieldset.box{min-width:0;margin-inline:0}
+/* So does what is in it: a long word at a large text size breaks instead of widening the fields past the box. */
+:where(fieldset.box){grid-template-columns:minmax(0,1fr)}
+.choices .choice>span{overflow-wrap:anywhere}
 /* Conversations' export on a phone: its words and buttons wrap instead of widening the page. */
 @media (max-width:760px){[role=group][aria-labelledby="cv-export-label"]{flex-wrap:wrap!important;white-space:normal!important}}
 
 /* A row's actions sit on the line of its first text, as GitHub's and Linear's lists put them: the actions' cell starts
    higher by half a button less half a line of the page's text, so a button's middle is on that line's middle, but never
-   closer than 6 px to the line above the row (Polaris, Primer): on a touch screen, where a button is 44 px, the row
-   grows instead and the focus ring keeps its room. A phone's list of cards keeps them under the values (admin.css,
+   closer than 4 px to the line above the row: on a touch screen, where a button is 44 px and drawn, 6 px (Polaris,
+   Primer), and the row grows instead. A phone's list of cards keeps them under the values (admin.css,
    table.stacked). */
-td.row{--row-action-h:calc(.8125rem * 1.35 + 8px + 2 * var(--control-border));--row-action-top:max(6px,calc(var(--space-3) + var(--text-sm) * .75 - var(--row-action-h) / 2))}
-@media (pointer:coarse){td.row{--row-action-h:44px}}
+td.row{--row-action-room:4px;--row-action-top:max(var(--row-action-room),calc(var(--space-3) + var(--text-sm) * .75 - var(--row-action-h) / 2))}
+@media (pointer:coarse){td.row{--row-action-room:6px}}
 td.row>*{vertical-align:top}
-@media (min-width:761px){td.row{padding-top:var(--row-action-top)}}
+/* As much under them as over them, the actions' own margin counted (4 px, for a second line of them): a row's text is in
+   its middle. */
+@media (min-width:761px){td.row,table:has(td .status-line) td.row{padding-block:var(--row-action-top) calc(var(--row-action-top) - 4px)}}
 @media (max-width:760px){table:not(.stacked) td.row{padding-top:var(--row-action-top)}}
-/* A list's dates never break, at any width: «17/12/2026, 18:47» keeps one line and its column is as wide as it, so the
+/* A list's dates do not break: «17/12/2026, 18:47» keeps one line and its column is as wide as it, so the
    column's name fits above it when no wider («Ultima attività»); a longer name («Ultimo aggiornamento») may take two
    lines rather than squeeze the row's actions. The name column and the column of longer text (data-wrap) give way,
    as Linear's and GitHub's lists do. */
 table.fit>*>tr>td.small{white-space:nowrap}
+/* Conversations only, in a card too narrow for every column (a window of 900 to 1000 px with the menu beside it): the time
+   under its date, so the date is whole and the table needs no sideways scroll (1.0.57). */
+@container (max-width:39rem){table.fit.cv-list>*>tr>td.small{white-space:normal}}
+/* And the visitor's id, a hint cut short anyway, takes the width its column has instead of asking for its own. */
+@media (min-width:761px){@container (max-width:46rem){table.cv-list .cv-who{display:block;contain:inline-size}}}
+/* People, in the narrowest card with columns (a tablet held upright): seven columns have no room for two actions side by
+   side. They stand one over the other, in a row as tall already for its name and status, and the name gives way a little. */
+@media (min-width:761px){@container (max-width:44rem){
+  .page[data-route^="#/team"] td.row.keep-line{white-space:normal}
+  .page[data-route^="#/team"] table:has(td.row) td:first-child{min-width:7.5rem}
+}}
 table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3){white-space:normal}
 /* ---------------------------------------------------------------- wide screens (1.0.54)
-   Settings: each card in its own area, so no card leaves a hole beside a taller one and the reading and Tab order stays
-   the page's (Data, Console look, Theme, Vendor, API keys, Erase). Two columns from 1600 px, the keys and the erase form
-   side by side at the end; three from 2200 px, read column by column. A taller Theme card (more sign-in languages) grows
-   into the last row, which is flexible, instead of pushing the others apart. */
+   A page's cards in columns (Settings; lib/columns.js, 1.0.56): each card right under the one before, whatever their
+   heights and whichever cards the account sees, and the columns end together. What is not in a column goes across them. */
+.card-col{display:contents}
 @media (min-width:1600px){
-  .page[data-route^="#/settings"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto 1fr auto;
-    grid-template-areas:"data brand" "theme brand" "theme vendor" "theme ." "keys erase";gap:var(--space-5) var(--space-4);align-items:start}
-  .page[data-route^="#/settings"]>.content>.card{margin-bottom:0}
-  .page[data-route^="#/settings"]>.content>:not(.set-data,.set-brand,.set-theme,.set-vendor,.set-keys,.set-erase){grid-column:1/-1}
-  .set-data{grid-area:data}.set-brand{grid-area:brand}.set-theme{grid-area:theme}.set-vendor{grid-area:vendor}.set-keys{grid-area:keys}.set-erase{grid-area:erase}
+  .card-columns{display:grid;grid-template-columns:repeat(var(--columns,1),minmax(0,1fr));gap:0 var(--space-4)}
+  .card-columns>:not(.card-col){grid-column:1/-1}
+  .card-col{display:flex;flex-direction:column;gap:var(--space-5);min-width:0;margin-bottom:var(--space-4)}
+  .card-col>.card{margin-bottom:0}
+  .card-col.level>.card:nth-last-child(1 of :not([hidden])){flex:1 0 auto}
+  /* A card with a form alone on its row: what it is on the left, its fields across the rest, so no half of it is empty. */
+  .card-split{display:grid;grid-template-columns:minmax(20rem,1fr) minmax(0,2fr);column-gap:var(--space-6);align-items:start}
+  /* Two fields side by side at most, the one alone before them as wide as both. */
+  .page .content .card.card-split>form:not(.row,:has(table,.sf,.hours-schedule)){max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .page .content .card.card-split>form:not(.row,:has(table,.sf,.hours-schedule))>*{grid-column:1/-1}
   /* A table's row actions take their buttons' width right after the data, instead of the width left over. */
   td.row:last-child,table:has(td.row)>thead>tr>th:last-child{width:1%}
   /* A list this wide does not scroll sideways: its actions stay in their place, and the line under the column names runs
@@ -271,10 +488,6 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .ks-form>input{width:auto}
   .ks-form>input+input{flex:0 1 18rem}
 }
-@media (min-width:2200px){
-  .page[data-route^="#/settings"]>.content{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto auto 1fr;
-    grid-template-areas:"data theme vendor" "brand theme vendor" "brand theme keys" "brand theme erase" "brand theme ."}
-}
 /* A help line's «?» right after its last word, not at the end of its longest line, and never alone on a line of its own
    (1.0.55): the text keeps the «?»'s room at its end (its gap and width), which goes to the next line with the last word,
    and the «?» moves back into that room, so it takes no width of its own on the line; centred on the text's middle, so
@@ -283,6 +496,47 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
 .help-block>.hint-line>:first-child{padding-inline-end:24px}
 .help-block>.hint-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-inline-start:-18px}
 /* The logo's box without a logo: the console's own mark, as in the menu, on the card's colour in either theme. */
-.logo-box:has(>.mark){background:var(--panel)}
-.logo-box>.mark{width:40px;height:40px;border-radius:var(--radius-control);background:var(--accent);color:var(--accent-fg);display:grid;place-items:center}
-.logo-box>.mark svg{width:22px;height:22px;stroke-width:2}
+.logo-box:has(>.product){background:var(--panel)}
+/* Knowledge's search glossary (1.0.56): a group's words, its language and «Remove» on one line, so the button reads as that
+   group's and not as one more of the form's; in a narrow card the language and the button share the line under the words.
+   A little more room parts the groups from each other and from «Add group» and «Save». */
+.glossary-row{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.glossary-row>textarea{grid-column:1/-1}
+.glossary-row+.glossary-row{margin-top:var(--space-2)}
+.glossary-row:last-child{margin-bottom:var(--space-2)}
+@container (min-width:44rem){
+  .glossary-row{grid-template-columns:minmax(0,1fr) 14rem auto}
+  .glossary-row>textarea{grid-column:auto}
+}
+/* A text's last line is never one short word alone. */
+:is(p,.hint,.help-text){text-wrap:pretty}
+/* ---------------------------------------------------------------- a phone: the width goes to the words (1.0.57)
+   One set of rules for every page, list and window: one frame around a text, never two. */
+@media (max-width:760px){
+  /* The bar above names the menu, and the title says the page: its group above it was a third line before the first word. */
+  .page-head{padding-block:0;margin-bottom:var(--space-4)}
+  .page-head .eyebrow,.page-head>div:not(:has(>.eyebrow))::before{display:none}
+  main{padding-top:var(--main-pad-top)}
+  .page.pending{top:var(--main-pad-top)}
+  .card{--pin-out:var(--box-pad);padding-block:var(--space-4)}
+  dialog>.top{padding:var(--space-4) var(--box-pad) var(--space-3)}
+  .dlg-body{--dlg-pad-x:var(--box-pad);--dlg-pad-b:var(--space-5);padding-top:var(--space-4)}
+  /* A group in a card or a window: a line with its name on it, as wide as the text around it. */
+  :is(.card,.dlg-body) :is(fieldset.box:where(:not(.sf-body>.lang-group)),fieldset.aliases,details.box){border-width:1px 0 0;border-radius:0;padding-inline:0}
+  :is(.card,.dlg-body) :is(fieldset.box,fieldset.aliases)>legend{padding-inline:0 8px}
+  /* Its colour already sets a notice apart: it reaches a little past the text, whose width it keeps. */
+  :is(.card,.dlg-body) .notice{margin-inline:-8px;padding-inline:min(var(--space-3),12px)}
+  /* So does the coloured line beside a warning of Overview. */
+  .health>li{margin-inline-start:-8px;padding-inline-start:10px}
+  /* Overview. Getting started: a line between the steps, each pressed as a whole; the empty circle says «to do», the ticked one «done». */
+  .page[data-route^="#/overview"] .steps{gap:0}
+  .page[data-route^="#/overview"] .kpi{padding-inline:var(--box-pad)}
+  .page[data-route^="#/overview"] .steps>li{position:relative;padding:var(--space-3) 0;border-radius:0;background:none}
+  .page[data-route^="#/overview"] .steps>li+li{border-top:1px solid var(--border)}
+  .page[data-route^="#/overview"] .steps>li>a::after{content:"";position:absolute;inset:0}
+  .page[data-route^="#/overview"] .steps>li>.badge{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
+  /* A page's way back is as tall as a finger: its own room above and below its words counts in the step to what is around. */
+  .rp-back{margin-block:calc(-1*var(--space-3)) var(--space-1)}
+  /* No conversation yet: nothing to search, filter or export. */
+  .cv-toolbar.none{display:none}
+}

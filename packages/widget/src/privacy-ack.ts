@@ -5,6 +5,7 @@
  * writes until the conversation holds it (see the controller).
  */
 import type { Client } from "./client.js";
+import { hasOwn } from "./compat.js";
 import { h, link } from "./dom.js";
 import { webUrl } from "./links.js";
 import type { Env } from "./state.js";
@@ -72,7 +73,7 @@ export function configNotice(env: Env, asked: string): (Notice & { asked: boolea
   const speaks = languageOf(asked) === lang;
   const text = own ?? (speaks ? t.privacyAckText : null) ?? textFor(a.texts, main) ?? t.privacyAckText;
   const shown = (own !== null || speaks ? languageOf(asked) : main && languageOf(main)) || "";
-  const version = (Object.hasOwn(a.versions ?? {}, shown) && a.versions![shown]) || a.version;
+  const version = (hasOwn(a.versions ?? {}, shown) && a.versions![shown]) || a.version;
   const earlier = a.earlier?.languages.includes(shown) ? a.earlier.version : null;
   // The notice in the language shown, when that language's texts have an address of their own.
   return { version, text, url: cfg.theme.privacyUrl || a.url, reaskDays: a.reaskDays, earlier, asked: own !== null || speaks };
@@ -96,6 +97,8 @@ export class PrivacyAck {
   private readonly button: HTMLButtonElement;
   /** The notice the server sent with a refusal, in the language of the session that asked. */
   private fromServer: Notice | null = null;
+  /** What the text was last drawn from (render). */
+  private drawn = "";
   /** "version,time" acknowledged on this page when the browser did not keep it (storage blocked or full); emptied for another visitor (see App.newVisitor). */
   mem = "";
 
@@ -166,12 +169,17 @@ export class PrivacyAck {
     if (this.el.hidden || !n) return;
     this.el.setAttribute("aria-label", t.privacy);
     const notice = webUrl(n.url);
-    this.text.replaceChildren(
-      ...ackParts(n.text).map((p) => {
-        const href = p.link ? webUrl(p.url ?? notice) : null;
-        return href ? link(t, href, "inline", {}, p.text) : p.text;
-      }),
-    );
+    // Unchanged, nothing is redrawn: one of its links may have the focus (the settings are read again each minute, 1.0.55).
+    const key = [n.text, notice, t.newTab].join("\n");
+    if (key !== this.drawn) {
+      this.drawn = key;
+      this.text.replaceChildren(
+        ...ackParts(n.text).map((p) => {
+          const href = p.link ? webUrl(p.url ?? notice) : null;
+          return href ? link(t, href, "inline", {}, p.text) : p.text;
+        }),
+      );
+    }
     this.button.textContent = t.privacyAckButton;
   }
 

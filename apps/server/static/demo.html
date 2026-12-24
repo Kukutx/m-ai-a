@@ -6,7 +6,7 @@
 <title>M-AI-A demo</title>
 <link rel="icon" href="/admin/icon.svg" type="image/svg+xml">
 <style>
-  :root{color-scheme:light dark;--bg:#fafafa;--fg:#1b1d21;--muted:#5d636d;--card:#fff;--border:#e3e5e8;--accent:#2563eb;--bar:#17181b;--bar-fg:#e9eaec}
+  :root{color-scheme:light dark;--bg:#fafafa;--fg:#1b1d21;--muted:#5d636d;--card:#fff;--border:#e3e5e8;--accent:#0b7f86;--bar:#17181b;--bar-fg:#e9eaec}
   @media (prefers-color-scheme:dark){:root{--bg:#121315;--fg:#ececee;--muted:#a1a6af;--card:#1b1c1f;--border:#2b2d31;--bar:#0b0b0c}}
   body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .wrap{max-width:960px;margin:0 auto;padding:0 20px}
@@ -18,6 +18,12 @@
   .gallery a[aria-current=page]{background:var(--bar-fg);color:var(--bar);border-color:var(--bar-fg)}
   .gallery a span{opacity:.65;margin-left:6px}
   .gallery a[aria-current=page] span{opacity:.75}
+  .looks{background:var(--card);border-bottom:1px solid var(--border);font-size:13.5px}
+  .looks .wrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}
+  .looks strong{font-weight:600;margin-right:4px}
+  .looks a{color:var(--fg);text-decoration:none;border:1px solid var(--border);border-radius:999px;padding:3px 12px;white-space:nowrap}
+  .looks a:hover{border-color:var(--accent)}
+  .looks a[aria-current=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
   header.site{border-bottom:1px solid var(--border);background:var(--card)}
   nav{display:flex;align-items:center;gap:24px;height:60px;font-weight:600;overflow-x:auto}
   nav .logo{display:flex;align-items:center;gap:9px;white-space:nowrap}
@@ -44,6 +50,7 @@
 </head>
 <body>
 <div class="gallery" id="gallery" hidden><div class="wrap" id="tabs"><strong>One widget, many kinds of site:</strong></div></div>
+<div class="looks" id="looks" hidden><div class="wrap" id="lookChoices"></div></div>
 <header class="site"><div class="wrap"><nav id="nav"></nav></div></header>
 <main class="wrap">
   <div id="warn" class="warn" hidden>The example sites are not installed on this server. To add them, run <code>node dist/cli/seed.js --demo-gallery</code> on it (with Docker Compose in front: <code>docker compose exec server</code>); to try one widget, add <code>?widget=wgt_...</code> to the address.</div>

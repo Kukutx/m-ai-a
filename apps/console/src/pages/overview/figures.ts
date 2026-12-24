@@ -2,7 +2,7 @@
  * The Overview's figures as data (the classic console's views/overview.js): shares, the change against the previous
  * period, and what needs a person, one line per kind of problem (plan §21 C18).
  */
-import type { CapacityAlert, McpServer, Overview, OverviewPeriod, WidgetReadiness } from "@m-ai-a/protocol";
+import type { CapacityAlert, McpServer, McpServerErrorCode, Overview, OverviewPeriod, WidgetReadiness } from "@m-ai-a/protocol";
 import type { I18n } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
 import { isOne } from "../../words";
@@ -54,10 +54,32 @@ export function delta({ t, lang }: Words, now: number | null, before: number | n
   };
 }
 
-/** One line of "Needs attention": how many, what, where it is dealt with, and a detail for one thing. */
+/** Why an MCP server does not connect, by the server's code, in the classic console's words (views/mcp.js connectProblem); without a code (an older server), what is known. */
+export function mcpProblem(t: Words["t"], code: McpServerErrorCode | null | undefined): string {
+  switch (code) {
+    case "unreachable":
+      return t("The address could not be reached: check it, and that the server there is running.");
+    case "timeout":
+      return t("The server there did not answer in time.");
+    case "http_error":
+      return t("The server there answered with an error.");
+    case "tls":
+      return t("The secure connection failed: the certificate of the server there is not valid.");
+    case "blocked_address":
+      return t("This address is on a private or local network, which this server may not call. Ask whoever manages the server to allow it.");
+    case "bad_response":
+      return t("The answer of the server there could not be read.");
+    case "secret_unreadable":
+      return t("Headers not readable: enter them again.");
+    default:
+      return t("The server could not be reached, or it did not answer as an MCP server.");
+  }
+}
+
+/** One line of "Needs attention": how many ("!" for a state nothing counts), what, where it is dealt with, and a detail for one thing. */
 export interface AttentionLine {
   kind: string;
-  count: number;
+  count: number | "!";
   text: string;
   link: { pageId: string; open?: string; query?: Record<string, string | number> } | null;
   /** For a single thing: what the server said (folded as technical) or a line under it. */
@@ -67,7 +89,7 @@ export interface AttentionLine {
   readiness?: WidgetReadiness[];
 }
 
-/** Whether a list of readiness reports is of channels only (Channels; their own words). */
+/** Whether a list of readiness reports is of channels only (Messaging; their own words). */
 export const channelsOnly = (list: readonly WidgetReadiness[]): boolean => list.length > 0 && list.every((r) => r.widgetKind === "channel");
 
 export interface AttentionInput {
@@ -141,6 +163,15 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
       link: reads ? { pageId: "conversations" } : null,
     });
 
+  if (a.nobodyAlerted)
+    lines.push({
+      kind: "alerts",
+      count: "!",
+      text: t("With the console closed, nobody gets alerts of new requests"),
+      link: { pageId: "team" },
+      detail: t("Those who answer can turn them on from their device; or check the office e-mail in Operator hours."),
+    });
+
   // A source the health report explains (what it means, what to do) is not listed twice on the page.
   const explained = new Set((alerts ?? []).filter((x) => x.code === "source_sync_failed" && x.target).map((x) => x.target!.id));
   const sources = a.failedSources.filter((s) => !explained.has(s.id));
@@ -158,6 +189,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
       count: a.failedMcpServers.length,
       text: t("MCP server not reachable: {0}", names(w, a.failedMcpServers.map((s) => s.name))),
       link: { pageId: "mcp" },
+      detail: a.failedMcpServers.length === 1 ? mcpProblem(t, a.failedMcpServers[0]!.code) : null,
       technical: a.failedMcpServers.length === 1 ? a.failedMcpServers[0]!.error : null,
     });
   // New or changed tools are off until an Owner or Admin approves them as listed now.
@@ -190,7 +222,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
     });
   }
   // Paused widgets answer nobody until someone resumes them. A channel is paused while it is off: it has a page of its
-  // own (Channels) and its own line; older servers say no kind (a website widget).
+  // own (Messaging) and its own line; older servers say no kind (a website widget).
   const paused = (a.pausedWidgets ?? []).filter((p) => p.kind !== "channel");
   if (paused.length) {
     const first = paused[0]!;

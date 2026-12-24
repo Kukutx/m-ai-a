@@ -2,7 +2,7 @@
 // there, each card's row reaches the right edge of the page's content, so no card leaves an empty band beside it and no
 // row of tiles ends in an empty cell (five figures, two to a row: the fifth alone in a row of two cells). The classic
 // console's check: e2e/console-wide.spec.js.
-import { clearSignInLimits, consolePages, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, consolePages, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -12,17 +12,14 @@ test.beforeEach(() => clearSignInLimits(preview.database));
 
 async function signIn(page) {
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
-/** From the menu, as a person does (a new page load signs out): the drawer below the side menu's breakpoint. */
+/** From the menu, as a person does: the drawer below the side menu's breakpoint. */
 async function openFromMenu(page, id) {
   const drawer = await page.getByRole("button", { name: OPENER }).isVisible();
   if (drawer) await page.getByRole("button", { name: OPENER }).click();

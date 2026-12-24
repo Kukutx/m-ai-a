@@ -6,9 +6,9 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { HelpArticle, HelpArticleList, HelpCollectionList, type HelpArticleSummary } from "@m-ai-a/protocol";
-import { getAssistant, widgetPausedNow } from "../../db/store.js";
+import { getAssistant, textCursor, textPlace, widgetPausedNow } from "../../db/store.js";
 import { retrieve } from "../../knowledge/retrieve.js";
-import { notFound, widgetPaused } from "../../lib/errors.js";
+import { badRequest, notFound, widgetPaused } from "../../lib/errors.js";
 import { redactPii } from "../../lib/pii.js";
 import { requireAckBefore } from "../../lib/privacyAck.js";
 import { forModel } from "../../runs/visitorText.js";
@@ -23,17 +23,41 @@ const ArticleQuery = z.object({
   /** The version of the widget's privacy notice the visitor acknowledged (1.0.46); needed to search where the widget asks for it before a search. */
   privacyAckVersion: z.string().min(1).max(64).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(30),
-  cursor: z
-    .string()
-    .regex(/^\d{1,6}$/)
-    .optional(),
+  cursor: z.string().max(8192).optional(),
 });
+
+/** A cursor given before 1.0.59: how many articles came before, not a place in the list. */
+const COUNT_CURSOR = /^\d{1,6}$/;
 
 const SNIPPET = 180;
 
-/** Plain text for a one-line preview (no markdown or HTML markup). */
-export function previewText(md: string, max = SNIPPET): string {
-  const plain = md
+/** Letters and digits only, lower case: how a title and the start of a text are compared. */
+const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * The text without its first words when they repeat `title` (XC-25: a verified answer or a page whose text starts with
+ * its own question or heading would show the title twice in a list), with the punctuation after them; the text as it is
+ * when that would leave nothing.
+ */
+function withoutTitle(plain: string, title: string): string {
+  const want = bare(title);
+  if (!want) return plain;
+  let got = "";
+  for (let i = 0; i < plain.length && got.length < want.length; i++) {
+    got += bare(plain[i]!);
+    if (got.length === want.length && got === want) {
+      if (/^[\p{L}\p{N}]/u.test(plain.slice(i + 1))) return plain; // the title ends inside a longer word
+      const rest = plain.slice(i + 1).replace(/^[\s.:;,!?·–—-]+/, "");
+      return rest || plain;
+    }
+    if (!want.startsWith(got)) return plain;
+  }
+  return plain;
+}
+
+/** Plain text for a one-line preview (no markdown or HTML markup), without a first line that repeats `title`. */
+export function previewText(md: string, max = SNIPPET, title?: string): string {
+  let plain = md
     .replace(/<\/?[a-z][a-z0-9]*\b[^>]*>/gi, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
@@ -41,6 +65,7 @@ export function previewText(md: string, max = SNIPPET): string {
     .replace(/[*_`~|]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
+  if (title) plain = withoutTitle(plain, title);
   if (plain.length <= max) return plain;
   const cut = plain.slice(0, max);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 30)).trimEnd()}…`;
@@ -105,8 +130,9 @@ export function helpRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "get", path: "/v1/help/articles", tag: "Help center", summary: "Browse or search articles",
       description:
-        "Without `q`: the articles of all collections (or of `collection`) by title, in pages. With `q`: the best matching articles " +
-        "first, each with the passage that matched (no AI answer; searches count in Insights). Where the widget asks for its privacy " +
+        "Without `q`: the articles of all collections (or of `collection`) by title, in pages: `cursor` is the `nextCursor` of the page before, a place in the list (1.0.59; a number is still accepted). With `q`: at most `limit` best matching " +
+        "articles (up to 20), first the query's own, then, in the places they leave free, those that only the organization's search " +
+        "glossary finds, each with the passage that matched (no AI answer; searches count in Insights). Where the widget asks for its privacy " +
         "acknowledgement before a search (`theme.privacyAck.alsoBefore` holds `search`), a search without the current `privacyAckVersion` " +
         "the visitor acknowledged gets 428 `privacy_ack_required`: nothing is searched or stored. Browsing needs none.",
       auth: "session", query: ArticleQuery, response: { status: 200, schema: HelpArticleList },
@@ -119,23 +145,27 @@ export function helpRoutes(app: Hono<AppEnv>, s: Services): void {
       if (query.q) {
         requireAckBefore(c.get("widget"), "search", query.privacyAckVersion, c.get("session").locale);
         // Search models only as private as the assistant's own; they get the masked text.
+        const limit = Math.min(query.limit, 20);
         const passages = await retrieve(sql, s.models.forTenant(sc.tenantId).searchFor(sc.assistant.model_alias), s.log, {
           tenantId: sc.tenantId,
           sourceIds: ids,
           access: sc.access,
           query: query.q,
           modelQuery: forModel(sc.assistant, query.q),
-          limit: Math.min(query.limit, 20),
+          limit,
+          glossaryPlaces: "free",
         });
         const best = new Map<string, (typeof passages)[number]>();
         for (const p of passages) if (!best.has(p.documentId)) best.set(p.documentId, p);
         const docs = best.size
           ? await sql<{ id: string; source_id: string }[]>`SELECT id, source_id FROM documents WHERE tenant_id = ${sc.tenantId} AND id IN ${sql([...best.keys()])}`
           : [];
-        const items: HelpArticleSummary[] = [...best.values()].flatMap((p) => {
-          const d = docs.find((x) => x.id === p.documentId);
-          return d ? [{ id: p.documentId, collectionId: d.source_id, title: p.title, url: p.url, date: p.modified ?? p.published ?? null, snippet: previewText(p.content) }] : [];
-        });
+        const items: HelpArticleSummary[] = [...best.values()]
+          .flatMap((p) => {
+            const d = docs.find((x) => x.id === p.documentId);
+            return d ? [{ id: p.documentId, collectionId: d.source_id, title: p.title, url: p.url, date: p.modified ?? p.published ?? null, snippet: previewText(p.content, SNIPPET, p.title) }] : [];
+          })
+          .slice(0, limit);
         const q = sc.assistant.redact_pii ? redactPii(query.q) : query.q;
         void sql`INSERT INTO searches (tenant_id, widget_id, assistant_id, query, result_count)
                  VALUES (${sc.tenantId}, ${sc.widgetId}, ${sc.assistant.id}, ${q.slice(0, 500)}, ${items.length})`.catch((err: unknown) =>
@@ -144,19 +174,25 @@ export function helpRoutes(app: Hono<AppEnv>, s: Services): void {
         return c.json({ items, nextCursor: null } satisfies HelpArticleList);
       }
 
-      const offset = Number(query.cursor ?? 0);
-      const rows = await sql<{ id: string; source_id: string; title: string; url: string | null; date: string | null; first: string | null }[]>`
-        SELECT d.id, d.source_id, d.title, d.url, coalesce(d.modified_at, d.published_at) AS date,
+      // The place where the page before ended, so an article added or removed meanwhile moves none of the others. It is
+      // only compared with the visitor's own articles: a cursor made up shows nothing else.
+      const count = query.cursor && COUNT_CURSOR.test(query.cursor) ? Number(query.cursor) : null;
+      const after = query.cursor && count === null ? textPlace(query.cursor) : null;
+      if (query.cursor && count === null && !after) throw badRequest("cursor must be the nextCursor of the page before");
+      const rows = await sql<{ id: string; source_id: string; title: string; place: string; url: string | null; date: string | null; first: string | null }[]>`
+        SELECT d.id, d.source_id, d.title, lower(d.title) AS place, d.url, coalesce(d.modified_at, d.published_at) AS date,
                (SELECT k.content FROM chunks k WHERE k.document_id = d.id AND k.access && ${sc.access}::text[] ORDER BY k.ord LIMIT 1) AS first
         FROM documents d
         WHERE d.tenant_id = ${sc.tenantId} AND d.source_id IN ${sql(ids)}
           AND EXISTS (SELECT 1 FROM chunks k WHERE k.document_id = d.id AND k.access && ${sc.access}::text[])
+          ${after ? sql`AND (lower(d.title), d.id) > (${after.text}::text, ${after.id}::text)` : sql``}
         ORDER BY lower(d.title), d.id
-        LIMIT ${query.limit + 1} OFFSET ${offset}`;
-      const more = rows.length > query.limit;
+        LIMIT ${query.limit + 1} ${count === null ? sql`` : sql`OFFSET ${count}`}`;
+      const page = rows.slice(0, query.limit);
+      const last = rows.length > query.limit ? page.at(-1) : undefined;
       const body: HelpArticleList = {
-        items: rows.slice(0, query.limit).map((r) => ({ id: r.id, collectionId: r.source_id, title: r.title, url: r.url, date: r.date, snippet: previewText(r.first ?? "") })),
-        nextCursor: more ? String(offset + query.limit) : null,
+        items: page.map((r) => ({ id: r.id, collectionId: r.source_id, title: r.title, url: r.url, date: r.date, snippet: previewText(r.first ?? "", SNIPPET, r.title) })),
+        nextCursor: last ? textCursor({ id: last.id, text: last.place }) : null,
       };
       return c.json(body);
     });
@@ -178,7 +214,7 @@ export function helpRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!chunks.length) throw notFound("article");
       const body: HelpArticle = {
         id: d.id, collectionId: d.source_id, title: d.title, url: d.url, date: d.date,
-        snippet: previewText(chunks[0]!.content), content: articleMarkdown(d.title, chunks),
+        snippet: previewText(chunks[0]!.content, SNIPPET, d.title), content: articleMarkdown(d.title, chunks),
       };
       // What a visitor may read depends on who they are: never cache it.
       c.header("Cache-Control", "no-store");

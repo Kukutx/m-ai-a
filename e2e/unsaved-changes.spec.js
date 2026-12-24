@@ -3,11 +3,11 @@
 // nothing new, a redraw); a value typed and put back asks nothing either; a real edit still asks. A form saved in a
 // dialog asks nothing once the dialog closed. A service's secret is no sign-in: password managers are told not to fill
 // the person's login there.
-import { expect, menuViews, openPage, signIn, test } from "./helpers.js";
+import { expect, fromSources, menuViews, openPage, signIn, test } from "./helpers.js";
 
-const ASK = "Leave without saving your changes?";
 const shown = (page) => page.locator("section.page:not(.pending)");
-const asked = (page) => page.locator("dialog[open]", { hasText: ASK });
+/** The question before leaving: with Save when one form has the changes and can be saved from here (1.0.55), else without. */
+const asked = (page) => page.locator("dialog[open]").filter({ has: page.getByRole("button", { name: "Leave without saving" }) });
 /** Fields a password manager fills: text boxes, password boxes and text areas. */
 const TYPED = "input:not([type]), input[type=text], input[type=email], input[type=password], input[type=url], input[type=search], input[type=tel], input[type=number], textarea";
 
@@ -71,7 +71,7 @@ test("Users and access: the single sign-on secret is no sign-in field; typed and
   await clientId.fill(`${was}x`);
   await page.locator('.nav [data-view="overview"]').click();
   await expect(asked(page)).toBeVisible();
-  await asked(page).getByRole("button", { name: "Cancel" }).click();
+  await asked(page).getByRole("button", { name: "Keep editing" }).click();
   await expect(page).toHaveURL(/#\/team$/);
   await expect(clientId).toHaveValue(`${was}x`);
   await page.locator('.nav [data-view="overview"]').click();
@@ -82,7 +82,8 @@ test("Users and access: the single sign-on secret is no sign-in field; typed and
 test("a logo chosen asks before leaving, though its file field is emptied once read", async ({ page }) => {
   await signIn(page);
   await openPage(page, "settings");
-  const form = shown(page).locator("form", { has: page.getByRole("button", { name: "Choose an image…" }) });
+  // The Console look's form (the frame's card has image buttons too).
+  const form = shown(page).locator('form:has(input[name="brand.name"])');
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
   await form.locator("input[type=file]").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
   await expect(form.getByRole("button", { name: "Remove logo" })).toBeVisible();
@@ -135,6 +136,7 @@ test("a form in a dialog (a model to connect) closes without a question when not
 });
 
 test("a form in a dialog saved, then another page at once: nothing asks, though the closed dialog is still in the page", async ({ page }) => {
+  await fromSources(page);
   // The dialog leaves the page at its close event, which the browser fires a moment after it closes. Here that event is
   // held until the test lets it go, so the next page is opened in that moment.
   await page.addInitScript(() => {

@@ -7,21 +7,25 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_LAW_SOURCES, LawSources, MUNICIPAL_LAW_ARTICLES } from "@m-ai-a/protocol";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createSource, createTenant, getAssistant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { Spacing } from "../src/knowledge/lawTexts.js";
-import { articleFromAkn, articleFromHtml, italianLawReferences, NORMATTIVA_LIMITS, normattivaProvider, parseArticleUrn, robotsAllow, type NormattivaFetch } from "../src/knowledge/normattiva.js";
+import { apiScopeKey } from "../src/knowledge/apiSyncState.js";
+import { upsertDocument } from "../src/knowledge/ingest.js";
+import { Spacing, SpacingBusy } from "../src/knowledge/lawTexts.js";
+import { LIST_TOTALS_ID } from "../src/knowledge/listings.js";
+import { articleFromAkn, articleFromHtml, italianLawReferences, linkedRequest, NORMATTIVA_LIMITS, normattivaProvider, parseArticleUrn, robotsAllow, type NormattivaFetch } from "../src/knowledge/normattiva.js";
 import { messages } from "../src/i18n/messages.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "../src/models/types.js";
-import { LAW_TOOL, lawPassage, lawPassageWhole, useLawProvider } from "../src/runs/lawArticles.js";
+import { ModelError, type ChatChunk, type ChatModel, type ChatRequest, type SourcePassage } from "../src/models/types.js";
+import { answerOnce } from "../src/runs/answer.js";
+import { carryEarlierLaw, earlierLawRequests, LAW_TOOL, lawPassage, lawPassageWhole, lawToolDef, useLawProvider, type EarlierTurn } from "../src/runs/lawArticles.js";
 import { LawHold, lawChecked, lawUnitVerdict } from "../src/runs/lawCheck.js";
 import { createServices } from "../src/services.js";
 
@@ -125,6 +129,14 @@ describe("reading an article from Normattiva", () => {
     expect(robotsAllow("User-agent: *\nDisallow: /\n", "/uri-res/N2Ls")).toBe(false);
   });
 
+  it("reads robots.txt in linear time from lines with long runs of spaces", () => {
+    // About a millisecond here: the limit leaves room for a slower machine.
+    const spaces = " ".repeat(128 * 1024);
+    const t = performance.now();
+    expect(robotsAllow(`User-agent: *\nDisallow:${spaces}/a\u2028b\nDisallow:${spaces}/uri-res/\n`, "/uri-res/N2Ls")).toBe(false);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+
   it("says a comma beyond where a long article is cut is missing, never takes it from the others", async () => {
     // The API and the page both stop at comma 100 of L. 160/2019, art. 1 (884 commi).
     const r = await provider(fakeNormattiva({ pages: { [PAGE_160_1]: fx("page-l160-2019-art1.html") } })).read(ask(L160_1, ["741"]), { today: TODAY });
@@ -142,6 +154,16 @@ describe("reading an article from Normattiva", () => {
     SEARCH["DECRETO DEL PRESIDENTE DELLA REPUBBLICA:445:2000"] = searchFor("DECRETO DEL PRESIDENTE DELLA REPUBBLICA", 445, "2000-12-28");
     const f = fakeNormattiva({ pages: { [page]: fx("page-l241-1990-art3.html").replace(/Art\. 3/g, "Art. 46").replace(/id="art_3"/g, 'id="art_46"') } });
     await provider(f).read(ask(dpr), { today: TODAY });
+    expect(f.calls.some((c) => c.url.endsWith("/dettaglio-atto-urn"))).toBe(false);
+    expect(f.calls.some((c) => c.url === page)).toBe(true);
+  });
+
+  it("reads a decree of the President of the Council of Ministers from its page too: the API refuses its address", async () => {
+    const dpcm = "urn:nir:presidente.consiglio.ministri:decreto:2014-11-10;194~art1";
+    const page = `https://www.normattiva.it/uri-res/N2Ls?${dpcm}!vig=${TODAY}`;
+    SEARCH["DECRETO DEL PRESIDENTE DEL CONSIGLIO DEI MINISTRI:194:2014"] = searchFor("DECRETO DEL PRESIDENTE DEL CONSIGLIO DEI MINISTRI", 194, "2014-11-10");
+    const f = fakeNormattiva({ pages: { [page]: fx("page-l241-1990-art3.html").replace(/Art\. 3/g, "Art. 1").replace(/id="art_3"/g, 'id="art_1"') } });
+    await provider(f).read(ask(dpcm), { today: TODAY });
     expect(f.calls.some((c) => c.url.endsWith("/dettaglio-atto-urn"))).toBe(false);
     expect(f.calls.some((c) => c.url === page)).toBe(true);
   });
@@ -195,12 +217,20 @@ describe("the local copy of Normattiva's collections", () => {
   afterAll(() => dir && rmSync(dir, { recursive: true, force: true }));
   const withFile = (name = AKN) => copyFileSync(new URL(`./fixtures/normattiva/akn/${AKN}`, import.meta.url), join(dir, "LEGGE_20191227_160", name));
 
-  it("gives the commi asked, in force since the date of the act's version in the file, from a copy of that day", async () => {
+  it("gives the commi asked, in force on the day of the copy: the file's date is the act's version, not the article's", async () => {
     withFile();
     const f = fakeNormattiva();
     const r = await provider(f, { localDir: dir }).read(ask(L160_1, ["740", "741"]), { today: TODAY });
-    expect(r).toMatchObject({ ok: true, via: "local", readOn: "2026-12-10", inForceFrom: "2026-11-27", missing: [] });
+    expect(r).toMatchObject({ ok: true, via: "local", readOn: "2026-12-10", inForceFrom: null, missing: [] });
     if (!r.ok) throw new Error("not read");
+    // The answer may give the copy's day, never the act's version date as the article's.
+    const passage = lawPassage(r, 2, "normattiva.it", true);
+    expect(passage.modified).toBe("2026-12-10");
+    const sources = [OWN_OFFICE, passage];
+    const right = "Secondo l'art. 1 della legge 160/2019, testo vigente al 10 dicembre 2026, l'abitazione principale non paga l'IMU [2].";
+    expect(lawChecked(right, { sources, provider: site, language: "it" }).dropped).toEqual([]);
+    const wrong = "Secondo l'art. 1 della legge 160/2019, in vigore dal 27 novembre 2026, l'abitazione principale non paga l'IMU [2].";
+    expect(lawChecked(wrong, { sources, provider: site, language: "it" }).dropped).toEqual([wrong]);
     expect(r.commi.map((c) => c.num)).toEqual(["740", "741"]);
     expect(r.commi[0]!.text).toContain("A/1, A/8 o A/9");
     // Only the act was looked up; its text came from the copy.
@@ -228,7 +258,6 @@ describe("the local copy of Normattiva's collections", () => {
     writeFileSync(join(dir, "z-older", "2019-12-30_19G00165_VIGENZA_2025-01-01_V0.xml"), older);
     const r = await provider(fakeNormattiva(), { localDir: dir }).read(ask(L160_1, ["740"]), { today: TODAY });
     if (!r.ok) throw new Error("not read");
-    expect(r.inForceFrom).toBe("2026-11-27");
     expect(r.commi[0]!.text).toContain("A/1, A/8 o A/9");
   });
 
@@ -272,6 +301,14 @@ describe("the setting", () => {
     expect(LawSources.parse({})).toEqual(DEFAULT_LAW_SOURCES);
     expect(DEFAULT_LAW_SOURCES).toMatchObject({ enabled: false, provider: "normattiva" });
     for (const a of MUNICIPAL_LAW_ARTICLES) expect(parseArticleUrn(a.ref), a.ref).not.toBeNull();
+  });
+  it("lists the law on environmental information before the general right of access, so that it is read first", () => {
+    const refs = MUNICIPAL_LAW_ARTICLES.map((a) => a.ref);
+    const environment = refs.indexOf("urn:nir:stato:decreto.legislativo:2005-08-19;195~art3");
+    expect(environment).toBeGreaterThanOrEqual(0);
+    expect(environment).toBeLessThan(refs.indexOf("urn:nir:stato:decreto.legislativo:2013-03-14;33~art5"));
+    const tool = lawToolDef(normattivaProvider({ fetch: async () => { throw new Error("no call"); } }), MUNICIPAL_LAW_ARTICLES).description;
+    expect(tool.indexOf("195~art3")).toBeLessThan(tool.indexOf("33~art5"));
   });
 });
 
@@ -367,7 +404,7 @@ describe("the check of an answer that relies on law texts", () => {
     expect(r.dropped).toEqual(["Secondo l'art. 22 della legge 241/1990 puoi chiedere gli atti entro 30 giorni."]);
     expect(r.text).toContain("Non ho trovato il testo in vigore della norma");
     // No link: the article it named was not read.
-    expect(r.text).not.toContain("Puoi leggere l'articolo qui");
+    expect(r.text).not.toContain("L'articolo è disponibile qui");
     // A sentence on a read article that goes (a number it does not state) brings that article's link.
     expect(check("Secondo l'art. 10-bis della legge 241/1990 hai 15 giorni [2].").text).toContain(`[normattiva.it](${READ_10BIS.url})`);
   });
@@ -427,6 +464,18 @@ describe("the check of an answer that relies on law texts", () => {
     expect(check("Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it. Rivolgiti all'Ufficio Protocollo.", [OWN_OFFICE]).text).toBe("Rivolgiti all'Ufficio Protocollo.");
   });
 
+  it("reads the name of an official page the answer links as a name, not as a law it states", () => {
+    // The answer links an official page under its name (officialNote); a name with a law in it is not a law the
+    // sentence states, so it was taken out (and held back while written) though nothing in it relies on a law.
+    const url = "https://www.funzionepubblica.gov.it/accesso-documentale";
+    const page: SourcePassage = { index: 3, documentId: "o3", title: "Accesso documentale - Legge 241/1990", url, heading: null, content: "La richiesta di accesso si presenta all'ufficio che ha formato il documento.", official: "www.funzionepubblica.gov.it" };
+    const text = `Questa informazione non è presente nel sito: l'ho presa dal sito funzionepubblica.gov.it ([Accesso documentale - Legge 241/1990](${url})). La richiesta si presenta all'ufficio che ha formato il documento [3]. Per il Comune rivolgiti all'Ufficio Protocollo [1].`;
+    expect(check(text, [OWN_OFFICE, page])).toEqual({ text, dropped: [] });
+    // The same name linked to another address, and a law named outside the link, are still checked.
+    expect(check(`Vedi [Accesso documentale - Legge 241/1990](https://example.org/altro) [3].`, [OWN_OFFICE, page]).dropped).toHaveLength(1);
+    expect(check(`Secondo l'art. 22 della legge 241/1990 ([Accesso documentale](${url})) hai 30 giorni [3].`, [OWN_OFFICE, page]).dropped).toHaveLength(1);
+  });
+
   it("leaves an answer with nothing to take out exactly as it was", () => {
     const text = "Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it. Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2].";
     expect(check(text)).toEqual({ text, dropped: [] });
@@ -454,6 +503,15 @@ describe("the check of an answer that relies on law texts", () => {
     const sources = [OWN_OFFICE, law(2, "dpr:223:1989", "13", ["1"], "1. Le dichiarazioni anagrafiche sono rese nel termine di venti giorni dalla data in cui si sono verificati i fatti.")];
     const r = check("Secondo l’art. 13 dell’Accordo Stato-Regioni [2], la domanda va presentata entro venti giorni.", sources);
     expect(r.dropped).toHaveLength(1);
+  });
+
+  it("takes out an article of «la legge» that names no act, even when an act read has an article of that number", () => {
+    const art25 = law(7, "legge:241:1990", "25", ["1"], "1. Il diritto di accesso si esercita mediante esame ed estrazione di copia dei documenti amministrativi. L'esame dei documenti è gratuito.");
+    const sentence = "Secondo l'art. 25 della legge, l'esame dei documenti è gratuito [7].";
+    expect(check(sentence, [OWN_OFFICE, art25]).dropped).toEqual([sentence]);
+    expect(check(`La legge regionale 5/2010 rinvia al regolamento comunale. ${sentence}`, [OWN_OFFICE, art25]).dropped).toContain(sentence);
+    const joined = "Secondo l'art. 25 della legge e il regolamento comunale, l'esame dei documenti è gratuito [7].";
+    expect(check(joined, [OWN_OFFICE, art25]).dropped).toEqual([joined]);
   });
 
   it("keeps a sentence on a read article that names its act by its common name", () => {
@@ -514,9 +572,145 @@ describe("what the visitor sees while the answer is written", () => {
     expect(check(text, [OWN_OFFICE]).text.startsWith(shown.trim())).toBe(true);
   });
 
+  it("holds nothing of an answer that links an official page whose name has a law in it", () => {
+    const url = "https://www.funzionepubblica.gov.it/accesso-documentale/";
+    const page: SourcePassage = { index: 3, documentId: "o3", title: "Accesso documentale - Legge 241/1990", url, heading: null, content: "La richiesta di accesso si presenta all'ufficio che ha formato il documento.", official: "www.funzionepubblica.gov.it" };
+    // Linked without the closing slash and with an anchor: the same page.
+    const text = `Questa informazione non è presente nel sito: l'ho presa dal sito funzionepubblica.gov.it ([Accesso documentale - Legge 241/1990](${url.slice(0, -1)}#come)). La richiesta si presenta all'ufficio che ha formato il documento [3].`;
+    expect(stream(pieces(text), [OWN_OFFICE, page])).toEqual({ shown: text, held: false });
+  });
+
   it("holds nothing of an answer the check leaves as it is, the organisation's numbers included", () => {
     const text = "L'Ufficio Protocollo è aperto dalle 9 alle 12 [1].\n\nChiama lo 000 1234567. Hai dieci giorni per rispondere [2].";
     expect(stream(pieces(text))).toEqual({ shown: text, held: false });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The queue of requests, the reader on broken pages, follow-ups
+
+describe("the queue of requests to the database of laws", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("lets the requests after a stopped one move up: of 30 asked and 25 stopped, the last waits at most 5 gaps", async () => {
+    vi.useFakeTimers();
+    const spacing = new Spacing(100);
+    const stops = Array.from({ length: 30 }, () => new AbortController());
+    const done: number[] = [];
+    const waits = stops.map((c, i) => spacing.take(c.signal).then(() => void done.push(i), () => undefined));
+    for (let i = 1; i <= 25; i++) stops[i]!.abort();
+    await vi.advanceTimersByTimeAsync(5 * 100);
+    expect(done).toEqual([0, 26, 27, 28, 29]);
+    expect(spacing.waiting).toBe(0);
+    await Promise.all(waits);
+  });
+
+  it("keeps the order asked and the gap between requests", async () => {
+    vi.useFakeTimers();
+    const spacing = new Spacing(100);
+    const at: number[] = [];
+    const start = Date.now();
+    const waits = [0, 1, 2].map(() => spacing.take().then(() => void at.push(Date.now() - start)));
+    await vi.advanceTimersByTimeAsync(250);
+    await Promise.all(waits);
+    expect(at).toEqual([0, 100, 200]);
+  });
+
+  it("refuses a request that would wait longer than its limit; the provider says the text could not be read now", async () => {
+    vi.useFakeTimers();
+    const spacing = new Spacing(100, Date.now, 250);
+    const first = [spacing.take(), spacing.take(), spacing.take()];
+    await expect(spacing.take()).rejects.toBeInstanceOf(SpacingBusy);
+    await vi.advanceTimersByTimeAsync(300);
+    await Promise.all(first);
+    vi.useRealTimers();
+    // The act is looked up; the article's text would wait a minute for its turn.
+    const f = fakeNormattiva({ texts: { [L241_3]: fx("api-l241-1990-art3.json") } });
+    const r = await normattivaProvider({ fetch: f.fetch, spacing: new Spacing(60_000, Date.now, 0) }).read(ask(L241_3), { today: TODAY });
+    expect(r).toMatchObject({ ok: false, outcome: "unavailable" });
+    expect(f.calls.map((c) => c.url)).toEqual([`${API}/ricerca/avanzata`]);
+  });
+});
+
+describe("the article reader on a page whose blocks never end", () => {
+  it("reads 8,000 comma blocks that never end in linear time, each comma up to the next", () => {
+    const blocks = Array.from({ length: 8000 }, (_, i) => `<div class="art-comma-div-akn"><span class="comma-num-akn">${i + 1}. </span>Testo del comma ${i + 1}.`);
+    const html = `<div class="bodyTesto"><h2 class="article-num-akn">Art. 1</h2>${blocks.join("")}`;
+    const started = performance.now();
+    const a = articleFromHtml(html);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(a.commi).toHaveLength(8000);
+    expect(a.commi[41]).toEqual({ num: "42", text: "Testo del comma 42." });
+  });
+
+  it("reads an update note that never ends as the end of the article", () => {
+    const html = `<div class="bodyTesto"><h2 class="article-num-akn">Art. 7</h2><p>Il testo dell'articolo.</p><div class="art_aggiornamento-akn">AGGIORNAMENTO (1) una nota`;
+    expect(articleFromHtml(html)).toMatchObject({ num: "7", commi: [], text: "Il testo dell'articolo." });
+  });
+});
+
+describe("a follow-up keeps the law the last answer relied on", () => {
+  const LINK_10BIS = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art10bis!vig=2026-12-16";
+  const p = provider(fakeNormattiva());
+
+  it("reads the article a link opens as a request, with its annex; nothing from another site, nor an act's link", () => {
+    expect(linkedRequest(LINK_10BIS)).toEqual({ act: { kind: "legge", number: "241", year: 1990 }, article: "10-bis", annex: null, commi: [] });
+    expect(linkedRequest("https://www.normattiva.it/uri-res/N2Ls?urn:nir:presidente.repubblica:decreto:1989-05-30;223:1~art13!vig=2026-12-17")).toMatchObject({ act: { kind: "dpr", number: "223", year: 1989 }, article: "13", annex: 1 });
+    expect(linkedRequest("https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241")).toBeNull();
+    expect(linkedRequest("https://example.com/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art3")).toBeNull();
+  });
+
+  it("takes the articles the previous answer cited for a follow-up; a citation stored without its commi, with those it named or its passage began with", () => {
+    const turns: EarlierTurn[] = [
+      { role: "user", content: "Cos'è il preavviso di rigetto?" },
+      { role: "assistant", content: "Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [1].", citations: [{ url: LINK_10BIS, snippet: "1. Nei procedimenti", official: "normattiva.it" }] },
+      { role: "user", content: "E per l'IMU?" },
+      {
+        role: "assistant",
+        content: "Secondo l'art. 1, comma 741, della legge 160/2019 l'abitazione principale è esclusa [2].",
+        citations: [
+          { url: "https://comune.example/imu", snippet: "IMU", official: undefined },
+          { url: PAGE_160_1, snippet: "740. Il presupposto dell'imposta", official: "normattiva.it" },
+        ],
+      },
+      { role: "user", content: "E le pertinenze?" },
+    ];
+    const question = "E per i box?";
+    expect(earlierLawRequests(p, turns, { links: false, question })).toEqual([{ act: { kind: "legge", number: "160", year: 2019 }, article: "1", annex: null, commi: ["741", "740"] }]);
+    // The previous answer relied on none: nothing is carried from the one before it.
+    const plain: EarlierTurn = { role: "assistant", content: "L'ufficio è aperto dalle 9 [1].", citations: [{ url: "https://comune.example/orari", snippet: "Orari", official: undefined }] };
+    expect(earlierLawRequests(p, [...turns, plain, { role: "user", content: "E il sabato?" }], { links: false, question })).toEqual([]);
+  });
+
+  it("reads links in an answer's text only for a conversation given as text", () => {
+    const turns: EarlierTurn[] = [
+      { role: "user", content: "Cos'è il preavviso di rigetto?" },
+      { role: "assistant", content: `Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([art. 10-bis](${LINK_10BIS})).` },
+    ];
+    const question = "E quanto tempo ho?";
+    expect(earlierLawRequests(p, turns, { links: false, question })).toEqual([]);
+    expect(earlierLawRequests(p, turns, { links: true, question })).toEqual([{ act: { kind: "legge", number: "241", year: 1990 }, article: "10-bis", annex: null, commi: [] }]);
+  });
+
+  it("reads them again among the answer's sources, with the law note; one the database does not give in time is said, not added", async () => {
+    const f = fakeNormattiva({ texts: { [L241_3]: fx("api-l241-1990-art3.json") } });
+    const sources: SourcePassage[] = [OWN_OFFICE];
+    const { note } = await carryEarlierLaw({ provider: provider(f), log: createLogger("silent") }, { sources, signal: new AbortController().signal, language: "it" }, [ask(L241_3)]);
+    expect(sources).toHaveLength(2);
+    expect(sources[1]).toMatchObject({ index: 2, official: "normattiva.it", law: { actKey: "legge:241:1990", article: "3" } });
+    expect(note).toContain("[2]");
+    expect(note).toContain(messages("it").officialNotOnSite.split("{source}")[0]!.trim());
+    // A sentence on it passes the check without a new read.
+    const text = "Secondo l'art. 3 della legge 241/1990 ogni provvedimento amministrativo deve essere motivato [2].";
+    expect(lawChecked(text, { sources, provider: site, language: "it" })).toEqual({ text, dropped: [] });
+
+    const hanging: NormattivaFetch = (req) => new Promise((_, reject) => req.signal?.addEventListener("abort", () => reject(req.signal!.reason)));
+    const none: SourcePassage[] = [OWN_OFFICE];
+    const slow = normattivaProvider({ fetch: hanging, spacing: new Spacing(0) });
+    const late = await carryEarlierLaw({ provider: slow, log: createLogger("silent") }, { sources: none, signal: new AbortController().signal, language: "it", waitMs: 50 }, [ask(L241_3)]);
+    expect(late.passages).toEqual([]);
+    expect(late.note).toContain("legge 241/1990, art. 3: not read again now (the database of laws did not answer in time)");
+    expect(none).toEqual([OWN_OFFICE]);
   });
 });
 
@@ -558,6 +752,10 @@ class LawModel implements ChatModel {
           if (req.signal?.aborted) reject(req.signal.reason);
           req.signal?.addEventListener("abort", () => reject(req.signal!.reason));
         });
+    } else if (last.role === "user" && /read again now/.test(last.content)) {
+      // A follow-up given the article an earlier answer relied on: it answers from it, without reading again.
+      const index = /The sources \[(\d+)\]/.exec(last.content)?.[1];
+      yield { type: "text", text: `Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni per le osservazioni [${index}].` };
     } else if (req.tools?.some((t) => t.name === LAW_TOOL)) {
       yield { type: "tool_call", call: { id: "tu_law", name: LAW_TOOL, input: { articles: [{ act_kind: "legge", act_number: "241", act_year: 1990, article: "10-bis" }] } } };
     } else {
@@ -603,11 +801,12 @@ describe.skipIf(!DB)("law texts in answers (postgres)", () => {
   };
   const admin = (method: string, path: string, body?: unknown, status?: number) => json(req(method, `/v1/admin${path}`, { token: adminKey, body }), status);
   /** The answer as stored, and what was sent of it before the end (message.delta). */
-  const ask = async (content: string, stop = false) => {
-    const conv = (await json(req("POST", "/v1/conversations", { token, body: {} }), 201)).id as string;
+  const ask = async (content: string, stop = false, conversation?: string) => {
+    const conv = conversation ?? ((await json(req("POST", "/v1/conversations", { token, body: {} }), 201)).id as string);
     const r = await json(req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content } }), 202);
     if (stop) {
-      for (let i = 0; i < 400 && !model.streaming; i++) await new Promise((ok) => setTimeout(ok, 10));
+      for (const end = Date.now() + 15_000; !model.streaming; await new Promise((ok) => setTimeout(ok, 10)))
+        if (Date.now() > end) throw new Error("the model never began its answer");
       await new Promise((ok) => setTimeout(ok, 300));
       await req("POST", `/v1/runs/${r.run.id}/cancel`, { token });
     }
@@ -620,7 +819,13 @@ describe.skipIf(!DB)("law texts in answers (postgres)", () => {
     const events = raw.split("\n\n").map((x) => x.split("\n").find((l) => l.startsWith("data: "))).filter(Boolean).map((l) => JSON.parse(l!.slice(6)));
     const streamed = events.filter((e) => e.type === "message.delta").map((e) => e.data.text).join("");
     const msgs = await json(req("GET", `/v1/conversations/${conv}/messages`, { token }));
-    return { message: msgs.items.at(-1) as { content: string; status: string; citations: { url: string | null }[] }, streamed, steps: events.filter((e) => e.type === "tool.started").map((e) => e.data.title) };
+    return {
+      conv,
+      message: msgs.items.at(-1) as { content: string; status: string; citations: { url: string | null }[] },
+      streamed,
+      steps: events.filter((e) => e.type === "tool.started").map((e) => e.data.title),
+      shown: events.filter((e) => e.type === "retrieval.completed").map((e) => e.data.sources as { documentId: string }[]),
+    };
   };
 
   beforeAll(async () => {
@@ -691,6 +896,8 @@ describe.skipIf(!DB)("law texts in answers (postgres)", () => {
     const { message, streamed } = await ask("Entro quando rispondo al preavviso di rigetto?");
     const tool = model.requests.at(-1)!.messages.at(-1)!;
     expect(tool.role === "tool" && tool.results[0]!.content).toMatch(/could not be read now[\s\S]*Do not answer it from memory/);
+    // In the organization's wording (1.0.55): a new organization is general, so not «the competent office».
+    expect(tool.role === "tool" && tool.results[0]!.content).toContain("could not be read now and point to this organization's contacts.");
     expect(message.content).not.toContain("30 giorni");
     expect(message.content).toContain("Il Comune non lo indica.");
     // In the answer's language (here the assistant's: no model detects the visitor's).
@@ -739,6 +946,82 @@ describe.skipIf(!DB)("law texts in answers (postgres)", () => {
       expect(streamed).not.toContain("rivolgerti");
     } finally {
       await admin("PATCH", `/assistants/${assistantId}`, { guardrails: { blockedTerms: [] } }, 200);
+    }
+  });
+
+  it("keeps the law of the last answer in a follow-up: read again among its sources, no new reading taken", async () => {
+    await admin("PATCH", `/assistants/${assistantId}`, { lawSources: { ...DEFAULT_LAW_SOURCES, enabled: true } }, 200);
+    const first = await ask("Cos'è il preavviso di rigetto?");
+    expect(first.steps).toEqual(["Lettura della norma"]);
+    const next = await ask("E quanto tempo ho per rispondere?", false, first.conv);
+    expect(next.steps).toEqual([]);
+    expect(next.message.content).toContain("hai dieci giorni per le osservazioni");
+    expect(next.message.citations.some((c) => c.url?.startsWith(PAGE_10BIS))).toBe(true);
+    const [row] = await sql<{ law_reads: number }[]>`SELECT law_reads FROM conversations WHERE id = ${first.conv}`;
+    expect(row!.law_reads).toBe(1);
+  });
+
+  it("leaves whole what an answer outside a conversation quotes when the model fails, as a widget answer does", async () => {
+    const [{ tenant_id: tenantId }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM assistants WHERE id = ${assistantId}`;
+    const pages = await createSource(sql, tenantId, { name: "Pagine", type: "manual", description: "", url: null, access: ["public"], maxPages: 100 });
+    const words = "Lo sportello del protocollo riceve il martedì mattina. Gli atti pubblicati si leggono su normattiva.it.";
+    await upsertDocument({ sql, log: createLogger("silent"), embeddings: null, allowPrivate: true }, { id: pages.id, tenant_id: tenantId, access: ["public"] }, { externalId: "p", title: "Sportello del protocollo", url: `${ORIGIN}/protocollo`, content: words });
+    const failing = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    /** What the model writes, with a call of a tool, before it fails; "": it fails at once. */
+    let before = "";
+    const down: ChatModel = {
+      id: "down",
+      provider: "test",
+      model: "down",
+      available: () => true,
+      async *stream(req) {
+        if (!before || req.messages.at(-1)!.role === "tool") throw new ModelError("connection refused", true);
+        yield { type: "text", text: before };
+        yield { type: "tool_call", call: { id: "tu_law", name: LAW_TOOL, input: { articles: [{ act_kind: "legge", act_number: "241", act_year: 1990, article: "10-bis" }] } } };
+      },
+    };
+    failing.register(down, ["standard"]);
+    await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [pages.id], lawSources: { ...DEFAULT_LAW_SOURCES, enabled: true } }, 200);
+    try {
+      const assistant = (await getAssistant(sql, tenantId, assistantId))!;
+      const answer = () => answerOnce({ sql, models: failing, log: createLogger("silent") }, { tenantId, assistant, question: "Quando riceve lo sportello del protocollo?", access: ["public"] });
+      const r = await answer();
+      expect(r.quotes).toBe(true);
+      expect(r.answer).toContain(words);
+      // It fails only after a tool call: what it had written, an article nobody read included, is not among the quotes.
+      before = "Secondo l'art. 99 della legge 241/1990 lo sportello riceve entro 30 giorni.";
+      const late = await answer();
+      expect(late.quotes).toBe(true);
+      expect(late.answer).toContain(words);
+      expect(late.answer).not.toContain("art. 99");
+      expect(late.answer).not.toContain("30 giorni");
+    } finally {
+      await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [] }, 200);
+    }
+  });
+
+  it("shows a follow-up that carries the law the passages found and the carried article, never the lists' totals", async () => {
+    // An API list read in full: «how many» gives the model its totals, which the browser never gets before the answer.
+    const [{ tenant_id: tenantId }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM assistants WHERE id = ${assistantId}`;
+    const list = await createSource(sql, tenantId, { name: "Eventi", type: "api", description: "Feed interno degli eventi", url: "https://example.com/api/eventi", access: ["public"], maxPages: 100 });
+    const deps = { sql, log: createLogger("silent"), embeddings: null, allowPrivate: true };
+    for (const [id, title] of [["e1", "Concerto in piazza"], ["e2", "Mercatino solidale"], ["e3", "Mostra di presepi"]] as const)
+      await upsertDocument(deps, { id: list.id, tenant_id: tenantId, access: ["public"] }, { externalId: id, title, url: `${ORIGIN}/eventi/${id}`, content: `${title}: ingresso libero.`, eventStart: "2099-01-10" });
+    await sql`UPDATE knowledge_sources SET status = 'succeeded', sync_state = ${sql.json({ goodItems: 3, scope: apiScopeKey(list) } as never)} WHERE id = ${list.id}`;
+    await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [list.id], lawSources: { ...DEFAULT_LAW_SOURCES, enabled: true } }, 200);
+    try {
+      const first = await ask("Cos'è il preavviso di rigetto?");
+      expect(first.steps).toEqual(["Lettura della norma"]);
+      const next = await ask("E quanti eventi ci sono?", false, first.conv);
+      const given = model.requests.at(-1)!.sources;
+      expect(given.some((x) => x.documentId === LIST_TOTALS_ID)).toBe(true);
+      expect(given.some((x) => x.law?.article === "10-bis")).toBe(true);
+      // The list sent when the carried article joins the sources: it, and no totals.
+      const carried = next.shown.at(-1)!;
+      expect(carried.some((x) => x.documentId.startsWith("law:") || (x as { official?: string }).official === "normattiva.it")).toBe(true);
+      expect(next.shown.flat().some((x) => x.documentId === LIST_TOTALS_ID)).toBe(false);
+    } finally {
+      await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [] }, 200);
     }
   });
 });

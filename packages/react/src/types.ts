@@ -51,7 +51,7 @@ export interface MAiAOptions {
   /** Element read for the brand colour, as `tag.class.class` (default `.btn.btn-primary`; empty for none). */
   accentProbe?: string;
   mode?: "light" | "dark" | "auto";
-  preset?: "default" | "institutional" | "minimal" | "rounded";
+  preset?: "default" | "institutional" | "minimal" | "rounded" | "mascot";
   icon?: "chat" | "help" | "support" | "sparkle";
   iconUrl?: string;
   launcherLabel?: string;

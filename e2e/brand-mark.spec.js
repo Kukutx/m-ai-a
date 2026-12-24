@@ -74,8 +74,10 @@ test.describe("the console's name and icon where the organization set none", () 
     // A mark that does not load: the built-in icon, in the menu and the tab; no mark's name: the product's, as it writes it.
     await withBrand(page, "**/v1/admin/me", { name: null, logo: null, page: { logo: MISSING, logoName: null } });
     await page.reload();
-    await expect(side.locator(".mark svg")).toBeVisible();
-    await expect(side.locator("img")).toHaveCount(0);
+    await expect(side.locator("img")).toHaveCount(1);
+    await expect(side.locator(".mark img")).toHaveAttribute("src", "./icon.svg");
+    // Drawn, not only named: the picture loaded.
+    await expect.poll(() => side.locator(".mark img").evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
     await expect(side.locator(".brand-text")).toContainText("M-AI-A");
     // The everyday header, "M-AI-A" over "Admin console": the mark centred on both lines.
     expect(await markOffset(side)).toBeLessThan(1);
@@ -145,7 +147,7 @@ test("the sign-in page shows one language: the installation's texts in theirs, t
     await form.locator("select[name=language]").selectOption("it");
     await expect(form.getByRole("tab", { name: "Italiano" })).toBeVisible();
     await form.getByRole("button", { name: "Save" }).click();
-    await expect(form.getByText("Saved.")).toBeVisible();
+    await expect(form.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
     expect((await (await admin(request, "GET", "/settings/sign-in-page")).json()).page).toMatchObject({ title: italian.title, language: "it", texts: {} });
 
     await expectPage("it-IT", italian);
@@ -160,7 +162,7 @@ test("the sign-in page shows one language: the installation's texts in theirs, t
     const english = form.getByRole("tab", { name: /^English\b/ });
     await expect(english).toHaveAccessibleName(/^English\W+1 main text not yet in this language$/);
     await form.getByRole("button", { name: "Save" }).click();
-    await expect(form.getByText("Saved.")).toBeVisible();
+    await expect(form.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
     await expect(english).toHaveAccessibleName(/^English\W+1 main text not yet in this language$/);
     await expect.poll(async () => (await (await admin(request, "GET", "/settings/sign-in-page")).json()).page.texts).toEqual({ en: { title: "Welcome to the console", serviceText: "M-AI-A is a service of Example" } });
     // English has its own texts now: it is not offered for the main texts, whose version it would hide.
@@ -194,7 +196,8 @@ test("Settings: the Console look's defaults follow the installation's mark, also
     await admin(request, "PATCH", "/settings/sign-in-page", { logo: null, logoName: null });
     await signIn(page);
     await openPage(page, "settings");
-    const look = page.locator("form", { has: page.getByRole("button", { name: "Choose an image…" }) });
+    // The Console look's form (the frame's card has image buttons too).
+    const look = page.locator('form:has(input[name="brand.name"])');
     const signInForm = page.locator("form:has(select[name=language])");
     // Nothing of the organization's, no mark: the product's name and the built-in icon.
     await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "M-AI-A");
@@ -205,7 +208,7 @@ test("Settings: the Console look's defaults follow the installation's mark, also
     await signInForm.locator("input[name=logo]").fill(MARK);
     await signInForm.locator("input[name=logoName]").fill("Marchio E2E");
     await signInForm.getByRole("button", { name: "Save" }).click();
-    await expect(signInForm.getByText("Saved.")).toBeVisible();
+    await expect(signInForm.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
     await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "Marchio E2E");
     await expect(look.locator(".logo-box img")).toHaveAttribute("src", MARK);
     await expect(look.getByText("Built-in icon", { exact: true })).toBeHidden();
@@ -214,7 +217,7 @@ test("Settings: the Console look's defaults follow the installation's mark, also
     await look.locator('input[name="brand.subtitle"]').fill("Servizi digitali E2E");
     // Saving the look keeps the new mark in the menu (it put back the one the card was drawn with).
     await look.getByRole("button", { name: "Save" }).click();
-    await expect(look.getByText("Saved.")).toBeVisible();
+    await expect(look.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
     await expect(page.locator(".side .brand img")).toHaveAttribute("src", MARK);
     await expect(page.locator(".side .brand .brand-text")).toContainText("Marchio E2E");
   } finally {
@@ -224,7 +227,7 @@ test("Settings: the Console look's defaults follow the installation's mark, also
   }
 });
 
-test("Settings: a sign-in page set by the operator is only shown: no language is added or removed", async ({ page }) => {
+test("Settings: a sign-in page set by the operator is only shown: its title in each language reads as text, nothing to add, change or remove", async ({ page }) => {
   await page.route("**/v1/admin/settings/sign-in-page", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const response = await route.fetch();
@@ -233,10 +236,14 @@ test("Settings: a sign-in page set by the operator is only shown: no language is
   });
   await signIn(page);
   await openPage(page, "settings");
-  const form = page.locator("form:has(select[name=language])");
-  await expect(form.getByRole("tab", { name: /^English\b/ })).toBeVisible();
-  await expect(form.getByRole("button", { name: "+ Add a language" })).toBeHidden();
-  await form.getByRole("tab", { name: /^English\b/ }).click();
-  await expect(form.locator('input[name="texts.en.title"]')).toHaveValue("Title");
-  await expect(form.getByRole("button", { name: "Remove this language" })).toHaveCount(0);
+  // The card as text (views/appearanceSettings.js signInReadout): each setting's name and value.
+  const card = page.locator("section.set-signin");
+  await expect(card).toContainText("Set by the operator of this server.");
+  const value = (name) => card.locator("dl.readout > div", { has: page.locator("dt", { hasText: new RegExp(`^${name}$`) }) }).locator("dd");
+  await expect(value("Language of these texts")).toHaveText("Italiano");
+  await expect(value("Title")).toHaveText("Titolo");
+  await expect(value("Texts in English")).toHaveText("Title");
+  // Nothing to add, change or remove.
+  await expect(card.locator("form, input, select, textarea")).toHaveCount(0);
+  await expect(card.getByRole("button")).toHaveCount(0);
 });

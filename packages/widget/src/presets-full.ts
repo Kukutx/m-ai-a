@@ -74,6 +74,26 @@ export const PRESETS: Record<PresetName, Preset> = {
     },
   },
 
+  /**
+   * A character (1.0.55): its picture on the button (the button style and size, and the pictures, come with the
+   * widget's settings, else the installation's: lib/mascotLook.ts on the server), its mark in a header in the brand colour
+   * and beside the answers, the character above the greeting (styles/mascot.ts). 14px corners and a deeper shadow.
+   */
+  mascot: {
+    ...PRESET_BASE.mascot,
+    header: "solid",
+    tokens: {
+      "--ga-radius": "14px",
+      "--ga-shadow": "0 10px 40px rgba(0,0,0,.25)",
+      "--ga-header-shadow": "none",
+      "--ga-title-weight": "700",
+    },
+    dark: {
+      "--ga-shadow": "0 12px 48px rgba(0,0,0,.5)",
+      "--ga-header-shadow": "none",
+    },
+  },
+
   /** Friendly consumer look: large radii, soft shadow, bubbles in the brand colour. */
   rounded: {
     ...PRESET_BASE.rounded,

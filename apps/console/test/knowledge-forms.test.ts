@@ -45,8 +45,8 @@ describe("sources in words", () => {
 
   it("says when a source was read as her screen does: today, yesterday, else the day", () => {
     const now = new Date(2026, 11, 15, 18, 0);
-    expect(shortWhen("en-GB", new Date(2026, 11, 15, 9, 44).toISOString(), now)).toBe("today, 09:44");
-    expect(shortWhen("it", new Date(2026, 11, 14, 23, 5).toISOString(), now)).toBe("ieri, 23:05");
+    expect(shortWhen("en-GB", new Date(2026, 11, 15, 9, 44).toISOString(), now)).toBe("today,\u00a009:44");
+    expect(shortWhen("it", new Date(2026, 11, 14, 23, 5).toISOString(), now)).toBe("ieri,\u00a023:05");
     expect(shortWhen("it", new Date(2026, 11, 11, 10, 0).toISOString(), now)).toBe("11/12/2026");
     expect(shortWhen("it", null, now)).toBe("—");
   });
@@ -186,6 +186,9 @@ describe("verified answers", () => {
     const answers = [{ id: "a", question: "How do I pay?\nPayment methods" }];
     expect(answerFor(answers, "payment   METHODS")?.id).toBe("a");
     expect(answerFor(answers, "Opening hours")).toBeUndefined();
+    // No question matches none, not an answer with a blank line; masked data matches as it is shown.
+    expect(answerFor([{ id: "b", question: "A\n\nB" }], " ")).toBeUndefined();
+    expect(answerFor([{ id: "c", question: "Write to [email]" }], "write to (hidden)", (l) => l.replace("[email]", "(hidden)"))?.id).toBe("c");
     expect(mergeLines("How do I pay?\nPayment methods", "# payment methods\nCan I pay by card?")).toBe("How do I pay?\nPayment methods\nCan I pay by card?");
   });
 

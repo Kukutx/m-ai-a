@@ -286,6 +286,7 @@ describe("error details for clients", () => {
     expect(documentProblem(new UnsupportedDocumentError("x"))).toBe("file_type");
     expect(documentProblem(new DocumentWithoutTextError("x"))).toBe("file_unreadable");
     expect(documentProblem(new DocumentReadError("x"))).toBe("file_unreadable");
+    expect(documentProblem(new DocumentReadError("x", true))).toBe("busy");
     expect(documentProblem(new Error("x"))).toBeNull();
     const exe = await readFileText(Uint8Array.from([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0]), { name: "setup.exe", contentType: "application/octet-stream" }).catch((e: unknown) => e as ApiError);
     expect(exe).toMatchObject({ code: "file_type", status: 400 });
@@ -375,6 +376,10 @@ describe("small fixes", () => {
     expect(masked).toContain("&q=1");
     expect(maskSecrets("max_tokens: 500, tokens: 12, the password is wrong")).toBe("max_tokens: 500, tokens: 12, the password is wrong");
     expect(new ModelError("upstream 401", false, 401, "bad key sk-proj-abcdefghijklmnopqrstuv").detail).toBe("bad key [hidden]");
+    // A JSON Web Token echoed without a name before it.
+    const jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U-"; // gitleaks:allow (made-up token, payload sub=1234567890)
+    expect(maskSecrets(`upstream rejected ${jwt}, retry`)).toBe("upstream rejected [hidden], retry");
+    expect(maskSecrets("version eyJ.short.text stays")).toBe("version eyJ.short.text stays");
     // What an MCP server answered stays in the logs.
     expect(mcpProblem(new McpRpcError(-32000, "denied for token=abcd1234", 200), false)).toEqual({ code: "bad_response", message: "The server answered with an MCP error (code -32000)." });
   });

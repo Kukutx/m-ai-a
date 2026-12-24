@@ -9,9 +9,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
-import { LOCALES, STRINGS } from "../src/i18n/index.js";
+import { ADDRESS_FORMS, LOCALES, STRINGS, VARIANTS, textsIn, type Locale } from "../src/i18n/index.js";
 import { LAUNCHER_TEXTS, ships } from "../src/i18n/launcher.js";
-import { LANGUAGE_FILE_WAIT_MS, StringsStore, stringsFrom } from "../src/i18n/load.js";
+import { answerShips, LANGUAGE_FILE_WAIT_MS, StringsStore, stringsFrom, textsFile } from "../src/i18n/load.js";
 import { localized } from "../src/i18n/versions.js";
 import { chooseLanguage, offeredLanguages, type LanguageConfig } from "../src/shared.js";
 
@@ -32,7 +32,7 @@ describe("texts in every language", () => {
   });
 
   it("the texts added in 1.0.42 and 1.0.43 are translated, not copied from English", () => {
-    const keys = ["stillWriting", "waitingPrevious", "fileUnavailable", "imageUnavailable", "fileEmpty", "fileUnreadable", "storageFull", "filesUnavailable", "reconnecting", "textCut", "disclaimerDefault", "quotesOnly", "personUnread", "handoffReleased", "handoffMeanwhile", "handoffCancelled", "offerYes", "offerNo", "aiAssistant"] as const;
+    const keys = ["stillWriting", "waitingPrevious", "fileUnavailable", "imageUnavailable", "fileEmpty", "fileUnreadable", "storageFull", "filesUnavailable", "reconnecting", "textCut", "disclaimerDefault", "quotesOnly", "personUnread", "handoffReleased", "handoffMeanwhile", "handoffCancelled", "offerYes", "offerNo", "aiAssistant", "errorNoAnswer", "messageNoAnswer", "stillWaiting"] as const;
     for (const lang of LOCALES.filter((l) => l !== "en")) {
       for (const k of keys) expect(STRINGS[lang][k], `${lang}.${k}`).not.toBe(STRINGS.en[k]);
     }
@@ -40,8 +40,51 @@ describe("texts in every language", () => {
     expect(new Set(LOCALES.map((l) => STRINGS[l].language)).size).toBe(LOCALES.length - 1);
   });
 
+  it("the wording for a public administration stays as it was before 1.0.55 in every language (config sector public)", () => {
+    const before: Record<Locale, [string, string]> = {
+      en: ["Online services", "Verified by the team"],
+      it: ["Servizi online", "Verificata dalla redazione"],
+      zh: ["在线服务", "工作人员已核实"],
+      es: ["Servicios en línea", "Verificada por el equipo"],
+      fr: ["Services en ligne", "Vérifiée par l’équipe"],
+      de: ["Online-Dienste", "Vom Team geprüft"],
+      ja: ["オンラインサービス", "チーム確認済み"],
+      pt: ["Serviços online", "Verificada pela equipe"],
+      sl: ["Spletne storitve", "Preverilo uredništvo"],
+      ro: ["Servicii online", "Verificat de redacție"],
+      sq: ["Shërbime online", "E verifikuar nga redaksia"],
+      ar: ["الخدمات الإلكترونية", "تحقّق منها فريق التحرير"],
+      uk: ["Онлайн-послуги", "Перевірено редакцією"],
+    };
+    expect(Object.keys(before).sort()).toEqual([...LOCALES].sort());
+    for (const lang of LOCALES) expect([STRINGS[lang].servicesTitle, STRINGS[lang].verified], lang).toEqual(before[lang]);
+  });
+
+  it("the neutral wording (1.0.55) is in every language, and names no office or editorial staff", () => {
+    for (const lang of LOCALES) {
+      const t = STRINGS[lang];
+      expect(t.usefulLinks.trim(), lang).not.toBe("");
+      expect(t.verifiedTeam.trim(), lang).not.toBe("");
+      expect(t.usefulLinks, lang).not.toBe(t.servicesTitle);
+    }
+    expect([STRINGS.it.usefulLinks, STRINGS.it.verifiedTeam]).toEqual(["Link utili", "Verificata dal team"]);
+    expect(STRINGS.en.usefulLinks).toBe("Useful links");
+    for (const lang of ["it", "ro", "sl", "sq", "uk", "ar"] as const) expect(STRINGS[lang].verifiedTeam, lang).not.toBe(STRINGS[lang].verified);
+  });
+
   it("the AI tag is a short abbreviation in every language", () => {
     for (const lang of LOCALES) expect(STRINGS[lang].aiTag, lang).toMatch(/^\p{Lu}{2,3}$/u);
+  });
+
+  it("the generic error is one sentence that says what happened; the Retry button beside it says what to do (1.0.55)", () => {
+    // "Something went wrong. Please try again." beside a [Try again] button said it twice.
+    for (const lang of LOCALES) {
+      const text = STRINGS[lang].errorGeneric;
+      expect(text.split(/[.!?。！？؟](?:\s|$)|[。！？]/u).filter((s) => s.trim()).length, `${lang}: ${text}`).toBe(1);
+      expect(text, lang).toMatch(/[.。]$/u);
+      expect(text.toLowerCase().includes(STRINGS[lang].retry.toLowerCase()), `${lang}: ${text}`).toBe(false);
+    }
+    expect(STRINGS.en.errorGeneric).toBe("Something went wrong.");
   });
 
   it("the loader's own texts exist for exactly the languages the widget ships", () => {
@@ -142,6 +185,114 @@ describe("choice of language", () => {
   });
 });
 
+describe("answer languages (1.0.47): the chat UI shows no other language", () => {
+  type Listed = LanguageConfig & { answerLanguages?: string[] };
+  // As app.ts chooses: among the languages the widget ships, only the listed ones; English when none of them ships.
+  const choose = (locale: string | undefined, cfg: Listed, choice: string | null, page: string, browser: string[]) =>
+    chooseLanguage(locale, cfg, choice, answerShips(cfg.answerLanguages, ships), page, browser) || "en";
+
+  it("one offered: the order without versions, skipping a language outside the list; never one outside", () => {
+    const one = { defaultLocale: "it", mainLocale: "it", texts: {}, answerLanguages: ["it", "en"] };
+    // data-locale listed: it wins, as before.
+    expect(choose("en-GB", one, null, "de", ["fr"])).toBe("en");
+    // data-locale and the page outside the list are skipped: the widget's language.
+    expect(choose("fr", one, null, "de", ["es"])).toBe("it");
+    const auto = { defaultLocale: null, mainLocale: "it", texts: {}, answerLanguages: ["it", "en"] };
+    expect(choose("fr", auto, null, "en", ["es"])).toBe("en");
+    expect(choose(undefined, auto, null, "de", ["fr"])).toBe("it");
+    // Only the main language: whatever data-locale, a kept choice, the page and the browser say.
+    const only = { ...one, answerLanguages: ["it"] };
+    expect(choose("en", only, "en", "en", ["en"])).toBe("it");
+    // None of them shipped by the widget: English, its own last language.
+    expect(choose("fr", { defaultLocale: "ko", mainLocale: "ko", texts: {}, answerLanguages: ["ko"] }, null, "it", ["de"])).toBe("en");
+  });
+
+  it("several offered: the usual order among the listed ones, also when a server sends texts in another", () => {
+    const cfg = { defaultLocale: "it", mainLocale: "it", texts: { de: {}, fr: {} }, answerLanguages: ["it", "de"] };
+    expect(offeredLanguages(cfg, answerShips(cfg.answerLanguages, ships))).toEqual(["it", "de"]);
+    expect(choose("fr", cfg, "fr", "fr", ["fr"])).toBe("it");
+    expect(choose("en", cfg, null, "fr", ["de-AT"])).toBe("de");
+    expect(choose("en", cfg, null, "fr", ["ja"])).toBe("it");
+  });
+
+  it("without the list, as before; the loader's choice (its button) keeps the order without it", () => {
+    expect(choose("fr", { defaultLocale: "it", mainLocale: "it", texts: {} }, null, "de", [])).toBe("fr");
+    expect(answerShips(undefined, ships)("fr")).toBe(true);
+    expect(answerShips(["it"], ships)("fr")).toBe(false);
+    expect(answerShips(["ko"], ships)("ko")).toBe(false);
+    const listed = { defaultLocale: "it", mainLocale: "it", texts: {}, answerLanguages: ["it"] };
+    expect(chooseLanguage("en", listed, null, ships, "de", ["fr"])).toBe("en");
+  });
+});
+
+describe("forms of address (1.0.47)", () => {
+  // Words of the familiar and the polite "you" in the languages that have texts in both. Sentences that speak to the
+  // visitor; the visitor's own label (`you`) is left out.
+  const FAMILIAR: Partial<Record<Locale, RegExp>> = {
+    de: /(^|[^\p{L}])(du|dich|dir|dein|deine|deinen|deinem|deiner|brauchst|kannst|hast|bist)(?=[^\p{L}]|$)/iu,
+    zh: /你/u,
+  };
+  const POLITE: Partial<Record<Locale, RegExp>> = {
+    it: /(^|[^\p{L}'])(lei|le risponde|la ricontatterà|risponderle|vuole|sua|suo|sue|suoi|ha chiesto|ha scelto|ha annullato|ha ancora)(?=[^\p{L}]|$)/iu,
+    de: /(^|[^\p{L}])(Sie|Ihr|Ihre|Ihnen|Ihren|Ihrem|Ihrer)(?=[^\p{L}]|$)/u,
+    zh: /您/u,
+  };
+  const OWN_LABEL = new Set(["you"]);
+  const texts = (lang: Locale) => Object.entries(STRINGS[lang] as unknown as Record<string, string>).filter(([k]) => !OWN_LABEL.has(k));
+
+  it("Italian never says «Lei» to the visitor, German always says «Sie»", () => {
+    for (const [k, v] of texts("it")) expect(POLITE.it!.test(v), `it.${k}: ${v}`).toBe(false);
+    for (const [k, v] of texts("de")) expect(FAMILIAR.de!.test(v), `de.${k}: ${v}`).toBe(false);
+  });
+
+  it("Italian has no polite version: its texts for visitors address nobody, so an assistant in either form reads them", () => {
+    expect(VARIANTS.it).toBeUndefined();
+    expect(textsIn("it", "formal")).toEqual(STRINGS.it);
+    expect(textsIn("it", "informal")).toEqual(STRINGS.it);
+  });
+
+  it("every Chinese text that says 你 has its 您 version, which says 您", () => {
+    const zh = VARIANTS.zh!.formal as Record<string, string>;
+    for (const [k, v] of texts("zh")) if (FAMILIAR.zh!.test(v)) expect(zh[k], `zh.${k} has no 您 version: ${v}`).toBeDefined();
+    for (const [k, v] of Object.entries(zh)) expect([FAMILIAR.zh!.test(v), POLITE.zh!.test(v)], `zh.formal.${k}: ${v}`).toEqual([false, true]);
+  });
+
+  it("a version holds only texts the language has, each different, with the same placeholders", () => {
+    const marks = (t: string) => (t.match(/\{\w+\}/g) ?? []).sort().join();
+    for (const [lang, forms] of Object.entries(VARIANTS) as [Locale, Record<string, Record<string, string>>][]) {
+      expect(lang).not.toBe("en");
+      for (const [form, table] of Object.entries(forms)) {
+        expect(ADDRESS_FORMS).toContain(form);
+        expect(Object.keys(table).length, `${lang}.${form}`).toBeGreaterThan(0);
+        const base = STRINGS[lang] as unknown as Record<string, string>;
+        for (const [k, v] of Object.entries(table)) {
+          expect(Object.prototype.hasOwnProperty.call(base, k), `${lang}.${form}.${k}`).toBe(true);
+          expect(v, `${lang}.${form}.${k}`).not.toBe(base[k]);
+          expect(marks(v), `${lang}.${form}.${k}`).toBe(marks(base[k]!));
+        }
+      }
+    }
+  });
+
+  it("names the file of each language in a form; English has one file, in the chat UI", () => {
+    expect(textsFile("it", ".formal")).toBe("it.formal");
+    expect(textsFile("it", "")).toBe("it");
+    expect(textsFile("en", ".formal")).toBe("en");
+  });
+
+  it("each language but English has a file in each form: its version over its usual texts, else its usual texts", () => {
+    for (const lang of LOCALES.filter((l) => l !== "en"))
+      for (const form of ADDRESS_FORMS) expect(textsIn(lang, form), `${lang}.${form}`).toEqual({ ...STRINGS[lang], ...VARIANTS[lang]?.[form] });
+    expect(textsIn("zh", "formal").placeholder).toBe("输入您的问题…");
+    expect(textsIn("zh", "formal").retry).toBe(STRINGS.zh.retry);
+    expect(textsIn("zh", "informal")).toEqual(STRINGS.zh);
+    expect(textsIn("de", "informal")).toEqual(STRINGS.de);
+    // The build writes them from this table (build.mjs).
+    const build = readFileSync(fileURLToPath(new URL("../build.mjs", import.meta.url)), "utf8");
+    expect(build).toMatch(/ADDRESS_FORMS\.map\(\(form\) => \[`i18n\/\$\{code\}\.\$\{form\}\.json`, Buffer\.from\(JSON\.stringify\(textsIn\(code, form\)\)\)\]\)/);
+  });
+});
+
 describe("texts of a language", () => {
   const base = (): PublicWidgetConfig =>
     ({
@@ -207,10 +358,26 @@ describe("texts of a language", () => {
     expect(cfg.theme.links).toHaveLength(2);
   });
 
+  it("the texts of the question at the first close (1.0.55): the version's, else the main ones", () => {
+    const cfg = base();
+    cfg.theme = { ...cfg.theme, keepAskQuestion: "Teniamo la chat per {n} giorni?", keepAskYes: "Tienila", keepAskNo: "Lascia" };
+    cfg.texts = { ...cfg.texts, en: { ...cfg.texts!.en, keepAskQuestion: "Keep the chat for {n} days?", keepAskText: "Only on your own phone." } };
+    expect(localized(cfg, "en").theme).toMatchObject({ keepAskQuestion: "Keep the chat for {n} days?", keepAskText: "Only on your own phone.", keepAskYes: "Tienila", keepAskNo: "Lascia" });
+  });
+
   it("suggestions only from the version: none without its own list", () => {
     expect(localized(base(), "en").assistant.suggestions).toEqual([]);
     expect(localized(base(), "de").assistant.suggestions).toEqual(["Öffnungszeiten"]);
     expect(localized(base(), "it").assistant.suggestions).toEqual(["Orari dell'anagrafe"]);
+  });
+
+  it("the line while a person answers: the version's, else the main one (1.0.55)", () => {
+    const cfg = base();
+    cfg.theme.humanNotice = "Ti risponde l'ufficio.";
+    (cfg.texts!.en as Record<string, unknown>).humanNotice = "The office answers you.";
+    expect(localized(cfg, "en").theme.humanNotice).toBe("The office answers you.");
+    expect(localized(cfg, "de").theme.humanNotice).toBe("Ti risponde l'ufficio.");
+    expect(localized(cfg, "it").theme.humanNotice).toBe("Ti risponde l'ufficio.");
   });
 
   it("links replaced as a whole", () => {

@@ -4,7 +4,7 @@ A sheet for the data protection officer (DPO) or privacy officer of the organiza
 
 > **This is information to support your own assessment, not legal advice.** It describes the software as delivered (version 1.0.46). Your installation may differ in where it runs, which providers it uses and how long backups are kept: technical support can confirm the details.
 
-Contents: [At a glance](#at-a-glance) · [What data is processed](#what-data-is-processed) · [Automatic masking](#automatic-masking-and-its-limits) · [Where data is stored](#where-data-is-stored) · [Who receives data](#who-receives-data) · [Retention](#retention) · [Requests from the people concerned](#requests-from-the-people-concerned) · [Access control and audit log](#access-control-and-audit-log) · [Security measures](#security-measures) · [In the visitor's browser](#in-the-visitors-browser) · [AI transparency](#ai-transparency) · [Checklist for the DPO](#checklist-for-the-dpo) · [Decisions for the organization](#what-the-organization-must-decide) · [Privacy notice template](#privacy-notice-template)
+Contents: [At a glance](#at-a-glance) · [What data is processed](#what-data-is-processed) · [Automatic masking](#automatic-masking-and-its-limits) · [Where data is stored](#where-data-is-stored) · [Who receives data](#who-receives-data) · [Retention](#retention) · [Requests from the people concerned](#requests-from-the-people-concerned) · [Access control and audit log](#access-control-and-audit-log) · [Security measures](#security-measures) · [In the visitor's browser](#in-the-visitors-browser) · [AI transparency](#ai-transparency) · [Checklist for the DPO](#checklist-for-the-dpo) · [Decisions for the organization](#what-the-organization-must-decide) · [What to write in your privacy notice](#what-to-write-in-your-privacy-notice)
 
 ## At a glance
 
@@ -59,7 +59,7 @@ The AI never sees the hidden data, so it cannot pass it on: if it tries to send 
 - what your other systems return (actions, MCP servers) reaches the AI model as it is, not masked;
 - the option is **off** on a blank assistant (some templates turn it on).
 
-So the chat should also tell visitors not to enter personal data they do not need to (see the [template](#privacy-notice-template)), and operators should not ask for it.
+So the chat should also tell visitors not to enter personal data they do not need to (see the [template](#template)), and operators should not ask for it.
 
 ## Where data is stored
 
@@ -73,22 +73,30 @@ Data leaves the server only towards the services that are configured.
 
 | Recipient | What it receives | When |
 | --- | --- | --- |
-| **The AI model provider you connect** (for example Anthropic, OpenAI or another OpenAI-compatible service) | The assistant's instructions, the conversation, the passages found in your knowledge, page address and title, date and time, attachments (images, text of files), memory facts | For every answer, and for helper tasks: understanding follow-up questions, suggestions, summaries for operators, checks on blocked topics, topic analysis, operator drafts, quality tests |
+| **The AI model provider you connect** (for example Anthropic, OpenAI or another OpenAI-compatible service) | The assistant's instructions, the conversation, the passages found in your knowledge, page address and title, date and time, attachments (images, text of files), memory facts, the answers of actions and MCP servers | For every answer, and for helper tasks: understanding follow-up questions, suggestions, summaries for operators, checks on blocked topics, topic analysis, operator drafts, quality tests |
 | **A model on your own servers** ("local model") | The same, but it stays on your infrastructure | As above. **Nothing leaves your servers** |
 | *Quotes only* mode (no model) | Nothing | — |
 
-Only if technical support has configured them:
+Only if you turn them on in the console or technical support configures them:
 
 | Recipient | What it receives |
 | --- | --- |
 | Search service for "meaning-based" search (embeddings) or reordering (reranker), if separate from the above | Passages of your knowledge, questions and searches. It can also run locally. Your knowledge goes to the embeddings service every time sources are synced, also for assistants that keep the data in-house: those protect visitors' questions, not your knowledge. If the knowledge itself must not leave, have this service run on your servers |
-| Webhooks (for example your help desk) | Events you choose; requests for a person include the conversation |
-| Actions and MCP servers (your other systems) | The data the assistant fills in to call them (for example an order number) |
+| Webhooks (for example your help desk) | The events you choose. Those about answers, messages, ratings and guardrails include the questions, the answers and the comments; requests for a person include the conversation, the page and the contact the visitor left, and when they end also the conversation's title (usually the first words of the question) and the reason. All of these, and the event of a new conversation, also say who the visitor is, if signed in. The weekly digest includes some example questions; the audit log, the names and IP addresses of your staff |
+| Actions and MCP servers (your other systems) | The data the assistant fills in to call them (for example an order number). An action for signed-in users only also receives who the user is (identifier, e-mail, name, groups) |
+| The messaging service of the channels that are on: Telegram, Meta (WhatsApp, Messenger, Instagram) or, for WhatsApp, a partner's gateway if the channel goes through one | Every message both ways, the number or identifier and the name of the person writing |
+| The AI model provider's web search, for assistants that search official websites | The words searched, without e-mail addresses, phone numbers, tax codes, IBANs, VAT numbers and card numbers, and without the name of a signed-in visitor. Other names written in the question may stay |
+| Normattiva (Italian national laws) and the official websites, for assistants that consult them | The law and article looked for, or the page to open. Nothing about the visitors |
+| The browser's notification service (Google, Microsoft, Mozilla, Apple), when an operator turns notifications on for their device | An encrypted notification, which the service cannot read, and the time it is sent. The notification never holds what the visitor wrote |
 | Single sign-on provider | Staff console sign-ins |
 | Off-site backup storage | Full copies of the database |
+| The product's release page (GitHub by default: `api.github.com` and `raw.githubusercontent.com`), only when the check for newer versions is on (`UPDATE_CHECK`, off by default) | Nothing of the organizations or the visitors: one request a day with the server's version number. Like any connection, it shows the server's IP address and the time |
 | Tracing (monitoring) | Ids, model names, timings; no message text |
+| Mail server (`SMTP_URL`) | Console e-mails to staff, the e-mail to the office about requests for a person (no visitor text) and, where the organization replies by e-mail (**Settings → Replies by e-mail**, on by default), the visitor's e-mail address and the reply written to them |
 
-**Voice input** (off by default): if the widget offers the microphone, speech is recognized by the visitor's browser; Chrome and Edge send the audio to their maker's online service. The server receives only the resulting text. Listening stops when the visitor presses Done or Cancel, after 8 seconds of silence, after 2 minutes, or when the question is sent.
+**Voice input** (off by default): if the widget offers the microphone, speech is recognized by the service of the visitor's browser, which may send the audio to its maker's servers (Chrome and Edge do). The assistant's server receives only the resulting text. Listening stops when the visitor presses Done or Cancel, after 8 seconds of silence, after 2 minutes, or when the question is sent.
+
+**Answers read aloud** (a widget setting, on by default with the Institutional style): the answer is read by a voice installed on the visitor's device; the widget sends it nowhere, and where the device has only online voices no button shows. The text size a visitor chooses in the chat's menu is kept in their browser with the widget's other data.
 
 To see which model provider answers: **AI models** in the console, section **Model order**. Models marked "server configuration" are set by technical support, who can tell you the provider and region. Each model shows where it processes the data (**EU**, **outside the EU**, **region not known**): read from its address, or set by an administrator from the provider's contract.
 
@@ -113,7 +121,7 @@ Expired data is deleted permanently by a job that runs every hour; it is not hid
 | Request | How |
 | --- | --- |
 | **Access, portability** (GDPR Art. 15, 20) | Technical support exports the person's conversations in a machine-readable file through the admin interface (`GET /v1/admin/conversations/export?subjectId=…`), each with when and which version of the privacy notice the person confirmed having read, and what the assistant remembers (`GET /v1/admin/subjects/{id}/memories`). The console offers only an export of all conversations of the last 30 days. Signed-in users can see their memory in the chat themselves |
-| **Erasure** (Art. 17) | **Settings → Erase a visitor's data**: deletes all the person's conversations, attachments and memory in one step. Visitors can also delete a conversation themselves in the chat, and signed-in users can erase their memory |
+| **Erasure** (Art. 17) | **Settings → Erase a visitor's data**: deletes all the person's conversations, attachments and memory in one step. Visitors can also delete a conversation themselves in the chat, and signed-in users can erase their memory. On a messaging channel (WhatsApp, Telegram…) the person can ask in the chat for a copy of their conversations of the last 30 days and erase them, once **Copy and erasure by chat command** is switched on in the channel's settings (off by default): this erases that chat's data only. An erasure from **Settings → Erase a visitor's data**, from **Messaging → Find a person**, or by the chat command can notify the systems that received the data by webhook, such as a help desk (Art. 19): a webhook with the event **A person's data is erased**, sent once the erasure is done. A visitor deleting a conversation, and the erasure of a memory, send no event |
 | **Rectification** (Art. 16) | Users correct a remembered fact by telling the assistant, or delete it. The conversation history is a record and is not edited |
 | **Objection, restriction** (Art. 21, 18) | Erase the data; for signed-in users, the site can stop identifying them |
 
@@ -148,7 +156,7 @@ The chat sets **no cookies**. In the browser's local storage, under keys that st
 - while a request for a person is open, which conversation it is and how many replies are unread (forgotten 24 hours after the last activity);
 - if the widget asks visitors to confirm they have read the privacy notice, which version they confirmed and when;
 - the language the visitor chose in the chat's menu, if they chose one;
-- with **Only in the open tab** and **Visitors can keep a conversation on their device** on (off by default): the conversations the visitor chose to keep from the chat's menu, for the calendar days set (7 by default) from when they chose, in their time zone, unless they stop earlier; deleted the next time the chat loads after that. Anyone using the same browser can open them in that time, so the option is never offered to signed-in visitors. The server keeps conversations for the retention period, separately;
+- with **Only in the open tab** and **Visitors can keep a conversation on their device** on (off by default, on in widgets created from the **Public services** template since 1.0.56): the conversation the visitor chose to keep, from the chat's menu or by answering Yes at the close, for the calendar days set (7 by default) from when they chose, in their time zone, unless they stop earlier; deleted the next time the chat loads after that. One is kept at a time, and what stays on the device opens that one only: the server checks it first and, after its days or once the visitor stops keeping it, opens it no more. Anyone using the same browser can open it in that time, so the option is never offered to signed-in visitors. A visitor who closes the tab or the browser without choosing leaves nothing of the conversation. With a request left for the team, No deletes nothing: the conversation stays in the tab, where the reply comes, until the tab is closed. The server keeps conversations for the retention period, separately;
 - which steps of an answer this browser already handled, so that reloading the page does not repeat them (deleted the first time the chat loads after they are an hour old, so they can stay longer);
 - in the open tab only, whether the hint message next to the button was already shown.
 
@@ -160,11 +168,12 @@ They are needed for the service the visitor asks for (finding their conversation
 
 Visitors must know they are talking to an AI system: the EU AI Act (Regulation (EU) 2024/1689, Art. 50) requires it for systems that interact with people, unless it is obvious.
 
-- Each assistant has a **Disclaimer**, shown at the bottom of the chat. Left empty, the chat shows its own notice in the visitor's language (in English: "AI answers can be wrong. Check important information."); write your own if your policy asks for more.
-- The chat always shows **AI** in the visitor's language (IA, KI…) under every answer of the assistant ("Virtual assistant · AI · 11:39"); screen readers read "Assistant powered by artificial intelligence", also when the chat opens. The header has no tag, because a person on your team may be the one answering. It cannot be turned off. Replies written by people on your team show their name, without the tag.
+- Each assistant has a **Disclaimer**, the AI notice of the chat. Left empty, the chat shows its own notice in the visitor's language: a short line (in English: "AI can make mistakes") that opens the whole text ("AI answers can be wrong. Check important information."). Write your own if your policy asks for more: it is shown as you write it.
+- Each widget chooses where it shows, in **Widgets → Edit → Texts for visitors → AI notice**: once at the start of the conversation, always under the input box (as in widgets made before 1.0.56), or not at all (a new widget). When it is not shown, visitors see the "AI" tag beside the assistant's name, at the top of the chat: no setting removes it; it is away only while a person answers.
+- The chat always shows **AI** in the visitor's language (IA, KI…) under every answer of the assistant ("Virtual assistant · AI · 11:39"); screen readers read "Assistant powered by artificial intelligence", also when the chat opens. It cannot be turned off. Replies written by people on your team show their name, without the tag.
 - The chat's title is the assistant's name: a name such as "Virtual assistant" helps.
-- **Privacy notice** (**Widgets → Edit**) adds a link to your notice at the bottom of the chat.
-- **Ask visitors to confirm they have read the privacy notice** (same place, off by default) shows a short text with the link and an **I have read** button before the first question: once per visitor and widget, again when the notice address or the text that visitor reads changes (a text in one language asks again only the visitors who read it), or after a number of days you choose. Until then, questions, files, requests for a person and messages to them are refused and not stored. Searches and new conversations wait for it only if you tick them under **Also ask before** (both off by default; your DPO decides): otherwise the words searched are kept for statistics and go to the search service, like any search (see [What data is processed](#what-data-is-processed) and [Who receives data](#who-receives-data)). Each conversation records when it started with the acknowledgement; the moment the visitor first gave it in their browser is not stored on the server. It is an acknowledgement, not a consent, and no legal basis for processing. The default text is "I have read the privacy notice" in the visitor's language; you can write your own per language, with links to more pages, or a variant for minors that your DPO approves. The AI notice stays visible outside it.
+- **Privacy notice** (**Widgets → Edit**) adds a link to your notice in the chat's menu (⋯), and under the input box when the AI notice is there.
+- **Ask visitors to confirm they have read the privacy notice** (same place, off by default) shows a short text with the link and an **I have read** button before the first question: once per visitor and widget, again when the notice address or the text that visitor reads changes (a text in one language asks again only the visitors who read it), or after a number of days you choose. Until then, questions, files, requests for a person and messages to them are refused and not stored. Searches and new conversations wait for it only if you tick them under **Also ask before** (both off by default): otherwise the words searched are kept for statistics and go to the search service, like any search (see [What data is processed](#what-data-is-processed) and [Who receives data](#who-receives-data)). Each conversation records when it started with the acknowledgement; the moment the visitor first gave it in their browser is not stored on the server. It is an acknowledgement, not a consent, and no legal basis for processing. The default text is "I have read the privacy notice" in the visitor's language; you can write your own per language, with links to more pages, or a variant for minors that your DPO approves. It does not replace the AI notice.
 - Answers show their sources, and those based on answers checked by your team are marked "Verified by the team".
 
 ## Checklist for the DPO
@@ -176,8 +185,8 @@ Visitors must know they are talking to an AI system: the EU AI Act (Regulation (
 - [ ] **Record of processing activities** (Art. 30) updated.
 - [ ] **Vendor details** filled in (**Settings → Vendor details**: who supplies and runs the installation, contacts, support period, hosting provider and country), for the record of processing and tenders.
 - [ ] **Retention** decided and set in **Settings**; backup retention known.
-- [ ] **Privacy notice** updated (see the template below) and linked in the widget.
-- [ ] **AI transparency**: the default disclaimer, or your own, in every assistant.
+- [ ] **Privacy notice** updated (see [What to write in your privacy notice](#what-to-write-in-your-privacy-notice)) and linked in the widget.
+- [ ] **AI transparency**: the default disclaimer, or your own, in every assistant whose widget shows it; elsewhere the "AI" tag beside the name says it.
 - [ ] **Masking** turned on; choices made on attachments, voice input and memory.
 - [ ] **Data protection impact assessment** (Art. 35): assess whether it is needed. Points to weigh: new technology (AI), the number of people concerned, signed-in services handling personal data, possibly vulnerable people, the national authority's list of processing that requires one.
 - [ ] **Access**: personal accounts (password with two-step verification, or single sign-on with multi-factor authentication at your identity provider), smallest role for each person, periodic review; audit log checks of exports and erasures.
@@ -204,22 +213,44 @@ Visitors must know they are talking to an AI system: the EU AI Act (Regulation (
 | Which knowledge is public and which reserved | **Who can read it**, per source | **Knowledge** |
 | Server location, disk encryption, backups, logs | Per hosting | Technical support |
 
-## Privacy notice template
+## What to write in your privacy notice
 
-A starting point for the section of your privacy notice about the assistant. Replace the parts in square brackets and adapt it with your DPO.
+The privacy notice of your site needs a section about the assistant: start from the [template](#template) below. Then, for each feature that is on, add its sentence from the table and replace the parts in square brackets. The full list of who receives data is in [Who receives data](#who-receives-data).
+
+| If this is on | Sentence to add to the privacy notice |
+| --- | --- |
+| An AI model that processes the data outside the EU | Your questions are processed by [provider] in [country], outside the European Union, with these safeguards: [safeguards in the contract]. |
+| Another provider for "meaning-based" search or for reordering the results | Your questions and searches are also processed by [provider], in [place], to find the content that helps to answer. |
+| The search of official websites | When the assistant searches official websites, the words searched are sent to [AI model provider], which uses them for a web search. |
+| **Attachments** | You can attach files and images: the assistant reads them to answer and keeps them with the conversation. |
+| **Files to the team** | Files sent to a person of our team are read by our staff and kept with the conversation. |
+| **Voice input** | Your browser's own service recognizes the speech and may send the audio to its maker's servers (Chrome and Edge do). The assistant receives only the text. |
+| **Remember signed-in users across conversations** | The assistant remembers short facts that you share, for later conversations. You can see and delete them in the chat. |
+| Talking to a person | If you ask to talk to a person, our staff read the conversation. |
+| **Leave-a-contact form** | Our staff use the e-mail address or phone number you leave to reply to you. In the assistant it is deleted with the conversation. |
+| **Replies by e-mail** to people who leave an address (**on by default**; turned off under **Settings**) | If you leave an e-mail address, our staff may reply by e-mail. The address and the reply go through the mail service [provider]; the e-mail sent is not deleted with the conversation. |
+| A webhook, for example to your help desk | Requests for a person, with the conversation, the contact you leave and, if you are signed in, your name and e-mail address, also reach [name of the system], which keeps them for [period]. [If you also send the events about answers, messages, ratings or guardrails: The same system also receives the questions and answers.] [If you send other events: say which data.] |
+| Actions and MCP servers | To answer about [subject, for example the status of an order], the assistant sends [name of the system] the data it needs, such as [for example the order number]. [If the action is for signed-in users only: The system also receives your user identifier, e-mail address, name and groups.] |
+| The **Telegram**, **WhatsApp**, **Messenger** and **Instagram** channels | If you write from [service], you use a platform of [Telegram / Meta], which receives every message and keeps it by its own terms. |
+| WhatsApp through a partner's gateway | WhatsApp messages also go through [name of the partner], which receives the text and the number and name of the person writing. |
+| Off-site backups | Backup copies are kept by [provider], in [place], for [period]. |
+
+### Template
+
+Replace the parts in square brackets and adapt the text to your organization.
 
 > **Virtual assistant**
 >
 > On this site you can use a virtual assistant based on artificial intelligence, which answers using the content published on the site. Its answers are generated automatically and may contain errors: check important information on the pages it cites.
 >
-> **Data processed.** The text of your questions and of the answers, the address of the page you are writing from, and a random identifier saved in your browser [if you are signed in: your user identifier]. [If enabled: the files and images you attach.] Do not enter personal data you do not need, and in particular no health information, passwords or payment details. Some data, such as e-mail addresses and phone numbers, is hidden automatically.
+> **Data processed.** The text of your questions and of the answers, the address of the page you are writing from, and a random identifier saved in your browser [if you are signed in: your user identifier]. [If enabled: the files and images you attach.] Do not enter personal data you do not need, and in particular no health information, passwords or payment details. [If masking is on: some data, such as e-mail addresses and phone numbers, is hidden automatically.]
 >
 > **Purpose and legal basis.** To answer your questions and improve the service [legal basis, for example: performance of a task in the public interest / our legitimate interest in offering an information service].
 >
-> **Recipients.** Your questions are processed by [AI model provider], which acts as a processor on our behalf [where it processes data; for transfers outside the European Economic Area, the safeguards in place]. [If you ask to talk to a person: our staff read the conversation.]
+> **Recipients.** Your questions are processed by the providers of the AI models, which act as processors on our behalf: [name of each connected provider, reserve ones included, and where it processes data; for transfers outside the European Economic Area, the safeguards in place]. [If you ask to talk to a person: our staff read the conversation.]
 >
 > **Retention.** Conversations are kept for [number] days and then deleted automatically.
 >
 > **Your browser.** The assistant uses no cookies. It keeps in your browser's local storage a random identifier, the reference to your conversation and a few settings needed for it to work (for example the language you chose and whether you confirmed reading this notice). [On shared computers they are deleted when you close the tab.]
 >
-> **Your rights.** You can delete a conversation from the assistant at any time. To access or erase your data, or for any other right under the GDPR, contact [controller's contact] or our data protection officer at [DPO contact]. You can also lodge a complaint with [supervisory authority].
+> **Your rights.** [If the conversation history is on: you can delete a conversation from the assistant at any time.] To access or erase your data, or for any other right under the GDPR, contact [contact details of the controller and, if appointed, of the data protection officer]. You can also lodge a complaint with [supervisory authority].

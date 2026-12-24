@@ -5,12 +5,16 @@
  */
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
-import { styleOf, type AssistantRow, type ConversationRow } from "../db/store.js";
+import { answerLanguagesOf, styleOf, type AssistantRow, type ConversationRow } from "../db/store.js";
+import { chooseLanguage, englishName } from "../i18n/answerLanguages.js";
+import { listedLanguages, withoutServerLines } from "./runLanguage.js";
 import { retrieve } from "../knowledge/retrieve.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { latestLanguage, messages as texts } from "../i18n/messages.js";
 import { assistantForms, teamAddress } from "../inbox/greeting.js";
+import { cutAfterSteps, interruptedNote, type ToolLogEntry } from "./steps.js";
 import { visitorTurns } from "./visitorText.js";
+import { sourceUrl } from "./prompt.js";
 import { voiceProblems, withoutWrongVoice } from "./draftVoice.js";
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -60,12 +64,14 @@ export async function draftReply(
   const a = p.assistant;
   const operator = texts(p.operatorLocale);
   if (!models.hasLanguageModel(a.model_alias)) throw new DraftUnavailable(operator.draftNeedsModel, "no_model");
-  const rows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null }[]>`
-    SELECT role, content, author_name FROM messages
-    WHERE tenant_id = ${p.conversation.tenant_id} AND conversation_id = ${p.conversation.id} AND status = 'complete'
+  // An answer cut short after it did something elsewhere is there as what it did (1.0.59), so that the draft neither
+  // promises it again nor says that it was not done.
+  const rows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; cut: ToolLogEntry[] | null }[]>`
+    SELECT role, content, author_name, CASE WHEN status <> 'complete' THEN tool_calls END AS cut FROM messages
+    WHERE tenant_id = ${p.conversation.tenant_id} AND conversation_id = ${p.conversation.id} AND (status = 'complete' OR ${cutAfterSteps(sql)})
     ORDER BY created_at DESC, id DESC LIMIT 30`;
   // What the model sees of what people wrote (the visitor, the team): masked when the assistant masks personal data.
-  const messages = visitorTurns(p.assistant, rows.reverse());
+  const messages = visitorTurns(p.assistant, rows.reverse().map((m) => (m.cut ? { ...m, content: interruptedNote(m.cut) } : m)));
   const visitor = messages.filter((m) => m.role === "user");
   if (!visitor.length) throw new DraftUnavailable(operator.draftNoVisitor, "no_visitor_message");
   // The team wrote last: a new draft would answer the same message again, unless a follow-up is asked for.
@@ -73,12 +79,16 @@ export async function draftReply(
   const teamLast = !!last && last.role !== "user" && !!last.author_name;
   if (teamLast && !p.followUp) throw new DraftUnavailable(operator.draftNothingNew, "no_new_visitor_message");
   // The draft (and its placeholders) is in the conversation's language.
-  const [where] = await sql<{ locale: string | null; default_locale: string | null }[]>`
+  // A widget that answers only in its listed languages (1.0.47): the draft is in the one chosen for the conversation.
+  const [where] = await sql<{ locale: string | null; default_locale: string | null; widget_id: string | null; answer_languages: string[] | null }[]>`
     SELECT (SELECT r.context->>'locale' FROM runs r WHERE r.conversation_id = c.id ORDER BY r.created_at DESC LIMIT 1) AS locale,
-      w.default_locale
+      w.default_locale, w.id AS widget_id, w.answer_languages
     FROM conversations c LEFT JOIN widgets w ON w.id = c.widget_id
     WHERE c.tenant_id = ${p.conversation.tenant_id} AND c.id = ${p.conversation.id}`;
-  const language = latestLanguage(visitor.slice(-3).map((m) => m.content).reverse(), where?.locale, where?.default_locale);
+  const newestFirst = visitor.slice(-3).map((m) => m.content).reverse();
+  const policy = where?.widget_id ? answerLanguagesOf({ id: where.widget_id, answer_languages: where.answer_languages, source_language_note: false }) : null;
+  const listed = listedLanguages(policy) ? chooseLanguage(policy, newestFirst, { page: where?.locale, session: where?.default_locale }) : null;
+  const language = listed ? listed.conversation : latestLanguage(newestFirst, where?.locale, where?.default_locale);
   // The team's one form of address (tu or Lei), as its greeting and quick replies: the transcript may hold the AI's other one.
   const address = teamAddress(await assistantForms(sql, p.conversation.tenant_id), language);
 
@@ -95,7 +105,9 @@ export async function draftReply(
 
   const style = styleOf(a);
   const who = (m: (typeof messages)[number]) => (m.role === "user" ? "Visitor" : m.author_name ? `Team (${m.author_name})` : "Assistant (AI)");
-  const transcript = messages.map((m) => `${who(m)}: ${clip(m.content, 1500)}`).join("\n\n");
+  // The AI's answers without the lines the server added to them (the language note, «Official text in …»).
+  const said = (m: (typeof messages)[number]) => (m.role === "assistant" && !m.author_name ? withoutServerLines(m.content) : m.content);
+  const transcript = messages.map((m) => `${who(m)}: ${clip(said(m), 1500)}`).join("\n\n");
   const docs = passages
     .map((d, i) => `<document index="${i + 1}" title="${d.title.replace(/"/g, "'")}"${d.verified ? ' verified="true"' : ""}>\n${clip(d.content, 1500)}\n</document>`)
     .join("\n");
@@ -103,7 +115,7 @@ export async function draftReply(
   // their facts, policies and tone apply, never the name or the identity they give it.
   const system =
     "You draft a reply that a person on a support team will review, edit and send to a website visitor. You write as that person, " +
-    "a human member of the organisation's team, in the first person, in the language of the visitor's latest message, as plain text: " +
+    `a human member of the organisation's team, in the first person, ${listed ? `in ${englishName(listed.code)}` : "in the language of the visitor's latest message"}, as plain text: ` +
     "short paragraphs or a short list, no headings. " +
     `Never say or suggest that you are an AI, a bot, a virtual or digital assistant, or the assistant${a.name ? ` called ${JSON.stringify(a.name)}` : ""}; ` +
     "never introduce yourself; the visitor already sees the person's name. " +
@@ -141,5 +153,5 @@ export async function draftReply(
   if (out && voiceProblems(out, a.name).length) ({ text: out, removed } = withoutWrongVoice(out, a.name));
   if (!out) throw new DraftUnavailable(operator.draftFailed, "draft_failed", true);
   const draft = out.trim();
-  return { draft, sources: passages.map((d) => ({ title: d.title, url: d.url })), toFill: partsToFill(draft), ...(removed ? { removed } : {}) };
+  return { draft, sources: passages.map((d) => ({ title: d.title, url: sourceUrl(d) })), toFill: partsToFill(draft), ...(removed ? { removed } : {}) };
 }

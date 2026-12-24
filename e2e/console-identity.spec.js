@@ -6,7 +6,7 @@
 // typed stays until it is saved.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { adminKeyForm, allowConsoleError, expect, seed, test, title, withTestDatabase } from "./helpers.js";
+import { adminKeyForm, allowConsoleError, expect, fromSources, seed, test, title, withTestDatabase } from "./helpers.js";
 
 const WAITING = /\/v1\/admin\/conversations\?handoff=waiting/;
 const count = (page) => page.locator('.nav [data-view="inbox"] .nav-count [aria-hidden="true"]');
@@ -23,7 +23,10 @@ async function otherOrganization() {
   return { tenantId: tenant.id, key };
 }
 
-test.afterEach(async () => {
+test.afterEach(async ({ page }) => {
+  // The console still open reads the waiting count on its own: closed first, so no read is refused (403, an error in
+  // its console) once its organization is suspended.
+  await page.close();
   const { deleteTenant } = await tenants();
   await withTestDatabase(async (sql) => {
     for (const id of made.splice(0)) {
@@ -96,6 +99,7 @@ test("an answer asked for before Sign out does not show for whoever signs in nex
 });
 
 test("the quick replies kept for whoever signed out do not show for whoever signs in next", async ({ page, request }) => {
+  await fromSources(page);
   const a = seed().adminKey;
   const b = await otherOrganization();
   const name = `First organization's reply ${Date.now()}`;
@@ -217,6 +221,7 @@ test("Go to the sign-in page from Sign in again cancels what the page still wait
 });
 
 test("Sign in again closed with Esc comes back at the next Create, and what was typed stays until it is saved", async ({ page, request }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of 401/);
   const seedKey = { authorization: `Bearer ${seed().adminKey}` };
   const res = await request.post("/v1/admin/keys", { headers: seedKey, data: { name: "Revoked while a form is open" } });
@@ -232,12 +237,20 @@ test("Sign in again closed with Esc comes back at the next Create, and what was 
   await form.getByRole("textbox", { name: /^Name\b/ }).first().fill(typed);
 
   // The key is revoked while the form is open: each Create asks to sign in again, also after the dialog was closed.
+  // Until the first «Sign in again», the waiting count read in the background (the console reads it again once the
+  // inbox's stream opens, and at each change) answers as before: the first one comes from Create, not from a read that
+  // found the ended session first, which the console meets the same way.
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
   const again = page.getByRole("dialog", { name: "Sign in again" });
   for (let i = 0; i < 2; i++) {
     await form.getByRole("button", { name: "Create" }).click();
     await expect(again, `Sign in again at Create ${i + 1}`).toBeVisible();
+    if (i === 0) await page.unroute(WAITING);
     await page.keyboard.press("Escape");
+    await expect(again).toHaveCount(0);
+    // A check in the background meanwhile (the waiting count) does not ask again: only the next step does.
+    await page.evaluate(() => import("/admin/lib/waiting.js").then((w) => w.checkWaitingNow()));
     await expect(again).toHaveCount(0);
     await expect(form.getByRole("textbox", { name: /^Name\b/ }).first()).toHaveValue(typed);
   }
@@ -256,6 +269,7 @@ test("Sign in again closed with Esc comes back at the next Create, and what was 
 });
 
 test("Sign in again with another organization's key over a form with something typed starts afresh for it: the draft is not kept for it", async ({ page, request }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of 401/);
   const seedKey = { authorization: `Bearer ${seed().adminKey}` };
   const res = await request.post("/v1/admin/keys", { headers: seedKey, data: { name: "Revoked, then another organization" } });
@@ -275,9 +289,14 @@ test("Sign in again with another organization's key over a form with something t
   const form = page.getByRole("dialog", { name: "New assistant" });
   await form.getByRole("textbox", { name: /^Name\b/ }).first().fill("Typed by the one before");
 
+  // As in the test above: until the first «Sign in again», the waiting count read in the background answers as before,
+  // so the first one comes from Create, not from that read finding the ended session first.
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
   await form.getByRole("button", { name: "Create" }).click();
   const again = page.getByRole("dialog", { name: "Sign in again" });
+  await expect(again).toBeVisible();
+  await page.unroute(WAITING);
   await again.locator('input[name="adminKey"]').fill(b.key);
   await again.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(again).toHaveCount(0);
@@ -298,11 +317,14 @@ test("after Sign in again was closed, a page of the menu asks again instead of d
   await page.evaluate(() => (location.hash = "#/assistants"));
   await expect(title(page)).toHaveText(/Assistants/);
 
-  // The key is revoked: the next page asks to sign in again, and Esc closes the dialog.
+  // The key is revoked: the next page asks to sign in again, and Esc closes the dialog. Until then the waiting count read
+  // in the background answers as before, so the first «Sign in again» comes from the menu (see the tests above).
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await page.locator('.nav [data-view="widgets"]').click();
   await expect(again).toBeVisible();
+  await page.unroute(WAITING);
   await page.keyboard.press("Escape");
   await expect(again).toHaveCount(0);
 

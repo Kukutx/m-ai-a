@@ -24,11 +24,15 @@ export interface EndpointFamily {
   nonEuPattern?: string;
   /**
    * The model id may route a call elsewhere (an inference profile such as `eu.` or `global.`): group 1 of `pattern` is the
-   * profile; a profile listed in `eu` keeps the address's answer when that is `eu` (else `unknown`), any other is `non_eu`.
-   * A model id matching `unsaid` routes where its id does not say: `unknown`, or `non_eu` from an address outside the EU.
+   * profile; a profile listed in `eu` keeps the address's answer (from London or Zurich, AWS's EU profiles also route
+   * there), any other is `non_eu`. A model id matching `unsaid` routes where its id does not say: `unknown`, or `non_eu`
+   * from an address outside the EU.
    */
   modelProfile?: { pattern: string; eu: string[]; unsaid?: string };
 }
+
+/** The family of AWS Bedrock's own endpoints, which also serve Claude's Messages API (without Anthropic's web search tool). */
+export const AWS_BEDROCK = "AWS Bedrock";
 
 export const ENDPOINT_FAMILIES: EndpointFamily[] = [
   { family: "OpenAI", hosts: ["api.openai.com"], region: "non_eu" },
@@ -38,7 +42,7 @@ export const ENDPOINT_FAMILIES: EndpointFamily[] = [
   {
     // bedrock-runtime(-fips) and bedrock-mantle in a region, directly or through a VPC endpoint. Other hosts, even named
     // bedrock (an agent runtime, a load balancer, a bucket), may forward anywhere.
-    family: "AWS Bedrock",
+    family: AWS_BEDROCK,
     hostPattern: "^(?:vpce-[a-z0-9-]+\\.)?bedrock-(?:runtime(?:-fips)?|mantle)\\.([a-z]{2,4}(?:-[a-z]+)+-\\d+)\\.(?:amazonaws\\.com|vpce\\.amazonaws\\.com|api\\.aws)$",
     // London (eu-west-2) and Zurich (eu-central-2) are outside the EU.
     eu: ["eu-central-1", "eu-west-1", "eu-west-3", "eu-north-1", "eu-south-1", "eu-south-2"],

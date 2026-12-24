@@ -3,18 +3,39 @@ import { EventEmitter } from "node:events";
 import type { ConversationEvent, ConversationEventType, RunEvent, RunEventType } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 
+/**
+ * A conversation event as stored: `id` is the table's number, counted for the whole installation. Streams send it as
+ * the event's own id of the organization instead (lib/streamIds.ts).
+ */
+export type StoredConversationEvent = {
+  [T in ConversationEventType]: Omit<Extract<ConversationEvent, { type: T }>, "id"> & { id: number };
+}[ConversationEventType];
+
 const CHANNEL = "ga_run_events";
 const CONV_CHANNEL = "ga_conversation_events";
+const GONE_CHANNEL = "ga_conversations_gone";
 /** Emitted when the notification connection is (re)established: notifications may have been missed. */
 const RESYNC = Symbol("resync");
 /** Local event for every conversation event, of any conversation (channels follow the conversations they carry). */
 const ANY_CONVERSATION = Symbol("any-conversation");
+/** Local event for a conversation deleted. */
+const GONE = Symbol("gone");
+/** Conversations deleted named in one notification at most (Postgres caps payloads at 8000 bytes). */
+const GONE_BATCH = 40;
 /** Local event for a run whose answer is complete or that ended (channels send the answer). */
 const ANSWER_DONE = Symbol("answer-done");
 /** Most announcements sent in one statement. */
 const ANNOUNCE_BATCH = 500;
 /** Longest wait for the last announcements when the server stops. */
 const FLUSH_MAX_MS = 5000;
+
+/** A conversation deleted: `request`, whether someone had asked for a person in it. */
+export interface GoneConversation {
+  id: string;
+  tenantId: string;
+  widgetId: string;
+  request: boolean;
+}
 
 export type RunEventData<T extends RunEventType> = Extract<RunEvent, { type: T }>["data"];
 /** Appends the next event of a run in progress. */
@@ -73,6 +94,7 @@ export class RunEventBus {
     this.listening ??= Promise.all([
       this.sql.listen(CHANNEL, (payload) => this.received(payload), () => this.local.emit(RESYNC)),
       this.sql.listen(CONV_CHANNEL, (payload) => this.conversationHeard(payload)),
+      this.sql.listen(GONE_CHANNEL, (payload) => this.goneHeard(payload)),
     ]);
     await this.listening;
   }
@@ -180,10 +202,12 @@ export class RunEventBus {
   /**
    * Append after the run's last stored event: for the reaper, and for a run's final event after
    * a failed append. Retries when another writer took the same number. Returns the event's seq.
+   * `once`: not when the run has an event of this type already, also one another writer stores meanwhile.
    */
-  async appendNext<T extends RunEventType>(runId: string, type: T, data: RunEventData<T>): Promise<number> {
+  async appendNext<T extends RunEventType>(runId: string, type: T, data: RunEventData<T>, once = false): Promise<number> {
     for (let attempt = 1; ; attempt++) {
-      const [r] = await this.sql<{ max: number | null }[]>`SELECT max(seq) AS max FROM run_events WHERE run_id = ${runId}`;
+      const [r] = await this.sql<{ max: number | null; there: boolean | null }[]>`SELECT max(seq) AS max, bool_or(type = ${type}) AS there FROM run_events WHERE run_id = ${runId}`;
+      if (once && r?.there) return r.max!;
       const seq = (r?.max ?? 0) + 1;
       try {
         await this.append(runId, seq, type, data as never);
@@ -270,11 +294,11 @@ export class RunEventBus {
     return Number(row!.id);
   }
 
-  async conversationSince(conversationId: string, afterId: number): Promise<ConversationEvent[]> {
+  async conversationSince(conversationId: string, afterId: number): Promise<StoredConversationEvent[]> {
     const rows = await this.sql<{ id: string; type: string; data: unknown; created_at: Date }[]>`
       SELECT id, type, data, created_at FROM conversation_events
       WHERE conversation_id = ${conversationId} AND id > ${afterId} ORDER BY id LIMIT 200`;
-    return rows.map((r) => ({ id: Number(r.id), conversationId, type: r.type, data: r.data, ts: r.created_at.toISOString() }) as ConversationEvent);
+    return rows.map((r) => ({ id: Number(r.id), conversationId, type: r.type, data: r.data, ts: r.created_at.toISOString() }) as StoredConversationEvent);
   }
 
   /** Id of the newest event, so a new subscriber starts from "now". */
@@ -286,6 +310,32 @@ export class RunEventBus {
   private conversationHeard(conversationId: string): void {
     this.local.emit(`conv:${conversationId}`);
     this.local.emit(ANY_CONVERSATION, conversationId);
+  }
+
+  /**
+   * Conversations just deleted (once committed): their events went with them, so the inbox's streams hear of them here
+   * (1.0.58). Nothing is stored, and a failure is nobody's error: a page that did not hear reads its list again anyway.
+   */
+  async conversationsGone(gone: GoneConversation[]): Promise<void> {
+    for (const g of gone) this.local.emit(GONE, g);
+    for (let i = 0; i < gone.length; i += GONE_BATCH) {
+      const payload = JSON.stringify({ i: this.instanceId, c: gone.slice(i, i + GONE_BATCH) });
+      await this.sql`SELECT pg_notify(${GONE_CHANNEL}, ${payload})`.catch(() => {});
+    }
+  }
+
+  private goneHeard(payload: string): void {
+    try {
+      const m = JSON.parse(payload) as { i: string; c: GoneConversation[] };
+      if (m.i !== this.instanceId) for (const g of m.c) this.local.emit(GONE, g);
+    } catch {
+      // Not one of ours.
+    }
+  }
+
+  onConversationsGone(fn: (gone: GoneConversation) => void): () => void {
+    this.local.on(GONE, fn);
+    return () => this.local.off(GONE, fn);
   }
 
   /** Every conversation event, on this instance or another (this instance's own may come twice: here and its echo). */

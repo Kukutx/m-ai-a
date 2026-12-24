@@ -7,7 +7,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { auditAction, purgeAudit, redactForAudit } from "../src/lib/audit.js";
+import { auditAction, auditSubjectKey, purgeAudit, redactForAudit, subjectRef } from "../src/lib/audit.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -31,6 +31,29 @@ describe("audit naming and redaction", () => {
     expect(a("POST", "/v1/admin/assistants/preview")).toEqual({ action: "assistants.preview", targetType: "assistants", targetParam: null });
     expect(a("GET", "/v1/admin/widgets/:id")).toBeNull();
     expect(a("POST", "/v1/sessions")).toBeNull();
+  });
+
+  it("leaves out of the log only these admin requests that are not reads", async () => {
+    const cfg = loadConfig({ SECRET_KEY: "x".repeat(32), LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+    const s = createServices(cfg, { log: createLogger("silent"), models: new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }) });
+    try {
+      const unaudited = new Set<string>();
+      for (const r of createApp(s).routes) {
+        if (!r.path.startsWith("/v1/admin/") || r.method === "ALL" || r.method === "GET") continue;
+        if (!auditAction(r.method, r.path)) unaudited.add(`${r.method} ${r.path}`);
+      }
+      expect([...unaudited].sort()).toEqual(
+        [
+          "POST /v1/admin/help/search",
+          "POST /v1/admin/me/reads",
+          "POST /v1/admin/me/whats-new/seen",
+          "POST /v1/admin/session/confirm",
+          "POST /v1/admin/session/keep-alive",
+        ].sort(),
+      );
+    } finally {
+      await s.sql.end({ timeout: 1 });
+    }
   });
 
   it("redacts secrets and shortens long values", () => {
@@ -161,10 +184,30 @@ describe.skipIf(!DB)("audit log (postgres)", () => {
     expect((await admin("GET", "/audit-log?limit=1")).items[0]).toMatchObject({ action: "keys.create", target: { id: k.apiKey.id } });
     await admin("DELETE", `/keys/${k.apiKey.id}`, undefined, 204);
     const recent = (await admin("GET", "/audit-log?limit=4")).items.map((e: { action: string; target: { id: string } }) => `${e.action}:${e.target.id}`);
-    expect(recent).toEqual([`keys.revoke:${k.apiKey.id}`, `keys.create:${k.apiKey.id}`, "subjects.erase:user-42", "conversations.export:null"]);
+    // An erased person is named by a keyed hash of their id, and found by the id.
+    const erased = subjectRef(auditSubjectKey("test-secret-key-0123456789abcdefghijkl"), tenantId, "user-42");
+    expect(recent).toEqual([`keys.revoke:${k.apiKey.id}`, `keys.create:${k.apiKey.id}`, `subjects.erase:${erased}`, "conversations.export:null"]);
+    expect((await admin("GET", "/audit-log?targetId=user-42")).items.map((e: { action: string }) => e.action)).toEqual(["subjects.erase"]);
 
     await sql`UPDATE audit_log SET at = now() - interval '500 days' WHERE action = 'webhooks.create'`;
     expect(await purgeAudit(sql, 400)).toBe(1);
     expect(await purgeAudit(sql, 0)).toBe(0);
+  });
+
+  it("records an export under its own route, though its path also matches /conversations/:id", async () => {
+    // GET /v1/admin/conversations/:id is registered after the export, so both match the export's path.
+    const gets = app.routes.filter((r) => r.method === "GET").map((r) => r.path);
+    expect(gets.indexOf("/v1/admin/conversations/export")).toBeGreaterThan(-1);
+    expect(gets.indexOf("/v1/admin/conversations/:id")).toBeGreaterThan(gets.indexOf("/v1/admin/conversations/export"));
+    const res = await app.request("/v1/admin/conversations/export?days=1", { headers: { authorization: `Bearer ${adminKey}`, "x-request-id": "req-export" } });
+    expect(res.status).toBe(200);
+    await res.text();
+    expect((await admin("GET", "/audit-log?limit=1")).items[0]).toMatchObject({
+      action: "conversations.export",
+      method: "GET",
+      route: "/v1/admin/conversations/export",
+      target: { type: "conversations", id: null },
+      requestId: "req-export",
+    });
   });
 });

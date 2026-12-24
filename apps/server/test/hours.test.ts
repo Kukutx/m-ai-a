@@ -145,10 +145,10 @@ describe("texts", () => {
     expect(closedText(own, s, "en", "en", n)).toEqual({ message: "Office closed." });
     expect(closedText(own, s, "it", "it", n)).toEqual({ message: "Ufficio chiuso. Scrivete a urp@comune.example." });
   });
-  it("recordedText: replies from the opening; none without one", () => {
+  it("recordedText: when the team is back, with no reply promised at that time; none without an opening", () => {
     const n = now("2026-12-18T15:00:00Z");
     expect(recordedText(h, hoursStatus(h, n), "it", n)).toBe(
-      "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da lunedì alle 9:00.",
+      "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna lunedì alle 9:00: la risposta arriverà qui.",
     );
     expect(recordedText(h, { open: false, opensAt: null, closesAt: null }, "it", n)).toBeNull();
   });

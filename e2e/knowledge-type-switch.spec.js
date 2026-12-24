@@ -28,7 +28,7 @@ test("a malformed address of another type does not block Add, and comes back wit
     await type.selectOption("answers");
     await add.getByLabel(/^Name/).fill(name);
     await add.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: `${name} · verified answers` })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `Verified answers: ${name}` })).toBeVisible();
   } finally {
     const sources = await (await page.request.get("/v1/admin/sources", { headers: headers() })).json();
     for (const s of sources.filter((x) => x.name === name)) await page.request.delete(`/v1/admin/sources/${s.id}`, { headers: headers() });
@@ -68,7 +68,7 @@ test("a page limit left empty or too high for a website does not block a type wi
     await add.getByLabel("Type").selectOption("answers");
     await add.getByLabel(/^Name/).fill(answers);
     await add.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: `${answers} · verified answers` })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `Verified answers: ${answers}` })).toBeVisible();
   } finally {
     await removeNamed(page, manual);
     await removeNamed(page, answers);
@@ -102,6 +102,30 @@ test("a description typed for another type is not saved with a feed, and comes b
     expect(sources.find((s) => s.name === name)?.description ?? null).toBeNull();
   } finally {
     await removeNamed(page, name);
+  }
+});
+
+test("editing a feed leaves a description it holds as it is, not sent from a field it does not show", async ({ page }) => {
+  const name = `Feed edit e2e ${Date.now()}`;
+  const held = "Saved with the feed before the editor stopped sending it.";
+  const res = await page.request.post("/v1/admin/sources", { headers: headers(), data: { name, type: "suggestions", url: "https://feed.example.invalid/most-searched", description: held } });
+  expect(res.ok(), await res.text()).toBe(true);
+  const feed = await res.json();
+  try {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await page.locator("main tbody tr").filter({ has: page.getByText(name, { exact: true }) }).getByRole("button", { name: "Edit", exact: true }).click();
+    const edit = page.getByRole("dialog", { name: `Edit ${name}` });
+    await expect(edit.getByRole("textbox", { name: "Description (optional)" })).toHaveCount(0);
+    await edit.getByLabel(/^Name/).fill(`${name} (edited)`);
+    const sent = page.waitForRequest((r) => r.method() === "PATCH" && new URL(r.url()).pathname === `/v1/admin/sources/${feed.id}`);
+    await edit.getByRole("button", { name: "Save", exact: true }).click();
+    expect(Object.keys((await sent).postDataJSON())).not.toContain("description");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    const after = await (await page.request.get(`/v1/admin/sources/${feed.id}`, { headers: headers() })).json();
+    expect(after).toMatchObject({ name: `${name} (edited)`, description: held });
+  } finally {
+    await page.request.delete(`/v1/admin/sources/${feed.id}`, { headers: headers() });
   }
 });
 

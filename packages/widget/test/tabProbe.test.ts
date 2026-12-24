@@ -62,6 +62,22 @@ describe("tabProbe (1.0.50)", () => {
     }
   });
 
+  it("a tab that asks for a person says so to the others with the conversation id alone; it hears nothing itself (1.0.56)", async () => {
+    const seen: unknown[] = [];
+    channel("m-ai-a:wgt_1:tabs").onmessage = (e: MessageEvent) => void seen.push(e.data);
+    const heard = { here: vi.fn(), there: vi.fn(), widget: vi.fn() };
+    const here = probe("m-ai-a:wgt_1:tabs", () => null, heard.here);
+    probe("m-ai-a:wgt_1:tabs", () => null, heard.there);
+    probe("m-ai-a:wgt_2:tabs", () => null, heard.widget);
+    here.asks("conv_1");
+    here.asks(null);
+    await wait(20);
+    expect(seen).toEqual([{ p: "conv_1" }, { p: null }]);
+    expect(heard.there.mock.calls).toEqual([["conv_1"]]);
+    expect(heard.here).not.toHaveBeenCalled();
+    expect(heard.widget).not.toHaveBeenCalled();
+  });
+
   it("no answer in time: false, within PROBE_MS (at most 200 ms); a late answer does not count", async () => {
     expect(PROBE_MS).toBeLessThanOrEqual(200);
     const asker = probe("m-ai-a:wgt_1:tabs", () => null);
@@ -97,6 +113,26 @@ describe("tabProbe (1.0.50)", () => {
     const start = Date.now();
     expect(await probe("m-ai-a:wgt_1:tabs", () => "conv_1").shownElsewhere("conv_1")).toBe(false);
     expect(Date.now() - start).toBeLessThan(PROBE_MS);
+  });
+
+  it("a question taken in another tab: heard for the conversation on screen here, and by nothing else (1.0.59)", async () => {
+    const added = vi.fn();
+    const asked = vi.fn();
+    let shown: string | null = "conv_1";
+    probe("m-ai-a:wgt_1:tabs", () => shown, asked, added);
+    const other = probe("m-ai-a:wgt_1:tabs", () => null);
+    other.adds("conv_2");
+    other.adds(null);
+    await wait(50);
+    expect(added).not.toHaveBeenCalled();
+    other.adds("conv_1");
+    await vi.waitFor(() => expect(added).toHaveBeenCalledOnce());
+    shown = null;
+    other.adds("conv_1");
+    other.adds(null);
+    await wait(50);
+    expect(added).toHaveBeenCalledOnce();
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("closed: it no longer answers", async () => {

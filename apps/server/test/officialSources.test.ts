@@ -21,13 +21,14 @@ import { FetchBlockedError, type FetchedDocument } from "../src/knowledge/safeFe
 import { createLogger } from "../src/lib/log.js";
 import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import { WebSearchFailed, type ChatChunk, type ChatModel, type ChatRequest, type SourcePassage, type WebResult, type WebSearchRequest } from "../src/models/types.js";
-import { countryOfDomains, OFFICIAL_TOOL, officialNote, officialSearch, officialSearchAlias, officialToolDef, searchWords, takeOfficialSearch } from "../src/runs/officialSearch.js";
+import { ModelError, WebSearchFailed, type ChatChunk, type ChatModel, type ChatRequest, type SourcePassage, type WebResult, type WebSearchRequest } from "../src/models/types.js";
+import { countryOfDomains, OFFICIAL_CITE, OFFICIAL_LINK, OFFICIAL_TOOL, officialNote, officialSearch, officialSearchAlias, officialToolDef, searchWords, takeOfficialSearch } from "../src/runs/officialSearch.js";
+import { lawNote } from "../src/runs/lawArticles.js";
 import { metrics } from "../src/lib/metrics.js";
 import { messages } from "../src/i18n/messages.js";
-import { buildSystemPrompt, sourcesBlock, toCitation } from "../src/runs/prompt.js";
+import { buildSystemPrompt, OWN_PART_ONLY, sourcesBlock, toCitation } from "../src/runs/prompt.js";
 import { createServices } from "../src/services.js";
-import { contexts as readinessContexts } from "../src/readiness/readiness.js";
+import { officialSearchState, contexts as readinessContexts } from "../src/readiness/readiness.js";
 import { refusedDomains } from "../src/assistants/refs.js";
 
 const CIE_URL = "https://www.interno.gov.it/it/temi/cittadinanza-e-altri-diritti-civili/carta-identita-elettronica";
@@ -297,6 +298,20 @@ describe("the passages of the pages found", () => {
     expect(none).toEqual([]);
   });
 
+  it("ends with a stopped answer while it compares the passages of a very long page", async () => {
+    const [broken, long] = ["https://www.interno.gov.it/broken", "https://www.interno.gov.it/registro"];
+    const text = Array.from({ length: 20_000 }, (_, i) => `# Voce ${i}\n\nCosto della carta d'identità elettronica: voce ${i} del registro.`).join("\n\n");
+    const doc = { ...page(long, text), contentType: "text/plain; charset=utf-8" };
+    const { read } = fakeReader({ [broken]: new Error("timeout"), [long]: doc });
+    const results = [{ url: broken, title: "a" }, { url: long, title: "Registro" }];
+    const query = "costo carta d'identità elettronica";
+    expect(await officialPassages(results, query, { domains, signal, read })).toHaveLength(OFFICIAL_LIMITS.perPage);
+    // Stopped in the first turn others have after the first page: both are read by then.
+    const stop = new AbortController();
+    const why = new Error("stopped");
+    await expect(officialPassages(results, query, { domains, signal: stop.signal, read, onSkip: () => void setImmediate(() => stop.abort(why)) })).rejects.toBe(why);
+  });
+
   it("finds the answer in another language or other words with an embedding model", async () => {
     const en = "https://www.interno.gov.it/en/cie";
     const html = `<html><head><title>Release and renew</title></head><body><h2>Who can apply</h2><p>All Italian citizens can apply at any moment.</p>
@@ -417,6 +432,33 @@ describe("which models search", () => {
     expect(officialSearchAlias(models, "private", "fast")).toBeNull();
     expect(officialSearchAlias(models, "standard", "fast")).toBe("fast");
     expect(officialSearchAlias(models, "standard", "standard")).toBe("standard");
+  });
+
+  it("tells readiness that a model that searches is set up, also while it fails or is paused", async () => {
+    for (const circuit of [undefined, { failures: 1, cooldownMs: 60_000 }]) {
+      const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } }, circuit ? { circuit } : {});
+      const failing: ChatModel = {
+        ...searcher("cloud", false),
+        async *stream(): AsyncIterable<ChatChunk> {
+          throw new ModelError("the model server answered 500", true, 500);
+        },
+      };
+      models.register(failing, ["standard"]);
+      expect(officialSearchState(models.asConfigured(), "standard")).toBe("ready");
+      expect(await models.complete("standard", { system: "s", prompt: "p", maxOutputTokens: 5 })).toBeNull();
+      // The answers skip it until a call succeeds; readiness looks at what is set up.
+      expect(models.canWebSearch("standard"), JSON.stringify(circuit)).toBe(false);
+      expect(officialSearchState(models.asConfigured(), "standard"), JSON.stringify(circuit)).toBe("ready");
+    }
+  });
+
+  it("tells readiness when the assistant's data is kept private, and when no model searches", () => {
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [], private: [], fast: [] } });
+    models.register(searcher("cloud", false), ["standard"]);
+    models.register({ id: "plain", provider: "test", model: "plain", available: () => true, async *stream() {} } as ChatModel, ["fast"]);
+    expect(officialSearchState(models.asConfigured(), "private")).toBe("private");
+    expect(officialSearchState(models.asConfigured(), "standard")).toBe("ready");
+    expect(officialSearchState(models.asConfigured(), "fast")).toBe("no_search_model");
   });
 
   it("offers nothing without a model that searches", () => {
@@ -758,7 +800,7 @@ describe("how the model sees and cites them", () => {
     expect(def).toContain("when the sources (and search_knowledge, when you have it) answer it only in part or not at all");
     expect(def).toMatch(/typically the documents needed, the cost, the time it takes, the steps or who issues it\. Search for the missing part\./);
     expect(def).toContain("Do not use it when the sources already answer everything the question asks.");
-    expect(def).toContain("Never use it for this organization's own facts (its offices, opening hours, local services, events, people, local fees).");
+    expect(def).toContain("Never use it for this organization's own facts (its offices, opening hours, local services, events, people, local fees), nor when");
     expect(def).not.toMatch(/only when the sources .*do not answer/);
     const base = { assistantName: "Comune", instructions: "", groundedOnly: true };
     for (const search of [false, true]) {
@@ -767,7 +809,7 @@ describe("how the model sees and cites them", () => {
       expect(rule).toContain("call search_official_sources for the missing part before answering or saying you don't know");
       expect(rule).toContain("Keep this organization's own part (booking, offices, local fees and local steps) from its sources.");
       expect(rule).toContain("Do not call it when the sources already answer everything the question asks");
-      expect(rule).toContain("never for this organization's own facts (its offices, opening hours, local services, events, people)");
+      expect(rule).toContain("never for this organization's own facts (its offices, opening hours, local services, local fees, events, people), nor when");
       // «Not on this site» is said of the official part only, and the two fees are never one sum.
       expect(rule).toContain("for what you take from them, say that it is not on this organization's site");
       expect(rule).toContain("that sentence is not about what comes from this organization's own sources");
@@ -777,6 +819,48 @@ describe("how the model sees and cites them", () => {
     }
     expect(officialNote("it")).toContain("That sentence is about what you take from these passages only");
     expect(officialNote("it")).toContain("put the sentence before the part taken from these passages, not before the whole answer");
+  });
+
+  it("leaves to the organization's sources a question about only its own part of a national procedure", () => {
+    // «How much are the municipality's secretarial fees for the identity card?» asks for a local fee: no official
+    // website states it, though the card is national. Searched before: the rule's list of the organization's own facts
+    // had no local fees, and nothing said that a question about only its part of a national procedure is about them.
+    // The card's cost, documents, time and booking (asked whole) still open a search.
+    expect(OWN_PART_ONLY).toMatch(/^nor when the question asks only for a fee or charge this organization sets in a national procedure \(such as its secretarial fees for a document\): /);
+    // Only fees and charges: the identity card is booked on the Ministry's platform, which an official website states.
+    expect(OWN_PART_ONLY).not.toMatch(/booking|appointment|its office/);
+    expect(OWN_PART_ONLY).toContain("an official website cannot state it, so answer from the sources, and if they do not state it, say so and name the office to ask.");
+    expect(officialToolDef(["interno.gov.it"]).description).toContain(`(its offices, opening hours, local services, events, people, local fees), ${OWN_PART_ONLY} Write the query`);
+    const base = { assistantName: "Comune", instructions: "", groundedOnly: true };
+    for (const search of [false, true]) {
+      const rule = buildSystemPrompt({ ...base, tools: { search, handoff: false, actions: false, official: true } });
+      expect(rule).toContain(`never for this organization's own facts (its offices, opening hours, local services, local fees, events, people), ${OWN_PART_ONLY} Its passages carry official_site`);
+      // A partial answer of a national question still searches.
+      expect(rule).toContain("call search_official_sources for the missing part before answering");
+    }
+  });
+
+  it("links the page under its own name and cites its passages with their numbers", () => {
+    // Told «{link} the page's address as a Markdown link», answers wrote [https://…](https://…); told only «cite the
+    // passages as usual» after the clause, answers whose facts all came from an official website had no [n] at all.
+    for (const l of ["it", "en", "ro"]) {
+      const note = officialNote(l);
+      expect(note, l).toContain(`and {link} ${OFFICIAL_LINK}. ${OFFICIAL_CITE} `);
+      expect(note, l).not.toContain("the page's address as a Markdown link");
+    }
+    // Told to write the name in the answer's language, with an example, an Italian answer named an English page in
+    // Italian, and another copied the example: the passage's title, word for word, and no example to copy.
+    expect(OFFICIAL_LINK).toBe("a Markdown link to that page whose text is the passage's title attribute, word for word: never its address, nor a name of your own or a translation");
+    expect(officialNote("it")).not.toMatch(/e\.g\. \[[A-Z]/);
+    expect(OFFICIAL_CITE).toMatch(/^That sentence does not replace the citations: cite the passages you use with their index numbers \(e\.g\. \[12\]\), as for any source, /);
+    expect(OFFICIAL_CITE).toContain("every paragraph or list with facts from them carries the number of the passage they come from");
+    const rule = buildSystemPrompt({ assistantName: "Comune", instructions: "", groundedOnly: true, tools: { search: true, handoff: false, actions: false, official: true } });
+    expect(rule).toContain("with a link to the page under the page's name, in the words its result gives, and cite them with their numbers like any source (that sentence does not replace the numbers);");
+    expect(rule).not.toContain("with the page's link,");
+    // An article of a law the same way: its link under the act's and the article's name.
+    const law = lawNote("it", { site: "normattiva.it", authority: "published in the Gazzetta Ufficiale" });
+    expect(law).toContain("{link} a Markdown link to the article (its url) whose text names the act and the article as the passage's title gives them, never the address;");
+    expect(law).not.toContain("the article's link (its url) as a Markdown link");
   });
 });
 
@@ -948,6 +1032,9 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     // part is never one sum the organization did not state.
     expect(tool.role === "tool" && tool.results[0]!.content).toContain("in these words: «Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).»");
     expect(tool.role === "tool" && tool.results[0]!.content).toContain("never add them into one sum");
+    // In the organization's wording (1.0.55): a new organization is general, so no municipal example.
+    expect(tool.role === "tool" && tool.results[0]!.content).toContain("a part set by this organization");
+    expect(tool.role === "tool" && tool.results[0]!.content).not.toContain("municipality");
   });
 
   it("answers from a page of gov.it saved whole, whose names only public administrations can register", async () => {
@@ -1040,17 +1127,21 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     const tenantId = (await sql<{ id: string }[]>`SELECT id FROM tenants LIMIT 1`)[0]!.id;
     const deps = { sql, models: s.models, defaultRetentionDays: 0, warnDays: 30, evalPassPercent: 80 };
     const assistantOf = async () => (await readinessContexts(deps, tenantId, { widgetId }))[0]!.ctx.assistant;
+    const searchOf = async () => (await readinessContexts(deps, tenantId, { widgetId }))[0]!.ctx.officialSearch;
     for (const off of [{ enabled: false, domains: [] }, { enabled: false, domains: ["interno.gov.it"] }, { enabled: true, domains: [] }]) {
       await setOfficial(off);
       const a = await assistantOf();
       expect(Object.keys(a), JSON.stringify(off)).not.toContain("officialSources");
       expect(JSON.stringify(a)).not.toContain("officialSources");
+      // Nor is its readiness item worked out.
+      expect(await searchOf(), JSON.stringify(off)).toBeUndefined();
     }
     await setOfficial({ enabled: true, domains: ["interno.gov.it"] });
     expect((await assistantOf()).officialSources).toBe(true);
+    expect(await searchOf()).toBe("ready");
   });
 
-  it("opens the data-protection review again while it is on, and only then", async () => {
+  it("is covered by the data-protection review while it is on, and only then", async () => {
     await setOfficial({ enabled: false, domains: [] });
     const review = async () => (await admin("GET", `/widgets/${widgetId}/readiness`)).items.find((i: { id: string }) => i.id === "privacy_review");
     const shown = await review();
@@ -1058,11 +1149,12 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect((await review()).state).toBe("confirmed");
     // Websites listed while it is off change nothing.
     await setOfficial({ enabled: false, domains: ["interno.gov.it"] });
-    expect((await review()).state).toBe("confirmed");
+    expect(await review()).toMatchObject({ state: "confirmed", confirmation: { outdated: false } });
+    // On: what was reviewed has changed, and the list says so without asking again (1.0.57).
     await setOfficial({ enabled: true, domains: ["interno.gov.it"] });
-    expect(await review()).toMatchObject({ state: "todo", confirmation: { outdated: true } });
+    expect(await review()).toMatchObject({ state: "confirmed", later: true, confirmation: { outdated: true } });
     await setOfficial({ enabled: false, domains: ["interno.gov.it"] });
-    expect((await review()).state).toBe("confirmed");
+    expect(await review()).toMatchObject({ state: "confirmed", confirmation: { outdated: false } });
   });
 
   it("stops at the assistant's daily limit, across conversations", async () => {

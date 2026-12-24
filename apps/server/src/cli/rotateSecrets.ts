@@ -7,7 +7,8 @@ import { parseArgs } from "node:util";
 import { loadConfigOrExit } from "../config.js";
 import { createSql } from "../db/pool.js";
 import { deriveKey, keyring } from "../lib/crypto.js";
-import { rotateSecrets } from "../ops/rotateSecrets.js";
+import { erasuresKept } from "../channels/erasure.js";
+import { previousKeyAdvice, rotateSecrets } from "../ops/rotateSecrets.js";
 import { commandName } from "./command.js";
 
 const cmd = commandName("rotate-secrets");
@@ -40,14 +41,16 @@ const key = keyring(
 try {
   const report = await rotateSecrets(sql, key, { dryRun });
   for (const r of report) {
-    console.log(`${r.table}.${r.column}: ${r.total} stored, ${r.rotated} ${dryRun ? "to re-encrypt" : "re-encrypted"}${r.unreadable ? `, ${r.unreadable} UNREADABLE with the configured keys` : ""}`);
+    // Operator alerts (1.0.55): a value no key reads is not an error (the computer registers again on its own).
+    const lost = r.remade ? "not readable (made again when needed)" : "UNREADABLE with the configured keys";
+    console.log(`${r.table}.${r.column}: ${r.total} stored, ${r.rotated} ${dryRun ? "to re-encrypt" : "re-encrypted"}${r.unreadable ? `, ${r.unreadable} ${lost}` : ""}`);
   }
-  const unreadable = report.reduce((n, r) => n + r.unreadable, 0);
+  const unreadable = report.reduce((n, r) => n + (r.remade ? 0 : r.unreadable), 0);
   if (unreadable) {
     console.error("Some values could not be decrypted: add the key that wrote them to SECRET_KEY_PREVIOUS and run again.");
     process.exitCode = 2;
   } else if (!dryRun) {
-    console.log("Done. Every stored secret now uses SECRET_KEY. Remove SECRET_KEY_PREVIOUS once sessions signed with it have expired.");
+    console.log(`Done. Every stored secret now uses SECRET_KEY. ${previousKeyAdvice(await erasuresKept(sql))}`);
   }
 } finally {
   await sql.end({ timeout: 5 });

@@ -14,7 +14,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { overview } from "../src/insights/overview.js";
 import { analyzeTopicsJob, collectQuestions } from "../src/insights/topics.js";
-import { unansweredAnswer, type AnswerFacts } from "../src/insights/unanswered.js";
+import { onlyCourtesy, unansweredAnswer, type AnswerFacts } from "../src/insights/unanswered.js";
 import { toolFacts } from "../src/runs/tools.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
 import { addMemory } from "../src/memory/memories.js";
@@ -44,6 +44,20 @@ describe("questions without an answer (unit)", () => {
     expect(unansweredAnswer(facts({ grounded: false }))).toBe(false);
     expect(unansweredAnswer(facts({ otherMaterial: true }))).toBe(false);
     expect(unansweredAnswer(facts({ refused: true }))).toBe(false);
+  });
+  it("never counts a message that is only a greeting, a thank-you or a goodbye, whatever the search found", () => {
+    for (const text of [
+      "ciao", "Ciao!", "grazie mille", "Buongiorno", "buon pomeriggio", "ok, grazie", "A presto!", "Tutto chiaro", "Thank you very much!", "hello", "Good afternoon",
+      "Merci beaucoup", "Au revoir", "¡Hola!", "Buenas tardes", "Danke schön", "Guten Morgen", "Muito obrigado", "Bom dia", "Boa tarde", "Mulțumesc", "Bună ziua",
+      "La revedere", "Hvala lepa", "Dober dan", "Faleminderit", "Mirëdita", "Tung", "Дякую", "Добрий день", "شكرا", "السلام عليكم", "ありがとうございます", "谢谢",
+    ])
+      expect(onlyCourtesy(text), text).toBe(true);
+    // A word that is courtesy only beside a greeting or a thank-you asks something on its own.
+    for (const text of ["ciao, come si rinnova la carta d'identità?", "grazie, e gli orari dell'anagrafe?", "casd", "chi è batman", "orari", "", "   ", "Morgen?", "Tarde?", "afternoon?", "presto?", "dan?", "giorno?", "Noite?", "Вечір?"])
+      expect(onlyCourtesy(text), text).toBe(false);
+    expect(unansweredAnswer(facts({ passages: 0, searched: false, courtesy: true }))).toBe(false);
+    expect(unansweredAnswer(facts({ courtesy: true }))).toBe(false);
+    expect(unansweredAnswer(facts({ passages: 0, searched: false, courtesy: false }))).toBe(true);
   });
   it("counts a short follow-up that got only the earlier topic's passages and cites none of them", () => {
     expect(unansweredAnswer(facts({ passages: 3, earlier: 3, searched: false }))).toBe(true);
@@ -191,7 +205,7 @@ describe.skipIf(!DB)("questions without an answer (postgres)", () => {
     }
   });
 
-  it("counts the same runs the same way everywhere, adding answers that searched again and cite nothing", async () => {
+  it("counts the same runs the same way everywhere, adding answers that searched again and cite nothing, or say the sources lack it", async () => {
     const g = widgets.grounded;
     await converse(g, "When does the registry office open?");
     // Nothing found: counted before and now.
@@ -200,11 +214,12 @@ describe.skipIf(!DB)("questions without an answer (postgres)", () => {
     const lacking = await converse(g, "When do the registry results come out, lacking?");
     // A thank-you cites nothing, and the conversation stays resolved.
     await converse(g, "When does the registry office open?", "thanks registry office");
-    // Not counted yet: says it does not know without searching again, or while citing a passage.
+    // It opens by saying that the sources lack it, without searching again or while citing a passage: counted from 1.0.59.
     await converse(g, "When are the registry results out, searchless?");
     await converse(g, "How do I ask the registry office, admits?");
-    // Not counted: an assistant that may answer from general knowledge, a playbook followed, a guardrail.
+    // So it is for an assistant that may answer from general knowledge.
     await converse(widgets.general, "When do the registry results come out, lacking?");
+    // Not counted: a playbook followed, a guardrail.
     await converse(g, "Registry results, playbook?");
     await converse(g, "Is this forbidden at the registry?");
 
@@ -212,7 +227,13 @@ describe.skipIf(!DB)("questions without an answer (postgres)", () => {
       SELECT r.conversation_id, m.content AS question, r.status, r.source_count, r.unanswered, r.guardrail
       FROM runs r JOIN messages m ON m.id = r.user_message_id ORDER BY r.created_at`;
     expect(runs.map((r) => r.status)).toEqual(runs.map(() => "completed"));
-    expect(runs.filter((r) => r.unanswered).map((r) => r.question)).toEqual(["zqxj wvut?", "When do the registry results come out, lacking?"]);
+    expect(runs.filter((r) => r.unanswered).map((r) => r.question)).toEqual([
+      "zqxj wvut?",
+      "When do the registry results come out, lacking?",
+      "When are the registry results out, searchless?",
+      "How do I ask the registry office, admits?",
+      "When do the registry results come out, lacking?",
+    ]);
     expect(runs.filter((r) => r.unanswered).map((r) => r.conversation_id)[1]).toBe(lacking);
     expect(runs.find((r) => r.question === "Is this forbidden at the registry?")).toMatchObject({ guardrail: "term", unanswered: false });
 
@@ -222,23 +243,24 @@ describe.skipIf(!DB)("questions without an answer (postgres)", () => {
     expect(before).toEqual({ questions: 10, unanswered: 1 });
 
     const o = await overview(sql, tenantId, 7, "UTC");
-    expect(o.current).toMatchObject({ conversations: 9, engaged: 9, resolved: 7, questions: 10, unanswered: 2 });
-    expect(o.attention.knowledgeGaps).toBe(2);
-    expect(o.daily.reduce((n, d) => n + d.resolved, 0)).toBe(7);
+    expect(o.current).toMatchObject({ conversations: 9, engaged: 9, resolved: 4, questions: 10, unanswered: 5 });
+    // One question was asked of both assistants: it is one gap.
+    expect(o.attention.knowledgeGaps).toBe(4);
+    expect(o.daily.reduce((n, d) => n + d.resolved, 0)).toBe(4);
 
     const ins = await admin("GET", "/insights?days=7", undefined, 200);
-    expect(ins).toMatchObject({ questions: 10, unanswered: 2, resolution: { engaged: 9, resolved: 7, noKnowledge: 2 } });
-    expect(ins.knowledgeGaps.map((x: { question: string }) => x.question).sort()).toEqual(["When do the registry results come out, lacking?", "zqxj wvut?"]);
+    expect(ins).toMatchObject({ questions: 10, unanswered: 5, resolution: { engaged: 9, resolved: 4, noKnowledge: 5 } });
+    expect(ins.knowledgeGaps.map((x: { question: string }) => x.question).sort()).toEqual(["How do I ask the registry office, admits?", "When are the registry results out, searchless?", "When do the registry results come out, lacking?", "zqxj wvut?"]);
 
     const report = await admin("POST", "/insights/topics", { days: 7 }, 202);
     for (let i = 0; i < 20 && (await worker.tick()); i++);
     const done = await admin("GET", `/insights/topics/${report.id}`, undefined, 200);
     expect(done.status).toBe("completed");
-    expect(done.topics.reduce((n: number, t: { unanswered: number }) => n + t.unanswered, 0)).toBe(2);
-    expect(done.summary).toMatchObject({ conversations: 9, questions: 10, resolutionRate: 7 / 9 });
+    expect(done.topics.reduce((n: number, t: { unanswered: number }) => n + t.unanswered, 0)).toBe(5);
+    expect(done.summary).toMatchObject({ conversations: 9, questions: 10, resolutionRate: 4 / 9 });
     const [row] = await sql`SELECT * FROM topic_reports WHERE id = ${report.id}`;
     const { questions } = await collectQuestions(sql, row as never, s.models);
-    expect(questions.filter((x) => x.unanswered).map((x) => x.text).sort()).toEqual(["When do the registry results come out, lacking?", "zqxj wvut?"]);
+    expect(questions.filter((x) => x.unanswered).map((x) => x.text).sort()).toEqual(["How do I ask the registry office, admits?", "When are the registry results out, searchless?", "When do the registry results come out, lacking?", "zqxj wvut?"]);
   }, 300_000);
 
   it("counts runs of earlier versions, and runs that did not complete, as before", async () => {
@@ -304,5 +326,18 @@ describe.skipIf(!DB)("questions without an answer (postgres)", () => {
       SELECT r.unanswered, m.tool_calls FROM runs r JOIN messages m ON m.id = r.assistant_message_id WHERE r.conversation_id = ${conv}`;
     expect(run!.tool_calls?.map((c) => c.name)).toEqual(["read_source_page"]);
     expect(run!.unanswered).toBe(true);
+  }, 120_000);
+
+  it("titles the search, page and playbook steps in the question's language", async () => {
+    // In English for every language before 1.0.55.
+    const convs = [await converse(widgets.grounded, "Quando escono i risultati dell'anagrafe? playbook"), await converse(widgets.grounded, "Quando escono i risultati dell'anagrafe? opened")];
+    const steps = await sql<{ name: string; title: string }[]>`
+      SELECT e.data->>'name' AS name, e.data->>'title' AS title FROM run_events e JOIN runs r ON r.id = e.run_id
+      WHERE r.conversation_id IN ${sql(convs)} AND e.type = 'tool.started' ORDER BY r.created_at, e.seq`;
+    expect(steps.map((x) => [x.name, x.title])).toEqual([
+      ["search_knowledge", "Ricerca nelle informazioni del sito"],
+      ["open_playbook", "Consultazione della procedura"],
+      ["read_source_page", "Lettura della pagina"],
+    ]);
   }, 120_000);
 });

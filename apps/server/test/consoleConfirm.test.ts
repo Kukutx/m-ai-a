@@ -71,7 +71,8 @@ describe.skipIf(!DB)("confirming again on a console session in the browser (post
     });
 
     it("gives a channel's values to copy only from the reveal call, once the person confirmed it (1.0.52)", async () => {
-      const [{ since }] = await t.sql<{ since: Date }[]>`SELECT clock_timestamp() AS since`;
+      // As text: a Date keeps milliseconds only, and the reveal the test before ended with could count as made after it.
+      const [{ since }] = await t.sql<{ since: string }[]>`SELECT clock_timestamp()::text AS since`;
       const tab = await k.keyTab();
       const assistantId = (await t.admin("POST", "/assistants", { name: "Channel" })).body.id;
       const ch = (await t.admin("POST", "/widgets", { kind: "channel", assistantId, name: "Simulator", defaultLocale: "en" })).body.widget.id as string;
@@ -94,7 +95,7 @@ describe.skipIf(!DB)("confirming again on a console session in the browser (post
       refusedFor(await k.admin(tab, "POST", `${path}/reveal`), "channels.reveal");
       // Each reveal that answered is recorded with the channel, and no row holds the value.
       const audit = await t.sql<{ action: string; target_type: string; target_id: string | null; status: number }[]>`
-        SELECT action, target_type, target_id, status FROM audit_log WHERE route = ${`/v1/admin/widgets/{id}/channel/reveal`} AND at >= ${since} ORDER BY at`;
+        SELECT action, target_type, target_id, status FROM audit_log WHERE route = ${`/v1/admin/widgets/{id}/channel/reveal`} AND at >= ${since}::text::timestamptz ORDER BY at`;
       expect(audit).toEqual([
         { action: "channels.reveal", target_type: "channels", target_id: ch, status: 200 },
         { action: "channels.reveal", target_type: "channels", target_id: ch, status: 200 },
@@ -294,7 +295,8 @@ describe.skipIf(!DB)("confirming again on a console session in the browser (post
       const pw = await k.confirm(tab, { ...about, password: PW });
       expect(pw.status).toBe(403);
       expect(pw.body.error.details).toMatchObject({ reason: "step_up", methods: ["totp"] });
-      expect((await k.confirm(tab, { ...about, code: "000000" })).status).toBe(403);
+      const wrong = await k.confirm(tab, { ...about, code: "000000" });
+      expect([wrong.status, wrong.body.error.details]).toEqual([403, { reason: "step_up", cause: "code_wrong", methods: ["totp"] }]);
       expect((await k.confirm(tab, { ...about, code: await k.freshCode(p.id, p.secret!), password: PW })).status).toBe(204);
       expect((await k.admin(tab, "POST", "/users", invite)).status).toBe(201);
     });

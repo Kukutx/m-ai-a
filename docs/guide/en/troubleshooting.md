@@ -13,7 +13,7 @@ Contents: [Answers](#answers) · [Models and costs](#models-and-costs) · [Knowl
 
 ### The assistant says it found nothing, or does not know
 
-What visitors see: an answer such as "I couldn't find anything about that in the documentation I have access to…", or the assistant saying it has no information.
+What visitors see: an answer such as "I couldn't find anything on this topic in the sources I can consult…", or the assistant saying it has no information.
 
 | Likely cause | What to do |
 | --- | --- |
@@ -34,7 +34,7 @@ What visitors see: an answer such as "I couldn't find anything about that in the
 
 ### Slow answers
 
-What visitors see: "Thinking…" for a long time before the first words.
+What visitors see: "Searching…" or "Thinking…" for a long time before the first words; after 15 seconds, "Still waiting for the answer…". They can stop waiting at any time with the button beside the box.
 
 | Likely cause | What to do |
 | --- | --- |
@@ -44,7 +44,7 @@ What visitors see: "Thinking…" for a long time before the first words.
 
 ### Answers are only quotes
 
-What visitors see: "Here is what I found in the documentation:" followed by passages, instead of a written answer.
+What visitors see: "Here is what I found in the available sources:" followed by passages, instead of a written answer.
 
 | Likely cause | What to do |
 | --- | --- |
@@ -60,7 +60,7 @@ What visitors see: "Here is what I found in the documentation:" followed by pass
 | No model could answer and there is no quotes-only fallback | **AI models → Test**; fix the key or credit |
 | The server or database is down | If it lasts more than a few minutes, call technical support |
 
-Other messages visitors may see: "The answer took too long. Please try again." (a model too slow), "The answer was interrupted. Please try again." (a server restart while answering), "You're sending messages too quickly." (a limit per visitor, it passes by itself), "Connection problem." (the visitor's network).
+Other messages visitors may see: "The answer took too long. Please try again." (the server has the question, but the model is too slow), "No answer came in time. Please try again." (the server did not answer the chat: it is overloaded or cannot be reached, or the visitor's connection is stuck; trying again does not record the question twice), "The message may not have arrived. Please try again." (the same for a message written to an operator, which goes back into the box; if it happens to several visitors, call technical support), "The answer was interrupted. Please try again." (a server restart while answering), "You're sending messages too quickly." (a limit per visitor, it passes by itself), "Connection problem." (the visitor's network).
 
 "The assistant is paused for now. Please try again later.": someone on the team paused the widget. **Widgets** shows **Paused**, since when and by whom; **Resume** starts it again ([pause the chat](admin-guide.md#pause-the-chat)).
 
@@ -142,7 +142,7 @@ On an address that is not allowed, `MAiA.open()` and the site's own chat buttons
 
 ### The chat covers the cookie banner, or a menu covers the chat
 
-**Widgets → Edit → Stacking order (z-index)**: a value lower than the cookie banner's and higher than the site's fixed header. If the button overlaps other floating buttons, use **Distance from the side** and **Distance from the bottom**.
+**Widgets → Edit → Stacking order (z-index)**: a value lower than the cookie banner's and higher than the site's fixed header. If the button overlaps other floating buttons, use **From the side** and **From the bottom**.
 
 ## Quality tests
 
@@ -183,6 +183,8 @@ The tests and the comparison with reference answers need a language model; with 
 | "This link has expired, was used or was replaced…" | A set-password link lasts 72 hours (a reset 30 minutes), works once, and a new one ends the older ones | Ask whoever invited you for a new link |
 | "This key is wrong or has been revoked…" | Wrong or revoked key | Sign in with your e-mail and password (or single sign-on) instead: the key is only for automation and emergencies. If you really need one, ask an owner for a valid key |
 | Single sign-on refuses you | Not invited, a different e-mail, a domain not allowed, account disabled | Ask an administrator to check **Team and sign-in** |
+| "Your identity provider did not share a verified e-mail address" on a first sign-in | The provider does not say the address is verified (Microsoft Entra ID without its optional `xms_edov` claim, say) | An owner asks IT to send the claim, or ticks **The provider never marks e-mail addresses as verified** for a provider that never does ([admin guide](admin-guide.md#set-up-single-sign-on-with-your-it)) |
+| "The single sign-on settings changed while you were signing in" | An owner saved the single sign-on settings during the sign-in | Sign in again |
 | You were signed out | The tab was closed (the sign-in is kept per tab), the session expired, or your role changed | Sign in again |
 | An error after pressing a button | Your role does not allow that action | Ask an administrator |
 | Text in English in an Italian console | Some error messages come from the server in English | Note the text and pass it to technical support if needed |

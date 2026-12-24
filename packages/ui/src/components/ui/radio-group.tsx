@@ -7,12 +7,16 @@ import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
 
 function RadioGroup({
   className,
+  inline = false,
   ...props
-}: React.ComponentProps<typeof RadioGroupPrimitive.Root>) {
+}: React.ComponentProps<typeof RadioGroupPrimitive.Root> & {
+  /** m-ai-a: a few options of one short word each, side by side on a row that wraps. */
+  inline?: boolean
+}) {
   return (
     <RadioGroupPrimitive.Root
       data-slot="radio-group"
-      className={cn("grid gap-3", className)}
+      className={cn(inline ? "flex flex-wrap gap-x-6 gap-y-3" : "grid gap-3", className)}
       {...props}
     />
   )

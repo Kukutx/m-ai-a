@@ -55,9 +55,9 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 /* Under the question whether to continue (1.0.50): the greeting only, the quick replies once the visitor chose. */
 .ga-resume~.ga-welcome .ga-suggestions{display:none}
 
-.ga-ask{display:flex;align-items:center;gap:12px;width:100%;text-align:start;font:inherit;color:var(--ga-fg);background:var(--ga-bg);
+.ga-ask,.ga-team{display:flex;align-items:center;gap:12px;width:100%;text-align:start;font:inherit;color:var(--ga-fg);background:var(--ga-bg);
   border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);padding-block:12px;padding-inline:16px 12px;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.05)}
-.ga-ask:hover{border-color:var(--ga-faint);background:var(--ga-surface-2)}
+.ga-ask:hover,.ga-team:hover{border-color:var(--ga-faint);background:var(--ga-surface-2)}
 .ga-ask-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .ga-ask-text b{font-weight:600}
 .ga-ask-text span{color:var(--ga-muted);font-size:var(--ga-fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -93,4 +93,29 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 @media (pointer:coarse){:host .ga-start .ga-suggestion,.ga-followup{min-height:44px}}
 /* Sections under the greeting (the links): compact cards, the heading quiet. */
 .ga-start .ga-section{margin-top:4px}
+/* On a short touch screen (a phone turned sideways, 1.0.55) one row that scrolls sideways: the start takes one line and
+   the next question peeks in at the panel's edge, which fades where more are hidden (views/home.ts scrollSides). With
+   room, or with a mouse, they wrap: every question in view, no swipe. */
+@media (pointer:coarse) and (max-height:600px){
+  :host .ga-start .ga-suggestions{--ga-to:right;--ga-from:left;flex-wrap:nowrap;align-items:flex-start;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;
+    scroll-snap-type:x proximity;scroll-padding-inline:28px;margin-inline-end:-16px;padding-inline-end:16px;padding-block:2px}
+  :host .ga-start .ga-suggestions::-webkit-scrollbar{display:none}
+  :host .ga-start .ga-suggestion{flex:none;max-width:80%;scroll-snap-align:start}
+  .ga-panel[dir=rtl] .ga-start .ga-suggestions{--ga-to:left;--ga-from:right}
+  .ga-start .ga-more-end{mask-image:linear-gradient(to var(--ga-to),#000 calc(100% - 40px),transparent)}
+  .ga-start .ga-more-start{mask-image:linear-gradient(to var(--ga-from),#000 calc(100% - 40px),transparent)}
+  .ga-start .ga-more-start.ga-more-end{mask-image:linear-gradient(to var(--ga-to),transparent,#000 40px,#000 calc(100% - 40px),transparent)}
+}
+/* The way to a person with whether someone answers now (1.0.55, views/availability.ts): the card of .ga-ask above, its
+   state in words under its name, the dot of the header's person button at its icon's corner (green: someone answers now). */
+.ga-team-icon{position:relative;flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--ga-tint);color:var(--ga-accent-link)}
+.ga-team-icon::after{content:"";position:absolute;inset-block-end:0;inset-inline-end:0;width:10px;height:10px;border-radius:50%;background:var(--ga-faint);
+  box-shadow:0 0 0 2px var(--ga-card-bg)}
+.ga-team[data-open=true] .ga-team-icon::after{background:#16a34a}
+.ga-team-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.ga-team-text b{font-weight:600;line-height:1.35}
+.ga-team-text span{color:var(--ga-muted);font-size:var(--ga-fs-sm);line-height:1.4}
+.ga-team-go{flex:none;display:flex;color:var(--ga-faint)}
+.ga-greet.ga-with-icon~.ga-team{margin-inline-start:38px;width:calc(100% - 38px)}
+:host([data-ga-preset=institutional]) .ga-team{box-shadow:none}
 `;

@@ -47,12 +47,13 @@ const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.comune.example";
 const HANDOFF = { enabled: true, message: "Un operatore ti risponderà al più presto.", url: "https://www.comune.example/contatti", label: null };
 const IT = {
-  question: "Vuoi parlare con un operatore?",
-  line: "La richiesta arriva al personale dell'ufficio.",
-  yes: "Sì, parla con un operatore",
-  no: "No, continua con l'assistente",
+  question: "Parlare con un operatore?",
+  // A new organization is general (1.0.55): the neutral line (sectorWording.test.ts has the public one).
+  line: "La richiesta arriva a una persona del team.",
+  yes: "Sì, parlare con un operatore",
+  no: "No, continuare con l'assistente",
   cancel: "Annulla la richiesta",
-  busy: "In questo momento gli operatori sono tutti occupati. Puoi continuare a scrivere qui all'assistente.",
+  busy: "In questo momento gli operatori sono tutti occupati. È possibile continuare a scrivere qui all'assistente.",
 };
 
 /**
@@ -175,7 +176,7 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
   const waitForLock = async (text: string, count = 1) => {
     for (let i = 0; i < 200; i++) {
       const [w] = await sql<{ n: number }[]>`
-        SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND strpos(query, ${text}) > 0`;
+        SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND strpos(query, ${text}) > 0`;
       if (w!.n >= count) return;
       await new Promise((ok) => setTimeout(ok, 25));
     }
@@ -261,7 +262,8 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
     other = createSql(DB!, 4);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const c = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "0" });
+    // Every request for a person here comes from one address: the limit per address (visitorRotation.test.ts) stays out of the way.
+    const c = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "0", HANDOFFS_PER_HOUR_IP: "10000" });
     const models = new ModelRegistry(
       { deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], quotes: ["extractive"] } },
       { onHelperUsage: (d, i, o) => noteHelperUsage(d, i, o), onFailover: (from, err, h) => noteFailover(from, err, h ? "helper" : "answer") },
@@ -318,7 +320,40 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
     it("reach the widget's public config with the card's texts per language", async () => {
       const cfg = await json(req("GET", `/v1/widgets/${sites.seven!.widgetId}/config`), 200);
       expect(cfg.handoff).toMatchObject({ enabled: true, confirm: true, waitMinutes: 7, afterWait: "contacts", phone: "+39 06 1234 5678", email: "ufficio@comune.example" });
-      expect(cfg.languages.it.handoff).toEqual(IT);
+      expect(cfg.languages.it.handoff).toEqual({
+        ...IT,
+        away: "Per contattare direttamente l'ufficio:",
+        leave: "Lasciare la richiesta al team",
+        stay: "Continuare con l'assistente",
+        none: "Nessuno del team ha potuto rispondere in tempo. È possibile continuare a scrivere qui all'assistente.",
+        leaveNote: "Se la richiesta viene lasciata, il team risponderà qui quando qualcuno sarà disponibile.",
+        // The office's contacts named in Italian too (1.0.54), so the card from these texts is in one language.
+        contacts: { page: "Pagina dei contatti", call: "Telefono", mail: "E-mail", newTab: "(si apre in una nuova scheda)" },
+      });
+    });
+
+    it("the contact link's own text (1.0.54): absent until set, then in the public config with its version per language", async () => {
+      const config = () => json(req("GET", `/v1/widgets/${sites.seven!.widgetId}/config`), 200);
+      expect((await config()).handoff).not.toHaveProperty("urlLabel");
+      const a = await admin("GET", `/assistants/${sites.seven!.assistantId}`, undefined, 200);
+      const texts = { ...a.texts, en: { ...(a.texts.en ?? {}), handoffUrlLabel: "Request form" } };
+      const set = await admin("PATCH", `/assistants/${sites.seven!.assistantId}`, { handoff: { ...a.handoff, urlLabel: "  Modulo di richiesta  " }, texts }, 200);
+      expect(set.handoff.urlLabel).toBe("Modulo di richiesta");
+      // An update without it keeps it.
+      const kept = await admin("PATCH", `/assistants/${sites.seven!.assistantId}`, { handoff: HANDOFF }, 200);
+      expect(kept.handoff.urlLabel).toBe("Modulo di richiesta");
+      const cfg = await config();
+      expect(cfg.handoff.urlLabel).toBe("Modulo di richiesta");
+      expect(cfg.texts.en?.handoffUrlLabel).toBe("Request form");
+      // The settings' card names the contact page by it too, in each language by its own text there.
+      expect([cfg.languages.it.handoff.contacts.page, cfg.languages.en.handoff.contacts]).toEqual([
+        "Modulo di richiesta",
+        { page: "Request form", call: "Call", mail: "Send an e-mail", newTab: "(opens in a new tab)" },
+      ]);
+      await admin("PATCH", `/assistants/${sites.seven!.assistantId}`, { handoff: { ...HANDOFF, urlLabel: "x".repeat(61) } }, 400);
+      // Cleared: the widget's own name again.
+      await admin("PATCH", `/assistants/${sites.seven!.assistantId}`, { handoff: { ...kept.handoff, urlLabel: null }, texts: a.texts }, 200);
+      expect((await config()).handoff).not.toHaveProperty("urlLabel");
     });
   });
 
@@ -450,6 +485,99 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
       const { questions } = await collectQuestions(sql, period as unknown as Parameters<typeof collectQuestions>[1], s.models);
       expect(questions.filter((q) => q.conversations.has(conv)).map((q) => q.text)).toEqual(["Come rinnovo il contrassegno disabili?"]);
       expect(questions.find((q) => q.text === "Come rinnovo il contrassegno disabili?")).toMatchObject({ count: 1, handoffs: 1 });
+    });
+  });
+
+  describe("while nobody from the team can answer (1.0.54)", () => {
+    const ALL_DAY = [{ from: "00:00", to: "24:00" }];
+    const openNow = { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY } };
+    const closedNow = { timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "contact" };
+    const setHours = (hours: unknown) => admin("PUT", "/operator-hours", { hours }, 200);
+    const NOBODY = "Al momento non c'è nessuno del team disponibile.";
+    const AWAY = {
+      away: "Per contattare direttamente l'ufficio:",
+      leave: "Lasciare la richiesta al team",
+      stay: "Continuare con l'assistente",
+      leaveNote: "Se la richiesta viene lasciata, il team risponderà qui quando qualcuno sarà disponibile.",
+      // The office's contacts named in the card's language, so the card is in one language throughout.
+      contacts: { page: "Pagina dei contatti", call: "Telefono", mail: "E-mail", newTab: "(si apre in una nuova scheda)" },
+    };
+
+    it("within the hours with nobody online: the model offers no person, the card says so with what to do; Yes leaves the request, promising nothing", async () => {
+      await setHours(openNow);
+      try {
+        const token = await session("main");
+        const conv = await conversation(token);
+        const r = await ask(token, conv, "Vorrei parlare con un operatore: quali documenti servono per il passaporto?");
+        const messageId = r.of("message.started")!.data.messageId;
+        expect(r.of("handoff.proposed")!.data).toEqual({ messageId, question: IT.question, line: IT.line, yes: IT.yes, no: IT.no, lang: "it", availability: NOBODY, ...AWAY });
+        const call = answer.calls.at(-2)!;
+        expect(call.system).toMatch(/Nobody from the team is available to answer right now: never offer to pass the user to a person/);
+        expect(call.system).not.toMatch(/a person from the team could, say so/);
+        const result = (answer.calls.at(-1)!.messages.at(-1) as { results: { content: string }[] }).results[0]!.content;
+        expect(result).toMatch(/nobody from the team is available right now/);
+        expect(result).toMatch(/do not offer a person yourself/);
+        // This organization is general (1.0.55, sector): the card shows the organization's contacts, in the result too.
+        expect(result).toMatch(/with the organization's contacts and a button/);
+        const yes = await handoff(token, conv, { proposalId: messageId });
+        expect(yes).toMatchObject({ recorded: true, available: false, opensAt: null, lang: "it" });
+        expect(yes.message).toMatch(/^Ho inoltrato la richiesta al team\. Al momento non c'è nessuno disponibile/);
+        // Nobody is waited for: no limit, the request stays in the Inbox until someone answers it.
+        expect(yes.expiresAt).toBeNull();
+        // A typed request: the same card, with no model call.
+        const typed = await ask(token, await conversation(token), "operatore per favore");
+        expect(typed.of("handoff.proposed")!.data).toMatchObject({ availability: NOBODY, ...AWAY });
+        // Asked in English on this Italian site: the whole card in English, its note and the contacts' names too.
+        const english = await ask(token, await conversation(token), "I would like to talk to a person, please");
+        expect(english.of("handoff.proposed")!.data).toMatchObject({
+          lang: "en",
+          leave: "Leave my request for the team",
+          leaveNote: "If you leave your request, the team will answer you here when someone is available.",
+          contacts: { page: "Contact page", call: "Call", mail: "Send an e-mail", newTab: "(opens in a new tab)" },
+        });
+        // The contact link's own text, in the card's language: its English version in English, its main text in Italian.
+        const a = await admin("GET", `/assistants/${sites.main!.assistantId}`, undefined, 200);
+        await admin("PATCH", `/assistants/${sites.main!.assistantId}`, { handoff: { ...a.handoff, urlLabel: "Modulo di richiesta" }, texts: { ...a.texts, en: { ...(a.texts.en ?? {}), handoffUrlLabel: "Request form" } } }, 200);
+        try {
+          const own = await ask(token, await conversation(token), "I would like to talk to a person, please");
+          expect(own.of("handoff.proposed")!.data).toMatchObject({ lang: "en", contacts: { page: "Request form", call: "Call" } });
+          const main = await ask(token, await conversation(token), "operatore per favore");
+          expect(main.of("handoff.proposed")!.data).toMatchObject({ lang: "it", contacts: { page: "Modulo di richiesta", call: "Telefono" } });
+          // Without an English version, an English card names the page in English, never by the Italian text.
+          expect(a.texts.en?.handoffUrlLabel).toBeUndefined();
+          await admin("PATCH", `/assistants/${sites.main!.assistantId}`, { texts: a.texts }, 200);
+          const none = await ask(token, await conversation(token), "I would like to talk to a person, please");
+          expect(none.of("handoff.proposed")!.data).toMatchObject({ lang: "en", contacts: { page: "Contact page", call: "Call" } });
+        } finally {
+          await admin("PATCH", `/assistants/${sites.main!.assistantId}`, { handoff: { ...a.handoff, urlLabel: a.handoff.urlLabel ?? null }, texts: a.texts }, 200);
+        }
+      } finally {
+        await setHours(null);
+      }
+      // Without hours: the card and the prompt as before.
+      const token = await session("main");
+      const plain = await ask(token, await conversation(token), "operatore per favore");
+      expect(Object.keys(plain.of("handoff.proposed")!.data).sort()).toEqual(["lang", "line", "messageId", "no", "question", "yes"]);
+    });
+
+    it("outside the hours with only the contacts: no card nobody could accept, the contacts at once; the model is told nothing is passed on", async () => {
+      await setHours(closedNow);
+      try {
+        const cfg = await json(req("GET", `/v1/widgets/${sites.main!.widgetId}/config`), 200);
+        expect(cfg.handoff.availability).toMatchObject({ open: false, recorded: false });
+        const token = await session("main");
+        for (const content of ["operatore per favore", "Vorrei parlare con un operatore: quali documenti servono per il passaporto?"]) {
+          const conv = await conversation(token);
+          const r = await ask(token, conv, content);
+          expect(r.types).not.toContain("handoff.proposed");
+          expect(r.of("handoff.requested")!.data).toMatchObject({ recorded: false, available: false });
+          expect((await visitorConv(token, conv)).handoffRequestedAt ?? null).toBeNull();
+        }
+        expect(answer.calls.at(-2)!.system).toMatch(/a request cannot be passed on to them: never offer to pass the user or their request to a person/);
+        expect((answer.calls.at(-1)!.messages.at(-1) as { results: { content: string }[] }).results[0]!.content).toMatch(/NOT passed on/);
+      } finally {
+        await setHours(null);
+      }
     });
   });
 

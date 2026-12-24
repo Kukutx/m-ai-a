@@ -1,0 +1,17 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "310000000000001",
+      "time": 1766300120123,
+      "messaging": [
+        {
+          "sender": { "id": "7100000000000001" },
+          "recipient": { "id": "310000000000001" },
+          "timestamp": 1766300120000,
+          "postback": { "mid": "m_Postback00000000000000000000000001", "title": "Opening hours", "payload": "c_MnOpQrStUvWx" }
+        }
+      ]
+    }
+  ]
+}

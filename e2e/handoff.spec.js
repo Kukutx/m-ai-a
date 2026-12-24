@@ -4,12 +4,12 @@ import { handoffWidget, openChat } from "./handoff-widget.js";
 // Asking before passing a visitor to a person, the wait's limit, cancelling and the office's contacts (1.0.47), as a
 // visitor meets them on a website (the demo page, in Italian) and as the team sees them in the console.
 
-const CARD = "Vuoi parlare con un operatore?";
-const YES = "Sì, parla con un operatore";
-const NO = "No, continua con l'assistente";
-const BUSY = "In questo momento gli operatori sono tutti occupati. Puoi continuare a scrivere qui all'assistente.";
-const SAID_YES = "Hai chiesto di parlare con un operatore.";
-const SAID_NO = "Hai scelto di continuare con l'assistente.";
+const CARD = "Parlare con un operatore?";
+const YES = "Sì, parlare con un operatore";
+const NO = "No, continuare con l'assistente";
+const BUSY = "In questo momento gli operatori sono tutti occupati. È possibile continuare a scrivere qui all'assistente.";
+const SAID_YES = "Richiesta di parlare con un operatore.";
+const SAID_NO = "Si continua con l'assistente virtuale.";
 
 /** The requests for a person this page sends (POST …/handoff), from now on. */
 function requests(page) {
@@ -29,7 +29,7 @@ test("the person button asks first: Escape and No send nothing, Yes asks; the wa
     await person.click();
     const card = panel.getByRole("group", { name: CARD });
     await expect(card).toBeFocused();
-    await expect(card).toHaveAccessibleDescription("La richiesta arriva al personale dell'ufficio.");
+    await expect(card).toHaveAccessibleDescription("La richiesta arriva a una persona del team.");
     await expectAccessible(page);
     // Escape is No: the card goes, nothing said yet so no line (the start as it was), the chat stays open, the focus goes
     // back to the input.
@@ -68,7 +68,7 @@ test("the person button asks first: Escape and No send nothing, Yes asks; the wa
     // The strip says it, with what the visitor can do meanwhile; the header does not repeat it.
     const strip = panel.locator(".ga-wait");
     await expect(strip).toContainText("In attesa di un operatore");
-    await expect(strip).toContainText("Intanto puoi scrivere all'assistente");
+    await expect(strip).toContainText("Intanto è possibile scrivere all'assistente");
     await expect(panel.locator(".ga-subtitle")).not.toContainText("In attesa");
     await expect(strip.getByRole("button", { name: "Annulla la richiesta" })).toBeVisible();
     await expect(person).toHaveAttribute("aria-disabled", "true");
@@ -90,7 +90,7 @@ test("the person button asks first: Escape and No send nothing, Yes asks; the wa
     // Cancelled: the visitor is told once, the button is free, the team sees how it ended.
     await again.panel.getByRole("button", { name: "Annulla la richiesta" }).click();
     await expect(again.panel.locator(".ga-wait")).toBeHidden();
-    await expect(again.panel.locator(".ga-system", { hasText: "Hai annullato la richiesta." })).toHaveCount(1);
+    await expect(again.panel.locator(".ga-system", { hasText: "Richiesta annullata." })).toHaveCount(1);
     await expect(again.person).not.toHaveAttribute("aria-disabled", "true");
     await expect(again.panel.getByRole("textbox")).toBeFocused();
     const conv = await w.admin("GET", `/conversations/${id}`);
@@ -167,7 +167,7 @@ test("at the limit two pages on the conversation show the busy text and the cont
       const busy = panel.locator(".ga-busy");
       await expect(busy).toHaveCount(1, { timeout: 15_000 });
       await expect(busy.locator("> span")).toHaveText(BUSY);
-      await expect(busy.locator("a")).toHaveText([/Pagina dei contatti/, /Chiama.*\+39 06 1234 5678/, /Scrivi un'e-mail.*urp@comune\.example\.it/]);
+      await expect(busy.locator("a")).toHaveText([/Pagina dei contatti/, /Telefono.*\+39 06 1234 5678/, /E-mail.*urp@comune\.example\.it/]);
       await expect(busy.locator("a").nth(1)).toHaveAttribute("href", "tel:+390612345678");
       await expect(busy.locator("a").nth(2)).toHaveAttribute("href", "mailto:urp@comune.example.it");
       await expect(panel.locator(".ga-wait")).toBeHidden();
@@ -184,7 +184,7 @@ test("at the limit two pages on the conversation show the busy text and the cont
 
     // A person who joins after the limit can still write; the visitor sees it while the chat is open.
     await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
-    await expect(a.panel.locator(".ga-system").last()).toHaveText("Ti risponde Maria Rossi");
+    await expect(a.panel.locator(".ga-system").last()).toHaveText("Risponde Maria Rossi");
     await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
     await expect(a.panel.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.");
     await other.close();
@@ -203,7 +203,7 @@ test("a person who joins just before the limit: no busy text, the visitor writes
     const id = await w.conversation(page);
     await withTestDatabase((sql) => sql`UPDATE handoff_waits SET expires_at = now() + interval '2 seconds' WHERE conversation_id = ${id}`);
     await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
-    await expect(panel.locator(".ga-system").last()).toHaveText("Ti risponde Maria Rossi");
+    await expect(panel.locator(".ga-system").last()).toHaveText("Risponde Maria Rossi");
     await expect(panel.locator(".ga-wait")).toBeHidden();
     // Past the limit and the server's next checks.
     await page.waitForTimeout(9000);
@@ -265,7 +265,7 @@ test("the console sets the confirmation, the limit and the office's contacts; th
     await dialog.getByLabel("Office e-mail (optional)").fill("Anagrafe@Comune.Example.it");
     await dialog.getByRole("button", { name: "Save" }).click();
     // Saved: what its widget still needs opens (this test widget links no privacy notice).
-    const readiness = page.locator("dialog[open]", { hasText: "Readiness of Handoff test" });
+    const readiness = page.getByRole("dialog", { name: "Readiness check: Handoff test" });
     await expect(readiness).toBeVisible();
     const saved = (await w.admin("GET", `/assistants/${w.assistant.id}`)).handoff;
     expect([saved.confirm, saved.waitMinutes, saved.afterWait, saved.phone, saved.email]).toEqual([false, 5, "contacts", "+39 06 9876 5432", "anagrafe@comune.example.it"]);
@@ -307,7 +307,7 @@ test("a person joins while the focus is on the assistant's offer: the focus stay
     await card.getByRole("button", { name: YES }).focus();
     const id = await w.conversation(page);
     await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
-    await expect(panel.locator(".ga-system").last()).toHaveText("Ti risponde Maria Rossi");
+    await expect(panel.locator(".ga-system").last()).toHaveText("Risponde Maria Rossi");
     await expect(card).toHaveCount(0);
     await expect(input).toBeFocused();
   } finally {
@@ -338,7 +338,7 @@ for (const [clock, behind] of [["", 0], [" with the device's clock 3 minutes beh
 
 test("asked again some minutes after a hand-back, the wait ends while no page is open: the next page shows the busy text and no card", async ({ page, request }) => {
   // Asked first at the next page (resumeConversation "ask"; the default since 1.0.54 starts a new conversation).
-  const w = await handoffWidget(request, {}, { resumeConversation: "ask" });
+  const w = await handoffWidget(request, {}, { theme: { resumeConversation: "ask" } });
   try {
     const { panel, person } = await openChat(page, w.widget.id);
     await person.click();
@@ -348,9 +348,9 @@ test("asked again some minutes after a hand-back, the wait ends while no page is
     // A person takes it and hands it back: the request stays in the team's queue (as 1.0.46 says), the visitor sees no wait
     // and may ask again.
     await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
-    await expect(panel.locator(".ga-system").last()).toHaveText("Ti risponde Maria Rossi");
+    await expect(panel.locator(".ga-system").last()).toHaveText("Risponde Maria Rossi");
     await w.admin("POST", `/conversations/${id}/release`, { resolve: false });
-    await expect(panel.locator(".ga-system").last()).toHaveText("Ora ti risponde di nuovo l'assistente virtuale. La tua richiesta resta in coda: un operatore può ancora risponderti qui.");
+    await expect(panel.locator(".ga-system").last()).toHaveText("Ora risponde di nuovo l'assistente virtuale. La richiesta resta in coda: un operatore può ancora rispondere qui.");
     await expect(panel.locator(".ga-wait")).toBeHidden();
     await expect(person).not.toHaveAttribute("aria-disabled", "true");
     // The request 11 minutes and the hand-back 10 minutes before the visitor asks again (as time passing would).

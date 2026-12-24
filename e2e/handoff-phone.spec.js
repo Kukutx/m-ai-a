@@ -19,10 +19,10 @@ test("on a phone: the card, the wait with cancel, and the busy text with the off
   try {
     const { panel, person } = await openChat(page, w.widget.id);
     await person.tap();
-    const card = panel.getByRole("group", { name: "Vuoi parlare con un operatore?" });
+    const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
     await expect(card).toBeVisible();
-    const yes = card.getByRole("button", { name: "Sì, parla con un operatore" });
-    const no = card.getByRole("button", { name: "No, continua con l'assistente" });
+    const yes = card.getByRole("button", { name: "Sì, parlare con un operatore" });
+    const no = card.getByRole("button", { name: "No, continuare con l'assistente" });
     await fits(page, panel, [card, yes, no]);
     // Easy to tap: each answer is at least 40 px high.
     for (const b of [yes, no]) expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(40);

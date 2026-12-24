@@ -1,13 +1,16 @@
-import { allowed, isOwner } from "../lib/auth.js";
+import { allowed, isOwner, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
+import { nameList } from "../lib/words.js";
+import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction, unmarkField, fewNames } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
+import { zoneSelect } from "../lib/timezones.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { offerQualityRuns } from "./evals.js";
 import { isStandardText, quickStart, shownText, STANDARD_TEXTS, standardShown, templateLocale } from "./quickstart.js";
-import { choice, disclosure } from "./widgets.js";
+import { choice, disclosure, toastAboveDialog } from "./widgets.js";
 import {
   installation,
   installationLanguage,
@@ -22,9 +25,10 @@ import {
   versionTexts,
   versionValue,
 } from "../lib/languages.js";
-import { showsAssistantTexts } from "../lib/versionRules.js";
+import { showsAssistantTexts, showsNotice } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
-import { advanced, check as tick, field, narrow, row } from "../lib/form.js";
+import { advanced, check as tick, field, narrow, row, setHint } from "../lib/form.js";
+import { sourcesSection } from "./assistantSources.js";
 
 /**
  * What an assistant's form offers: sources, model aliases, actions, MCP servers and playbooks; and the widgets, whose
@@ -32,6 +36,10 @@ import { advanced, check as tick, field, narrow, row } from "../lib/form.js";
  */
 const formLists = () =>
   Promise.all([api("GET", "/sources"), api("GET", "/models"), api("GET", "/actions"), api("GET", "/mcp-servers"), api("GET", "/playbooks").then((r) => r.items), api("GET", "/widgets")]);
+/** The groups of people who answer requests (GET /teams: { label, teams }), or null when they cannot be read. */
+const teamsOf = () => api("GET", "/teams").catch(() => null);
+/** The server's defaults (settings' serverDefaults), which only roles that manage Settings may read; else null. */
+const serverDefaultsOf = () => (allowed("security:manage") ? api("GET", "/settings").then((r) => r.serverDefaults ?? null, () => null) : null);
 
 export async function assistants(main) {
   const [list, [sources, , actionList, mcpList, playbookList]] = await Promise.all([
@@ -42,20 +50,28 @@ export async function assistants(main) {
   ]);
   /** One dialog at a time on this page as shown: Edit, New, Quick setup and the link that opens an assistant (see opener). */
   const forms = { opening: false };
+  // Whether this server knows the groups an assistant offers (handoff.teamIds, 1.0.56, in every assistant it returns):
+  // for a new assistant, as its list says; with none listed yet, yes.
+  const teamsKnown = !list.length || list.some((x) => Object.hasOwn(x.handoff ?? {}, "teamIds"));
   // The form opens with the assistant, and what it offers, as saved now: another administrator may have saved them
   // since this page loaded (a source attached since then shows, so a save keeps it). Not once the opener gave it up
   // (the person left the page, say): the form belongs to the page it was asked on.
   const edit = async (a, signal, section = null) => {
-    const [now, [s, m, acts, mcps, books, widgetList]] = await Promise.all([a && readItem(`/assistants/${a.id}`, tx("The assistant “{0}” was deleted meanwhile.", a.name)), formLists()]);
-    if (!signal.aborted) assistantForm(now, s, m, acts, mcps, () => route(), books, widgetList, section);
+    const [now, [s, m, acts, mcps, books, widgetList], serverDefaults, teams] = await Promise.all([
+      a && readItem(`/assistants/${a.id}`, tx("The assistant “{0}” was deleted meanwhile.", a.name)),
+      formLists(),
+      serverDefaultsOf(),
+      teamsOf(),
+    ]);
+    if (!signal.aborted) assistantForm(now, s, m, acts, mcps, () => route(), books, widgetList, section, { serverDefaults, teams, teamsKnown });
   };
   // Read-only roles see the settings but get no buttons that would be refused.
   const canWrite = allowed("config:write");
   // Deleting an assistant deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
   /**
-   * A row's actions: Edit, History and Delete in a wide card; in a narrow one (admin.css .row-wide/.row-narrow, GitHub
-   * and Linear) Edit and «⋯» with History, then Delete after a line.
+   * A row's actions, as in every list of the console (ui.js rowAction): Edit (or View for who may only read), History,
+   * then Delete, for an Owner.
    */
   const assistantActions = (a) => {
     const history = () => versionHistory(a, { sources, actionList, mcpList, playbookList });
@@ -69,16 +85,13 @@ export async function assistants(main) {
         showError(errorText(err));
       }
     };
-    const narrow = rowMenu(tx("More actions for {0}", a.name), [{ label: tx("History"), run: history }, canDelete ? { label: tx("Delete"), danger: true, run: (trigger) => busy(trigger, remove) } : null]);
-    narrow?.classList.add("row-narrow");
     return h(
       "td",
       // One line of actions (admin.css td.row.keep-line), the other columns wrapping first.
       { class: "row keep-line" },
-      h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(a, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
-      h("button", { class: "btn row-wide", type: "button", onclick: history, text: tx("History") }),
-      canDelete ? h("button", { class: "btn danger row-wide", type: "button", text: tx("Delete"), onclick: (e) => busy(e.currentTarget, remove) }) : null,
-      narrow,
+      rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(a, signal), forms) }),
+      rowAction("history", tx("History"), { onclick: history }),
+      canDelete ? rowAction("trash", tx("Delete"), { danger: true, onclick: (e) => busy(e.currentTarget, remove) }) : null,
     );
   };
   main.append(
@@ -104,11 +117,11 @@ export async function assistants(main) {
               list.map((a) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": a.id },
                   h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: a.name }), h("div", { class: "muted small", title: a.id, text: `v${a.version}` })),
                   h("td", { "data-label": tx("Model type") }, typeName(a.modelAlias)),
-                  h("td", { "data-label": tx("Knowledge sources"), text: a.sourceIds.map((id) => sources.find((s) => s.id === id)?.name ?? id).join(", ") || "—" }),
-                  h("td", { "data-label": tx("Mode"), text: a.groundedOnly ? tx("Sources only") : tx("Sources + general") }),
+                  h("td", { "data-label": tx("Knowledge sources") }, a.sourceIds.length ? fewNames(a.sourceIds.map((id) => sources.find((s) => s.id === id)?.name ?? id)) : "—"),
+                  h("td", { class: "tm-line", "data-label": tx("Mode"), text: a.groundedOnly ? tx("Sources only") : tx("Sources + general") }),
                   h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(a.updatedAt) }),
                   assistantActions(a),
                 ),
@@ -142,7 +155,7 @@ const sameItems = (x = [], y = []) => {
   return a.size === b.size && [...a].every((id) => b.has(id));
 };
 
-function assistantForm(a, sources, models, actionList, mcpList, done, playbookList = [], widgetList = [], section = null) {
+function assistantForm(a, sources, models, actionList, mcpList, done, playbookList = [], widgetList = [], section = null, { serverDefaults = null, teams = null, teamsKnown = true } = {}) {
   const canWrite = allowed("config:write");
   // A new assistant's texts are in the installation's language, whatever the console's.
   const starting = newAssistantTexts();
@@ -170,13 +183,15 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     // Built-in texts show in the console's language; left as they are, each visitor reads them in their own.
     handoffMessage: h("input", { value: shownText("handoff", a?.handoff?.message ?? STANDARD_TEXTS.handoff), maxlength: 1000, dir: "auto" }),
     handoffUrl: h("input", { value: a?.handoff?.url ?? "", maxlength: 2048, placeholder: tx("e.g. {0}", "https://www.example.com/contacts") }),
+    // The link's own name (1.0.54), e.g. the name of the office's form; empty: "Contact page" in the visitor's language.
+    handoffUrlLabel: h("input", { value: a?.handoff?.urlLabel ?? "", maxlength: 60, placeholder: tx("Contact page"), "data-placeholder": "default", dir: "auto" }),
     handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), "data-placeholder": "default", dir: "auto" }),
     // Empty: the server's team name in each visitor's language, shown here in the console's.
-    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), "data-placeholder": "default", dir: "auto" }),
+    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Operator"), "data-placeholder": "default", dir: "auto" }),
     // Asking first, the limit on a wait and the office's contacts after it (1.0.47).
     handoffConfirm: h("input", { type: "checkbox", checked: a?.handoff?.confirm ?? true }),
     handoffWaitMinutes: h("input", { type: "number", min: 1, max: 60, step: 1, required: true, value: String(a?.handoff?.waitMinutes ?? 3) }),
-    handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: tx("e.g. {0}", "+39 06 1234 5678"), dir: "ltr" }),
+    handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: tx("e.g. {0}", phoneExample()), dir: "ltr" }),
     handoffEmail: h("input", { type: "email", value: a?.handoff?.email ?? "", maxlength: 320, placeholder: tx("e.g. {0}", "info@example.com"), dir: "ltr" }),
     blockedTerms: h("textarea", { value: (a?.guardrails?.blockedTerms ?? []).join("\n"), rows: 3 }),
     blockedTopics: h("textarea", { value: (a?.guardrails?.blockedTopics ?? []).join("\n"), rows: 3, placeholder: tx("e.g. medical diagnosis\ncompetitor products") }),
@@ -184,36 +199,43 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     promptInjection: h("input", { type: "checkbox", checked: a?.guardrails?.promptInjection ?? false }),
     checkAnswers: h("input", { type: "checkbox", checked: a?.guardrails?.checkAnswers ?? true }),
     refusalMessage: h("textarea", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, rows: 2, class: "sentence", dir: "auto" }),
-    changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
+    changeNote: h("input", { maxlength: 300 }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
-    timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("e.g. {0}", "Europe/Rome"), list: "ga-timezones" }),
+    address: h("select", {}, Object.entries(ADDRESSES()).map(([v, t]) => h("option", { value: v, text: t }))),
+    timeZone: zoneSelect(a?.style?.timeZone ?? "", {}, { empty: tx("The visitor's time zone") }),
     quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.
-    feedSource: choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? ""),
+    feedSource: namesSelect(choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? "")),
     verifiedAnswersSuggested: h("input", { type: "checkbox", checked: a?.suggestionSources?.verifiedAnswers ?? false }),
   };
   f.tone.value = a?.style?.tone ?? "neutral";
   f.length.value = a?.style?.length ?? "medium";
+  f.address.value = a?.style?.address ?? "default";
   // The visitor texts as the form first showed them: left so, the stored text is sent back as it is.
   const opened = { handoff: f.handoffMessage.value, refusal: f.refusalMessage.value };
+  const offered = offeredTeams(a, teams, f.handoffConfirm, teamsKnown);
+  // The floor of answers without a model; its hint follows the choice (quotesFloorHint).
+  let floorField = null;
   // Named by their place in the API's body, so a refused save marks the field at fault.
   const PATHS = {
     name: "name", instructions: "instructions", modelAlias: "modelAlias", greeting: "greeting", suggestions: "suggestions", placeholder: "placeholder", disclaimer: "disclaimer", mainLanguage: "mainLanguage",
-    handoffMessage: "handoff.message", handoffUrl: "handoff.url", handoffLabel: "handoff.label", handoffAgentName: "handoff.agentName",
+    handoffMessage: "handoff.message", handoffUrl: "handoff.url", handoffUrlLabel: "handoff.urlLabel", handoffLabel: "handoff.label", handoffAgentName: "handoff.agentName",
     handoffWaitMinutes: "handoff.waitMinutes", handoffPhone: "handoff.phone", handoffEmail: "handoff.email",
     blockedTerms: "guardrails.blockedTerms", blockedTopics: "guardrails.blockedTopics", refusalMessage: "guardrails.refusalMessage",
-    tone: "style.tone", length: "style.length", timeZone: "style.timeZone", quotesMinRelevance: "style.quotesMinRelevance", changeNote: "changeNote",
+    tone: "style.tone", length: "style.length", address: "style.address", timeZone: "style.timeZone", quotesMinRelevance: "style.quotesMinRelevance", changeNote: "changeNote",
     feedSource: "suggestionSources.feedSourceId",
   };
   for (const [k, path] of Object.entries(PATHS)) f[k].name = path;
   // New assistants can start from a template for a common use; it only fills the fields below.
-  const templatePick = a ? null : h("select", {}, h("option", { value: "", text: tx("Blank assistant") }));
+  const templatePick = a ? null : h("select", {}, h("option", { value: "", text: tx("General assistant") }));
+  // The template's name the form filled in: saved unchanged, it goes as a suggestion the server numbers when taken.
+  let filledName = null;
   // The field's hint (lib/form.js field), changed with the template chosen.
   const templateHint = h("span", { text: tx("Fills instructions, texts and settings for a common use. You can change everything afterwards.") });
   if (templatePick) {
-    // "Blank assistant" puts back what the form started with.
+    // "General assistant" puts back what the form started with.
     const blank = {
       name: f.name.value, mainLanguage: f.mainLanguage.value, instructions: f.instructions.value, greeting: f.greeting.value, suggestions: f.suggestions.value,
       placeholder: f.placeholder.value, disclaimer: f.disclaimer.value, handoffEnabled: f.handoffEnabled.checked,
@@ -240,6 +262,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             for (const k of ["mainLanguage", "instructions", "greeting", "suggestions", "placeholder", "disclaimer", "handoffMessage", "handoffAgentName", "tone", "length", "blockedTopics", "refusalMessage"]) f[k].value = blank[k];
             for (const k of ["handoffEnabled", "redactPii", "promptInjection", "moderation"]) f[k].checked = blank[k];
             if (names.has(f.name.value)) f.name.value = blank.name;
+            filledName = null;
             templateHint.textContent = blank.hint;
             templatePick.dispatchEvent(new Event("input", { bubbles: true }));
             return;
@@ -252,7 +275,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           // The main texts' language is the one the template's texts are in (English when it has none in the chosen one).
           f.mainLanguage.value = listed ? locale : LANG;
           const x = own.assistant;
-          if (!f.name.value.trim() || names.has(f.name.value)) f.name.value = own.name;
+          if (!f.name.value.trim() || names.has(f.name.value)) f.name.value = filledName = own.name;
           f.instructions.value = x.instructions;
           f.greeting.value = x.greeting;
           f.suggestions.value = x.suggestions.join("\n");
@@ -306,7 +329,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // A feed of suggested questions holds no knowledge: it is chosen under "Also show".
   const sourceChecks = sources.filter((s) => s.type !== "suggestions").map((s) => {
     const c = h("input", { type: "checkbox", name: "sourceIds", value: s.id, checked: a?.sourceIds.includes(s.id) });
-    return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge", text: s.access.join(", ") }));
+    return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge as-is", text: s.access.map(accessLabel).join(", ") }));
   });
   /** Assigned items the form has no box for that the server said no longer exist: left out of the next save. */
   const gone = new Set();
@@ -343,6 +366,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     return !v || v === standardShown()[kind] || isStandardText(kind, v) || selfTranslating(kind, v) ? "" : v;
   };
   const handoffOn = () => f.handoffEnabled.checked;
+  // The AI notice shows on a widget or a channel of this assistant, as last read: only then a version is asked for it.
+  const noticeShown = !!a && widgetList.some((w) => w.assistantId === a.id && showsNotice(w));
   // A version: the same visitor texts in one more language, each over its main text. Named after their place in the API.
   const version = (code) => {
     const s = a?.texts?.[code] ?? {};
@@ -367,8 +392,12 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         empty: tx("Empty: no suggested questions in this language."),
       }),
       placeholder: line("placeholder", tx("Input placeholder"), 120, typed(f.placeholder), { builtIn: BUILT_IN() }),
-      disclaimer: line("disclaimer", tx("Disclaimer"), 300, typed(f.disclaimer)),
-      handoffLabel: line("handoffLabel", tx("Button label"), 60, typed(f.handoffLabel), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffLabel.value.trim() }),
+      disclaimer: line("disclaimer", tx("Disclaimer"), 300, typed(f.disclaimer), { counts: () => noticeShown && !!f.disclaimer.value.trim() }),
+      handoffLabel: line("handoffLabel", tx("“Talk to a person” button text"), 60, typed(f.handoffLabel), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffLabel.value.trim() }),
+      handoffUrlLabel: line("handoffUrlLabel", tx("Contact link text"), 60, typed(f.handoffUrlLabel), {
+        builtIn: BUILT_IN(),
+        counts: () => handoffOn() && !!f.handoffUrl.value.trim() && !!f.handoffUrlLabel.value.trim(),
+      }),
       teamName: line("teamName", tx("Team name people see"), 80, typed(f.handoffAgentName), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffAgentName.value.trim() }),
       refusalMessage: line("refusalMessage", tx("Refusal message"), 1000, () => ownText("refusal", f.refusalMessage), { builtIn: BUILT_IN() }),
     };
@@ -398,7 +427,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         fields.greeting.el,
         fields.suggestions.el,
         row(fields.placeholder.el, fields.disclaimer.el),
-        h("fieldset", { class: "box" }, h("legend", { text: tx("Human handoff") }), message.el, row(fields.handoffLabel.el, fields.teamName.el)),
+        h("fieldset", { class: "box" }, h("legend", { text: tx("Human handoff") }), message.el, row(fields.handoffLabel.el, fields.teamName.el), row(fields.handoffUrlLabel.el)),
         fields.refusalMessage.el,
       ],
       missing: () => all.filter((x) => x.missing()).length,
@@ -453,6 +482,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // saved meanwhile are kept (the API keeps what is not sent).
   const openedTexts = a && JSON.stringify(versionTexts(bar.versions()));
   const openedMessages = a && JSON.stringify(versionMessages());
+  const outside = sourcesSection(a);
   // The configuration in the form, as the API takes it (saved on submit, tried in the preview).
   const collect = () => ({
     name: f.name.value.trim(),
@@ -476,11 +506,12 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     redactPii: f.redactPii.checked,
     memory: f.memory.checked,
     playbookIds: picked(playbookChecks, a?.playbookIds),
-    style: { tone: f.tone.value, length: f.length.value, timeZone: f.timeZone.value.trim() || null, quotesMinRelevance: f.quotesMinRelevance.value === "" ? null : Number(f.quotesMinRelevance.value) },
+    style: { tone: f.tone.value, length: f.length.value, address: f.address.value, timeZone: f.timeZone.value.trim() || null, quotesMinRelevance: f.quotesMinRelevance.value === "" ? null : Number(f.quotesMinRelevance.value) },
     handoff: {
       enabled: f.handoffEnabled.checked,
       message: visitorText("handoff", f.handoffMessage, a?.handoff?.message),
       url: f.handoffUrl.value.trim() || null,
+      urlLabel: f.handoffUrlLabel.value.trim() || null,
       label: f.handoffLabel.value.trim() || null,
       agentName: f.handoffAgentName.value.trim() || null,
       messages: versionMessages(),
@@ -490,6 +521,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       afterWait: a?.handoff?.afterWait ?? "contacts",
       phone: f.handoffPhone.value.trim() || null,
       email: f.handoffEmail.value.trim() || null,
+      ...offered.value(),
     },
     guardrails: {
       blockedTerms: lines(f.blockedTerms.value),
@@ -500,6 +532,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       refusalMessage: visitorText("refusal", f.refusalMessage, a?.guardrails?.refusalMessage),
       ...(a?.guardrails?.supportMessage ? { supportMessage: a.guardrails.supportMessage } : {}),
     },
+    ...outside.body(),
   });
   // The preview answers with what the form holds now; a new assistant has no name until it is typed.
   // It runs the model like a change would, so read-only roles do not get it.
@@ -507,7 +540,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     ? previewPane(() => {
         const draft = collect();
         return { ...(a ? { assistantId: a.id } : {}), draft: { ...draft, name: draft.name || tx("New assistant") } };
-      })
+      }, (err) => offered.said(err))
     : null;
   // The categories follow the console's form pattern (lib/form.js, docs/console-form-pattern.md): what most assistants
   // set first, the settings most never change under «Advanced settings» at a category's end, closed; one short line under
@@ -562,12 +595,13 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           separated(tick(f.groundedOnly, tx("Answer only from knowledge sources (recommended for support)"))),
         ),
         group(tx("Playbooks"), null, playbookChecks.length ? playbookChecks : h("span", { class: "muted", text: tx("No playbooks yet. Write them under Playbooks.") })),
+        ...outside.groups,
         unfolded(advanced(
           group(
             null,
             null,
             narrow(
-              field(
+              floorField = field(
                 tx("Answers without an AI model"),
                 f.quotesMinRelevance,
                 tx("How closely a passage must match the question to be quoted."),
@@ -591,6 +625,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           null,
           null,
           row(field(tx("Tone"), f.tone), field(tx("Answer length"), f.length)),
+          field(tx("Form of address"), f.address, tx("How answers address visitors, in every language. The built-in messages follow it where a language has them in that form (Italian).")),
           tick(f.followUps, tx("Suggest follow-up questions after answers")),
           tick(f.redactPii, tx("Mask personal data"), tx("E-mails, phone numbers, tax codes, VAT numbers, card numbers and IBANs.")),
           tick(f.memory, tx("Remember signed-in users across conversations"), tx("They can see and erase it in the widget.")),
@@ -599,9 +634,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           group(
             null,
             null,
-            // Empty: the visitor's time zone, as its placeholder says.
-            narrow(field(tx("Time zone (optional)"), f.timeZone, tx("Empty: the visitor's time zone."))),
-            h("datalist", { id: "ga-timezones" }, (Intl.supportedValuesOf?.("timeZone") ?? []).map((z) => h("option", { value: z }))),
+            // A list to pick from; its first choice, the visitor's own time zone, saves none.
+            narrow(field(tx("Time zone"), f.timeZone, tx("What «today» and «now» mean in answers."))),
           ),
         ),
       ],
@@ -614,21 +648,25 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         group(
           null,
           null,
-          tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.")),
+          tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach a webhook if you use one for them.")),
           field(tx("Message shown to the person (optional)"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
-          // Empty: «Support team» in the person's language, as the placeholder shows.
-          row(field(tx("Button label (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
+          // Empty: «Operator» in the person's language, as the placeholder shows.
+          row(field(tx("“Talk to a person” button text (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
           tick(f.handoffConfirm, tx("Ask for confirmation before handing over to a person"), tx("A card with Yes and No: nothing reaches the team before Yes.")),
+          offered.el,
         ),
         group(
           tx("When nobody answers"),
           null,
           row(
-            field(tx("Maximum wait (minutes)"), f.handoffWaitMinutes, tx("From 1 to 60. Then the request ends and the person reads that the team is busy.")),
+            field(tx("Maximum wait (minutes)"), f.handoffWaitMinutes, tx("From 1 to 60. Then the request ends and the person gets the office's contacts.")),
             field(tx("After the wait"), h("span", { class: "static-value", text: tx("Show the office's contacts") }), tx("The contact link, phone and e-mail below, as buttons.")),
           ),
-          // The office's contacts together: the link also goes with the message after a request.
-          field(tx("Contact link (optional)"), f.handoffUrl),
+          // The office's contacts together: the link also goes with the message after a request, named by its text.
+          row(
+            field(tx("Contact link address (optional)"), f.handoffUrl),
+            field(tx("Contact link text (optional)"), f.handoffUrlLabel, tx("For example, the name of the office's form. Empty: the text shown here, in the person's language.")),
+          ),
           row(field(tx("Office phone (optional)"), f.handoffPhone), field(tx("Office e-mail (optional)"), f.handoffEmail)),
         ),
       ],
@@ -662,6 +700,9 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       ],
     },
   ];
+  const syncFloor = () => setHint(floorField, quotesFloorHint(f.quotesMinRelevance.value, serverDefaults?.quotesMinRelevance));
+  f.quotesMinRelevance.addEventListener("change", syncFloor);
+  syncFloor();
   const cats = sections({
     start: section,
     items: items.map((item) => ({ ...item, fullHelp: true })),
@@ -680,6 +721,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             ...(f.changeNote.value.trim() ? { changeNote: f.changeNote.value.trim() } : {}),
             // The template it starts from: the readiness check compares its safeguards with the template's.
             ...(templatePick?.value ? { templateId: templatePick.value } : {}),
+            ...(filledName && f.name.value.trim() === filledName ? { nameIsSuggestion: true } : {}),
           };
           if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
           if (JSON.stringify(body.handoff.messages) === openedMessages) delete body.handoff.messages;
@@ -696,6 +738,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             saved?.();
             dlg.close();
             done();
+            const said = a ? tx("Assistant “{0}” saved at {1} (version {2}).", out.name, clock(), out.version) : tx("Assistant “{0}” created.", out.name);
+            toast(said);
             // Another model alias: offer to run its quality tests again. Then what its widgets still need, when
             // something blocking is open (a new assistant has no widgets yet), unless the person has left this
             // page meanwhile (a link in the offer opens a test run). An offer that cannot load says why first.
@@ -705,11 +749,14 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
               const rerun = out.modelAlias !== a.modelAlias
                 ? offerQualityRuns([out.id], tx("This assistant now uses the model type {0}, so its answers may change. Run its quality tests to compare with the last results.", typeName(out.modelAlias))).catch(failed)
                 : Promise.resolve();
-              rerun.then(() => showReadinessIfOpen({ assistantId: out.id, page })).catch(showError);
+              rerun
+                .then(() => showReadinessIfOpen({ assistantId: out.id, page }))
+                .then(() => toastAboveDialog(said))
+                .catch(showError);
             }
           } catch (err) {
             for (const id of goneUnseen(err, form)) gone.add(id);
-            msg.replaceChildren(errorNotice(err, form));
+            msg.replaceChildren(...[offered.notice(err, form)].flat());
             // A refused value: its category is shown, and its language's tab when it is a text of another language.
             const bad = form.querySelector('[aria-invalid="true"]');
             if (bad) {
@@ -725,8 +772,11 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       notes,
       msg,
       canWrite ? h("button", { class: "btn primary", type: "submit", text: a ? tx("Save") : tx("Create") }) : null,
-      // «(optional)» in the label, as every optional field; short, so it keeps one line in the save bar on a phone.
-      field(tx("Note (optional)"), f.changeNote),
+      // The label says what the note is for, with «(optional)» as every optional field; no hint, which would widen the
+      // label's column and narrow the box. Not on a new assistant: nothing has changed yet (its history starts with
+      // «Created»).
+      a ? field(tx("Note for the history (optional)"), f.changeNote) : null,
+      { create: !a },
     ),
   );
   // Tab names, counts and the notes follow the form.
@@ -780,14 +830,14 @@ function suggestionsShown(v, a, show) {
   const row = (x) =>
     h(
       "tr",
-      {},
+      { "data-id": x.itemId },
       h(
         "td",
         { "data-label": tx("Suggested question") },
         h("div", { dir: "auto", text: x.text }),
         h(
           "div",
-          { class: "row", style: "margin-top:var(--space-1)" },
+          { class: "row sugg-marks", style: "margin-top:var(--space-1)" },
           x.hidden
             ? badge("", tx("Hidden by the team"))
             : [
@@ -826,7 +876,8 @@ function suggestionsShown(v, a, show) {
  */
 const answerBody = async (text) => answerNode(text, await loadMarkdown());
 
-function previewPane(config) {
+/** `refusal(err)`: words of the form for a refusal it knows (a deleted group), else null. */
+function previewPane(config, refusal = null) {
   let history = [];
   // Bumped by "Start over", so an answer still on its way does not bring the cleared turns back.
   let generation = 0;
@@ -889,7 +940,7 @@ function previewPane(config) {
       if (!r.guardrail) history = [...history, { role: "user", content: question }, { role: "assistant", content: (r.answer || "…").slice(0, 8000) }].slice(-20);
     } catch (err) {
       if (started !== generation) return;
-      pending.replaceChildren(h("div", { class: "who", text: tx("Assistant") }), notice(errorText(err), true));
+      pending.replaceChildren(h("div", { class: "who", text: tx("Assistant") }), notice(refusal?.(err) ?? errorText(err), true));
     } finally {
       askButton.disabled = false;
       input.focus();
@@ -920,10 +971,11 @@ const CONFIG_LABELS = {
   name: tx("Name"), instructions: tx("Instructions"), modelAlias: tx("Model type"), greeting: tx("Greeting"), suggestions: tx("Suggested questions"),
   placeholder: tx("Input placeholder"), disclaimer: tx("Disclaimer"), sourceIds: tx("Knowledge sources"), groundedOnly: tx("Sources only"),
   actionIds: tx("Actions"), mcpServerIds: tx("MCP servers"), handoff: tx("Human handoff"), followUps: tx("Follow-up suggestions"),
-  queryRewrite: tx("Query rewriting"), agenticSearch: tx("Extra searches"), clientTools: tx("Page tools"), redactPii: tx("Mask personal data"), guardrails: tx("Guardrails"),
+  queryRewrite: tx("Query rewriting"), agenticSearch: tx("Extra searches"), clientTools: tx("Page tools"), redactPii: tx("Personal data masking"), guardrails: tx("Guardrails"),
   memory: tx("Memory"), playbookIds: tx("Playbooks"), style: tx("Tone, length and time zone"),
   mainLanguage: tx("Language of the main texts"), texts: tx("Texts in other languages"),
   suggestionSources: tx("Suggested questions: also show"),
+  lawSources: tx("National laws"), officialSources: tx("Official websites"),
 };
 /** Labels of the changes in the version list: the server names a part of a field on its own when the field's label does not cover it. */
 const CHANGE_LABELS = { ...CONFIG_LABELS, "style.quotesMinRelevance": tx("Answers without an AI model") };
@@ -934,6 +986,8 @@ const SERVER_NOTES = [
   [/^Removed with the deleted action "(.*)"$/s, (n) => tx("Removed with the deleted action \"{0}\"", n)],
   [/^Removed with the deleted MCP server "(.*)"$/s, (n) => tx("Removed with the deleted MCP server \"{0}\"", n)],
   [/^Removed with the deleted playbook "(.*)"$/s, (n) => tx("Removed with the deleted playbook \"{0}\"", n)],
+  // A group of people who answer requests, deleted while an assistant offered it (handoff.teamIds, 1.0.56).
+  [/^Removed with the deleted group "(.*)"$/s, (n) => tx("Removed with the deleted group \"{0}\"", n)],
 ];
 function noteText(note) {
   for (const [re, say] of SERVER_NOTES) {
@@ -953,7 +1007,7 @@ const visitorValue = (kind) => (v) => (isStandardText(kind, v) ? builtIn(standar
 function versionShown(v) {
   const labels = {
     name: tx("Name"), greeting: tx("Greeting"), suggestions: tx("Suggested questions"), placeholder: tx("Input placeholder"), disclaimer: tx("Disclaimer"),
-    handoffLabel: tx("Button label"), teamName: tx("Team name people see"), refusalMessage: tx("Refusal message"), supportMessage: tx("Message when someone may be at risk of self-harm"),
+    handoffLabel: tx("“Talk to a person” button text"), handoffUrlLabel: tx("Contact link text"), teamName: tx("Team name people see"), refusalMessage: tx("Refusal message"), supportMessage: tx("Message when someone may be at risk of self-harm"),
   };
   const order = Object.keys(labels);
   const at = (k) => (order.includes(k) ? order.indexOf(k) : order.length);
@@ -962,21 +1016,153 @@ function versionShown(v) {
 }
 const TONES = () => ({ neutral: tx("Neutral"), friendly: tx("Friendly"), formal: tx("Formal") });
 const LENGTHS = () => ({ short: tx("Short"), medium: tx("Medium"), detailed: tx("Detailed") });
+const ADDRESSES = () => ({ default: tx("Usual for each language"), formal: tx("Formal (Lei, Sie, vous)"), informal: tx("Informal (tu, du)") });
+
+/** The words of the groups an assistant offers, by the organization's choice: offices or groups (views/teams.js). */
+const offerWords = (label = me?.teams?.label) =>
+  label === "offices"
+    ? {
+        title: tx("Offices to choose from"),
+        more: tx("Applies to the widget, the channels and the office the assistant suggests. Requests already open stay where they are, and an operator can transfer them to any office."),
+        gone: [(n) => tx("The office “{0}” was deleted. Untick it and save again.", n), (n) => tx("These offices were deleted: {0}. Untick them and save again.", n), () => tx("An office ticked here was deleted meanwhile. Untick it and save again.")],
+      }
+    : {
+        title: tx("Groups to choose from"),
+        more: tx("Applies to the widget, the channels and the group the assistant suggests. Requests already open stay where they are, and an operator can transfer them to any group."),
+        gone: [(n) => tx("The group “{0}” was deleted. Untick it and save again.", n), (n) => tx("These groups were deleted: {0}. Untick them and save again.", n), () => tx("A group ticked here was deleted meanwhile. Untick it and save again.")],
+      };
+
+/**
+ * The groups of people who answer requests that the assistant offers (handoff.teamIds, 1.0.56): all of them, those added
+ * later too (null), or only those ticked; none ticked sends requests to the general queue. Two choices, then the ticks
+ * (GitHub's «All repositories / Only select repositories»), in the organization's words. Shown with at least one group
+ * and either the confirmation card on, where a visitor chooses, or the group chosen automatically (GET /teams `choice`
+ * "auto"), where the server sends a clear request to one of them by itself (inbox/teams.ts mayOffer); hidden, the saved
+ * value is sent as it is, less a group deleted since. A server that leaves
+ * the field out of its answers (older than 1.0.56) gets none: an assistant's own answer says so, a new one's `known`
+ * (the list's). `teams`: GET /teams, or null.
+ */
+let offers = 0;
+function offeredTeams(a, teams, confirm, serverKnows = true) {
+  const words = offerWords(teams?.label);
+  const known = a ? Object.hasOwn(a.handoff ?? {}, "teamIds") : serverKnows;
+  const saved = a ? a.handoff?.teamIds : undefined;
+  const groups = teams?.teams ?? [];
+  // Not named after the path: a refusal of the list is said by notice() below, never inside the label of «All».
+  const all = h("input", { type: "radio", name: "team-offer", value: "all", checked: saved == null });
+  const only = h("input", { type: "radio", name: "team-offer", value: "only", checked: saved != null });
+  // A group deleted since is no longer listed: the server took it off the saved list too.
+  const boxes = groups.map((t) => h("input", { type: "checkbox", value: t.id, checked: saved?.includes(t.id) ?? false }));
+  const none = h("p", { class: "hint", role: "status", text: tx("None chosen: requests go to the general queue.") });
+  const picks = h("div", { class: "team-picks" }, boxes.map((b, i) => tick(b, groups[i].name)));
+  const help = helpToggle(words.more);
+  // Named by its title alone: «?» is no part of the group's name.
+  const title = h("span", { id: `team-offer-${++offers}`, text: words.title });
+  const el = h(
+    "fieldset",
+    { class: "fm-group team-offer", "aria-labelledby": title.id },
+    h("legend", {}, h("span", { class: "label-line fm-label" }, title, help.button)),
+    help.text,
+    tick(all, tx("All, also those added later")),
+    tick(only, tx("Only these")),
+    picks,
+    none,
+  );
+  all.dataset.label = words.title;
+  // Shown also without the confirmation once the server refused the list (its ticks are then what is to fix).
+  let refusedHidden = false;
+  const sync = () => {
+    el.hidden = !(known && groups.length && (confirm.checked || teams?.choice === "auto" || refusedHidden));
+    picks.hidden = !only.checked;
+    none.hidden = !only.checked || boxes.some((b) => b.checked);
+  };
+  for (const c of [all, only, confirm, ...boxes]) c.addEventListener("change", sync);
+  sync();
+  // A group ticked here that someone deleted meanwhile (unknown_team, its id in details[].missing): named as when the form
+  // opened, and the person unticks it here and saves again, as the other lists say (ui.js GONE); nothing to reload.
+  const onList = (x) => typeof x?.path === "string" && (x.path === "handoff.teamIds" || x.path.startsWith("handoff.teamIds."));
+  const lost = (x) => onList(x) && x.reason === "unknown_team";
+  const goneSaid = (err) => {
+    if (!(err instanceof ApiError) || !Array.isArray(err.details) || !err.details.some(lost)) return null;
+    const ids = [...new Set(err.details.filter(lost).flatMap((x) => (Array.isArray(x.missing) ? x.missing : [])))];
+    const names = ids.map((id) => groups.find((t) => t.id === id)?.name ?? id);
+    if (!names.length) return words.gone[2]();
+    return names.length === 1 ? words.gone[0](names[0]) : words.gone[1](nameList(names, LANG, (n) => tx("“{0}”", n)));
+  };
+  return {
+    el,
+    /** The part of the handoff body: the choice made, the saved one while hidden, nothing for an older server. */
+    value: () => {
+      if (!known) return {};
+      // Hidden, nothing can be unticked: a group deleted since (not among those read) is left out, as the server leaves
+      // it out of a saved list; with the groups not read, the list goes back as it is.
+      if (el.hidden) return saved === undefined ? {} : { teamIds: saved && teams?.teams ? saved.filter((id) => groups.some((t) => t.id === id)) : saved };
+      return { teamIds: all.checked ? null : boxes.filter((b) => b.checked).map((b) => b.value) };
+    },
+    /**
+     * A refused save in words, as errorNotice says it; a group chosen here that was deleted meanwhile (unknown_team) in
+     * this field's own words, marked under its ticks, with the other faults the server found.
+     */
+    notice: (err, form) => {
+      // A list refused while hidden (a group deleted after the form opened, or any other reason): shown, so it can be fixed.
+      if (el.hidden && known && groups.length && err instanceof ApiError && Array.isArray(err.details) && err.details.some(onList)) {
+        refusedHidden = true;
+        sync();
+      }
+      const said = goneSaid(err);
+      if (!said) return errorNotice(err, form);
+      const rest = err.details.filter((x) => !lost(x));
+      const others = rest.length ? errorNotice(Object.assign(new ApiError(err.status, { error: { code: err.code, message: err.message } }), { details: rest }), form) : null;
+      if (!rest.length) for (const el of form.querySelectorAll("[data-error-id]")) unmarkField(el);
+      markField(only, said, picks);
+      return [notice(said, true), others].filter(Boolean);
+    },
+    /** The same words for a refusal elsewhere (the test chat), or null when it is not about a deleted group. */
+    said: (err) => goneSaid(err),
+  };
+}
+
+/**
+ * The groups offered, as the version comparison reads them: all, their names one a line (a deleted one by its id, as the
+ * lists), or none. Groups that could not be read: their ids, none called deleted.
+ */
+const offeredText = (v, refs) =>
+  v == null
+    ? tx("All")
+    : v.length
+      ? v.map((id) => (refs?.teams ? (refs.teams.teams.find((t) => t.id === id)?.name ?? tx("{0} (deleted)", id)) : id)).join("\n")
+      : tx("None (general queue)");
 
 /** The settings grouped in one field of the configuration: each part's label and how its value reads. */
-const CONFIG_PARTS = () => ({
+const CONFIG_PARTS = (refs = null) => ({
+  // Knowledge: the laws read on Normattiva and the official websites searched (views/assistantSources.js).
+  lawSources: {
+    enabled: [tx("Read the laws on Normattiva"), yesNo],
+    provider: [tx("Database of laws"), (v) => (v === "normattiva" ? "Normattiva" : shownValue(v))],
+    articles: [tx("Articles for common questions (optional)"), (v) => (Array.isArray(v) && v.length ? v.map((x) => (x.topic ? `${x.topic}: ${x.ref}` : x.ref)).join("\n") : "—")],
+    perConversation: [tx("Articles read per conversation, at most"), shownValue],
+    perDay: [tx("Articles read per day, at most"), shownValue],
+  },
+  officialSources: {
+    enabled: [tx("Search the official websites"), yesNo],
+    domains: [tx("Websites"), listValue],
+    perConversation: [tx("Searches per conversation, at most"), shownValue],
+    perDay: [tx("Searches per day, at most"), shownValue],
+  },
   handoff: {
     enabled: [tx("Offer “Talk to a person”"), yesNo],
     message: [tx("Message shown to the person"), visitorValue("handoff")],
-    url: [tx("Contact link"), shownValue],
-    label: [tx("Button label"), shownValue],
-    agentName: [tx("Team name people see"), (v) => (v ? String(v) : builtIn(tx("Support team")))],
+    url: [tx("Contact link address"), shownValue],
+    urlLabel: [tx("Contact link text"), (v) => (v ? String(v) : builtIn(tx("Contact page")))],
+    label: [tx("“Talk to a person” button text"), shownValue],
+    agentName: [tx("Team name people see"), (v) => (v ? String(v) : builtIn(tx("Operator")))],
     confirm: [tx("Ask for confirmation before handing over to a person"), yesNo],
     waitMinutes: [tx("Maximum wait (minutes)"), shownValue],
     afterWait: [tx("After the wait"), (v) => (v === "contacts" ? tx("Show the office's contacts") : shownValue(v))],
     phone: [tx("Office phone"), shownValue],
     email: [tx("Office e-mail"), shownValue],
     messages: [tx("Message in other languages"), (v) => (v && Object.keys(v).length ? Object.entries(v).map(([code, text]) => `${languageName(code)}: ${text}`).join("\n") : "—")],
+    teamIds: [offerWords(refs?.teams?.label).title, (v) => offeredText(v, refs)],
   },
   // One row per language whose texts changed; "*" stands for any language.
   texts: { "*": (code) => [languageName(code), versionShown] },
@@ -992,6 +1178,7 @@ const CONFIG_PARTS = () => ({
   style: {
     tone: [tx("Tone"), (v) => TONES()[v] ?? shownValue(v)],
     length: [tx("Answer length"), (v) => LENGTHS()[v] ?? shownValue(v)],
+    address: [tx("Form of address"), (v) => ADDRESSES()[v ?? "default"] ?? shownValue(v)],
     timeZone: [tx("Time zone"), (v) => (v ? String(v) : tx("visitor's time zone"))],
     quotesMinRelevance: [tx("Answers without an AI model"), (v) => quotesFloorText(v ?? null)],
   },
@@ -1005,11 +1192,25 @@ const QUOTES_FLOORS = () => [
   [0.5, tx("Strict")],
 ];
 
+/**
+ * The hint under the floor: with the server's setting chosen and readable (`server`, as quotesFloorOptions), what it is
+ * now and that the assistant follows it; else what the floor does.
+ */
+function quotesFloorHint(value, server) {
+  return value === "" && typeof server === "number"
+    ? tx("The server's setting, now {0}: if it changes, this assistant follows it.", quotesFloorText(server))
+    : tx("How closely a passage must match the question to be quoted.");
+}
+
 /** The floor as the console names it; another value set through the API shows as a number. */
 function quotesFloorText(v) {
   return QUOTES_FLOORS().find(([x]) => x === v)?.[1] ?? tx("Custom: {0}", fmtNumber(v));
 }
 
+/**
+ * The floors to choose from, the saved one kept. The server's setting is named short, to show whole on a phone; what it
+ * is now is in the hint under the field (quotesFloorHint).
+ */
 function quotesFloorOptions(current) {
   const known = QUOTES_FLOORS().some(([x]) => x === current);
   const list = known ? QUOTES_FLOORS() : [...QUOTES_FLOORS(), [current, quotesFloorText(current)]];
@@ -1035,7 +1236,7 @@ const stable = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === "object" &
  * guardrails, style) gives a row for each of its parts that changed. [group label, label, old, new].
  */
 function configDiff(before, after, refs) {
-  const parts = CONFIG_PARTS();
+  const parts = CONFIG_PARTS(refs);
   const rows = [];
   for (const [k, label] of Object.entries(CONFIG_LABELS)) {
     if (stable(before[k]) === stable(after[k])) continue;
@@ -1047,7 +1248,8 @@ function configDiff(before, after, refs) {
     for (const p of keys) {
       const was = before[k]?.[p];
       const now = after[k]?.[p];
-      if (stable(was) === stable(now)) continue;
+      // A part an older version did not have yet (absent) reads as its empty value (null): no row for it.
+      if (stable(was ?? null) === stable(now ?? null)) continue;
       const [partLabel, show] = parts[k][p] ?? parts[k]["*"]?.(p) ?? [p, (v) => configText(p, v, refs)];
       // A part with a label of its own (see CHANGE_LABELS) is not shown under the group's label.
       rows.push([`${k}.${p}` in CHANGE_LABELS ? null : label, partLabel, show(was), show(now)]);
@@ -1083,7 +1285,7 @@ async function versionHistory(a, refs) {
           const note = h("div", { style: "flex-basis:100%" });
           return h(
             "tr",
-            {},
+            { "data-id": v.version },
             h("td", { "data-label": heads[0] }, h("strong", { text: `v${v.version}` }), v.version === current ? [" ", h("span", { class: "badge ok", text: tx("Live") })] : null),
             h("td", { class: "small", "data-label": heads[1] }, fmtDate(v.createdAt), h("div", { class: "muted", dir: "auto", text: v.createdBy ?? "" })),
             h(
@@ -1130,13 +1332,21 @@ async function versionHistory(a, refs) {
 }
 
 async function compareVersion(a, version, current, refs) {
-  const [old, live] = await Promise.all([api("GET", `/assistants/${a.id}/versions/${version}`), api("GET", `/assistants/${a.id}/versions/${current}`)]);
-  const rows = configDiff(old.config, live.config, refs);
+  // The groups too, by name, for the groups offered (handoff.teamIds).
+  const [old, live, teams] = await Promise.all([api("GET", `/assistants/${a.id}/versions/${version}`), api("GET", `/assistants/${a.id}/versions/${current}`), teamsOf()]);
+  const rows = configDiff(old.config, live.config, { ...refs, teams });
   const heads = [tx("Field"), `v${version}`, tx("v{0} (live)", current)];
-  const cell = (label, v) => {
+  const cell = (label, v, field) => {
     const { text, note } = typeof v === "object" ? v : { text: v, note: null };
-    // Long texts (instructions) scroll inside their cell, which keyboard users can then focus.
-    return h("td", { "data-label": label }, h("div", { class: "cmp-value", dir: "auto", tabindex: text.length > 400 ? "0" : undefined, text }), note ? h("div", { class: "muted small", text: note }) : null);
+    // A value taller than its cell (instructions, a long list) scrolls inside it: then the keyboard reaches it too, and it
+    // is named by its field and its version (admin.css .cmp-value).
+    const value = h("div", { class: "cmp-value", dir: "auto", text });
+    if (typeof ResizeObserver === "function")
+      new ResizeObserver(() => {
+        const scrolls = value.scrollHeight > value.clientHeight + 1;
+        for (const [k, x] of [["tabindex", "0"], ["role", "region"], ["aria-label", `${field} · ${label}`]]) scrolls ? value.setAttribute(k, x) : value.removeAttribute(k);
+      }).observe(value);
+    return h("td", { "data-label": label }, value, note ? h("div", { class: "muted small", text: note }) : null);
   };
   modal(
     tx("v{0} compared with live v{1}", version, current),
@@ -1145,7 +1355,7 @@ async function compareVersion(a, version, current, refs) {
           "table",
           { class: "stacked cmp" },
           headRow(heads),
-          h("tbody", {}, rows.map(([group, label, was, now]) => h("tr", {}, h("td", { "data-label": heads[0] }, group ? h("div", { class: "muted small", text: group }) : null, h("strong", { text: label })), cell(heads[1], was), cell(heads[2], now)))),
+          h("tbody", {}, rows.map(([group, label, was, now]) => h("tr", {}, h("td", { "data-label": heads[0] }, group ? h("div", { class: "muted small", text: group }) : null, h("strong", { text: label })), cell(heads[1], was, label), cell(heads[2], now, label)))),
         )
       : h("p", { class: "muted", text: tx("Same configuration as the live version.") }),
     { wide: true },

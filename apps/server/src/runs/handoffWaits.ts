@@ -21,9 +21,18 @@ const BATCH = 200;
 
 /**
  * Start the wait of the conversation's open request: it ends `minutes` from now. A row of an earlier request is
- * replaced. Under the conversation's row lock. Returns the limit.
+ * replaced. Under the conversation's row lock. Returns the limit; null when the request has none: on a channel whose
+ * «Waiting for a person» is `queue` (1.0.55), a request stays in the Inbox until someone answers, whoever made it (the
+ * person, or the assistant passing them on).
  */
 export async function startWait(tx: Tx, tenantId: string, conversationId: string, minutes: number): Promise<Date | null> {
+  const [queued] = await tx`
+    SELECT 1 FROM conversations c JOIN channel_connections cc ON cc.widget_id = c.widget_id
+    WHERE c.tenant_id = ${tenantId} AND c.id = ${conversationId} AND cc.settings->>'handoffWait' = 'queue'`;
+  if (queued) {
+    await endWait(tx, conversationId);
+    return null;
+  }
   // requested_at copied in SQL: the request's time to the microsecond, as the expiry compares it.
   const [w] = await tx<{ expires_at: Date }[]>`
     INSERT INTO handoff_waits (conversation_id, tenant_id, requested_at, expires_at)

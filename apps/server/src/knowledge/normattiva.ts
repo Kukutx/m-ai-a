@@ -14,7 +14,7 @@
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { decodeEntities } from "./connectors/jsonApi.js";
-import { DayCache, Spacing, type LawArticleRequest, type LawArticleText, type LawComma, type LawProvider, type LawRead, type LawReadFailure, type LawReference } from "./lawTexts.js";
+import { DayCache, Spacing, SpacingBusy, type LawArticleRequest, type LawArticleText, type LawComma, type LawProvider, type LawRead, type LawReadFailure, type LawReadOptions, type LawReference, type SpacingTurn } from "./lawTexts.js";
 import { safeFetch } from "./safeFetch.js";
 
 export const NORMATTIVA_API = "https://api.normattiva.it/t/normattiva.api/bff-opendata/v1/api/v1";
@@ -37,6 +37,8 @@ const KIND_BY_URN = new Map<string, NormattivaKind>(Object.entries(NORMATTIVA_KI
 export const NORMATTIVA_LIMITS = {
   /** Requests to Normattiva (API and site together) are at least this far apart. */
   gapMs: 2000,
+  /** A request that would wait longer than this for its turn is not queued: the text could not be read now. */
+  queueWaitMs: 12_000,
   timeoutMs: 8000,
   apiBytes: 3 * 1024 * 1024,
   /** An article page carries the whole act's index before the article (1.5 MB for the highway code). */
@@ -47,10 +49,15 @@ export const NORMATTIVA_LIMITS = {
   articleChars: 9000,
   /** Commi asked in one request. */
   commi: 12,
+  /** Articles read in the day are kept whole (any commi asked later come from them), up to this many characters in all. */
+  cacheChars: 10_000_000,
   /** A local copy older than this is not used (its text is not known to be in force). */
   localMaxAgeDays: 45,
   localFileBytes: 64 * 1024 * 1024,
 } as const;
+
+/** Kinds of act whose URNs the article API refuses (400), checked on 17 December 2026: DPR 445/2000, DPCM 194/2014. */
+const API_REFUSES = new Set<NormattivaKind>(["dpr", "dpcm"]);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Names, URNs, links
@@ -104,6 +111,20 @@ export function parseArticleUrn(ref: string): (LawArticleRequest & { date: strin
   return { act: { kind, number: m[5]!.toLowerCase(), year: Number(m[2]) }, article, annex: m[6] ? Number(m[6]) : null, commi: [], date: `${m[2]}-${m[3]}-${m[4]}` };
 }
 
+/** The article a link to the site opens, as a request (its annex included); null for an act's link or any other address. */
+export function linkedRequest(url: string): LawArticleRequest | null {
+  let u = url;
+  try {
+    u = decodeURIComponent(url);
+  } catch {
+    // Not encoded as an address should be: read as written.
+  }
+  if (!/^https:\/\/(?:www\.)?normattiva\.it\//i.test(u)) return null;
+  const urn = /urn:nir:[^!@\s()[\]]+~art[0-9a-z]+/i.exec(u)?.[0];
+  const p = urn ? parseArticleUrn(urn) : null;
+  return p ? { act: p.act, article: p.article, annex: p.annex, commi: [] } : null;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Text of an article (the API's HTML, the public page's article block, the local copy's XML)
 
@@ -122,7 +143,7 @@ export function plainText(fragment: string): string {
 export function withoutMarks(text: string): string {
   return text
     .replace(/\(\(\s*/g, "")
-    .replace(/\s*\)\)/g, "")
+    .replace(/(?<!\s)\s*\)\)/g, "")
     .replace(/[ \t\u00A0]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{2,}/g, "\n")
@@ -142,16 +163,25 @@ export const headingText = (raw: string): string | null => {
   return t || null;
 };
 
-/** The div starting at `from` (an index of `<div`), through its matching end tag; null when it does not end. */
-function divAt(html: string, from: number): string | null {
+/**
+ * Where each `div` of a text ends: the index of a `<div` → the index after its matching end tag. One pass with a
+ * stack, so a page of many blocks that never end is read in linear time; a block that never ends has no entry.
+ */
+function divEnds(html: string): Map<number, number> {
+  const ends = new Map<number, number>();
+  const open: number[] = [];
   const tag = /<(\/?)div\b[^>]*>/gi;
-  tag.lastIndex = from;
-  let depth = 0;
   for (let m = tag.exec(html); m; m = tag.exec(html)) {
-    depth += m[1] ? -1 : 1;
-    if (depth === 0) return html.slice(from, m.index + m[0].length);
+    if (!m[1]) open.push(m.index);
+    else if (open.length) ends.set(open.pop()!, m.index + m[0].length);
   }
-  return null;
+  return ends;
+}
+
+/** The div starting at `from` (an index of `<div`), through its matching end tag; null when it does not end. */
+function divAt(html: string, from: number, ends = divEnds(html)): string | null {
+  const end = ends.get(from);
+  return end === undefined ? null : html.slice(from, end);
 }
 
 export interface ParsedArticle {
@@ -167,12 +197,15 @@ export interface ParsedArticle {
 export function articleFromHtml(html: string): ParsedArticle {
   const numRaw = /class="article-num-akn"[^>]*>([\s\S]*?)<\/h2>/i.exec(html)?.[1];
   const num = numRaw ? /art\.?\s*([0-9]+(?:[\s-]*[a-z]+)?)/i.exec(plainText(numRaw))?.[1] ?? null : null;
+  const ends = divEnds(html);
   const headingStart = html.search(/<div class="article-heading-akn"/i);
-  const heading = headingStart >= 0 ? headingText(divAt(html, headingStart) ?? "") : null;
+  const heading = headingStart >= 0 ? headingText(divAt(html, headingStart, ends) ?? "") : null;
   const commi: LawComma[] = [];
-  const comma = /<div class="art-comma-div-akn"/gi;
-  for (let m = comma.exec(html); m; m = comma.exec(html)) {
-    const div = divAt(html, m.index) ?? html.slice(m.index);
+  const starts = [...html.matchAll(/<div class="art-comma-div-akn"/gi)].map((m) => m.index);
+  for (const [i, start] of starts.entries()) {
+    // A comma ends at its end tag or where the next comma starts, whichever comes first: a block that never ends, or
+    // blocks nested in one another, never run over the rest of the page again.
+    const div = html.slice(start, Math.min(ends.get(start) ?? Number.POSITIVE_INFINITY, starts[i + 1] ?? html.length));
     const n = /class="comma-num-akn"[^>]*>([\s\S]*?)<\/span>/i.exec(div)?.[1];
     const body = div.replace(/<span class="comma-num-akn"[^>]*>[\s\S]*?<\/span>/i, "");
     const text = plainText(body);
@@ -204,12 +237,19 @@ export function articleFromHtml(html: string): ParsedArticle {
 
 /** An article's block without its update notes («AGGIORNAMENTO (n)», `art_aggiornamento-akn`): notes are not the rule. */
 function withoutNotes(html: string): string {
-  let out = html;
-  for (let i = out.search(/<div class="art_aggiornamento-akn"/i); i >= 0; i = out.search(/<div class="art_aggiornamento-akn"/i)) {
-    const div = divAt(out, i);
-    out = out.slice(0, i) + (div ? out.slice(i + div.length) : "");
+  const ends = divEnds(html);
+  let out = "";
+  let at = 0;
+  for (const m of html.matchAll(/<div class="art_aggiornamento-akn"/gi)) {
+    // Inside a note already taken out.
+    if (m.index < at) continue;
+    out += html.slice(at, m.index);
+    const end = ends.get(m.index);
+    // A note that never ends takes the rest with it.
+    if (end === undefined) return out;
+    at = end;
   }
-  return out;
+  return out + html.slice(at);
 }
 
 /** The public page's article block and its validity dates (`Testo in vigore dal: 27-11-2026 al: 31-12-2026`). */
@@ -412,7 +452,7 @@ export function robotsAllow(robots: string, path: string): boolean {
   let inGroupHeader = false;
   for (const raw of robots.split(/\r?\n/)) {
     const line = raw.replace(/#.*/, "").trim();
-    const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(line);
+    const m = /^([a-z-]+)\s*:\s*(?!\s)(.*)$/i.exec(line);
     if (!m) continue;
     const field = m[1]!.toLowerCase();
     const value = m[2]!.trim();
@@ -441,18 +481,58 @@ export interface NormattivaOptions {
 
 const DAY_MS = 86_400_000;
 
+/** `p`, or the reason `signal` gives when it stops first (the wait for an answer another read asked for). */
+function until<T>(p: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return p;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", stop);
+        resolve(v);
+      },
+      (err: unknown) => {
+        signal.removeEventListener("abort", stop);
+        reject(err);
+      },
+    );
+  });
+}
+
+/** What an article read holds besides its text. */
+type ReadBase = Omit<LawArticleText, "heading" | "commi" | "text" | "missing" | "repealed" | "more" | "kind">;
+
 export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
   const fetcher = o.fetch ?? normattivaFetch;
-  const spacing = o.spacing ?? new Spacing(NORMATTIVA_LIMITS.gapMs);
+  const spacing = o.spacing ?? new Spacing(NORMATTIVA_LIMITS.gapMs, Date.now, NORMATTIVA_LIMITS.queueWaitMs);
   const now = o.now ?? (() => new Date());
   const local = o.localDir ? new LocalLawCopy(o.localDir, now) : null;
   const acts = new DayCache<{ date: string; number: string; title: string } | LawReadFailure>();
-  const texts = new DayCache<LawRead>();
+  // An article read is kept whole for the day, whatever commi were asked: the commi asked later are taken from it.
+  const texts = new DayCache<{ article: ParsedArticle; base: ReadBase } | (LawRead & { ok: false })>(500, Date.now, {
+    weigh: (v) => ("article" in v ? v.article.commi.reduce((n, c) => n + c.text.length + (c.notes?.join("").length ?? 0), v.article.text?.length ?? 0) : 0),
+    most: NORMATTIVA_LIMITS.cacheChars,
+  });
   let apiPausedUntil = 0;
   let robots: { at: number; text: string | null } | null = null;
+  // Asked once at a time in each queue (its lane and tenant): reads of that queue that need the same act, or robots.txt,
+  // while it is being asked wait for that answer. A read never waits for a request in another tenant's queue or lane.
+  const findingActs = new Map<string, Promise<{ date: string; number: string; title: string } | LawReadFailure>>();
+  const readingRobots = new Map<string, Promise<void>>();
+  const queueOf = (who: SpacingTurn | undefined) => `${who?.test ? "t" : "v"}:${who?.key ?? ""}`;
 
-  const call = async (req: Parameters<NormattivaFetch>[0]) => {
-    await spacing.take(req.signal);
+  /**
+   * One request, in its turn in the queue (whose: `turn.who`); `turn.onRequest` hears it leave. Null, with nothing
+   * sent, when `skip` says at its turn that it is no longer worth sending (the API paused meanwhile).
+   */
+  async function call(req: Parameters<NormattivaFetch>[0], turn: Pick<LawReadOptions, "who" | "onRequest">): Promise<{ status: number; body: string }>;
+  async function call(req: Parameters<NormattivaFetch>[0], turn: Pick<LawReadOptions, "who" | "onRequest">, skip: () => boolean): Promise<{ status: number; body: string } | null>;
+  async function call(req: Parameters<NormattivaFetch>[0], turn: Pick<LawReadOptions, "who" | "onRequest">, skip?: () => boolean) {
+    await spacing.take(req.signal, turn.who);
+    if (skip?.()) return null;
+    turn.onRequest?.();
     try {
       return await fetcher(req);
     } catch (err) {
@@ -460,20 +540,43 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
       o.log?.warn({ err: (err as Error)?.message ?? String(err), url: req.url.replace(/\?.*$/, "") }, "normattiva request failed");
       return { status: 0, body: "" };
     }
-  };
+  }
 
-  /** The act's date, number and title from the API's advanced search; a failure when it is not exactly one act. */
-  async function findAct(kind: NormattivaKind, number: string, year: number, signal?: AbortSignal) {
+  /**
+   * The act's date, number and title; a failure when it is not exactly one act. Asked once per queue: a read of the same
+   * queue that needs it while it is being asked waits for that answer (and asks again itself if the read that asked was
+   * stopped).
+   */
+  async function findAct(kind: NormattivaKind, number: string, year: number, o: LawReadOptions) {
     const key = actKeyOf(kind, number, year);
-    const known = acts.get(key);
-    if (known) return known;
+    const flight = `${queueOf(o.who)}|${key}`;
+    for (;;) {
+      const known = acts.get(key);
+      if (known) return known;
+      const asked = findingActs.get(flight);
+      if (!asked) break;
+      try {
+        return await until(asked, o.signal);
+      } catch (err) {
+        o.signal?.throwIfAborted();
+        if (err instanceof SpacingBusy) throw err;
+      }
+    }
+    const asking = searchAct(kind, number, year, o).finally(() => findingActs.delete(flight));
+    findingActs.set(flight, asking);
+    return asking;
+  }
+
+  /** The act from the API's advanced search, kept for the day (an hour for «not found»). */
+  async function searchAct(kind: NormattivaKind, number: string, year: number, o: LawReadOptions) {
+    const key = actKeyOf(kind, number, year);
     const r = await call({
       url: `${NORMATTIVA_API}/ricerca/avanzata`,
       method: "POST",
       body: { denominazioneAtto: NORMATTIVA_KINDS[kind].search, numeroProvvedimento: Number.parseInt(number, 10), annoProvvedimento: year, orderType: "recente", paginazione: { paginaCorrente: 1, numeroElementiPerPagina: 10 } },
       maxBytes: NORMATTIVA_LIMITS.apiBytes,
-      signal,
-    });
+      signal: o.signal,
+    }, o);
     if (r.status !== 200) return { outcome: "unavailable", detail: `the search of acts did not answer (${r.status || "no connection"})` } as LawReadFailure;
     let list: Record<string, unknown>[] = [];
     try {
@@ -497,16 +600,37 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     return found;
   }
 
-  const pageAllowed = async (signal?: AbortSignal): Promise<boolean> => {
-    if (!robots || Date.now() - robots.at > DAY_MS || (robots.text === null && Date.now() - robots.at > 10 * 60_000)) {
-      const r = await call({ url: `${NORMATTIVA_SITE}/robots.txt`, method: "GET", maxBytes: 256 * 1024, signal });
-      robots = { at: Date.now(), text: r.status === 200 ? r.body : r.status === 404 ? "" : null };
+  /** Whether robots.txt lets the article's page be read; robots.txt is asked once at a time per queue, kept a day (10 minutes when it failed). */
+  const pageAllowed = async (o: LawReadOptions): Promise<boolean> => {
+    const stale = () => !robots || Date.now() - robots.at > DAY_MS || (robots.text === null && Date.now() - robots.at > 10 * 60_000);
+    const queue = queueOf(o.who);
+    while (stale()) {
+      const asked = readingRobots.get(queue);
+      if (asked) {
+        try {
+          await until(asked, o.signal);
+        } catch (err) {
+          o.signal?.throwIfAborted();
+          if (err instanceof SpacingBusy) throw err;
+        }
+        continue;
+      }
+      const reading = (async () => {
+        const r = await call({ url: `${NORMATTIVA_SITE}/robots.txt`, method: "GET", maxBytes: 256 * 1024, signal: o.signal }, o);
+        const text = r.status === 200 ? r.body : r.status === 404 ? "" : null;
+        // Another queue may have read it meanwhile: a failure never replaces a fresh answer, it fills only an empty or
+        // expired one.
+        if (text === null && robots !== null && robots.text !== null && !stale()) return;
+        robots = { at: Date.now(), text };
+      })().finally(() => readingRobots.delete(queue));
+      readingRobots.set(queue, reading);
+      await reading;
     }
-    return robots.text !== null && robotsAllow(robots.text, "/uri-res/N2Ls");
+    return robots!.text !== null && robotsAllow(robots!.text, "/uri-res/N2Ls");
   };
 
   /** What was read, as given: the commi asked (or the first ones of a long article), notes, the article's state. */
-  function given(req: LawArticleRequest, a: ParsedArticle, base: Omit<LawArticleText, "heading" | "commi" | "text" | "missing" | "repealed" | "more" | "kind">): LawRead {
+  function given(req: LawArticleRequest, a: ParsedArticle, base: ReadBase): LawRead {
     const all = a.commi;
     const whole = all.map((c) => c.text).join("\n") || a.text || "";
     if (repealedText(whole, "articolo") || (all.length > 0 && all.every((c) => repealedText(c.text, "comma"))))
@@ -535,24 +659,40 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     return { ok: true, ...base, heading: a.heading, commi, text, missing, repealed, more, kind: amendingOnly(a) ? "amending" : "rule" };
   }
 
-  async function read(req: LawArticleRequest, opts: { signal?: AbortSignal | undefined; today: string }): Promise<LawRead> {
+  async function read(req: LawArticleRequest, opts: LawReadOptions): Promise<LawRead> {
+    try {
+      return await readArticle(req, opts);
+    } catch (err) {
+      // Too many readings wait already: said as a source that did not answer now, never as «no such act».
+      if (err instanceof SpacingBusy) return { ok: false, outcome: "unavailable", detail: "too many readings wait for Normattiva now" };
+      throw err;
+    }
+  }
+
+  async function readArticle(req: LawArticleRequest, opts: LawReadOptions): Promise<LawRead> {
     const kind = req.act.kind as NormattivaKind;
     if (!(kind in NORMATTIVA_KINDS)) return { ok: false, outcome: "refused", detail: `unknown kind of act "${req.act.kind}"` };
     const number = req.act.number.trim().toLowerCase();
     const wrong = lawRequestProblem({ ...req, act: { ...req.act, number } }, opts.today);
     if (wrong) return { ok: false, outcome: "refused", detail: wrong };
-    const act = await findAct(kind, number, req.act.year, opts.signal);
+    const act = await findAct(kind, number, req.act.year, opts);
     if ("outcome" in act) return { ok: false, ...act };
     const urn = actUrn(kind, act.date, act.number, req.annex);
-    const cacheKey = `${urn}~art${urnArticle(req.article)}|${opts.today}|${req.commi.map(articleKey).join(",")}`;
+    // The article of the day, whatever commi are asked: they are taken from it (a follow-up asks other commi, or the
+    // same in another order, and still comes from here).
+    const cacheKey = `${urn}~art${urnArticle(req.article)}|${opts.today}`;
     const cached = texts.get(cacheKey);
-    if (cached) return cached;
+    if (cached) return "article" in cached ? given(req, cached.article, cached.base) : cached;
     const link = articleLink(urn, req.article, opts.today);
     const base = { provider: "normattiva", actKey: actKeyOf(kind, act.number, req.act.year), actTitle: act.title, actSubject: "", article: req.article, annex: req.annex, link };
+    // A text or a definite answer of the source is kept for the day; a source that did not answer is asked again later.
     const keep = (r: LawRead) => {
-      // A text or a definite answer of the source is kept for the day; a source that did not answer is asked again later.
-      if (r.ok || r.outcome !== "unavailable") texts.set(cacheKey, r, DAY_MS);
+      if (!r.ok && r.outcome !== "unavailable") texts.set(cacheKey, r, DAY_MS);
       return r;
+    };
+    const keepText = (a: ParsedArticle, b: ReadBase): LawRead => {
+      texts.set(cacheKey, { article: a, base: b }, DAY_MS);
+      return given(req, a, b);
     };
     const wrongArticle = (a: ParsedArticle) => a.num !== null && a.num !== articleKey(req.article);
     const notThere = (): LawRead => ({ ok: false, outcome: "not_found", detail: `${act.title} has no art. ${req.article}${req.annex ? ` in annex ${req.annex}` : ""}` });
@@ -565,17 +705,21 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
         const a = xml ? articleFromAkn(xml, req.article) : null;
         if (a) {
           const subject = xml ? decodeEntities(/property="eli:title"[^>]*content="([^"]*)"|content="([^"]*)"[^>]*property="eli:title"/.exec(xml.slice(0, 20000))?.slice(1).find(Boolean) ?? "").replace(/\s*\(\w+\)\s*$/, "").trim() : "";
-          return keep(given(req, a, { ...base, actSubject: subject, inForceFrom: copy.inForce, readOn: copy.day, via: "local" }));
+          // The file's date is the act's version, not the article's: the article is said in force on the copy's day.
+          return keepText(a, { ...base, actSubject: subject, inForceFrom: null, readOn: copy.day, via: "local" });
         }
         if (xml) return keep(notThere());
       }
     }
     let lastFailure = "Normattiva did not answer";
     // 2. The API.
-    // The API refuses the URNs of decrees of the President (400, «urn non valido»): their page is read at once.
-    if (kind !== "dpr" && Date.now() >= apiPausedUntil) {
-      const r = await call({ url: `${NORMATTIVA_API}/atto/dettaglio-atto-urn`, method: "POST", body: { urn: `${urn}~art${urnArticle(req.article)}` }, maxBytes: NORMATTIVA_LIMITS.apiBytes, signal: opts.signal });
-      if (r.status === 200) {
+    // The API refuses the URNs of decrees of the President of the Republic and of the President of the Council of
+    // Ministers (400, «urn assente o non valido»): their page is read at once.
+    if (!API_REFUSES.has(kind) && Date.now() >= apiPausedUntil) {
+      // Not sent when the API failed for another read while this one waited for its turn.
+      const r = await call({ url: `${NORMATTIVA_API}/atto/dettaglio-atto-urn`, method: "POST", body: { urn: `${urn}~art${urnArticle(req.article)}` }, maxBytes: NORMATTIVA_LIMITS.apiBytes, signal: opts.signal }, opts, () => Date.now() < apiPausedUntil);
+      if (!r) lastFailure = "the API did not answer another reading just before";
+      else if (r.status === 200) {
         let parsed: unknown = null;
         try {
           parsed = JSON.parse(r.body);
@@ -586,7 +730,7 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
         if (article) {
           const a = articleFromHtml(article.html);
           if (wrongArticle(a)) return keep(notThere());
-          return keep(given(req, a, { ...base, actTitle: article.title || base.actTitle, actSubject: article.subject, inForceFrom: article.from, readOn: opts.today, via: "api" }));
+          return keepText(a, { ...base, actTitle: article.title || base.actTitle, actSubject: article.subject, inForceFrom: article.from, readOn: opts.today, via: "api" });
         }
         // Only a later version came (the API's default is not always today's): today's is read from the page.
         lastFailure = future ? `the API gave only a version from ${future}` : "the API gave no version in force today";
@@ -596,8 +740,8 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
       }
     }
     // 3. The article's own public page, in the version in force today.
-    if (await pageAllowed(opts.signal)) {
-      const r = await call({ url: link, method: "GET", maxBytes: NORMATTIVA_LIMITS.pageBytes, signal: opts.signal });
+    if (await pageAllowed(opts)) {
+      const r = await call({ url: link, method: "GET", maxBytes: NORMATTIVA_LIMITS.pageBytes, signal: opts.signal }, opts);
       const a = r.status === 200 ? articleFromPage(r.body) : null;
       if (a) {
         if (wrongArticle(a)) return keep(notThere());
@@ -605,7 +749,7 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
         if (a.to && a.to < opts.today) lastFailure = "the page gave a version no longer in force";
         else {
           const subject = decodeEntities(/<h3[^>]*class="[^"]*preambolo[^"]*"[^>]*>([\s\S]*?)<\/h3>/i.exec(r.body)?.[1]?.replace(/<[^>]+>/g, " ") ?? "").replace(/\s+/g, " ").trim();
-          return keep(given(req, a, { ...base, actSubject: subject, inForceFrom: a.from, readOn: opts.today, via: "page" }));
+          return keepText(a, { ...base, actSubject: subject, inForceFrom: a.from, readOn: opts.today, via: "page" });
         }
       } else lastFailure = `${lastFailure}; the article's page answered ${r.status || "nothing"}${r.status === 200 ? " without the article" : ""}`;
     } else lastFailure = `${lastFailure}; the article's page may not be read now (robots.txt)`;
@@ -619,10 +763,12 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     country: "IT",
     timeZone: "Europe/Rome",
     authority: "published in the Gazzetta Ufficiale (Normattiva's texts are not official)",
+    gapMs: spacing.gapMs,
     kinds: Object.entries(NORMATTIVA_KINDS).map(([id, k]) => ({ id, written: k.written })),
     read,
     references: italianLawReferences,
     parseRef: (ref) => parseArticleUrn(ref),
+    linkRequest: linkedRequest,
   };
 }
 

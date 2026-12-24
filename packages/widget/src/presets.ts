@@ -3,7 +3,7 @@
  * A preset is data only. Add one by adding an entry here; every token not listed keeps its default.
  * Order of precedence: defaults < preset < theme settings (accent…) < host page CSS on [data-m-ai-a].
  */
-export type PresetName = "default" | "institutional" | "minimal" | "rounded";
+export type PresetName = "default" | "institutional" | "minimal" | "rounded" | "mascot";
 
 export interface Preset {
   /** Token values for light mode. */
@@ -79,11 +79,13 @@ export const PRESET_BASE: Record<PresetName, Pick<Preset, "accentFromHost" | "ac
     },
   },
   rounded: {},
+  /** A character as the button's picture (1.0.55): the brand colour darkened where white text on it would read below 4.5:1. */
+  mascot: { accessibleAccent: true },
 };
 
 /** Accepts preset names and legacy aliases; unknown values fall back to "default". */
 export function presetName(value: string | null | undefined): PresetName {
   const v = (value ?? "").trim().toLowerCase();
   if (v === "pa" || v === "istituzionale") return "institutional";
-  return Object.prototype.hasOwnProperty.call(PRESET_BASE, v) ? (v as PresetName) : "default";
+  return ({}).hasOwnProperty.call(PRESET_BASE, v) ? (v as PresetName) : "default";
 }

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../src/markdown.js";
+import { begun, citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../src/markdown.js";
 
 const html = (md: string, citation?: (n: number) => Node | null) => {
   const div = document.createElement("div");
@@ -24,6 +24,66 @@ const sup = (n: number) => Object.assign(document.createElement("sup"), { textCo
 const groups = (md: string) => [...html(md, sup).querySelectorAll("span")].filter((s) => s.style.whiteSpace === "nowrap").map((s) => s.textContent);
 
 describe("renderMarkdown", () => {
+  it("a bare e-mail address is a link to write to it, which breaks over lines only after . @ and - (1.0.56)", () => {
+    const d = html("E-mail: anagrafe@comune.example.it, PEC **protocollo-generale@pec.example.it**. Oppure (urp@example.org).");
+    const a = [...d.querySelectorAll("a")];
+    expect(a.map((x) => [x.getAttribute("href"), x.textContent])).toEqual([
+      ["mailto:anagrafe@comune.example.it", "anagrafe@comune.example.it"],
+      ["mailto:protocollo-generale@pec.example.it", "protocollo-generale@pec.example.it"],
+      ["mailto:urp@example.org", "urp@example.org"],
+    ]);
+    // Writing opens no page.
+    expect(a[0]!.hasAttribute("target")).toBe(false);
+    expect(a[1]!.innerHTML).toBe("protocollo-<wbr>generale@<wbr>pec.<wbr>example.<wbr>it");
+    expect(d.textContent).toBe("E-mail: anagrafe@comune.example.it, PEC protocollo-generale@pec.example.it. Oppure (urp@example.org).");
+  });
+
+  it("no link where only a part of an address was read, nor inside another link", () => {
+    for (const text of [
+      ...["d'amico@example.it", "d\u2019amico@example.it", "nicol\u00f2.rossi@example.it", "nicolo\u0300.rossi@example.it", "uffici/urp@example.it", "nome@example", "nome@example.i", "@utente", "a@b.c.d"],
+      // A domain with an accent, two addresses run together, a handle, a file's name, an escaped header (review of 1.0.56).
+      ...["info@comune.forl\u00ec.it", "info@citt\u00e0.example.it", "anagrafe@comune.it-tributi@comune.it", "@comune@social.example.it", "logo@2x.png", "foto@home.jpg"],
+      ...["a%0abcc%3aaltro@example.it", "a%0abcc%3a@example.it", "info@example.it.Orari", "a..b@example.it", "nome.@example.it", "info@-example.it"],
+    ]) {
+      expect(html(text).querySelector("a"), text).toBeNull();
+      expect(html(text).textContent).toBe(text);
+    }
+    const d = html("[info@example.org](mailto:info@example.org) e [https://www.example.org/a](https://www.example.org/a)");
+    expect(d.querySelectorAll("a")).toHaveLength(2);
+    expect(d.querySelector("a a")).toBeNull();
+    expect(d.querySelector("a")!.innerHTML).toBe("info@<wbr>example.<wbr>org");
+    expect(d.querySelectorAll("a")[1]!.textContent).toBe("example.org/a");
+    // In code it stays as written.
+    expect(html("`info@example.org`").querySelector("a")).toBeNull();
+  });
+
+  it("an address with a hyphen or a plus, at a sentence's end, in brackets, in a table, by itself in capitals, in Japanese: a link to the whole of it (1.0.56)", () => {
+    const linked = (md: string) => [...html(md).querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    for (const [md, ...to] of [
+      ["Ufficio: ufficio-tributi@comune-di.example.it.", "ufficio-tributi@comune-di.example.it"],
+      ["Scrivere a nome+pratica@example.it!", "nome+pratica@example.it"],
+      ["(info@example.it), [urp@example.it], <pec@example.it>, \u00abprotocollo@example.it\u00bb", "info@example.it", "urp@example.it", "pec@example.it", "protocollo@example.it"],
+      ["| Ufficio | E-mail |\n|---|---|\n| Anagrafe | anagrafe@example.it |\n| Tributi | tributi@example.it, imu@example.it |", "anagrafe@example.it", "tributi@example.it", "imu@example.it"],
+      ["INFO@EXAMPLE.IT", "INFO@EXAMPLE.IT"],
+      ["\u304a\u554f\u3044\u5408\u308f\u305b\u306finfo@example.jp\u307e\u3067", "info@example.jp"],
+    ] as [string, ...string[]][])
+      expect(linked(md), md).toEqual(to.map((x) => `mailto:${x}`));
+  });
+
+  it("a long text made to look like addresses is read in a time that grows with its length only (1.0.56)", () => {
+    const took = (text: string) => {
+      const t = performance.now();
+      html(text);
+      return performance.now() - t;
+    };
+    for (const part of ["a", "a@", "a.", "a@b.", "a@b.it-", "b-"]) {
+      const text = (n: number) => `a@${part.repeat(n / part.length)}`;
+      took(text(20_000));
+      // Eight times the text: 64 times the time if it grew with the square.
+      expect(took(text(400_000)), part).toBeLessThan(24 * Math.max(took(text(50_000)), 10));
+    }
+  });
+
   it("never interprets HTML", () => {
     const d = html('<img src=x onerror="alert(1)"> <script>alert(2)</script> **bold**');
     expect(d.querySelector("img")).toBeNull();
@@ -185,7 +245,8 @@ describe("renderMarkdown", () => {
   it("plain text for screen readers has no Markdown", () => {
     const md = "### Orari\n\nVedi la [pagina dei servizi](https://e.it/servizi) [1], il codice `URP-12` e **gli orari** di *oggi*.\n\n| A | B |\n|---|---|\n| 1 | 2 |";
     const text = plainText(md);
-    expect(text).toBe("Orari\n\nVedi la pagina dei servizi, il codice URP-12 e gli orari di oggi.\n\n| A | B |\n\n| 1 | 2 |");
+    // A table: its cells apart by tabs, a row a line (1.0.55).
+    expect(text).toBe("Orari\n\nVedi la pagina dei servizi, il codice URP-12 e gli orari di oggi.\n\nA\tB\n1\t2");
     expect(plainText("[sito](https://e.it/x)", { urls: true })).toBe("sito (https://e.it/x)");
     expect(plainText("snake_case_name e 2 * 3 * 4")).toBe("snake_case_name e 2 * 3 * 4");
   });
@@ -363,6 +424,53 @@ describe("tables and code", () => {
     const pre = d.querySelector("pre")!;
     expect([pre.getAttribute("role"), pre.getAttribute("tabindex"), pre.getAttribute("aria-label")]).toEqual(["region", "0", "Codice"]);
   });
+
+  it("each cell carries its column's heading for the cards of a narrow panel, and short cells are marked to stay on one line (1.0.55)", () => {
+    const d = html(
+      "| Ufficio | Lunedì – Venerdì | **Contatti** |\n|---|---|---|\n| Anagrafe e stato civile | 9:00 – 12:30 | anagrafe@comune.example.it |\n| Tributi | | +39 035 123 4567 | extra |",
+    );
+    const rows = [...d.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => [c.dataset.label ?? null, c.classList.contains("ga-short")]));
+    expect(rows).toEqual([
+      [["Ufficio", false], ["Lunedì – Venerdì", true], ["Contatti", false]],
+      // An empty cell is not short (the card hides it); a cell past the last heading has no label.
+      [["Ufficio", true], ["Lunedì – Venerdì", false], ["Contatti", true], [null, true]],
+    ]);
+    expect([...d.querySelectorAll("th")].map((c) => c.classList.contains("ga-short"))).toEqual([true, true, true]);
+    // The heading's words, not its Markdown.
+    expect(d.querySelector("td:nth-child(3)")!.dataset.label).toBe("Contatti");
+    // Nothing in an empty cell, so :empty hides it in a card.
+    expect(d.querySelectorAll("tbody tr")[1]!.querySelectorAll("td")[1]!.childNodes).toHaveLength(0);
+  });
+
+  it("says each element's table role again, so a table shown as cards stays a table for screen readers", () => {
+    const d = html("| Ufficio | Orari |\n|---|---|\n| Anagrafe | 9:00 – 12:30 |\n| Tributi | 9:00 – 12:00 |");
+    const roles = (sel: string) => [...d.querySelectorAll(sel)].map((e) => e.getAttribute("role"));
+    expect(roles("table")).toEqual(["table"]);
+    expect(roles("thead, tbody")).toEqual(["rowgroup", "rowgroup"]);
+    expect(roles("tr")).toEqual(["row", "row", "row"]);
+    expect(roles("th")).toEqual(["columnheader", "columnheader"]);
+    expect(roles("td")).toEqual(["cell", "cell", "cell", "cell"]);
+    // Plain headings: cards in a narrow panel.
+    expect(d.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(false);
+  });
+
+  it("with cellLabels, a cell with something in it starts with its heading for a card, hidden from screen readers", () => {
+    const md = "| Ufficio | Orari |\n|---|---|\n| Anagrafe | 9:00 |\n| Tributi | |";
+    const div = document.createElement("div");
+    div.appendChild(renderMarkdown(md, { cellLabels: true }));
+    const cells = [...div.querySelectorAll("td")].map((c) => [c.querySelector(".ga-cell-label")?.textContent ?? null, c.querySelector(".ga-cell-label")?.getAttribute("aria-hidden") ?? null]);
+    expect(cells).toEqual([["Ufficio: ", "true"], ["Orari: ", "true"], ["Ufficio: ", "true"], [null, null]]);
+    // Without it (the console's tables have no cards): nothing added.
+    expect(html(md).querySelector(".ga-cell-label")).toBeNull();
+  });
+
+  it("keeps a table whose headings hold a link as a grid: cards hide the headings, and a hidden link would still take focus", () => {
+    const d = html("| Ufficio | [Prenotazioni](https://example.org/book) |\n|---|---|\n| Anagrafe | Obbligatoria |");
+    expect(d.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(true);
+    // A link in a cell is seen with its card: still cards.
+    const cell = html("| Ufficio | Prenotazioni |\n|---|---|\n| Anagrafe | [Prenota](https://example.org/book) |");
+    expect(cell.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(false);
+  });
 });
 
 describe("citationNumbers", () => {
@@ -425,5 +533,158 @@ describe("collapseCitations (1.0.50)", () => {
   it("takes linear time on a long answer", () => {
     const long = "Parola [1] ".repeat(20_000);
     expect(cpuMs(() => collapseCitations(long))).toBeLessThan(200);
+  });
+});
+
+describe("copy keeps tables (1.0.55)", () => {
+  it("a table's cells apart by tabs, one row a line, no line of dashes", () => {
+    const md = "Orari:\n\n| Ufficio | Giorni | Ore |\n|---|:---:|---|\n| **Anagrafe** | lun-ven | 9-12 [1] |\n| Tributi | mar | 9-12 |\n\nFine.";
+    expect(plainText(md, { urls: true })).toBe("Orari:\n\nUfficio\tGiorni\tOre\nAnagrafe\tlun-ven\t9-12\nTributi\tmar\t9-12\n\nFine.");
+  });
+
+  it("leaves a table written inside code as it is", () => {
+    expect(plainText("```\n| a | b |\n|---|---|\n| 1 | 2 |\n```")).not.toContain("\t");
+  });
+});
+
+describe("numbers inside code or addresses are no sources (1.0.55)", () => {
+  it("are not numbered, also while the answer streams", () => {
+    expect([...citationNumbers("Usa `elenco[1]` e vedi [2].")]).toEqual([[2, 1]]);
+    expect([...citationNumbers("```\nx = a[3]\n```\nVedi [4] e [3].")]).toEqual([
+      [4, 1],
+      [3, 2],
+    ]);
+    expect([...citationNumbers("```\nx = a[3]\n")]).toEqual([]);
+    expect([...citationNumbers("[modulo](https://e.it/a[5]) e [6]; https://e.it/b[7] e [8]")]).toEqual([
+      [6, 1],
+      [8, 2],
+    ]);
+  });
+
+  it("are left as they are when markers are collapsed", () => {
+    expect(collapseCitations("Usa `x[1]` e poi [1].")).toBe("Usa `x[1]` e poi.[1]");
+    expect(collapseCitations("Vedi [la pagina](https://e.it/a[1]) [1] e altro [1].")).toBe("Vedi [la pagina](https://e.it/a[1]) e altro.[1]");
+  });
+});
+
+describe("an answer still being written (1.0.59)", () => {
+  const text = [
+    "Per la **carta d'identità** serve un *vero* appuntamento, **subito *o* dopo**.",
+    "### I **documenti**",
+    "- la carta;\n- una **fototessera**, a colori;",
+    "Puoi [prenotare **online**](https://www.example.com/a_(b)?x=1) o usare ``CIE ` 3`` e `b*c`.",
+    "1. Scegli: 5 * 3 = 15\n2. *Conferma* l'orario.",
+    "| Giorno | **Orario** |\n|:--|---|\n| Lunedì | *9:00* |",
+    "> cita **me**",
+    "```js\nlet a;\n```",
+    "Fine.",
+  ].join("\n\n");
+  /** What shows of the text, that of code apart. */
+  const shown = (md: string) => {
+    const div = html(md);
+    for (const c of div.querySelectorAll("code")) c.remove();
+    return div;
+  };
+
+  it("shows no sign of its Markdown after any character, and draws nothing empty", () => {
+    for (const stopped of [false, true])
+      for (let i = 1; i <= text.length; i++) {
+        const div = shown(begun(text.slice(0, i), stopped));
+        // Stopped right after a word in brackets: the words may be meant so ("[email]"), and stay as written.
+        if (stopped && text[i - 1] === "]") continue;
+        const at = JSON.stringify(text.slice(Math.max(0, i - 20), i));
+        expect(div.textContent!.replace("5 * 3", "").replace(/5 \*? ?$/, ""), at).not.toMatch(/[*`#|[\]>]|https?:|^\s*[-\d]\s*$/);
+        for (const e of div.querySelectorAll("li, strong, em, h3, h4, a")) expect(e.textContent!.trim(), at).not.toBe("");
+      }
+  });
+
+  /** Every letter with the elements it stands in. */
+  const letters = (md: string) => {
+    const out: string[] = [];
+    const walk = (n: Node, at: string) => {
+      for (const c of n.childNodes) {
+        if (c.nodeType === Node.TEXT_NODE) for (const ch of c.textContent!.replace(/\s/g, "")) out.push(`${ch} ${at}`);
+        else walk(c, `${at}>${(c as Element).tagName}`);
+      }
+    };
+    walk(html(md), "");
+    return out;
+  };
+
+  it.each([
+    // Stars that are no signs: a note's, a product's, those of a file name.
+    ["notes", "Costa 22 €*, ridotto 10 €* o 5€** (IVA inclusa).\n\n*esclusi i diritti di segreteria\n\n**solo il giovedì"],
+    ["a star in brackets", "I campi con l'asterisco (*) sono obbligatori, con due (**) no, e **questi** sì."],
+    ["a product", "Sono 5 * 3 = 15 metri, cioè 5*3 o 5 *3, il **doppio**."],
+    ["file names", "Cerca *.pdf oppure *.docx nella *cartella* giusta."],
+    // Signs one into the other.
+    ["bold and italic", "Serve ***subito*** la carta."],
+    ["an italic at a bold's end", "Serve **la carta *vera*** e poi *altro*."],
+    ["a bold in an italic", "Nota *questo **molto** importante* qui, *e **questo***, **la *carta* nuova**."],
+    ["an italic of one letter", "Scegli *a* oppure *b*, **mai *a* e *b* insieme**, *non prima*."],
+    // Lists with stars, whose first word is bold.
+    ["a list of stars", "Lista:\n* uno\n*   **due**: x\n* *tre*\n* **quattro *e* cinque**"],
+    ["numbers", "Passi:\n1. Uno\n2. Due\n10. Dieci"],
+    // A table right under its sentence, with short dashes.
+    ["a table under a sentence", "**Orari**:\n\n| Giorno | Ore |\n| :-: | --- |\n| Lunedì | - |\n| 3. | *9* |"],
+    // Numbers with a sign, and an apostrophe.
+    ["a bold that begins with a sign", "- Telefono: **+39 035 123 456**\n- Sconto **-10%**, *-5%* il lunedì, *+2 \u20ac* la sera, negli **\u201980**."],
+    ["a star before a sign", "Sono 5 *-3 gradi, poi *+ o *- a scelta, **bene**."],
+    ["a link with a title", 'Vai [alla pagina](https://e.example/a "Il titolo") e [paga](https://e.example/b).'],
+  ])("draws no letter otherwise than when it is done: %s", (_name, md) => {
+    const done = letters(md);
+    let most = 0;
+    for (let i = 1; i <= md.length; i++) {
+      const now = letters(begun(md.slice(0, i)));
+      expect(now, JSON.stringify(md.slice(0, i))).toEqual(done.slice(0, now.length));
+      // Nothing drawn goes away again.
+      expect(now.length, JSON.stringify(md.slice(0, i))).toBeGreaterThanOrEqual(most);
+      most = now.length;
+    }
+    expect(letters(begun(md))).toEqual(done);
+  });
+
+  it("begins a table right under a line of text, while written as when it is done", () => {
+    const md = "Ecco gli orari:\n| Giorno | Ore |\n|---|---|\n| Lunedì | 9 |";
+    expect(html(md).querySelector("p")!.textContent).toBe("Ecco gli orari:");
+    expect(html(md).querySelectorAll("tbody td")).toHaveLength(2);
+    expect(html(md).textContent).not.toContain("---");
+    expect(html(begun(md.slice(0, md.indexOf("Ore")))).querySelector("p")!.textContent).toBe("Ecco gli orari:");
+    // A line with bars and no dashes under it is text.
+    expect(html("Il valore:\n|x| = 3\ne poi").querySelector("table")).toBeNull();
+  });
+
+  it("keeps every star that is no sign, and a number, when the answer is stopped", () => {
+    for (const same of ["Costa 22 €*", "Costa 22 €*\n\n*esclusi i diritti", "I campi (*) sono", "10€** (IVA", "ore 9*", "Costa\n18.", "12)", "5 *3 pezzi"]) expect(begun(same, true)).toBe(same);
+    // The number of a list that goes on is its sign alone.
+    expect(begun("1. Uno\n2.", true)).toBe("1. Uno");
+    expect(begun("Vedi ![foto](https://e.exam", true)).toBe("Vedi foto");
+    // Signs only just begun, also after an apostrophe or a quotation mark; and one begun before a number's sign.
+    for (const [md, kept] of [["Serve **", "Serve"], ["L'ora dell'**", "L'ora dell'"], ["Detto \u00ab*", "Detto \u00ab"], ["Telefono: **+39 035", "Telefono: **+39 035**"], ["Temperatura *-", "Temperatura *-"]]) expect(begun(md!, true).trimEnd()).toBe(kept);
+  });
+
+  it("draws a mark begun as it will be, and holds back what may still become something else", () => {
+    expect(html(begun("Serve **la carta")).innerHTML).toBe(html("Serve **la carta**").innerHTML);
+    expect(html(begun("Serve *la carta")).innerHTML).toBe(html("Serve *la carta*").innerHTML);
+    expect(html(begun("Codice `CIE")).innerHTML).toBe(html("Codice `CIE`").innerHTML);
+    expect(begun("Puoi [prenotare](https://www.exam")).toBe("Puoi ");
+    expect(begun("Serve:\n-")).toBe("Serve:");
+    expect(begun("Serve:\n1.")).toBe("Serve:");
+    expect(html(begun("| Giorno | Orario |")).querySelector("table")).not.toBeNull();
+    // Theirs, not signs: a source's number, an apostrophe, a product.
+    for (const same of ["Vedi [1]", "l`arte", "5 * 3", "Vai su https://www.example.com/a*b"]) expect(begun(same)).toBe(same);
+  });
+
+  it("keeps the words of a stopped answer, without the signs left open", () => {
+    expect(begun("Puoi [prenotare](https://www.exam", true)).toBe("Puoi prenotare");
+    expect(begun("Puoi [prenotare", true)).toBe("Puoi prenotare");
+    expect(begun("Scrivi a [email]", true)).toBe("Scrivi a [email]");
+    expect(begun("Nel 2026 siamo in 12", true)).toBe("Nel 2026 siamo in 12");
+    expect(begun("12", true)).toBe("12");
+  });
+
+  it("leaves a finished text as it is and stays quick on any input", () => {
+    for (const whole of ["**a** e *b*", "- a\n- b", "# T", "[a](https://b.example)", "```\na\n```", "| a |\n|---|\n| b |"]) expect(html(begun(whole)).innerHTML).toBe(html(whole).innerHTML);
+    for (const s of ["`".repeat(4000), "a`".repeat(3000), "*a ".repeat(1500), "[a](".repeat(1500), '[a](x "'.repeat(900), "> ".repeat(3000), " ".repeat(6000), `a* ${"*x ".repeat(2000)}`, `a* b\n${"*x\n".repeat(2000)}*x`]) expect(cpuMs(() => begun(s))).toBeLessThan(500);
   });
 });
