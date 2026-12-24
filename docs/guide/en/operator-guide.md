@@ -69,6 +69,10 @@ Write in the box, pick one of the [quick replies](#quick-replies), or press **Dr
 
 **Hand back to assistant** also lets the assistant answer again (the visitor reads "The assistant is answering again. Your request is still in the queue: a person can still reply here."), but the request goes back to **Waiting**, so that a colleague can pick it up later; the visitor no longer waits and can ask for a person again. Use it only when someone else must follow up. The Inbox reminds you of the difference under the buttons.
 
+**One after another.** With **After resolving, open the next one waiting** the console opens the request that has waited longest by itself, among those of the list you are looking at. It only opens it: the request stays in **Waiting** until you take it over. The choice is yours and off at first: you find it above the list after resolving a request, and in **Help → Keys and choices**.
+
+**The keys.** Press **?** (or **Help → Keys and choices**) to see the ones that exist. Those of one letter, such as **J** for the next request and **R** to resolve it, are off until you switch them on there.
+
 ## Groups: where a request goes and how to pass it on
 
 If your organization has set up **Groups** (or **Offices**), the visitor chooses which one to write to, or the request goes by itself to the group it concerns (your administrator decides), and each request shows its name, in the list and in its details. Everyone sees every request; you get the alerts of your groups' requests.

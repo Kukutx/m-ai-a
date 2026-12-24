@@ -24,6 +24,7 @@ import { filterPanel, onTyped } from "../lib/filters.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
 import { loadMarkdown } from "../lib/markdown.js";
 import { followEvents } from "../lib/follow.js";
+import { chosen, holdLetters, nextChoice } from "../lib/keys.js";
 
 /** The last activity in few characters, as in mail lists: the time today, the day this year, else the date. */
 function shortWhen(s) {
@@ -906,7 +907,7 @@ export async function inbox(main) {
         lastPicked = check;
         drawBulk();
       };
-      const open = h("a", { class: "ib-open", href: "#" });
+      const open = h("a", { class: "ib-open", href: "#", "data-press": "row" });
       // Opened from the list (by click or Enter): the conversation's heading takes the focus.
       open.addEventListener("click", () => picking || wantFocus("heading"));
       // While choosing, a row is ticked and not opened, by Enter on its link too; the focus goes to its box.
@@ -1211,7 +1212,7 @@ export async function inbox(main) {
     if (out.length) pillText(out.length, newRow.getBoundingClientRect().top < list.getBoundingClientRect().top);
   };
   const resolvedBox = resolved
-    ? h("div", { class: "notice ok ib-resolved", role: "status", tabindex: "-1" }, h("span", { dir: "auto", text: tx("Request resolved: {0}.", resolved.title) }), " ", h("a", { href: `#/inbox?${new URLSearchParams({ tab: "resolved", c: resolved.id })}`, text: tx("Open") }))
+    ? h("div", { class: "notice ok ib-resolved", role: "status", tabindex: "-1" }, h("span", { dir: "auto", text: tx("Request resolved: {0}.", resolved.title) }), " ", h("a", { href: `#/inbox?${new URLSearchParams({ tab: "resolved", c: resolved.id })}`, text: tx("Open") }), canReply ? nextChoice() : null)
     : null;
   const listPane = h(
     "section",
@@ -1457,10 +1458,18 @@ export async function inbox(main) {
       ),
     );
   } else {
+    /** After resolving, by the person's choice (lib/keys.js): the request waiting longest among those the list is narrowed to; null: none, or not chosen. */
+    const nextWaiting = async () => {
+      if (!chosen("next")) return null;
+      const from = view.id === "unanswered" ? view : views[0];
+      const page = await api("GET", `/conversations?limit=2&${withFilters(from.query)}`).catch(() => null);
+      const next = page?.items.find((c) => c.id !== openId);
+      return next ? { tab: from.id, id: next.id } : null;
+    };
     // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
     // Back to the list: the focus on the row of the request left.
     const back = () => (wantControl((box) => box.querySelector(`.ib-item[data-id="${CSS.escape(openId)}"] .ib-open`)), go({ c: null }));
-    if (conv) await conversationPane(pane, conv.id, conv, canReply, { src, siteName, own, drawAgain, back, follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), carried: carry?.id === openId ? carry : null, changed: () => checkOpen() });
+    if (conv) await conversationPane(pane, conv.id, conv, canReply, { src, siteName, own, drawAgain, back, follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), nextWaiting, toNext: ({ tab, id }) => go({ tab, c: id }, true), carried: carry?.id === openId ? carry : null, changed: () => checkOpen() });
     else
       pane.append(
         h(
@@ -2152,6 +2161,18 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const shown = pane.isConnected ? input : document.querySelector(`main > .page[data-route="${CSS.escape(location.hash)}"] .ib-pane .ib-input`);
     // Resolved with nothing being written: back to the list, which says so (resolvedNote).
     if (toList && !shown?.value.trim()) {
+      const next = await ctx.nextWaiting();
+      // Gone elsewhere, or writing again, while the next one was looked for: nothing opens over that.
+      if (addressId() !== id || shown?.value.trim()) return redraw(nextTab);
+      if (next) {
+        // Opened, never taken over. The place of the button pressed stays held on it: a second press is not for this one.
+        if (heldPlace) heldPlace.id = next.id;
+        ctx.toNext(next);
+        wantFocus("heading");
+        await ctx.drawAgain();
+        toast(tx("Request resolved: {0}. This is the next one waiting.", titleText(state)), { action: { label: tx("See the resolved one"), run: () => (location.hash = `#/inbox?${new URLSearchParams({ tab: "resolved", c: id })}`) } });
+        return true;
+      }
       resolvedNote = { id, title: titleText(state) };
       ctx.toList();
       await ctx.drawAgain();
@@ -2170,6 +2191,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const act = async (button, fn, nextTab, toList = false) => {
     if (own.acts || own.changed) return;
     const letGo = holdPlace(button, id);
+    holdLetters(Infinity);
     let drawn = false;
     own.acts++;
     try {
@@ -2182,6 +2204,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     } finally {
       own.acts--;
       letGo(drawn ? PRESS_AGAIN_MS : 0);
+      holdLetters(drawn ? PRESS_AGAIN_MS : 0);
     }
   };
   // Replies of one's own, each from its sending until it is drawn: the newest in sight, wherever the conversation was read.
@@ -2304,6 +2327,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       class: reopens ? "btn" : "btn primary",
       type: "button",
       "data-other": reopens ? undefined : tx("Hand back"),
+      "data-press": reopens ? undefined : "t",
       text: reopens ? tx("Reopen") : tx("Take over"),
       title: reopens ? tx("The request opens again, handled by you.") : undefined,
       onclick: (e) => {
@@ -2338,7 +2362,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     }
   };
   const press = (button, ...action) => busy(button, () => act(button, ...action));
-  const resolveButton = () => h("button", { class: "btn", type: "button", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => press(e.currentTarget, release(true), "resolved", true) });
+  const resolveButton = () => h("button", { class: "btn", type: "button", "data-press": "r", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => press(e.currentTarget, release(true), "resolved", true) });
   // In a narrow conversation only its first words show (inbox.css), its whole name for screen readers.
   const handBackButton = () =>
     h(

@@ -9,6 +9,7 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
+import { mountKeys } from "./lib/keys.js";
 import { composes } from "./lib/filters.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
@@ -488,6 +489,7 @@ const drawAgain = async () => {
 };
 registerShell({ route: drawAgain, render });
 startTips();
+mountKeys();
 // A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
 watchVersion();
 foldRows();

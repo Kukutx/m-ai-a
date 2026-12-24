@@ -3,6 +3,7 @@
 // that fit), and the notice of what changed in the version installed, once per person and version.
 import { LANG, tx } from "./i18n.js";
 import { answerNode, loadMarkdown } from "./markdown.js";
+import { keysDialog } from "./keys.js";
 import { onIdentityChange } from "./session.js";
 import { announce, api, errorText, h, icon, modal, notice } from "./ui.js";
 
@@ -155,6 +156,7 @@ function buildPanel() {
       "div",
       { class: "help-top" },
       h("h2", { id: "help-title" }, icon("help"), tx("Help")),
+      h("button", { class: "btn ghost help-keys", type: "button", onclick: keysDialog, text: tx("Keys and choices") }),
       h("button", { class: "btn icon-btn", type: "button", onclick: closePanel, "aria-label": tx("Close"), title: tx("Close") }, icon("close")),
     ),
     h("form", { class: "help-ask", onsubmit: submit }, h("label", { for: "help-q", class: "help-label", text: tx("Your question") }), input, h("button", { class: "btn primary", type: "submit", text: tx("Ask") })),

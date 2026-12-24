@@ -10,6 +10,17 @@
 .help-top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
 .help-top h2{display:flex;align-items:center;gap:8px;margin:0;font-size:1.0625rem}
 .help-top h2 .icon{color:var(--accent)}
+.help-keys{margin-inline-start:auto}
+/* The keys and the choices kept with them (lib/keys.js). */
+.keys-body{display:grid;gap:var(--space-5)}
+.keys-body section{display:grid;gap:var(--space-3)}
+.keys-body h3{margin:0;font-size:.9375rem}
+.keys-body>p{margin:0}
+.keys{display:grid;gap:var(--space-2);margin:0}
+.keys>div{display:grid;grid-template-columns:7.5rem minmax(0,1fr);gap:var(--space-3);align-items:center}
+.keys dt{display:flex;flex-wrap:wrap;gap:4px}
+.keys dd{margin:0}
+.keys kbd{display:inline-block;min-width:1.75rem;padding:2px 7px;border:1px solid var(--border-strong);border-radius:var(--radius-small);background:var(--panel);color:var(--fg);font:inherit;font-size:.8125rem;text-align:center;box-sizing:border-box}
 .help-ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px var(--space-2);align-items:end;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
 .help-ask .help-label{grid-column:1/-1;font-weight:600;font-size:.875rem}
 .help-ask textarea{min-height:2.75rem;resize:vertical;width:100%;box-sizing:border-box}

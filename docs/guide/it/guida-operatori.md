@@ -69,6 +69,10 @@ Scrivi nel campo di risposta, scegli una delle [risposte rapide](#risposte-rapid
 
 Anche **Restituisci all'assistente** fa tornare a rispondere l'assistente (il visitatore legge «Ora risponde di nuovo l'assistente virtuale. La richiesta resta in coda: un operatore può ancora rispondere qui.»), ma la richiesta torna in **In attesa**, perché un collega possa riprenderla più tardi; il visitatore non aspetta più e può chiedere di nuovo un operatore. Usalo solo quando qualcun altro deve proseguire. Sotto i pulsanti, la pagina ricorda la differenza.
 
+**Una dopo l'altra.** Con **Dopo aver risolto, apri la prossima in attesa** la console apre da sola la richiesta che aspetta da più tempo, tra quelle dell'elenco che stai guardando. La apre soltanto: resta in attesa finché non la prendi in carico. La scelta è tua, spenta all'inizio: la trovi sopra l'elenco dopo aver risolto una richiesta e in **Aiuto → Tasti e scelte**.
+
+**I tasti.** Premi **?** (o **Aiuto → Tasti e scelte**) per vedere quelli che esistono. Quelli di una sola lettera, come **J** per la richiesta successiva e **R** per segnarla come risolta, sono spenti finché non li accendi lì.
+
 ## Uffici: a chi va la richiesta e come passarla
 
 Se la tua organizzazione ha creato degli **Uffici** (o **Gruppi**), il visitatore sceglie a quale scrivere, oppure la richiesta va da sola all'ufficio che riguarda (lo decide l'amministratore), e ogni richiesta ne mostra il nome, nell'elenco e nei dettagli. Tutti vedono tutte le richieste; ricevi gli avvisi di quelle dei tuoi uffici.
