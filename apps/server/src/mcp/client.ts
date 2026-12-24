@@ -173,8 +173,9 @@ export class McpClient {
     let cursor: string | undefined;
     for (let page = 0; page < MCP_LIST_PAGES; page++) {
       const r = await this.request("tools/list", cursor ? { cursor } : {}, signal);
-      if (!Array.isArray(r.tools)) throw new McpToolListProblem("the answer to tools/list holds no tool list");
-      for (const t of r.tools as McpToolDef[]) if (t && typeof t.name === "string") tools.push(t);
+      // Some servers write an empty list as null.
+      if (r.tools !== null && !Array.isArray(r.tools)) throw new McpToolListProblem("the answer to tools/list holds no tool list");
+      for (const t of (r.tools ?? []) as McpToolDef[]) if (t && typeof t.name === "string") tools.push(t);
       cursor = typeof r.nextCursor === "string" && r.nextCursor ? r.nextCursor : undefined;
       if (!cursor) return tools;
     }

@@ -242,7 +242,7 @@ export function describeError(err: unknown): string {
 }
 
 const STALE_MS = 6 * 3600_000;
-/** The same after a check that failed or found no tools at all: a server that was down for a moment is not left out for hours. */
+/** The same after a check that failed or found no tools at all: a server that was down for a moment does not show its error, or no tools, for hours. */
 const RETRY_MS = 10 * 60_000;
 /** Servers read again in the background now (this process): the runs that come meanwhile do not ask them as well. */
 const refreshing = new Set<string>();

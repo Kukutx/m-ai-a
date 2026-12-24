@@ -1,6 +1,6 @@
 /**
- * Answer streams that end otherwise than they should: a Claude stream cut before its stop reason, and an event
- * that is not JSON in a Chat Completions or Gemini stream, are failures, never answers taken as complete. The caller's
+ * Answer streams that end otherwise than they should: a Claude stream cut before its stop reason, and a broken
+ * piece in a Chat Completions or Gemini stream, are failures, never answers taken as complete. The caller's
  * own stop still ends a call quietly. No call leaves the test: the transport is a stand-in.
  */
 import { describe, expect, it } from "vitest";
@@ -103,6 +103,32 @@ describe("a Claude answer stream that ends before its stop reason", () => {
     expect(out).toEqual(["next:from next"]);
   });
 
+  it("takes a message that says it ended as whole, whatever its stop reason", async () => {
+    const { chunks, err } = await drain(anthropic(claude([start, blockStart, delta("Open."), blockStop, { type: "message_stop" }])).stream(req()));
+    expect(err).toBeNull();
+    expect(texts(chunks)).toEqual(["Open."]);
+  });
+
+  it("ends quietly when the caller stops it while it is busy with a piece", async () => {
+    const stopper = new AbortController();
+    const m = anthropic(claude([start, blockStart, delta("The office is")], { hold: true }));
+    const chunks: ChatChunk[] = [];
+    let err: unknown = null;
+    try {
+      for await (const c of m.stream(req({ signal: stopper.signal }))) {
+        chunks.push(c);
+        if (c.type !== "text") continue;
+        stopper.abort();
+        // The stream ends meanwhile, with nobody waiting for its next piece.
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    } catch (e) {
+      err = e;
+    }
+    expect(texts(chunks)).toEqual(["The office is"]);
+    expect(err instanceof ModelError).toBe(false);
+  });
+
   it("ends quietly when the caller stops it", async () => {
     const stopper = new AbortController();
     const m = anthropic(claude([start, blockStart, delta("The office is")], { hold: true }));
@@ -134,12 +160,12 @@ const openai = (fetch: typeof fetch) => new OpenAICompatibleChat({ id: "o", base
 const piece = (text: string) => ({ choices: [{ delta: { content: text } }] });
 const finish = { choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 3, completion_tokens: 2 } };
 
-describe("a Chat Completions stream with an event that is not JSON", () => {
+describe("a Chat Completions stream with an event that cannot be read", () => {
   it("fails over when the event comes before any text, and fails once text was sent", async () => {
     const before = await drain(openai(events(['{"choices":[{"delta":{"content":"The off', finish, "[DONE]"])).stream(req()));
-    expect(before.err).toMatchObject({ name: "ModelError", retryable: true, message: "the answer stream sent an event that is not JSON" });
+    expect(before.err).toMatchObject({ name: "ModelError", retryable: true, message: "the answer stream sent an event that cannot be read" });
     expect((before.err as ModelError).detail).toBe('{"choices":[{"delta":{"content":"The off');
-    const after = await drain(openai(events([piece("The office "), "<html>Bad gateway</html>", piece("is open."), finish, "[DONE]"])).stream(req()));
+    const after = await drain(openai(events([piece("The office "), '{"choices":[{"delta":', piece("is open."), finish, "[DONE]"])).stream(req()));
     expect(texts(after.chunks)).toEqual(["The office "]);
     expect(after.err).toMatchObject({ name: "ModelError", retryable: false });
   });
@@ -155,19 +181,27 @@ describe("a Chat Completions stream with an event that is not JSON", () => {
     expect(err).toBeNull();
     expect(texts(chunks)).toEqual(["Open."]);
   });
+
+  it("passes over a gateway's sign of life; a page in place of the rest is no end", async () => {
+    const alive = await drain(openai(events(["ping", piece("The office "), ": keep-alive", piece("is open."), finish, "[DONE]"])).stream(req()));
+    expect(alive.err).toBeNull();
+    expect(texts(alive.chunks)).toEqual(["The office ", "is open."]);
+    const page = await drain(openai(events([piece("The office "), "<html>Bad gateway</html>"])).stream(req()));
+    expect(page.err).toMatchObject({ name: "ModelError", retryable: false });
+  });
 });
 
-describe("a Gemini stream with an event that is not JSON", () => {
+describe("a Gemini stream with an event that cannot be read", () => {
   const gemini = (fetch: typeof fetch) => new GeminiChat({ id: "g", model: "gemini-2.5-flash", backend: { kind: "gemini", apiKey: "test-key-not-a-real-one-000000000000" }, fetch });
   const part = (text: string, finishReason?: string) => ({ candidates: [{ content: { role: "model", parts: [{ text }] }, ...(finishReason ? { finishReason } : {}) }] });
 
   it("fails instead of dropping what the event held", async () => {
     const before = await drain(gemini(events(['{"candidates":[{"content":', part("Open.", "STOP")])).stream(req()));
-    expect(before.err).toMatchObject({ name: "ModelError", retryable: true, message: "the answer stream sent an event that is not JSON" });
-    const after = await drain(gemini(events([part("The office "), "not json", part("is open.", "STOP")])).stream(req()));
+    expect(before.err).toMatchObject({ name: "ModelError", retryable: true, message: "the answer stream sent an event that cannot be read" });
+    const after = await drain(gemini(events([part("The office "), '{"candidates":', part("is open.", "STOP")])).stream(req()));
     expect(texts(after.chunks)).toEqual(["The office "]);
     expect(after.err).toMatchObject({ name: "ModelError", retryable: false });
-    const blank = await drain(gemini(events([part("Open."), "", part("", "STOP")])).stream(req()));
+    const blank = await drain(gemini(events(["ping", part("Open."), "", part("", "STOP")])).stream(req()));
     expect(blank.err).toBeNull();
     expect(texts(blank.chunks)).toEqual(["Open."]);
   });

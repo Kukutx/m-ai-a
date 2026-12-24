@@ -184,15 +184,15 @@ const UNREAD_GROUP: Record<UnreadKind, "audio" | "image" | "file" | "other"> = {
 
 /**
  * The words of a whole message: in small letters, full-width or composed any way, without characters nobody sees, and
- * without what stands around them (the quotes, stars or slash of «write "STOP"», a full stop, an emoji). Read from both
- * ends, so a long row of signs costs its length and no more.
+ * without what stands around them (the quotes, stars or slash of «write "STOP"», a full stop, an emoji, with the marks
+ * that make a sign an emoji: ❤️, ⚠️). Read once from the start, so a long row of signs costs its length and no more.
  */
 export function asWords(text: string | null): string {
-  const s = (text ?? "").normalize("NFKC").replace(/\p{Cf}/gu, "").toLowerCase();
+  const s = (text ?? "").normalize("NFKC").replace(/[\p{Cf}\p{Variation_Selector}\u20e3]/gu, "").toLowerCase();
   const from = s.search(/[\p{L}\p{N}]/u);
   if (from < 0) return "";
-  let to = s.length;
-  while (to > from && !/[\p{L}\p{N}\p{M}]/u.test(s[to - 1]!)) to--;
+  let to = from;
+  for (const m of s.slice(from).matchAll(/[\p{L}\p{N}\p{M}]+/gu)) to = from + m.index + m[0].length;
   return s.slice(from, to).replace(/\s+/g, " ");
 }
 
