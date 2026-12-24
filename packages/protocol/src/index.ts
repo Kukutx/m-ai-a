@@ -12,6 +12,7 @@
 import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
 import { AnswerWritten, DEFAULT_ACCENT_COLOR, PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
+import { Accepts, Form } from "./form.js";
 import { Text } from "./text.js";
 
 export const PROTOCOL_VERSION = "1";
@@ -803,6 +804,8 @@ export const CreateRunRequest = z
     attachmentIds: z.array(Id).max(ATTACHMENTS_PER_MESSAGE).optional(),
     /** Client-generated key; resubmitting the same key returns the same run. */
     idempotencyKey: IdempotencyKey.optional(),
+    /** What this client can draw (1.0.60). This server puts no question as a form yet: it reads this and does nothing with it. */
+    accepts: Accepts.optional(),
   })
   .refine((v) => v.content.length > 0 || !!v.attachmentIds?.length, {
     path: ["content"],
@@ -1158,6 +1161,11 @@ export const RunEvent = z.discriminatedUnion("type", [
        * the same request was sent before and may already have been done. Show it with the title.
        */
       note: z.string().optional(),
+      /**
+       * A confirmation as a list of fields (1.0.60), only for a run whose client said `accepts: { form: 1 }`; `input` and
+       * `labels` are then empty. No server sends it yet.
+       */
+      form: Form.optional(),
       timeoutMs: z.number().int(),
     }),
   }),
@@ -1236,6 +1244,7 @@ export * from "./lifecycle.js";
 export * from "./admin.js";
 export * from "./channels.js";
 export * from "./tools.js";
+export * from "./form.js";
 export * from "./text.js";
 export * from "./platform.js";
 export * from "./support.js";

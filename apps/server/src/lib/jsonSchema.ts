@@ -76,8 +76,11 @@ function inTime<T extends object>(check: () => T, limitMs: number): T | null {
   }
 }
 
-/** `check` of a schema within the limit of one and what is `left`; null when it did not end in time. */
-function checkInTime<T extends object>(schema: object, check: () => T, left?: TimeLeft): T | null {
+/**
+ * `check` of a schema within the limit of one and what is `left`; null when it did not end in time. Whatever reads a
+ * tool's schema goes through here (runs/form.ts too).
+ */
+export function checkInTime<T extends object>(schema: object, check: () => T, left?: TimeLeft): T | null {
   const own = outOfTime.has(schema) ? CHECK_LIMITS.again : CHECK_LIMITS.one;
   const limit = Math.min(own, left?.ms ?? Infinity);
   if (limit <= 0) return null;
@@ -106,22 +109,29 @@ export function issuesText(issues: z.core.$ZodIssue[]): string {
 }
 
 /**
- * The first five problems of tool arguments, or null when they are valid or the schema cannot be checked. A check that
- * runs out of time is a problem of its own: the call is refused.
+ * The first problems of tool arguments (five, or `most`), or null when they are valid or the schema cannot be checked. A
+ * check that runs out of time, or has no end (a schema that refers to itself), is a problem of its own: the call is refused.
  */
-export function argumentIssues(schema: Record<string, unknown>, input: unknown, onSlow?: () => void, left?: TimeLeft): z.core.$ZodIssue[] | null {
+export function argumentIssues(schema: Record<string, unknown>, input: unknown, onSlow?: () => void, left?: TimeLeft, most = 5): z.core.$ZodIssue[] | null {
+  const refused = (why: string): z.core.$ZodIssue[] => [{ code: "custom", path: [], input, message: `the arguments ${why} the tool's parameters; the tool was not called` }];
   const r = checkInTime(
     schema,
     () => {
-      const checked = compileSchema(schema)?.safeParse(input);
-      // The list of problems is made when it is first read: here, within the limit.
-      return { issues: !checked || checked.success ? null : checked.error.issues.slice(0, 5) };
+      try {
+        const checked = compileSchema(schema)?.safeParse(input);
+        // The list of problems is made when it is first read: here, within the limit.
+        return { issues: !checked || checked.success ? null : checked.error.issues.slice(0, most) };
+      } catch (err) {
+        // Out of stack: the schema leads back to itself without reading any more of the value.
+        if ((err as Error).name === "RangeError") return { issues: refused("cannot be checked against") };
+        throw err;
+      }
     },
     left,
   );
   if (r) return r.issues;
   onSlow?.();
-  return [{ code: "custom", path: [], input, message: "the arguments take too long to check against the tool's parameters; the tool was not called" }];
+  return refused("take too long to check against");
 }
 
 /** True when the schema can be compiled, in time (used to reject bad action definitions early, and to mark MCP tools). */
