@@ -23,8 +23,8 @@ import { AnthropicChat } from "../src/models/anthropic.js";
 import { GeminiChat } from "../src/models/gemini.js";
 import { OpenAICompatibleChat } from "../src/models/openaiCompatible.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
-import { HANDOFF_TOOL, SEARCH_TOOL } from "../src/runs/tools.js";
+import { ModelError, type ChatChunk, type ChatModel, type ChatRequest } from "../src/models/types.js";
+import { HANDOFF_TOOL, PAST_STEP_CALLS, SEARCH_TOOL, STEP_CALLS } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -97,6 +97,40 @@ class IgnoresChoice implements ChatModel {
   }
 }
 
+/** A model going round in circles: forty searches in one step, then an answer; what it read is kept. */
+class ManyCalls implements ChatModel {
+  readonly id = "many";
+  readonly provider = "test";
+  readonly model = "many";
+  read: { content: string; isError: boolean }[] = [];
+  available() {
+    return true;
+  }
+  async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    const last = req.messages.at(-1)!;
+    if (last.role === "tool") {
+      this.read = last.results.map((r) => ({ content: r.content, isError: r.isError }));
+      yield { type: "text", text: ANSWER };
+    } else if (!req.tools?.length) yield { type: "text", text: "ok" };
+    else for (let i = 0; i < 40; i++) yield { type: "tool_call", call: { id: `s_${i}`, name: SEARCH_TOOL, input: { query: `carta d'identità ${i}` } } };
+    yield { type: "usage", inputTokens: 1, outputTokens: 1 };
+  }
+}
+
+/** A gateway whose refusal repeats the key it was called with. */
+class QuotesItsKey implements ChatModel {
+  readonly id = "leaky";
+  readonly provider = "test";
+  readonly model = "leaky";
+  available() {
+    return true;
+  }
+  // eslint-disable-next-line require-yield
+  async *stream(): AsyncIterable<ChatChunk> {
+    throw new ModelError("refused: Authorization: Bearer abcdef0123456789abcdef", false);
+  }
+}
+
 /** The requests of the answer (the ones offered the search tool), in order. */
 const answerSteps = () => api.bodies.filter((b) => b.tools?.some((t) => t.name === SEARCH_TOOL) || hasToolBlocks(b));
 
@@ -159,6 +193,9 @@ describe.skipIf(!DB)("the last step of a tool loop (postgres)", () => {
   let token: string;
   let assistantId: string;
   let ignoring: { assistantId: string; token: string };
+  let circling: { assistantId: string; token: string };
+  let leaking: { assistantId: string; token: string };
+  const many = new ManyCalls();
 
   const req = (method: string, path: string, opts: { token?: string; body?: unknown } = {}) =>
     app.request(path, {
@@ -185,6 +222,8 @@ describe.skipIf(!DB)("the last step of a tool loop (postgres)", () => {
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
     models.register(new AnthropicChat({ id: "claude-t", model: "claude-t", apiKey: "sk-test", baseUrl: `http://127.0.0.1:${port}`, serverFallback: false }), ["standard"]);
     models.register(new IgnoresChoice(), ["ignores"]);
+    models.register(many, ["many"]);
+    models.register(new QuotesItsKey(), ["leaky"]);
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
     app = createApp(s);
     const tenantId = await createTenant(sql, "Comune");
@@ -202,6 +241,14 @@ describe.skipIf(!DB)("the last step of a tool loop (postgres)", () => {
     const ow = await admin("POST", "/widgets", { assistantId: other.id, name: "Altro", allowedOrigins: [ORIGIN] }, 201);
     ignoring = { assistantId: other.id, token: (await json(req("POST", "/v1/sessions", { body: { widgetId: ow.widget.id, anonymousId: "last-step-ignores-abcdefghijklmnop" } }), 201)).token };
   });
+
+  /** An assistant on `alias`, with a widget and a session of its own. */
+  const assistantOn = async (alias: string) => {
+    const [src] = (await admin("GET", "/sources")).items;
+    const a = await admin("POST", "/assistants", { name: alias, modelAlias: alias, sourceIds: [src.id], agenticSearch: true, followUps: false, queryRewrite: false }, 201);
+    const w = await admin("POST", "/widgets", { assistantId: a.id, name: alias, allowedOrigins: [ORIGIN] }, 201);
+    return { assistantId: a.id as string, token: (await json(req("POST", "/v1/sessions", { body: { widgetId: w.widget.id, anonymousId: `step-${alias}-abcdefghijklmnop` } }), 201)).token as string };
+  };
 
   /** Asks in a new conversation of the widget whose session is `t`; the run's status and the answer. */
   const ask = async (t: string, content: string) => {
@@ -270,5 +317,36 @@ describe.skipIf(!DB)("the last step of a tool loop (postgres)", () => {
       SELECT m.tool_calls FROM messages m JOIN conversations c ON c.id = m.conversation_id
       WHERE c.assistant_id = ${ignoring.assistantId} AND m.role = 'assistant' ORDER BY m.created_at DESC LIMIT 1`;
     expect(row!.tool_calls?.map((t) => t.name)).toEqual(Array(5).fill(SEARCH_TOOL));
+  });
+
+  it("runs only so many of the calls a model writes in one step, and answers the others", async () => {
+    circling = await assistantOn("many");
+    const { status, message } = await ask(circling.token, "Ho perso la carta d'identità, come faccio?");
+    expect(status).toBe("completed");
+    expect(message.content).toBe(ANSWER);
+    // Every call has its result, as the providers ask; only the first ones were run.
+    const checkRead = () => {
+      expect(many.read).toHaveLength(40);
+      expect(many.read.slice(0, STEP_CALLS).some((r) => r.content === PAST_STEP_CALLS)).toBe(false);
+      expect(many.read.slice(STEP_CALLS).every((r) => r.isError && r.content === PAST_STEP_CALLS)).toBe(true);
+    };
+    checkRead();
+    const [row] = await sql<{ tool_calls: { name: string }[] | null }[]>`
+      SELECT m.tool_calls FROM messages m JOIN conversations c ON c.id = m.conversation_id
+      WHERE c.assistant_id = ${circling.assistantId} AND m.role = 'assistant'`;
+    expect(row!.tool_calls).toHaveLength(STEP_CALLS);
+    many.read = [];
+    const p = await admin("POST", "/assistants/preview", { assistantId: circling.assistantId, draft: {}, question: "Ho perso la carta d'identità, come faccio?" }, 200);
+    expect(p.answer).toBe(ANSWER);
+    checkRead();
+  });
+
+  it("stores why an answer failed without the key the other server repeated", async () => {
+    leaking = await assistantOn("leaky");
+    expect((await ask(leaking.token, "Ho perso la carta d'identità, come faccio?")).status).toBe("failed");
+    const [run] = await sql<{ error_message: string }[]>`
+      SELECT r.error_message FROM runs r JOIN conversations c ON c.id = r.conversation_id WHERE c.assistant_id = ${leaking.assistantId}`;
+    expect(run!.error_message).toContain("refused");
+    expect(run!.error_message).not.toContain("abcdef0123456789");
   });
 });

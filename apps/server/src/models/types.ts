@@ -36,12 +36,13 @@ export interface ImageInput {
 
 /**
  * One turn of the provider-neutral transcript. Assistant turns produced in this
- * run may carry the provider's raw content (`raw`), which the same provider
- * replays verbatim (e.g. reasoning blocks that must accompany tool calls).
+ * run may carry the provider's raw content (`raw`), which the deployment that
+ * wrote it replays verbatim (e.g. reasoning blocks that must accompany tool calls);
+ * another one, possibly of another account, gets the text and the calls.
  */
 export type ChatTurn =
   | { role: "user"; content: string; images?: ImageInput[] }
-  | { role: "assistant"; content: string; toolCalls?: ToolCall[]; raw?: { provider: string; content: unknown } }
+  | { role: "assistant"; content: string; toolCalls?: ToolCall[]; raw?: { provider: string; deployment?: string; content: unknown } }
   | { role: "tool"; results: ToolResult[] };
 
 /** A retrieved passage, numbered as the model should cite it ([1], [2], ...). */
