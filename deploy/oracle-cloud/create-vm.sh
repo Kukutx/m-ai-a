@@ -32,12 +32,7 @@ trap 'echo "Stopped at line $LINENO (exit code $?)."' ERR
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 val() { local v; v=$("$@" 2>/dev/null || true); [ "$v" = "null" ] && v=""; printf '%s' "$v"; }
 
-# NAME: m-ai-a, or embed-assistant for a VM or network made before 1.0.45 under that name (until 1.0.48).
-named() { [ -n "$(val oci compute instance list -c "$C" --display-name "$1" --query 'data[0].id' --raw-output)$(val oci network vcn list -c "$C" --display-name "$1" --query 'data[0].id' --raw-output)" ]; }
-if [ -z "$NAME" ]; then
-  NAME=m-ai-a
-  if ! named m-ai-a && named embed-assistant; then NAME=embed-assistant; fi  # alias until 1.0.48
-fi
+[ -n "$NAME" ] || NAME=m-ai-a
 
 say "Checking for an existing instance"
 for state in RUNNING PROVISIONING STARTING STOPPED; do

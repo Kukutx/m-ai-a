@@ -443,8 +443,8 @@ export const PublicWidgetConfig = z.object({
       /** The version of each language whose visitors are shown another notice than the main one (1.0.50); absent = none. */
       versions: z.record(z.string(), z.string()).optional(),
       /**
-       * Until 1.1 (1.0.50): the one version 1.0.49 gave these settings, and the languages whose visitors are still shown
-       * the notice it covered (a visitor shown the main notice counts as one in the main language). An acknowledgement of it
+       * To be removed in 1.1.0 (1.0.50): the one version 1.0.49 gave these settings, and the languages whose visitors are
+       * still shown the notice it covered (a visitor shown the main notice counts as one in the main language). An acknowledgement of it
        * kept by such a visitor counts as one of their current version; absent = none counts.
        */
       earlier: z.object({ version: z.string(), languages: z.array(z.string()) }).optional(),

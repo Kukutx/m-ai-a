@@ -2,7 +2,7 @@
 
 How to add the chat to a website, and test it before visitors see it. For whoever edits the site: a web team, a site editor with access to the templates, or the supplier who manages the site. Most of it is copy and paste; the parts that need a developer are marked.
 
-Contents: [What you need](#what-you-need) · [Add the code](#1-add-the-code) · [PHP sites](#php-sites) · [Options](#options-on-the-page) · [Page context](#page-context) · [Signed-in users](#signed-in-users) · [Content Security Policy](#content-security-policy) · [Cookie banner, stacking, position](#cookie-banner-stacking-and-position) · [Test before going live](#test-before-going-live) · [Older code](#pages-with-the-code-of-an-older-version) · [Removing it](#removing-it)
+Contents: [What you need](#what-you-need) · [Add the code](#1-add-the-code) · [PHP sites](#php-sites) · [Options](#options-on-the-page) · [Page context](#page-context) · [Signed-in users](#signed-in-users) · [Content Security Policy](#content-security-policy) · [Cookie banner, stacking, position](#cookie-banner-stacking-and-position) · [Test before going live](#test-before-going-live) · [Removing it](#removing-it)
 
 ## What you need
 
@@ -171,7 +171,7 @@ Details for developers: [security](../../security.md#host-pages-and-content-secu
 
 ## Cookie banner, stacking and position
 
-- **Cookies.** The chat sets no cookies. It keeps a few items in the browser's local storage, under keys that start with `m-ai-a:` (those of the project's former name, before 1.0.45, are moved there once): a random visitor id, a short-lived session token, a mark of whose items these are, the id of the open conversation and the notices shown in it, the privacy-notice acknowledgement, the language chosen in the chat, the state of a request for a person and of an answer being written; in the tab's session storage, a note that the hint next to the button was shown. They let the visitor find their conversation again; the full list, with what each is for and how long it is kept, is in [privacy](privacy-and-data.md#in-the-visitors-browser). Most sites list them as strictly necessary items in their cookie policy rather than asking for consent. With `data-storage="session"` they are deleted when the tab closes (the record of steps run in the page stays until the chat loads again after an hour).
+- **Cookies.** The chat sets no cookies. It keeps a few items in the browser's local storage, under keys that start with `m-ai-a:`: a random visitor id, a short-lived session token, a mark of whose items these are, the id of the open conversation and the notices shown in it, the privacy-notice acknowledgement, the language chosen in the chat, the state of a request for a person and of an answer being written; in the tab's session storage, a note that the hint next to the button was shown. They let the visitor find their conversation again; the full list, with what each is for and how long it is kept, is in [privacy](privacy-and-data.md#in-the-visitors-browser). Most sites list them as strictly necessary items in their cookie policy rather than asking for consent. With `data-storage="session"` they are deleted when the tab closes (the record of steps run in the page stays until the chat loads again after an hour).
 - **The cookie banner must stay on top.** If the chat button covers the banner, or a menu covers the chat, set a stacking order: **Widgets → Edit → Stacking order (z-index)**, or `data-z-index` on the page, lower than the banner's and higher than your fixed header. The `institutional` style uses 1035, which sits above typical sticky headers and below menus, modals and cookie banners of Bootstrap-based sites. Without a value, the chat is above everything.
 - **The open chat stays on top.** Once a visitor opens it, the chat is above accessibility tools and cookie banners, whatever the button's stacking order, so their buttons and tooltips do not cover it. If something on your site must stay above the open chat, set **Widgets → Edit → Stacking order of the open chat (z-index)**, or `data-z-index-open`, lower than that element's.
 - **Other floating buttons.** If the chat button overlaps a "back to top" button, a chatbot of another service or an accessibility tool, move it with **From the side** and **From the bottom** (or `data-offset-x` / `data-offset-y`), for example 96 pixels from the bottom. A distance from the side applies on phones too, where it moves the button towards the middle of the screen: to keep it for wide screens only, set it in your stylesheet instead: `@media (min-width: 768px) { [data-m-ai-a] { --ga-offset-x: 96px } }`.
@@ -192,20 +192,6 @@ Test first on a test or staging site whose address is in **Allowed websites**, t
 9. With **Only people signed in to the site**: signed out you see the sign-in message; signed in you can chat; after signing out the sign-in message comes back.
 
 Then tell the console administrator the date of going live, so they watch the **Overview** and the **Inbox** in the first days.
-
-## Pages with the code of an older version
-
-Before 1.0.45 the names were different. Until 1.0.48 at the earliest the old ones still work, except the class names inside the chat (last row), so most pages need no change now; switch to the new ones when you next edit them:
-
-| Before 1.0.45 | Now |
-|---|---|
-| `window.EmbedAssistant`, `window.EmbedAssistantConfig`, the event `embed-assistant:loaded` | `window.MAiA`, `window.MAiAConfig`, `m-ai-a:loaded` | <!-- alias until 1.0.48 -->
-| `[data-embed-assistant]`, `data-ea-*`, `--ea-*` in the site's stylesheet | `[data-m-ai-a]`, `data-ga-*`, `--ga-*` ([theming](../../theming.md)) | <!-- alias until 1.0.48 -->
-| `embed_assistant.php` and `ea_widget(...)` | `m_ai_a.php` and `ga_widget(...)` | <!-- alias until 1.0.48 -->
-| `EA-Signature`, `EA-User-Id`... checked by your backend | `GA-Signature`, `GA-User-Id`... ([tools](../../tools.md)) | <!-- alias until 1.0.48 -->
-| Class names inside the chat (`ea-*`), used by a script or an end-to-end test | `ga-*`, with **no alias**: switch now. They were never meant to be used; style the chat with the `--ga-*` tokens and `data-ga-*` variants ([theming](../../theming.md)) | <!-- renamed in 1.0.45, no alias -->
-
-Conversations kept in visitors' browsers carry over by themselves. The address `/widget/loader.js` and the `data-*` options of the script tag did not change.
 
 ## Removing it
 

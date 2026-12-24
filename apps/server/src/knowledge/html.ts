@@ -428,7 +428,7 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   const canonicalHref = root.querySelector("link[rel='canonical']")?.getAttribute("href");
   const robots = root
     .querySelectorAll("meta[name]")
-    .filter((m) => /^(robots|m-ai-a|embed-assistant)$/i.test(m.getAttribute("name") ?? "")) // alias until 1.0.48
+    .filter((m) => /^(robots|m-ai-a)$/i.test(m.getAttribute("name") ?? ""))
     .map((m) => (m.getAttribute("content") ?? "").toLowerCase())
     .join(",");
   const links = root

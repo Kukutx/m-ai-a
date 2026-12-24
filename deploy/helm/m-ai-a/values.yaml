@@ -3,16 +3,14 @@
 # with the pgvector extension (or any Postgres operator you already use).
 
 image:
-  # Each release is also published as ghcr.io/kukutx/embed-assistant, the name before 1.0.45.
   repository: ghcr.io/kukutx/m-ai-a
   # Defaults to the chart's appVersion.
   tag: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
-# A release installed before 1.0.45, when the chart was named embed-assistant, keeps its resource names and the
-# Deployments' selector (which cannot change) with nameOverride: embed-assistant, the name before 1.0.45. Its upgrade stops with this
-# advice, before changing anything, while the value is missing.
+# nameOverride names every resource and the Deployments' selector (which cannot change): a release keeps the value it
+# was installed with.
 nameOverride: ""
 fullnameOverride: ""
 

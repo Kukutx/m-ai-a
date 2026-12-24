@@ -774,8 +774,6 @@ Who supplies and runs this installation, for the documents a data-protection off
 
 Keys for technical integrations. **New key** opens its form. Under **Scope** choose **Knowledge for AI tools (MCP)**, offered first (lets other AI tools read your knowledge; **Knowledge the key may read** limits what they read), or **Full admin access** (the whole admin interface). A key made here always reads the knowledge for everyone, and also, if you choose, the knowledge for anyone signed in or for named groups; a key limited to one group only is made through the API (`POST /v1/admin/keys`). **Create key** shows the key only once, in the same dialog, until you close it; closing it before **Copy** asks first. **Rename** changes only the name (shown at the bottom of the menu while someone is signed in with that key); the key keeps working. **Revoke** stops it at once; the key you are signed in with cannot be revoked (sign in another way first). Only an **Owner** can create, rename or revoke a key with **Full admin access**; an **Admin** reads "Only an Owner can change this key." next to it. Create keys only when technical support asks, and revoke the ones nobody uses (see **Last used**).
 
-Keys made before version 1.0.45 start with `ea_admin_` or `ea_mcp_` instead of `ga_admin_` or `ga_mcp_`: they still work, but may stop from version 1.0.48. Create a new key, switch the integration to it, then **Revoke** the old one.
-
 ### Erase a visitor's data
 
 1. Find the person's id in **Conversations**, under the conversation's title (`user:…` for a signed-in person, `anon:…` for an anonymous one; column **Person ID** in the CSV export).

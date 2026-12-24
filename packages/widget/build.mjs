@@ -195,13 +195,9 @@ ${PUBLIC.map(pick).join("\n").replace(/^(?=.)/gm, "  ")}
     /** Your own wording for any of the widget's texts, by key (e.g. for a language it does not ship). */
     strings?: Record<string, string>;
   }
-  type EmbedAssistantApi = MAiAApi; // the old name, an alias until 1.0.48
-  type EmbedAssistantConfig = MAiAConfig; // the old name, an alias until 1.0.48
   interface Window {
     MAiA?: MAiAApi;
     MAiAConfig?: MAiAConfig;
-    EmbedAssistant?: MAiAApi; // the old name, an alias until 1.0.48
-    EmbedAssistantConfig?: MAiAConfig; // the old name, an alias until 1.0.48
   }
 }
 `,
@@ -292,8 +288,8 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // language choice shared with the chat UI (the button's label and teaser follow the visitor's language), the language
 // file fetched beside the chat UI so it opens in that language, and a 3-second limit on that fetch.
 // Loader 20.0 / 8.3 KB (2026-12-09, 1.0.45; measured 20,198 / 8,468 B, 1,028 / 411 B more than 19,170 / 8,057 after the
-// rename): the old names the widget still reads until 1.0.48 (scripts/rename/INVENTORY.md, aliases 1 to 6). Lower it
-// again when they go.
+// rename): the old names the widget still read after the rename. Gone in 1.0.59: loader 20.5 / 8.7 KB (2026-12-24;
+// measured 20,533 / 8,775 B with the hash, 953 / 396 B less than 21,486 / 9,171).
 // Loader, same budgets (2026-12-09, 1.0.45; measured 19,351 / 8,256 B, 872 / 229 B less than 20,223 / 8,485 with the pause): room
 // for the next widget changes. 95 B gzip: what only the open chat needs left for the chat UI (the button's close cross, the
 // panel's stacking and print rule); the rest runs before the first open. 126 B: `?.` kept as written (the loader's build).
@@ -443,7 +439,7 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // 2.5 seconds, not ten times a second.
 // App 317 KB (2026-12-24, 1.0.59; measured 324,001 B, 712 B more): the list of conversations brings the older ones, a page
 // at a time.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 9 * 1024, app: 317 * 1024, look: 27.5 * 1024 };
+const BUDGET = { loader: 20.5 * 1024, loaderGzip: 8.7 * 1024, app: 317 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

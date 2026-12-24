@@ -255,25 +255,16 @@ describe("rotate-secrets: its options", () => {
     for (const flag of ["--help", "-h"]) {
       const r = run(flag);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain("tsx src/cli/rotateSecrets.ts --before-1.0.45");
-      expect(r.stdout).toContain("--dry-run");
+      expect(r.stdout).toContain("tsx src/cli/rotateSecrets.ts --dry-run");
+      expect(r.stdout).not.toContain("1.0.45");
     }
   }, 60_000);
 
   it("stops on an option it does not know, before anything is read or changed", () => {
-    for (const args of [["--dryrun"], ["--before-1.0.44"], ["help"], ["--dry-run", "--before"]]) {
+    for (const args of [["--dryrun"], ["--before-1.0.45"], ["help"], ["--dry-run", "--before"]]) {
       const r = run(...args);
       expect(r.status, args.join(" ")).toBe(2);
       expect(r.stderr).toContain("Nothing was changed.");
-      expect(r.stderr).not.toContain("Invalid configuration");
-    }
-  }, 60_000);
-
-  it("refuses a dry run of the move back, before anything is read", () => {
-    for (const args of [["--dry-run", "--before-1.0.45"], ["--before-1.0.45", "--dry-run"]]) {
-      const r = run(...args);
-      expect(r.status, args.join(" ")).toBe(2);
-      expect(r.stderr).toContain("--before-1.0.45 has no dry run");
       expect(r.stderr).not.toContain("Invalid configuration");
     }
   }, 60_000);

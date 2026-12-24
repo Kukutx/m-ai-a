@@ -121,10 +121,8 @@ jobs:
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          # Also under the name before 1.0.45, which installed servers and Helm releases pull (until 1.0.48).
           images: |
             ghcr.io/kukutx/m-ai-a
-            ghcr.io/kukutx/embed-assistant
           tags: |
             type=raw,value=${{ needs.react.outputs.version }}
             type=raw,value=latest

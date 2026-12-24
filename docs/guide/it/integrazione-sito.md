@@ -2,7 +2,7 @@
 
 Come inserire la chat in un sito web e provarla prima che la vedano i visitatori. È pensata per chi gestisce il sito: il gruppo web, un redattore che può modificare i modelli di pagina, oppure il fornitore del sito. Quasi tutto si fa con un copia e incolla; le parti che richiedono uno sviluppatore sono segnalate.
 
-Indice: [Che cosa serve](#che-cosa-serve) · [Inserire il codice](#1-inserire-il-codice) · [Siti in PHP](#siti-in-php) · [Opzioni](#opzioni-nella-pagina) · [Contesto della pagina](#contesto-della-pagina) · [Utenti autenticati](#utenti-autenticati) · [Content Security Policy](#content-security-policy) · [Banner dei cookie, livello e posizione](#banner-dei-cookie-livello-e-posizione) · [Prove prima della pubblicazione](#prove-prima-della-pubblicazione) · [Codice precedente](#pagine-con-il-codice-di-una-versione-precedente) · [Rimozione](#rimozione)
+Indice: [Che cosa serve](#che-cosa-serve) · [Inserire il codice](#1-inserire-il-codice) · [Siti in PHP](#siti-in-php) · [Opzioni](#opzioni-nella-pagina) · [Contesto della pagina](#contesto-della-pagina) · [Utenti autenticati](#utenti-autenticati) · [Content Security Policy](#content-security-policy) · [Banner dei cookie, livello e posizione](#banner-dei-cookie-livello-e-posizione) · [Prove prima della pubblicazione](#prove-prima-della-pubblicazione) · [Rimozione](#rimozione)
 
 ## Che cosa serve
 
@@ -171,7 +171,7 @@ Dettagli per gli sviluppatori: [security](../../security.md#host-pages-and-conte
 
 ## Banner dei cookie, livello e posizione
 
-- **Cookie.** La chat non imposta cookie. Nella memoria locale del browser conserva alcuni elementi, con chiavi che iniziano con `m-ai-a:` (quelli con il nome precedente del progetto, prima della 1.0.45, vengono spostati qui una volta): un identificativo casuale del visitatore, un token di sessione di breve durata, un segno di chi sono questi elementi, l'identificativo della conversazione aperta e gli avvisi mostrati in essa, la conferma di lettura dell'informativa, la lingua scelta nella chat, lo stato di una richiesta di parlare con una persona e di una risposta in corso; nella memoria della scheda, un segno che il messaggio di invito accanto al pulsante è già stato mostrato. Servono a ritrovare la conversazione; l'elenco completo, con lo scopo e la durata di ciascuno, è in [privacy e dati](privacy-e-dati.md#nel-browser-del-visitatore). Di solito i siti li indicano nella cookie policy come strumenti tecnici strettamente necessari, senza chiedere il consenso. Con `data-storage="session"` vengono cancellati alla chiusura della scheda (la traccia dei passaggi eseguiti nella pagina resta fino al primo caricamento della chat dopo un'ora).
+- **Cookie.** La chat non imposta cookie. Nella memoria locale del browser conserva alcuni elementi, con chiavi che iniziano con `m-ai-a:`: un identificativo casuale del visitatore, un token di sessione di breve durata, un segno di chi sono questi elementi, l'identificativo della conversazione aperta e gli avvisi mostrati in essa, la conferma di lettura dell'informativa, la lingua scelta nella chat, lo stato di una richiesta di parlare con una persona e di una risposta in corso; nella memoria della scheda, un segno che il messaggio di invito accanto al pulsante è già stato mostrato. Servono a ritrovare la conversazione; l'elenco completo, con lo scopo e la durata di ciascuno, è in [privacy e dati](privacy-e-dati.md#nel-browser-del-visitatore). Di solito i siti li indicano nella cookie policy come strumenti tecnici strettamente necessari, senza chiedere il consenso. Con `data-storage="session"` vengono cancellati alla chiusura della scheda (la traccia dei passaggi eseguiti nella pagina resta fino al primo caricamento della chat dopo un'ora).
 - **Il banner dei cookie deve restare in primo piano.** Se il pulsante della chat copre il banner, o se un menu copre la chat, imposta il livello di sovrapposizione: **Widget → Modifica → Livello di sovrapposizione (z-index)**, oppure `data-z-index` nella pagina, con un valore inferiore a quello del banner e superiore a quello dell'intestazione fissa del sito. Lo stile `institutional` usa 1035, che nei siti basati su Bootstrap (come quelli realizzati con Bootstrap Italia) sta sopra le intestazioni fisse e sotto menu, finestre modali e banner dei cookie. Senza un valore, la chat sta sopra tutto.
 - **La chat aperta resta in primo piano.** Quando il visitatore la apre, la chat sta sopra gli strumenti per l'accessibilità e i banner dei cookie, qualunque sia il livello del pulsante, così i loro pulsanti e suggerimenti non la coprono. Se un elemento del sito deve restare sopra la chat aperta, imposta **Widget → Modifica → Livello di sovrapposizione della chat aperta (z-index)**, oppure `data-z-index-open`, con un valore inferiore a quello dell'elemento.
 - **Altri pulsanti fluttuanti.** Se il pulsante della chat si sovrappone a «Torna su», alla chat di un altro servizio o agli strumenti per l'accessibilità, spostalo con **Distanza dal lato** e **Distanza dal fondo** (oppure `data-offset-x` / `data-offset-y`), ad esempio 96 pixel dal fondo. La distanza dal lato vale anche sui telefoni, dove porta il pulsante verso il centro dello schermo: per usarla solo sugli schermi larghi, impostala invece nel foglio di stile del sito: `@media (min-width: 768px) { [data-m-ai-a] { --ga-offset-x: 96px } }`.
@@ -192,20 +192,6 @@ Prova prima su un sito di prova o di collaudo il cui indirizzo sia tra i **Siti 
 9. Con **Solo chi ha effettuato l'accesso**: senza accesso compare il messaggio di accesso; dopo l'accesso si può usare la chat; dopo l'uscita il messaggio ricompare.
 
 Comunica poi all'amministratore della console la data di pubblicazione, perché nei primi giorni segua con attenzione **Panoramica** e **Richieste all'operatore**.
-
-## Pagine con il codice di una versione precedente
-
-Prima della 1.0.45 i nomi erano diversi. Fino almeno alla 1.0.48 quelli vecchi funzionano ancora, tranne le classi dentro la chat (ultima riga), quindi di solito una pagina non va cambiata subito; passa ai nomi nuovi alla prossima modifica:
-
-| Prima della 1.0.45 | Ora |
-|---|---|
-| `window.EmbedAssistant`, `window.EmbedAssistantConfig`, l'evento `embed-assistant:loaded` | `window.MAiA`, `window.MAiAConfig`, `m-ai-a:loaded` | <!-- alias until 1.0.48 -->
-| `[data-embed-assistant]`, `data-ea-*`, `--ea-*` nel foglio di stile del sito | `[data-m-ai-a]`, `data-ga-*`, `--ga-*` ([temi](../../theming.md)) | <!-- alias until 1.0.48 -->
-| `embed_assistant.php` e `ea_widget(...)` | `m_ai_a.php` e `ga_widget(...)` | <!-- alias until 1.0.48 -->
-| `EA-Signature`, `EA-User-Id`... controllati dal vostro backend | `GA-Signature`, `GA-User-Id`... ([strumenti](../../tools.md)) | <!-- alias until 1.0.48 -->
-| Classi dentro la chat (`ea-*`) usate da uno script o da un test end-to-end | `ga-*`, **senza alias**: vanno cambiate subito. Non erano un'interfaccia documentata; per lo stile della chat usa i token `--ga-*` e le varianti `data-ga-*` ([temi](../../theming.md)) | <!-- renamed in 1.0.45, no alias -->
-
-Le conversazioni salvate nei browser dei visitatori passano da sole ai nomi nuovi. L'indirizzo `/widget/loader.js` e le opzioni `data-*` del tag script non sono cambiati.
 
 ## Rimozione
 

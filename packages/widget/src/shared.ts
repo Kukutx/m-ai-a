@@ -11,7 +11,6 @@ declare global {
   const __LOOK_FILE__: string;
   interface Window {
     MAiA?: MAiAApi;
-    EmbedAssistant?: MAiAApi; // the old name, an alias until 1.0.48
     __mAiAMount?: (ctx: MountContext) => AppHandle;
     __mAiALook?: LauncherLook;
     /** Runs the loader again after destroy(), with this script tag's attributes and address (the React package). */

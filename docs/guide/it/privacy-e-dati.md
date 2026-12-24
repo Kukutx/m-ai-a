@@ -148,7 +148,7 @@ Dettagli tecnici, in inglese: [security](../../security.md) e [privacy (tecnico)
 
 ## Nel browser del visitatore
 
-La chat **non imposta cookie**. Nella memoria locale del browser, con chiavi che iniziano con `m-ai-a:` e l'identificativo del widget (gli elementi conservati con il nome precedente del progetto, prima della versione 1.0.45, vengono spostati qui una volta), conserva:
+La chat **non imposta cookie**. Nella memoria locale del browser, con chiavi che iniziano con `m-ai-a:` e l'identificativo del widget, conserva:
 
 - un identificativo casuale del visitatore e un token di sessione che dura alcune ore (non per gli utenti autenticati, il cui accesso viene dal vostro sito);
 - una breve sigla che indica di chi sono questi elementi (anonimo, autenticato, uscito), così chi usa dopo lo stesso computer condiviso non vede la conversazione di chi c'era prima;

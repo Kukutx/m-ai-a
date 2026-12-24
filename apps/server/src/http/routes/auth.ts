@@ -53,7 +53,7 @@ import { readConsoleTheme } from "../../lib/consoleTheme.js";
 import { cachedConsoleFrame, consoleFrameFor, frameShownTo, slotFromPath, type ReadyFrame } from "../../lib/consoleFrame.js";
 import { readVendor } from "../../lib/vendor.js";
 import { hasFirstRunName } from "../../lib/firstRunOrganization.js";
-import { deriveKey, oldSaltKey, sha256 } from "../../lib/crypto.js";
+import { deriveKey, sha256 } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
@@ -76,8 +76,6 @@ import { signIns } from "./signIn.js";
  */
 const STATE_COOKIE = "ga_oidc";
 const HOST_STATE_COOKIE = "__Host-ga_oidc";
-/** A sign-in started before 1.0.45 carries the old cookie name: read and cleared too (http only), until 1.0.48. */
-const OLD_STATE_COOKIE = "ea_oidc"; // alias until 1.0.48
 const STATE_PATH = "/auth/oidc";
 
 /**
@@ -92,10 +90,7 @@ interface PendingLogin extends AuthRequest, ExpectedIssuer {
 
 export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
-  const stateKeys = deriveKey(cfg.SECRET_KEY, "oidc-state");
-  const stateKey = new Uint8Array(stateKeys);
-  // A sign-in started on a server before 1.0.45 signed its state with the old HKDF salt: alias until 1.0.48.
-  const oldStateKey = new Uint8Array(oldSaltKey(stateKeys)!);
+  const stateKey = new Uint8Array(deriveKey(cfg.SECRET_KEY, "oidc-state"));
   const redirectUri = ssoRedirectUri(cfg.PUBLIC_BASE_URL);
   const secure = isHttps(cfg.PUBLIC_BASE_URL);
   const state = secure ? { name: HOST_STATE_COOKIE, path: "/" } : { name: STATE_COOKIE, path: STATE_PATH };
@@ -254,18 +249,15 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
 
   app.get("/auth/oidc/callback", async (c) => {
     // On https only the prefixed name: a state without the prefix may have been planted by another host name of the domain.
-    const raw = secure ? getCookie(c, HOST_STATE_COOKIE) : (getCookie(c, STATE_COOKIE) ?? getCookie(c, OLD_STATE_COOKIE));
+    const raw = getCookie(c, state.name);
     deleteCookie(c, state.name, { path: state.path, secure });
-    // Leftovers of the names before (a sign-in started before the upgrade fails once: "try again").
-    for (const old of [STATE_COOKIE, OLD_STATE_COOKIE]) {
-      if (old !== state.name && getCookie(c, old) !== undefined) deleteCookie(c, old, { path: STATE_PATH, secure });
-    }
+    // On https, a leftover of the name over http (before 1.0.52): a sign-in started before the upgrade fails once ("try again").
+    if (state.name !== STATE_COOKIE && getCookie(c, STATE_COOKIE) !== undefined) deleteCookie(c, STATE_COOKIE, { path: STATE_PATH, secure });
     const fail = (message: string) => c.redirect(consoleUrl({ error: message }), 302);
     let pending: PendingLogin;
     try {
       if (!raw) return fail("the sign-in took too long or was started in another browser; try again");
-      const verify = (key: Uint8Array) => jwtVerify(raw, key, { algorithms: ["HS256"] });
-      pending = (await verify(stateKey).catch(() => verify(oldStateKey))).payload as unknown as PendingLogin; // old salt: alias until 1.0.48
+      pending = (await jwtVerify(raw, stateKey, { algorithms: ["HS256"] })).payload as unknown as PendingLogin;
     } catch {
       return fail("the sign-in expired; try again");
     }

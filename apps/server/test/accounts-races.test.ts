@@ -12,7 +12,7 @@ import { ownerSignedIn } from "../src/auth/localPasswords.js";
 import { PasswordHasher } from "../src/auth/password.js";
 import { newTotpSecret } from "../src/auth/totp.js";
 import { createTenant } from "../src/db/store.js";
-import { moveSecretsSalt, rotateSecrets } from "../src/ops/rotateSecrets.js";
+import { rotateSecrets } from "../src/ops/rotateSecrets.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { encrypt, sha256 } from "../src/lib/crypto.js";
 import { consoleApp, lockWaiters, type ConsoleApp } from "./fixtures/consoleApp.js";
@@ -806,11 +806,8 @@ describe.skipIf(!DB)("console accounts across organizations and at the same mome
     expect((await t.auth("/auth/session", { code })).status).toBe(401);
   });
 
-  // Both take every row of console_users that holds a secret: the rotation, and the move to the new salt a server does once.
-  it.each([
-    ["rotates the secrets", () => rotateSecrets(t.sql, t.s.secretsKey)],
-    ["moves the secrets to the new salt", () => moveSecretsSalt(t.sql, t.s.secretsKey, "new")],
-  ])("%s while an organization's people are taken in id order, one after the other, without a deadlock", async (_, takeAll) => {
+  // The rotation takes every row of console_users that holds a secret.
+  it.each([["rotates the secrets", () => rotateSecrets(t.sql, t.s.secretsKey)]])("%s while an organization's people are taken in id order, one after the other, without a deadlock", async (_, takeAll) => {
     const [lo, hi] = [
       await createUser(t.sql, t.tenantId, { email: "rotate.a@acme.example", name: null, role: "editor" }),
       await createUser(t.sql, t.tenantId, { email: "rotate.b@acme.example", name: null, role: "editor" }),

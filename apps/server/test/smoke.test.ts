@@ -248,11 +248,10 @@ describe.skipIf(!DB)("deployment check (postgres)", () => {
   const conversations = async () => Number((await sql<{ n: string }[]>`SELECT count(*) AS n FROM conversations`)[0]!.n);
   const site = (id: string) => ["--widget", id, "--origin", SITE];
 
-  it("serves the type declarations under their name before 1.0.45 too (alias until 1.0.48)", async () => {
+  it("serves the type declarations as m-ai-a.d.ts, and no file under a name it does not have", async () => {
     const now = await fetch(`${base}/widget/m-ai-a.d.ts`);
-    const old = await fetch(`${base}/widget/embed-assistant.d.ts`); // alias until 1.0.48
-    expect([now.status, old.status]).toEqual([200, 200]);
-    expect(await old.text()).toBe(await now.text());
+    const other = await fetch(`${base}/widget/another-name.d.ts`);
+    expect([now.status, other.status]).toEqual([200, 404]);
   });
 
   it("passes every check on a correct setup, in plain text and as JSON", async () => {

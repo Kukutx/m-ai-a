@@ -15,19 +15,10 @@
 # DIR         install directory (default: /opt/m-ai-a).
 #
 # Safe to run again: it keeps the existing .env, database and certificates. An install made before
-# 1.0.45 in /opt/embed-assistant is moved to /opt/m-ai-a, the old path left as a link to it, and keeps
-# its database, volumes (COMPOSE_PROJECT_NAME), version and deploy-gate actions (as aliases).
+# 1.0.45 goes through 1.0.58 first (its install.sh), which moves it to the names of today.
 set -euo pipefail
 
-OLD_DIR=/opt/embed-assistant  # alias until 1.0.48
-move=""
-if [ -z "${DIR:-}" ]; then
-  DIR=/opt/m-ai-a
-  if [ -d "$OLD_DIR" ] && [ ! -L "$OLD_DIR" ]; then
-    [ ! -e "$DIR" ] || { echo "Both $OLD_DIR and $DIR exist: set DIR to the one in use and run this again."; exit 1; }
-    move=1
-  fi
-fi
+DIR=${DIR:-/opt/m-ai-a}
 VERSION=${VERSION:-latest}
 RAW=${RAW:-https://raw.githubusercontent.com/Kukutx/m-ai-a/main/deploy/single-server}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "")
@@ -72,35 +63,18 @@ addenv() {
 }
 # The name Docker Compose gives a folder's project (its volumes are <project>_db-data...).
 project_of() { basename "$1" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//'; }
-# The server's image. A version published before 1.0.45 exists only as ghcr.io/kukutx/embed-assistant
-# (every later release has both names): that one is pulled and tagged under the new name (until 1.0.48).
-pull_server() {
-  docker compose pull -q server 2>/dev/null && return 0
-  local ref
-  ref=$(docker compose config --images server | head -1)
-  case "$ref" in
-    ghcr.io/kukutx/m-ai-a:*) docker pull -q "ghcr.io/kukutx/embed-assistant:${ref#*:}" >/dev/null && docker tag "ghcr.io/kukutx/embed-assistant:${ref#*:}" "$ref" ;;  # alias until 1.0.48
-    *) docker compose pull -q server ;;
-  esac
-}
-
-if [ -n "$move" ]; then
-  say "Moving $OLD_DIR to $DIR"
-  cd "$OLD_DIR"
-  # Its compose project keeps its name, and with it the database and certificate volumes.
-  touch .env
-  grep -q '^COMPOSE_PROJECT_NAME=' .env || addenv COMPOSE_PROJECT_NAME "$(project_of "$OLD_DIR")"
-  # Not while an upgrade runs (upgrade.sh holds this lock); kept until this script ends.
-  exec 9>.upgrade.lock
-  flock -w 600 9 || { echo "An upgrade is still running: run this again when it ends."; exit 1; }
-  cd /
-  mv "$OLD_DIR" "$DIR"
-  # Until 1.0.48: the old path keeps working (cron files, deploy-gate actions, your own scripts).
-  ln -s "$DIR" "$OLD_DIR"
-fi
 
 say "Preparing $DIR"
 mkdir -p "$DIR" && cd "$DIR"
+# An install made before 1.0.45 (its database volume exists, its .env names no database) cannot come straight to this
+# version: its stored secrets are under a key this version no longer reads. Checked before anything here changes.
+if [ -f .env ] && ! grep -q '^POSTGRES_DB=' .env; then
+  project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -1 | tr -d "\"' ")
+  if docker volume inspect "${project:-$(project_of "$DIR")}_db-data" >/dev/null 2>&1; then
+    echo "This install was made before 1.0.45: upgrade it to 1.0.58 first with the install.sh of 1.0.58 (VERSION=1.0.58), keep it running for 10 minutes, then run this again. Nothing was changed in $DIR."
+    exit 1
+  fi
+fi
 # docker-compose.yml, backup.sh, status.sh, upgrade.sh and night-upgrade.sh are replaced on every run (settings live
 # in .env); Caddyfile only when missing, since you may edit it (other sites go in sites/*.caddy).
 for f in docker-compose.yml backup.sh status.sh upgrade.sh night-upgrade.sh Caddyfile; do
@@ -116,13 +90,9 @@ setenv() { # setenv KEY VALUE: set only when the key is not in .env yet
   grep -q "^$1=" .env 2>/dev/null || addenv "$1" "$2"
 }
 touch .env && chmod 600 .env
-# Named in .env, so that a later change of the compose file's defaults cannot reach other volumes or
-# another database: an install made before 1.0.45 has the database embed_assistant (when its volume exists).
+# Named in .env, so that a later change of the compose file's defaults cannot reach other volumes or another database.
 setenv COMPOSE_PROJECT_NAME "$(project_of "$DIR")"
-project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -1 | tr -d "\"' ")
-if docker volume inspect "${project}_db-data" >/dev/null 2>&1; then setenv POSTGRES_DB embed_assistant; else setenv POSTGRES_DB m_ai_a; fi  # alias until 1.0.48
-# The version line of installs before 1.0.45 keeps its value under the new name.
-if ! grep -q '^M_AI_A_VERSION=' .env; then sed -i 's/^EMBED_ASSISTANT_VERSION=/M_AI_A_VERSION=/' .env; fi  # alias until 1.0.48
+setenv POSTGRES_DB m_ai_a
 if [ -z "${DOMAIN:-}" ]; then
   DOMAIN=$(grep -s '^DOMAIN=' .env | cut -d= -f2- || true)
 fi
@@ -163,7 +133,7 @@ fi
 
 say "Starting (https://$DOMAIN)"
 docker compose pull -q --ignore-pull-failures
-pull_server
+docker compose pull -q server
 if grep -q '^COMPOSE_PROFILES=.*embeddings' .env; then
   # The model must be there before the server starts embedding documents.
   docker compose up -d embeddings
@@ -193,19 +163,15 @@ fi
 say "Daily backup at 03:30"
 echo "30 3 * * * root $DIR/backup.sh >> /var/log/m-ai-a-backup.log 2>&1" > /etc/cron.d/m-ai-a-backup
 chmod 644 /etc/cron.d/m-ai-a-backup
-# The cron file of installs before 1.0.45 would back up a second time.
-rm -f /etc/cron.d/embed-assistant-backup  # alias until 1.0.48
 # The nightly update (1.0.55): asks the server every quarter of an hour, off the minutes other jobs start at (the
 # backup's 03:30 included), and does nothing unless NIGHT_UPDATE=true in .env, «Aggiorna automaticamente di notte» is
 # on in the console and the time is within its window.
 echo "5,20,35,50 * * * * root $DIR/night-upgrade.sh >> /var/log/m-ai-a-night-upgrade.log 2>&1" > /etc/cron.d/m-ai-a-night-upgrade
 chmod 644 /etc/cron.d/m-ai-a-night-upgrade
 
-# Deploy-gate actions (../ssh-deploy), where they were set up: m-ai-a, -status and -backup run this
-# install's scripts; the names of installs before 1.0.45 stay as aliases of them (until 1.0.48),
-# since deploy keys list the actions they may run.
+# Deploy-gate actions (../ssh-deploy), where they were set up: m-ai-a, -status and -backup run this install's scripts.
 gate=/etc/deploy-gate
-if [ -e "$gate/m-ai-a" ] || [ -e "$gate/embed-assistant" ]; then  # alias until 1.0.48
+if [ -e "$gate/m-ai-a" ]; then
   say "Deploy-gate actions"
   # Only the upgrade takes an argument (the version); status and backup take none.
   for action in m-ai-a:upgrade.sh m-ai-a-status:status.sh m-ai-a-backup:backup.sh; do
@@ -214,13 +180,8 @@ if [ -e "$gate/m-ai-a" ] || [ -e "$gate/embed-assistant" ]; then  # alias until 
     [ "$name" != m-ai-a ] || args=' "$@"'
     printf '#!/bin/sh\nexec %s%s\n' "$DIR/${action#*:}" "$args" > "$gate/$name"
     chmod 755 "$gate/$name"
-    old="$gate/embed-assistant${name#m-ai-a}"  # alias until 1.0.48
-    if [ -e "$old" ]; then
-      printf '#!/bin/sh\nexec %s%s\n' "$gate/$name" "$args" > "$old"
-      chmod 755 "$old"
-    fi
   done
-  echo "Actions: m-ai-a, m-ai-a-status, m-ai-a-backup (the embed-assistant ones run them)."  # alias until 1.0.48
+  echo "Actions: m-ai-a, m-ai-a-status, m-ai-a-backup."
 fi
 
 say "Done"

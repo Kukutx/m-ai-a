@@ -448,7 +448,7 @@ export async function signOut() {
     if (said.now) return toSignInPage(maybeSignedIn());
     tellNewConsole("out");
   }
-  else if (key?.startsWith("ga_cs_") || key?.startsWith("ea_cs_")) await api("POST", "/logout").catch(() => {}); // alias until 1.0.48
+  else if (key?.startsWith("ga_cs_")) await api("POST", "/logout").catch(() => {});
   toSignInPage();
 }
 

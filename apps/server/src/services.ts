@@ -150,7 +150,7 @@ export function createServices(
     sessions: new SessionSigner(
       deriveKey(cfg.SECRET_KEY, "session-token"),
       cfg.SESSION_TTL_SECONDS,
-      // Former SECRET_KEY values, and each one's key of the old salt (tokens of servers before 1.0.45).
+      // Former SECRET_KEY values: tokens they signed stay valid until they expire.
       previousKeys(keyring(deriveKey(cfg.SECRET_KEY, "session-token"), cfg.SECRET_KEY_PREVIOUS.map((k) => deriveKey(k, "session-token")))),
     ),
     secretsKey,

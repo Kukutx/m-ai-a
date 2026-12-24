@@ -78,7 +78,6 @@ cli() { docker compose exec -T server node dist/cli/updates.js "$@"; }
 # The version this host runs: M_AI_A_VERSION in .env, else the version label of the running server's image (read on
 # the host: the server cannot change it).
 current=$(envval M_AI_A_VERSION)
-[ -n "$current" ] || current=$(envval EMBED_ASSISTANT_VERSION) # alias until 1.0.48
 if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   id=$(docker compose ps -q server 2>/dev/null | head -1 || true)
   current=$( [ -z "$id" ] || docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$id" 2>/dev/null || true)

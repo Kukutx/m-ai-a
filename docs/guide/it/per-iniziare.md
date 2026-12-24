@@ -50,7 +50,7 @@ Ogni persona che usa la console ha un ruolo e vede solo le pagine che quel ruolo
 
 Le pagine **Utenti e accesso**, **Registro delle attività** e **Impostazioni** sono riservate a **Proprietario** e **Amministratore**.
 
-Ognuno accede con un account personale: con e-mail e password (proprietari e amministratori usano anche la verifica in due passaggi, con un'app di autenticazione o una passkey), oppure con il **single sign-on** del sistema di autenticazione della tua organizzazione, quando è configurato (vedi la [guida per gli amministratori](guida-amministratori.md#utenti-e-accesso)). Le **chiavi di amministrazione** sono codici lunghi che iniziano con `ga_admin_` (`ea_admin_` per le chiavi create prima della versione 1.0.45) e hanno tutti i permessi: usale solo per il primo accesso dopo l'installazione, per gli script e per le emergenze, e non condividerle.
+Ognuno accede con un account personale: con e-mail e password (proprietari e amministratori usano anche la verifica in due passaggi, con un'app di autenticazione o una passkey), oppure con il **single sign-on** del sistema di autenticazione della tua organizzazione, quando è configurato (vedi la [guida per gli amministratori](guida-amministratori.md#utenti-e-accesso)). Le **chiavi di amministrazione** sono codici lunghi che iniziano con `ga_admin_` e hanno tutti i permessi: usale solo per il primo accesso dopo l'installazione, per gli script e per le emergenze, e non condividerle.
 
 ## Accesso alla console
 

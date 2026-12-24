@@ -14,6 +14,18 @@ if [[ $v != latest && ! $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "usage: upgrade.sh [x.y.z|latest]" >&2
   exit 2
 fi
+# Versions before 1.0.45 cannot read the stored secrets of later ones (another key): not a way back.
+older() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
+if [ "$v" != latest ] && older "$v" 1.0.45; then
+  echo "versions before 1.0.45 cannot read this server's stored secrets: nothing was changed" >&2
+  exit 2
+fi
+# An install that no script of 1.0.45 or later has prepared (its .env names no database, its compose file reads no
+# M_AI_A_VERSION) was made before 1.0.45: its stored secrets are under a key this version no longer reads.
+if ! grep -q '^POSTGRES_DB=' .env 2>/dev/null || ! grep -q 'M_AI_A_VERSION' docker-compose.yml 2>/dev/null; then
+  echo "this install was made before 1.0.45: upgrade it to 1.0.58 first with the install.sh of 1.0.58 (VERSION=1.0.58), keep it running for 10 minutes, then upgrade to this version: nothing was changed" >&2
+  exit 2
+fi
 # One upgrade at a time on this host, whoever starts it.
 exec 9>.upgrade.lock
 if ! flock -w 600 9; then
@@ -26,43 +38,25 @@ addenv() {
   [ ! -s .env ] || [ -z "$(tail -c1 .env)" ] || echo >> .env
   printf '%s=%s\n' "$1" "$2" >> .env
 }
-# Installs before 1.0.45 name in .env the database and the compose project (volumes) they use, so that
-# the compose file's defaults can change later (1.0.48) without reaching another database or volume.
-grep -q '^POSTGRES_DB=' .env || addenv POSTGRES_DB embed_assistant  # alias until 1.0.48
-grep -q '^COMPOSE_PROJECT_NAME=' .env || addenv COMPOSE_PROJECT_NAME "$(basename "$PWD" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//')"
 # The command the console shows with a newer version (1.0.55), {version} replaced by it: written only for a folder path
 # with no character a shell or .env would read otherwise. Quoted: backup.sh reads .env as shell, and Docker Compose
 # takes the quotes off.
 if [[ $PWD =~ ^/[A-Za-z0-9._/-]+$ ]] && ! grep -q '^UPDATE_COMMAND=' .env; then addenv UPDATE_COMMAND "'sudo $PWD/upgrade.sh {version}'"; fi
 
-# The version line is M_AI_A_VERSION; a compose file from before 1.0.45 (not replaced by install.sh
-# since) reads EMBED_ASSISTANT_VERSION only, so that one stays while it is there (until 1.0.48).
-key=M_AI_A_VERSION
-grep -q 'M_AI_A_VERSION' docker-compose.yml || key=EMBED_ASSISTANT_VERSION  # alias until 1.0.48
+# The version line, M_AI_A_VERSION.
 setversion() {
-  if grep -qE '^(M_AI_A|EMBED_ASSISTANT)_VERSION=' .env; then  # alias until 1.0.48
-    sed -i -E "s/^(M_AI_A|EMBED_ASSISTANT)_VERSION=.*/$key=$1/" .env  # alias until 1.0.48
+  if grep -q '^M_AI_A_VERSION=' .env; then
+    sed -i "s/^M_AI_A_VERSION=.*/M_AI_A_VERSION=$1/" .env
   else
-    addenv "$key" "$1"
+    addenv M_AI_A_VERSION "$1"
   fi
 }
 # Put the version line back exactly as it was (quotes and comments included), or remove it if there was none.
 restoreversion() {
   # The copy holds the secrets in .env: only the owner may read it (umask in a subshell, so after-upgrade.sh keeps yours).
-  (umask 077 && awk -v line="$1" '/^(M_AI_A|EMBED_ASSISTANT)_VERSION=/ { if (line != "" && !done) print line; done = 1; next } { print } END { if (line != "" && !done) print line }' .env >.env.restore)  # alias until 1.0.48
+  (umask 077 && awk -v line="$1" '/^M_AI_A_VERSION=/ { if (line != "" && !done) print line; done = 1; next } { print } END { if (line != "" && !done) print line }' .env >.env.restore)
   # A rename replaces .env in one step: an interruption leaves the old file or the new one, never half of it.
   mv -f .env.restore .env
-}
-# The server's image. A version published before 1.0.45 exists only as ghcr.io/kukutx/embed-assistant
-# (every later release has both names): that one is pulled and tagged under the new name (until 1.0.48).
-pull_server() {
-  docker compose pull -q server 2>/dev/null && return 0
-  local ref
-  ref=$(docker compose config --images server | head -1)
-  case "$ref" in
-    ghcr.io/kukutx/m-ai-a:*) docker pull -q "ghcr.io/kukutx/embed-assistant:${ref#*:}" >/dev/null && docker tag "ghcr.io/kukutx/embed-assistant:${ref#*:}" "$ref" ;;  # alias until 1.0.48
-    *) docker compose pull -q server ;;
-  esac
 }
 probe() {
   docker compose exec -T server node -e "fetch('http://127.0.0.1:8787/$1', { signal: AbortSignal.timeout(5000) }).then(async (r) => { process.stdout.write(await r.text()); process.exit(r.ok ? 0 : 1); }, () => process.exit(1))"
@@ -93,8 +87,7 @@ record_fields_ok() {
 if record_fields_ok && . ./.upgrade-previous && { [ -n "$previous_image" ] && [ -n "$previous_ref" ] || [ -z "$previous_image$previous_ref" ]; }; then
   echo "an earlier upgrade did not finish: its starting point is kept to go back to" >&2
 else
-  # The line the compose file reads: its own name first, then the other (the compose file of 1.0.45 reads both).
-  previous_line=$(grep -m1 "^$key=" .env || grep -m1 -E '^(M_AI_A|EMBED_ASSISTANT)_VERSION=' .env || true)  # alias until 1.0.48
+  previous_line=$(grep -m1 '^M_AI_A_VERSION=' .env || true)
   previous_image=
   previous_ref=
   running=$(docker compose ps -q server 2>/dev/null | head -1)
@@ -112,7 +105,7 @@ rollback() {
   echo "$1: going back to ${previous_ref:-${previous_line:-the previous version}}" >&2
   restoreversion "$previous_line"
   # Point the reference the compose file now resolves (with the restored .env) at the image that was running, so a
-  # moved tag cannot bring the new one back; it may name the image otherwise than the container did (renamed in 1.0.45).
+  # moved tag cannot bring the new one back; it may name the image otherwise than the container did.
   if [ -n "$previous_image" ] && [ -n "$previous_ref" ]; then
     ref=$(docker compose config --images server 2>/dev/null | head -1 || true)
     docker tag "$previous_image" "${ref:-$previous_ref}"
@@ -131,18 +124,8 @@ rollback() {
 trap '[ "$state" = upgrading ] && rollback "the upgrade stopped before it finished"' EXIT
 trap 'exit 1' INT TERM HUP
 
-# Back to a version before 1.0.45 from 1.0.45 or later: the stored secrets go back under the HKDF salt
-# that version reads, written by the version that runs now, stopped first so it cannot move them again.
-older() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
-now=$(probe healthz 2>/dev/null | sed -n 's/.*"version":"\([0-9][0-9.]*\)".*/\1/p' || true)
-if [ "$v" != latest ] && older "$v" 1.0.45 && [ -n "$now" ] && ! older "$now" 1.0.45; then
-  docker compose stop server
-  docker compose run -T --rm --no-deps server node dist/cli/rotateSecrets.js --before-1.0.45 ||
-    rollback "the stored secrets could not be moved back for $v"
-fi
-
 setversion "$v"
-pull_server || rollback "the image for $v could not be pulled"
+docker compose pull -q server || rollback "the image for $v could not be pulled"
 docker compose up -d server || rollback "$v could not be started"
 ready || rollback "$v did not become ready"
 health=$(probe healthz) || rollback "$v did not answer its health check"

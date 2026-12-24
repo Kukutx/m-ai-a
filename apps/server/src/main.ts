@@ -10,6 +10,7 @@ import { compactRunEvents, purgeExpired } from "./lib/retention.js";
 import { withMaintenanceLock } from "./lib/maintenance.js";
 import { refreshUpdateCheck } from "./updates/releases.js";
 import { purgeAudit } from "./lib/audit.js";
+import { logRefusedKeys } from "./auth/adminKey.js";
 import { purgeSessions } from "./auth/console.js";
 import { closeDatabase, createServices, serverVersion } from "./services.js";
 import type { Sql } from "./db/pool.js";
@@ -20,7 +21,7 @@ import { deliverOperatorEscalation } from "./inbox/escalation.js";
 import { remindersAvailable, sendReminders } from "./inbox/reminders.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
-import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops/rotateSecrets.js";
+import { logUnreadableSecrets } from "./ops/rotateSecrets.js";
 import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
@@ -81,6 +82,7 @@ worker?.start();
 if (cfg.RUN_WORKER) s.channels?.start();
 // Secrets saved under another SECRET_KEY (a backup restored here, say): one warning each, at start.
 void logUnreadableSecrets(sql, s.secretsKey, log).catch((err: unknown) => log.warn({ err }, "stored secrets could not be checked"));
+void logRefusedKeys(sql, log).catch((err: unknown) => log.warn({ err }, "API keys could not be checked"));
 // The key pair of operator alerts (1.0.55): made, or replaced when it cannot be read, here; reading the alerts' state
 // never writes, so a console offers push only once it exists. When it fails here (the database busy at start), tried
 // again after 30 s, then less often, up to every 5 minutes, until it is made; notifications in an open tab do not wait.
@@ -175,8 +177,6 @@ const timers = [
   ...(cfg.UPDATE_CHECK ? [setInterval(() => void updateCheck(), 3600_000)] : []),
   // Organizations whose scheduled deletion is due, and recovery links whose wait has passed (1.0.55).
   maintenance("tenant-lifecycle", 5 * 60_000, (db) => lifecycleRound({ ...s, sql: db })()),
-  // Stored secrets of servers before 1.0.45 move to the new salt once none of those can be running.
-  maintenance("secret-salt", SALT_MOVE_AFTER_MS, secretSaltMover(sql, s.secretsKey, log)),
   // E-mail reminders of requests nobody took and a person has not opened (1.0.55): only with mail set up.
   ...(remindersAvailable(cfg, s.mailer) ? [maintenance("operator-reminders", 30_000, (db) => sendReminders({ sql: db, mailer: s.mailer, log, cfg }))] : []),
 ];

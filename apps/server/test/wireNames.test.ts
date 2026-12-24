@@ -1,11 +1,8 @@
 // Names on the wire: sites, their backends, MCP clients, monitoring and installed servers use them, and they are
-// not updated with this server. Since 1.0.45 they carry the new names (m-ai-a, short name ga); each old name
-// (embed-assistant, ea) that something outside may still send or read stays as an alias until 1.0.48 at the
-// earliest, and is tested here next to its new name (scripts/rename/INVENTORY.md, the alias table; the rename
-// script never edits this file). Every expected value is written out on purpose: never derive it from the code.
-// Aliases tested where they work, against Postgres: old keys, sessions and the sign-in cookie (sso.test.ts), both
-// locks (locks.test.ts), both notify channels (streaming.test.ts), the database name (startup.test.ts), old metric
-// names (api.test.ts), the old type declarations address (smoke.test.ts).
+// not updated with this server. The names are m-ai-a (short name ga) since 1.0.45; no file writes the ones before
+// (scripts/old-names.mjs, checked in CI), so nothing here can read or send them. Every expected value is written out on
+// purpose: never derive it from the code. Refused, and tested where that happens: a database last used by 1.0.44
+// (startup.test.ts), an install made before 1.0.45 (upgradeScript.test.ts).
 // The widget's names (page API, data-* attributes, CSS tokens, classes, storage keys) are in packages/widget/test/wireNames.test.ts.
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -18,10 +15,10 @@ import { ADMIN_KEY_PREFIX, MCP_KEY_PREFIX, generateAdminKey, hasKeyPrefix, isApi
 import { CONSOLE_SESSION_PREFIX } from "../src/auth/console.js";
 import { SessionSigner } from "../src/auth/session.js";
 import { loadConfig } from "../src/config.js";
-import { CRAWLER_AGENT, OLD_CRAWLER_AGENT, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
+import { CRAWLER_AGENT, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
 import { extractPage } from "../src/knowledge/html.js";
 import { DEFAULT_USER_AGENT, type SafeFetchOptions } from "../src/knowledge/safeFetch.js";
-import { deriveKey, oldSaltKey } from "../src/lib/crypto.js";
+import { deriveKey } from "../src/lib/crypto.js";
 import { metrics } from "../src/lib/metrics.js";
 import { maskSecrets } from "../src/lib/secrets.js";
 import { McpClient } from "../src/mcp/client.js";
@@ -53,7 +50,7 @@ describe("session tokens", () => {
     expect(payload).toMatchObject({ iss: "m-ai-a", aud: "m-ai-a:chat" });
   });
 
-  /** A token as another issuer signed it: embed-assistant signed them before 1.0.45. */
+  /** A token as another issuer signed it. */
   const tokenOf = async (key: Uint8Array, iss: string, aud: string) => {
     const now = Math.floor(Date.now() / 1000);
     return new SignJWT({ tid: "ten_1", wid: "wgt_1", aid: "ast_1", knd: "anonymous", nam: null, acc: ["public"] })
@@ -66,12 +63,10 @@ describe("session tokens", () => {
       .sign(key);
   };
 
-  it("issued before the rename (embed-assistant, embed-assistant:chat) stay valid until they expire (alias until 1.0.48)", async () => {
+  it("are accepted only from m-ai-a for m-ai-a:chat", async () => {
     const key = new Uint8Array(32).fill(7);
     const signer = new SessionSigner(key, 600);
     await expect(signer.verify(await tokenOf(key, "m-ai-a", "m-ai-a:chat"))).resolves.toMatchObject({ tenantId: "ten_1", widgetId: "wgt_1" });
-    await expect(signer.verify(await tokenOf(key, "embed-assistant", "embed-assistant:chat"))).resolves.toMatchObject({ tenantId: "ten_1", widgetId: "wgt_1" });
-    // Only those two names.
     await expect(signer.verify(await tokenOf(key, "someone-else", "m-ai-a:chat"))).rejects.toThrow();
     await expect(signer.verify(await tokenOf(key, "m-ai-a", "someone-else:chat"))).rejects.toThrow();
   });
@@ -97,7 +92,7 @@ describe("action calls", () => {
     updated_at: new Date(),
   };
 
-  it("are signed with GA-Signature over <t>.<METHOD>.<url>.<GA-User-Id>.<body> and carry the GA-User-* headers, also under the old EA- names", async () => {
+  it("are signed with GA-Signature over <t>.<METHOD>.<url>.<GA-User-Id>.<body> and carry the GA-User-* headers, no other", async () => {
     const secret = "ga_whs_wire_names_test_secret";
     await callAction(action, { order: "A-42" }, {
       key: Buffer.alloc(32),
@@ -116,10 +111,8 @@ describe("action calls", () => {
     });
     const [, t, mac] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(h["ga-signature"] ?? "")!;
     expect(mac).toBe(createHmac("sha256", secret).update(`${t}.POST.${url}.user_7.${opts.body}`).digest("hex"));
-    // Sites built before 1.0.45 read the ea- headers: the same values under both names (alias until 1.0.48).
-    for (const name of ["user-id", "user-email", "user-name", "user-groups", "conversation-id", "signature"]) {
-      expect(h[`ea-${name}`], `ea-${name}`).toBe(h[`ga-${name}`]);
-    }
+    // Each value once, under its ga- name only.
+    expect(Object.keys(h).sort()).toEqual(["content-type", "ga-conversation-id", "ga-signature", "ga-user-email", "ga-user-groups", "ga-user-id", "ga-user-name"]);
     expect(opts.userAgent).toBe("m-ai-a-action/1.0");
   });
 });
@@ -163,18 +156,15 @@ describe("keys and secrets", () => {
     expect(maskSecrets("echo ga_admin_abcdef123456 and ga_mcp_abcdef123456")).toBe("echo [hidden] and [hidden]");
   });
 
-  it("made before the rename (ea_admin_, ea_mcp_, ea_cs_) are still accepted and masked (alias until 1.0.48)", () => {
-    expect([isApiKey("ea_admin_abc"), isApiKey("ea_mcp_abc"), isApiKey("ga_mcp_abc"), isApiKey("xa_admin_abc")]).toEqual([true, true, true, false]);
-    expect([hasKeyPrefix("ea_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("ga_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("ea_admin_abc", CONSOLE_SESSION_PREFIX)]).toEqual([true, true, false]);
-    expect(maskSecrets("echo ea_admin_abcdef123456 and ea_mcp_abcdef123456")).toBe("echo [hidden] and [hidden]");
+  it("with any other prefix are refused", () => {
+    expect([isApiKey("ga_admin_abc"), isApiKey("ga_mcp_abc"), isApiKey("xa_admin_abc"), isApiKey("xa_mcp_abc")]).toEqual([true, true, false, false]);
+    expect([hasKeyPrefix("ga_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("xa_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("ga_admin_abc", CONSOLE_SESSION_PREFIX)]).toEqual([true, false, false]);
   });
 
   it("derive the same keys from SECRET_KEY, so stored secrets stay readable", () => {
-    // HKDF over SECRET_KEY with the salt "m-ai-a" (since 1.0.45, computed on 2026-12-09), and the key of the salt
-    // "embed-assistant" that rides along to read what servers before 1.0.45 stored (computed on 2026-12-07; alias until 1.0.48).
+    // HKDF over SECRET_KEY with the salt "m-ai-a" (since 1.0.45, computed on 2026-12-09).
     const key = deriveKey(SECRET_KEY, "session");
     expect(key.toString("hex")).toBe("b6c4941a07830107841eee7a208fcc88ff9aff3c4c260790af1b28bafc760417");
-    expect(oldSaltKey(key)?.toString("hex")).toBe("dd7a4717e5216e98450e3f550c70af5ecbd7e214438c2c717dd83a92f57e452c");
   });
 });
 
@@ -183,18 +173,7 @@ describe("crawling", () => {
     expect(CRAWLER_AGENT).toBe("m-ai-a");
     expect(robotsAllows(parseRobots("User-agent: *\nAllow: /\n\nUser-agent: m-ai-a\nDisallow: /private"), "/private/a")).toBe(false);
     expect(extractPage('<html><head><meta name="m-ai-a" content="noindex"></head><body><p>x</p></body></html>', "https://www.example.com/").noindex).toBe(true);
-    expect(DEFAULT_USER_AGENT).toBe("m-ai-a-ingest/1.0 (+https://github.com/kukutx/m-ai-a; formerly embed-assistant-ingest)");
-  });
-
-  it("follows the rules sites wrote for embed-assistant (alias until 1.0.48)", () => {
-    expect(OLD_CRAWLER_AGENT).toBe("embed-assistant");
-    expect(robotsAllows(parseRobots("User-agent: *\nAllow: /\n\nUser-agent: embed-assistant\nDisallow: /private"), "/private/a")).toBe(false);
-    // Groups for either name are combined, and win over *.
-    const both = parseRobots("User-agent: *\nDisallow: /\n\nUser-agent: m-ai-a\nDisallow: /a\n\nUser-agent: embed-assistant\nDisallow: /b");
-    expect([robotsAllows(both, "/a"), robotsAllows(both, "/b"), robotsAllows(both, "/c")]).toEqual([false, false, true]);
-    expect(extractPage('<html><head><meta name="embed-assistant" content="noindex"></head><body><p>x</p></body></html>', "https://www.example.com/").noindex).toBe(true);
-    // The old name in the comment: firewall rules written for it still match.
-    expect(DEFAULT_USER_AGENT).toContain("embed-assistant-ingest");
+    expect(DEFAULT_USER_AGENT).toBe("m-ai-a-ingest/1.0 (+https://github.com/kukutx/m-ai-a)");
   });
 });
 
@@ -246,33 +225,23 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/src/mcp/server.ts", 'realm="m-ai-a"', "MCP WWW-Authenticate realm"],
   ["apps/server/src/http/routes/admin.ts", "`ga_whs_${", "widget identity and webhook secret prefix"],
   ["apps/server/src/http/routes/auth.ts", 'STATE_COOKIE = "ga_oidc"', "sign-in state cookie"],
-  ["apps/server/src/http/routes/auth.ts", 'OLD_STATE_COOKIE = "ea_oidc"', "sign-in state cookie before 1.0.45 (alias)"],
   ["apps/server/src/runs/events.ts", 'CHANNEL = "ga_run_events"', "notify channel shared across versions"],
   ["apps/server/src/runs/events.ts", 'CONV_CHANNEL = "ga_conversation_events"', "notify channel shared across versions"],
-  ["apps/server/src/runs/events.ts", 'OLD_CHANNEL = "ea_run_events"', "notify channel of instances before 1.0.45 (alias)"],
-  ["apps/server/src/runs/events.ts", 'OLD_CONV_CHANNEL = "ea_conversation_events"', "notify channel of instances before 1.0.45 (alias)"],
   ["apps/server/src/insights/topics.ts", "'m-ai-a:digests'", "advisory lock shared across versions"],
-  ["apps/server/src/insights/topics.ts", 'OLD_DIGESTS_LOCK = "embed-assistant:digests"', "advisory lock of instances before 1.0.45 (alias)"],
   ["apps/server/src/lib/maintenance.ts", "`m-ai-a:${task}`", "advisory lock shared across versions"],
-  ["apps/server/src/lib/maintenance.ts", 'OLD_LOCK_PREFIX = "embed-assistant:"', "advisory lock of instances before 1.0.45 (alias)"],
-  ["apps/server/src/lib/maintenance.ts", "hashtextextended(${OLD_LOCK_PREFIX + task}, 0)", "both locks taken"],
   ["apps/server/src/http/routes/ops.ts", "ga_active_runs", "metric"],
   ["apps/server/src/http/routes/ops.ts", "ga_queued_runs", "metric"],
   ["apps/server/src/lib/log.ts", 'service: "m-ai-a"', "log service name"],
   ["apps/server/src/lib/telemetry.ts", 'getTracer("m-ai-a")', "tracer name"],
   ["apps/server/src/lib/telemetry.ts", 'OTEL_SERVICE_NAME || "m-ai-a"', "default service.name"],
   ["apps/server/src/runs/executor.ts", '"m_ai_a.run_id"', "span attribute"],
-  ["apps/server/src/knowledge/safeFetch.ts", '"m-ai-a-ingest/1.0 (+https://github.com/kukutx/m-ai-a; formerly embed-assistant-ingest)"', "crawler user agent"],
+  ["apps/server/src/knowledge/safeFetch.ts", '"m-ai-a-ingest/1.0 (+https://github.com/kukutx/m-ai-a)"', "crawler user agent"],
   ["apps/server/src/auth/oidc.ts", '"m-ai-a-sso/1.0"', "SSO user agent"],
   ["apps/server/src/webhooks/webhooks.ts", '"m-ai-a-webhooks/1.0"', "webhook user agent"],
   ["apps/server/src/mcp/client.ts", "`m-ai-a-mcp/${", "MCP client user agent"],
   ["apps/server/src/http/app.ts", 'app.get("/widget/*"', "the loader's address, /widget/loader.js"],
-  ["apps/server/src/http/app.ts", 'rel === "embed-assistant.d.ts" ? "m-ai-a.d.ts"', "type declarations under the name before 1.0.45 (alias)"],
   ["examples/php/m_ai_a.php", "function ga_widget(array $cfg, string $src, ?string $nonce = null): void", "PHP helper"],
-  ["examples/php/m_ai_a.php", "function ea_widget(array $cfg, string $src, ?string $nonce = null): void", "PHP helper under the name before 1.0.45 (alias)"],
-  ["examples/php/m_ai_a.php", "ga_widget($cfg, $src, $nonce);", "the old PHP helper calls the new one"],
-  ["apps/server/static/admin/lib/auth.js", 'key?.startsWith("ga_cs_") || key?.startsWith("ea_cs_")', "the console's sign-out ends a session made before 1.0.45 (alias)"],
-  ["apps/server/static/admin/theme.js", '"embed-assistant-admin-"', "console keys in the browser before 1.0.45, moved to m-ai-a-admin- (alias)"],
+  ["apps/server/static/admin/lib/auth.js", 'key?.startsWith("ga_cs_")', "the console's sign-out ends a console session"],
   ["apps/server/static/admin/lib/ui.js", '"m-ai-a-admin-key"', "console sign-in in the browser"],
   ["apps/server/static/admin/lib/ui.js", '"m-ai-a-admin-theme"', "console theme in the browser"],
   ["apps/server/static/admin/lib/i18n.js", '"m-ai-a-admin-lang"', "console language in the browser"],
@@ -305,68 +274,52 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/static/admin/theme.js", 'sessionStorage.getItem("m-ai-a-admin-key")', "console sign-in, read before the page paints"],
   ["apps/server/static/admin/lib/waiting.js", "`m-ai-a-admin-waiting:${", "console inbox waiting state per tenant and person"],
   ["apps/server/static/admin/views/inbox.js", "`m-ai-a-admin-visitor-name:${", "console visitor names per person"],
-  // Installed servers and releases (each old name next to its new one, the alias's row says until when): the image they
-  // pull, the database and compose project they made, the version line, folders, cron, logs and backups of the kits,
-  // the deploy-gate actions, the Oracle Cloud resources, the Helm chart's old name, the HKDF salts.
-  ["docker-compose.yml", "image: ghcr.io/kukutx/m-ai-a:${M_AI_A_VERSION:-${EMBED_ASSISTANT_VERSION:-latest}}", "image of the compose install, and the version line before 1.0.45 (alias until 1.0.48)"],
-  ["deploy/single-server/docker-compose.yml", "image: ghcr.io/kukutx/m-ai-a:${M_AI_A_VERSION:-${EMBED_ASSISTANT_VERSION:-latest}}", "image of the single-server install, and the version line before 1.0.45 (alias until 1.0.48)"],
+  // Installed servers and releases: the image they pull, the database and compose project they made, the version line,
+  // folders, cron, logs and backups of the kits, the deploy-gate actions, the Oracle Cloud resources, the HKDF salt.
+  ["docker-compose.yml", "image: ghcr.io/kukutx/m-ai-a:${M_AI_A_VERSION:-latest}", "image of the compose install"],
+  ["deploy/single-server/docker-compose.yml", "image: ghcr.io/kukutx/m-ai-a:${M_AI_A_VERSION:-latest}", "image of the single-server install"],
   ["deploy/helm/m-ai-a/values.yaml", "repository: ghcr.io/kukutx/m-ai-a", "image of the Helm chart"],
   [".github/workflows/release.yml", "\n            ghcr.io/kukutx/m-ai-a\n", "image name the release publishes"],
-  [".github/workflows/release.yml", "\n            ghcr.io/kukutx/embed-assistant\n", "image name installs before 1.0.45 pull (alias until 1.0.48)"],
-  ["docker-compose.yml", "POSTGRES_DB: ${POSTGRES_DB:-embed_assistant}", "database of the compose install: .env, or the name before 1.0.45 (alias until 1.0.48)"],
+  ["docker-compose.yml", "POSTGRES_DB: ${POSTGRES_DB:-m_ai_a}", "database of the compose install: .env, or m_ai_a"],
   ["docker-compose.yml", "\"pg_isready -U postgres -d $${POSTGRES_DB}\"", "database of the compose install"],
-  ["docker-compose.yml", "@db:5432/${POSTGRES_DB:-embed_assistant}", "database of the compose install"],
-  ["deploy/single-server/docker-compose.yml", "POSTGRES_DB: ${POSTGRES_DB:-embed_assistant}", "database of the single-server install: .env, or the name before 1.0.45 (alias until 1.0.48)"],
+  ["docker-compose.yml", "@db:5432/${POSTGRES_DB:-m_ai_a}", "database of the compose install"],
+  ["deploy/single-server/docker-compose.yml", "POSTGRES_DB: ${POSTGRES_DB:-m_ai_a}", "database of the single-server install: .env, or m_ai_a"],
   ["deploy/single-server/docker-compose.yml", "\"pg_isready -U postgres -d $${POSTGRES_DB}\"", "database of the single-server install"],
-  ["deploy/single-server/docker-compose.yml", "@db:5432/${POSTGRES_DB:-embed_assistant}}", "database of the single-server install"],
-  ["deploy/single-server/install.sh", "then setenv POSTGRES_DB embed_assistant; else setenv POSTGRES_DB m_ai_a; fi", "database named at install: the old one when its volume exists"],
-  ["deploy/single-server/upgrade.sh", "grep -q '^POSTGRES_DB=' .env || addenv POSTGRES_DB embed_assistant", "database of installs before 1.0.45, written into .env"],
+  ["deploy/single-server/docker-compose.yml", "@db:5432/${POSTGRES_DB:-m_ai_a}}", "database of the single-server install"],
+  ["deploy/single-server/install.sh", "setenv POSTGRES_DB m_ai_a\n", "database named at install"],
+  ["deploy/single-server/install.sh", "if [ -f .env ] && ! grep -q '^POSTGRES_DB=' .env; then", "an install made before 1.0.45 is refused before anything here changes"],
+  ["deploy/single-server/upgrade.sh", "if ! grep -q '^POSTGRES_DB=' .env 2>/dev/null || ! grep -q 'M_AI_A_VERSION' docker-compose.yml 2>/dev/null; then", "an install made before 1.0.45 is refused before anything changes"],
   ["deploy/single-server/backup.sh", "--no-owner \"$POSTGRES_DB\"'", "database the backups dump (the db container's)"],
   ["deploy/single-server/status.sh", "docker compose exec -T db printenv POSTGRES_DB", "database status.sh reads (the db container's)"],
   ["deploy/single-server/install.sh", "setenv COMPOSE_PROJECT_NAME \"$(project_of \"$DIR\")\"", "compose project (volumes) pinned at install"],
-  ["deploy/single-server/install.sh", "grep -q '^COMPOSE_PROJECT_NAME=' .env || addenv COMPOSE_PROJECT_NAME \"$(project_of \"$OLD_DIR\")\"", "compose project of an install moved from /opt/embed-assistant"],
-  ["deploy/single-server/upgrade.sh", "grep -q '^COMPOSE_PROJECT_NAME=' .env || addenv COMPOSE_PROJECT_NAME", "compose project of installs before 1.0.45, written into .env"],
   ["deploy/single-server/backup.sh", "m.get(\"m_ai_a_backup_url\")", "instance metadata key that deploy/oracle-cloud/offsite-backup.sh sets"],
-  ["deploy/single-server/backup.sh", "m.get(\"embed_assistant_backup_url\")", "instance metadata key before 1.0.45 (alias until 1.0.48)"],
-  ["deploy/oracle-cloud/offsite-backup.sh", "--extended-metadata \"{\\\"m_ai_a_backup_url\\\":\\\"$URL\\\",\\\"embed_assistant_backup_url\\\":\\\"$URL\\\"}\"", "instance metadata keys that backup.sh reads"],
+  ["deploy/oracle-cloud/offsite-backup.sh", "--extended-metadata \"{\\\"m_ai_a_backup_url\\\":\\\"$URL\\\"}\"", "instance metadata key that backup.sh reads"],
   ["deploy/single-server/install.sh", "setenv M_AI_A_VERSION ", "version line written at install"],
-  ["deploy/single-server/install.sh", "sed -i 's/^EMBED_ASSISTANT_VERSION=/M_AI_A_VERSION=/' .env", "version line before 1.0.45, renamed (alias until 1.0.48)"],
-  ["deploy/single-server/upgrade.sh", "grep -q 'M_AI_A_VERSION' docker-compose.yml || key=EMBED_ASSISTANT_VERSION", "version line the compose file reads"],
-  ["deploy/single-server/upgrade.sh", "sed -i -E \"s/^(M_AI_A|EMBED_ASSISTANT)_VERSION=.*/$key=$1/\" .env", "version line written by upgrade.sh"],
-  ["deploy/single-server/upgrade.sh", "'/^(M_AI_A|EMBED_ASSISTANT)_VERSION=/ {", "version line restored by a rollback"],
-  ["deploy/single-server/upgrade.sh", "previous_line=$(grep -m1 \"^$key=\" .env || grep -m1 -E '^(M_AI_A|EMBED_ASSISTANT)_VERSION=' .env || true)", "version line a rollback goes back to"],
-  ["deploy/single-server/upgrade.sh", "ref=$(docker compose config --images server 2>/dev/null | head -1 || true)", "the reference a rollback tags (the image may have the name before 1.0.45)"],
-  ["deploy/single-server/upgrade.sh", "node dist/cli/rotateSecrets.js --before-1.0.45", "stored secrets moved back before going below 1.0.45"],
-  ["deploy/single-server/install.sh", "  DIR=/opt/m-ai-a\n", "install folder"],
-  ["deploy/single-server/install.sh", "OLD_DIR=/opt/embed-assistant", "install folder before 1.0.45, moved and linked (alias until 1.0.48)"],
+  ["deploy/single-server/upgrade.sh", "sed -i \"s/^M_AI_A_VERSION=.*/M_AI_A_VERSION=$1/\" .env", "version line written by upgrade.sh"],
+  ["deploy/single-server/upgrade.sh", "'/^M_AI_A_VERSION=/ {", "version line restored by a rollback"],
+  ["deploy/single-server/upgrade.sh", "previous_line=$(grep -m1 '^M_AI_A_VERSION=' .env || true)", "version line a rollback goes back to"],
+  ["deploy/single-server/upgrade.sh", "ref=$(docker compose config --images server 2>/dev/null | head -1 || true)", "the reference a rollback tags"],
+  ["deploy/single-server/upgrade.sh", "if [ \"$v\" != latest ] && older \"$v\" 1.0.45; then", "no way back below 1.0.45 (their stored secrets use another key)"],
+  ["deploy/single-server/install.sh", "DIR=${DIR:-/opt/m-ai-a}\n", "install folder"],
   ["deploy/single-server/install.sh", "$DIR/backup.sh >> /var/log/m-ai-a-backup.log 2>&1\" > /etc/cron.d/m-ai-a-backup", "backup cron file and its log"],
   ["deploy/single-server/install.sh", "chmod 644 /etc/cron.d/m-ai-a-backup", "backup cron file"],
-  ["deploy/single-server/install.sh", "rm -f /etc/cron.d/embed-assistant-backup", "backup cron file before 1.0.45, replaced"],
   ["deploy/single-server/backup.sh", "name=\"m-ai-a-$(date -u +%Y%m%d-%H%M%S).dump\"", "backup file name"],
-  ["deploy/single-server/backup.sh", "find backups \\( -name 'm-ai-a-*.dump' -o -name 'embed-assistant-*.dump' \\) -mtime +14 -delete", "cleanup of backups older than 14 days, both names (alias until 1.0.48)"],
-  ["deploy/single-server/status.sh", "for log in /var/log/m-ai-a-backup.log /var/log/embed-assistant-backup.log; do", "backup log status.sh reads, the one before 1.0.45 too"],
+  ["deploy/single-server/backup.sh", "find backups -name 'm-ai-a-*.dump' -mtime +14 -delete", "cleanup of backups older than 14 days"],
+  ["deploy/single-server/status.sh", "[ ! -f /var/log/m-ai-a-backup.log ] || tail -1 /var/log/m-ai-a-backup.log", "backup log status.sh reads"],
   ["deploy/single-server/install.sh", "for action in m-ai-a:upgrade.sh m-ai-a-status:status.sh m-ai-a-backup:backup.sh; do", "deploy-gate actions install.sh writes"],
-  ["deploy/single-server/install.sh", "old=\"$gate/embed-assistant${name#m-ai-a}\"", "deploy-gate actions before 1.0.45, kept as aliases"],
-  ["deploy/oracle-cloud/create-vm.sh", "  NAME=m-ai-a\n", "Oracle Cloud VM and network name"],
-  ["deploy/oracle-cloud/create-vm.sh", "if ! named m-ai-a && named embed-assistant; then NAME=embed-assistant; fi", "VM or network made before 1.0.45 (alias until 1.0.48)"],
-  ["deploy/oracle-cloud/offsite-backup.sh", "  NAME=m-ai-a\n", "Oracle Cloud VM the backup setup finds by name"],
-  ["deploy/oracle-cloud/offsite-backup.sh", "  BUCKET=m-ai-a-backups\n", "Oracle Cloud bucket of the backups"],
-  ["deploy/oracle-cloud/offsite-backup.sh", "BUCKET=embed-assistant-backups; fi", "bucket made before 1.0.45 (alias until 1.0.48)"],
-  ["deploy/oracle-cloud/offsite-backup.sh", "\\\"inclusionPrefixes\\\":[\\\"m-ai-a-\\\",\\\"embed-assistant-\\\"]", "backup names the bucket's lifecycle rule deletes"],
+  ["deploy/oracle-cloud/create-vm.sh", "[ -n \"$NAME\" ] || NAME=m-ai-a\n", "Oracle Cloud VM and network name"],
+  ["deploy/oracle-cloud/offsite-backup.sh", "[ -n \"$NAME\" ] || NAME=m-ai-a\n", "Oracle Cloud VM the backup setup finds by name"],
+  ["deploy/oracle-cloud/offsite-backup.sh", "[ -n \"$BUCKET\" ] || BUCKET=m-ai-a-backups\n", "Oracle Cloud bucket of the backups"],
+  ["deploy/oracle-cloud/offsite-backup.sh", "\\\"inclusionPrefixes\\\":[\\\"m-ai-a-\\\"]", "backup names the bucket's lifecycle rule deletes"],
   ["deploy/ssh-deploy/README.md", "exec /opt/m-ai-a/upgrade.sh \"$@\"\\n' > /etc/deploy-gate/m-ai-a", "upgrade action the Deploy workflow runs"],
   ["deploy/ssh-deploy/README.md", "exec /opt/m-ai-a/backup.sh\\n' > /etc/deploy-gate/m-ai-a-backup", "backup action the Operations workflow runs"],
   ["deploy/ssh-deploy/README.md", "> /etc/deploy-gate/m-ai-a-status", "status action the Operations workflow runs"],
   ["deploy/ssh-deploy/README.md", "deploy-gate m-ai-a m-ai-a-status m-ai-a-backup\\\"", "actions the deploy key may run"],
-  [".github/workflows/deploy.yml", "          ACTION=m-ai-a\n", "deploy-gate action on installed servers"],
-  [".github/workflows/deploy.yml", "grep -qE '^(this key may not run|unknown action): m-ai-a$' ~/gate.err; then\n            ACTION=embed-assistant", "deploy-gate action before 1.0.45 (alias until 1.0.48)"],
+  [".github/workflows/deploy.yml", "ACTION: ${{ vars.DEPLOY_ACTION || 'm-ai-a' }}\n", "deploy-gate action on installed servers"],
   [".github/workflows/operations.yml", "\"$DEPLOY_USER@$HOST\" \"$ACTION-$TASK\"", "deploy-gate status and backup actions on installed servers"],
-  [".github/workflows/operations.yml", "          ACTION=m-ai-a\n", "deploy-gate status and backup actions on installed servers"],
-  [".github/workflows/operations.yml", "m-ai-a-$TASK\\$\" ~/gate.err; then\n            ACTION=embed-assistant", "deploy-gate actions before 1.0.45 (alias until 1.0.48)"],
-  ["deploy/helm/m-ai-a/templates/_helpers.tpl", "{{- $old := \"embed-assistant\" -}}", "chart name before 1.0.45: an upgrade without nameOverride stops (alias until 1.0.48)"],
+  [".github/workflows/operations.yml", "ACTION: ${{ vars.DEPLOY_ACTION || 'm-ai-a' }}\n", "deploy-gate status and backup actions on installed servers"],
   ["apps/server/src/lib/crypto.ts", "const SALT = \"m-ai-a\";", "HKDF salt of every key derived from SECRET_KEY"],
-  ["apps/server/src/lib/crypto.ts", "const OLD_SALT = \"embed-assistant\";", "HKDF salt before 1.0.45, decrypt and verify only (alias until 1.0.48)"],
-  ["apps/server/src/db/pool.ts", "application_name: process.env.PGAPPNAME || \"m-ai-a\"", "connection name; servers before 1.0.45 connect as postgres.js"],
-  ["apps/server/src/ops/rotateSecrets.ts", "const OLDER_SERVER_APP_NAME = \"postgres.js\";", "connection name of servers before 1.0.45"],
+  ["apps/server/src/db/pool.ts", "application_name: process.env.PGAPPNAME || \"m-ai-a\"", "connection name"],
 ];
 
 describe("installed Helm releases", () => {

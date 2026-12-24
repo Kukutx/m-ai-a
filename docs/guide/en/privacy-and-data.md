@@ -148,7 +148,7 @@ Technical details: [security](../../security.md) and [privacy (technical)](../..
 
 ## In the visitor's browser
 
-The chat sets **no cookies**. In the browser's local storage, under keys that start with `m-ai-a:` and the widget id (items kept under the project's former name before version 1.0.45 are moved to these once), it keeps:
+The chat sets **no cookies**. In the browser's local storage, under keys that start with `m-ai-a:` and the widget id, it keeps:
 
 - a random visitor id, and a session token that lasts a few hours (not for signed-in users: their access comes from your site);
 - a short tag saying whose items these are (anonymous, signed in, signed out), so the next person on a shared computer does not see the previous one's conversation;

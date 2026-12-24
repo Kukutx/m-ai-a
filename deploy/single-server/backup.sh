@@ -15,7 +15,7 @@ umask 077  # dumps hold all data, including encrypted secrets
 mkdir -p backups && chmod 700 backups
 name="m-ai-a-$(date -u +%Y%m%d-%H%M%S).dump"
 part="backups/$name.part"
-trap 'rm -f "$part" "$part.sha256"' EXIT
+trap 'rm -f "$part"' EXIT
 fail() {
   echo "backup FAILED: $*" >&2
   exit 1
@@ -80,26 +80,18 @@ grep -Eq ' TABLE public schema_migrations( |$)' <<<"$contents" || fail "the dump
 mv "$part" "backups/$name"
 sum=$(sha256sum "backups/$name" | cut -d' ' -f1)
 printf '%s  %s\n' "$sum" "$name" > "backups/$name.sha256"
-# Copies made before 1.0.45 are named embed-assistant-*.dump (until 1.0.48).
-find backups \( -name 'm-ai-a-*.dump' -o -name 'embed-assistant-*.dump' \) -mtime +14 -delete  # alias until 1.0.48
+find backups -name 'm-ai-a-*.dump' -mtime +14 -delete
 find backups -name 'm-ai-a-*.dump.sha256' -mtime +14 -delete
-# "new <url>", or "old <url>" when only the key written before 1.0.45 is set (embed_assistant_backup_url, until 1.0.48):
-# that bucket's lifecycle rule, made before 1.0.45, deletes objects named embed-assistant-* only.
 oci_url() {
   curl -fsS -m 2 -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/ 2>/dev/null |
-    python3 -c 'import json,sys; d=json.load(sys.stdin); m={**(d.get("metadata") or {}), **(d.get("extendedMetadata") or {})}; n=m.get("m_ai_a_backup_url"); o=m.get("embed_assistant_backup_url"); print(f"new {n}" if n else f"old {o}" if o else "")' 2>/dev/null || true  # alias until 1.0.48
+    python3 -c 'import json,sys; d=json.load(sys.stdin); m={**(d.get("metadata") or {}), **(d.get("extendedMetadata") or {})}; print(m.get("m_ai_a_backup_url") or "")' 2>/dev/null || true
 }
-kind=new
 url=${BACKUP_UPLOAD_URL:-}
-[ -n "$url" ] || read -r kind url <<<"$(oci_url)" || true
-object=$name
-[ "$kind" != old ] || object="embed-assistant-${name#m-ai-a-}"  # alias until 1.0.48
+[ -n "$url" ] || url=$(oci_url)
 where=""
 if [ -n "$url" ]; then
-  curl -fsS --retry 3 -T "backups/$name" "${url}${object}" >/dev/null || fail "$name was made and checked, but could not be uploaded"
-  # The checksum names the object as uploaded, so that sha256sum -c checks it where it is downloaded.
-  printf '%s  %s\n' "$sum" "$object" > "$part.sha256"
-  curl -fsS --retry 3 -T "$part.sha256" "${url}${object}.sha256" >/dev/null || fail "$name was made, checked and uploaded, but its checksum could not be uploaded"
+  curl -fsS --retry 3 -T "backups/$name" "${url}${name}" >/dev/null || fail "$name was made and checked, but could not be uploaded"
+  curl -fsS --retry 3 -T "backups/$name.sha256" "${url}${name}.sha256" >/dev/null || fail "$name was made, checked and uploaded, but its checksum could not be uploaded"
   where=", uploaded with its checksum"
 fi
 echo "backup ok: $name ($(du -h "backups/$name" | cut -f1), checked$where)"

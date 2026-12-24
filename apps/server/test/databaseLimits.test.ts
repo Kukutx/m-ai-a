@@ -562,26 +562,24 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     expect(await withMaintenanceLock(limited, "limits-long", async () => "again")).toBe("again");
   });
 
-  it("leaves a maintenance task to another instance that holds its lock, and keeps neither of its locks then", async () => {
+  it("leaves a maintenance task to another instance that holds its lock, with a transaction's lock too", async () => {
     let release!: () => void;
     const hold = new Promise<void>((r) => (release = r));
     let taken!: () => void;
     const ready = new Promise<void>((r) => (taken = r));
-    // An instance before 1.0.45 holds the old name only.
-    const old = sql.begin(async (tx) => {
-      await tx`SELECT pg_advisory_xact_lock(hashtextextended('embed-assistant:limits-old', 0))`;
+    const other = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('m-ai-a:limits-held', 0))`;
       taken();
       await hold;
     });
     await ready;
     try {
-      expect(await withMaintenanceLock(limited, "limits-old", async () => 1)).toBeNull();
-      // The new name it took meanwhile went with its connection.
-      expect(await sql.begin(async (tx) => (await tx<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtextextended('m-ai-a:limits-old', 0)) AS ok`)[0]!.ok)).toBe(true);
+      expect(await withMaintenanceLock(limited, "limits-held", async () => 1)).toBeNull();
     } finally {
       release();
-      await old;
+      await other;
     }
+    expect(await withMaintenanceLock(limited, "limits-held", async () => 1)).toBe(1);
   });
 
   it("streams an export whose reading runs longer than the limit, whole", async () => {

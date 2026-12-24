@@ -12,7 +12,6 @@
  * rotation keeps the streams that resume across it.
  */
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
-import type { Sql } from "../db/pool.js";
 import { deriveKey } from "./crypto.js";
 
 const IV = 12;
@@ -71,26 +70,4 @@ export function streamIds(secret: string, previous: readonly string[] = []): Str
       return null;
     },
   };
-}
-
-/**
- * `{ id, at }` in instance_settings: the newest event number when this version first ran, and when (migration 102,
- * recorded once, before any process of this version serves a stream).
- */
-const NUMBERS_UNTIL = "stream-numbers-until";
-/** How long after `at` processes of the earlier version may still have given numbers (a rolling update). */
-const ROLLING_UPDATE = "30 minutes";
-
-/**
- * Whether the visitor's stream takes `n`, the event number a widget before 1.0.55 kept (until 1.0.58: by then every such
- * number has aged out, as events are kept 7 days): only one of this conversation's own events that a server of the
- * earlier version could have given, numbered up to the recorded newest one or written within ROLLING_UPDATE after it.
- * Without the record, none.
- */
-export async function takesOldNumber(sql: Sql, conversationId: string, n: number): Promise<boolean> {
-  const [own] = await sql`
-    SELECT 1 FROM conversation_events e JOIN instance_settings s ON s.key = ${NUMBERS_UNTIL}
-    WHERE e.id = ${n} AND e.conversation_id = ${conversationId}
-      AND (e.id <= (s.value->>'id')::bigint OR e.created_at <= (s.value->>'at')::timestamptz + ${ROLLING_UPDATE}::interval)`;
-  return !!own;
 }

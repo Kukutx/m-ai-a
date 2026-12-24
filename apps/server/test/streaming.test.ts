@@ -653,16 +653,11 @@ describe.skipIf(!DB)("streaming (postgres)", () => {
       expect(got.a.map((x) => [x.seq, x.event?.type])).toEqual([[1, "run.started"], [2, "message.delta"]]);
       expect(got.b.map((x) => [x.seq, x.event?.type ?? null])).toEqual([[1, "run.started"], [2, null]]);
       expect(got.b[0]!.event).toEqual((await B.s.bus.since(runId, 0))[0]);
-      // Older instances notify with the bare run id: a cue to read the table.
-      await A.sql`SELECT pg_notify('ga_run_events', ${runId})`;
-      await sleep(200);
-      expect(got.b.at(-1)).toEqual({ runId, seq: null, event: null });
-      // Instances before 1.0.45 notify on ea_run_events (alias until 1.0.48); a copy marked n:1 came from a new instance and is not delivered twice.
-      const old = { i: "old-instance", r: runId, s: 7, e: { seq: 7, runId, type: "message.delta", data: { messageId: "msg_x", text: "y" }, ts: new Date().toISOString() } };
-      await A.sql`SELECT pg_notify('ea_run_events', ${JSON.stringify(old)})`; // alias until 1.0.48
-      await A.sql`SELECT pg_notify('ea_run_events', ${JSON.stringify({ ...old, i: "new-instance", n: 1, s: 8 })})`; // alias until 1.0.48
-      await sleep(200);
-      expect(got.b.slice(-1).map((x) => [x.seq, x.event?.type])).toEqual([[7, "message.delta"]]);
+      // Anything else on the channel is no announcement: the one after it still arrives.
+      for (const other of [runId, "null", "{", JSON.stringify({ i: "another", r: 1 })]) await A.sql`SELECT pg_notify('ga_run_events', ${other})`;
+      await A.sql`SELECT pg_notify('ga_run_events', ${JSON.stringify({ i: "another", r: runId, s: 7, e: null })})`;
+      await sleep(300);
+      expect(got.b.slice(2)).toEqual([{ runId, seq: 7, event: null }]);
       // Another writer appends after the last event.
       expect(await B.s.bus.appendNext(runId, "run.failed", { code: "executor_lost", message: "x" })).toBe(3);
     } finally {
@@ -672,42 +667,14 @@ describe.skipIf(!DB)("streaming (postgres)", () => {
     }
   });
 
-  it("notifies instances before 1.0.45 on the old channels too (alias until 1.0.48)", async () => {
-    const heard: { channel: string; payload: string }[] = [];
+  it("announces the events stored meanwhile in one statement, in order, on its one channel", async () => {
+    const heard: { channel: string; s: number; text?: string }[] = [];
     const listener = postgres(DB!, { max: 1, onnotice: () => {} });
+    const [runId] = await handRuns("new-batch-visitor-abcdefghij", "newbatch", 1);
     try {
-      for (const channel of ["ea_run_events", "ea_conversation_events"]) await listener.listen(channel, (payload) => heard.push({ channel, payload })); // alias until 1.0.48
-      const token = await session(A, "old-channel-visitor-abcdefg");
-      const conv = await conversation(A, token);
-      const runId = `run_old_${Date.now()}`;
-      await A.sql`
-        INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, heartbeat_at)
-        VALUES (${runId}, ${tenantId}, ${conv}, ${widgetId}, 'msg_none', 'failed', 'stream', 1, now())`;
-      await A.s.bus.append(runId, 1, "run.started", { modelAlias: "stream" });
-      let woke = false;
-      const off = B.s.bus.onConversation(conv, () => (woke = true));
-      await A.sql`SELECT pg_notify('ea_conversation_events', ${conv})`; // alias until 1.0.48
-      await sleep(300);
-      off();
-      expect(woke).toBe(true);
-      await A.s.bus.appendConversation(conv, "conversation.updated", { conversation: {} } as never);
-      await sleep(300);
-      const run = heard.find((h) => h.channel === "ea_run_events")!; // alias until 1.0.48
-      expect(JSON.parse(run.payload)).toMatchObject({ n: 1, r: runId, s: 1, e: { type: "run.started" } });
-      expect(heard.filter((h) => h.channel === "ea_conversation_events").map((h) => h.payload)).toContain(conv); // alias until 1.0.48
-    } finally {
-      await listener.end({ timeout: 1 });
-    }
-  });
-
-  it("announces the events stored meanwhile on the old channel too, in order (alias until 1.0.48)", async () => {
-    const heard: { s: number; n: unknown; text?: string }[] = [];
-    const listener = postgres(DB!, { max: 1, onnotice: () => {} });
-    const [runId] = await handRuns("old-batch-visitor-abcdefghij", "oldbatch", 1);
-    try {
-      await listener.listen("ea_run_events", (p) => { // alias until 1.0.48
-        const m = JSON.parse(p) as { r: string; s: number; n: unknown; e: Ev | null };
-        if (m.r === runId) heard.push({ s: m.s, n: m.n, text: m.e?.data.text });
+      await listener.listen("ga_run_events", (p) => {
+        const m = JSON.parse(p) as { r: string; s: number; e: Ev | null };
+        if (m.r === runId) heard.push({ channel: "ga_run_events", s: m.s, text: m.e?.data.text });
       });
       // The first statement notifies; the next ones, one after another as an executor appends, are stored
       // while a statement that notifies is in flight (the second always), and announced together.
@@ -717,7 +684,7 @@ describe.skipIf(!DB)("streaming (postgres)", () => {
       await first;
       expect(await A.s.bus.flush()).toBe(true);
       for (let n = 0; n < 30 && heard.length < 4; n++) await sleep(20);
-      expect(heard).toEqual([1, 2, 3, 4].map((s) => ({ s, n: 1, text: `${s} ` })));
+      expect(heard).toEqual([1, 2, 3, 4].map((s) => ({ channel: "ga_run_events", s, text: `${s} ` })));
     } finally {
       await listener.end({ timeout: 1 });
       await endRuns([runId!]);

@@ -1,9 +1,6 @@
 import postgres from "postgres";
 import { withoutStatementLimit, type Sql } from "../db/pool.js";
 
-/** The lock names of instances before 1.0.45, taken as well during a rolling update. */
-const OLD_LOCK_PREFIX = "embed-assistant:"; // alias until 1.0.48
-
 /**
  * Run a periodic task on one instance at a time. The instance that takes the task's advisory lock runs it; the others
  * skip this round. The lock is held on a connection of its own, outside the pool, opened for the task and closed after
@@ -15,15 +12,12 @@ const OLD_LOCK_PREFIX = "embed-assistant:"; // alias until 1.0.48
 export async function withMaintenanceLock<T>(sql: Sql, task: string, fn: (db: Sql) => Promise<T>): Promise<T | null> {
   const db = taskConnection(sql);
   try {
-    // Session locks, held across the task's statements. Instances before 1.0.45 lock the old name: both are taken
-    // during a rolling update (until 1.0.48). Transaction locks of other versions and these exclude each other.
-    const [row] = await db<{ ok: boolean; old: boolean }[]>`
-      SELECT pg_try_advisory_lock(hashtextextended(${`m-ai-a:${task}`}, 0)) AS ok,
-        pg_try_advisory_lock(hashtextextended(${OLD_LOCK_PREFIX + task}, 0)) AS old`;
-    if (!row?.ok || !row.old) return null;
+    // A session lock, held across the task's statements. Transaction locks of other versions and this one exclude each other.
+    const [row] = await db<{ ok: boolean }[]>`SELECT pg_try_advisory_lock(hashtextextended(${`m-ai-a:${task}`}, 0)) AS ok`;
+    if (!row?.ok) return null;
     return await fn(db);
   } finally {
-    // Released here, before the next round can ask (also one taken without the other); closing the connection would too.
+    // Released here, before the next round can ask; closing the connection would too.
     await db`SELECT pg_advisory_unlock_all()`.catch(() => {});
     await db.end({ timeout: 5 }).catch(() => {});
   }

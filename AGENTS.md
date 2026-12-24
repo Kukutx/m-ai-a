@@ -21,6 +21,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first: setup, checks and the rules for c
 - Console texts follow `docs/console-texts.md` (short labels, one hint, details behind «?», the glossary's words).
 - A changed visible text is changed everywhere it lives: console catalogs, widget `i18n/<code>.ts` (all languages), server `i18n/languages/<code>.ts` (all languages), and where `docs/guide/` quotes it. A new language is one file in each of those two folders plus a line in each `index.ts` (`apps/server/test/languageLists.test.ts` names what is missing).
 - Errors sent to the console or the widget carry a stable code (and details) that the client translates. Never pass raw upstream or library text to people.
+- A compatibility reading kept for a while says «to be removed in X.Y.Z» beside it; CI fails when X.Y.Z is the version being built and the line is still there (`node scripts/old-names.mjs --check`, CONTRIBUTING).
 - Nothing tied to one customer, site, model or provider; examples use `example.com`.
 - No secrets in code, logs, errors or the audit log.
 

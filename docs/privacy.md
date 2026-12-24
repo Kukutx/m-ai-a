@@ -202,8 +202,6 @@ to write (for example when it is full), the widget keeps what it needs in memory
 | `m-ai-a:moved:<widget id>` | `sessionStorage` | `1` once the button's moving image (`iconUrlAnimated`, 1.0.49) has played, so it plays on the first page of the tab only | Until the tab closes |
 | `m-ai-a:label:<widget id>` | `sessionStorage` | `1` once the visitor closed the text beside the picture with its × (1.0.49), so later pages of the tab show the picture alone | Until the tab closes |
 
-Items a version before 1.0.45 kept under the project's former name are moved to these names once, when the page loads (until 1.0.48).
-
 None of them holds what the visitor wrote. They are needed for the service the visitor asks for (keeping their
 conversation, following a request for a person, not running a step twice), which is why most sites list them as
 strictly necessary rather than asking for consent; check with your own policy.

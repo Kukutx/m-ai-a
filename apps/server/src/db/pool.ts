@@ -23,7 +23,7 @@ export function createSql(url: string, max: number, limits: PoolLimits = {}): Sq
     // Type parameters on the client as v3 did (Date as timestamptz, arrays by element).
     infer: true,
     connection: {
-      // Servers before 1.0.45 kept the driver's default name, "postgres.js": see ops/rotateSecrets.ts, olderServers.
+      // Names this server's connections in pg_stat_activity.
       application_name: process.env.PGAPPNAME || "m-ai-a",
       // Sent when the connection opens, so it holds on every connection, also one opened again. None when 0.
       ...(statementMs > 0 ? { statement_timeout: statementMs } : {}),
