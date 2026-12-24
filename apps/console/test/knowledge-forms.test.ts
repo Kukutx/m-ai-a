@@ -46,7 +46,7 @@ describe("sources in words", () => {
 
   it("says a moment of a list in few characters: today with its time, else the day, the year only when it is another", () => {
     const now = new Date(2026, 11, 15, 18, 0);
-    expect(shortTime("en", new Date(2026, 11, 15, 9, 44).toISOString(), now)).toBe("Today,\u00a009:44");
+    expect(shortTime("en", new Date(2026, 11, 15, 9, 44).toISOString(), now)).toBe("Today,\u00a009:44\u00a0AM");
     expect(shortTime("it", new Date(2026, 11, 14, 23, 5).toISOString(), now)).toBe("14 dic");
     expect(shortTime("it", new Date(2025, 11, 11, 10, 0).toISOString(), now)).toBe("11/12/2025");
   });
