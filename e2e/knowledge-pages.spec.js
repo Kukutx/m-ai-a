@@ -149,6 +149,8 @@ test("the documents window keeps its place and its size, whatever it holds", asy
       await expect(dialog.getByText("5 documents", { exact: true })).toBeVisible();
       await page.unroute(/\/pages\?/);
       seen.list = await frameOf(dialog);
+      // Its scroll bar has its own room, there or not (these browsers draw one over the page).
+      expect(await dialog.locator(".dlg-body").evaluate((el) => getComputedStyle(el).scrollbarGutter)).toBe("stable");
       const search = dialog.getByRole("searchbox", { name: "Search titles and addresses" });
       const top = async () => Math.round((await search.boundingBox()).y);
       const [searchAt, listAt] = [await top(), await dialog.locator("tbody tr").first().evaluate((el) => Math.round(el.getBoundingClientRect().top))];
@@ -306,6 +308,15 @@ test("two documents of a source that are the same page change together, and the 
       await expect(marked).toHaveCount(0);
       await expect(dialog.getByText("4 documents", { exact: true })).toBeVisible();
       expect(await now()).toMatchObject({ leftOutPages: 0 });
+      // The first of them grows above the second: the button pressed stays under the hand, where the window can scroll.
+      await page.setViewportSize({ width: 1366, height: 440 });
+      const button = same.last().getByRole("button", { name: /^(Do not use|Use again)/ });
+      for (const count of [2, 0]) {
+        const point = await pressAt(page, button);
+        await expect(marked).toHaveCount(count);
+        const box = await button.boundingBox();
+        expect(Math.abs(box.y + box.height / 2 - point.y), `the button moved, ${count} not used`).toBeLessThan(2);
+      }
     },
     { url: at("/twice/") },
   );
@@ -507,6 +518,28 @@ test("a file uploaded again after it was left out says that the answers do not u
       await expect(dialog.getByText("2 files read.")).toBeVisible();
       await expect(dialog.getByText(/The answers do not use 1/)).toHaveCount(0);
       expect(await now()).toMatchObject({ leftOutPages: 0 });
+      // Read with the window closed: the message says it too, and its results have the same way back.
+      await request.post(`/v1/admin/sources/${source.id}/left-out`, { headers: headers(), data: { documentId: sent.results[0].documentId } });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await rowOf(page, source).getByRole("button", { name: "Upload files" }).click();
+      let answer;
+      const wait = new Promise((ok) => (answer = ok));
+      await page.route(`**/v1/admin/sources/${source.id}/files`, async (route) => {
+        await wait;
+        await route.continue();
+      });
+      await dialog.locator('input[type="file"]').setInputFiles([hours, library]);
+      await dialog.locator("button[type=submit]").click();
+      await expect(dialog).toContainText("Reading");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      answer();
+      await expect(page.locator(".toast-text:visible")).toHaveText(`Upload to “${source.name}”: 2 of 2 files read. The answers do not use 1 of them.`);
+      await page.locator(".toast-action", { hasText: "See the results" }).click();
+      await row.getByRole("button", { name: "Use again «hours.txt»" }).press("Enter");
+      await expect(row.getByText("The answers use it again.")).toBeFocused();
+      expect(await now()).toMatchObject({ leftOutPages: 0 });
     },
     { type: "manual" },
   );
@@ -690,8 +723,11 @@ test("documents that cannot be read say why, with the way to try again", async (
     await again.press("Enter");
     await expect(again).toBeFocused();
     broken = false;
+    const line = () => dialog.locator(".sp-line").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    const withError = await line();
     await again.press("Enter");
     await expect(dialog.getByRole("row", { name: /Home/ })).toBeVisible();
+    expect(await line(), "the line over the list, with an error and without").toBe(withError);
     // A search that fails: no second window, and no old list under the new words.
     broken = true;
     const search = dialog.getByRole("searchbox", { name: "Search titles and addresses" });
@@ -757,6 +793,18 @@ test("from an answer's details one reads the text of a document it used, and lea
     await text.getByRole("button", { name: "All documents" }).click();
     await expect(text.getByText("5 documents · 1 not used", { exact: true })).toBeVisible();
     await expect(text.getByRole("row", { name: /Archive 2020/ }).getByText("not used", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(text).toHaveCount(0);
+    // Changed at its source since: the text is the one of now, and says so.
+    const page2020 = PAGES["/archive/2020"];
+    const { lastIngestedAt } = await now();
+    PAGES["/archive/2020"] = ["Archive 2020", `<p>In 2020 the certificate cost 14 euro, 15 at home. ${words}</p>`];
+    await request.post(`/v1/admin/sources/${source.id}/sync`, { headers: headers(), data: {} });
+    await expect.poll(async () => { const s = await now(); return s.status === "succeeded" && s.lastIngestedAt !== lastIngestedAt; }, { timeout: 20_000 }).toBe(true);
+    PAGES["/archive/2020"] = page2020;
+    await read.press("Enter");
+    await expect(text.locator(".sp-text")).toContainText("14 euro, 15 at home.");
+    await expect(text.getByText("It has changed since this answer was given.")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(text).toHaveCount(0);
     // Deleted while the details are open: said in its place, and when they are opened again.

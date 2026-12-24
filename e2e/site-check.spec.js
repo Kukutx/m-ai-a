@@ -62,11 +62,15 @@ test("a site is checked before it is added, and the folders ticked are left out 
     await folders.getByRole("checkbox", { name: "/news/ 3 pages" }).check();
     await expectAccessible(page, { include: "dialog[open]" });
     expect((await sources(request)).filter((s) => s.name === name), "a check saves nothing").toEqual([]);
+    // A window too low for the page's head and the list.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: size.width, height: 320 });
     await add.getByRole("button", { name: "Add", exact: true }).click();
     await expect(add).toBeHidden();
     // Its row is in sight, and it is said that the read has started.
     await expect(page.locator(".toast-text")).toHaveText(new RegExp(`^“${name}” was added: its first read has started\\.`));
     await expect(rowOf(page, name)).toBeInViewport();
+    await page.setViewportSize(size);
     const now = async () => (await sources(request)).find((s) => s.name === name);
     await expect.poll(async () => (await now()).status, { timeout: 20_000 }).toBe("succeeded");
     expect(await now()).toMatchObject({ leftOutFolders: ["/news/"], documentCount: 3 });
