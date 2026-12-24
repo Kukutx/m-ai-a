@@ -3764,8 +3764,8 @@ describe("what the visitor sees as one step changes in one (1.0.59)", () => {
     expect(w.person()!.hidden).toBe(true);
     expect(w.root.activeElement).toBe(w.$(".ga-input"));
     await tick(50);
-    // Heard: who joined, then their words, in one announcement.
-    expect(w.said.filter(Boolean)).toEqual([`${JOINED} Maria Rossi: Buongiorno, sono Maria.`]);
+    // Heard: who joined, then their words, two sentences in one announcement.
+    expect(w.said.filter(Boolean)).toEqual([`${JOINED}. Maria Rossi: Buongiorno, sono Maria.`]);
     s.update({ handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => title(w) === "Assistente del Comune");
     expect(w.$(".ga-avatar circle")?.getAttribute("r")).not.toBe("4");

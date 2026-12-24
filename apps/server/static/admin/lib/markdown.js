@@ -14,9 +14,9 @@ const cite = (n) => Object.assign(document.createElement("sup"), { className: "c
 /**
  * An answer in plain words, for where a piece of it shows (a list's line, a question's details): without the signs of its
  * Markdown and its sources' [n], as the widget copies it, nor a mark or an address opened where the piece was cut. As
- * written while the renderer is not loaded.
+ * written while the renderer is not loaded. (A server of the version before, during an update, sends one without `begun`.)
  */
-export const plainAnswer = (text, md = renderer) => (md ? md.plainText(md.begun(text ?? "", true)) : (text ?? ""));
+export const plainAnswer = (text, md = renderer) => (md ? md.plainText(md.begun?.(text ?? "", true) ?? text ?? "") : (text ?? ""));
 
 /** A `.body` element with the text rendered, or as plain text while the renderer is not loaded. */
 export function answerNode(text, md = renderer) {
