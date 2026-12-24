@@ -488,7 +488,7 @@ function InviteAgainDialog({ customer: c, correct, over, onClose }: { customer: 
   return (
     <>
       <Dialog open onOpenChange={(o) => o || close()}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent size="reader">
           <DialogHeader>
             <DialogTitle>{link ? t("A new link is ready") : correct ? t("Correct the address") : t("Send the invitation again")}</DialogTitle>
             <DialogDescription>
