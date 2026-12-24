@@ -126,7 +126,7 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
     if (older) return h("button", { class: "link-btn", type: "button", text: tx("Update the list"), onclick: safely(again) });
     if (!pages || !cited || problem || filtered()) return null;
     return cited.answers
-      ? plural(cited.citing, tx("Cited in 1 answer out of {0}", fmtNumber(cited.answers)), tx("Cited in {0} answers out of {1}", fmtNumber(cited.citing), fmtNumber(cited.answers)))
+      ? plural(cited.citing, tx("Source cited in 1 answer out of {0}", fmtNumber(cited.answers)), tx("Source cited in {0} answers out of {1}", fmtNumber(cited.citing), fmtNumber(cited.answers)))
       : tx("No answers to count");
   };
 

@@ -163,12 +163,15 @@ test("the documents window keeps its place and its size, whatever it holds", asy
       const search = dialog.getByRole("searchbox", { name: "Search titles and addresses" });
       const top = async () => Math.round((await search.boundingBox()).y);
       const [searchAt, listAt] = [await top(), await dialog.locator("tbody tr").first().evaluate((el) => Math.round(el.getBoundingClientRect().top))];
+      const columnsAt = () => dialog.locator("thead th").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+      const columns = await columnsAt();
       for (const [words, rows] of [["archive", 3], ["archive 2019", 1], ["archive 2019 nowhere", 0], ["", 5]]) {
         await search.fill(words);
         await expect(dialog.locator("tbody tr")).toHaveCount(rows);
         seen[`«${words}»`] = await frameOf(dialog);
         expect(await top(), `the search with «${words}» at ${width}`).toBe(searchAt);
         if (rows) expect(await dialog.locator("tbody tr").first().evaluate((el) => Math.round(el.getBoundingClientRect().top)), `the list with «${words}» at ${width}`).toBe(listAt);
+        if (rows && width > 1200) for (const [i, left] of (await columnsAt()).entries()) expect(Math.abs(left - columns[i]), `column ${i + 1} with «${words}» at ${width}`).toBeLessThan(24);
       }
       await (await openRow(dialog.locator("tbody tr", { hasText: "Fees" }))).getByRole("button", { name: /^Read/ }).click();
       await expect(dialog.getByRole("heading", { name: "Fees", level: 3 })).toBeVisible();
@@ -176,6 +179,7 @@ test("the documents window keeps its place and its size, whatever it holds", asy
       await dialog.getByRole("button", { name: "Do not use this document" }).click();
       await expect(dialog.getByRole("button", { name: "Use this document again" })).toBeVisible();
       seen["text, not used"] = await frameOf(dialog);
+      expect(await dialog.evaluate((el) => Math.round(el.querySelector(".sp .notice").getBoundingClientRect().left - el.querySelector(".sp-text").getBoundingClientRect().left)), `the box over the text at ${width}`).toBe(0);
       await dialog.getByRole("button", { name: "Use this document again" }).click();
       await dialog.getByRole("button", { name: "All documents" }).click();
       await dialog.getByRole("button", { name: "Do not use a folder" }).click();
@@ -352,7 +356,7 @@ test("the documents say how often answers cite them, and which ones are never ci
       const cell = (name) => dialog.getByRole("row", { name }).getByRole("cell").nth(1);
       await expect(cell(/Fees/)).toHaveText(/^in 1 answerlast on \d/);
       await expect(cell(/Archive 2019/)).toHaveText(/^neveradded on \d/);
-      await expect(dialog.locator(".sp-line")).toHaveText(/^5 documentsCited in 2 answers out of \d+\?$/);
+      await expect(dialog.locator(".sp-line")).toHaveText(/^5 documentsSource cited in 2 answers out of \d+\?$/);
       // The days counted, and what the figures do not say, are behind the «?».
       const days = dialog.getByText(/^Answers from .+ to .+: \d+\. Answers that cite this source: 2\. Never cited does not mean useless/);
       await expect(days).toBeHidden();
@@ -1086,7 +1090,7 @@ test("the list of sources keeps a long reason in its card, and the actions in vi
             const response = await route.fetch();
             const list = await response.json();
             for (const s of list) {
-              if (s.id === one.id) Object.assign(s, more, { status: "failed", syncError: { code: "needs_javascript", url } });
+              if (s.id === one.id) Object.assign(s, more, { status: "failed", syncError: { code: "needs_javascript", url }, leftOutPages: 1 });
               if (s.id === two.id) Object.assign(s, more, { status: "succeeded", syncNotes: [{ code: "pages_cut", params: { count: 2, linked: true, url } }] });
             }
             await route.fulfill({ response, json: list });
@@ -1105,6 +1109,7 @@ test("the list of sources keeps a long reason in its card, and the actions in vi
               });
               const said = `${source === one ? "failed" : "in part"} at ${width}: ${JSON.stringify(seen)}`;
               expect(seen.past, said).toBeLessThan(0);
+              if (source === one) expect(await rowOf(page, one).getByText("1 not used", { exact: true }).evaluate((el) => { const text = document.createRange(); text.selectNodeContents(el); return text.getClientRects().length; }), said).toBe(1);
               expect(seen.lines, said).toBeGreaterThan(1);
               expect(seen.wide, said).toBeLessThan(560);
               expect(seen.under, said).toBeGreaterThanOrEqual(0);

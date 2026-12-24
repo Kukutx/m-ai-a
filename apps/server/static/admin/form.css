@@ -221,6 +221,11 @@ html:has(.save-bar.sticky){scroll-padding-bottom:calc(var(--sticky-foot-h,4.5rem
 .form-answer>.notice{margin:0}
 .form-actions>.save-status{display:none;margin-right:auto}
 form[data-dirty] .form-actions>.save-status{display:inline-flex}
+/* On a phone it goes onto two lines, as in a page form's bar (.save-row), so that the two buttons stay side by side. */
+@media (max-width:760px){
+  form[data-dirty] .form-actions>.save-status{display:block;flex:1 1 0;min-width:min-content}
+  .form-actions>.save-status::before{display:inline-block;margin-inline-end:6px;vertical-align:.1em}
+}
 
 /* ---- The widget and assistant editors (views/widgets.js, views/assistants.js), 1.0.56 ----
    Repeating rows (the start-screen links, the acknowledgement's languages): each field in a cell with its own label and

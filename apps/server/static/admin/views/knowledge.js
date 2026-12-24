@@ -121,7 +121,7 @@ export async function knowledge(main) {
                     fmtNumber(s.documentCount),
                     // A feed's items are suggested questions, not documents.
                     s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
-                    s.leftOutPages ? h("div", { class: "muted small", text: plural(s.leftOutPages, tx("1 not used"), tx("{0} not used", fmtNumber(s.leftOutPages))) }) : null,
+                    s.leftOutPages ? h("div", { class: "muted small in-one", text: plural(s.leftOutPages, tx("1 not used"), tx("{0} not used", fmtNumber(s.leftOutPages))) }) : null,
                   ),
                   h("td", { class: "small", "data-label": tx("Last update"), text: fmtDate(s.lastIngestedAt) }),
                   // One line of actions (admin.css td.row.keep-line, as Widgets and Assistants), the other columns wrapping first.

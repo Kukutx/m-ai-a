@@ -172,6 +172,11 @@ test("ticking folders moves nothing under the hand, and says how many pages are 
     expect(out, `boxes wider than the form at ${width}`).toEqual([]);
     const cut = await add.locator(".sc-list").evaluate((el) => [...el.querySelectorAll("input")].filter((x) => x.getBoundingClientRect().left < el.getBoundingClientRect().left + 1).length);
     expect(cut, `boxes to tick cut at the list's edge at ${width}`).toBe(0);
+    // «Cancel» and «Add» stay side by side, also with «Unsaved changes» beside them.
+    const foot = add.locator(".form-actions");
+    await expect(foot.getByText("Unsaved changes", { exact: true })).toBeVisible();
+    const tops = await foot.getByRole("button").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(tops).size, `the buttons at ${width}: ${tops}`).toBe(1);
     await add.getByRole("textbox", { name: "URL", exact: true }).fill("");
     await add.locator(".dlg-close").click();
   }
