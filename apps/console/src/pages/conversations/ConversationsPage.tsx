@@ -39,7 +39,7 @@ import { loadRenderer } from "../../shell/AnswerText";
 import { HeadingAction, PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
 import { dateTime, maskedText, sentences, shortTime } from "../../words";
-import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, requestState, visitorKind } from "./conversationText";
+import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, numberText, requestState, visitorKind } from "./conversationText";
 import { Transcript } from "./Transcript";
 
 export interface ConversationPage {
@@ -137,6 +137,7 @@ export function ConversationsPage() {
                 {c.title ? <LongText>{maskedText(t, c.title)}</LongText> : t("(untitled)")}
               </span>
             </Button>
+            {c.requestNumber ? <span className="text-sm text-muted-foreground @max-lg/rows:hidden">{numberText(t, c)}</span> : null}
             <RequestBadge conversation={c} className="@max-lg/rows:hidden" />
           </div>
           <p className="truncate text-sm text-muted-foreground @max-lg/rows:hidden" dir="ltr" title={c.subjectId}>

@@ -545,6 +545,8 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dalla persona** e con il tempo di attesa. Nella chat di un sito una risposta arriva comunque alla persona finché ha la chat aperta, e il campo di risposta lo ricorda; su un canale di messaggistica la risposta parte su quel canale, come indica la riga sopra il campo di risposta.
 
+Quando rispondono più persone ogni richiesta ha un numero, uguale per tutti, e chi la segue può passarla a un collega con una nota, anche se non hai creato uffici. I colleghi possono anche scriversi **note interne** accanto alla conversazione, che il visitatore e l'assistente non leggono mai. Vedi [Tra colleghi](guida-operatori.md#tra-colleghi-passare-una-richiesta-e-scriversi) nella guida per gli operatori; per le richieste di accesso ai dati, [Privacy e dati](privacy-e-dati.md).
+
 ### Orari degli operatori
 
 **Orari degli operatori** (in **Attività**) indica quando le persone della tua organizzazione rispondono alle richieste di un operatore, per tutti gli assistenti con l'inoltro attivo. Con **In qualsiasi momento** (l'impostazione di base) ogni richiesta viene accettata, come prima. Con **Secondo un orario settimanale**:
@@ -560,7 +562,7 @@ In fondo a **Orari degli operatori**, **E-mail all'ufficio** avvisa la casella d
 
 - **Indirizzi (facoltativi)**: uno per riga, fino a dieci (per esempio la casella dell'ufficio). Vuoto: nessuna e-mail.
 - Parte un'e-mail quando una persona attende da 30 secondi e nessuno che può rispondere a quella richiesta sul suo sito è collegato e disponibile (console aperta e **Disponibile** acceso; la regola degli avvisi: chi risponde solo su un altro sito non conta), e quando una persona lascia un contatto, anche se qualcuno è collegato.
-- **Promemoria se nessuno prende in carico la richiesta**: un'altra e-mail, una sola volta, se la richiesta aspetta ancora (di base 15 minuti dopo l'inizio dell'attesa; da 5 minuti a 4 ore, oppure **Nessun promemoria**). Non per le richieste lasciate fuori orario.
+- **Promemoria se nessuno prende in carico la richiesta**: un'altra e-mail, una sola volta, se la richiesta aspetta ancora (di base 15 minuti dopo l'inizio dell'attesa; da 5 minuti a 4 ore, oppure **Nessun promemoria**). Non per le richieste lasciate fuori orario. Lo stesso tempo vale per una richiesta passata a un collega che non la apre: riceve un avviso chi gliel'ha passata e chi può rispondere, senza e-mail.
 - Le richieste ravvicinate arrivano in un'unica e-mail, al massimo una ogni 2 minuti. Una richiesta presa in carico, chiusa, restituita all'assistente o annullata prima dell'e-mail non ne fa partire nessuna. Le richieste già in attesa quando inserisci il primo indirizzo non vengono segnalate.
 - L'e-mail indica il canale, l'ora e un link alla richiesta in **Richieste all'operatore**. **Non contiene mai** quello che la persona ha scritto né i suoi dati, neppure il contatto lasciato: si leggono solo nella console. È nella lingua delle altre e-mail della console.
 - **Invia un'e-mail di prova** la manda agli indirizzi salvati.
@@ -677,7 +679,7 @@ Solo il **Proprietario** invia il link a un Proprietario o a un Amministratore: 
 ### Gestire le persone
 
 1. Per cambiare ruolo, sceglilo nella riga della persona: vale subito e chiude le sue sessioni aperte. Chi diventa Proprietario o Amministratore senza verifica in due passaggi può rimandarla per 7 giorni (**Più tardi (scadenza …)**), poi deve attivarla. Se la sua password era stata impostata con il link di un Amministratore, viene cancellata insieme alla verifica in due passaggi: invia un nuovo link.
-2. **Disattiva** blocca temporaneamente l'accesso (un'assenza lunga); **Attiva** lo ripristina. **Rimuovi** elimina l'account; le risposte già date restano nelle conversazioni.
+2. **Disattiva** blocca temporaneamente l'accesso (un'assenza lunga); **Attiva** lo ripristina. **Rimuovi** elimina l'account; le risposte già date restano nelle conversazioni. Le richieste che la persona aveva in carico tornano da sole in **In attesa** entro mezzo minuto, nella coda del loro ufficio, e chi può rispondere riceve l'avviso; succede anche se il nuovo ruolo non risponde ai visitatori o se le togli il sito della richiesta.
 3. **Invia link per la password** (se il server non invia e-mail: **Nuovo link**, con una conferma, per chi non ha ancora una password, **Nuova password** per chi ce l'ha): una nuova password per chi non può usare **Password dimenticata?**, oppure un nuovo invito. Per chi ha già una password il link vale 30 minuti. Un nuovo link annulla quelli precedenti.
 4. **Azzera verifica**: per chi ha perso il telefono o la passkey e non ha più codici di recupero. Chiede conferma; app di autenticazione, passkey e codici di recupero vengono rimossi e la persona esce dalla console; un Proprietario o un Amministratore riattiva la verifica in due passaggi al prossimo accesso. La persona riceve un'e-mail.
 5. **Sblocca** compare quando la riga mostra **accesso sospeso** (molte password o codici sbagliati). Lascia passare subito i tentativi della persona; altrimenti la sospensione finisce da sola dopo 15 minuti (di più dopo codici sbagliati ripetuti).

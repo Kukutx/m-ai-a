@@ -83,7 +83,7 @@ export function quickReplies(input, vars) {
   // What the list says when it shows none: said again to screen readers when a reply is held back.
   let said = "";
   // On a narrow reply box only the icon shows, so the actions and Send fit on one row.
-  const button = h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Quick replies"), "aria-haspopup": "listbox", "aria-expanded": "false", title: tx("Or type / at the start of the reply") }, icon("actions"), h("span", { class: "ib-tool-text", text: tx("Quick replies") }));
+  const button = h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Quick replies"), "aria-haspopup": "listbox", "aria-expanded": "false", title: `${tx("Quick replies")}\n${tx("Or type / at the start of the reply")}` }, icon("actions"), h("span", { class: "ib-tool-text", text: tx("Quick replies") }));
 
   const select = (i) => {
     at = Math.max(0, Math.min(shown.length - 1, i));

@@ -1729,6 +1729,107 @@ export const channelProvider = (sql: Tx, table = "c") =>
       teamColumn(table),
   );
 
+/** SQL: whether message `m` answers the visitor, the assistant or a person: complete, and not the greeting a take-over sends by itself. */
+export const ANSWER = `(m.role = 'assistant' AND m.status = 'complete' AND NOT EXISTS (SELECT 1 FROM takeover_greetings g WHERE g.message_id = m.id))`;
+/** The same, by a person of the team. */
+export const TEAM_ANSWER = `(m.author_name IS NOT NULL AND ${ANSWER})`;
+
+/**
+ * SQL: since when the visitor of conversation `table` has waited for an answer while a person handles it; null: nothing waits.
+ * The earlier of
+ * - the request (`q.asked`), until the team answers it. A move and a return to the queue write handoff_asked_at anew: the
+ *   wait goes on as it was then (WAIT_KEPT). One closed asks nothing any more, nor one handed back or whose wait ran out
+ *   once the assistant answered the visitor afterwards: whoever joins then starts afresh. Until when, `q.closed`, is
+ *   written as somebody joins (takeOver), so an answer of the assistant's that crosses it ends nothing.
+ * - the visitor's oldest message after the last answer of anybody (`l`), since the request or the close.
+ */
+const waitsSince = (table: string) => `
+  CASE WHEN ${table}.mode = 'human' THEN (
+    SELECT LEAST(
+      CASE WHEN q.asked IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ${table}.id AND m.created_at >= q.asked AND ${TEAM_ANSWER})
+      THEN CASE WHEN q.moved = q.asked THEN q.waited ELSE q.asked END END,
+      (SELECT min(m.created_at) FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'user' AND m.created_at > GREATEST(CASE WHEN q.asked IS NOT NULL THEN ${table}.handoff_at END, q.closed, l.at)))
+    FROM (SELECT k.closed, k.moved, k.waited, CASE WHEN k.asked > k.closed THEN k.asked END AS asked
+      FROM (SELECT coalesce(max(rn.closed_at), '-infinity') AS closed, max(rn.moved_at) AS moved, max(rn.waits_since) AS waited,
+        CASE WHEN ${table}.handoff_asked_at >= ${table}.handoff_at THEN ${table}.handoff_asked_at WHEN ${table}.handoff_notified_at IS NOT NULL THEN ${table}.handoff_at END AS asked
+        FROM request_numbers rn WHERE rn.conversation_id = ${table}.id) k) q
+    LEFT JOIN LATERAL (SELECT m.created_at AS at FROM messages m WHERE m.conversation_id = ${table}.id AND ${ANSWER} ORDER BY m.created_at DESC LIMIT 1) l ON true
+  ) END`;
+
+/**
+ * SQL, the SET of request_numbers beside conversation `c` as it is before a move or a return takes it from whoever has it
+ * (handoff_asked_at becomes now()): the visitor goes on waiting since when they did, or waits from now.
+ */
+export const WAIT_KEPT = `moved_at = now(), waits_since = coalesce(${waitsSince("c")}, now())`;
+
+/** SQL, after FROM: the event by which a colleague passed the request on conversation `table` to who has it now. */
+const passedEvent = (table: string) =>
+  `team_events e WHERE e.tenant_id = ${table}.tenant_id AND e.conversation_id = ${table}.id AND e.created_at = ${table}.assigned_at AND e.kind = 'passed' AND e.to_user_id = ${table}.assignee_id`;
+/** SQL: whether who has the request opened it since they have it, or answered. */
+const openedSince = (table: string) => `(
+      EXISTS (SELECT 1 FROM operator_reads o WHERE o.user_id = ${table}.assignee_id AND o.conversation_id = ${table}.id AND o.read_at >= date_trunc('milliseconds', ${table}.assigned_at))
+      OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'assistant' AND m.author_name IS NOT NULL AND m.created_at > ${table}.assigned_at))`;
+/** SQL: the request on conversation `table` was passed to who has it by a colleague, and they have not opened it yet. */
+export const notOpenedYet = (table: string) =>
+  `${table}.mode = 'human' AND ${table}.assignee_id IS NOT NULL AND EXISTS (SELECT 1 FROM ${passedEvent(table)}) AND NOT ${openedSince(table)}`;
+
+/**
+ * What the team sees of a request on conversation `table`: its number (request_number), since when the visitor has waited
+ * for an answer while a person handles it (unanswered_since; null: nothing waits), and, when a colleague passed it to that
+ * person, who did and whether they opened it or answered since (passed); and the whole name of who handles it, only where
+ * a colleague goes by the name visitors see (assignee_account): two called Marco. Never read for visitors.
+ * The greeting a take-over sends by itself answers nothing.
+ */
+export const requestColumns = (table: string) => `
+  (SELECT rn.number FROM request_numbers rn WHERE rn.conversation_id = ${table}.id) AS request_number,
+  ${waitsSince(table)} AS unanswered_since,
+  CASE WHEN ${table}.mode = 'human' AND ${table}.assignee_id IS NOT NULL THEN (
+    SELECT json_build_object('by', e.actor_name, 'opened', ${openedSince(table)}) FROM ${passedEvent(table)} LIMIT 1
+  ) END AS passed,
+  CASE WHEN ${table}.mode = 'human' THEN (
+    SELECT u.name FROM console_users u WHERE u.tenant_id = ${table}.tenant_id AND u.id = ${table}.assignee_id AND EXISTS (
+      SELECT 1 FROM console_users o WHERE o.tenant_id = u.tenant_id AND o.id <> u.id AND NOT o.disabled
+        AND strpos(' ' || lower(coalesce(nullif(btrim(o.public_name), ''), o.name)) || ' ', ' ' || lower(btrim(${table}.assignee_name)) || ' ') > 0)
+  ) END AS assignee_account`;
+
+/** A request's number in its organization (migration 109); null: no request yet. */
+export async function requestNumberOf(sql: Tx, conversationId: string): Promise<number | null> {
+  const [r] = await sql<{ number: number }[]>`SELECT number FROM request_numbers WHERE conversation_id = ${conversationId}`;
+  return r?.number ?? null;
+}
+
+/** Whether a note names console user `me` that their console has not shown them yet, as mentioned; null: nobody. */
+export const mentionedColumn = (sql: Tx, me: string | null | undefined, table = "c") =>
+  me
+    ? sql`EXISTS (
+        SELECT 1 FROM note_mentions nm JOIN conversation_notes cn ON cn.tenant_id = nm.tenant_id AND cn.id = nm.note_id
+        LEFT JOIN operator_reads o ON o.user_id = nm.user_id AND o.conversation_id = cn.conversation_id
+        WHERE nm.tenant_id = ${sql.unsafe(table)}.tenant_id AND nm.user_id = ${me} AND cn.conversation_id = ${sql.unsafe(table)}.id
+          AND (o.read_at IS NULL OR o.read_at < date_trunc('milliseconds', cn.created_at))) AS mentioned`
+    : sql`false AS mentioned`;
+
+/**
+ * Whether the visitor of a request that console user `me` handles wrote something their console has not shown them yet,
+ * as unread. Of what others have read nothing is said.
+ */
+export const unreadColumn = (sql: Tx, me: string | null | undefined) =>
+  me
+    ? sql`(c.mode = 'human' AND c.assignee_id = ${me} AND EXISTS (
+        SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user' AND date_trunc('milliseconds', m.created_at) > coalesce(
+          (SELECT o.read_at FROM operator_reads o WHERE o.user_id = ${me} AND o.conversation_id = c.id), '-infinity'))) AS unread`
+    : sql`false AS unread`;
+
+/** The columns of requestColumns, mentionedColumn and unreadColumn, absent where not read. */
+export type RequestColumns = {
+  request_number?: number | null;
+  unanswered_since?: Date | null;
+  passed?: { by: string | null; opened: boolean } | null;
+  assignee_account?: string | null;
+  mentioned?: boolean;
+  unread?: boolean;
+};
+
 type ChannelColumns = { channel_provider?: string | null; channel_person?: { name: string | null; address: string } | null };
 
 /**
@@ -1746,7 +1847,7 @@ export const assignmentOf = (r: Pick<ConversationRow, "mode" | "assignee_id" | "
  * `contact`: with the person's name and address on a channel and the contact a visitor left (1.0.54), for those who may
  * reply to visitors; the others see neither.
  */
-export const toAdminConversation = (r: ConversationRow & { message_count?: string | number } & ChannelColumns, contact = false): AdminConversation => ({
+export const toAdminConversation = (r: ConversationRow & { message_count?: string | number } & ChannelColumns & RequestColumns, contact = false): AdminConversation => ({
   id: r.id,
   assistantId: r.assistant_id,
   widgetId: r.widget_id,
@@ -1768,7 +1869,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffAskedAt: isoOrNull(askedAt(r)),
   handoffNotifiedAt: isoOrNull(r.handoff_notified_at ?? null),
   mode: r.mode,
-  assignee: r.mode === "human" ? { id: r.assignee_id, name: r.assignee_name ?? "" } : null,
+  assignee: r.mode === "human" ? { id: r.assignee_id, name: r.assignee_name ?? "", ...(r.assignee_account ? { fullName: r.assignee_account } : {}) } : null,
   assignment: assignmentOf(r),
   privacyAcknowledgedAt: isoOrNull(r.privacy_ack_at ?? null),
   channel:
@@ -1778,6 +1879,10 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   ...(r.team !== undefined ? { team: r.team } : {}),
   // Its group's history, also once the group (or every group) is deleted: only when there is one.
   ...(r.team_history ? { hasTeamHistory: true } : {}),
+  ...(r.request_number !== undefined ? { requestNumber: r.request_number, unansweredSince: isoOrNull(r.unanswered_since ?? null) } : {}),
+  ...(r.passed && r.assigned_at ? { passed: { at: iso(r.assigned_at), by: r.passed.by, opened: r.passed.opened } } : {}),
+  ...(r.mentioned ? { mentioned: true as const } : {}),
+  ...(r.unread ? { unread: true as const } : {}),
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -1798,6 +1903,8 @@ export interface ConversationFilter {
   scope?: string[] | null | undefined;
   /** With the person's name and address on a channel and the contact a visitor left (toAdminConversation). */
   contact?: boolean | undefined;
+  /** The console user who reads the list: marks the requests where a note names them and those of theirs with something they have not read. */
+  me?: string | null | undefined;
   /**
    * Only requests of these groups (1.0.55), and with `none` those of the general queue too. With `caller` (1.0.56, the
    * groups are the caller's) also what the caller must not miss: the requests they handle, whatever the group, and those
@@ -1811,6 +1918,12 @@ export const DEFAULT_STALE_HOURS = 24;
 export async function staleHours(sql: Tx, tenantId: string): Promise<number> {
   const [t] = await sql<{ inbox_stale_hours: number | null }[]>`SELECT inbox_stale_hours FROM tenants WHERE id = ${tenantId}`;
   return t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS;
+}
+
+/** A request's number as people write it: 128, #128, n. 128, n° 128, № 128; null: something else. */
+export function numberSearched(q: string): number | null {
+  const m = /^(?:#|№|n[.°º]?|nr\.?|no\.?)?\s*(\d{1,9})$/i.exec(q.trim());
+  return m ? Number(m[1]) : null;
 }
 
 /** `%…%` for ILIKE, the pattern characters taken literally. */
@@ -1846,12 +1959,14 @@ const inTeams = (sql: Tx, tenantId: string, f: NonNullable<ConversationFilter["t
 /** The filters other than the inbox state, shared by the list and the counts. Every column is of `c`. */
 export function conversationWhere(sql: Tx, tenantId: string, f: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">) {
   const q = f.q?.trim();
+  const number = q ? numberSearched(q) : null;
   return sql`
     ${siteScope(sql, f.scope)}
     ${f.widgetId ? sql`AND c.widget_id = ${f.widgetId}` : sql``}
     ${f.assistantId ? sql`AND c.assistant_id = ${f.assistantId}` : sql``}
     ${f.teams ? inTeams(sql, tenantId, f.teams) : sql``}
-    ${q ? sql`AND (c.title ILIKE ${contains(q)} OR c.handoff_reason ILIKE ${contains(q)} OR c.subject_id ILIKE ${contains(q)} OR c.id = ${q})` : sql``}`;
+    ${q ? sql`AND (c.title ILIKE ${contains(q)} OR c.handoff_reason ILIKE ${contains(q)} OR c.subject_id ILIKE ${contains(q)} OR c.id = ${q}
+      ${number === null ? sql`` : sql`OR c.id = (SELECT rn.conversation_id FROM request_numbers rn WHERE rn.tenant_id = ${tenantId} AND rn.number = ${number})`})` : sql``}`;
 }
 
 /** One page of the console's conversations, and the cursor of the next one (null on the last). */
@@ -1879,7 +1994,8 @@ export async function adminListConversations(
         ? sql`AND ${sql.unsafe(QUEUED_SINCE)} < now() - make_interval(hours => ${hours})`
         : sql`AND ${sql.unsafe(QUEUED_SINCE)} >= now() - make_interval(hours => ${hours})`;
   const rows = await sql<(ConversationRow & { message_count: string })[]>`
-    SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count, ${waitExpiry(sql, "c")}, ${channelProvider(sql, "c")}, ${pageAt(sql, time)}
+    SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count, ${waitExpiry(sql, "c")}, ${channelProvider(sql, "c")},
+      ${sql.unsafe(requestColumns("c"))}, ${mentionedColumn(sql, filter.me)}, ${unreadColumn(sql, filter.me)}, ${pageAt(sql, time)}
     FROM conversations c
     WHERE c.tenant_id = ${tenantId}
       ${page}

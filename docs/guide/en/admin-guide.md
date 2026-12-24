@@ -545,6 +545,8 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 A request that ends without a person leaves **Waiting** and is listed under **Resolved**, marked **Nobody joined in time** (the **Maximum wait** passed) or **Cancelled by the person**, with how long the person waited. On a website's chat a reply still reaches the person while their chat is open, and the reply box says so; on a messaging channel the reply goes out on that channel, as the line above the reply box says.
 
+When several people answer, every request has a number, the same for everybody, and whoever has one can pass it to a colleague with a note, also when you have set up no groups. Colleagues can also write each other **internal notes** beside a conversation, which the visitor and the assistant never read. See [Among colleagues](operator-guide.md#among-colleagues-passing-a-request-and-writing-to-each-other) in the operator guide and, for data access requests, [Privacy and data](privacy-and-data.md).
+
 ### Operator hours
 
 **Operator hours** (under **Activity**) says when people of your organization answer requests for a person, for every assistant with human handoff on. With **At any time** (the default) every request is accepted, as before. With **On a weekly schedule**:
@@ -560,7 +562,7 @@ At the bottom of **Operator hours**, **E-mail to the office** tells your office'
 
 - **Addresses (optional)**: one per line, up to ten (the office's mailbox, for example). Empty: no e-mail.
 - An e-mail goes when someone has waited 30 seconds and nobody who may answer it on its site is online and available (the console open and **Available** on; the rule of the alerts: someone who may answer only on another site does not count), and when someone leaves a contact, even with someone online.
-- **Reminder if nobody takes the request**: one more e-mail, once, if the request still waits (by default 15 minutes after the wait started; from 5 minutes to 4 hours, or **No reminder**). Not for requests left outside hours.
+- **Reminder if nobody takes the request**: one more e-mail, once, if the request still waits (by default 15 minutes after the wait started; from 5 minutes to 4 hours, or **No reminder**). Not for requests left outside hours. The same time holds for a request passed to a colleague who does not open it: whoever passed it and those who may answer get an alert, no e-mail.
 - Requests close together come in one e-mail, at most one every 2 minutes. A request taken, closed, handed back or cancelled before its e-mail sends none. Requests already waiting when you enter the first address are not mailed about.
 - The e-mail names the channel, the time and a link to the request in the Inbox. It **never** holds what the person wrote or their details, not even the contact they left: those are read in the console only. It is in the language of the console's other e-mails.
 - **Send a test e-mail** sends one to the saved addresses.
@@ -677,7 +679,7 @@ Only an **Owner** sends the link to an Owner or Admin: when an Admin invites one
 ### Manage people
 
 1. To change a role, pick it in the person's row: it applies at once and ends their open sessions. Someone promoted to Owner or Admin without two-step verification may postpone it for 7 days (**Later (due by …)**), then must set it up. If their password came from an Admin's link, it is cleared with their two-step verification: send them a new link.
-2. **Disable** blocks access for a while (a long absence); **Enable** gives it back. **Remove** deletes the account; their past replies stay in the conversations.
+2. **Disable** blocks access for a while (a long absence); **Enable** gives it back. **Remove** deletes the account; their past replies stay in the conversations. The requests the person was handling go back to **Waiting** by themselves within half a minute, in their group's queue, and those who may answer are alerted; so they do when the new role does not answer visitors, or when you take the request's site away from them.
 3. **Send set-password link** (when the server cannot send e-mail: **New link**, asked first, for someone without a password yet, **New password** for someone who has one): a new password for someone who cannot use **Forgot password?**, or a new invitation. A link for someone who already has a password lasts 30 minutes. A new link ends the older ones.
 4. **Reset verification**: for someone who lost their phone or passkey and has no recovery code left. It asks first; their authenticator app, passkeys and recovery codes are removed and they are signed out; an Owner or Admin sets up two-step verification again at the next sign-in. The person gets an e-mail.
 5. **Unlock** appears when the row shows **sign-in held** (many wrong passwords or codes). It lets the person's attempts through again at once; otherwise the hold ends by itself after 15 minutes (longer after repeated wrong codes).

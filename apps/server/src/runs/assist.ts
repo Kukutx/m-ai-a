@@ -892,12 +892,12 @@ export async function suggestFollowUps(
 /** A short summary of a conversation for human agents (handoff), in the conversation's language. */
 export async function summarizeForHandoff(
   models: ModelRegistry,
-  p: { alias: string; transcript: { role: string; content: string }[]; reason: string | null; language: Language; beforeFailover?: () => Promise<void> },
+  p: { alias: string; transcript: { role: string; content: string; author_name?: string | null }[]; reason: string | null; language: Language; beforeFailover?: () => Promise<void> },
 ): Promise<string | null> {
   if (!p.transcript.length) return null;
   const text = p.transcript
     .slice(-20)
-    .map((t) => `${t.role === "user" ? "Visitor" : "Assistant"}: ${clip(t.content.replace(/\s+/g, " "), 800)}`)
+    .map((t) => `${t.role === "user" ? "Visitor" : t.author_name ? "Team" : "Assistant"}: ${clip(t.content.replace(/\s+/g, " "), 800)}`)
     .join("\n");
   return models.complete(p.alias, {
     system:
