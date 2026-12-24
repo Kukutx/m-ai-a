@@ -534,6 +534,12 @@ describe("what a page's citation stands for", () => {
     return deterministicChecks({ ...base, expected_sources: expected }, result).find((c) => c.name === "sources")!;
   };
 
+  it("lets an evaluation that expects a PDF find it, whatever the page cited", () => {
+    const pdf: SourcePassage[] = [{ index: 1, documentId: "reg", title: "Regolamento", url: "https://comune.example/regolamento.pdf", heading: "Page 3", content: "Il servizio è gratuito." }];
+    expect(mustCite("È gratuito [1].", pdf, ["https://comune.example/regolamento.pdf"]).passed).toBe(true);
+    expect(mustCite("È gratuito [1].", pdf, ["https://comune.example/altro.pdf"]).passed).toBe(false);
+  });
+
   it("lets an evaluation find each section and each source a page's citation stands for, as before pages were merged", () => {
     expect(mustCite("Costa 22,21 euro [2].", card, ["Costi e tempi"]).passed).toBe(true);
     // The page's citation is the first section's, with the page's title; the second section is cited all the same.
@@ -608,6 +614,16 @@ describe("pages of a PDF", () => {
     // Uploaded, without an address: the same by the document.
     const file = regolamento.slice(0, 4).map((s) => ({ ...s, url: null }));
     expect(citedAnswer("Ricorso [2]. Gratuito [1]; modulo [4], [3].", file).text).toBe("Ricorso [2]. Gratuito [1]; modulo [1].");
+  });
+
+  it("opens the PDF at the page cited", () => {
+    const r = citedAnswer("Gratuito [1]. Ricorso [2]. Modulo [4]. Scheda [5].", regolamento);
+    expect(r.citations.map((c) => c.url)).toEqual([`${PDF}#page=3`, `${PDF}#page=47`, PDF]);
+    // Under a section of the page too; not over a fragment the address has, nor for a file without an address.
+    expect(toCitation(regolamento[3]!).url).toBe(`${PDF}#page=3`);
+    expect(toCitation({ ...regolamento[0]!, url: `${PDF}#nameddest=art2` }).url).toBe(`${PDF}#nameddest=art2`);
+    expect(toCitation({ ...regolamento[0]!, url: null }).url).toBeNull();
+    expect(toCitation(card[0]!).url).toBe(PAGE);
   });
 
   it("keeps the pages of a PDF read by the knowledge reader apart", async () => {

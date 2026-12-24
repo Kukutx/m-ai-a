@@ -20,7 +20,7 @@ import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onCh
 import { INBOX_LAST, quickReplies } from "./replies.js";
 import { mailReplyButton, mailReplyMark } from "./inboxMailReply.js";
 import { onIdentityChange } from "../lib/session.js";
-import { filterPanel } from "../lib/filters.js";
+import { filterPanel, onTyped } from "../lib/filters.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
 import { loadMarkdown } from "../lib/markdown.js";
 import { followEvents } from "../lib/follow.js";
@@ -1090,19 +1090,30 @@ export async function inbox(main) {
   let searched = !!focusNext?.typing;
   search.addEventListener("focus", () => (searched = true));
   let typing;
+  /** What narrows the list in the address now: ahead of this page while the next one is read. */
+  const asked = () => {
+    if (!location.hash.startsWith("#/inbox")) return { q };
+    const p = new URLSearchParams(location.hash.split("?")[1] ?? "");
+    return { tab: p.get("tab") ?? "waiting", site: p.get("site") ?? "", assistant: p.get("assistant") ?? "", q: p.get("q") ?? "", team: teamShown(p) };
+  };
+  /** The list with `change`, on top of what was chosen and typed before it. */
+  const narrowTo = (change) => {
+    clearTimeout(typing);
+    search.dataset.asked = search.value;
+    go({ ...asked(), q: search.value.trim(), ...change, c: null });
+  };
   const find = () => {
     clearTimeout(typing);
-    if (search.value.trim() === q) return;
+    if (search.value.trim() === asked().q) return;
     // What is typed while the list is read goes on in the page drawn with it, with the cursor.
     wantControl((box) => box.querySelector(".ib-search"), search);
-    go({ q: search.value.trim(), c: null });
+    narrowTo({});
   };
   const findSoon = () => {
     clearTimeout(typing);
     typing = setTimeout(() => search.isConnected && find(), 400);
   };
-  search.addEventListener("input", findSoon);
-  search.addEventListener("keydown", (e) => e.key === "Enter" && find());
+  onTyped(search, { soon: findSoon, now: find, stop: () => clearTimeout(typing) });
   const saveName = h("input", { placeholder: tx("Name of the view"), maxlength: 40, "aria-label": tx("Name of the view") });
   const saveView = h(
     "form",
@@ -1134,13 +1145,13 @@ export async function inbox(main) {
     { class: "filters ib-filters", hidden: !filtersOpen },
     ...sourceSelects(src, { site, assistant }, (change) => choose(change), { channels: true }),
     filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Save as a view"), onclick: () => ((saveView.hidden = false), saveName.focus()) }) : null,
-    filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => (wantControl((box) => box.querySelector(".ib-filters-btn")), go({ site: "", assistant: "", q: "", c: null })) }) : null,
+    filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => (wantControl((box) => box.querySelector(".ib-filters-btn")), (search.value = ""), narrowTo({ site: "", assistant: "" })) }) : null,
     saveView,
   );
   const choose = (change) => {
     const at = [...filters.querySelectorAll("select")].indexOf(document.activeElement);
     wantControl((box) => box.querySelectorAll(".ib-filters select")[at] ?? box.querySelector(".ib-filters-btn"));
-    go({ ...change, c: null });
+    narrowTo(change);
   };
   const filterCount = [site, assistant].filter(Boolean).length;
   const filtersControl = filterPanel(filters, { count: filterCount, open: filtersOpen, onShow: (open) => (filtersOpen = open), cls: "ib-filters-btn" });
@@ -1155,7 +1166,7 @@ export async function inbox(main) {
       "span",
       { class: "ib-chip", title: tip },
       h("span", { dir: "auto", text }),
-      h("button", { type: "button", class: "ib-chip-x", title: remove, "aria-label": remove, text: "×", onclick: () => ("team" in change && keepTeam(change.team), wantControl((box) => box.querySelector(".ib-chip-x, .ib-views-btn") ?? box.querySelector(".ib-view.current")), go({ ...change, c: null })) }),
+      h("button", { type: "button", class: "ib-chip-x", title: remove, "aria-label": remove, text: "×", onclick: () => ("team" in change && keepTeam(change.team), wantControl((box) => box.querySelector(".ib-chip-x, .ib-views-btn") ?? box.querySelector(".ib-view.current")), narrowTo(change)) }),
     );
   const siteTitle = siteName.get(site) ?? site;
   const chips = present([
@@ -1303,7 +1314,8 @@ export async function inbox(main) {
       const from = wanted.typing;
       if (!to || (from && lastFocused !== from)) return;
       to.focus({ preventScroll: true });
-      if (!from) return;
+      // Nothing typed since, and the address has other words (Back while the list was read): those.
+      if (!from || (from.value === from.dataset.asked && from.value.trim() !== q)) return;
       to.value = from.value;
       to.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
       if (to.value.trim() !== q) findSoon();

@@ -1410,7 +1410,7 @@ describe("a person on the team", () => {
     expect(s.chat.messages.filter((m) => m.id === "msg_h")).toHaveLength(1);
     expect(s.chat.messages.at(-1)!.author).toBe("Maria Rossi");
     expect(s.view.unread).toHaveBeenCalledOnce();
-    expect(s.view.announce).toHaveBeenLastCalledWith("Maria Rossi: Good morning, how can I help?");
+    expect(s.view.announce).toHaveBeenLastCalledWith("Maria Rossi: Good morning, how can I help?", true);
     expect(events(s, "message").at(-1)).toEqual({ conversationId: "conv_1", messageId: "msg_h", content: reply.content, citations: [], author: { type: "human", name: "Maria Rossi" } });
 
     // In human mode the visitor's messages go to the person; the echo only gives ours its id.

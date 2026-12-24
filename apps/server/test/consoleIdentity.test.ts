@@ -21,6 +21,8 @@ let typed = false;
 let leaving: { fn: (e: unknown) => void; once: boolean }[] = [];
 /** What this page told the other tabs, by channel. */
 let told: string[] = [];
+/** The channels this page listens on. */
+let hears: { onmessage?: (e: { data: unknown }) => void }[] = [];
 
 /** The browser modules (plain JavaScript, no types). */
 let session: any;
@@ -81,9 +83,12 @@ beforeAll(async () => {
     },
   };
   g.BroadcastChannel = class {
-    constructor(readonly name: string) {}
+    onmessage?: (e: { data: unknown }) => void;
+    constructor(readonly name: string) {
+      hears.push(this);
+    }
     postMessage = (data: unknown) => void told.push(`${this.name}: ${String(data)}`);
-    close = () => {};
+    close = () => void (hears = hears.filter((c) => c !== this));
   };
   g.fetch = (url: string, init: Sent["init"] = {}) =>
     new Promise((resolve, reject) => {
@@ -394,6 +399,30 @@ describe("the keep-alive, when the tab is looked at again", () => {
     await tick();
     await tick();
     expect(gone).toBe(1);
+  });
+
+  it("asks at once when somebody signs out in another tab, and nothing when they sign in or this tab runs on no session", async () => {
+    const word = (data: string) => hears.forEach((c) => c.onmessage?.({ data }));
+    let gone = 0;
+    session.onSessionGone(() => gone++);
+    session.useSession(A);
+    word("in");
+    expect(keepAlive()).toHaveLength(0);
+    word("out");
+    expect(keepAlive()).toHaveLength(1);
+    // Another session's: this one goes on.
+    keepAlive()[0]!.answer({ status: 204 });
+    await tick();
+    await tick();
+    expect(gone).toBe(0);
+    word("out");
+    keepAlive()[1]!.answer({ status: 401, body: { error: { code: "unauthorized", details: { reason: "session_ended" } } } });
+    await tick();
+    await tick();
+    expect(gone).toBe(1);
+    session.useSession(null);
+    word("out");
+    expect(keepAlive()).toHaveLength(2);
   });
 
   it("finds someone else's session: the page forgets and loads afresh; the same person's goes on with the new one", async () => {

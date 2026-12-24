@@ -10,7 +10,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import { withConsoleTheme, withConsoleVersion } from "../src/http/consolePage.js";
 import type { Services } from "../src/http/env.js";
-import { forgetConsoleTheme, pageTheme } from "../src/lib/consoleTheme.js";
+import { forgetConsoleTheme, pageTheme, THEME_WAIT_MS } from "../src/lib/consoleTheme.js";
 import { createLogger } from "../src/lib/log.js";
 import { PLATFORM_OPERATOR } from "../src/lib/instanceSettings.js";
 import { signInPageFor, type StoredSignInPage } from "../src/lib/signInPage.js";
@@ -228,6 +228,36 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     expect(await pageTheme(sql)).toBe("institutional");
     await admin("PATCH", "/settings/console-theme", { name: null });
     forgetConsoleTheme();
+  });
+
+  it("opens the console's page while the database does not answer, in the theme last read", async () => {
+    await admin("PATCH", "/settings/console-theme", { name: "institutional" });
+    expect(await pageTheme(sql)).toBe("institutional");
+    forgetConsoleTheme();
+    // Whoever holds the table keeps every read of the theme waiting.
+    const holder = createSql(DB!, 1);
+    let release = () => {};
+    const free = new Promise<void>((r) => (release = r));
+    let held = () => {};
+    const locked = new Promise<void>((r) => (held = r));
+    const lock = holder.begin(async (tx) => {
+      await tx`LOCK TABLE instance_settings IN ACCESS EXCLUSIVE MODE`;
+      held();
+      await free;
+    });
+    try {
+      await locked;
+      const page = await Promise.race([pages.request("/admin/"), new Promise<null>((r) => setTimeout(() => r(null), THEME_WAIT_MS + 5_000))]);
+      expect(page?.status).toBe(200);
+      expect(await page!.text()).toContain('data-console-theme="institutional"');
+    } finally {
+      release();
+      await lock;
+      await holder.end();
+    }
+    await admin("PATCH", "/settings/console-theme", { name: null });
+    forgetConsoleTheme();
+    expect(await pageTheme(sql)).toBe("m-ai-a");
   });
 
   it("lets owners and admins read and change them, no other role", async () => {

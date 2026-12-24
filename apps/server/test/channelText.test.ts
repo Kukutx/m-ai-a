@@ -80,6 +80,36 @@ describe("channel text", () => {
     expect(htmlToPlain("&lt;script&gt;x&lt;/script&gt; 1 < 2")).toBe("<script>x</script> 1 < 2");
   });
 
+  it("reads one sign inside the other, and leaves the stars that are none (1.0.59)", () => {
+    for (const [from, stars, html] of [
+      ["Serve ***subito*** la carta.", "Serve *_subito_* la carta.", "Serve <b><i>subito</i></b> la carta."],
+      ["Serve **la carta *vera***.", "Serve *la carta _vera_*.", "Serve <b>la carta <i>vera</i></b>."],
+      ["Serve **la *carta* nuova** e *la **mia** carta*.", "Serve *la _carta_ nuova* e _la *mia* carta_.", "Serve <b>la <i>carta</i> nuova</b> e <i>la <b>mia</b> carta</i>."],
+      ["### Orari *estivi*", "*Orari _estivi_*", "<b>Orari <i>estivi</i></b>"],
+    ]) {
+      expect(toChannelText(from!, "stars")).toBe(stars);
+      expect(toChannelText(from!, "html")).toBe(html);
+      expect(toChannelText(from!, "plain")).not.toContain("*");
+    }
+    for (const same of ["22 €*, 30 €* e 40 €** (IVA inclusa).", "Campi (*) obbligatori, (*) anche qui.", "Con (**) no, con (**) nemmeno.", "Cerca *.pdf o *.docx.", "5 * 3 e 2*3 metri"])
+      for (const markup of ["stars", "html", "plain"] as const) expect(toChannelText(same, markup)).toBe(same);
+    expect(toChannelText('Vedi [la pagina](https://example.com/a "Titolo") e ![foto](https://example.com/b.png).', "stars")).toBe(
+      "Vedi la pagina (https://example.com/a) e foto (https://example.com/b.png).",
+    );
+    const long = `${"**a *b ".repeat(3000)}\n${"*a ".repeat(3000)}`;
+    const from = process.cpuUsage().user;
+    toChannelText(long, "html");
+    expect((process.cpuUsage().user - from) / 1000).toBeLessThan(2000);
+  });
+
+  it("turns a table with short dashes, or without bars at its sides, into lines too (1.0.59)", () => {
+    const lines = "Orari:\n• Giorno: Lunedì · Ore: 9:00\n• Giorno: Martedì · Ore: 10:00";
+    expect(toChannelText("Orari:\n| Giorno | Ore |\n| :-: | --- |\n| Lunedì | 9:00 |\n| Martedì | 10:00 |", "plain")).toBe(lines);
+    expect(toChannelText("Orari:\nGiorno | Ore\n---|---\nLunedì | 9:00\nMartedì | 10:00", "plain")).toBe(lines);
+    // No line of dashes: words with a bar in them.
+    expect(toChannelText("Lunedì | Martedì\n- sempre", "plain")).toBe("Lunedì | Martedì\n• sempre");
+  });
+
   it("turns tables into lines", () => {
     const table = "| Office | Hours |\n|---|---|\n| Registry | 9–12 |\n| Library | 14–18 |";
     expect(toChannelText(table, "plain")).toBe("• Office: Registry · Hours: 9–12\n• Office: Library · Hours: 14–18");

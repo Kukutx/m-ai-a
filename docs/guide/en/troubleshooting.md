@@ -142,7 +142,7 @@ On an address that is not allowed, `MAiA.open()` and the site's own chat buttons
 
 ### The chat covers the cookie banner, or a menu covers the chat
 
-**Widgets → Edit → Stacking order (z-index)**: a value lower than the cookie banner's and higher than the site's fixed header. If the button overlaps other floating buttons, use **Distance from the side** and **Distance from the bottom**.
+**Widgets → Edit → Stacking order (z-index)**: a value lower than the cookie banner's and higher than the site's fixed header. If the button overlaps other floating buttons, use **From the side** and **From the bottom**.
 
 ## Quality tests
 
