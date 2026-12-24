@@ -349,8 +349,10 @@ The list shows **Source**, **Access** (who can read it), **Status** (**ready**, 
 ### Upload files
 
 1. **Add knowledge**, type **Manual / API push**, **Add**.
-2. On its row, **Upload files**, choose the files, drag them onto the page or paste them, **Upload**. Each file shows "saved", "unchanged" or an error.
+2. On its row, **Upload files**, choose the files, **Upload**. Each file shows "saved", "unchanged" or an error.
 3. A file with the same name replaces the earlier version. Scanned PDFs must go through text recognition (OCR) first. Uploaded files exist only in the assistant's database: keep the originals.
+
+While the upload window is open, files can also be dragged anywhere onto the page or pasted, with the same limits. Before you press **Upload** the list shows the files chosen: the × beside each takes it away.
 
 ### Check what was read
 

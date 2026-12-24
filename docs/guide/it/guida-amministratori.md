@@ -349,8 +349,10 @@ L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta*
 ### Caricare file
 
 1. **Aggiungi una fonte**, tipo **Testi aggiunti a mano o da un altro sistema**, **Aggiungi**.
-2. Sulla riga della fonte premi **Carica file**, scegli i file, trascinali nella pagina o incollali, e premi **Carica**. Per ogni file compare «salvato», «invariato» oppure un errore.
+2. Sulla riga della fonte premi **Carica file**, scegli i file e premi **Carica**. Per ogni file compare «salvato», «invariato» oppure un errore.
 3. Un file con lo stesso nome sostituisce la versione precedente. I PDF scansionati vanno prima elaborati con il riconoscimento del testo (OCR). I file caricati esistono solo nel database dell'assistente: conserva gli originali.
+
+Mentre la finestra di caricamento è aperta, i file si possono anche trascinare in qualsiasi punto della pagina o incollare, con gli stessi limiti. Prima di premere **Carica** l'elenco mostra i file scelti: la × accanto a ciascuno lo toglie.
 
 ### Controllare che cosa è stato letto
 
