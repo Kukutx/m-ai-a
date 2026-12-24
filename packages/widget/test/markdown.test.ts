@@ -591,7 +591,7 @@ describe("an answer still being written (1.0.59)", () => {
       for (let i = 1; i <= text.length; i++) {
         const div = shown(begun(text.slice(0, i), stopped));
         const at = JSON.stringify(text.slice(Math.max(0, i - 20), i));
-        expect(div.textContent!.replace("5 * 3", "").replace(/5 \*?$/, ""), at).not.toMatch(/[*`#|[\]>]|https?:|^\s*[-\d]\s*$/);
+        expect(div.textContent!.replace("5 * 3", "").replace(/5 \*? ?$/, ""), at).not.toMatch(/[*`#|[\]>]|https?:|^\s*[-\d]\s*$/);
         for (const e of div.querySelectorAll("li, strong, em, h3, h4, a")) expect(e.textContent!.trim(), at).not.toBe("");
       }
   });

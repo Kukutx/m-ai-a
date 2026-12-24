@@ -429,7 +429,7 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 309 KB (2026-12-24, 1.0.59; measured 315,838 B, was 325,626 before), lowered so the saving is not used up unseen: `?.`
 // kept as written, as in the loader (see `chains`), 10,178 B less. 390 B more: a proxy's 404 told from the API's own, what
 // another tab asked before a person wrote, a text with many masked addresses compared at once.
-// App 312 KB (2026-12-24, 1.0.59; measured 319,076 B, was 315,818). 3,258 B: an answer being written or stopped without its
+// App 312 KB (2026-12-24, 1.0.59; measured 319,373 B, was 315,818). 3,555 B: an answer being written or stopped without its
 // Markdown signs (begun in markdown.ts), an answered offer and its notice in one frame, the header one height with the whole
 // name of who answers.
 const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 312 * 1024, look: 27.5 * 1024 };

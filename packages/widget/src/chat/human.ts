@@ -16,6 +16,9 @@ type Notice = string | [text: string, more: string];
 /** When the visitor last asked for a person, as the server says (1.0.47; older servers: the request's time, or the hand-back's). */
 const askedAt = (c: Conversation) => c.handoffAskedAt ?? c.handoffRequestedAt ?? null;
 
+/** How long the change made by a request sent here waits for that request's answer. */
+const HELD_MS = 1000;
+
 /** An open request kept this long after its last activity (the request, a message, a change) is forgotten; page views do not count. */
 export const HANDOFF_NOTE_MAX_MS = 24 * 3600_000;
 
@@ -285,6 +288,7 @@ export class Human {
     const back = r?.available === false ? Date.parse(r.opensAt ?? "") : NaN;
     if (id) this.saveNote({ ...(n?.c === id ? n : {}), c: id, ...(back ? { o: back } : {}) });
     this.sync();
+    this.release();
   }
 
   /**
@@ -354,15 +358,35 @@ export class Human {
     else if (!on && !this.open) this.unfollow();
   }
 
+  /** A change heard while this page's own request waits for its answer (onEvent), said now. */
+  private held: (() => void) | null = null;
+  private release() {
+    const { held } = this;
+    this.held = null;
+    held?.();
+  }
+
   private onEvent(id: string, e: ConversationEvent) {
     const { chat } = this;
     if (id !== chat.conversationId) return;
     // A message or a change: the open request is active (kept for another day).
     if (this.note()?.c === id) this.keep({}, true);
+    // What came before, first.
+    this.release();
     if (e.type === "conversation.updated") {
-      this.seen++;
-      // Its notice is kept once per event, also when two tabs follow the conversation.
-      this.updated(e.data.conversation, `e${e.id}`);
+      const conv = e.data.conversation;
+      const say = () => {
+        if (id !== chat.conversationId || chat.destroyed) return;
+        this.seen++;
+        // Its notice is kept once per event, also when two tabs follow the conversation.
+        this.updated(conv, `e${e.id}`);
+      };
+      // The wait begun by the request this page is sending: said with that request's answer, which is on its way, so the
+      // card, its notice and the strip change in one step (1.0.59).
+      if (this.requesting && !this.waiting && conv.handoffWaitingSince && conv.mode !== "human") {
+        this.held = say;
+        setTimeout(() => this.held === say && this.release(), HELD_MS);
+      } else say();
       return;
     }
     this.message(id, e.data.message);

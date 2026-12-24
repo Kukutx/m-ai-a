@@ -109,6 +109,9 @@ for (const [where, use, size] of SIZES)
         await talk(panel);
         const id = await w.conversation(page);
         const close = () => w.admin("POST", `/conversations/${id}/release`, { resolve: true });
+        // An answer longer than the panel is read from its start: to the end, as a visitor who read it.
+        await panel.locator(".ga-body").evaluate((b) => (b.scrollTop = b.scrollHeight));
+        await page.waitForTimeout(600);
         await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
         await expect(panel.locator(".ga-msg-person")).toBeInViewport();
         await close();
@@ -250,7 +253,7 @@ test("the menu's words start on one line", async ({ page, request }) => {
   w = await handoffWidget(request);
   const { panel } = await openChat(page, w.widget.id);
   await talk(panel);
-  await panel.locator(".ga-menu-btn").click();
+  await panel.locator("[aria-haspopup=menu]").click();
   const starts = await panel.locator(".ga-menu-item:visible").evaluateAll((items) =>
     items.map((i) => {
       const words = [...i.querySelectorAll("*"), i].flatMap((e) => [...e.childNodes]).find((n) => n.nodeType === 3 && n.data.trim());
