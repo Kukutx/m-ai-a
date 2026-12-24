@@ -165,12 +165,10 @@ const timers = [
     });
     if (n) log.info({ deleted: n }, "retention: conversations deleted");
   }),
-  // Streamed text pieces of answers that ended over an hour ago (the messages keep the text), and what the page or the
-  // visitor answered to a run that no longer needs it.
-  maintenance("run-event-compaction", 3600_000, async (db) => {
-    await emptyUsedAnswers(db);
-    await compactRunEvents(db);
-  }),
+  // Streamed text pieces of answers that ended over an hour ago (the messages keep the text).
+  maintenance("run-event-compaction", 3600_000, (db) => compactRunEvents(db)),
+  // What the page or the visitor answered to a run that no longer needs it.
+  maintenance("used-answers", 3600_000, (db) => emptyUsedAnswers(db)),
   maintenance("audit-purge", 6 * 3600_000, (db) => purgeAudit(db, cfg.AUDIT_RETENTION_DAYS)),
   // Weekly insights digests (tenants with weeklyDigest); it takes its own lock.
   setInterval(() => void scheduleDigests(sql).catch((err) => log.warn({ err }, "digest scheduler failed")), 15 * 60_000),

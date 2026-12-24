@@ -1,11 +1,12 @@
 /**
- * A tool's `pattern` is checked within a time limit, whoever wrote the tool's schema: an action, an MCP server, the
- * page. A call whose check runs out of time is refused and logged, and the answer goes on. Without a database, then
+ * A tool's schema and arguments are checked within a time limit, whoever wrote the schema: an action, an MCP server,
+ * the page. A call whose check runs out of time is refused and logged, and the answer goes on. Without a database, then
  * against Postgres (TEST_DATABASE_URL; its schema is dropped and recreated) with a scripted model.
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
@@ -14,8 +15,9 @@ import { createSql, type Sql } from "../src/db/pool.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { argumentIssues, validateArguments } from "../src/lib/jsonSchema.js";
+import { argumentIssues, isSupportedSchema, RunChecks, validateArguments } from "../src/lib/jsonSchema.js";
 import { createLogger } from "../src/lib/log.js";
+import { cachedTools, toRemoteTool } from "../src/mcp/client.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
@@ -26,11 +28,14 @@ const ORIGIN = "https://app.example";
 /** With this pattern each further letter of LONG doubles the time of the check: far past the limit on any machine. */
 const SLOW = "^(a+)+$";
 const LONG = `${"a".repeat(28)}!`;
-const REFUSED = "takes too long to check";
+const REFUSED = "take too long to check";
 /** Well above the limits of the checks a test makes, well below the time LONG takes without them. */
 const SOON_MS = 3000;
 
 const code = (pattern: string) => ({ type: "object", properties: { code: { type: "string", pattern } }, required: ["code"] });
+
+/** A short schema that takes far past the limit to read: each level doubles the time. */
+const nested = (depth: number): Record<string, unknown> => (depth === 0 ? { type: "string" } : { type: ["object", "object"], properties: { a: nested(depth - 1) } });
 
 /** What the check says, and that it said it within SOON_MS. */
 const checked = (schema: Record<string, unknown>, input: unknown, onSlow?: () => void) => {
@@ -70,9 +75,157 @@ describe("the check of a tool's arguments", () => {
     expect(checked({ type: "object", patternProperties: { [SLOW]: { type: "string" } } }, { [LONG]: "x" })).toContain(REFUSED);
     expect(checked({ type: "object", propertyNames: slow, additionalProperties: { type: "string" } }, { [LONG]: "x" })).toContain(REFUSED);
   });
+
+  it("covers a schema without a pattern: reading it, checking the value and listing the problems", () => {
+    expect(checked({ type: "object", properties: { a: nested(17) } }, { a: {} }), "reading it").toContain(REFUSED);
+    // A value outside a long list of choices, checked against the list tens of thousands of times: the check itself is
+    // quick, listing the problems is not.
+    const $defs: Record<string, unknown> = { d0: { enum: Array.from({ length: 2000 }, (_, i) => i.toString(36)) } };
+    for (let d = 1; d <= 16; d++) $defs[`d${d}`] = { allOf: [{ $ref: `#/$defs/d${d - 1}` }, { $ref: `#/$defs/d${d - 1}` }] };
+    expect(checked({ type: "object", $defs, properties: { code: { $ref: "#/$defs/d16" } } }, { code: "x!" }), "listing the problems").toContain(REFUSED);
+  });
+
+  it("lists at most five problems", () => {
+    const schema = { type: "object", additionalProperties: { type: "number" } };
+    expect(argumentIssues(schema, Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`f${i}`, "x"])))).toHaveLength(5);
+  });
+
+  it("a schema that ran out of time once gets less the next time, and is read anew", () => {
+    let read = 0;
+    const { properties, ...rest } = code(SLOW);
+    const schema = Object.defineProperty(rest as Record<string, unknown>, "properties", { enumerable: true, get: () => (read++, properties) });
+    const took = (input: string) => {
+      const started = performance.now();
+      const said = validateArguments(schema, { code: input });
+      return { said, ms: performance.now() - started };
+    };
+    expect(took("aaa").said).toBeNull();
+    const once = read;
+    expect(once).toBeGreaterThan(0);
+    expect(took("aa").said).toBeNull();
+    expect(read, "kept while its checks end").toBe(once);
+    const first = took(LONG);
+    expect(first.said).toContain(REFUSED);
+    // The quickest of three: a loaded machine may hold one up.
+    const next = [took(LONG), took(LONG), took(LONG)];
+    for (const n of next) expect(n.said).toContain(REFUSED);
+    expect(Math.min(...next.map((n) => n.ms))).toBeLessThan(first.ms / 2);
+    read = 0;
+    expect(took("aaa").said).toBeNull();
+    expect(read, "read anew after a check that was stopped").toBeGreaterThan(0);
+  });
+
+  it("a check stopped by the little time left of others does not count against its schema", () => {
+    const schema = code(SLOW);
+    expect(validateArguments(schema, { code: LONG }, undefined, { ms: 20 })).toContain(REFUSED);
+    const started = performance.now();
+    expect(validateArguments(schema, { code: LONG })).toContain(REFUSED);
+    expect(performance.now() - started).toBeGreaterThan(300);
+  });
+
+  it("keeps nothing of a schema with an `id` beyond the schema itself, and its references work", () => {
+    const known = () => (z.globalRegistry as unknown as { _idmap: Map<string, unknown> })._idmap.size;
+    const before = known();
+    for (let i = 0; i < 50; i++) {
+      // The same `id` in two schemas is fine too.
+      const schema = { id: `order-${i >> 1}`, type: "object", $defs: { code: { id: `code-${i}`, type: "string", minLength: 2 } }, properties: { code: { $ref: "#/$defs/code" } } };
+      expect(validateArguments(schema, { code: "ab" })).toBeNull();
+      expect(validateArguments(schema, { code: "a" })).toMatch(/^code: /);
+    }
+    expect(known()).toBe(before);
+  });
 });
 
-/** Calls the tool the question names (`call <tool> with <code>`), then says what came back. */
+describe("the schemas an administrator or an MCP server gives", () => {
+  it("one that cannot be read in time is not supported", () => {
+    const started = performance.now();
+    expect(isSupportedSchema({ type: "object", properties: { a: nested(17) } })).toBe(false);
+    expect(performance.now() - started).toBeLessThan(SOON_MS);
+    expect(isSupportedSchema({ type: "object", properties: { a: nested(2) } })).toBe(true);
+  });
+
+  it("an MCP tool with such a schema is marked as not checked, and a list of them shares its time", () => {
+    const tool = (name: string, depth: number) => ({ name, description: "d", inputSchema: { type: "object", properties: { a: nested(depth) } } });
+    const started = performance.now();
+    expect(toRemoteTool(tool("one", 17)).warnings).toEqual(["schema_unchecked"]);
+    expect(performance.now() - started).toBeLessThan(SOON_MS);
+    const listed = performance.now();
+    const list = cachedTools([tool("ordinary", 1), ...Array.from({ length: 16 }, (_, i) => tool(`long_${i}`, 17))]);
+    // Half a second each would be eight.
+    expect(performance.now() - listed).toBeLessThan(5000);
+    expect(list.map((t) => t.warnings)).toEqual([undefined, ...Array.from({ length: 16 }, () => ["schema_unchecked"])]);
+  });
+});
+
+describe("the checks of one answer's calls", () => {
+  const slowTool = (i: number, fromPage: boolean) => ({ name: `slow_${i}`, parameters: code(SLOW), fromPage });
+  const good = (fromPage: boolean) => ({ name: "good", parameters: code("^a+$"), fromPage });
+
+  it.each([
+    ["the page's tools", true, 2500],
+    ["the other tools", false, 5000],
+  ])("%s share a time: past it a call is refused at once, with one warning in all", async (_what, fromPage, withinMs) => {
+    const warned: string[] = [];
+    const checks = new RunChecks((tool) => warned.push(tool));
+    expect(await checks.validate(good(fromPage), { code: "aaa" })).toBeNull();
+    const started = performance.now();
+    // Sixteen tools, each with half a second of its own: eight seconds.
+    for (let i = 0; i < 16; i++) expect(await checks.validate(slowTool(i, fromPage), { code: LONG })).toContain(REFUSED);
+    expect(performance.now() - started).toBeLessThan(withinMs);
+    expect(warned).toEqual(["slow_0"]);
+    expect(await checks.validate(good(fromPage), { code: "aaa" }), "nothing is left").toContain(REFUSED);
+    expect(await checks.validate(good(!fromPage), { code: "aaa" }), "the others have their own").toBeNull();
+    expect(warned).toEqual(["slow_0"]);
+    // The next answer starts with the whole time.
+    expect(await new RunChecks(() => {}).validate(good(fromPage), { code: "aaa" })).toBeNull();
+  });
+
+  it("the largest tools a page may send leave time to spare", async () => {
+    const warned: string[] = [];
+    const checks = new RunChecks((tool) => warned.push(tool));
+    const kinds = [
+      [{ type: "string", enum: ["a", "b", "c"], description: "One of three, chosen by the person." }, "b"],
+      [{ type: "object", properties: { street: { type: "string", maxLength: 80 }, number: { type: "integer", minimum: 1 } }, required: ["street"] }, { street: "Via Roma", number: 3 }],
+      [{ type: "array", items: { type: "string", pattern: "^[A-Z]{2}\\d+$" } }, ["AB12", "CD3"]],
+      [{ type: "string", format: "email" }, "a@example.com"],
+    ] as const;
+    // Eight tools of about 14,000 characters, called ten times each.
+    const tools = Array.from({ length: 8 }, (_, t) => ({
+      name: `form_${t}`,
+      fromPage: true,
+      parameters: { type: "object", properties: Object.fromEntries(Array.from({ length: 140 }, (_, i) => [`field_${t}_${i}`, kinds[i % 4]![0]])), required: [`field_${t}_0`] },
+    }));
+    expect(JSON.stringify(tools[0]!.parameters).length).toBeGreaterThan(12_000);
+    for (let round = 0; round < 10; round++)
+      for (const [t, tool] of tools.entries())
+        expect(await checks.validate(tool, Object.fromEntries(Array.from({ length: 140 }, (_, i) => [`field_${t}_${i}`, kinds[i % 4]![1]])))).toBeNull();
+    expect(warned).toEqual([]);
+  });
+
+  it("other work gets its turn after a check that took long, and after many short ones", async () => {
+    let turns = 0;
+    let next = setImmediate(function turn() {
+      turns++;
+      next = setImmediate(turn);
+    });
+    try {
+      const checks = new RunChecks(() => {});
+      await checks.validate(slowTool(0, false), { code: LONG });
+      expect(turns, "after a long one").toBeGreaterThan(0);
+      turns = 0;
+      const many = new RunChecks(() => {});
+      for (const end = performance.now() + 3000; !turns && performance.now() < end; ) await many.validate({ ...good(false), parameters: code("^a+$") }, { code: "aaa" });
+      expect(turns, "after many short ones").toBeGreaterThan(0);
+    } finally {
+      clearImmediate(next);
+    }
+  });
+});
+
+/**
+ * Calls the tool the question names (`call <tool> with <code>`), or fifteen page tools with a code and then an action
+ * (`fifteen with <code>`), then says what came back.
+ */
 class CallingModel implements ChatModel {
   readonly id = "calling";
   readonly provider = "test";
@@ -83,9 +236,13 @@ class CallingModel implements ChatModel {
   async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
     const last = req.messages.at(-1)!;
     const wanted = /call (\w+) with (\S+)/.exec(req.question);
+    const fifteen = /fifteen with (\S+)/.exec(req.question);
     if (last.role === "tool") yield { type: "text", text: `Result: ${last.results.map((r) => r.content).join(" | ")}` };
     else if (wanted && req.tools?.some((t) => t.name === wanted[1])) yield { type: "tool_call", call: { id: "call_0", name: wanted[1]!, input: { code: wanted[2]! } } };
-    else yield { type: "text", text: "No tool." };
+    else if (fifteen) {
+      for (let i = 0; i < 15; i++) yield { type: "tool_call", call: { id: `call_${i}`, name: `page_${i}`, input: { code: fifteen[1]! } } };
+      yield { type: "tool_call", call: { id: "call_15", name: "find_order", input: { code: "aaa" } } };
+    } else yield { type: "text", text: "No tool." };
     yield { type: "usage", inputTokens: 3, outputTokens: 2 };
   }
 }
@@ -210,6 +367,26 @@ describe.skipIf(!DB)("a call whose arguments cannot be checked in time (postgres
     expect(reached).toEqual([]);
     expect(await sql`SELECT 1 FROM run_inputs WHERE run_id = ${runId}`, "the visitor or the page asked").toHaveLength(0);
     expect(logged.filter((l) => l.msg.includes("not checked in time"))).toEqual([expect.objectContaining({ level: 40, tool: name })]);
+  });
+
+  it("fifteen calls of page tools in one step: refused within their time, one warning, and the action after them is called", async () => {
+    reached.length = 0;
+    logged.length = 0;
+    const started = performance.now();
+    const { text } = await ask(`fifteen with ${LONG}`, Array.from({ length: 15 }, (_, i) => ({ ...pageTool, name: `page_${i}` })));
+    // Half a second each would be seven and a half.
+    expect(performance.now() - started, "time of the answer").toBeLessThan(5000);
+    expect(text.split(REFUSED)).toHaveLength(16);
+    expect(text).toContain("ok");
+    expect(reached).toEqual(["/orders/aaa"]);
+    expect(logged.filter((l) => l.msg.includes("not checked in time"))).toEqual([expect.objectContaining({ level: 40, tool: "page_0" })]);
+  });
+
+  it("an action whose parameters cannot be read in time is not saved", async () => {
+    const started = performance.now();
+    const r = await req("POST", "/v1/admin/actions", adminKey, { name: "nested", title: "Nested", description: "Nested.", method: "GET", url: "https://api.example.com/x", parameters: { type: "object", properties: { a: nested(17) } } }, 400);
+    expect(performance.now() - started).toBeLessThan(SOON_MS);
+    expect(JSON.stringify(r)).toContain("not a supported JSON Schema");
   });
 
   it("the same tools are called when the check ends in time", async () => {

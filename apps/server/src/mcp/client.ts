@@ -8,7 +8,7 @@
  */
 import type { McpRemoteTool } from "@m-ai-a/protocol";
 import { safeFetch } from "../knowledge/safeFetch.js";
-import { compileSchema } from "../lib/jsonSchema.js";
+import { CHECK_LIMITS, isSupportedSchema, type TimeLeft } from "../lib/jsonSchema.js";
 import { cut, toolAnnotations, toolDigest, withoutHidden } from "./approval.js";
 import {
   encodeHeaderValue,
@@ -307,8 +307,9 @@ export class McpClient {
 /**
  * Cached shape of a remote tool, with the digest of what is kept (a person approves that): texts cut at their
  * limits, then invisible characters removed (withoutHidden, as migration 055 does), and what was noticed in `warnings`.
+ * `left`: what is left of the time the schemas of a list share.
  */
-export function toRemoteTool(t: McpToolDef): McpRemoteTool {
+export function toRemoteTool(t: McpToolDef, left?: TimeLeft): McpRemoteTool {
   const schema = t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : {};
   const cutDown = {
     name: cut(t.name, 128),
@@ -320,7 +321,7 @@ export function toRemoteTool(t: McpToolDef): McpRemoteTool {
   const kept = withoutHidden(cutDown);
   const warnings: NonNullable<McpRemoteTool["warnings"]> = [];
   if (JSON.stringify(kept) !== JSON.stringify(cutDown)) warnings.push("hidden_characters");
-  if (!compileSchema(kept.inputSchema)) warnings.push("schema_unchecked");
+  if (!isSupportedSchema(kept.inputSchema, left)) warnings.push("schema_unchecked");
   return { ...kept, readOnly: kept.annotations.readOnlyHint === true, digest: toolDigest(kept), ...(warnings.length ? { warnings } : {}) };
 }
 
@@ -330,7 +331,8 @@ export function toRemoteTool(t: McpToolDef): McpRemoteTool {
  */
 export function cachedTools(list: McpToolDef[]): McpRemoteTool[] {
   const out = new Map<string, McpRemoteTool>();
-  for (const t of list.map(toRemoteTool)) {
+  const left: TimeLeft = { ms: CHECK_LIMITS.toolList };
+  for (const t of list.map((x) => toRemoteTool(x, left))) {
     const first = out.get(t.name);
     if (first) {
       if (!first.warnings?.includes("duplicate_name")) first.warnings = [...(first.warnings ?? []), "duplicate_name"];

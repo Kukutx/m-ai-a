@@ -9,7 +9,7 @@ import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
 import { previousKeys } from "../lib/crypto.js";
 import { readSecret } from "../lib/storedSecrets.js";
-import { validateArguments } from "../lib/jsonSchema.js";
+import { RunChecks } from "../lib/jsonSchema.js";
 import { metrics } from "../lib/metrics.js";
 import { quoteSettingsOf } from "../models/extractive.js";
 import { cachedSector } from "../lib/sector.js";
@@ -844,6 +844,7 @@ export class RunExecutor {
     const callIds = new Set<string>();
     /** Calls (tool and arguments) whose outcome is unknown: not sent again in this run. */
     const unknownCalls = new Set<string>();
+    const checks = new RunChecks((tool) => this.log.warn({ run: job.runId, tool }, "tool arguments not checked in time: the call was refused"));
     /**
      * The answer's journal: its tool calls, written to its message as each call that acts elsewhere starts (as unknown)
      * and ends, so an answer cut short (failed, stopped, its server lost) still says what was done or may have been.
@@ -1561,7 +1562,7 @@ export class RunExecutor {
             results.push({ callId: call.id, name: call.name, content: PAST_STEP_CALLS, isError: true });
             continue;
           }
-          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, { unknownCalls, before, mayBeDone: t.stepMaybeDone, journal });
+          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, { unknownCalls, before, mayBeDone: t.stepMaybeDone, journal, checks });
           const tool = tools.get(call.name);
           const title = tool && actsElsewhere(tool) && !tool.reads ? tool.title : undefined;
           toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}), ...(r.outcome ? { outcome: r.outcome, ...(title ? { title, args: this.argsMac(job, call) } : {}) } : {}) });
@@ -1877,13 +1878,14 @@ export class RunExecutor {
     callIds: Set<string>,
     /**
      * Calls whose outcome is unknown so far, what the answers before did (callsBefore), the card's sentence on a request
-     * that may have been done already, and the answer's journal (written as a call that acts elsewhere starts).
+     * that may have been done already, the answer's journal (written as a call that acts elsewhere starts), and the
+     * checks of the calls' arguments.
      */
-    effects: { unknownCalls: Set<string>; before: CallsBefore; mayBeDone: string; journal: (starting?: Required<Pick<ToolLogEntry, "name" | "title" | "args" | "callId">>) => Promise<void> },
+    effects: { unknownCalls: Set<string>; before: CallsBefore; mayBeDone: string; journal: (starting?: Required<Pick<ToolLogEntry, "name" | "title" | "args" | "callId">>) => Promise<void>; checks: RunChecks },
   ): Promise<{ content: string; isError: boolean; declined?: boolean; outcome?: ToolOutcome }> {
     const tool = tools.get(call.name);
     if (!tool) return { content: `Unknown tool "${call.name}".`, isError: true };
-    const invalid = validateArguments(tool.def.parameters, call.input, () => this.log.warn({ run: job.runId, tool: call.name }, "tool arguments not checked in time: the call was refused"));
+    const invalid = await effects.checks.validate({ name: call.name, parameters: tool.def.parameters, fromPage: tool.kind === "client" }, call.input);
     if (invalid) return { content: `Invalid arguments: ${invalid}`, isError: true };
     // With masking on, a masked detail never reaches an action, MCP server or the page.
     const refusal = maskedArgumentRefusal(tool, call.input, placeholders);

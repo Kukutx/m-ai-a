@@ -1,14 +1,50 @@
 import vm from "node:vm";
 import { z } from "zod";
 
+/**
+ * How long the checks of tools' schemas and arguments may take, in ms. A schema can come from anywhere (an action, an
+ * MCP server, the visitor's page), and it decides how long reading it and checking a value against it takes. The checks
+ * run on the server's one thread. A good check of a schema already read takes well under a millisecond, reading an
+ * ordinary schema a few, one of the largest a page may send (16,000 characters) about 10 to 25.
+ */
+export const CHECK_LIMITS = {
+  /** One schema read, or one call's arguments checked: far above a good one, so that a loaded machine refuses none. */
+  one: 500,
+  /** The same, once a check against that schema ran out of its own time. */
+  again: 100,
+  /** All checks of one run's calls to tools that came with the question: up to 20 tools anyone may have written. */
+  pageTools: 300,
+  /** All checks of one run's calls to its other tools, which an administrator chose. */
+  otherTools: 1000,
+  /** The schemas of one list of tools from an MCP server, read when the list is. */
+  toolList: 1000,
+  /** Checks that took longer than this, one after the other, let the thread do other work before the next. */
+  held: 50,
+} as const;
+
+/** What is left, in ms, of a time several checks share. */
+export interface TimeLeft {
+  ms: number;
+}
+
+/** The thread's own time where Node tells it (from 23.9): what a loaded machine makes a check wait is not counted. */
+const spentMs: () => number =
+  typeof process.threadCpuUsage === "function"
+    ? () => {
+        const t = process.threadCpuUsage();
+        return (t.user + t.system) / 1000;
+      }
+    : () => performance.now();
+
 const cache = new WeakMap<object, z.ZodType | null>();
 
 /** Compile a JSON Schema into a validator; null when the schema uses unsupported features. */
-export function compileSchema(schema: Record<string, unknown>): z.ZodType | null {
+function compileSchema(schema: Record<string, unknown>): z.ZodType | null {
   if (cache.has(schema)) return cache.get(schema)!;
   let v: z.ZodType | null = null;
   try {
-    v = z.fromJSONSchema(schema as never);
+    // A registry of its own: zod's global one keeps every schema with an `id` for as long as the server runs.
+    v = z.fromJSONSchema(schema as never, { registry: z.registry() });
   } catch {
     v = null;
   }
@@ -16,14 +52,7 @@ export function compileSchema(schema: Record<string, unknown>): z.ZodType | null
   return v;
 }
 
-/**
- * The time the check of one call's arguments may take. A tool's schema can bring its own regular expressions (`pattern`,
- * `patternProperties`), and how long one runs depends on the text. A good call needs well under a millisecond: the limit
- * is far above it, so that a loaded machine does not refuse one.
- */
-const CHECK_LIMIT_MS = 500;
-/** The limit once a check of the same schema ran out of time (the schema of an action is read anew for each run). */
-const CHECK_LIMIT_AFTER_MS = 100;
+/** Schemas a check against which ran out of its own time. */
 const outOfTime = new WeakSet<object>();
 
 /** One context for every check, made once: making one takes longer than a check. */
@@ -43,10 +72,27 @@ function inTime<T extends object>(check: () => T, limitMs: number): T | null {
   }
 }
 
+/** `check` of a schema within the limit of one and what is `left`; null when it did not end in time. */
+function checkInTime<T extends object>(schema: object, check: () => T, left?: TimeLeft): T | null {
+  const own = outOfTime.has(schema) ? CHECK_LIMITS.again : CHECK_LIMITS.one;
+  const limit = Math.min(own, left?.ms ?? Infinity);
+  if (limit <= 0) return null;
+  const before = spentMs();
+  const r = inTime(check, Math.ceil(limit));
+  if (left) left.ms -= spentMs() - before;
+  if (!r) {
+    // Not when it was the little that was left of the shared time: that says nothing about this schema.
+    if (limit === own) outOfTime.add(schema);
+    // Stopped half way, so not used again: the next check compiles a new one.
+    cache.delete(schema);
+  }
+  return r;
+}
+
 /** Validate tool arguments. Returns an error message for the model, or null when valid. `onSlow`: the check ran out of time. */
-export function validateArguments(schema: Record<string, unknown>, input: unknown, onSlow?: () => void): string | null {
+export function validateArguments(schema: Record<string, unknown>, input: unknown, onSlow?: () => void, left?: TimeLeft): string | null {
   if (input && typeof input === "object" && "__invalid_json" in input) return "arguments were not valid JSON";
-  const issues = argumentIssues(schema, input, onSlow);
+  const issues = argumentIssues(schema, input, onSlow, left);
   return issues && issuesText(issues);
 }
 
@@ -59,19 +105,54 @@ export function issuesText(issues: z.core.$ZodIssue[]): string {
  * The first five problems of tool arguments, or null when they are valid or the schema cannot be checked. A check that
  * runs out of time is a problem of its own: the call is refused.
  */
-export function argumentIssues(schema: Record<string, unknown>, input: unknown, onSlow?: () => void): z.core.$ZodIssue[] | null {
-  const r = inTime(() => compileSchema(schema)?.safeParse(input) ?? { success: true as const }, outOfTime.has(schema) ? CHECK_LIMIT_AFTER_MS : CHECK_LIMIT_MS);
-  if (!r) {
-    outOfTime.add(schema);
-    // Stopped half way, so not used again: the next check compiles a new one.
-    cache.delete(schema);
-    onSlow?.();
-    return [{ code: "custom", path: [], input, message: "a value takes too long to check against the tool's parameters; the tool was not called" }];
-  }
-  return r.success ? null : r.error.issues.slice(0, 5);
+export function argumentIssues(schema: Record<string, unknown>, input: unknown, onSlow?: () => void, left?: TimeLeft): z.core.$ZodIssue[] | null {
+  const r = checkInTime(
+    schema,
+    () => {
+      const checked = compileSchema(schema)?.safeParse(input);
+      // The list of problems is made when it is first read: here, within the limit.
+      return { issues: !checked || checked.success ? null : checked.error.issues.slice(0, 5) };
+    },
+    left,
+  );
+  if (r) return r.issues;
+  onSlow?.();
+  return [{ code: "custom", path: [], input, message: "the arguments take too long to check against the tool's parameters; the tool was not called" }];
 }
 
-/** True when the schema can be compiled (used to reject bad action definitions early). */
-export function isSupportedSchema(schema: Record<string, unknown>): boolean {
-  return compileSchema(schema) !== null;
+/** True when the schema can be compiled, in time (used to reject bad action definitions early, and to mark MCP tools). */
+export function isSupportedSchema(schema: Record<string, unknown>, left?: TimeLeft): boolean {
+  return checkInTime(schema, () => ({ ok: compileSchema(schema) !== null }), left)?.ok ?? false;
+}
+
+/** The checks of the arguments of one run's tool calls: the time they share, and one warning for all of them. */
+export class RunChecks {
+  private readonly page: TimeLeft = { ms: CHECK_LIMITS.pageTools };
+  private readonly other: TimeLeft = { ms: CHECK_LIMITS.otherTools };
+  private warned = false;
+  private heldMs = 0;
+
+  /** `onSlow`: called once, with the first tool a call to which could not be checked in time. */
+  constructor(private readonly onSlow: (tool: string) => void) {}
+
+  /** As validateArguments. `fromPage`: the tool came with the question. */
+  async validate(tool: { name: string; parameters: Record<string, unknown>; fromPage: boolean }, input: unknown): Promise<string | null> {
+    const started = performance.now();
+    const said = validateArguments(
+      tool.parameters,
+      input,
+      () => {
+        if (!this.warned) this.onSlow(tool.name);
+        this.warned = true;
+      },
+      tool.fromPage ? this.page : this.other,
+    );
+    // Refused calls follow each other with nothing to wait for: other requests get their turn here.
+    this.heldMs += performance.now() - started;
+    if (this.heldMs > CHECK_LIMITS.held) {
+      this.heldMs = 0;
+      await new Promise((r) => setImmediate(r));
+    }
+    return said;
+  }
 }
