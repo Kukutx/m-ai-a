@@ -152,7 +152,7 @@ function NoteItem({ note }: { note: ConversationNote }) {
     <li className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-dashed border-warning-line bg-warning-soft px-4 py-3 text-sm text-foreground">
       <Who className="text-warning">{`${t("Internal note")} · ${note.author.name}`}</Who>
       <p dir="auto" className="break-words whitespace-pre-wrap">
-        {maskedText(t, note.content)}
+        <LongText>{maskedText(t, note.content)}</LongText>
       </p>
       <p className="text-xs wrap-anywhere text-muted-foreground">
         {note.mentions.length ? <span dir="auto">{`${t("For {0}", note.mentions.map((x) => x.name).join(", "))} · `}</span> : null}
