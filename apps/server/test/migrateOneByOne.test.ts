@@ -76,7 +76,7 @@ describe.skipIf(!DB)("pending migrations (postgres)", () => {
   it("one that fails leaves nothing of itself, those before it stay, and the next run goes on from it", async () => {
     await migrate(sql, folder(BASE));
     const files = { ...BASE, "002_column.sql": "ALTER TABLE requests ADD COLUMN note text;", "004_last.sql": "CREATE TABLE last (id int);" };
-    await expect(migrate(sql, folder({ ...files, "003_wrong.sql": "CREATE TABLE half (id int);\nSELECT 1 / 0;" }))).rejects.toMatchObject({ code: "22012" });
+    await expect(migrate(sql, folder({ ...files, "003_wrong.sql": "CREATE TABLE half (id int);\nSELECT 1 / 0;" }))).rejects.toMatchObject({ code: "22012", migration: "003_wrong.sql" });
     expect(await done()).toEqual(["001_base.sql", "002_column.sql"]);
     expect([await exists("half"), await exists("last")]).toEqual([false, false]);
     expect(await migrate(sql, folder({ ...files, "003_wrong.sql": "CREATE TABLE half (id int);" }))).toEqual(["003_wrong.sql", "004_last.sql"]);

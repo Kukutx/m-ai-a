@@ -28,7 +28,11 @@ export async function migrate(sql: Sql, dir = MIGRATIONS_DIR): Promise<string[]>
       const pending = files.filter((f) => !done.has(f));
       const now = done.size ? pending.slice(0, 1) : pending;
       for (const file of now) {
-        await tx.unsafe(await readFile(join(dir, file), "utf8"));
+        const text = await readFile(join(dir, file), "utf8");
+        // The error says which one it was (startup.ts shows it).
+        await tx.unsafe(text).catch((err: unknown) => {
+          throw err instanceof Error ? Object.assign(err, { migration: file }) : err;
+        });
         await tx`INSERT INTO schema_migrations (version) VALUES (${file})`;
       }
       return now;

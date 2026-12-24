@@ -87,7 +87,8 @@ const NO_CONNECTION = new Set(["ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "ENE
 /** Errors of a feature an old PostgreSQL lacks (not supported, syntax, unknown function or object). */
 const MISSING_FEATURE = new Set(["0A000", "42601", "42883", "42704"]);
 
-type DriverError = { code?: unknown; message?: unknown; detail?: unknown; severity?: unknown; errors?: unknown; syscall?: unknown; stack?: unknown };
+/** `migration`: the file that was running (migrate.ts). */
+type DriverError = { code?: unknown; message?: unknown; detail?: unknown; severity?: unknown; errors?: unknown; syscall?: unknown; stack?: unknown; migration?: unknown };
 
 /** The error's text, the password hidden, and whether PostgreSQL itself sent it. */
 function readError(err: unknown, t: DatabaseTarget) {
@@ -99,7 +100,7 @@ function readError(err: unknown, t: DatabaseTarget) {
   const fromServer = typeof e.severity === "string";
   // Whole pieces only (not inside a word): a password "postgres" leaves "/usr/share/postgresql" as it is.
   const scrub = (s: string) => t.secrets.reduce((acc, secret) => acc.replace(new RegExp(`(?<![A-Za-z0-9])${secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9])`, "g"), "***"), s);
-  const detail = scrub(fromServer ? `${text}${typeof e.detail === "string" ? ` (${e.detail})` : ""} [SQLSTATE ${code}]` : text);
+  const detail = scrub(fromServer ? `${text}${typeof e.detail === "string" ? ` (${e.detail})` : ""} [SQLSTATE ${code}]${typeof e.migration === "string" ? ` in the migration ${e.migration}` : ""}` : text);
   const trace = typeof e.stack === "string" ? scrub(e.stack) : null;
   return { e, code, text, fromServer, scrub, detail, trace };
 }

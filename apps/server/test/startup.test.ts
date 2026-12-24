@@ -59,6 +59,9 @@ describe("start-up database errors", () => {
       expect(`${p!.message} ${p!.detail}`).not.toContain("secret-pw");
     }
     expect(databaseProblem(pgError("3D000", 'database "assistant" does not exist'), t)!.detail).toBe('database "assistant" does not exist [SQLSTATE 3D000]');
+    // One that came in a migration names it, a known case or not.
+    const waited = Object.assign(pgError("55P03", "canceling statement due to lock timeout", { severity: "ERROR" }), { migration: "109_requests.sql" });
+    expect(databaseProblem(waited, t)!.detail).toBe("canceling statement due to lock timeout [SQLSTATE 55P03] in the migration 109_requests.sql");
     expect(postgresVersionWarning(13)).not.toBeNull();
     // Names that need quotes in SQL get them.
     expect(databaseProblem(pgError("3D000", "x"), target("postgres://u:p@h/My-DB"))!.message).toMatch(/CREATE DATABASE "My-DB";/);

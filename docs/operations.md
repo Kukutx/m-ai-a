@@ -548,8 +548,10 @@ on that table meanwhile. The changelog says when a release does this (1.0.41:
 migrations 022 to 026; 1.0.42: 029, an index on `conversations`); then create
 its indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
 maintenance window. When a migration fails, the ones before it stay, the old
-instances go on, and the next start goes on from the one that failed. A new, empty
-database gets all of them in one transaction.
+instances go on, and the next start goes on from the one that failed; the error at
+start-up names it. Until then it is as after an upgrade gone back from: what a
+migration copied when it ran is not copied again. A new, empty database gets all
+of them in one transaction.
 
 Rolling back the image is safe after an additive migration; the database is
 not rolled back. Going back below 1.0.45 needs one step first: ten minutes after it starts,

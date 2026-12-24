@@ -16,7 +16,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first: setup, checks and the rules for c
 
 ## Rules that are easy to miss
 
-- Migrations: a new numbered file, additive only (new nullable or defaulted columns, no renames or drops), so the previous version still runs on the new schema. Say in the change note, under `### Before you upgrade`, what a rollback loses.
+- Migrations: a new numbered file, additive only (new nullable or defaulted columns, no renames or drops), so the previous version still runs on the new schema. Each one runs by itself, and the ones after it may come hours later: the previous version has to work after every single file, and no file counts on a later one. Say in the change note, under `### Before you upgrade`, what a rollback loses.
 - Every change gets a change note, `changes/<branch>.md` with each `/` of the branch as `-`, with its part for customers in Italian under `## Per i clienti` (empty when nothing changes for them; format in CONTRIBUTING, «Changelog»). Never edit `CHANGELOG.md` or `docs/guide/it/novita.md` in a pull request: `scripts/fold-changes.mjs` writes the notes into them at release.
 - Console texts follow `docs/console-texts.md` (short labels, one hint, details behind «?», the glossary's words).
 - A changed visible text is changed everywhere it lives: console catalogs, widget `i18n/<code>.ts` (all languages), server `i18n/languages/<code>.ts` (all languages), and where `docs/guide/` quotes it. A new language is one file in each of those two folders plus a line in each `index.ts` (`apps/server/test/languageLists.test.ts` names what is missing).
