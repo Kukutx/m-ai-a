@@ -127,7 +127,7 @@ export const accessLabel = (tag) => ({ public: tx("Everyone"), users: tx("Anyone
 /** A group as people call it: the sign-in service's `group:desk` is "desk". The console knows no other name of it. */
 const groupName = (tag) => String(tag).replace(/^group:(?=\S)/, "");
 /** The tags as they are written, for a tooltip, when a label above leaves some of one out; null when none does. */
-export const accessTags = (tags) => (tags.some((tag) => groupName(tag) !== tag) ? tags.join(", ") : null);
+export const writtenAs = (tags) => (tags.some((tag) => groupName(tag) !== tag) ? tags.join(", ") : null);
 /**
  * A text with addresses (web addresses, sites, e-mails) or a code name (a tool's, an action's) in a table, with a break
  * point after each run of their punctuation (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `_`, `,`), which only a narrow

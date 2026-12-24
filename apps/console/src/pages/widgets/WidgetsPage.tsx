@@ -72,7 +72,9 @@ export function WidgetsPage() {
                     <div className="font-medium break-words">{w.name}</div>
                     <div className="text-sm text-muted-foreground">{assistantName(w.assistantId)}</div>
                   </div>
-                  <StatusBadge widget={w} />
+                  <div className="shrink-0 text-sm text-muted-foreground">
+                    <StatusBadge widget={w} />
+                  </div>
                 </div>
                 <dl className="mt-3 grid gap-2 text-sm">
                   <div className="flex gap-2">

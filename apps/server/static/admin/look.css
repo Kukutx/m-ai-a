@@ -217,9 +217,15 @@
   .page-head>.head-acts:has(>.head-search){display:contents}
   .head-acts>.head-search{order:3;flex:1 0 100%;width:100%}
 }
-/* A card's title with its one action at the end of the line. */
-.card-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-4);margin-bottom:var(--space-3)}
-.card-top>h2{margin:0}
+/* A card's one action, after its title: at the end of the title's line; on a phone under it, inside the card that folds
+   (lib/foldCards.js, which takes the title as the card's own child). */
+.card-act{margin-bottom:var(--space-3)}
+@media (min-width:761px){
+  .card:has(>.card-act){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:var(--space-4)}
+  .card:has(>.card-act)>*{grid-column:1/-1;min-width:0}
+  .card:has(>.card-act)>h2{grid-column:1;margin:0 0 var(--space-3)}
+  .card:has(>.card-act)>.card-act{grid-column:2}
+}
 main{padding-top:calc(var(--main-pad-top) - var(--space-2))}
 .page.pending{inset:calc(var(--main-pad-top) - var(--space-2)) var(--main-pad-x) auto}
 @supports (animation-timeline:scroll()){
@@ -252,8 +258,8 @@ main:has(>.page.ib-page:not(.pending)){padding-top:var(--main-pad-top)}
 
 /* ---------------------------------------------------------------- buttons and fields */
 .btn{border-radius:var(--radius-control);font-weight:500;transition:background-color .12s,border-color .12s,color .12s}
-.btn:not(.primary):not(.danger-solid):not(.ghost){border-color:color-mix(in srgb,var(--border-strong) 75%,var(--panel))}
-.btn:not(.primary):not(.danger-solid):not(.ghost):hover{border-color:var(--border-strong)}
+.btn:not(.primary):not(.danger-solid):not(.ghost):where(:not(.save-idle)){border-color:color-mix(in srgb,var(--border-strong) 75%,var(--panel))}
+.btn:not(.primary):not(.danger-solid):not(.ghost):where(:not(.save-idle)):hover{border-color:var(--border-strong)}
 .btn.primary{background:var(--accent);color:var(--accent-fg);box-shadow:var(--shadow-xs)}
 .btn.primary:hover{background:var(--accent-hover)}
 .btn:focus-visible{outline:2px solid var(--ring);outline-offset:2px}

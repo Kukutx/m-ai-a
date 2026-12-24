@@ -154,14 +154,14 @@ const SAVED_MS = 5000;
  * `extra`: a button at the bar's start (restore, remove). On a phone a page's form keeps it at its end, above the bar,
  * which holds only the state and the button there: one row.
  * On a page with nothing changed there is nothing to do, and no bar (1.0.60): it comes with the first change, under the
- * fields, and then stays until the page is drawn again, so what is below it moves once. Not where it holds something else
- * (`extra`, an answer in `msg`) nor before a form that creates (form.css .at-rest).
+ * fields, and then stays until the page is drawn again, so what is below it moves once. Beside `extra` only its button is
+ * not there yet; where `msg` holds an answer, and before a form that creates, it is (form.css .at-rest).
  */
 export function saveBar(form, button, { msg = null, sticky = true, label, create = false, extra = null, savedAt = null, staysOpen = false } = {}) {
   const status = h("span", { class: "save-status", role: "status", hidden: true });
   if (staysOpen) form.dataset.staysOpen = "";
   const line = h("div", { class: "save-row" }, extra, h("span", { class: "save-gap" }), status, button);
-  const bar = h("div", { class: `save-bar${sticky ? " sticky" : ""}${extra || savedAt || staysOpen ? "" : " at-rest"}` }, msg, line);
+  const bar = h("div", { class: `save-bar${sticky ? " sticky" : ""}${savedAt || staysOpen ? "" : " at-rest"}` }, msg, line);
   // Seen before the bar measures itself, below.
   if (typeof MutationObserver === "function") {
     const first = new MutationObserver(() => {

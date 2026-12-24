@@ -1,7 +1,7 @@
 import { allowed, isOwner, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { nameList } from "../lib/words.js";
-import { accessLabel, accessTags, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction, unmarkField, fewNames, shortWhen } from "../lib/ui.js";
+import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction, unmarkField, fewNames, shortWhen, writtenAs } from "../lib/ui.js";
 import { titleActions } from "../lib/filters.js";
 import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
@@ -329,7 +329,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // A feed of suggested questions holds no knowledge: it is chosen under "Also show".
   const sourceChecks = sources.filter((s) => s.type !== "suggestions").map((s) => {
     const c = h("input", { type: "checkbox", name: "sourceIds", value: s.id, checked: a?.sourceIds.includes(s.id) });
-    return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge as-is", title: accessTags(s.access), text: s.access.map(accessLabel).join(", ") }));
+    return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge as-is", title: writtenAs(s.access), text: s.access.map(accessLabel).join(", ") }));
   });
   /** Assigned items the form has no box for that the server said no longer exist: left out of the next save. */
   const gone = new Set();
