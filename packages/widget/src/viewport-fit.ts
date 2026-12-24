@@ -9,19 +9,12 @@
  * is shorter, and never more than the room it lost. The keyboard closing (the box losing focus) and a turned phone
  * (the window's size) are looked at again, Safari's late figures a moment later too.
  */
+import { scrollAt, zoomOf } from "./dom.js";
+
 /** Under this height (px) the full-screen panel is short whatever it holds (a landscape phone with its keyboard open). */
 export const SHORT_PANEL = 320;
 /** Lines of the conversation that stay in view before the lines above the message box fold. */
 const KEEP_LINES = 2;
-
-/** Puts a box at `top` at once, not with the conversation's smooth scrolling. */
-function scrollAt(b: HTMLElement, top: number) {
-  // scrollTop with the style, not scrollTo({ behavior: "instant" }): browsers before 2023 refuse that value with a TypeError.
-  const smooth = b.style.scrollBehavior;
-  b.style.scrollBehavior = "auto";
-  b.scrollTop = top;
-  b.style.scrollBehavior = smooth;
-}
 
 /**
  * The panel short of room (1.0.55): `ga-short` folds the line of a request waiting for a person and an error to one
@@ -101,6 +94,16 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
   let late = 0;
   // Each measurement and each event counts up: a correction left from an earlier one does nothing.
   let generation = 0;
+  // The host page's CSS zoom (1.0.58), by which the window's sizes are divided in the panel (styles/panel.ts --ga-vh); also
+  // when the page changes it with the chat open (its body then has another size).
+  const zoom = () => {
+    const z = zoomOf(panel);
+    if (z !== 1) panel.style.setProperty("--ga-zoom", `${z}`);
+    else panel.style.removeProperty("--ga-zoom");
+    return z;
+  };
+  const page = typeof ResizeObserver === "function" ? new ResizeObserver(zoom) : null;
+  page?.observe(document.body);
   // The height the panel was given (px), null while it has the window's.
   let fitted: number | null = null;
   const clear = () => {
@@ -120,10 +123,11 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
   const apply = () => {
     frame = 0;
     supersede();
+    const z = zoom();
     const lost = window.innerHeight - vv.height;
     // Only the keyboard (or the browser's own bars) took room: at the page's normal scale, shorter than the window.
     const fit = full() && Math.abs(vv.scale - 1) < 0.01 && lost > 1;
-    const top = `${Math.min(Math.max(0, vv.offsetTop), lost)}px`;
+    const top = `${Math.min(Math.max(0, vv.offsetTop), lost) / z}px`;
     // The same height as before (the page scrolled under the keyboard, a check that finds nothing new): at most the
     // top moves, and the conversation stays where the visitor has it.
     if (fit ? fitted !== null && Math.abs(vv.height - fitted) < 1 : fitted === null) {
@@ -134,7 +138,7 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
     const atEnd = !!b && b.scrollHeight - b.scrollTop - b.clientHeight < 8;
     if (fit) {
       panel.style.setProperty("--ga-vv-top", top);
-      panel.style.setProperty("--ga-vv-height", `${vv.height}px`);
+      panel.style.setProperty("--ga-vv-height", `${vv.height / z}px`);
       panel.classList.add("ga-vv");
       fitted = vv.height;
     } else clear();
@@ -169,6 +173,7 @@ export function fitViewport(panel: HTMLElement, body: () => HTMLElement | null, 
   panel.addEventListener("focusout", dismissed);
   apply();
   return () => {
+    page?.disconnect();
     cancelAnimationFrame(frame);
     cancelAnimationFrame(settle);
     clearTimeout(late);
