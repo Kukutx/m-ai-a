@@ -216,11 +216,12 @@ const FIELDSET_SHARE_MIN = 0.5;
 
 /**
  * What is left out of `scope`: chrome (DROP) and forms. A form is a control (a search box, a sign-in, a contact or
- * feedback form) and goes whole, unless it is the page's layout, as on systems that wrap the whole page in one form:
- * it holds the page's main landmark, nearly all of the content's text, or its first `<h1>` and half of that text (fields
- * aside; at least LAYOUT_TEXT_MIN when it is filled in or sent). Such a form stays, and only its fields go; so do the fields of a scope
- * that lies inside a form (a `<main>` inside the page's form). Each form is judged on its own, one inside another too.
- * Every step is one walk of the page, without recursion, however many forms there are and however deep.
+ * feedback form) and goes whole, unless it is the page's layout, as on systems that wrap the whole page in one form: it
+ * holds the page's main landmark, nearly all of the content's text, or its first `<h1>` and half of that text (fields
+ * aside; at least LAYOUT_TEXT_MIN when it is filled in or sent). Such a form stays, and only its fields go; so do the
+ * fields of a scope that lies inside a form (a `<main>` inside the page's form). Each form is judged on its own, one
+ * inside another too. Every step is one walk of the page, without recursion, however many forms there are and however
+ * deep.
  */
 function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[] {
   const chrome = selectInside(scope, DROP);
@@ -274,7 +275,7 @@ function buttonType(el: HTMLElement): string | null {
   return el.tagName === "INPUT" && /^(?:button|reset|submit|image)$/.test(type) ? type : null;
 }
 
-/** The forms that a person fills in or sends: the innermost one around each field, and each button that sends, outside `chrome`. */
+/** The forms that a person fills in or sends: the innermost one around each field or sending button outside `chrome`. */
 function askingForms(scope: HTMLElement, controls: HTMLElement[], forms: Set<HTMLElement>, chrome: Set<HTMLElement>): Set<HTMLElement> {
   const asking = new Set<HTMLElement>();
   const seen = new Set<HTMLElement>();
