@@ -120,6 +120,36 @@ for (const width of [360, 390]) {
   });
 }
 
+test("an assistant's save is said without a word or a number alone on its last line", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await larger(page);
+  const r = await request.post("/v1/admin/assistants", { headers: auth(), data: { name: `Desk ${Date.now()}` } });
+  expect(r.ok(), await r.text()).toBe(true);
+  const a = await r.json();
+  try {
+    await signIn(page, { lang: "it" });
+    const dialog = page.locator("dialog[open]");
+    // The second time: the first save opens the window of what is still missing, which says it itself.
+    for (const time of ["", "&again"]) {
+      await page.goto(`/admin/#/assistants?open=${a.id}${time}`);
+      const field = dialog.getByRole("textbox", { name: "Nome", exact: true });
+      await field.fill(`Desk${time} ${Date.now()}`);
+      await dialog.getByRole("button", { name: "Salva", exact: true }).click();
+      if (time) break;
+      await expect(dialog.locator(".rd-widget")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+    const said = page.locator(".toast-host:popover-open .toast-text");
+    await expect(said).toHaveText(/^Salvato alle \d\d:\d\d \(versione \d+\)$/);
+    const lines = await linesOf(said);
+    expect(lines.length, lines.join(" / ")).toBe(2);
+    expect(lines[1]).toBe(lines[1].match(/^\(versione \d+\)$/)?.[0]);
+  } finally {
+    await request.delete(`/v1/admin/assistants/${a.id}`, { headers: auth() });
+  }
+});
+
 test("a widget and an assistant with a long name open on its start, and what is typed goes on at its end", async ({ page, request }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await larger(page);

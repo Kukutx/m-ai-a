@@ -1555,7 +1555,7 @@ tbody tr td{transition:background-color .1s}
 .toast-mark{flex:none;width:18px;height:18px;background:currentColor;-webkit-mask:var(--save-check) center/contain no-repeat;mask:var(--save-check) center/contain no-repeat}
 .toast.warn .toast-mark,.toast.info .toast-mark{-webkit-mask-image:var(--save-note);mask-image:var(--save-note)}
 :root{--save-note:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 8h.01'/%3E%3C/svg%3E")}
-.toast-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.toast-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;text-wrap:balance}
 .toast-action{flex:none;font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:6px 8px;border-radius:var(--radius-control);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .toast-close{flex:none;font:inherit;font-size:1.25rem;line-height:1;color:inherit;opacity:.75;background:none;border:0;width:32px;height:32px;border-radius:var(--radius-control);cursor:pointer}
 .toast-action:hover,.toast-close:hover{background:color-mix(in srgb,var(--bg) 16%,transparent);opacity:1}

@@ -8,8 +8,7 @@
   menu it comes and goes without moving anything under the pointer: where it would, it waits until the pointer has left.
 - **Conversations has one Export on a computer too**, as Overview and the phone have: a button whose menu names the two
   formats, CSV and NDJSON, for the last 30 days.
-- **After a save, widgets and assistants say «Saved at 21:45»**, an assistant with its version, without repeating the name:
-  one line on a phone.
+- **After a save, widgets and assistants say «Saved at 21:45»**, an assistant with its version, without repeating the name.
 
 ### Fixes
 
