@@ -436,7 +436,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // joining, the close and the next message each change in one step.
 // App 316 KB (2026-12-24, 1.0.59; measured 322,602 B): a person's stream that is cut as soon as it opens is opened again after
 // 2.5 seconds, not ten times a second.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 9 * 1024, app: 316 * 1024, look: 27.5 * 1024 };
+// App 317 KB (2026-12-24, 1.0.59; measured 324,001 B, 712 B more): the list of conversations brings the older ones, a page
+// at a time.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 9 * 1024, app: 317 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

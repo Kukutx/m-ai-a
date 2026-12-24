@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Region } from "@m-ai-a/protocol";
 import type { ChatChunk, ChatModel, ChatRequest, ChatTurn, ImageInput } from "./types.js";
 import { ModelError, failsOver } from "./types.js";
-import { readSseData } from "./sse.js";
+import { brokenEvent, readSseData } from "./sse.js";
 import { errorText } from "./limits.js";
 import { callDeadline, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, streamError, type CallDeadline } from "./deadline.js";
 import { metrics } from "../lib/metrics.js";
@@ -243,6 +243,9 @@ export class GeminiChat implements ChatModel {
           try {
             parsed = JSON.parse(data);
           } catch {
+            // As in an OpenAI-compatible stream.
+            const broken = finished ? null : brokenEvent(data, emitted);
+            if (broken) throw broken;
             continue;
           }
           if (parsed.error) {

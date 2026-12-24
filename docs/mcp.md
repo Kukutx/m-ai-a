@@ -59,7 +59,7 @@ Console → *MCP servers* → *Connect MCP server*, or `POST /v1/admin/mcp-serve
 
 Then tick the server in the assistant's settings (`mcpServerIds`), and have a person approve its tools (below): until then the assistant uses none of them.
 
-- The tool list is fetched when you connect, refreshed every 6 hours in the background, and on demand (*Refresh*, `POST /v1/admin/mcp-servers/{id}/refresh`). Connection errors are shown on the server.
+- The tool list is fetched when you connect, refreshed every 6 hours in the background (every 10 minutes after a check that failed or found no tools, while the assistant is in use), and on demand (*Refresh*, `POST /v1/admin/mcp-servers/{id}/refresh`). Connection errors are shown on the server.
 - The model sees each approved tool as `<name>__<tool>` (for example `helpdesk__create_ticket`), with the description and JSON Schema that were approved. Before the call, arguments are checked against that schema as far as this server can read it: a schema using a feature it cannot check (an external `$ref`, `if`/`then`, `not`, …) is not checked at all, and the tool is marked (`warnings: schema_unchecked`, shown in the console). Properties the schema does not list pass unless it sets `additionalProperties: false`.
 - `confirm` (default on) asks the visitor before calls; each approved tool has its own setting too, and a call asks when both do. The server's `readOnlyHint` is not trusted: a tool runs without asking only when a person approved it that way.
 - `allowedTools` limits which tools are exposed (empty: every tool the server lists, once approved); `requireUser` hides the server from anonymous visitors.

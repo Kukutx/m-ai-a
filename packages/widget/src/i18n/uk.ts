@@ -45,6 +45,7 @@ export default {
   thinking: "Готую відповідь…",
   searching: "Шукаю в джерелах…",
   noConversations: "У вас ще немає розмов.",
+  olderConversations: "Показати давніші розмови",
   deleteConversation: "Видалити розмову",
   errorGeneric: "Сталася помилка.",
   errorTryAgain: "Сталася помилка. Спробуйте ще раз.",

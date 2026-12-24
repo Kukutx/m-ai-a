@@ -282,16 +282,30 @@ export class RunEventBus {
 
   // ---------------------------------------------------------------- conversation events
 
+  /**
+   * `still`: what has to hold of the conversation's row as the event is stored, with that row held; 0 when it does not. One
+   * statement either way, outside a transaction: the event shows as soon as it has its number, since a visitor's stream
+   * that read a later one never looks back. A conversation deleted meanwhile has nobody left to tell: 0, and what was
+   * stored before it answers as usual.
+   */
   async appendConversation<T extends ConversationEventType>(
     conversationId: string,
     type: T,
     data: Extract<ConversationEvent, { type: T }>["data"],
+    still?: import("postgres").PendingQuery<import("postgres").Row[]>,
   ): Promise<number> {
-    const [row] = await this.sql<{ id: string }[]>`
-      INSERT INTO conversation_events (conversation_id, type, data) VALUES (${conversationId}, ${type}, ${this.sql.json(data as never)}) RETURNING id`;
+    const json = this.sql.json(data as never);
+    const source = still
+      ? this.sql`SELECT id, ${type}::text, ${json}::jsonb FROM conversations WHERE id = ${conversationId} AND ${still} FOR SHARE`
+      : this.sql`VALUES (${conversationId}, ${type}, ${json})`;
+    const [row] = await this.sql<{ id: string }[]>`INSERT INTO conversation_events (conversation_id, type, data) ${source} RETURNING id`.catch((err: { code?: string }) => {
+      if (err.code === "23503") return [];
+      throw err;
+    });
+    if (!row) return 0;
     this.conversationHeard(conversationId);
     await this.sql`SELECT pg_notify(${CONV_CHANNEL}, ${conversationId})`;
-    return Number(row!.id);
+    return Number(row.id);
   }
 
   async conversationSince(conversationId: string, afterId: number): Promise<StoredConversationEvent[]> {

@@ -56,7 +56,7 @@ import { metrics } from "../../lib/metrics.js";
 import { pageUrlOnly, redactPii } from "../../lib/pii.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, privacyAckRequired, requireAckBefore } from "../../lib/privacyAck.js";
 import { lostRunMessage, lostRunSteps, pausedRunMessage, type EndedRun } from "../../runs/executor.js";
-import { postVisitorMessage, recordAck, startAnswer } from "../../runs/ask.js";
+import { nobodyJoined, postVisitorMessage, recordAck, startAnswer } from "../../runs/ask.js";
 import { RunEventInbox } from "../../runs/events.js";
 import { answerQuestion } from "../../runs/inputs.js";
 import { handoffTaken, requestHandoff } from "../../runs/handoff.js";
@@ -1078,7 +1078,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const sess = c.get("session");
       const conv = await ownedConversationOr404(c, param(c, "id"));
       requireAck(c, conv);
-      if (conv.mode !== "human") throw conflictBecause("nobody from the team has joined; ask with POST /v1/conversations/{id}/runs", "assistant_mode", { mode: "assistant" });
+      if (conv.mode !== "human") throw nobodyJoined();
       if (body.attachmentIds?.length && c.get("widget").features.attachmentsToPerson !== true) {
         throw new ApiError(ErrorCode.FilesUnavailable, "files to a person are not enabled for this widget");
       }

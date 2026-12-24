@@ -1,4 +1,5 @@
 /** The list of conversations (History, or the Messages tab), and what the assistant remembers about a signed-in user. */
+import type { Conversation } from "@m-ai-a/protocol";
 import type { ChatController } from "../chat/controller.js";
 import { downloadTranscript, storedMessages } from "../chat/transcript.js";
 import { I, h, loading } from "../dom.js";
@@ -30,7 +31,8 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
     const own = page.items.filter((c) => client.listed(c.id));
     const items = [...own, ...held.filter((c) => !own.some((o) => o.id === c.id))].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     if (!items.length) list.appendChild(h("div", { class: "ga-empty", text: t.noConversations }));
-    for (const conv of items) {
+    /** One conversation's row: open it, save it, delete it. */
+    const rowOf = (conv: Conversation) => {
       const open = h(
         "button",
         { class: "ga-history-open", type: "button" },
@@ -58,7 +60,8 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
           await client.deleteConversation(conv.id);
           client.gone(conv.id);
           // The focus to the conversation after it (else before it), else the list's first button; only from this row.
-          const near = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLButtonElement>(".ga-history-open");
+          const opens = (el: Element | null) => el?.querySelector<HTMLButtonElement>(".ga-history-open");
+          const near = opens(row.nextElementSibling) ?? opens(row.previousElementSibling);
           const had = row.contains((row.getRootNode() as Document | ShadowRoot).activeElement);
           row.remove();
           if (chat.conversationId === conv.id) chat.reset(false);
@@ -86,7 +89,33 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
           .finally(() => save.removeAttribute("aria-busy"));
       });
       del.before(save);
-      list.appendChild(row);
+      return row;
+    };
+    list.append(...items.map(rowOf));
+    // The older ones, a page at a time: the first list holds the last thirty.
+    let next = page.nextCursor;
+    if (next) {
+      const shown = new Set(items.map((c) => c.id));
+      const more = h("button", { class: "ga-link-btn ga-more", type: "button", text: t.olderConversations });
+      more.addEventListener("click", async () => {
+        if (more.getAttribute("aria-busy") || !next) return;
+        more.setAttribute("aria-busy", "true");
+        try {
+          const older = await client.listConversations(next);
+          if (nav.moves !== moves) return;
+          const rows = older.items.filter((c) => client.listed(c.id) && !shown.has(c.id) && !!shown.add(c.id)).map(rowOf);
+          more.before(...rows);
+          next = older.nextCursor;
+          // From the button the focus goes to the first of them (it would be lost with the button after the last page).
+          if ((more.getRootNode() as Document | ShadowRoot).activeElement === more && (rows.length || !next)) (rows[0] ?? more.previousElementSibling)?.querySelector<HTMLButtonElement>(".ga-history-open")?.focus();
+          if (!next) more.remove();
+        } catch (err) {
+          if (nav.moves === moves) s.banner(errorText(env.t, err));
+        } finally {
+          more.removeAttribute("aria-busy");
+        }
+      });
+      list.appendChild(more);
     }
     s.body.replaceChildren(list);
     if (client.subjectKind === "user") void memories(s, list);

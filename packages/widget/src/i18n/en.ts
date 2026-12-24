@@ -45,6 +45,7 @@ export default {
   thinking: "Thinking…",
   searching: "Searching…",
   noConversations: "No conversations yet.",
+  olderConversations: "Show older conversations",
   deleteConversation: "Delete conversation",
   errorGeneric: "Something went wrong.",
   errorTryAgain: "Something went wrong. Please try again.",
