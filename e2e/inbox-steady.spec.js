@@ -363,9 +363,8 @@ test("taking a request over keeps the header's height, two rows of buttons at mo
   const cid = await add("Avviso TARI", 30);
   const read = (shown, names) =>
     shown.locator(".ib-head").evaluate((head, names) => {
-      // On a phone the header goes by with the messages (inbox.css): its places are those in the conversation.
-      const [phone, pane] = [innerWidth <= 900, head.closest(".ib-pane").getBoundingClientRect().y];
-      const box = (el) => el && ((r) => [Math.round(r.x), Math.round(r.y - (phone ? pane : 0))].join())(el.getBoundingClientRect());
+      // Where a button is on the screen: on a phone too, where the row with the actions stays while the messages go by.
+      const box = (el) => el && ((r) => [Math.round(r.x), Math.round(r.y)].join())(el.getBoundingClientRect());
       const buttons = [...head.querySelectorAll(".ib-buttons > .btn")].filter((b) => b.checkVisibility());
       const of = (name) => buttons.find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
       return { height: Math.round(head.getBoundingClientRect().height), rows: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().y))).size, transfer: box(of(names[1])), resolve: box(of(names[2])) };

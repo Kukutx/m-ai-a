@@ -1075,7 +1075,7 @@ test("a phone turned, or a window made wider or narrower across 900 px, keeps wh
     }
     // Back on a phone: the main action first and what the row has no room for behind «⋯»; wider, the buttons are together
     // beside the title.
-    await expect(shown.locator(".ib-head-top .ib-buttons > .btn").filter({ visible: true })).toHaveText(["Prendi in carico", "Trasferisci a…"]);
+    await expect(shown.locator(".ib-head-top .ib-buttons > .btn").filter({ visible: true })).toHaveText(["Prendi in carico"]);
     await expect(shown.locator(".ib-head-top .row-more")).toBeVisible();
     await page.setViewportSize({ width: 1024, height: 768 });
     await expect(shown.locator(".ib-head-top .row-more")).toHaveCount(0);
