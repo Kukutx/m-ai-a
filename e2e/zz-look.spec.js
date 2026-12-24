@@ -56,23 +56,23 @@ async function openCategoryIn(dialog, name) {
   await dialog.locator(".sf-nav").getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 }
 
-for (const [size, o] of [["1366", { w: 1366, h: 768 }], ["390", { w: 390, h: 844, dsf: 2, font: 20, touch: true }], ["360", { w: 360, h: 640, dsf: 2, font: 20, touch: true }]]) test(`colour to the end, ${size}`, async ({ browser, baseURL, request }) => {
+for (const [size, o] of [["390", { w: 390, h: 844, dsf: 2, font: 20, touch: true }], ["360", { w: 360, h: 640, dsf: 2, font: 20, touch: true }]]) test(`with a finger, ${size}`, async ({ browser, baseURL, request }) => {
   await frame(request, false); const page = await desk(browser, baseURL, o); const dlg = page.locator("dialog[open]");
-  for (const [n, view, q, row, part, opens] of [["colore", "widgets", "Come cambio i colori della chat?", "Demo widget", "Aspetto"], ["tono", "assistants", "Come cambio il tono dell'assistente?", "Assistant", "Risposte"]]) await tryIt(n, async () => {
-    await go(page, view); await openHelp(page); await ask(page, q); if (size !== "1366") { await page.locator(".help-close").click(); await page.waitForTimeout(500); await shot(page, `x-${size}-${n}-0`); await page.locator("section.page:not(.pending)").getByText(row, { exact: true }).first().click(); await page.waitForTimeout(500); await shot(page, `x-${size}-${n}-1-riga`); }
-    await page.locator("section.page:not(.pending)").getByRole("button", { name: "Modifica", exact: true }).filter({ visible: true }).first().click(); await page.waitForTimeout(900); await shot(page, `x-${size}-${n}-2-finestra`); log("  ", n, await win(page));
-    const st = page.locator("dialog[open] .help-steps > summary"); if (size !== "1366") { await st.click(); await page.waitForTimeout(400); await shot(page, `x-${size}-${n}-3-aperti`); log("   steps open:", await win(page)); await st.click(); await page.waitForTimeout(300); }
-    await openCategoryIn(dlg, part); await page.waitForTimeout(500); await shot(page, `x-${size}-${n}-4-parte`); log("   part:", await win(page));
-    if (size !== "1366") { await st.click(); await page.waitForTimeout(400); await shot(page, `x-${size}-${n}-5-parte-aperti`); await st.click(); }
-    await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+  await tryIt("open", async () => { await go(page, "overview"); await page.locator(".mobilebar .help-open").tap(); await page.waitForTimeout(250); await shot(page, `k-${size}-1`); await page.waitForTimeout(1200); await shot(page, `k-${size}-2`); });
+  await tryIt("invite", async () => {
+    await go(page, "team"); await page.locator(".mobilebar .help-open").tap(); await page.waitForTimeout(600); await ask(page, "Come aggiungo un collega?"); await page.locator(".help-close").tap(); await page.waitForTimeout(500);
+    await page.locator("section.page:not(.pending)").getByRole("button", { name: "Invita", exact: true }).first().tap(); await page.waitForTimeout(900);
+    const line = page.locator("dialog[open] .help-steps > summary"); const b = await line.boundingBox(); const [x, y] = [b.x + 60, b.y + b.height / 2];
+    for (const n of [1, 2]) { await page.touchscreen.tap(x, y); await page.waitForTimeout(500); log(`   tap ${n} at ${Math.round(y)}: open`, await page.locator("dialog[open] .help-steps").evaluate((d) => d.open), "line at", await line.boundingBox()); await shot(page, `k-${size}-invita-${n}`); }
+  });
+  await tryIt("preview", async () => {
+    await go(page, "widgets"); await page.locator("section.page:not(.pending)").getByText("Demo widget", { exact: true }).first().tap(); await page.waitForTimeout(500); await page.locator("section.page:not(.pending)").getByRole("button", { name: "Modifica", exact: true }).filter({ visible: true }).first().tap(); await page.waitForTimeout(900); await openCategoryIn(dlg, "Aspetto"); await page.waitForTimeout(400);
+    log("   Anteprima:", await dlg.getByText(/^Anteprima/i).evaluateAll((l) => l.map((e) => { const r = e.getBoundingClientRect(); return [e.tagName, e.checkVisibility(), Math.round(r.y), Math.round(r.height)]; }))); await dlg.locator(".dlg-body").evaluate((b) => { b.scrollTop = b.scrollHeight; }); await page.waitForTimeout(400); await shot(page, `k-${size}-anteprima`);
   });
   await page.context().close();
 });
 
-test("the invite window when the steps are folded, filmed", async ({ browser, baseURL, request }) => {
-  await frame(request, false); const page = await desk(browser, baseURL, { w: 1366, h: 768 }); await go(page, "team"); await openHelp(page); await ask(page, "Come aggiungo un collega?");
-  await page.locator("section.page:not(.pending)").getByRole("button", { name: "Invita", exact: true }).first().click(); await page.waitForTimeout(900);
-  const b = await page.locator("dialog[open] .help-steps > summary").boundingBox(); const [x, y] = [b.x + 60, b.y + b.height / 2]; await page.mouse.move(x, y);
-  for (const k of [1, 2, 3]) { await page.mouse.click(x, y); await page.waitForTimeout(500); log(`   press ${k} at ${Math.round(y)}: open`, await page.locator("dialog[open] .help-steps").evaluate((d) => d.open), "line at", await page.locator("dialog[open] .help-steps > summary").boundingBox()); await shot(page, `y-${k}`); }
-  await page.context().close();
+for (const role of ["editor", "viewer", "analyst"]) test(`first question, ${role}`, async ({ browser, baseURL, request }) => {
+  await frame(request, false); const page = await desk(browser, baseURL, { w: 1366, h: 768, role }); await go(page, "overview"); await openHelp(page); await shot(page, `r-${role}-0`); log(`   ${role}:`, await page.locator(".help-starter").allInnerTexts());
+  await page.locator(".help-starter").first().click(); await page.waitForTimeout(900); log("  ", await said(page)); await shot(page, `r-${role}-1`); await page.context().close();
 });
