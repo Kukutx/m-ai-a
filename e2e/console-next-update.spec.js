@@ -17,6 +17,10 @@ async function withKey(page) {
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();
+  // The pointer stays where it opened the key's field, over the menu that comes there, and the icon waits for it to leave
+  // (UpdateNotice.tsx, useQuiet): to the page.
+  const { width, height } = page.viewportSize();
+  await page.mouse.move(width * 0.6, height / 2);
 }
 const lineOf = (page) => page.locator("[data-slot=update][role=status]").filter({ hasText: TEXT });
 /** The notice's button in the frame, and its panel once pressed. */
