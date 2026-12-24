@@ -52,8 +52,8 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body: query }) => {
       await s.limiter.hit(`console-help-search:${who(c).key}`, SEARCHES_PER_MINUTE, 60);
-      const { hits, fit, offered } = findHelp(theGuide(), { question: query.q, lang: query.lang, page: query.page, pageId: query.pageId, before: query.before, who: who(c).asker });
-      return c.json({ parts: fit === "none" ? [] : hits.slice(0, offered).map(guidePart) } satisfies HelpSearchResult);
+      const { hits, offered } = findHelp(theGuide(), { question: query.q, lang: query.lang, page: query.page, pageId: query.pageId, before: query.before, who: who(c).asker });
+      return c.json({ parts: hits.slice(0, offered).map(guidePart) } satisfies HelpSearchResult);
     });
 
   route(app, {

@@ -68,7 +68,7 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     const dir = mkdtempSync(join(tmpdir(), "guide-"));
     mkdirSync(join(dir, "it"));
     mkdirSync(join(dir, "en"));
-    writeFileSync(join(dir, "it", "guida.md"), "# Guida\n\n## Base di conoscenza\n\n### Aggiungere un sito web\n\nPremi **Aggiungi fonte** e scegli **Sito web**.\n");
+    writeFileSync(join(dir, "it", "guida.md"), "# Guida\n\n## Base di conoscenza\n\n### Aggiungere un sito web\n\nPremi **Aggiungi fonte** e scegli **Sito web**.\n\n### Ruoli\n\nUn sito web lo aggiunge chi ha il ruolo Redattore.\n");
     writeFileSync(join(dir, "en", "guide.md"), "# Guide\n\n## Knowledge\n\n### Add a website\n\nPress **Add source** and pick **Website**.\n");
     const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", GUIDE_DIR: dir, HELP_ANSWERS_PER_DAY_TENANT: "2" });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
@@ -99,6 +99,8 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     const it1 = await call(tokens.agent!, "POST", "/help/search", { q: "aggiungere sito web", lang: "it" });
     expect(it1.status).toBe(200);
     expect(it1.body.parts[0]).toMatchObject({ id: "it/guida#aggiungere-un-sito-web", guide: "Guida", path: ["Base di conoscenza", "Aggiungere un sito web"] });
+    // The other part only has the words in it: a model gets it, nobody is offered it.
+    expect(it1.body.parts).toHaveLength(1);
     const zh = await call(tokens.viewer!, "POST", "/help/search", { q: "add website", lang: "zh" });
     expect(zh.body.parts[0].id).toBe("en/guide#add-a-website");
     // Words in common are not an answer: what the search is not sure of is not given.
