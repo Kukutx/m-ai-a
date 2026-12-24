@@ -161,7 +161,7 @@ const PAGES: [string, () => React.ReactNode, string, string, string[]?][] = [
   ["vendor details", () => <PlatformSettingsPage />, "Example Vendor", "The vendor details could not be loaded"],
   ["platform keys", () => <PlatformSettingsPage />, "Nightly script", "The platform keys could not be loaded"],
   ["a customer's sign-in rules", () => <SignInPolicyFacts tenantId="ten_1" />, "Rule", "The sign-in rules could not be loaded"],
-  ["the sign-in floor", () => <SignInFloorFacts />, "Floor for every customer", "The sign-in rules could not be loaded"],
+  ["the sign-in floor", () => <SignInFloorFacts />, "Owners and admins", "The sign-in rules could not be loaded"],
 ];
 
 describe("reading a page again fails", () => {
@@ -217,11 +217,12 @@ describe("the server's own word takes it away", () => {
 
   it.each<[string, () => React.ReactNode, string, string, string]>([
     ["support access turned off", () => <GrantsList />, "/v1/platform/support-grants", "First operator", "Support access is off on this installation"],
-    ["a server without sign-in rules", () => <SignInFloorFacts />, "/v1/platform/sign-in-policy/floor", "Floor for every customer", "This server does not have sign-in rules per customer yet."],
+    ["a server without sign-in rules", () => <SignInFloorFacts />, "/v1/platform/sign-in-policy/floor", "Owners and admins", "This server does not have sign-in rules per customer yet."],
     ["a server without platform keys", () => <PlatformSettingsPage />, "/v1/platform/keys", "Nightly script", "This server has no platform keys yet."],
   ])("%s keeps its own words", async (_what, page, path, word, words) => {
     show(page());
     await screen.findAllByText(word);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
     server[path] = refuses(404);
     await readAgain();
     expect(seen(words)).toBe(true);

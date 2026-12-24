@@ -558,7 +558,12 @@ test("«Load more» refused: the list goes on by itself, and the page more is th
 test("the network is back before the server: the words being written in «Save as verified answer» are still there", async ({ page, context, request, baseURL }) => {
   allowConsoleError(page, /ERR_INTERNET_DISCONNECTED/);
   await signedIn(context, request, baseURL, "editor");
-  await already(1, { name: "To correct", messages: 2 });
+  const [id] = await already(1, { name: "To correct" });
+  // A reply with the answer it came from: «Correct this answer» stands on it.
+  await db(async (sql) => {
+    await says(sql, id, "user", "When is the desk open?", new Date(Date.now() - 2_000));
+    await says(sql, id, "assistant", "From nine.", new Date(Date.now() - 1_000), { run_id: `run_${randomUUID()}` });
+  });
   await open(page);
   await rows(page).filter({ hasText: "To correct" }).getByRole("button").first().click();
   await page.getByRole("button", { name: /^Correct this answer/ }).click();
