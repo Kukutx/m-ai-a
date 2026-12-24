@@ -57,7 +57,7 @@ function sse(events: [string, Json][]): Response {
 const ANSWER = "### Orari\n\nL'anagrafe è aperta dal lunedì al venerdì [1].";
 
 /** A test's own answer to a request (undefined: the default route). */
-type Route = (path: string, method: string, body?: unknown, init?: RequestInit) => Response | Promise<Response> | undefined;
+type Route = (path: string, method: string, body?: unknown, init?: RequestInit, url?: string) => Response | Promise<Response> | undefined;
 
 /** Routes the widget's requests; records the bodies it sent. A request already stopped is not sent (as in browsers). */
 function api(theme: Json = {}, route?: Route) {
@@ -69,7 +69,7 @@ function api(theme: Json = {}, route?: Route) {
     // JSON, or the bytes of an upload.
     const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
     sent.push({ method, path, body });
-    const own = route?.(path, method, body, init) ?? languageFile(path);
+    const own = route?.(path, method, body, init, url) ?? languageFile(path);
     if (own) return own;
     if (path.endsWith("/config")) return json(config(theme));
     if (path === "/v1/sessions") return json({ token: "tok", expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: "s", kind: "anonymous", name: null } });
@@ -339,6 +339,50 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
     // The last one: the one before it.
     await remove("conv_5");
     expect(focused()).toBe("Titolo conv_4");
+  });
+
+  it("History shows the older conversations a page at a time, each once, the focus on the first of them", async () => {
+    const conv = (n: number) => ({ id: `conv_${n}`, title: `Titolo ${n}`, createdAt: OLD, updatedAt: OLD });
+    const asked: string[] = [];
+    let fail = false;
+    const w = mount(undefined, {}, (path, method, _body, _init, url) => {
+      if (path !== "/v1/conversations" || method !== "GET") return undefined;
+      const cursor = new URL(url!).searchParams.get("cursor");
+      if (cursor) asked.push(cursor);
+      if (cursor && fail) return json({ error: { code: "busy", message: "no" } }, 503);
+      // The second page repeats one that moved meanwhile.
+      if (cursor === "c1") return json({ items: [conv(3), conv(4), conv(5)], nextCursor: "c2" });
+      if (cursor === "c2") return json({ items: [conv(6)], nextCursor: null });
+      return json({ items: [conv(2), conv(3)], nextCursor: "c1" });
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    menuItem(w, IT.history).click();
+    await until(() => w.$(".ga-history .ga-more"));
+    const titles = () => w.$$(".ga-history-open span").map((x) => x.textContent);
+    const more = w.$<HTMLButtonElement>(".ga-history .ga-more")!;
+    expect(more.textContent).toBe(IT.olderConversations);
+    // A page that fails leaves the list and the button.
+    fail = true;
+    more.focus();
+    more.click();
+    await until(() => w.$(".ga-banner"));
+    expect(titles()).toEqual(["Titolo 2", "Titolo 3"]);
+    fail = false;
+    more.focus();
+    more.click();
+    more.click();
+    await until(() => titles().length === 4);
+    expect(titles()).toEqual(["Titolo 2", "Titolo 3", "Titolo 4", "Titolo 5"]);
+    expect(w.root.activeElement!.textContent).toContain("Titolo 4");
+    await until(() => !more.getAttribute("aria-busy"));
+    more.focus();
+    more.click();
+    await until(() => titles().length === 5);
+    expect(w.root.activeElement!.textContent).toContain("Titolo 6");
+    expect(w.$(".ga-history .ga-more")).toBeNull();
+    // Each page was asked for once, the one that failed again.
+    expect(asked.filter((c) => c === "c2")).toHaveLength(1);
   });
 
   it("delete asks first: Annulla has the focus and keeps the conversation; the message box has the focus after it", async () => {
@@ -5833,13 +5877,17 @@ describe("files picked (1.0.50)", () => {
 
   it("handed back as the files were sent: nothing goes to the assistant by itself; files it cannot read leave the tray, named", async () => {
     vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    let back = false;
     const v = mount(undefined, {}, (path, method) => {
       if (path.endsWith("/config")) return json({ ...config(), features: { ...(config().features as Json), attachments: false, files: false, attachmentsToPerson: true } });
       if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
-      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "human", agentName: "Maria Rossi" });
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, ...(back ? { mode: "assistant", agentName: null } : { mode: "human", agentName: "Maria Rossi" }) });
       if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return json({ id: "att_7", conversationId: "conv_1", name: "modulo.pdf", mediaType: "application/pdf", size: 3, createdAt: OLD }, 201);
       if (path === "/v1/conversations/conv_1/attachments/att_7" && method === "DELETE") return json(undefined, 204);
-      if (path === "/v1/conversations/conv_1/messages" && method === "POST") return json({ error: { code: "conflict", message: "assistant mode", details: { mode: "assistant" } } }, 409);
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST") {
+        back = true;
+        return json({ error: { code: "conflict", message: "assistant mode", details: { mode: "assistant" } } }, 409);
+      }
       return undefined;
     });
     v.handle.open();

@@ -26,10 +26,17 @@ describe("provider transcripts", () => {
       },
       { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: '{"status":"shipped"}' }] },
     ]);
-    // Raw provider content (e.g. reasoning blocks) is replayed verbatim to the same provider.
+    // Raw provider content (e.g. reasoning blocks) is replayed verbatim to the deployment that wrote it.
     const raw = [{ type: "thinking", thinking: "", signature: "sig" }, { type: "tool_use", id: "c1", name: "get_order", input: {} }];
     const withRaw: ChatTurn[] = [{ role: "assistant", content: "", toolCalls: [], raw: { provider: "anthropic", content: raw } }];
     expect(toAnthropicMessages(withRaw)[0]!.content).toBe(raw);
+    // Another deployment, maybe of another account, gets the words and the calls without the signed blocks.
+    const written: ChatTurn[] = [{ role: "assistant", content: "Checking.", toolCalls: [{ id: "c1", name: "get_order", input: { id: "A-1" } }], raw: { provider: "anthropic", deployment: "first", content: raw } }];
+    expect(toAnthropicMessages(written, "first")[0]!.content).toBe(raw);
+    expect(toAnthropicMessages(written, "second")[0]!.content).toEqual([
+      { type: "text", text: "Checking." },
+      { type: "tool_use", id: "c1", name: "get_order", input: { id: "A-1" } },
+    ]);
   });
 
   it("maps tool turns to Chat Completions", () => {
