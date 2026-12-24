@@ -37,7 +37,7 @@ export function SupportBanner() {
       </span>
       {info.data ? (
         <>
-          {" · "}
+          {DOT}
           {t("You act as {0} for {1}, until {2}. Every page you open and every change is in the customer's audit log.", info.data.operator.name, info.data.provider ?? t("the provider"), until ?? "")}
         </>
       ) : null}
