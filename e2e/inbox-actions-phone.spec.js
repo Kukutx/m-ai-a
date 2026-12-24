@@ -54,7 +54,7 @@ const rowOf = (shown) =>
     const box = (el) => el.getBoundingClientRect();
     const r = box(row);
     const all = [...row.querySelectorAll(".ib-buttons>.btn,.row-more")].filter((b) => b.checkVisibility());
-    const boxes = all.map((b) => ({ name: b.classList.contains("row-more") ? "⋯" : b.textContent, x: Math.round(box(b).x), w: Math.round(box(b).width), h: Math.round(box(b).height) }));
+    const boxes = all.map((b) => ({ name: b.classList.contains("row-more") ? "⋯" : (b.getAttribute("aria-label") ?? b.textContent), x: Math.round(box(b).x), w: Math.round(box(b).width), h: Math.round(box(b).height) }));
     const whole = all.every((b) => box(b).left >= r.left && box(b).right <= Math.min(r.right, innerWidth) - 7 && box(b).top >= r.top && box(b).bottom <= r.bottom && b.scrollWidth <= b.clientWidth + 1);
     const apart = all.every((a, i) => all.every((b, j) => i === j || box(a).right <= box(b).left || box(b).right <= box(a).left || box(a).bottom <= box(b).top || box(b).bottom <= box(a).top));
     const rest = all.filter((b) => !b.classList.contains("ib-main"));
@@ -70,6 +70,7 @@ for (const [width, px, waiting, taken] of [
   [360, 16, ["Prendi in carico", "Trasferisci a…"], ["Segna come risolta", "Trasferisci a…"]],
   [360, 20, ["Prendi in carico"], ["Segna come risolta"]],
   [768, 16, ["Prendi in carico", "Trasferisci a…"], ["Segna come risolta", "Trasferisci a…"]],
+  [900, 16, ["Prendi in carico", "Trasferisci a…", "Segna come risolta"], ["Segna come risolta", "Trasferisci a…", "Restituisci all'assistente"]],
 ]) {
   test(`at ${width} px with ${px} px text every action of an open request is in reach at its newest message, in one row, and taking it over moves none`, async ({ page }) => {
     await signInAs(page, "agent", { lang: "it" });
@@ -85,17 +86,19 @@ for (const [width, px, waiting, taken] of [
     ]) {
       await expect(shown.locator(".ib-main")).toHaveText(names[0]);
       const row = await rowOf(shown);
-      expect({ ...row, boxes: row.boxes.map((b) => b.name).sort() }, JSON.stringify(row)).toEqual({ boxes: [...names, "⋯"].sort(), whole: true, apart: true, sight: true, grows: 0, wide: 0 });
+      expect({ ...row, boxes: row.boxes.map((b) => b.name).sort() }, JSON.stringify(row)).toEqual({ boxes: [...names, ...(names.length < all.length ? ["⋯"] : [])].sort(), whole: true, apart: true, sight: true, grows: 0, wide: 0 });
       for (const b of row.boxes) expect(b.h, b.name).toBeGreaterThanOrEqual(43.5);
-      // The rest behind «⋯», with their whole names.
-      await more.tap();
-      await expect(items).toHaveText(all.slice(names.length));
-      await expect(items.first()).toBeInViewport({ ratio: 1 });
-      await expectAccessible(page, { include: ".ib-head-top" });
-      await page.keyboard.press("Escape");
-      await expect(items.first()).toBeHidden();
-      await expect(more).toBeFocused();
-      const places = row.boxes.filter((b) => b.name !== names[0]).concat({ ...row.boxes.find((b) => b.name === names[0]), name: "main" });
+      if (names.length < all.length) {
+        // The rest behind «⋯», with their whole names.
+        await more.tap();
+        await expect(items).toHaveText(all.slice(names.length));
+        await expect(items.first()).toBeInViewport({ ratio: 1 });
+        await expectAccessible(page, { include: ".ib-head-top" });
+        await page.keyboard.press("Escape");
+        await expect(items.first()).toBeHidden();
+        await expect(more).toBeFocused();
+      } else await expect(more).toHaveCount(0);
+      const places = row.boxes.map((b) => ({ ...b, name: { [names[0]]: "main", [names[2]]: "last" }[b.name] ?? b.name })).sort((a, b) => a.x - b.x);
       if (before) expect(places, "after taking it over").toEqual(before);
       else await shown.locator(".ib-main").tap();
       before = places;
@@ -105,7 +108,7 @@ for (const [width, px, waiting, taken] of [
 
 test("a phone turned, or a window made narrower, puts the actions that no longer fit behind «⋯» and takes them back; the focus stays on them", async ({ page }) => {
   await signInAs(page, "agent", { lang: "it" });
-  await page.setViewportSize({ width: 860, height: 800 });
+  await page.setViewportSize({ width: 900, height: 800 });
   const shown = await open(page, await add("Permesso di sosta per residenti"));
   const visible = shown.locator(".ib-head-top .ib-buttons .btn").filter({ visible: true });
   await expect(visible).toHaveText(["Prendi in carico", "Trasferisci a…", "Segna come risolta"]);
@@ -114,7 +117,7 @@ test("a phone turned, or a window made narrower, puts the actions that no longer
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(visible).toHaveText(["Prendi in carico", "Trasferisci a…"]);
   await expect(shown.locator(".ib-head-top .row-more")).toBeFocused();
-  await page.setViewportSize({ width: 860, height: 800 });
+  await page.setViewportSize({ width: 900, height: 800 });
   await expect(visible).toHaveCount(3);
   await page.setViewportSize({ width: 1100, height: 800 });
   await expect(visible).toHaveText(["Prendi in carico", "Trasferisci a…", "Segna come risolta"]);

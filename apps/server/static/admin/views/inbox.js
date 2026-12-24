@@ -2616,7 +2616,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     taking?.classList.toggle("ib-taken", latest.mode === "human" && !isMine(latest));
   };
   mainButton?.classList.add("ib-main");
-  if (others.length) mainButton.dataset.next = human ? tx("Take over") : tx("Resolve");
+  // Each as wide as the one that takes its place (inbox.css), so the row has room for as many before and after.
+  if (others.length) {
+    mainButton.dataset.next = human ? tx("Take over") : tx("Resolve");
+    const last = others.at(-1);
+    [last.dataset.next, last.dataset.nextShort] = human ? [tx("Resolve"), tx("Resolve")] : [tx("Hand back to assistant"), tx("To assistant")];
+  }
   /** On a phone: «⋯» at the row's end, with the actions that the row has no room for (fitHead). */
   let more = null;
   // Under the buttons, who the person will meet before taking over: the name of My account, changed in a dialog

@@ -641,10 +641,11 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
   .ib-head-which:empty{display:none}
   .ib-head-top>.ib-actions{flex:none}
   .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px var(--ib-pad) 0}
-  /* The main action as wide as the one that takes its place («Take over», then «Resolve»): those after it stay. */
-  .ib-main[data-next]{display:inline-grid;justify-items:center;align-content:center;gap:0}
-  .ib-main[data-next]::after{content:attr(data-next);height:0;visibility:hidden;overflow:hidden;font-weight:600}
-  .ib-main.primary[data-next]::after{font-weight:500}
+  /* An action as wide as the one that takes its place («Take over», then «Resolve»): those beside it stay. */
+  .ib-buttons>[data-next]{display:inline-grid;justify-items:center;align-content:center;gap:0}
+  .ib-buttons>[data-next]::after{content:attr(data-next);height:0;visibility:hidden;overflow:hidden;font-weight:500}
+  .ib-main:not(.primary)[data-next]::after{font-weight:600}
+  @container ib-pane (max-width:44rem){.ib-buttons>[data-next-short]::after{content:attr(data-next-short)}}
   .ib-head-info{padding:8px var(--ib-pad) 10px}
   /* Who asks and where from take the whole width; «Show all» goes beside the wait, under them, so a short channel and
      assistant are not cut for its sake (inbox.js measures the parts it holds). */
