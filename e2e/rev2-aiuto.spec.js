@@ -1,5 +1,12 @@
 // Throw-away: "Sign in again" as somebody else with Help open (classic console). Told line by line (REV2 …).
-import { adminKeyForm, allowConsoleError, expect, seed, test, title } from "./helpers.js";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { adminKeyForm, allowConsoleError, expect, seed, test, title, withTestDatabase } from "./helpers.js";
+/** A second organisation, with a sign-in of its own. */
+const second = async () => {
+  const { createTenantWithKey } = await import(pathToFileURL(join(import.meta.dirname, "..", "apps", "server", "dist", "platform", "tenants.js")).href);
+  return withTestDatabase((sql) => createTenantWithKey(sql, { name: "Second organization", externalId: null, metadata: {}, adminKeyName: "e2e" }));
+};
 const say = (...x) => console.log("REV2", ...x.map((v) => (typeof v === "string" ? v : JSON.stringify(v))));
 const owner = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const made = async (request, name) => {
@@ -17,7 +24,7 @@ for (const other of [true, false])
   test(`sign in again as ${other ? "somebody else" : "the same"}`, async ({ page, request }) => {
     allowConsoleError(page, /status of 401/);
     const a = await made(request, "Rev A");
-    const b = await made(request, "Rev B");
+    const b = await second();
     await page.goto("/admin/");
     await page.evaluate(() => localStorage.setItem("m-ai-a-admin-lang", "it"));
     await page.reload();
