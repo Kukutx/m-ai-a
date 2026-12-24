@@ -14,9 +14,31 @@ import { intoView } from "../../inView";
 import { api, ApiError } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice } from "../../shell/ErrorNotice";
+import { listOf } from "../../words";
 
-export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { examples: SetupExamples; onClose: () => void; onCloseAutoFocus: (e: Event) => void }) {
+type Kept = SetupExamples["stay"][number];
+
+/** How many of each kind these are, as a list: «1 widget, 1 assistant and 1 knowledge source». */
+export function useHowMany() {
+  const { lang, plural } = useI18n();
+  return (items: SetupExamples["remove"]): string => {
+    const n = (kind: (typeof items)[number]["kind"]) => items.filter((x) => x.kind === kind).length;
+    const [widgets, assistants, sources, suites] = [n("widget"), n("assistant"), n("source"), n("suite")];
+    return listOf(
+      lang,
+      [
+        widgets ? plural(widgets, "1 widget", "{0} widgets") : null,
+        assistants ? plural(assistants, "1 assistant", "{0} assistants") : null,
+        sources ? plural(sources, "1 knowledge source", "{0} knowledge sources") : null,
+        suites ? plural(suites, "1 test set", "{0} test sets") : null,
+      ].filter((x) => x !== null),
+    );
+  };
+}
+
+export function RemoveExamplesDialog({ examples, onClose, onDeleted, onCloseAutoFocus }: { examples: SetupExamples; onClose: () => void; onDeleted: () => void; onCloseAutoFocus: (e: Event) => void }) {
   const { t, lang, plural } = useI18n();
+  const howMany = useHowMany();
   const key = useQueryKey();
   const queryClient = useQueryClient();
   const [shown, setShown] = React.useState(examples);
@@ -37,6 +59,7 @@ export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { 
     setError(null);
     try {
       await api(`/v1/admin/examples?revision=${encodeURIComponent(shown.revision)}`, { method: "DELETE" });
+      onDeleted();
       finish();
     } catch (err) {
       if (!(err instanceof ApiError) || err.reason !== "changed") return setError(err);
@@ -62,7 +85,15 @@ export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { 
   ]
     .map(({ name, kind }) => ({ name, items: shown.remove.filter((x) => x.kind === kind) }))
     .filter((g) => g.items.length);
-  const why = { person: t("somebody works only on this site"), confirmed: t("a check before going live is confirmed on it"), used: t("something that stays uses it") };
+  /** Why an example stays: a widget and a test set use an assistant, an assistant and a source are used. */
+  const why = ({ kind, reason, by }: Kept) =>
+    reason === "person"
+      ? t("somebody works only on this site")
+      : reason === "confirmed"
+        ? t("a check before going live is confirmed on it")
+        : kind === "widget" || kind === "suite"
+          ? t("it uses \"{0}\", which is yours", by ?? "")
+          : t("\"{0}\" uses it", by ?? "");
 
   return (
     <Dialog open onOpenChange={(o) => o || sending || onClose()}>
@@ -86,16 +117,8 @@ export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { 
               {t("Something changed meanwhile, so nothing was deleted. This is the list now.")}
             </p>
           ) : null}
-          <dl className="flex flex-col gap-2">
-            {groups.map((g) => (
-              <div key={g.name}>
-                <dt className="font-medium">{t("{0} ({1})", g.name, num(g.items.length))}</dt>
-                <dd dir="auto" className="wrap-anywhere text-muted-foreground">
-                  {g.items.map((x) => x.name).join(", ")}
-                </dd>
-              </div>
-            ))}
-          </dl>
+          {/* How much goes, and what stays, before a long list of names. */}
+          {groups.some((g) => g.items.length > 1) ? <p>{t("To delete: {0}.", howMany(shown.remove))}</p> : null}
           {shown.conversations ? (
             <p>{shown.conversations === 1 ? t("1 conversation goes with them, held on {0}.", since) : t("{0} conversations go with them, the first held on {1}.", num(shown.conversations), since)}</p>
           ) : null}
@@ -106,12 +129,22 @@ export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { 
               <ul className="flex list-disc flex-col gap-1 ps-5 text-muted-foreground">
                 {shown.stay.map((x) => (
                   <li key={`${x.kind}:${x.id}`} dir="auto">
-                    {t("{0}: {1}", x.name, why[x.reason] ?? why.used)}
+                    {t("{0}: {1}", x.name, why(x))}
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
+          <dl className="flex flex-col gap-2">
+            {groups.map((g) => (
+              <div key={g.name}>
+                <dt className="font-medium">{t("{0} ({1})", g.name, num(g.items.length))}</dt>
+                <dd dir="auto" className="wrap-anywhere text-muted-foreground">
+                  {g.items.map((x) => x.name).join(", ")}
+                </dd>
+              </div>
+            ))}
+          </dl>
           {error ? (
             <div ref={intoView}>
               <ErrorNotice error={error} />
