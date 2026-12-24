@@ -46,7 +46,7 @@ import { callAction, createAction, deleteAction, getAction, listActions, toActio
 import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
 import { liftStatementLimit } from "../../db/pool.js";
-import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, ofSubject, proposalMark, retryDeletion, threadOfSubject, type KeyRow } from "../../db/store.js";
+import { DEFAULT_STALE_HOURS, getAssistant, GONE_COLUMNS, goneRows, insertAdminKey, ofSubject, proposalMark, retryDeletion, threadOfSubject, type GoneRow, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { platformApiOn } from "../../platform/organization.js";
@@ -604,10 +604,11 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const rows = await retryDeletion(sql, () =>
         sql.begin(async (tx) => {
           await liftStatementLimit(tx);
-          return tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} RETURNING id`;
+          return tx<GoneRow[]>`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} RETURNING ${GONE_COLUMNS(tx)}`;
         }),
       );
       if (!rows.length) throw notFound("conversation");
+      await s.bus.conversationsGone(goneRows(rows));
       return c.body(null, 204);
     });
 
@@ -633,7 +634,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         // waited for, and the next statement finds it by its id.
         await tx`SELECT 1 FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} ORDER BY id FOR UPDATE`;
         const erased = [
-          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} RETURNING id, subject_id`,
+          await tx<(GoneRow & { subject_id: string })[]>`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} RETURNING ${GONE_COLUMNS(tx)}, subject_id`,
           await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
           // Its incoming and outgoing rows go with it (cascade).
           thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
@@ -656,6 +657,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         return erased;
       });
       const [rows, memories, threads] = await retryDeletion(sql, erase);
+      await s.bus.conversationsGone(goneRows(rows));
       return c.json({ deletedConversations: rows.length, deletedMemories: memories.length, ...(thread ? { deletedChannelThreads: threads.length } : {}) });
     });
 
