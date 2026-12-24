@@ -28,6 +28,12 @@ function lastRunText(run, running, now = Date.now()) {
   ];
 }
 
+/** The version the nightly update leaves for some days after its release: which, and from when it installs it. */
+const waitText = ({ version, until }) =>
+  until
+    ? tx("Version {0} came out a short time ago: the server installs it at night from {1} on. If a newer one comes out before then, the wait starts again.", version, fmtDate(until))
+    : tx("Version {0} is out, but when it came out is not known: the server does not install it at night, and whoever manages the server updates it.", version);
+
 /** Whether the host's update script asks (it does every quarter of an hour where it is set up). */
 const hostAsks = (night, now = Date.now()) => !!night.hostAskedAt && now - Date.parse(night.hostAskedAt) < HOST_QUIET_MS;
 
@@ -54,9 +60,13 @@ export function updatesCard(view) {
   const showCheckWarning = () => (checkWarning.hidden = view.checking || !enabled.checked);
   enabled.addEventListener("change", showCheckWarning);
   showCheckWarning();
+  const waiting = h("p", { class: "small", "data-waits": "" });
   const last = told("muted small", "");
   const show = (n) => {
     hostWarning.hidden = !(n.enabled && !hostAsks(n));
+    // Without the host's script nothing is installed from any day on: the warning above says so.
+    waiting.hidden = !n.waiting || !hostWarning.hidden;
+    waiting.textContent = n.waiting ? waitText(n.waiting) : "";
     const [text, script] = lastRunText(n.lastRun, view.version) ?? [];
     last.hidden = !text;
     last.replaceChildren(...[text, technicalDetails(script)].filter(Boolean));
@@ -91,6 +101,7 @@ export function updatesCard(view) {
     row(field(tx("Window start"), from), field(tx("Window end"), to)),
     narrow(field(tx("Time zone"), zone, tx("Changes of summer time are followed."))),
     hostWarning,
+    waiting,
     last,
   );
   const bar = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });

@@ -123,6 +123,23 @@ describe.skipIf(!DB)("updates of the installation (postgres)", () => {
     expect((await get(byDefault, tokens.owner!)).body).toMatchObject({ checking: false, available: null });
   });
 
+  it("follows PLATFORM_API, and the platform token only while that is unset", async () => {
+    const TOKEN = { PLATFORM_ADMIN_TOKEN: "platform-token-0123456789abcdefghijklmnop" };
+    const settings: [string, Record<string, string>, boolean][] = [
+      ["on, no token", { PLATFORM_API: "on" }, false],
+      ["off, a token", { PLATFORM_API: "off", ...TOKEN }, true],
+      ["unset, a token", TOKEN, false],
+      ["unset, no token", {}, true],
+    ];
+    for (const [what, env, may] of settings) {
+      const app = appWith(env);
+      const { body } = await get(app, tokens.owner!);
+      expect([what, body.shared, body.night.editable]).toEqual([what, !may, may]);
+      const r = await app.request("/v1/admin/settings/updates", { method: "PATCH", headers: { authorization: `Bearer ${tokens.owner!}`, "content-type": "application/json" }, body: JSON.stringify({ from: "02:15" }) });
+      expect([what, r.status, (await r.json()).error?.details?.reason]).toEqual(may ? [what, 200, undefined] : [what, 403, "platform_operator"]);
+    }
+  });
+
   it("does not tell the organisations of a shared installation: its operator updates it", async () => {
     await createTenant(sql, "Seconda organizzazione");
     const r = await get(appWith({}), tokens.admin!);

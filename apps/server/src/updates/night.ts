@@ -9,13 +9,15 @@
  * interrupted, and that version is tried again. A version waits NIGHT_UPDATE_MIN_AGE_DAYS after its release, and one
  * whose notes have «Prima di aggiornare», or could not be read, is left to a person.
  */
-import type { NightUpdatePatch, NightUpdateRun } from "@m-ai-a/protocol";
+import type { NightUpdatePatch, NightUpdateRun, NightUpdateWait } from "@m-ai-a/protocol";
 import { parseArgs } from "node:util";
 import type { Logger } from "pino";
 import { mailLanguage, type MailLanguage } from "../auth/mailTexts.js";
 import type { Sql } from "../db/pool.js";
 import { badRequest } from "../lib/errors.js";
+import type { Language } from "../i18n/messages.js";
 import { organizationForPeople } from "../lib/firstRunOrganization.js";
+import { followInstallationLanguage } from "../lib/installation.js";
 import { readInstanceSetting, tenantMayChangeInstance, writeInstanceSetting } from "../lib/instanceSettings.js";
 import { trySend, type Mailer } from "../lib/mail.js";
 import { availableUpdate, BEFORE, readUpdateCheck, type UpdateCheck } from "./releases.js";
@@ -120,8 +122,7 @@ const DAY_MS = 86_400_000;
 /** A run still «running» after NIGHT_RUN_LIMIT_MS: it will tell no outcome. */
 export const staleRun = (run: NightUpdateRun, now: Date): boolean => run.outcome === "running" && now.getTime() - Date.parse(run.startedAt) >= NIGHT_RUN_LIMIT_MS;
 
-/** Whether the host should update now, and to which version. */
-export function nightDue(x: {
+interface NightQuestion {
   /** Whether whoever runs the server allows it (NIGHT_UPDATE). */
   allowed: boolean;
   /** NIGHT_UPDATE_MIN_AGE_DAYS: a release younger than this, or of unknown age, waits. */
@@ -133,13 +134,21 @@ export function nightDue(x: {
   version: string;
   lastRun: NightUpdateRun | null;
   now: Date;
-}): NightDecision {
+}
+
+/** Whether the host should update now, and to which version. */
+export function nightDue(x: NightQuestion): NightDecision {
   // The host's decision first: an organisation's admin cannot make the host run its update script.
   if (!x.allowed) return { due: false, reason: "host_off" };
   if (!x.setting.enabled) return { due: false, reason: "off" };
   // On a server of several organisations, or with a platform operator, the operator updates it.
   if (x.shared) return { due: false, reason: "shared" };
   if (!inWindow(x.now, x.setting)) return { due: false, reason: "outside_window" };
+  return versionDue(x);
+}
+
+/** Whether the version the check found is to be installed, whatever the hour. */
+function versionDue(x: NightQuestion): NightDecision {
   if (!x.checking) return { due: false, reason: "check_off" };
   const next = availableUpdate(x.check, x.version);
   if (!next) return { due: false, reason: "no_update" };
@@ -153,6 +162,21 @@ export function nightDue(x: {
   // which the claim then closes as interrupted.
   if (x.lastRun?.version === next.version && x.lastRun.step !== "interrupted" && !staleRun(x.lastRun, x.now)) return { due: false, reason: "already_tried" };
   return { due: true, version: next.version };
+}
+
+/**
+ * The version that only its age holds back, for the console to say: from when the nightly update installs it (`until`;
+ * null: its release date is not known, so never by itself). A newer release takes its place and starts the wait again.
+ * Null when the nightly update is off, or something else holds the version back.
+ */
+export function nightWaiting(x: NightQuestion): NightUpdateWait | null {
+  if (!x.allowed || !x.setting.enabled || x.shared) return null;
+  const now = versionDue(x);
+  if (now.due || now.reason !== "too_new") return null;
+  const then = versionDue({ ...x, minAgeDays: 0 });
+  if (!then.due) return null;
+  const published = x.check?.publishedAt ? Date.parse(x.check.publishedAt) : NaN;
+  return { version: then.version, until: Number.isNaN(published) ? null : new Date(published + x.minAgeDays * DAY_MS).toISOString() };
 }
 
 const OUTCOMES = ["running", "ok", "failed"] as const;
@@ -365,6 +389,8 @@ export interface NightCommandDeps {
   /** NIGHT_UPDATE_MIN_AGE_DAYS. */
   minAgeDays: number;
   platformApi: boolean;
+  /** DEFAULT_LANGUAGE: the e-mails' language until one is chosen in the console. */
+  language: Language;
   mailer: Mailer;
   log: Pick<Logger, "warn">;
   print: (line: string) => void;
@@ -393,6 +419,8 @@ export async function nightCommand(argv: string[], d: NightCommandDeps): Promise
     d.print(`${(err as Error).message}\n${NIGHT_USAGE}`);
     return 2;
   }
+  // The e-mails go out from this process, not from the server: in the language chosen in the console, as the server's.
+  await followInstallationLanguage(d.sql, d.language, d.log);
   // Whether this installation's organisation may hear of runs: on a shared one the operator updates it.
   const mayTell = async () => tenantMayChangeInstance(d.sql, d.platformApi);
   if (cmd === "due") {
