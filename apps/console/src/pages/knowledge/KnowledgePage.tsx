@@ -368,8 +368,8 @@ function SourceActions({ source: s, show }: { source: KnowledgeSource; show: Sho
   ];
   const main = ["sync", "answers", "documents"].includes(actions[0]?.id ?? "") ? actions[0] : undefined;
   return (
-    <div className="flex shrink-0 flex-col items-end gap-1">
-      <RowActions className="justify-end">
+    <div className="flex shrink-0 flex-col items-start gap-1 in-[td]:items-end">
+      <RowActions className="in-[td]:justify-end">
         {main ? (
           <RowAction
             action={main.action}

@@ -270,7 +270,7 @@ describe("console: owner-only actions", () => {
     expect(await retentionField("admin")).toEqual({ readOnly: true, hint: "Conversations are never deleted. Personal data should not be kept longer than needed (GDPR): ask an Owner to set a retention period." });
     const owner = await retentionField("owner");
     expect(owner.readOnly).toBe(false);
-    expect(owner.hint).toContain("90–180 recommended.");
+    expect(owner.hint).toBe("Conversations are kept forever: set a period. 90–180 days is recommended.");
   });
 
   it("names the refused action in plain words", () => {

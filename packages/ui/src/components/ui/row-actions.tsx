@@ -31,6 +31,13 @@ function RowActions({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/**
+ * Where a row of a list is opened (a phone's: DataTable.tsx): there its actions have room, so what is outside «⋯» is a
+ * button with its word, and both have an edge, as nothing there hovers to say that they can be pressed.
+ */
+const Opened = React.createContext(false)
+const OpenedRowActions = ({ children }: { children: React.ReactNode }) => <Opened.Provider value>{children}</Opened.Provider>
+
 type RowButtonProps = Omit<React.ComponentProps<typeof Button>, "variant" | "size" | "wrap" | "asChild" | "children" | "name" | "title" | "disabled" | "aria-describedby">
 
 /**
@@ -60,15 +67,16 @@ function RowAction({
   const [open, setOpen] = React.useState(false)
   const Icon = ACTION_ICONS[action]
   const off = done ? null : why
+  const worded = React.useContext(Opened) && !done
   return (
-    <Tooltip open={open && !done} onOpenChange={setOpen}>
+    <Tooltip open={open && !done && (!worded || Boolean(off))} onOpenChange={setOpen}>
       <TooltipTrigger asChild>
         <NamedButton
           // Done, it is words like others of the row, with no box: two of them in a row look alike. At once: a weight
           // and a size on their way would change the line's width under the eye.
-          variant={done ? null : danger ? "action-danger" : "action"}
-          size={done ? null : "action"}
-          data-row-action={done ? undefined : CLEAR_ALONE.has(action) ? "clear" : ""}
+          variant={done ? null : worded ? "outline" : danger ? "action-danger" : "action"}
+          size={done ? null : worded ? "default" : "action"}
+          data-row-action={done ? undefined : worded || CLEAR_ALONE.has(action) ? "clear" : ""}
           data-done={done ? "" : undefined}
           aria-label={done || name}
           aria-busy={busy || undefined}
@@ -79,7 +87,7 @@ function RowAction({
           {...props}
         >
           {done ? <Check aria-hidden="true" className="h-lh w-4" /> : busy ? <Spinner aria-hidden="true" /> : <Icon aria-hidden="true" />}
-          {done ? <span className="min-w-0 wrap-break-word">{done}</span> : null}
+          {done ? <span className="min-w-0 wrap-break-word">{done}</span> : worded ? name : null}
         </NamedButton>
       </TooltipTrigger>
       <NameTip name={name} off={off} />
@@ -115,6 +123,7 @@ function RowMenu({
   actions: readonly RowMenuAction[]
   touchOnly?: boolean
 }) {
+  const opened = React.useContext(Opened)
   const [only, ...others] = actions
   if (!only || (touchOnly && !others.length && CLEAR_ALONE.has(only.action))) return null
   return (
@@ -122,7 +131,7 @@ function RowMenu({
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <NamedButton variant="action" size="action" data-row-menu="" aria-label={label ?? kitText("More actions")} className={cn(touchOnly && "hovers:hidden", className)} {...props}>
+            <NamedButton variant={opened ? "outline" : "action"} size="action" data-row-menu="" aria-label={label ?? kitText("More actions")} className={cn(touchOnly && "hovers:hidden", opened && "size-8.5", className)} {...props}>
               <ACTION_ICONS.more aria-hidden="true" />
             </NamedButton>
           </DropdownMenuTrigger>
@@ -155,4 +164,4 @@ function RowMenu({
   )
 }
 
-export { ACTION_ICONS, RowAction, RowActions, RowMenu, type ActionName, type RowMenuAction }
+export { ACTION_ICONS, OpenedRowActions, RowAction, RowActions, RowMenu, type ActionName, type RowMenuAction }

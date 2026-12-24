@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLOAT } from "@m-ai-a/tokens";
 import type { ActionName } from "../src/components/ui/action-icons";
 import { IconButton } from "../src/components/ui/icon-button";
-import { ACTION_ICONS, RowAction, RowActions, RowMenu, type RowMenuAction } from "../src/components/ui/row-actions";
+import { ACTION_ICONS, OpenedRowActions, RowAction, RowActions, RowMenu, type RowMenuAction } from "../src/components/ui/row-actions";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -47,6 +47,25 @@ describe("a row's action", () => {
     expect(button("Sync").getAttribute("aria-describedby")).toBeNull();
     expect(button("Edit: Opening hours").textContent).toBe("");
     expect(button("Sync").getAttribute("type")).toBe("button");
+  });
+
+  it("says its word where a phone's row is opened, and in a tooltip only why it is off", () => {
+    render(
+      <OpenedRowActions>
+        <RowActions>
+          <RowAction action="sync" name="Sync" aria-label="Sync: Opening hours" />
+          <RowAction action="documents" name="Documents" off="Nothing read yet" />
+        </RowActions>
+      </OpenedRowActions>,
+    );
+    focusShown(true);
+    expect(button("Sync: Opening hours").textContent).toBe("Sync");
+    act(() => button("Sync: Opening hours").focus());
+    expect(tip()).toBeNull();
+    act(() => button("Documents").focus());
+    expect(tip()).toContain("Nothing read yet");
+    // Never hidden for its icon, which is not alone.
+    expect(button("Documents").dataset.rowAction).toBe("clear");
   });
 
   it("waits before the first tooltip under the pointer, and shows the neighbour's at once", () => {

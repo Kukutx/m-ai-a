@@ -23,6 +23,7 @@
  */
 import * as React from "react";
 import { ChevronDown } from "lucide-react";
+import { OpenedRowActions } from "@m-ai-a/ui/components/row-actions";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { AroundEnd } from "./AroundEnd";
@@ -433,7 +434,11 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
               </div>
             ))}
           </dl>
-          {folds && menu.length ? <div className="mt-2 flex justify-end">{menu}</div> : null}
+          {folds && menu.length ? (
+            <OpenedRowActions>
+              <div className="mt-3 flex">{menu}</div>
+            </OpenedRowActions>
+          ) : null}
         </div>
       ) : null}
     </li>
