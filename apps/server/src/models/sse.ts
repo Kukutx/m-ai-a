@@ -1,4 +1,12 @@
 import { ResponseTooLarge, responseLimits } from "./limits.js";
+import { ModelError } from "./types.js";
+
+/**
+ * An event of a streamed answer that is not JSON: the stream is broken (cut in the middle of an event, or a proxy's page
+ * in it), so the call fails instead of losing the words the event held. Before any text the next model answers.
+ */
+export const notJson = (data: string, emitted: boolean): ModelError =>
+  new ModelError("the answer stream sent an event that is not JSON", !emitted, undefined, data.slice(0, 300));
 
 /**
  * Minimal Server-Sent Events reader for upstream provider streams. Yields `data:` payloads. A line, or an event's data

@@ -47,6 +47,17 @@ export class McpRpcError extends Error {
 /** A tool call that may have reached the server, with no clear answer: it may have run (runs/outcome.ts). */
 export class McpOutcomeUnknown extends Error {}
 
+/** Pages of `tools/list` read at most (a server whose list never ends would be read for ever). */
+export const MCP_LIST_PAGES = 100;
+
+/** An answer to `tools/list` that cannot be taken for the server's tools: not a list, or one without an end. */
+export class McpToolListProblem extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "McpToolListProblem";
+  }
+}
+
 /** Failures from before a call was sent (no connection made, a legacy session not renewed): not done, whatever they are. */
 const beforeTheCall = new WeakSet<Error>();
 
@@ -152,17 +163,22 @@ export class McpClient {
     await this.notify("notifications/initialized", signal).catch(() => {});
   }
 
+  /**
+   * The server's whole tool list, every page of it. A list that does not end within MCP_LIST_PAGES pages, and an answer
+   * that holds no list, fail (McpToolListProblem): taken for the server's tools, they would make the others disappear.
+   */
   async listTools(signal?: AbortSignal): Promise<McpToolDef[]> {
     await this.connect(signal);
     const tools: McpToolDef[] = [];
     let cursor: string | undefined;
-    for (let page = 0; page < 20; page++) {
+    for (let page = 0; page < MCP_LIST_PAGES; page++) {
       const r = await this.request("tools/list", cursor ? { cursor } : {}, signal);
-      for (const t of (r.tools as McpToolDef[] | undefined) ?? []) if (t && typeof t.name === "string") tools.push(t);
+      if (!Array.isArray(r.tools)) throw new McpToolListProblem("the answer to tools/list holds no tool list");
+      for (const t of r.tools as McpToolDef[]) if (t && typeof t.name === "string") tools.push(t);
       cursor = typeof r.nextCursor === "string" && r.nextCursor ? r.nextCursor : undefined;
-      if (!cursor) break;
+      if (!cursor) return tools;
     }
-    return tools;
+    throw new McpToolListProblem(`the tool list did not end within ${MCP_LIST_PAGES} pages`);
   }
 
   async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult> {

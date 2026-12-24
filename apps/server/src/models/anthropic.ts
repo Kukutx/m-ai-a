@@ -218,6 +218,9 @@ export class AnthropicChat implements ChatModel {
               break;
           }
         }
+        // No stop reason: the SDK ends quietly when the connection closes in the middle of the answer, and when the call is
+        // stopped while the caller is busy. Only the caller's own stop is an end: a cut answer never passes for a whole one.
+        if (stopReason === null && !req.signal.aborted) throw deadline.expired(emitted) ?? new ModelError("stream ended before the answer was finished", !emitted);
         // Read in full: no stall while the caller handles the tool calls below.
         deadline.done();
         if (stopReason === "tool_use") {
@@ -236,7 +239,7 @@ export class AnthropicChat implements ChatModel {
         throw toModelError(err, emitted, deadline);
       }
       reported = true;
-      // No message_delta: the SDK ended the stream quietly (a stop while the caller was busy), so the final count never came.
+      // Stopped by the caller while it was busy (see above): the final count never came.
       if (billed && stopReason === null) outputTokens = Math.max(outputTokens, estimateTokens(wrote));
       yield { type: "usage", inputTokens, outputTokens };
     } finally {

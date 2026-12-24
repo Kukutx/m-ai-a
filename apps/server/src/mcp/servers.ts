@@ -6,7 +6,7 @@ import { refuseOlderRevision } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import type { RunTool } from "../runs/tools.js";
-import { cachedTools, McpClient, McpOutcomeUnknown, McpRpcError, modelToolName } from "./client.js";
+import { cachedTools, McpClient, McpOutcomeUnknown, McpRpcError, McpToolListProblem, modelToolName } from "./client.js";
 import { httpProblem, outboundProblem, type OutboundCode, type OutboundProblem } from "../lib/outbound.js";
 import { toolResultText } from "./protocol.js";
 import { maskSecrets } from "../lib/secrets.js";
@@ -188,17 +188,19 @@ function clientFor(d: McpDeps, row: McpServerRow): McpClient {
 
 /**
  * Connect, list tools and cache them on the row. Never throws: the error is stored instead. What it learnt is written
- * only while the server still has the address it asked: a refresh that ends after an address change writes nothing.
+ * only while the server still has the address and the headers it asked with: a refresh that ends after they changed writes
+ * nothing (the refusal of the old key over the tools the new one lists).
  */
 export async function refreshMcpServer(d: McpDeps, row: McpServerRow, signal?: AbortSignal): Promise<McpServerRow> {
   const current = async () => (await getMcpServer(d.sql, row.tenant_id, row.id)) ?? row;
+  const asAsked = d.sql`id = ${row.id} AND url = ${row.url} AND headers IS NOT DISTINCT FROM ${row.headers}`;
   try {
     const client = clientFor(d, row);
     const tools = cachedTools(await client.listTools(signal ?? AbortSignal.timeout(30_000)));
     const rows = await d.sql<McpServerRow[]>`
       UPDATE mcp_servers SET tools = ${d.sql.json(tools as never)}, protocol_version = ${client.protocolVersion},
         server_name = ${client.serverName}, last_error = NULL, last_error_code = NULL, refreshed_at = now()
-      WHERE id = ${row.id} AND url = ${row.url} RETURNING *`;
+      WHERE ${asAsked} RETURNING *`;
     return rows[0] ?? (await current());
   } catch (err) {
     clients.delete(`${row.id}:${row.updated_at.getTime()}`);
@@ -207,7 +209,7 @@ export async function refreshMcpServer(d: McpDeps, row: McpServerRow, signal?: A
     if (!(err instanceof UnreadableSecretError)) d.log?.warn({ server: row.id, code: p.code, err: maskSecrets(describeError(err)).slice(0, 500) }, "MCP refresh failed");
     const rows = await d.sql<McpServerRow[]>`
       UPDATE mcp_servers SET last_error = ${p.message.slice(0, 500)}, last_error_code = ${p.code}, refreshed_at = now()
-      WHERE id = ${row.id} AND url = ${row.url} RETURNING *`;
+      WHERE ${asAsked} RETURNING *`;
     return rows[0] ?? (await current());
   }
 }
@@ -228,6 +230,7 @@ export function mcpProblem(err: unknown, allowPrivate: boolean): McpProblem {
     return { code: "bad_response", message: `The server answered with an MCP error (code ${err.code}).` };
   }
   if (err instanceof Error && /unsupported protocol version/.test(err.message)) return { code: "bad_response", message: "The server wants an MCP protocol version this server does not support." };
+  if (err instanceof McpToolListProblem) return { code: "bad_response", message: `The tool list could not be used: ${err.message}.` };
   return outboundProblem(err, allowPrivate);
 }
 
@@ -239,6 +242,14 @@ export function describeError(err: unknown): string {
 }
 
 const STALE_MS = 6 * 3600_000;
+/** The same after a check that failed or found no tools at all: a server that was down for a moment is not left out for hours. */
+const RETRY_MS = 10 * 60_000;
+/** Servers read again in the background now (this process): the runs that come meanwhile do not ask them as well. */
+const refreshing = new Set<string>();
+
+/** Whether a server's tool list is due to be read again. */
+export const toolsDue = (r: Pick<McpServerRow, "refreshed_at" | "last_error" | "tools">, now = Date.now()): boolean =>
+  !r.refreshed_at || now - r.refreshed_at.getTime() > (r.last_error || !r.tools.length ? RETRY_MS : STALE_MS);
 
 /**
  * An MCP tool offered from `row` is still in use as it was: the server on, attached to the assistant, at the same
@@ -263,8 +274,11 @@ export function mcpRunTools(
   const out: RunTool[] = [];
   for (const row of rows) {
     if (!row.enabled || (row.require_user && !signedIn)) continue;
-    if (!row.refreshed_at || Date.now() - row.refreshed_at.getTime() > STALE_MS) {
-      void refreshMcpServer(d, row).catch((err) => d.log.warn({ err, server: row.id }, "mcp refresh failed"));
+    if (toolsDue(row) && !refreshing.has(row.id)) {
+      refreshing.add(row.id);
+      void refreshMcpServer(d, row)
+        .catch((err) => d.log.warn({ err, server: row.id }, "mcp refresh failed"))
+        .finally(() => refreshing.delete(row.id));
     }
     // Only tools approved as listed now: a tool the server adds or changes is off until a person approves it.
     for (const t of approvedInUse(row)) {
