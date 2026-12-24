@@ -157,16 +157,16 @@ function glance(row, cells, nameCell, name, kinds) {
     add(figure, `${figure.label}: ${short ?? textOf(figure.cell)}`, "row-head-fact");
     if (!short) said.add(figure.cell);
   } else if (time) {
-    // A date stays among the row's values too, whole and with its label; «3 steps» says it all, and so does a day or an hour
-    // in a list that needs no more (data-once).
+    // A date stays among the row's values too, whole and with its label; «3 steps» says it all. Where a list needs no more
+    // than the day or the hour (data-once), it is said here with its column's name and not a second time.
     const own = time.label === tx("When") || "bare" in time.cell.dataset;
     // A moment written short (ui.js shortWhen) says its few characters here, and stays whole among the row's values;
     // without its column's name where the list needs none (data-bare).
     const short = time.cell.querySelector("time.when>.when-short")?.textContent;
     const when = short ? (own && /^\d{1,2}:/.test(short) ? tx("Today, {0}", short) : short) : shortDate(textOf(time.cell), own);
-    const all = "once" in time.cell.dataset || (!short && /^\d+ \p{L}{3}/u.test(when));
+    const all = !short && /^\d+ \p{L}{3}/u.test(when);
     add(time, own || all ? when : `${time.label}: ${when}`, "row-head-fact");
-    if (all) once(time.cell, time.cell);
+    if (all || "once" in time.cell.dataset) once(time.cell, time.cell);
   }
   // Short figures of a list without headings («3×», a day): they need no label, so they show here.
   for (const c of others) {
