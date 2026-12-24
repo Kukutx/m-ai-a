@@ -108,7 +108,9 @@ export function neededFor(language: GuideLanguage, s: Pick<GuideSection, "id" | 
 /** Whether a person may be given a part: not one about a page they cannot open or a task they cannot do, nor a guide for others. */
 export function mayRead(language: GuideLanguage, s: Pick<GuideSection, "id" | "under">, who: Asker): boolean {
   const need = neededFor(language, s);
-  return !need || (need === "provider" || who.provider ? need === "provider" && Boolean(who.provider) : who.can(need));
+  // A task for everyone is a customer's too, but those on one's own account.
+  if (who.provider) return need === "provider" || (!need && (taskOf(s.id)?.page ?? "account") === "account");
+  return !need || (need !== "provider" && who.can(need));
 }
 
 /** The roles that hold a permission, from the most to the least privileged. */

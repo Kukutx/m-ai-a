@@ -490,14 +490,14 @@ describe("the help assistant's answer", () => {
     const near = await say("entrare come assistenza da un cliente");
     expect(near.found).toBe("near");
     expect(near.more[0]!.id).toContain("it/console-del-fornitore#");
-    for (const question of ["Aggiungere un collega", "come aggiungo un sito", "Come cambio i colori della chat?"]) {
+    for (const question of ["Aggiungere un collega", "come aggiungo un sito", "Come cambio i colori della chat?", "da dove comincio"]) {
       const out = await say(question);
       expect(out, question).toMatchObject({ other: null, pages: [] });
-      expect(out.more.filter((p) => TASKS.some((t) => t.need && p.id === partOfTask(t.key, "it"))), question).toEqual([]);
+      expect(out.more.filter((p) => TASKS.some((t) => t.page !== "account" && p.id === partOfTask(t.key, "it"))), question).toEqual([]);
     }
     const topics = topicsFor(shipped, "it", staff);
     expect(topics.flatMap((g) => g.topics)).toContain("Sospendere, eliminare e recuperare l'accesso");
-    expect(topics.flatMap((g) => g.topics)).not.toContain("Aggiungere un collega");
+    for (const customers of ["Aggiungere un collega", "Da dove cominciare"]) expect(topics.flatMap((g) => g.topics)).not.toContain(customers);
     expect(topicsFor(shipped, "it", who("owner")).flatMap((g) => g.topics)).not.toContain("Clienti");
   });
 
