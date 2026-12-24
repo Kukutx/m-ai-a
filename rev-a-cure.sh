@@ -13,5 +13,7 @@ a="AND (a.version = 1 OR"; assert s.count(a)==1
 s=s.replace(a,"AND a.instructions = '' AND EXISTS (SELECT 1 FROM assistant_versions f WHERE f.assistant_id = a.id AND f.version = 1 AND f.created_by IS NULL) AND (a.version = 1 OR")
 open(p,'w').write(s)
 P
-git diff --stat; cd apps/server; npx vitest run test/examples.test.ts test/revA.test.ts -t "installation's examples|^probes (1|2|5) |probes (1|2|5) " 2>&1 | grep -E "REVA (1 recog|1 own|2 |5 their)|Tests|FAIL|Error" | cut -c1-260
+git diff --stat; cd apps/server
+npx vitest run test/examples.test.ts 2>&1 | grep -E "Tests|FAIL|Error" | cut -c1-260
+npx vitest run test/revA.test.ts -t "text rewritten|a question added soon|makes under the same names" 2>&1 | grep -E "REVA|Tests|FAIL|Error" | cut -c1-600
 cd ../..; git checkout -q apps/server/src/examples/earlier.ts
