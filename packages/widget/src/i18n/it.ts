@@ -45,6 +45,7 @@ export default {
   thinking: "Preparo la risposta…",
   searching: "Cerco nelle fonti…",
   noConversations: "Ancora nessuna conversazione.",
+  olderConversations: "Mostra conversazioni precedenti",
   deleteConversation: "Elimina la conversazione",
   errorGeneric: "Si è verificato un errore.",
   errorTryAgain: "Si è verificato un errore. Riprovare tra poco.",

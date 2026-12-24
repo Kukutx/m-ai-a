@@ -45,6 +45,7 @@ export default {
   thinking: "思考中…",
   searching: "正在查找相关内容…",
   noConversations: "还没有对话。",
+  olderConversations: "显示更早的对话",
   deleteConversation: "删除对话",
   errorGeneric: "出了点问题。",
   errorTryAgain: "出了点问题，请稍后重试。",
