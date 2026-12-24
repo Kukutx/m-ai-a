@@ -12,15 +12,15 @@
 - **A page wrapped in one form is read.** Some systems put the whole page, or its whole main area, inside one `<form>`.
   Forms were left out as controls, so such a page gave no text, or only a line. A form that holds the page's content is
   now read without its fields: what people type or pick, lists, buttons, their labels and rating blocks. The titles of an
-  accordion or of tabs stay. A search box, a sign-in, a contact or a feedback form is left out whole as before, also
+  accordion or of tabs stay. A short page, such as a notice, is read too when the form has nothing to fill in or send. A search box, a sign-in, a contact or a feedback form is left out whole as before, also
   inside such a page, or when it is all the page holds and has little text.
 - **A list item whose text is written as a paragraph keeps its dash.** It was read as a dash alone on a line, with the
   text below it. It is now read on the item's line, as any other item.
 - **A list on an official website keeps its last item and its lead-in.** The line that introduces a list («For those
   working abroad, the application must be:») goes at the top of the list's passage when a cut falls between them; it no
   longer pushes the list's last item out. When a list is longer than a passage, the line now also goes with each later
-  passage that starts with one of the list's items; not when it starts inside an item, nor after a list inside the list,
-  where nobody can tell whose items follow. A sentence written over several lines goes with all of them, and items may
+  passage that starts with one of the list's items; not when it starts inside an item, nor when its section has another
+  list before it or a list inside it, as nobody can then tell whose items follow. A sentence written over several lines goes with all of them, and items may
   also start with «–» or «a)». The line is never carried from one section to another. Two passages of a page that start
   with the same line are both given.
 
@@ -41,4 +41,5 @@
 - **Le voci degli elenchi restano al loro posto.** Una voce scritta come paragrafo non viene più separata dal suo
   trattino.
 - **Gli elenchi dei siti ufficiali non perdono più l'ultima voce.** La faceva perdere la frase che introduce l'elenco. Se
-  l'elenco è lungo, ora la frase accompagna anche le parti successive che iniziano con una sua voce.
+  l'elenco è lungo, ora la frase accompagna anche le parti successive che iniziano con una sua voce, quando è certo che la
+  voce è di quell'elenco.
