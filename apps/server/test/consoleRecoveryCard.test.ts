@@ -72,6 +72,8 @@ describe("the recovery of access card", () => {
     card.querySelector<HTMLButtonElement>("tbody tr:first-child button")!.click();
     await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(3));
     expect(confirmAction).toHaveBeenCalledTimes(1);
+    // «Close» leaves it as it is: «Cancel» beside «Cancel the recovery» would say either.
+    expect(confirmAction).toHaveBeenCalledWith(expect.anything(), "Cancel the recovery", { cancelLabel: "Close" });
     expect(api.mock.calls[0]).toEqual(["GET", "/settings/recoveries"]);
     expect(api.mock.calls[1]).toEqual(["POST", "/settings/recoveries/rec_1/cancel"]);
     await turn();

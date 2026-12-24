@@ -20,9 +20,13 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@m-ai-a/ui/components/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
@@ -352,6 +356,11 @@ function Components({ scheme }: { scheme: Scheme }) {
             {t("Forgot password?")}
           </Button>
         </p>
+        <div>
+          <Button variant="link" size="line">
+            {t("Back to sign-in")}
+          </Button>
+        </div>
       </Group>
       <Group title="Badge">
         <Row>
@@ -443,6 +452,16 @@ function Components({ scheme }: { scheme: Scheme }) {
               <RadioGroupItem id={id(`radio-${v}`)} value={v} />
               <Label htmlFor={id(`radio-${v}`)} variant="option">
                 {v === "a" ? t("Every visitor") : t("Signed-in visitors only")}
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
+        <RadioGroup inline defaultValue="day" aria-label="RadioGroup inline">
+          {(["hour", "day", "month"] as const).map((v) => (
+            <div key={v} className="touch-option flex items-center gap-2">
+              <RadioGroupItem id={id(`radio-${v}`)} value={v} />
+              <Label htmlFor={id(`radio-${v}`)} variant="option">
+                {v}
               </Label>
             </div>
           ))}
@@ -746,6 +765,16 @@ function GalleryMenu() {
           <DropdownMenuRadioItem value="cards">{t("Light")}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="table">{t("Dark")}</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>DropdownMenuSub</DropdownMenuSubTrigger>
+          <DropdownMenuPortal>
+            <DropdownMenuSubContent>
+              <DropdownMenuItem>DropdownMenuItem</DropdownMenuItem>
+              <DropdownMenuItem>DropdownMenuItem</DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuPortal>
+        </DropdownMenuSub>
       </DropdownMenuContent>
     </DropdownMenu>
   );

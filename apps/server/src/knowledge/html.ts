@@ -24,8 +24,8 @@ export const NO_BASE_URL = "https://invalid.local/";
 /**
  * How much of a page's HTML is read. Reading takes memory for what the parser builds of it: about 1 KB per element
  * (a start tag), 0.5 KB per text between two tags or comments, and 25 bytes per character, so a larger page is read up
- * to these (see cutHtml). The inside of comments and of script, style and noscript elements, which the parser skips
- * or drops, takes none and is not counted.
+ * to these (see cutHtml). The inside of comments and of script, style, noscript, iframe and noembed elements, which the
+ * parser skips or drops, takes none and is not counted.
  */
 export const HTML_LIMITS = { chars: 8 * 1024 * 1024, elements: 100_000, texts: 200_000 };
 
@@ -43,37 +43,52 @@ const anyCase = (html: string) => /<\/?[A-Z]/.test(html);
  * text longer than the rest, never inside a character reference); `cut` when something was left out.
  */
 export function cutHtml(html: string, limits = HTML_LIMITS): { html: string; cut: boolean } {
-  const lowerCase = anyCase(html);
-  let end = readableEnd(html, limits, lowerCase);
-  // The beginning alone has no capitals: it is parsed with tag names as written, and measured so.
-  if (end < html.length && lowerCase && !anyCase(html.slice(0, end))) end = readableEnd(html.slice(0, end), limits, false);
+  const end = readableEnd(html, limits);
   return end < html.length ? { html: html.slice(0, end), cut: true } : { html, cut: false };
 }
 
-/** node-html-parser 9.0.7's start or end tag (its kMarkupPattern but the comment), tried where a `<` is in readableEnd's framed text. */
+/** node-html-parser 9.0.22's start or end tag (its kMarkupPattern but the comment), tried where a `<` is in readableEnd's framed text. */
 const PARSER_TAG = /<(\/?)([a-zA-Z][-.:0-9_a-zA-Z@\xB7\xC0-\xD6\xD8-\xF6\u00F8-\u03A1\u03A3-\u03D9\u03DB-\u03EF\u03F7-\u03FF\u0400-\u04FF\u0500-\u052F\u1D00-\u1D2B\u1D6B-\u1D77\u1D79-\u1D9A\u1E00-\u1E9B\u1F00-\u1F15\u1F18-\u1F1D\u1F20-\u1F45\u1F48-\u1F4D\u1F50-\u1F57\u1F59\u1F5B\u1F5D\u1F5F-\u1F7D\u1F80-\u1FB4\u1FB6-\u1FBC\u1FBE\u1FC2-\u1FC4\u1FC6-\u1FCC\u1FD0-\u1FD3\u1FD6-\u1FDB\u1FE0-\u1FEC\u1FF2-\u1FF4\u1FF6-\u1FFC\u2126\u212A-\u212B\u2132\u214E\u2160-\u2188\u2C60-\u2C7F\uA722-\uA787\uA78B-\uA78E\uA790-\uA7AD\uA7B0-\uA7B7\uA7F7-\uA7FF\uAB30-\uAB5A\uAB5C-\uAB5F\uAB64-\uAB65\uFB00-\uFB06\uFB13-\uFB17\uFF21-\uFF3A\uFF41-\uFF5A\x37F-\u1FFF\u200C-\u200D\u203F-\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]*)((?:\s+[^>]*?(?:(?:'[^']*')|(?:"[^"]*"))?)*)\s*(\/?)>/uy;
-/** Elements the parser reads as one raw text up to the end tag as written: dropped, or kept as one text (pre). */
-const RAW_TEXT = /^(?:script|style|noscript|pre)$/i;
+/**
+ * Elements whose inside is text and not markup, up to their end tag (in any case of A to Z), as in a browser: kept as
+ * one text (true) or dropped (false). `<noframes>`, one of them in a browser, is read as markup: on a page of frames
+ * its text and its links are all there is to read.
+ */
+const TEXT_ONLY = { script: false, style: false, noscript: false, iframe: false, noembed: false, pre: true, title: true, textarea: true, xmp: true };
+/** By name: whether the inside is kept, and the end tag (the name, then a space, "/" or ">", and all up to the next ">"). */
+const RAW_TEXT = new Map(Object.entries(TEXT_ONLY).map(([name, kept]) => [name, { kept, end: new RegExp(`</${name}(?=[\\s/>])[^>]*>`, "gi") }]));
+/**
+ * Those of them that hold nothing when their own tag ends with "/" (the patch reads them so): right for the `<title/>`
+ * of an inline SVG. In HTML a browser ignores that "/", and an `<iframe …/>` holds the rest of the page; here the page
+ * is read on, on purpose, so that its text is not lost.
+ */
+const SELF_CLOSED = /^(?:title|textarea|xmp|iframe|noembed)$/;
+/** The end of a comment, from just after its "<!--": at once ("<!-->", "<!--->"), or the first "-->" or "--!>". */
+const COMMENT_END = /(?<=<!--)-?>|--!?>/g;
 /** The element the parser reads a page in. */
 const FRAME = "documentfragmentcontainer";
 
 /**
  * Where `html` must end for what the parser builds of it to stay within `limits`; its length when all of it does. As
- * node-html-parser 9.0.7 reads it (base_parse, in BROWSER_LIKE's options): each start tag is an element, each run of
- * characters between two tags, comments or CDATA sections is a text, and a raw-text element ends at its end tag.
+ * node-html-parser 9.0.22 reads it (base_parse, in BROWSER_LIKE's options): each start tag is an element, each run of
+ * characters between two tags, comments or CDATA sections is a text, a raw-text element ends at its end tag, and a
+ * comment never closed or a <plaintext> holds the rest of the page. A `</p>` beyond the page's `<p>` so far is an
+ * element too, the empty paragraph it makes, but for one right after an empty paragraph, which makes none. (One whose
+ * `<p>` another tag has already ended is not counted, so there are at most as many of these as `<p>`.)
  */
-function readableEnd(html: string, limits: typeof HTML_LIMITS, lowerCase: boolean): number {
+function readableEnd(html: string, limits: typeof HTML_LIMITS): number {
   const data = `<${FRAME}>${html}</${FRAME}>`;
   const offset = FRAME.length + 2;
   const page = (at: number) => Math.min(Math.max(at - offset, 0), html.length);
   const cdata = data.includes("<![CDATA[");
-  // A comment or CDATA section ends at the first end after it: one with none after it is text (and so all later ones).
-  const lastCommentEnd = data.lastIndexOf("-->");
+  // A CDATA section ends at the first end after it: one with none after it is text (and so all later ones).
   const lastCdataEnd = cdata ? data.lastIndexOf("]]>") : -1;
-  let lower: string | undefined;
   let chars = 0;
   let elements = 0;
   let texts = 0;
+  /** The `<p>` that no `</p>` has followed yet, and where the last empty paragraph ends. */
+  let paragraphs = 0;
+  let emptyEnd = -1;
   /** Counts the characters from `from` to `to`; where the page must end when they pass the limit, else -1. */
   const count = (from: number, to: number, divisible: boolean): number => {
     if (chars + (to - from) <= limits.chars) {
@@ -93,8 +108,11 @@ function readableEnd(html: string, limits: typeof HTML_LIMITS, lowerCase: boolea
   for (let at = data.indexOf("<"); at !== -1; ) {
     let markupEnd = -1;
     let tag: RegExpExecArray | null = null;
-    if (data.startsWith("<!--", at) && at + 4 <= lastCommentEnd) markupEnd = data.indexOf("-->", at + 4) + 3;
-    else if (cdata && data.startsWith("<![CDATA[", at) && at + 9 <= lastCdataEnd) markupEnd = data.indexOf("]]>", at + 9) + 3;
+    if (data.startsWith("<!--", at)) {
+      COMMENT_END.lastIndex = at + 4;
+      // Never closed, it holds the rest of the page.
+      markupEnd = COMMENT_END.test(data) ? COMMENT_END.lastIndex : data.length;
+    } else if (cdata && data.startsWith("<![CDATA[", at) && at + 9 <= lastCdataEnd) markupEnd = data.indexOf("]]>", at + 9) + 3;
     else {
       PARSER_TAG.lastIndex = at;
       tag = PARSER_TAG.exec(data);
@@ -119,22 +137,32 @@ function readableEnd(html: string, limits: typeof HTML_LIMITS, lowerCase: boolea
         if (end !== -1) return end;
       }
     } else if (tag[2] !== FRAME) {
-      if (!tag[1] && ++elements > limits.elements) return page(at);
+      const opens = !tag[1];
+      const name = tag[2]!.toLowerCase();
+      let built = opens;
+      if (name === "p") {
+        if (opens) paragraphs++;
+        else if (paragraphs) paragraphs--;
+        else built = at !== emptyEnd;
+        if (built || at === emptyEnd) emptyEnd = markupEnd;
+      }
+      if (built && ++elements > limits.elements) return page(at);
       const end = count(at, markupEnd, false);
       if (end !== -1) return end;
-      if (!tag[1] && RAW_TEXT.test(tag[2]!)) {
-        // Its end tag as written, or on a page with capital tags in any case of A to Z (as the patched parser reads).
-        const close = `</${lowerCase ? tag[2]!.toLowerCase() : tag[2]}>`;
-        const closeAt = lowerCase ? (lower ??= data.replace(/[A-Z]+/g, (s) => s.toLowerCase())).indexOf(close, markupEnd) : data.indexOf(close, markupEnd);
-        const textEnd = closeAt === -1 ? data.length - FRAME.length - 3 : closeAt;
-        if (/^pre$/i.test(tag[2]!) && /\S/.test(data.slice(markupEnd, textEnd))) {
+      const plaintext = opens && name === "plaintext";
+      const raw = opens && !(tag[4] && SELF_CLOSED.test(name)) ? RAW_TEXT.get(name) : undefined;
+      if (plaintext || raw) {
+        if (raw) raw.end.lastIndex = markupEnd;
+        const found = raw?.end.exec(data);
+        const textEnd = found ? found.index : data.length - FRAME.length - 3;
+        if ((plaintext || raw?.kept) && textEnd > markupEnd) {
           if (++texts > limits.texts) return page(markupEnd);
           const end = count(markupEnd, textEnd, true);
           if (end !== -1) return end;
         }
         // Without its end tag, it holds the rest of the page.
-        if (closeAt === -1) return html.length;
-        next = textStart = closeAt + close.length;
+        if (!found) return html.length;
+        next = textStart = raw!.end.lastIndex;
       }
     }
     at = data.indexOf("<", next);
@@ -143,26 +171,233 @@ function readableEnd(html: string, limits: typeof HTML_LIMITS, lowerCase: boolea
 }
 
 /**
- * Chrome and controls, not content: by tag, and by the ARIA roles that mean the same (a feedback block written as
- * `<div role="form">`, a `<div role="navigation">`). ARIA menus and toolbars hold commands (share, print, options).
+ * Chrome and controls, not content: by tag, and by the ARIA roles that mean the same (a `<div role="navigation">`).
+ * ARIA menus and toolbars hold commands (share, print, options). Forms are judged apart (see leftOut).
  */
 const DROP = [
-  "script,style,noscript,svg,canvas,iframe,form,nav,footer,header,aside,template,[aria-hidden=true],[hidden]",
-  ...["form", "navigation", "search", "complementary", "banner", "contentinfo", "menu", "menubar", "toolbar"].map((r) => `[role=${r}]`),
+  "script,style,noscript,svg,canvas,iframe,nav,footer,header,aside,template,[aria-hidden=true],[hidden]",
+  ...["navigation", "search", "complementary", "banner", "contentinfo", "menu", "menubar", "toolbar"].map((r) => `[role=${r}]`),
 ].join(",");
 
-const TEXT_ELEMENTS = { blockTextElements: { script: false, style: false, noscript: false, pre: true } };
+/** A form, or a block that ARIA marks as one (a feedback block written as `<div role="form">`). */
+const FORM = "form,[role=form]";
+/**
+ * What a person fills in, picks or reads a result from: by tag, and by the ARIA roles that mean the same. A hidden
+ * `<input>` is none: it holds no text of the page, and a `<fieldset>` around it and content is content.
+ */
+const CONTROLS = [
+  "input:not([type=hidden i]),select,textarea,button,output,meter,progress,datalist,option,[contenteditable]:not([contenteditable=false])",
+  ...["textbox", "searchbox", "combobox", "listbox", "option", "radio", "checkbox", "switch", "slider", "spinbutton"].map((r) => `[role=${r}]`),
+].join(",");
+
+/**
+ * A form that holds this share of the content's text or more is the page's layout, not a control. Measured on 293
+ * pages of 159 public sites (fields aside, as leftOut counts): a form that wraps the whole page or its whole content
+ * holds 99 to 100% of the text; the largest control, a contact form under the page's heading and introduction, 78%;
+ * the others (cookie choices, feedback, contact) 31% at most.
+ */
+const LAYOUT_SHARE_MIN = 0.9;
+/**
+ * A form that holds the content's first `<h1>` (chrome aside) and this share of its text or more is the page's layout,
+ * also with an unmarked footer or side text outside it. A small form around the first `<h1>` (a search box in a top
+ * bar, with the site's name) is not.
+ */
+const HEADING_SHARE_MIN = 0.5;
+/**
+ * The least text (characters without spaces, fields aside) of such a form when a person fills it in or sends it: below
+ * it, a form that is all the content holds is a control too (a sign-in, a contact page, the cookie choices of a page that
+ * scripts build). The shortest content of those 293 pages' layout forms is 1,254 characters. A form with neither a field
+ * nor a button that sends it needs none (a short notice in the form of its page), nor does the page's own form: one around
+ * the main landmark, or around the site's navigation. Of those 293 pages, 29 of the 34 layout forms hold the navigation
+ * and none of the 182 others does, while 31 of the 34 hold a field, mostly the stars of a rating block.
+ */
+const LAYOUT_TEXT_MIN = 500;
+/** A `<fieldset>` that holds this share of the content's text or more is around the content, not a group of fields. */
+const FIELDSET_SHARE_MIN = 0.5;
+
+/**
+ * What is left out of `scope`: chrome (DROP) and forms. A form is a control (a search box, a sign-in, a contact or
+ * feedback form) and goes whole, unless it is the page's layout, as on systems that wrap the whole page in one form: it
+ * holds the page's main landmark, nearly all of the content's text, or its first `<h1>` and half of that text (fields
+ * aside; at least LAYOUT_TEXT_MIN when it is filled in or sent and does not hold the site's navigation). Such a form
+ * stays, and only its fields go; so do the fields of a scope that lies inside a form (a `<main>` inside the page's
+ * form). Each form is judged on its own, one inside another too. Every step is one walk of the page, without recursion,
+ * however many forms there are and however deep.
+ */
+function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[] {
+  const chrome = selectInside(scope, DROP);
+  const forms = selectInside(scope, FORM);
+  const inForm = insideForm(scope);
+  if (!forms.length && !inForm) return chrome;
+  const aroundHeading = ancestors(firstOutside(scope, "H1", new Set(chrome)));
+  const controls = formControls(scope);
+  const fields = formFields(scope, controls, chrome, aroundHeading);
+  const opened = new Set<HTMLElement>();
+  if (forms.length) {
+    const own = new Map(forms.map((form) => [form, 0]));
+    const text = readableLength(scope, new Set([...chrome, ...fields]), own);
+    const aroundLandmark = ancestors(landmark);
+    const aroundMenu = holders(chrome.filter((el) => el.tagName === "NAV" || el.getAttribute("role") === "navigation"), scope);
+    const asking = askingForms(scope, controls, new Set(forms), new Set(chrome));
+    for (const form of forms) {
+      const held = own.get(form)!;
+      const least = Math.max(asking.has(form) && !aroundMenu.has(form) ? LAYOUT_TEXT_MIN : 0, text * (aroundHeading.has(form) ? HEADING_SHARE_MIN : LAYOUT_SHARE_MIN));
+      if (aroundLandmark.has(form) || held >= least) opened.add(form);
+    }
+  }
+  const gone = [...chrome, ...forms.filter((form) => !opened.has(form))];
+  return opened.size || inForm ? [...gone, ...fieldsIn(scope, inForm, opened, new Set(gone), fields)] : gone;
+}
+
+/** Whether `el` lies inside a form (see FORM). */
+function insideForm(el: HTMLElement): boolean {
+  for (let p = el.parentNode; p; p = p.parentNode) if (p.tagName === "FORM" || p.getAttribute("role") === "form") return true;
+  return false;
+}
+
+/**
+ * The controls in `scope`: not a button that is the title of a part of the page (sectionTitles), nor a card that a page
+ * marks as a choice (a tariff as `role="radio"`, a service as `role="option"`): one that holds a heading, or an option
+ * that holds a link. A tick box with a link is a consent to give, not a card.
+ */
+function formControls(scope: HTMLElement): HTMLElement[] {
+  const headings = selectInside(scope, "h1,h2,h3,h4,h5,h6");
+  const aroundHeadings = holders(headings, scope);
+  const titles = sectionTitles(scope, headings, aroundHeadings);
+  const controls = selectInside(scope, CONTROLS).filter((el) => !titles.has(el));
+  const role = (el: HTMLElement) => el.getAttribute("role") ?? "";
+  const aroundLinks = controls.some((el) => role(el) === "option") ? holders(selectInside(scope, "a[href]"), scope) : aroundHeadings;
+  return controls.filter((el) => !(/^(?:option|radio|checkbox|switch|slider)$/.test(role(el)) && (aroundHeadings.has(el) || (role(el) === "option" && aroundLinks.has(el)))));
+}
+
+/** A button's type, in small letters: null for what is no button. A `<button>` without one sends its form. */
+function buttonType(el: HTMLElement): string | null {
+  const type = (el.getAttribute("type") ?? "").toLowerCase();
+  if (el.tagName === "BUTTON") return /^(?:button|reset)$/.test(type) ? type : "submit";
+  return el.tagName === "INPUT" && /^(?:button|reset|submit|image)$/.test(type) ? type : null;
+}
+
+/** The forms that a person fills in or sends: the innermost one around each field or sending button outside `chrome`. */
+function askingForms(scope: HTMLElement, controls: HTMLElement[], forms: Set<HTMLElement>, chrome: Set<HTMLElement>): Set<HTMLElement> {
+  const asking = new Set<HTMLElement>();
+  const seen = new Set<HTMLElement>();
+  for (const control of controls) {
+    if (/^(?:button|reset)$/.test(buttonType(control) ?? "")) continue;
+    for (let p: HTMLElement | null = control; p && p !== scope && !seen.has(p) && !chrome.has(p); p = p.parentNode) {
+      seen.add(p);
+      if (!forms.has(p)) continue;
+      asking.add(p);
+      break;
+    }
+  }
+  return asking;
+}
+
+/**
+ * What a form that is the page's layout leaves out: its controls with their texts (a pre-filled box's, a list's
+ * options), their captions, and each `<fieldset>` that holds a control other than a button (its legend and choices, as in
+ * a rating block), but for one around the content: it holds the first `<h1>` or half of the text, and only the controls
+ * in it go.
+ */
+function formFields(scope: HTMLElement, controls: HTMLElement[], chrome: HTMLElement[], aroundHeading: Set<HTMLElement>): Set<HTMLElement> {
+  const fields = new Set([...controls, ...selectInside(scope, "label")]);
+  const blocks = [...holders(controls.filter((el) => buttonType(el) === null), scope)].filter((el) => el.tagName === "FIELDSET" && !aroundHeading.has(el));
+  if (!blocks.length) return fields;
+  const own = new Map(blocks.map((block) => [block, 0]));
+  const text = readableLength(scope, new Set([...chrome, ...fields]), own);
+  for (const block of blocks) if (own.get(block)! < FIELDSET_SHARE_MIN * text) fields.add(block);
+  return fields;
+}
+
+/**
+ * The buttons that are the title of a part of the page and not a control, as in an accordion or tabs: one with a heading
+ * around or inside it, a tab, and one that opens a part of the page (`aria-expanded`, `aria-controls`). None that opens a
+ * popup (`aria-haspopup`, or a dropdown as Bootstrap marks it): the button of a list written by hand shows the choice
+ * made. Nor one that says it sends the form, or has another role.
+ */
+function sectionTitles(scope: HTMLElement, headings: HTMLElement[], aroundHeadings: Set<HTMLElement>): Set<HTMLElement> {
+  const titles = new Set(selectInside(scope, "button[role=tab],button[aria-expanded],button[aria-controls]"));
+  for (const el of aroundHeadings) if (el.tagName === "BUTTON") titles.add(el);
+  // What the headings hold, each element once, though one heading holds another.
+  const seen = new Set<HTMLElement>();
+  const stack = [...headings];
+  for (let el = stack.pop(); el; el = stack.pop()) {
+    for (const node of el.childNodes) {
+      const child = node as HTMLElement;
+      if (node.nodeType !== NodeType.ELEMENT_NODE || seen.has(child)) continue;
+      seen.add(child);
+      stack.push(child);
+      if (child.tagName === "BUTTON") titles.add(child);
+    }
+  }
+  const has = (el: HTMLElement, name: string, values: RegExp) => values.test(el.getAttribute(name) ?? "");
+  for (const el of titles) {
+    const popup = !has(el, "aria-haspopup", /^(?:false)?$/i) || has(el, "data-bs-toggle", /^dropdown$/) || has(el, "data-toggle", /^dropdown$/) || has(el, "class", /(?:^|\s)dropdown-toggle(?:\s|$)/);
+    if (popup || has(el, "type", /^submit$/i) || !has(el, "role", /^(?:button|tab)?$/)) titles.delete(el);
+  }
+  return titles;
+}
+
+/** The elements in `scope` around any of `inside`: each walk up ends at an element already seen, so each is seen once. */
+function holders(inside: HTMLElement[], scope: HTMLElement): Set<HTMLElement> {
+  const all = new Set<HTMLElement>();
+  for (const el of inside) for (let p = el.parentNode; p && p !== scope && !all.has(p); p = p.parentNode) all.add(p);
+  return all;
+}
+
+/** The first element named `tag` in `scope`, in the page's order, outside the elements in `skip`. */
+function firstOutside(scope: HTMLElement, tag: string, skip: Set<HTMLElement>): HTMLElement | null {
+  const stack: HTMLElement[] = [scope];
+  for (let el = stack.pop(); el; el = stack.pop()) {
+    if (el !== scope && el.tagName === tag) return el;
+    for (let i = el.childNodes.length - 1; i >= 0; i--) {
+      const child = el.childNodes[i]!;
+      if (child.nodeType === NodeType.ELEMENT_NODE && !skip.has(child as HTMLElement)) stack.push(child as HTMLElement);
+    }
+  }
+  return null;
+}
+
+/** The elements around `el`, up to the top. */
+function ancestors(el: HTMLElement | null): Set<HTMLElement> {
+  const all = new Set<HTMLElement>();
+  for (let p = el?.parentNode; p; p = p.parentNode) all.add(p);
+  return all;
+}
+
+/**
+ * The fields inside the forms in `opened`, or anywhere in `scope` when it lies inside a form, outside the elements in
+ * `gone`.
+ */
+function fieldsIn(scope: HTMLElement, inForm: boolean, opened: Set<HTMLElement>, gone: Set<HTMLElement>, fields: Set<HTMLElement>): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  const stack: [HTMLElement, boolean][] = [[scope, inForm]];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const [el, within] = next;
+    for (const node of el.childNodes) {
+      if (node.nodeType !== NodeType.ELEMENT_NODE) continue;
+      const child = node as HTMLElement;
+      if (gone.has(child)) continue;
+      if (within && fields.has(child)) found.push(child);
+      else stack.push([child, within || opened.has(child)]);
+    }
+  }
+  return found;
+}
+
+const TEXT_ELEMENTS = { blockTextElements: TEXT_ONLY };
 /**
  * As a browser builds the page: an end tag also closes the elements left open inside it, and an element
  * still open at the end of the page stays. By default the parser skips an end tag that does not match the
  * innermost open element and at the end unwraps every element still open, so one `<div>` left unclosed
  * inside `<main>` made the page lose its `<main>` and `<body>`.
- * (node-html-parser 9.0.7 then read the same end tag again: when the element left innermost had the same name,
- * it closed that one too and stopped; otherwise it closed everything up to the next ancestor of that name and
- * read the tag again. patches/node-html-parser@9.0.7.patch fixes it. With these options the patch also makes
+ * (node-html-parser 9.0.22 then reads the same end tag again: when the element left innermost has the same name,
+ * it closes that one too and stops; otherwise it closes everything up to the next ancestor of that name and
+ * reads the tag again. patches/node-html-parser@9.0.22.patch fixes it. With these options the patch also makes
  * `</body>` and `</html>` close nothing, as in a browser: what follows a stray one, before the page's end, stays
- * in the element it was in. And an element still open at the end holds the rest of the page: its range runs to
- * the end.)
+ * in the element it was in. An element still open at the end holds the rest of the page: its range runs to the end.
+ * The end tag of a heading ends the innermost open one, whatever its level (`<h3>Title</h4>`), and a `</p>` whose
+ * paragraph a start tag has already ended is an empty paragraph: the text after them joins neither.)
  */
 const BROWSER_LIKE = { ...TEXT_ELEMENTS, closeAllByClosing: true, parseNoneClosedTags: true };
 
@@ -187,7 +422,7 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   const h1 = root.querySelector("h1")?.text.replace(/\s+/g, " ").trim() ?? "";
   const title =
     meta("meta[property='og:title']") ||
-    pageTitle(root.querySelector("title")?.text.replace(/\s+/g, " ").trim() ?? "", h1, meta("meta[property='og:site_name']") || meta("meta[name='application-name']")) ||
+    pageTitle(plain(textWithoutTags(root.querySelector("title"))), h1, meta("meta[property='og:site_name']") || meta("meta[name='application-name']")) ||
     h1 ||
     baseUrl;
   const canonicalHref = root.querySelector("link[rel='canonical']")?.getAttribute("href");
@@ -206,8 +441,9 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   // Read before the walk below removes parts of the tree.
   const event = pageEvent(root, html, dates.published);
   const ctx = linkContext(root, baseUrl);
-  const main = contentRoot(root, html);
-  removeAll(selectInside(main, DROP));
+  const landmark = mainLandmark(root);
+  const main = contentRoot(root, landmark, html);
+  removeAll(leftOut(main, landmark));
   dropPageIndexes(main, baseUrl);
   const out = new Written();
   walk(main, out, ctx);
@@ -465,15 +701,17 @@ const ARTICLE_SHARE_MIN = 0.25;
  * declares; else its `<article>` when it has only one (of several, the first is one card or one section) and that
  * holds a fair share of the page's text; else the body.
  */
-function contentRoot(root: HTMLElement, html: string): HTMLElement {
+function contentRoot(root: HTMLElement, landmark: HTMLElement | null, html: string): HTMLElement {
   const body = root.querySelector("body") ?? root;
-  const landmark = root.querySelector("main") ?? root.querySelector("[role=main]");
   if (landmark) return closedEarly(landmark, html) ? body : landmark;
   const articles = root.querySelectorAll("article");
   if (articles.length !== 1) return body;
-  const skip = new Set(root.querySelectorAll(DROP));
+  const skip = new Set(leftOut(body, null));
   return readableLength(articles[0]!, skip) < ARTICLE_SHARE_MIN * readableLength(body, skip) ? body : articles[0]!;
 }
+
+/** The main landmark the page declares (`<main>`, `role="main"`), if any. */
+const mainLandmark = (root: HTMLElement): HTMLElement | null => root.querySelector("main") ?? root.querySelector("[role=main]");
 
 /**
  * Whether the end tag of an element around `<main>` (a stray `</div>`) closed it before its own `</main>`, as a
@@ -488,12 +726,22 @@ function closedEarly(landmark: HTMLElement, html: string): boolean {
   return found !== null && found.index >= landmark.range[1];
 }
 
-/** Characters of text (without spaces) outside the elements in `skip`. */
-function readableLength(node: Node, skip: Set<HTMLElement>): number {
-  if (node.nodeType === NodeType.TEXT_NODE) return node.rawText.replace(/\s+/g, "").length;
-  if (node.nodeType !== NodeType.ELEMENT_NODE || skip.has(node as HTMLElement)) return 0;
+/**
+ * Characters of text (without spaces) outside the elements in `skip`; each element that is a key of `own` gets its
+ * own count there. One walk without recursion: what a form left out holds is measured too, however deep.
+ */
+function readableLength(node: Node, skip: Set<HTMLElement>, own?: Map<HTMLElement, number>): number {
   let n = 0;
-  for (const child of node.childNodes) n += readableLength(child, skip);
+  // An element of `own` comes back after what it holds, with the count it started at.
+  const stack: (Node | [HTMLElement, number])[] = [node];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    if (Array.isArray(next)) own!.set(next[0], n - next[1]);
+    else if (next.nodeType === NodeType.TEXT_NODE) n += next.rawText.replace(/\s+/g, "").length;
+    else if (next.nodeType === NodeType.ELEMENT_NODE && !skip.has(next as HTMLElement)) {
+      if (own?.has(next as HTMLElement)) stack.push([next as HTMLElement, n]);
+      for (const child of next.childNodes) stack.push(child);
+    }
+  }
   return n;
 }
 
@@ -589,7 +837,10 @@ function asLink(text: string, target: LinkTarget): string {
   return `[${text}](${target.href})`;
 }
 
-const BLOCK_INSIDE = "p,div,section,article,ul,ol,li,table,tr,blockquote,dl,dt,dd,figure,main,pre,h1,h2,h3,h4,h5,h6";
+/** An empty paragraph (a stray `</p>` makes one) is no block. */
+const BLOCK_INSIDE = "p:not(:empty),div,section,article,ul,ol,li,table,tr,blockquote,dl,dt,dd,figure,main,pre,h1,h2,h3,h4,h5,h6";
+/** What a list item starts with. */
+const ITEM_MARK = "\n- ";
 /** Text of a block link (a card) that names it when it has no heading. */
 const LINK_LABEL_MAX = 100;
 
@@ -628,6 +879,10 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
     out.push("\n");
     return 0;
   }
+  if (tag === "textarea" || tag === "title") {
+    out.push(textWithoutTags(el).replace(/\s+/g, " "));
+    return 0;
+  }
   const target = tag === "a" && !ctx.inLink ? linkTarget(el, ctx) : null;
   if (target && !el.querySelector(BLOCK_INSIDE)) {
     const inner = new Written();
@@ -638,14 +893,16 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
     out.push(text ? `${/^\s/.test(raw) ? " " : ""}${asLink(text, target)}${/\s$/.test(raw) ? " " : ""}` : /\s/.test(raw) ? " " : "");
     return 0;
   }
-  if (tag === "li") out.push("\n- ");
+  if (tag === "li") out.push(ITEM_MARK);
   const block = /^(p|div|section|article|ul|ol|table|tr|blockquote|dl|dt|dd|figure|main)$/.test(tag);
-  if (block) out.push("\n\n");
-  if (tag === "td" || tag === "th") out.push(" | ");
+  // An item's text in a paragraph (<li><p>) stays on the item's line: a mark alone on a line is no list item.
+  if (block && !((tag === "p" || tag === "div") && out.afterItemMark())) out.push("\n\n");
+  const cell = tag === "td" || tag === "th";
+  if (cell) out.push(" | ");
   const start = out.pieces.length;
   let headings = 0;
   const within = target ? { ...ctx, inLink: true } : ctx;
-  for (const child of el.childNodes) headings += walk(child, out, within);
+  for (const child of cell ? cellNodes(el) : el.childNodes) headings += walk(child, out, within);
   if (headings) out.outline.leave(el);
   if (headings === 1) out.kickerAfterHeading(start);
   if (block) out.push("\n\n");
@@ -656,6 +913,26 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
     if (line && line !== label) out.push(`\n\n${line}\n\n`);
   }
   return headings;
+}
+
+/**
+ * The text of a title or a text area, without the tags and the comments written in it (code to copy, a tag pasted by
+ * mistake): a browser shows them as they are, but they are no words of the page. One written with `&lt;` stays.
+ */
+const textWithoutTags = (el: HTMLElement | null) => (el ? decode(el.rawText.replace(/<!--[^<>]{0,2000}-->|<\/?[a-z][^<>]{0,2000}>/gi, " ")) : "");
+
+/** An empty paragraph: written so, or made by a `</p>` that ends none. */
+const isEmptyParagraph = (node: Node) => node.nodeType === NodeType.ELEMENT_NODE && (node as HTMLElement).tagName === "P" && !node.childNodes.length;
+
+/** What a table cell holds, without the empty paragraphs at its end: they would part it from the next cell of its row. */
+function cellNodes(cell: HTMLElement): Node[] {
+  const nodes = cell.childNodes;
+  let end = nodes.length;
+  for (let i = end - 1; i >= 0; i--) {
+    if (isEmptyParagraph(nodes[i]!)) end = i;
+    else if (nodes[i]!.nodeType !== NodeType.TEXT_NODE || nodes[i]!.rawText.trim()) break;
+  }
+  return end < nodes.length ? nodes.slice(0, end) : nodes;
 }
 
 /** Fewer links to the page's sections than this are a short list, not an index of the page. */
@@ -753,6 +1030,7 @@ function sectionLinkRuns(tree: PageTree, baseUrl: string): number[][] {
       } else if (child) {
         const at = next;
         next = last[at]! + 1;
+        if (isEmptyParagraph(child)) continue;
         if (isItem(at)) {
           run.push(at);
           continue;
@@ -1716,6 +1994,15 @@ class Written {
 
   push(s: string): void {
     this.pieces.push(s);
+  }
+
+  /** Whether a list item's mark was written last, with nothing but spaces after it (a few pieces back at most). */
+  afterItemMark(): boolean {
+    for (let i = this.pieces.length - 1; i >= Math.max(0, this.pieces.length - 4); i--) {
+      if (this.pieces[i] === ITEM_MARK) return true;
+      if (this.pieces[i]!.trim()) return false;
+    }
+    return false;
   }
 
   /** A heading's text: `\n\n## Title\n\n`. */

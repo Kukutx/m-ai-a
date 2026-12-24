@@ -3,7 +3,7 @@
 // readers, and a trend whose days are reached and read with the keyboard.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { boxPlace, boxStart, countAxis, dayLabels, monotonePath, ProgressRing, Sparkline, TrendChart } from "../src/components/ui/chart";
+import { boxPlace, boxStart, countAxis, dayLabels, monotonePath, ProgressRing, Sparkline, TrendChart, TrendLegend } from "../src/components/ui/chart";
 
 afterEach(cleanup);
 
@@ -215,12 +215,40 @@ describe("trend", () => {
     );
     const svg = screen.getByRole("group", { name: "One day" }).querySelector("svg")!;
     const dots = svg.querySelectorAll("circle");
-    expect(dots).toHaveLength(2);
+    // By these names a contrast theme draws the first full and the second hollow (styles.css).
+    expect([...dots].map((dot) => dot.getAttribute("class"))).toEqual(["fill-chart-1", "fill-chart-2"]);
     expect(dots[0]!.getAttribute("cx")).toBe(dots[1]!.getAttribute("cx"));
     expect(Number(dots[0]!.getAttribute("cy"))).toBeLessThan(Number(dots[1]!.getAttribute("cy")));
     const day = [...svg.querySelectorAll("text")].find((t) => t.textContent === "16 Dec")!;
     expect(day.getAttribute("text-anchor")).toBe("middle");
     expect(day.getAttribute("x")).toBe(dots[0]!.getAttribute("cx"));
+  });
+
+  it("marks a figure of the day's box as the line it is, as the legend does, and one the chart does not draw not at all", async () => {
+    const series = [
+      { label: "Conversations", values: [5, 8], tone: "main" as const },
+      { label: "Handed over", values: [1, 2], tone: "second" as const },
+    ];
+    render(
+      <>
+        <TrendLegend series={series} />
+        <TrendChart label="Two lines" series={series} days={["1 Dec", "2 Dec"]} describe={() => ""} tip={() => ({ title: "2 Dec", lines: ["Conversations: 8", "Handed over: 2", "Resolved: 4"] })} />
+      </>,
+    );
+    const chart = screen.getByRole("group", { name: "Two lines" });
+    await act(async () => chart.focus());
+    // The area's mark is a block, the line's a line: told apart without their colours.
+    const mark = (row: Element) => {
+      const drawn = row.querySelector('[data-slot="series-mark"]')!.firstElementChild;
+      return drawn && [...drawn.classList].filter((c) => /^(bg|h)-/.test(c)).join(" ");
+    };
+    const rows = [...chart.querySelectorAll('[data-slot="trend-tip"] > div')].slice(1);
+    expect(rows.map((row) => [row.textContent, mark(row)])).toEqual([
+      ["Conversations: 8", "h-2 bg-chart-1"],
+      ["Handed over: 2", "h-(--second) bg-chart-2"],
+      ["Resolved: 4", null],
+    ]);
+    expect([...document.querySelectorAll('[data-slot="trend-legend"] li')].map(mark)).toEqual(["h-2 bg-chart-1", "h-(--second) bg-chart-2"]);
   });
 
   it("is one tab stop whose arrow keys, Home and End read the days", async () => {

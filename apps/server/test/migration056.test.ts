@@ -73,7 +73,7 @@ describe.skipIf(!DB)("migration 056 and long transactions (postgres)", () => {
     const failed = await start;
     const waited = Date.now() - t0;
     expect(failed).toBeInstanceOf(DatabaseStartupError);
-    expect((failed as DatabaseStartupError).message).toMatch(/^A database migration waited too long for a table .*nothing was changed/);
+    expect((failed as DatabaseStartupError).message).toMatch(/^A database migration waited too long for a table .*nothing of it was applied/);
     expect((failed as DatabaseStartupError).detail).toContain("[SQLSTATE 55P03]");
     expect(waited).toBeGreaterThanOrEqual(4500);
     expect(waited).toBeLessThan(15_000);

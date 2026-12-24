@@ -4,7 +4,7 @@
 // whose requests it looked at; filters open over the list; and the focus and the place in the list are kept from page to
 // page. What moves is read on every frame, once painted: a still picture cannot show it.
 import { randomBytes } from "node:crypto";
-import { expect, expectAccessible, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { expect, expectAccessible, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const MIN = 60_000;
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
@@ -212,9 +212,9 @@ test("what a colleague changes while one writes is said over the messages: the h
     const shown = await open(page, cid);
     await shown.locator(".ib-input").fill("Sto scrivendo");
     await watch(page, PLACES);
-    await change(cid, { mode: "human", assignee_name: "Collega", assigned_at: new Date() });
+    await change(cid, { mode: "human", assignee_id: made.colleague, assignee_name: "Collega", assigned_at: new Date() });
     const notice = shown.locator(".ib-stale");
-    await expect(notice, `${size.width}`).toContainText("Nel frattempo questa conversazione è cambiata", { timeout: 20_000 });
+    await expect(notice, `${size.width}`).toContainText(/Nel frattempo Collega( \S\.)? ha preso in carico la richiesta\./, { timeout: 20_000 });
     await expect(notice).toBeInViewport({ ratio: 1 });
     await page.waitForTimeout(300);
     const was = await seen(page);
@@ -310,7 +310,7 @@ for (const [size, name] of [
     expect(Math.abs((await at()) - y), "after «Prendi in carico»").toBeLessThanOrEqual(1);
     // A colleague's change, with nobody writing: the page is drawn again where it was read.
     await page.evaluate(() => document.activeElement.blur());
-    await change(cid, { assignee_id: null, assignee_name: "Collega", assigned_at: new Date(Date.now() + 1000) });
+    await change(cid, { assignee_id: made.colleague, assignee_name: "Collega", assigned_at: new Date(Date.now() + 1000) });
     await expect(shown.locator(".ib-head-wait")).toContainText("Collega", { timeout: 20_000 });
     await expect(more).toHaveText("2 nuovi messaggi ↓");
     expect(Math.abs((await at()) - y), "after a colleague's change").toBeLessThanOrEqual(1);
@@ -394,7 +394,7 @@ test("the rows keep one height when a request is taken over, and what a row has 
   for (const at of ["gaps", "ends"]) expect(Math.max(...before[at]) - Math.min(...before[at]), `${at}: ${before[at]}`).toBeLessThanOrEqual(1);
   await watch(page, { next: { at: `.ib-item[data-id="${ids[1]}"]` }, last: { at: `.ib-item[data-id="${ids[3]}"]` } });
   await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
-  await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Agent");
+  await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Tu");
   await page.waitForTimeout(300);
   const was = await seen(page);
   expect([was.next.length, was.last.length], JSON.stringify(was)).toEqual([1, 1]);
@@ -552,6 +552,23 @@ test("choosing a view, a channel or an office keeps the focus on it, or on the b
   await expect(shown.locator(".ib-search")).toBeFocused();
 });
 
+test("a search on a list that takes six seconds to read keeps the cursor, and what is typed after goes on", async ({ page }) => {
+  test.setTimeout(90_000);
+  await signInAs(page, "agent", { lang: "it" });
+  for (const [i, title] of ["Carta d'identità", "Carta geografica", "Residenza"].entries()) await add(title, 60 - i, { widget: i % 2 });
+  await page.setViewportSize(LAPTOP);
+  const shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
+  await late(page, /\/v1\/admin\/conversations\?/, 6000);
+  await shown.locator(".ib-search").click();
+  await page.keyboard.type("carta");
+  await expect(shown.locator(".ib-item")).toHaveCount(2, { timeout: 20_000 });
+  await expect(shown.locator(".ib-search")).toBeFocused();
+  await page.keyboard.type(" geo");
+  await expect(shown.locator(".ib-search")).toHaveValue("carta geo");
+  await expect(shown.locator(".ib-item .ib-title")).toHaveText(["Carta geografica"], { timeout: 20_000 });
+  await expect(shown.locator(".ib-search")).toBeFocused();
+});
+
 /** The hours closed until `opensAt`; alerts not asked yet: the two lines an operator finds over the list. */
 async function withNotices(page, opensAt = new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString()) {
   await page.addInitScript(() => Object.defineProperty(Notification, "permission", { configurable: true, get: () => "default" }));
@@ -595,7 +612,8 @@ test("a view with no request has no search and no filters over it, and says so n
     await expectAccessible(page, { include: ".ib-listpane" });
     await watch(page, { title: { at: size === LAPTOP ? ".ib-listtitle h2" : ".ib-views-btn" }, bell: { at: ".ib-bell" }, offer: { at: ".ib-alerts-offer" }, hours: { at: ".ib-listhead > .notice.warn" } });
     empty = false;
-    await expect(shown.locator(".ib-item").first(), what).toBeVisible({ timeout: 20_000 });
+    await readAgain(page);
+    await expect(shown.locator(".ib-item").first(), what).toBeVisible();
     await expect(shown.locator(".ib-search"), what).toBeVisible();
     await expect(shown.locator(".ib-filters-btn"), what).toBeVisible();
     const was = await seen(page);
@@ -616,7 +634,7 @@ test("a view with no request has no search and no filters over it, and says so n
   await expect(shown.locator(".ib-empty")).toHaveText(/^Nessuno in attesa\./);
   await expect(shown.locator(".ib-search")).toBeFocused();
   await shown.locator(".ib-search").blur();
-  await page.waitForResponse(/\/v1\/admin\/conversations\?/, { timeout: 20_000 });
+  await readAgain(page);
   await page.waitForTimeout(500);
   await expect(shown.locator(".ib-search")).toBeVisible();
 });

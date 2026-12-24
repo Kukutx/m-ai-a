@@ -182,7 +182,13 @@ type Judged = Pick<SourcePassage, "title" | "heading" | "content" | "verified" |
  * from the vector search, or null).
  */
 export function passageMatch(query: string, p: Judged, similarity: number | null): PassageMatch {
-  return matchOf(questionParts(query), p, similarity);
+  return passageMatcher(query)(p, similarity);
+}
+
+/** The same for many passages of one question: its words are prepared once. */
+export function passageMatcher(query: string): (p: Judged, similarity: number | null) => PassageMatch {
+  const q = questionParts(query);
+  return (p, similarity) => matchOf(q, p, similarity);
 }
 
 function matchOf(q: { words: Term[]; cjk: string[] }, p: Judged, similarity: number | null): PassageMatch {

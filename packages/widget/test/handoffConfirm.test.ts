@@ -7,6 +7,7 @@ import { I } from "../src/dom.js";
 import { languageFile } from "./language-files.js";
 import { STRINGS } from "../src/i18n/index.js";
 import { HANDOFF_NOTE_MAX_MS, Human } from "../src/chat/human.js";
+import { ApiError, Client } from "../src/client.js";
 
 const IT = STRINGS.it;
 const OLD = "2025-11-20T10:39:00.000Z";
@@ -165,13 +166,13 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const mounted: { destroy(): void }[] = [];
 
 /** A tab with the chat UI, its panel open; `locale`: the interface's language asked for by the page. */
-function tab(locale: "it" | "en" = "it") {
+function tab(locale: "it" | "en" = "it", strings?: Json) {
   const host = document.createElement("div");
   host.setAttribute("data-m-ai-a", "");
   document.body.appendChild(host);
   const root = host.attachShadow({ mode: "open" });
   const handle = window.__mAiAMount!({
-    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale, launcher: false, open: false, pageContext: false } as never,
+    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale, strings, launcher: false, open: false, pageContext: false } as never,
     root,
     host,
     launcher: null,
@@ -1847,6 +1848,28 @@ describe("operator hours (1.0.49)", () => {
         });
     });
 
+    for (const changed of [false, true])
+      it(`taken past the limit, after the form said that it failed: ${changed ? "what was typed since stays" : "thanked for then, and the focus stays where it is"} (1.0.59)`, async () => {
+        const { w } = await askOutside(true);
+        let answer!: (r: unknown) => void;
+        const late = new Promise((r) => (answer = r));
+        const sending = vi.spyOn(Client.prototype, "handoffContact").mockImplementation(async () => {
+          throw Object.assign(new ApiError(0, "timeout", "no answer in time"), { late });
+        });
+        onTestFinished(() => sending.mockRestore());
+        const email = w.$<HTMLInputElement>(".ga-contact-form input")!;
+        email.value = "mario.rossi@example.com";
+        w.$<HTMLButtonElement>(".ga-contact-form button[type=submit]")!.click();
+        await until(() => w.$$(".ga-contact-error").some((e) => e.textContent === IT.contactFormFailed));
+        w.$(".ga-input")!.focus();
+        if (changed) email.value = "maria.rossi@example.com";
+        answer({ message: RECORDED, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false });
+        await tick(80);
+        expect(w.$(".ga-contact-sent")?.textContent).toBe(changed ? undefined : SENT);
+        expect(w.$(".ga-subtitle")!.textContent === IT.handoffRequested).toBe(!changed);
+        expect(w.root.activeElement).toBe(w.$(".ga-input"));
+      });
+
     it("a contact on its way: the other tabs hear in which conversation, also when it is refused (1.0.56)", async () => {
       const { w, sent } = await askOutside(true, (path) => (path === CONTACT ? json({ error: { code: "internal_error", message: "no" } }, 500) : undefined));
       const heard: unknown[] = [];
@@ -2475,7 +2498,9 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       w.type("I want to talk to a person");
       await until(() => w.button(RUN_EN.leave));
       w.type("Orari dell'anagrafe?");
-      await until(() => !w.button(RUN_EN.leave) && w.$(".ga-msg-assistant .ga-content"));
+      // The answer written to its end: the next tab changes what the server says.
+      const answered = (t: Tab) => t.$$(".ga-msg-assistant").at(-1)?.querySelector(".ga-actions");
+      await until(() => !w.button(RUN_EN.leave) && answered(w));
       const past = w.$(".ga-msg-assistant .ga-propose")!;
       expect(past.querySelector(".ga-propose-q")!.textContent).toBe(RUN_EN.availability);
       expect(names(past)).toEqual([EN.contactPage, EN.contactCall, EN.contactMail]);
@@ -2487,7 +2512,7 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       v.person()!.click();
       await until(() => v.card());
       v.type("Orari dell'anagrafe?");
-      await until(() => !v.button(AWAY.leave) && v.$(".ga-msg-assistant .ga-content"));
+      await until(() => !v.button(AWAY.leave) && answered(v));
       expect(v.$(".ga-propose .ga-propose-q")!.textContent).toBe(NOBODY);
       expect(v.notices().join(" ")).not.toContain(HO.question);
       // After a reload (the stored message, the settings' texts): its heading, not the question.
@@ -3633,5 +3658,236 @@ describe("groups to write to (1.0.55)", () => {
     await until(() => w.notices().includes(IT.agentJoined.replace("{name}", "Maria Rossi")));
     s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-60_000), handoffWaitingSince: iso(-500), handoffExpiresAt: null, handoffTransfer: { at: iso(-500), team: null } });
     await until(() => w.notices().includes(IT.handoffMovedQueue));
+  });
+
+  it("a message that finds nobody any more: how that came is told as its event says, or as the conversation reads, then the message goes to the assistant", async () => {
+    const STORED = { "m-ai-a:wgt_1:conversation": "conv_1" };
+    const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };
+    const taken = (): Json => ({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-60_000), handoffWaitingSince: null, handoffExpiresAt: null });
+    const ways: [string, Json, boolean][] = [
+      [IT.handoffMoved.replace("{team}", "Tributi"), { handoffWaitingSince: iso(-1000), handoffTransfer: { at: iso(-1000), team: "Tributi" } }, true],
+      [IT.handoffClosed, { handoffWaitingSince: null, handoffEnded: "resolved" }, false],
+    ];
+    for (const [line, now, event] of ways) {
+      const gone = conv({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-60_000), handoffExpiresAt: null, ...now });
+      let refused = false;
+      const s: ReturnType<typeof server> = server({
+        config: withTeams(),
+        conversation: conv(taken()),
+        messages: [question],
+        route: (path, method) => {
+          // The settings, read again before the end is told, take their time.
+          if (refused && path.endsWith("/config")) return new Promise((r) => setTimeout(() => r(json(withTeams())), 200));
+          if (path !== "/v1/conversations/conv_1/messages" || method !== "POST") return undefined;
+          refused = true;
+          // Refused first; the event comes a moment later, or never.
+          if (event) setTimeout(() => s.update(gone), 60);
+          else s.state.conversation = gone;
+          return json({ error: { code: "conflict", message: "assistant mode", details: { reason: "assistant_mode" } } }, 409);
+        },
+      });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      await until(() => s.follows.length === 1);
+      const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+      input.value = "Ci sono novità?";
+      input.dispatchEvent(new Event("input"));
+      w.$<HTMLButtonElement>(".ga-send")!.click();
+      await until(() => s.sent.some((r) => r.path === "/v1/conversations/conv_1/runs"));
+      // Told above the message it was written with, not under the answer to it.
+      await until(() => w.notices().includes(line));
+      const order = w.$$(".ga-system, .ga-msg-user").map((n) => n.textContent ?? "");
+      expect(order.findIndex((x) => x === line)).toBeLessThan(order.findIndex((x) => x.includes("Ci sono novità?")));
+      expect(w.notices()).not.toContain(IT.backToAssistant);
+      for (const handle of mounted.splice(0)) handle.destroy();
+    }
+  });
+
+  it("a message that finds another person has the chat goes to them, and nobody says that the assistant is back", async () => {
+    const person = (name: string) => conv({ mode: "human", agentName: name, handoffRequestedAt: iso(-60_000), handoffWaitingSince: null, handoffExpiresAt: null });
+    let posts = 0;
+    const s: ReturnType<typeof server> = server({
+      config: withTeams(),
+      conversation: person("Maria Rossi"),
+      messages: [{ id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD }],
+      route: (path, method, body) => {
+        if (path !== "/v1/conversations/conv_1/messages" || method !== "POST") return undefined;
+        if (++posts > 1) return json({ id: "msg_2", conversationId: "conv_1", role: "user", content: (body as Json).content, citations: [], status: "complete", feedback: null, createdAt: iso(0) }, 201);
+        // Handed back and taken by somebody else in the same moment; neither is heard on the stream.
+        s.state.conversation = person("Luigi Bianchi");
+        return json({ error: { code: "conflict", message: "assistant mode", details: { reason: "assistant_mode" } } }, 409);
+      },
+    });
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    w.type("Ci sono novità?");
+    await until(() => posts === 2);
+    await tick();
+    expect(w.notices()).toContain(IT.agentJoined.replace("{name}", "Luigi Bianchi"));
+    expect(w.notices()).not.toContain(IT.backToAssistant);
+    expect(s.sent.some((r) => r.path === "/v1/conversations/conv_1/runs")).toBe(false);
+    expect(w.$$(".ga-msg-user").filter((n) => n.textContent!.includes("Ci sono novità?"))).toHaveLength(1);
+  });
+});
+
+describe("what the visitor sees as one step changes in one (1.0.59)", () => {
+  const STORED = { "m-ai-a:wgt_1:conversation": "conv_1" };
+  const HANDOFF = "/v1/conversations/conv_1/handoff";
+  const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };
+  const waits = (): Json => ({ handoffRequestedAt: iso(-1000), handoffAskedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: iso(179_000) });
+  const joins = (): Json => ({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null });
+  const JOINED = IT.agentJoined.replace("{name}", "Maria Rossi");
+  const TALKS = IT.handoffWith.replace("{name}", "Maria Rossi");
+  const title = (w: Tab) => w.$(".ga-title h2")!.textContent;
+  /** A message of the person's, on every open stream. */
+  const says = (s: ReturnType<typeof server>, content: string) => {
+    const message = { id: "msg_p", conversationId: "conv_1", role: "assistant", content, citations: [], status: "complete", feedback: null, createdAt: iso(0), author: { type: "human", name: "Maria Rossi" } };
+    for (const f of s.follows) f.push(`id: 900\ndata: ${JSON.stringify({ id: 900, conversationId: "conv_1", ts: OLD, type: "message.created", data: { message } })}\n\n`);
+  };
+
+  /** A stored conversation, a person asked for with the card, the server's answer to it still to come: `answer(status)` sends it. */
+  async function asking() {
+    let answer!: (status?: number) => void;
+    const answered = new Promise<number>((r) => (answer = (status = 200) => r(status)));
+    const s = server({
+      messages: [question],
+      route: (path, method) =>
+        path === HANDOFF && method === "POST"
+          ? answered.then((status) =>
+              status === 200 ? json({ message: "Un operatore ti risponderà qui.", url: null, requestedAt: iso(-1000), expiresAt: iso(179_000) }) : json({ error: { code: "internal", message: "no" } }, status),
+            )
+          : undefined,
+    });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1 && w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(HO.yes));
+    w.button(HO.yes)!.click();
+    await until(() => s.handoffs().length === 1);
+    return { s, w, answer };
+  }
+
+  it("a request whose event comes before its answer: the card, its notice and the waiting line wait for the answer", async () => {
+    const { s, w, answer } = await asking();
+    s.update({ ...waits(), handoffWaitingSince: iso(-305_000) });
+    await tick(150);
+    expect([!!w.card(), w.waitBar().hidden, w.$(".ga-handoff")]).toEqual([true, true, null]);
+    answer();
+    await until(() => w.$(".ga-handoff"));
+    expect([w.card(), w.waitBar().hidden]).toEqual([null, false]);
+    // What the event says is there with it, not at the end of the time it is held.
+    expect(w.waitBar().textContent).toContain(IT.handoffWaitingFor.replace("{n}", "5"));
+  });
+
+  it("an answer that takes longer than a second does not hold the waiting line; its notice comes once", async () => {
+    const { s, w, answer } = await asking();
+    s.update(waits());
+    await until(() => !w.waitBar().hidden, 1500);
+    expect(w.$(".ga-handoff")).toBeNull();
+    answer();
+    await until(() => w.$(".ga-handoff"));
+    await tick(50);
+    expect([w.$$(".ga-handoff").length, w.card(), w.waitBar().hidden]).toEqual([1, null, false]);
+  });
+
+  it("a request that fails after its event: what the server said stands, the visitor waits", async () => {
+    const { s, w, answer } = await asking();
+    s.update(waits());
+    await tick(50);
+    answer(500);
+    await until(() => !w.waitBar().hidden, 1500);
+    expect(w.person()!.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("a person who joins before the request's answer is there at once, and the wait is over for good", async () => {
+    const { s, w, answer } = await asking();
+    s.update(waits());
+    s.update(joins());
+    says(s, "Buongiorno, sono Maria.");
+    await until(() => title(w) === TALKS, 250);
+    answer();
+    await until(() => w.$(".ga-handoff"));
+    // Longer than any of them is held.
+    await tick(1100);
+    expect([w.waitBar().hidden, title(w), w.notices().filter((n) => n === JOINED).length]).toEqual([true, TALKS, 1]);
+  });
+
+  it("a person joins: the header, the notice and their greeting together, said once; the focus of the button that goes moves on", async () => {
+    const s = server({ conversation: conv(waits()), messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1 && !w.waitBar().hidden);
+    listen(w);
+    w.person()!.focus();
+    s.update(joins());
+    await tick(100);
+    expect([title(w), w.waitBar().hidden, w.notices().includes(JOINED)]).toEqual(["Assistente del Comune", false, false]);
+    says(s, "Buongiorno, sono Maria.");
+    await until(() => w.$(".ga-msg-person"));
+    expect([title(w), w.waitBar().hidden, w.notices().includes(JOINED)]).toEqual([TALKS, true, true]);
+    // Seen: the name and who it is; the assistant's name and picture are back once they are done.
+    expect(w.$(".ga-title .ga-subtitle")!.textContent).toBe(IT.personTeam);
+    expect(w.$(".ga-avatar circle")!.getAttribute("r")).toBe("4");
+    expect(w.$(".ga-panel")!.getAttribute("aria-label")).toBe("Assistente del Comune");
+    expect(w.person()!.hidden).toBe(true);
+    expect(w.root.activeElement).toBe(w.$(".ga-input"));
+    await tick(50);
+    // Heard: who joined, then their words, two sentences in one announcement.
+    expect(w.said.filter(Boolean)).toEqual([`${JOINED}. Maria Rossi: Buongiorno, sono Maria.`]);
+    s.update({ handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => title(w) === "Assistente del Comune");
+    expect(w.$(".ga-avatar circle")?.getAttribute("r")).not.toBe("4");
+    expect(w.person()!.hidden).toBe(false);
+  });
+
+  it("a person who joins without a greeting is there within a moment", async () => {
+    const s = server({ conversation: conv(waits()), messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1 && !w.waitBar().hidden);
+    s.update(joins());
+    await until(() => title(w) === TALKS && w.notices().includes(JOINED), 600);
+  });
+
+  it("the office closes the request: the header, the note under the box and the notice in one step, once the settings are read", async () => {
+    let settings: (() => void) | null = null;
+    let slow = false;
+    const s = server({
+      conversation: conv(joins()),
+      messages: [question],
+      route: (path) => (slow && path.endsWith("/config") ? new Promise<Response>((r) => (settings = () => r(json(config())))) : undefined),
+    });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1 && title(w) === TALKS);
+    slow = true;
+    // At every change of the page: the person gone from the header and no notice yet?
+    const halves: string[] = [];
+    let was = "";
+    const watch = setInterval(() => {
+      const now = `${title(w) === TALKS} ${w.notices().includes(IT.handoffClosed)}`;
+      if (now !== was) halves.push((was = now));
+    });
+    onTestFinished(() => clearInterval(watch));
+    s.update({ handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => settings);
+    await tick(100);
+    expect(halves).toEqual(["true false"]);
+    settings!();
+    await until(() => w.notices().includes(IT.handoffClosed));
+    await tick();
+    expect(halves).toEqual(["true false", "false true"]);
+    expect(w.$(".ga-end-btn")).not.toBeNull();
+  });
+
+  it("a sentence without the name's place never says «undefined» in the header", async () => {
+    const s = server({ conversation: conv(joins()), messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    // The page's own wording.
+    const w = tab("it", { handoffWith: "Risponde una persona" });
+    await until(() => s.follows.length === 1 && title(w)!.includes("Maria Rossi"));
+    expect(title(w)).toBe("Risponde una personaMaria Rossi");
   });
 });

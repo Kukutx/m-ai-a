@@ -2,18 +2,20 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Assistant, Widget } from "@m-ai-a/protocol";
-import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, Globe, Lock, SquareMousePointer, Users } from "lucide-react";
+import { Globe, Lock, SquareMousePointer, Users } from "lucide-react";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
+import { LoadError } from "../../shell/ErrorNotice";
 import { ExampleBadge } from "../../shell/ExampleBadge";
+import { LongText } from "../../shell/LongText";
 import { PageHeading } from "../../shell/PageHeading";
+import { useSupport } from "../../links";
 import { ClassicConsoleLink } from "../ClassicPage";
 
 /** "https://www.example.com" → "www.example.com". */
@@ -24,6 +26,8 @@ export function WidgetsPage() {
   const key = useQueryKey();
   const widgets = useQuery({ queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }) });
   const assistants = useQuery({ queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) });
+  // The provider's support access does not open the classic console, where widgets are made and changed.
+  const support = useSupport();
   const assistantName = (id: string) => assistants.data?.find((a) => a.id === id)?.name ?? "—";
 
   return (
@@ -36,16 +40,7 @@ export function WidgetsPage() {
           ))}
         </div>
       ) : widgets.isError ? (
-        <Alert variant="destructive">
-          <AlertCircle />
-          <AlertTitle>{t("The widgets could not be loaded")}</AlertTitle>
-          <AlertDescription>
-            <p>{t("Check the connection and try again.")}</p>
-            <Button variant="outline" size="sm" className="mt-2" onClick={() => void widgets.refetch()}>
-              {t("Try again")}
-            </Button>
-          </AlertDescription>
-        </Alert>
+        <LoadError title={t("The widgets could not be loaded")} error={widgets.error} retry={() => void widgets.refetch()} />
       ) : widgets.data.length === 0 ? (
         <Empty variant="outline">
           <EmptyHeader>
@@ -53,7 +48,9 @@ export function WidgetsPage() {
               <SquareMousePointer aria-hidden="true" />
             </EmptyMedia>
             <EmptyTitle>{t("No widgets yet")}</EmptyTitle>
-            <EmptyDescription>{t("Create the first one in the classic console: it gives you the code to paste into your site.")}</EmptyDescription>
+            <EmptyDescription>
+              {support ? t("The customer's own people see to it.") : t("Create the first one in the classic console: it gives you the code to paste into your site.")}
+            </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <ClassicConsoleLink pageId="widgets" />
@@ -81,7 +78,7 @@ export function WidgetsPage() {
                   <div className="flex gap-2">
                     <dt className="sr-only">{t("Sites")}</dt>
                     <Globe className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <dd className="min-w-0 break-words">
+                    <dd className="min-w-0 wrap-anywhere">
                       <Sites origins={w.allowedOrigins} />
                     </dd>
                   </div>
@@ -108,14 +105,18 @@ export function WidgetsPage() {
                   <TableHead>{t("Name")}</TableHead>
                   <TableHead>{t("Assistant")}</TableHead>
                   <TableHead>{t("Sites")}</TableHead>
-                  <TableHead>{t("Who can use it")}</TableHead>
+                  <TableHead>
+                    <span className="whitespace-nowrap">{t("Who can use it")}</span>
+                  </TableHead>
                   <TableHead>{t("Status")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {widgets.data.map((w) => (
                   <TableRow key={w.id}>
-                    <TableCell>
+                    {/* A long name asks for the room of a few words, not of its whole line: what it asks for it takes from the
+                        addresses beside it. */}
+                    <TableCell className="max-w-104">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-medium">{w.name}</span>
                         <ExampleBadge item={w} />
@@ -125,8 +126,11 @@ export function WidgetsPage() {
                     <TableCell className="max-w-72">
                       <Sites origins={w.allowedOrigins} />
                     </TableCell>
+                    {/* As wide as its words, which are few; the longer ones on two lines where the table is narrow. */}
                     <TableCell>
-                      <Access widget={w} />
+                      <div className={w.access === "signed-in" ? "@max-4xl/widgets:max-w-28" : "whitespace-nowrap"}>
+                        <Access widget={w} />
+                      </div>
                     </TableCell>
                     <TableCell>
                       <StatusBadge widget={w} />
@@ -136,10 +140,12 @@ export function WidgetsPage() {
               </TableBody>
             </Table>
           </div>
-          <div className="mt-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground">{t("To change a widget, open it in the classic console for now.")}</p>
-            <ClassicConsoleLink pageId="widgets" />
-          </div>
+          {support ? null : (
+            <div className="mt-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-muted-foreground">{t("To change a widget, open it in the classic console for now.")}</p>
+              <ClassicConsoleLink pageId="widgets" />
+            </div>
+          )}
         </div>
       )}
     </>
@@ -156,13 +162,15 @@ function Sites({ origins }: { origins: string[] }) {
     return (
       <ul className="flex flex-col gap-0.5">
         {origins.map((o) => (
-          <li key={o}>{host(o)}</li>
+          <li key={o}>
+            <LongText>{host(o)}</LongText>
+          </li>
         ))}
       </ul>
     );
   return (
     <span>
-      {host(first!)}
+      <LongText>{host(first!)}</LongText>
       {rest.length ? (
         <>
           {" "}

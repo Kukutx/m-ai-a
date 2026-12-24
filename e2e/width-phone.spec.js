@@ -71,6 +71,33 @@ for (const [size, px] of SIZES) {
     }
   });
 
+  // The seeded organization has no warning, or has them only after other tests: these come with the page.
+  test(`Overview's warnings give their texts the width, at ${size}`, async ({ page }) => {
+    await page.route("**/v1/admin/capacity?*", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: {
+          ...(await response.json()),
+          alerts: [
+            { code: "model_fallbacks", severity: "critical", params: { percent: 40, count: 4, total: 10 } },
+            { code: "search_keyword_only", severity: "warning", params: { failures: 3 } },
+          ],
+        },
+      });
+    });
+    await phone(page, px);
+    await open(page, "overview");
+    const warnings = shown(page).locator(".health > li");
+    await expect(warnings).toHaveCount(2);
+    expect(await shown(page).evaluate(narrow)).toEqual([]);
+    expect(await shown(page).evaluate(spilled)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    // Its coloured line stays inside the card.
+    const [line, card] = await warnings.first().evaluate((li) => [li.getBoundingClientRect().left, li.closest(".card").getBoundingClientRect().left]);
+    expect(line - card).toBeGreaterThan(4);
+  });
+
   test(`a widget's settings keep every text inside its frame, in every category, at ${size}`, async ({ page }) => {
     await phone(page, px, "en");
     await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);

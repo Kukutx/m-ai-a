@@ -63,7 +63,7 @@ export const metrics = {
   guardrails: new Counter("ga_guardrail_checks_total", "Guardrail outcomes by rule (blocked) or classifier errors"),
   evals: new Counter("ga_eval_cases_total", "Evaluation cases by result"),
   circuitOpen: new Counter("ga_model_circuit_open_total", "Deployments paused after failing several times in a row"),
-  budgetFallbacks: new Counter("ga_budget_extractive_runs_total", "Runs answered in extractive mode because the daily token budget was used up"),
+  budgetFallbacks: new Counter("ga_budget_extractive_runs_total", "Answers in extractive mode because the daily token budget or the organization's ceiling was used up"),
   rejected: new Counter("ga_rejected_total", "Requests refused by a capacity limit, by reason"),
   privatePeer: new Counter("ga_private_peer_requests_total", "Requests from a private or loopback address while TRUST_PROXY is off (production)"),
   mailFailed: new Counter("ga_mail_failed_total", "Console e-mails the mail server refused or could not take, by kind"),

@@ -22,7 +22,7 @@ export const SUSPENSION_REASON: Record<SuspensionCategory, string> = {
 };
 
 export interface Signal {
-  /** `attention`: someone should act; `warning`: worth a look. */
+  /** `attention`: someone should act; `warning`: worth a look. Each is drawn with its own shape, not its colour alone. */
   tone: "attention" | "warning";
   text: string;
   tab: CustomerTab;
@@ -83,6 +83,20 @@ export function StatusBadge({ customer, stacked = false }: { customer: Customer;
       <BadgeDot />
       {t("Active")}
     </Badge>
+  );
+}
+
+/** A share of a budget as a short bar and, right after it, its figure: every bar as long as the others, whatever its figure. */
+export function BudgetShare({ share, figure, title }: { share: number; figure: string; title?: string }) {
+  return (
+    <span className="flex items-center gap-2 text-sm text-muted-foreground">
+      <span className="w-14 shrink-0">
+        <ShareBar share={share} />
+      </span>
+      <span className="tabular-nums" title={title}>
+        {figure}
+      </span>
+    </span>
   );
 }
 

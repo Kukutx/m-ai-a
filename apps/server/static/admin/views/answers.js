@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask, rowAction } from "../lib/ui.js";
+import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
 import { filterField } from "../lib/filters.js";
 import { check, field, row, saveBar } from "../lib/form.js";
@@ -33,6 +34,8 @@ export async function answersDialog(s, { answerId = null } = {}) {
   const write = allowed("knowledge:write");
   dlg.addEventListener("close", () => route());
   let items = [];
+  /** Each answer in plain words, worked out once and not at every key typed in the filter. */
+  let plain = new Map();
   let editing = null;
   // The revision of the answer being edited, as read: a save over a newer one is asked about first (see savedMeanwhile).
   let rev = null;
@@ -91,7 +94,7 @@ export async function answersDialog(s, { answerId = null } = {}) {
             h("strong", { class: "clamp", dir: "auto", title: main, text: main }),
             a.questionFromVisitor ? h("span", { class: "badge warn", text: tx("A person's words") }) : null,
             more.length ? h("div", { class: "small muted", dir: "auto", text: tx("Also asked as: {0}", more.join(" · ")) }) : null,
-            h("div", { class: "small clamp", dir: "auto", title: a.answer.slice(0, 1000), text: a.answer }),
+            h("div", { class: "small clamp", dir: "auto", title: plain.get(a).slice(0, 1000), text: plain.get(a) }),
           ),
           h("td", { class: "small muted", "data-label": tx("Updated"), text: `${fmtDate(a.updatedAt)}${a.updatedBy ? ` · ${a.updatedBy}` : ""}` }),
           h(
@@ -127,7 +130,8 @@ export async function answersDialog(s, { answerId = null } = {}) {
     if (!shown.length) tbody.append(h("tr", {}, h("td", { colspan: 3, class: "muted", text: items.length ? tx("No answer matches.") : tx("No verified answers yet.") })));
   };
   const load = async () => {
-    items = await api("GET", `/sources/${s.id}/answers`);
+    [items] = await Promise.all([api("GET", `/sources/${s.id}/answers`), loadMarkdown()]);
+    plain = new Map(items.map((a) => [a, plainAnswer(a.answer)]));
     draw();
   };
   const fileInput = h("input", { type: "file", accept: ".csv,.tsv,.txt,text/csv", hidden: true });
@@ -452,7 +456,8 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             // One whose text the dialog did not show (saved meanwhile, or found by a question rewritten here) is replaced
             // only once the person agrees, its text in view.
             if (existing && !again && existing.id !== shown?.id && existing.answer.trim() !== answer.trim()) {
-              const details = h("p", { class: "small clamp", dir: "auto", text: existing.answer });
+              await loadMarkdown();
+              const details = h("p", { class: "small clamp", dir: "auto", text: plainAnswer(existing.answer) });
               if (!(await confirmAction(ask(tx("Replace the answer this question already has? It is in “{0}”: yours takes its place."), where), tx("Replace"), { details }))) {
                 msg.replaceChildren(h("div", { class: "notice warn", role: "status", text: tx("Not saved: the answer the question already has stays as it is.") }));
                 msg.scrollIntoView({ block: "center" });

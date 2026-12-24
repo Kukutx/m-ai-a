@@ -11,12 +11,12 @@ import type { AuthMethods, ConsoleSessionInfo, ConsoleSessionStarted, PasswordLi
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { hasUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { dateWithTime } from "@m-ai-a/ui/lib/moment";
 import { AlertCircle } from "lucide-react";
-import { ApiError, api, endSession, signInCall } from "../session/api";
+import { ApiError, api, endSession, saidByServer, signInCall } from "../session/api";
 import { useSession } from "../session/session";
+import { typedHere, watchTyping } from "../session/typed";
 import { codeUsed } from "../shell/codes";
 import { AuthLayout } from "./AuthLayout";
 import { FormError, refusal } from "./parts";
@@ -129,7 +129,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
    */
   const enterAfterCodes = (answer: Done) =>
     enter(answer.session!).catch(async (err: unknown) => {
-      if (!(err instanceof ApiError && (err.status === 401 || err.status === 409))) throw err;
+      if (!(err instanceof ApiError && (err.status === 401 || err.status === 409) && saidByServer(err))) throw err;
       waiting.current = null; // it is over already
       restart();
       if (!kept) await session.retry();
@@ -142,10 +142,15 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     return token ? { kind: "set-password", token } : { kind: "sign-in" };
   });
 
+  const typed = React.useRef<ReturnType<typeof watchTyping> | null>(null);
+  React.useEffect(() => {
+    // What must not go on into the page that would take its place; an address or an organization alone may.
+    const watch = (typed.current = watchTyping((field) => field.type !== "email" && field.name !== "tenant"));
+    return watch.stop;
+  }, []);
   const { hold } = session;
   React.useEffect(() => {
-    if (step.kind !== "codes") return;
-    hold(true);
+    hold(step.kind === "codes" || (() => typed.current?.any() === true));
     return () => hold(false);
   }, [hold, step.kind]);
 
@@ -207,6 +212,11 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     }
   };
 
+  const keptNotice =
+    session.keptUntil === null
+      ? t("Your session ended. Sign in again to go on: what you typed is kept.")
+      : t("Your session ended. Sign in again by {0} to go on: what you typed is kept until then.", dateWithTime(lang, new Date(session.keptUntil).toISOString(), { hour: "2-digit", minute: "2-digit" }));
+
   if (methods.isPending) {
     return (
       <AuthLayout title={t("Sign in")}>
@@ -237,8 +247,8 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
         <FirstStep
           methods={methods.data}
           email={step.email}
-          notice={kept ? t("Your session ended. Sign in again to go on: what you typed is kept.") : ended ? t("Your session ended. Sign in again to go on.") : null}
-          losesTyped={kept && hasUnsavedChanges()}
+          notice={kept ? keptNotice : ended ? t("Your session ended. Sign in again to go on.") : null}
+          losesTyped={kept && typedHere()}
           onAnswer={follow}
           onLeft={drop}
           onKey={enter}
@@ -291,7 +301,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     case "codes":
       return <RecoveryCodesView codes={step.codes} onDone={() => enterAfterCodes(step.answer)} />;
     case "codes-left":
-      return <CodesLeftStep left={step.left} onContinue={() => void enterAfterCodes(step.answer)} />;
+      return <CodesLeftStep left={step.left} onContinue={() => enterAfterCodes(step.answer)} />;
   }
 }
 
@@ -373,7 +383,7 @@ function FirstStep({
           await (live() ? onKey : onKeyLeft)(session);
         },
         (err) => {
-          if (!(err instanceof ApiError && err.status === 401)) return false;
+          if (!(err instanceof ApiError && err.status === 401 && saidByServer(err))) return false;
           key.setError(t("This key is wrong or has been revoked. Check it, or ask your administrator for a new one."));
           return true;
         },
@@ -396,6 +406,9 @@ function FirstStep({
       askTenant={askTenant}
       organizations={organizations}
       ssoLosesTyped={losesTyped}
+      // It ends in the classic console's page until this one takes it: no way into the provider's console, whose menu
+      // entry there leads back here.
+      ssoElsewhere={!methods.consolePreview || location.pathname.startsWith("/console/platform")}
       onSubmit={submit}
       onForgot={onForgot}
       onSso={(tenant) => {
