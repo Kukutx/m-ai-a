@@ -1606,6 +1606,21 @@ export function rowAction(glyph, text, { class: cls = "", danger = false, ...pro
 }
 
 /**
+ * `panel`, a popover, has just closed (its `toggle`): the focus goes back to `to`, unless something else has taken it. On a
+ * touch screen the press that closed it may not be over: its mousedown can come after the finger has gone and the panel has
+ * told of its closing, and gives the page the focus. So it is looked at again at that press's end; the next press, or a key,
+ * is another matter.
+ */
+export function focusBack(panel, to) {
+  const give = () => (panel.contains(document.activeElement) || document.activeElement?.matches("body,main")) && to?.focus({ preventScroll: true });
+  const over = new AbortController();
+  const once = { capture: true, signal: over.signal };
+  addEventListener("mouseup", () => (over.abort(), give()), once);
+  for (const next of ["pointerdown", "keydown"]) addEventListener(next, () => over.abort(), once);
+  give();
+}
+
+/**
  * The same menu behind a button with a text (`text`, e.g. «Export»; with `glyph` an icon named so), else behind «⋯» named
  * `label`. `head`: a line at the menu's top that says what its items share (read with the menu's name, `label`).
  */
@@ -1664,7 +1679,7 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
     } else {
       removeEventListener("scroll", pageScrolled, { capture: true });
       removeEventListener("resize", close);
-      if (menu.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
+      focusBack(menu, trigger);
     }
   });
   trigger.addEventListener("keydown", (e) => {

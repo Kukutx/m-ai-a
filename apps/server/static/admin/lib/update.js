@@ -6,7 +6,7 @@
 // picture and the first entry of the account's menu. It never reloads by itself, and its Reload asks first about unsaved
 // changes, like leaving a page.
 import { tx } from "./i18n.js";
-import { announce, h, icon, mayLeave } from "./ui.js";
+import { announce, focusBack, h, icon, mayLeave } from "./ui.js";
 import { consoleVersion, knownVersion, learnVersion, serverVersion } from "./version.js";
 
 /** When the tab comes back (shown again, or focused), it asks at most once in this time. */
@@ -162,11 +162,7 @@ function draw() {
   panel.addEventListener("toggle", (e) => {
     const [open, from] = [e.newState === "open", opener()];
     for (const el of [small, phone]) el.setAttribute("aria-expanded", String(open && el === from));
-    if (!open) {
-      // (Pressed on the page itself, the browser has given the page the focus.)
-      if (panel.contains(document.activeElement) || document.activeElement?.matches("body,main")) from?.focus();
-      return;
-    }
+    if (!open) return focusBack(panel, from);
     place(panel, from);
     panel.style.visibility = "";
     panel.querySelector("button").focus({ preventScroll: true });

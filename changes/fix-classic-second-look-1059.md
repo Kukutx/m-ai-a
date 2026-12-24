@@ -25,6 +25,8 @@
   **Answer details** no longer slides sideways for a long code or address.
 - **The buttons of the bar at the top of a phone are as wide as a finger needs**, 44 px instead of 32, their icons where they
   were; and a menu's entry no longer leaves one word alone on its last line.
+- **A menu closed by a press on the page gives the focus back to its button**, for whoever goes on with the keyboard or a
+  screen reader, with a finger too.
 
 ## Per i clienti
 

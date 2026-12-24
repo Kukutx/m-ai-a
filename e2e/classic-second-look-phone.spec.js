@@ -9,6 +9,15 @@ import { dotOffTheArrows, namedAsSeen, offerMovesNothing, upgradable } from "./u
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const larger = async (page) => (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
 
+/** One conversation at most in the list, whatever the tests before have left: a tap well under it is on the page, not on a row that opens. */
+const shortList = (page) =>
+  page.route(/\/v1\/admin\/conversations\?/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, items: json.items.slice(0, 1), nextCursor: null } });
+  });
+
 /** The words of each line of an element's text, as they are drawn. */
 const linesOf = (el) =>
   el.evaluate((node) => {
@@ -198,6 +207,62 @@ for (const width of [360, 390])
     await panel.getByRole("button", { name: "Più tardi" }).click();
     await expect(icon).toHaveCount(0);
   });
+
+/**
+ * A page that listens to the finger itself: the browser asks it first, so the tap's mousedown comes when what the finger's
+ * leaving closed has already told of it, as on a busy phone. `window.order`: what the page hears, in order.
+ */
+const lateMouse = (page) =>
+  page.evaluate(() => {
+    addEventListener("touchend", () => {}, { passive: false });
+    window.order = [];
+    for (const type of ["pointerup", "toggle", "mousedown", "mouseup"]) addEventListener(type, () => window.order.push(type), true);
+  });
+/** Opens `panel` with `icon` and taps at `x`, `y`, again and again until a tap's mousedown came after the panel's closing; `then` looks each time. */
+const closesWith = async (page, icon, panel, [x, y], then) => {
+  let late = 0;
+  for (let i = 0; i < 3 || (!late && i < 20); i++) {
+    await icon.tap();
+    await expect(panel).toBeVisible();
+    await expect(icon).toHaveAttribute("aria-expanded", "true");
+    await page.evaluate(() => (window.order.length = 0));
+    await page.touchscreen.tap(x, y);
+    await expect(panel).toBeHidden();
+    await expect.poll(() => page.evaluate(() => window.order.includes("mouseup") && window.order.includes("toggle"))).toBe(true);
+    const order = await page.evaluate(() => window.order);
+    if (order.indexOf("toggle") < order.indexOf("mousedown")) late++;
+    await then(order.join(" "));
+  }
+  expect(late, "a mousedown after the panel's closing").toBeGreaterThan(0);
+};
+
+test("a tap on the page closes the new version's panel, or a menu, and the focus is back on its button, however late the tap's mousedown comes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const server = await upgradable(page);
+  await shortList(page);
+  await signIn(page);
+  await conversation(page, "Where is the office?");
+  await goTo(page, "conversations");
+  await lateMouse(page);
+  const menu = page.getByRole("button", { name: "Export", exact: true });
+  await closesWith(page, menu, page.locator(".row-menu:popover-open"), [195, 780], (order) => expect(menu, order).toBeFocused());
+
+  server.version = "99.0.0";
+  await server.later();
+  const [icon, panel] = [page.locator(".mobilebar .update-open"), page.locator(".update-panel")];
+  await closesWith(page, icon, panel, [195, 780], (order) => expect(icon, order).toBeFocused());
+  // Another button, or a field: what was tapped keeps the focus.
+  await page.evaluate(() => {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;left:20px;bottom:20px;display:flex;gap:20px";
+    box.innerHTML = '<button type="button" id="other" style="width:120px;height:48px">Other</button><input id="field" aria-label="Field" style="width:160px;height:48px">';
+    document.querySelector("main").append(box);
+  });
+  for (const id of ["#other", "#field"]) {
+    const { x, y, width, height } = await page.locator(id).boundingBox();
+    await closesWith(page, icon, panel, [x + width / 2, y + height / 2], (order) => expect(page.locator(id), order).toBeFocused());
+  }
+});
 
 for (const width of [360, 390])
   test(`at ${width} px no line ends on one word alone: the formats of «Esporta», and the line of whoever signs in at the wrong console, with «Accedi» in sight`, async ({ page }) => {
