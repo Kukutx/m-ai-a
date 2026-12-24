@@ -1593,7 +1593,7 @@ test("a page with 401 in the place of an answer, in a tab at work: nobody is ask
   expect((await told).status()).toBe(401);
   await expect(asked).toHaveCount(0);
   // The page read again keeps what it showed, and says that it could not be updated.
-  await page.evaluate(() => void window.dispatchEvent(new HashChangeEvent("hashchange")));
+  await page.evaluate(() => void window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: location.href, newURL: location.href })));
   await expect(page.locator("[data-refresh-error]")).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(asked).toHaveCount(0);
