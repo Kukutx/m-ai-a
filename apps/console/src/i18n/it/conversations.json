@@ -102,5 +102,8 @@
   "One row per message, for a spreadsheet.": "Una riga per messaggio, per un foglio di calcolo.",
   "(opens in a new tab)": "(si apre in una nuova scheda)",
   "Filters on": "Filtri attivi",
-  "Remove the filter “{0}”": "Rimuovi il filtro «{0}»"
+  "Remove the filter “{0}”": "Rimuovi il filtro «{0}»",
+  "#{0}": "n. {0}",
+  "Internal note": "Nota interna",
+  "For {0}": "Per {0}"
 }

@@ -168,7 +168,8 @@ test("a reason that only repeats the title gives way to who asked; the channel i
   await signIn(page, { lang: "it" });
   const shown = await inboxAt(page, "#/inbox?tab=resolved");
   const row = shown.locator(`.ib-open[href*="${made.resolved.id}"]`);
-  await expect(row.locator(".ib-line2")).toHaveText("Persona anonima");
+  // After the request's number.
+  await expect(row.locator(".ib-line2")).toHaveText(/^n\. \d+ Persona anonima$/);
   await expect(row.locator(".ib-line3")).toContainText("Nessuno ha risposto in tempo");
   await expect(row.locator(".ib-waited")).toContainText("ha atteso 5");
   // The channel's mark and name are one unit, side by side; the assistant is only in its tip.
@@ -486,15 +487,16 @@ test("on a 2560 screen the request's details have a column beside the conversati
   const details = shown.locator(".ib-details");
   await expect(details).toBeVisible();
   await expect(details.locator("h3")).toHaveText("Dettagli");
-  await expect(details.locator("dt")).toHaveText(["Chi chiede", "Canale", "Assistente", "Stato", "Motivo"]);
+  await expect(details.locator("dt")).toHaveText(["Richiesta", "Chi chiede", "Canale", "Assistente", "Stato", "Motivo"]);
   const dd = details.locator("dd");
-  await expect(dd.nth(0)).toHaveText("Persona anonima");
-  await expect(dd.nth(1)).toHaveText(made.widgets[0].name);
-  await expect(dd.nth(2)).toHaveText(made.assistant.name);
-  await expect(dd.nth(3)).toHaveText(/^in attesa da /);
+  await expect(dd.nth(0)).toHaveText(/^n\. \d+$/);
+  await expect(dd.nth(1)).toHaveText("Persona anonima");
+  await expect(dd.nth(2)).toHaveText(made.widgets[0].name);
+  await expect(dd.nth(3)).toHaveText(made.assistant.name);
+  await expect(dd.nth(4)).toHaveText(/^in attesa da /);
   // The reason whole, nothing cut.
-  await expect(dd.nth(4)).toContainText("numero 14 della richiesta");
-  expect(await dd.nth(4).evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  await expect(dd.nth(5)).toContainText("numero 14 della richiesta");
+  expect(await dd.nth(5).evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
   // Said once: the header keeps the title, the buttons and the name.
   await expect(shown.locator(".ib-head-info")).toBeHidden();
   // The conversation keeps its column of readable width, beside the details.
@@ -954,7 +956,7 @@ test("on a phone a request opens at its newest message under a row that stays in
     // The other buttons and the name under the row, scrolling with who asks and why.
     const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${ids.two}`);
     await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveCount(1);
-    await expect(shown.locator(".ib-head-rest .btn")).toHaveText(["Segna come risolta"]);
+    await expect(shown.locator(".ib-head-rest .btn")).toHaveText(["Trasferisci a…", "Segna come risolta"]);
     await expect(shown.locator(".ib-head-rest .ib-as")).toBeVisible();
   } finally {
     await drop(Object.values(ids));
@@ -1041,7 +1043,7 @@ test("a phone turned, or a window made wider or narrower across 900 px, keeps wh
     // Back on a phone: the row keeps only the main action; wider, the buttons are together beside the title.
     await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveCount(1);
     await page.setViewportSize({ width: 1024, height: 768 });
-    await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveText(["Prendi in carico", "Segna come risolta"]);
+    await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveText(["Prendi in carico", "Trasferisci a…", "Segna come risolta"]);
     await expect(shown.locator(".ib-head-rest")).toBeEmpty();
   } finally {
     await drop([cid]);

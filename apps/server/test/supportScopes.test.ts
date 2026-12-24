@@ -93,6 +93,13 @@ describe("support scopes", () => {
     }
   });
 
+  it("never reaches what colleagues write to each other, nor who they are and how many requests they have", () => {
+    for (const scope of SCOPES)
+      for (const byManagement of [false, true])
+        for (const r of admin.filter((x) => /\/conversations\/\{id\}\/(?:notes|colleagues)/.test(x.path))) expect(scopeAllows(scope, r.method, r.path, byManagement), `${scope} ${key(r)}`).toBe(false);
+    expect(admin.filter((x) => /\/(?:notes|colleagues)/.test(x.path))).toHaveLength(4);
+  });
+
   it("allows a path exactly when every declared route it matches is listed, for every declared route", () => {
     for (const scope of SCOPES) {
       const disagree: string[] = [];

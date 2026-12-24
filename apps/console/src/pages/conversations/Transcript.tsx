@@ -6,10 +6,11 @@
  * the team on the right on the buttons' colour, each with its time under the text. An assistant's reply that can be
  * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it; one
  * corrected since says when, to everyone who reads the conversation, and links to that answer. An open request for a person links to the Inbox.
+ * The colleagues' notes stand among the messages by their time, to read: they are written in the Inbox.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { AdminConversation, AdminMessageList, AnswerWritten, Message, RunTrace } from "@m-ai-a/protocol";
+import type { AdminConversation, AdminMessageList, AnswerWritten, ConversationNote, Message, RunTrace } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
@@ -26,7 +27,7 @@ import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
 import { useSeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
-import { answerState, correction, handedOver, inboxTab, offeredPerson, questionBefore, visitorKind, waitState } from "./conversationText";
+import { answerState, correction, handedOver, inboxTab, numberText, offeredPerson, questionBefore, visitorKind, waitState, withNotes } from "./conversationText";
 
 /**
  * Traces of a conversation's answers, by answer message id; also each run that ended without an answer (stopped, by
@@ -50,6 +51,11 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
     queryKey: key("conversation", c.id, "runs"),
     queryFn: ({ signal }) => api<{ items: RunTrace[] }>(`/v1/admin/conversations/${id}/runs`, { signal }).catch((err: Error) => (err.name === "AbortError" ? Promise.reject(err) : { items: [] })),
   });
+  // None for the provider's support, which the server refuses, nor from an older server.
+  const notes = useQuery({
+    queryKey: key("conversation", c.id, "notes"),
+    queryFn: ({ signal }) => api<ConversationNote[]>(`/v1/admin/conversations/${id}/notes`, { signal }).catch((err: Error) => (err.name === "AbortError" ? Promise.reject(err) : [])),
+  });
   const traces = React.useMemo(() => tracesByMessage(runs.data?.items ?? []), [runs.data]);
   const [details, setDetails] = React.useState<RunTrace | null>(null);
   const { can } = useSession();
@@ -69,7 +75,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
           <DialogTitle dir="auto">{c.title ? maskedText(t, c.title) : t("Conversation")}</DialogTitle>
           <DialogDescription>
             {[fromText(sources, c), visitor].filter(Boolean).join(" · ")}
-            {wait ? <span className="block">{`${t("Request for a person")}: ${wait}`}</span> : null}
+            {wait ? <span className="block">{[numberText(t, c), `${t("Request for a person")}: ${wait}`].filter(Boolean).join(" · ")}</span> : null}
           </DialogDescription>
           {/* An open request is handled in the Inbox: one step there, on this request. */}
           {tab ? (
@@ -80,7 +86,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
             </p>
           ) : null}
         </DialogHeader>
-        {messages.isPending || runs.isPending ? (
+        {messages.isPending || runs.isPending || notes.isPending ? (
           <div className="flex flex-col gap-3" role="status" aria-label={t("Loading…")}>
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-16 w-3/4" />
@@ -88,11 +94,13 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
           </div>
         ) : messages.isError ? (
           <ErrorNotice title={t("The conversation could not be loaded")} error={messages.error} retry={() => void messages.refetch()} />
-        ) : messages.data.items.length === 0 ? (
+        ) : messages.data.items.length === 0 && !notes.data?.length ? (
           <p className="text-muted-foreground">{t("This conversation has no messages.")}</p>
         ) : (
           <ol className="flex min-w-0 flex-col gap-4" aria-label={t("Messages")}>
-            {messages.data.items.map((m, i) => {
+            {withNotes(messages.data.items, notes.data ?? []).map((m) => {
+              if (!("role" in m)) return <NoteItem key={m.id} note={m} />;
+              const i = messages.data.items.indexOf(m);
               const fix = corrects ? correction(t, messages.data.items, i, traces.get(m.id)) : null;
               return (
                 <MessageItem
@@ -129,6 +137,26 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
 /** Who wrote a message, in the designer's small capitals. */
 function Who({ children, className }: { children: React.ReactNode; className?: string }) {
   return <p className={cn("text-2xs font-semibold tracking-label uppercase", className)}>{children}</p>;
+}
+
+/**
+ * A note among colleagues: across the thread, dashed, neither the visitor's side nor the team's, and named in words,
+ * so that nobody takes it for something that was sent.
+ */
+function NoteItem({ note }: { note: ConversationNote }) {
+  const { t, lang } = useI18n();
+  return (
+    <li className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-dashed border-warning-line bg-warning-soft px-4 py-3 text-sm text-foreground">
+      <Who className="text-warning">{`${t("Internal note")} · ${note.author.name}`}</Who>
+      <p dir="auto" className="break-words whitespace-pre-wrap">
+        {note.content}
+      </p>
+      <p className="text-xs wrap-anywhere text-muted-foreground">
+        {note.mentions.length ? <span dir="auto">{`${t("For {0}", note.mentions.map((x) => x.name).join(", "))} · `}</span> : null}
+        <time dateTime={note.createdAt}>{dateTime(lang, note.createdAt)}</time>
+      </p>
+    </li>
+  );
 }
 
 /** An answer saved in this visit, and whether the assistant that gave the reply reads it (then the reply is corrected). */

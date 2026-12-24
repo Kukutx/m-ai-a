@@ -212,8 +212,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-list.tall{--row-text:max(2.7em + 5px + 1.5 * .8125rem,1.35em + 5px + 3 * .8125rem)}
 .ib-list .ib-open{min-height:calc(var(--row-text) + var(--row-under,0px))}
 .ib-list.tall .ib-text.short>.ib-line2{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
-/* Who handles it, before what was asked: no taller than the line it is on, cut with «…» (whole in its tip). */
-.ib-line2>.ib-by{display:inline-block;max-width:60%;margin-inline-end:6px;padding:0 7px;font-size:.6875rem;line-height:1.5;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Who handles it and what is to read, before what was asked: no taller than the line they are on, cut with «…» (whole in
+   the tip). */
+.ib-line2>:is(.ib-by,.ib-mark){display:inline-block;max-width:60%;margin-inline-end:6px;padding:0 7px;font-size:.6875rem;line-height:1.5;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Side by side on one line after the number, also on a phone with larger text: a mark that does not fit whole is not drawn. */
+.ib-line2>.ib-mark{max-width:45%}
+.ib-line2>.ib-by:has(~.ib-mark){max-width:34%}
 /* A person on a channel (1.0.52): the channel's mark before what they asked. */
 .ib-chan{display:inline-block;margin-inline-end:6px;font-size:.6875rem;font-weight:600;line-height:1.5;padding:0 6px;border-radius:var(--radius-pill);background:var(--code);color:var(--muted)}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -507,6 +511,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
     .ib-buttons>.btn.primary[data-other]::after{font-weight:500}
     .ib-head .ib-as{text-align:start}
     .ib-head:not(:has(.ib-head-lines.open)) :is(.ib-as,.ib-team-history,.ib-head-from){display:none}
+    .ib-head .ib-team-note{display:none}
+    .ib-thread .ib-passed{display:grid}
     .ib-head-info{align-items:baseline}
     .ib-head-info>.ib-head-lines:not(.open){display:flex;gap:.3em}
     .ib-head-lines:not(.open)>.ib-head-meta{flex:none;max-width:50%}
@@ -614,6 +620,28 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* Groups (1.0.55): a request's group on its row, its latest note and its history in the header or the details; the
    groups page reuses the quick replies' list. The note is for the people who get the request: the console's notice. */
 .ib-line3 .ib-team{color:var(--fg);background:var(--fill-active)}
+/* A team that answers. The request's number, before what was asked and before who asks: a name, never cut. */
+.ib-no{margin-inline-end:2px;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
+.ib-head-meta>.ib-head-no{flex:none;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
+.ib-head-no::after{content:"\00a0\00b7";font-weight:400;color:var(--muted)}
+/* What is for me to read stands out with an outline and a dot, how long the person has waited is plain text beside it:
+   two things told apart by their words and by their shape, never by colour alone. */
+.ib-line2>:is(.ib-unread,.ib-mention){color:var(--fg);background:transparent;box-shadow:inset 0 0 0 1px var(--border-strong)}
+.ib-unanswered{font-size:.75rem;color:var(--fg)}
+.badge:is(.ib-unread,.ib-mention)::before{content:"";display:inline-block;width:.5em;height:.5em;margin-inline-end:.45em;border-radius:50%;background:var(--accent);vertical-align:.08em}
+/* A note among colleagues in the thread: across it, dashed, neither the person's side nor the team's, so that nobody takes
+   it for something that was sent. */
+.ib-internal{align-self:stretch;display:grid;gap:4px;padding:8px 12px;border:1px dashed var(--border-strong);border-radius:var(--radius-base);background:color-mix(in srgb,var(--warn) 7%,var(--panel))}
+.ib-internal .ib-msg-who b{color:var(--fg)}
+/* The note a request was passed on with: among the messages where the header is short or goes by with them (a laptop, a
+   phone), so that whoever gets it reads it at once; else only in the header. */
+.ib-passed{display:none}
+@media (max-width:900px){.ib-passed{display:grid}.ib-head .ib-team-note{display:none}}
+.ib-internal-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.ib-internal-for{color:var(--muted)}
+/* The colleagues to choose from: many of them scroll in their own box, each as tall as its text. */
+.ib-people{display:grid;grid-auto-rows:max-content;gap:2px;max-height:min(16rem,40vh);overflow:auto;overscroll-behavior:contain}
+.ib-people-of{margin:8px 0 2px}
 .ib-team-history{grid-column:1/-1;display:grid;gap:6px;margin-top:4px;font-size:.8125rem;min-width:0}
 .ib-team-history:empty{display:none}
 .ib-details .ib-team-history{margin-top:12px}

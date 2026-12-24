@@ -7,9 +7,9 @@ import { me } from "./auth.js";
 import { LANG, tx } from "./i18n.js";
 import { api, h } from "./ui.js";
 
-/** The newest moment a conversation's page shows: its newest message, or the request (or its hand-back) when later. */
-export function readPosition(conv, messages) {
-  const times = [conv?.handoffRequestedAt, conv?.handoffReleasedAt, ...(messages ?? []).map((m) => m?.createdAt)]
+/** The newest moment a conversation's page shows: its newest message or colleagues' note, or the request, its hand-back or its passing to a colleague when later. */
+export function readPosition(conv, messages, notes = []) {
+  const times = [conv?.handoffRequestedAt, conv?.handoffReleasedAt, conv?.passed?.at, ...[...(messages ?? []), ...notes].map((m) => m?.createdAt)]
     .filter((t) => typeof t === "string")
     .map((t) => Date.parse(t))
     .filter((t) => !Number.isNaN(t));

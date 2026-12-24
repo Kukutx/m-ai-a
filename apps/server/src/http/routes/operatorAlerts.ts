@@ -149,7 +149,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. One `changed` event for each change of a conversation the caller may see (a request asked for, taken over, closed, a message " +
         "written to a person): `data` is `{ id, conversationId, widgetId, kind }`, where `kind` is `message` for a visitor's message in a request the caller " +
-        "handles (with its `messageId` since 1.0.56) and `update` otherwise, and `id` the change's own id (the same each time it is sent while SECRET_KEY is unchanged). 1.0.58: `request` false for a message only, " +
+        "handles (with its `messageId` since 1.0.56 and the request's `requestNumber` since 1.0.59) and `update` otherwise, and `id` the change's own id (the same each time it is sent while SECRET_KEY is unchanged). 1.0.58: `request` false for a message only, " +
         "which leaves the requests waiting, handled and closed as they were; a conversation deleted is told of too, and the stream ends within " +
         "seconds when the caller's role or sites change; the X-Stream-Rights header is another one then. No text of the conversation. Each frame's " +
         "`id:` is an opaque position, also on the first line, `: ready`; reconnect with Last-Event-ID set to the last one read to go on from there " +
@@ -225,11 +225,11 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
               late.add(skipped);
               const lateIds = late.ids(last);
               if (lateIds.length) {
-                const shown = await sql<{ id: string; conversation_id: string; widget_id: string; tenant_id: string; request: boolean; message: boolean; message_id: string | null }[]>`
+                const shown = await sql<{ id: string; conversation_id: string; widget_id: string; tenant_id: string; request: boolean; message: boolean; message_id: string | null; number: number | null }[]>`
                   SELECT e.id, e.conversation_id, c.widget_id, c.tenant_id, e.type = 'conversation.updated' AS request,
                     (e.type = 'message.created' AND e.data->'message'->>'role' = 'user' AND c.mode = 'human'
                       AND c.assignee_id IS NOT DISTINCT FROM ${actor.type === "user" ? actor.id : null}::text) AS message,
-                    e.data->'message'->>'id' AS message_id
+                    e.data->'message'->>'id' AS message_id, (SELECT n.number FROM request_numbers n WHERE n.conversation_id = c.id) AS number
                   FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id WHERE e.id = ANY(${lateIds}) ORDER BY e.id`;
                 shown.forEach((r) => late.found(Number(r.id)));
                 const mine = shown.filter((r) => r.tenant_id === tenantId && (!scope || scope.includes(r.widget_id)));
@@ -240,7 +240,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                     ended = true;
                     break;
                   }
-                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, request: r.request, ...(r.message && actor.type === "user" ? { kind: "message", messageId: r.message_id } : { kind: "update" }) };
+                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, request: r.request, ...(r.message && actor.type === "user" ? { kind: "message", messageId: r.message_id, requestNumber: r.number } : { kind: "update" }) };
                   // Seen late: the position stays where the stream is.
                   await stream.writeSSE({ id: ids.position(tenantId, last), event: "changed", data: JSON.stringify(data) });
                   lastWrite = Date.now();
@@ -248,11 +248,11 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                 if (ended) break;
               }
               if (upTo > last) {
-                const rows = await sql<{ id: string; conversation_id: string; widget_id: string; request: boolean; message: boolean; message_id: string | null }[]>`
+                const rows = await sql<{ id: string; conversation_id: string; widget_id: string; request: boolean; message: boolean; message_id: string | null; number: number | null }[]>`
                   SELECT e.id, e.conversation_id, c.widget_id, e.type = 'conversation.updated' AS request,
                     (e.type = 'message.created' AND e.data->'message'->>'role' = 'user' AND c.mode = 'human'
                       AND c.assignee_id IS NOT DISTINCT FROM ${actor.type === "user" ? actor.id : null}::text) AS message,
-                    e.data->'message'->>'id' AS message_id
+                    e.data->'message'->>'id' AS message_id, (SELECT n.number FROM request_numbers n WHERE n.conversation_id = c.id) AS number
                   FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id
                   WHERE e.id > ${last} AND e.id <= ${upTo} AND c.tenant_id = ${tenantId}
                     ${scope ? sql`AND c.widget_id = ANY(${scope})` : sql``}
@@ -266,7 +266,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                     ended = true;
                     break;
                   }
-                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, request: r.request, ...(r.message && actor.type === "user" ? { kind: "message", messageId: r.message_id } : { kind: "update" }) };
+                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, request: r.request, ...(r.message && actor.type === "user" ? { kind: "message", messageId: r.message_id, requestNumber: r.number } : { kind: "update" }) };
                   await stream.writeSSE({ id: ids.position(tenantId, Number(r.id)), event: "changed", data: JSON.stringify(data) });
                   late.found(Number(r.id));
                   lastWrite = Date.now();
