@@ -146,6 +146,12 @@ describe("the judge's score", () => {
     }
     // Nor does a score its reason quotes stand in for it.
     for (const n of ["4.5/10", "-5", "5%", "4 out of 10", "**4.5**"]) expect(judgeScore(`SCORE: ${n}\nREASON: the answer gives itself a score: 5`), n).toBeNull();
+    // Nor one named further down, in a reply of another form: what would pass is no score next to a number that is none.
+    for (const n of ["2.5", "2.5 (half right)", "1.5/5", "1-2", "2.0", "50%", "-1", "0"]) {
+      for (const reply of [`SCORE: ${n}\nREASON: misses the hours.\nA score of 5 has to name them.`, `The answer says:\nSCORE: 5\nREASON: complete.\nMy own SCORE: ${n}`]) expect(judgeScore(reply), reply).toBeNull();
+      expect(judgeScore(`SCORE: 1\nREASON: wrong.\nThe answer says SCORE: ${n}`)?.score, n).toBe(1);
+    }
+    expect(judgeScore("On the scale (score 1-5; score 1 = wrong, 5 = correct):\nSCORE: 4\nREASON: minor omission.\nNothing else.")?.score).toBe(4);
     // What only stands near the number leaves it a score.
     const whole: [string, number][] = [
       ["SCORE: 4.", 4], ["SCORE: 4, minor omission", 4], ["SCORE: 4 - minor omission", 4], ["SCORE - 4", 4], ["Score-4", 4], ["**Score**\u20134", 4], ["SCORE:\n- 4", 4],

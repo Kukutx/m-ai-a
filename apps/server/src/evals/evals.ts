@@ -32,6 +32,9 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 export const MAX_CASES_PER_SUITE = 500;
 /** A judged answer passes at 4 of 5. */
 const JUDGE_PASS = 0.75;
+/** A judge's score from 1 to 5 as a share of the way up, and whether it passes. */
+const share = (score: number) => (score - 1) / 4;
+const passes = (score: number) => share(score) >= JUDGE_PASS;
 const LEXICAL_PASS = 0.6;
 
 // ---------------------------------------------------------------------------
@@ -485,6 +488,11 @@ const NAMED_SCORE = new RegExp(
   String.raw`(?<![\p{L}\p{N}])score(?:\s+(?:is|of))?${SCALE}[^\p{L}\p{N}.,;!?]{0,8}(?<!${MINUS})([1-5])(?!${NOT_A_SCORE})`,
   "giu",
 );
+/** Any number named where the score stands, whole or not («score 2.5», «SCORE: 1-2»): all but the scale itself. */
+const NAMED_NUMBER = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])score(?:\s+(?:is|of))?${SCALE}[^\p{L}\p{N}.,;!?]{0,8}(?!1\s*(?:[-–—]|to)\s*5(?!\p{N}|[.,]\p{N})|[1-5]\s*=[^()[\]\n]{0,60}[1-5]\s*=)\p{N}`,
+  "giu",
+);
 /**
  * The form the prompt asks for, also in Markdown or in a code fence: the score, its reason on one line, and nothing else.
  * The reason starts after the last colon before its first word. `head`: what comes before the reason; its number may be no
@@ -505,17 +513,20 @@ const ANOTHER_CASE = /^(?:\s*\/\s*5)?["'»”)*_`]*[^\S\n]+(?:would|could|might)
 
 /**
  * The judge's score, and where it ends (for the reason after it): in the form asked for its first line's, whatever the
- * reason quotes, or none; in any other reply the lowest it gives, since a higher one may be quoted from the texts it grades. One it
+ * reason quotes, or none; in any other reply the lowest it gives, since a higher one may be quoted from the texts it grades; one that
+ * would pass is none when the reply also names a number that is no score («2.5»), which may be the judge's own. A score it
  * names only to say what another case would need does not count. Null when it gives none.
  */
 export function judgeScore(reply: string): { score: number; end: number } | null {
-  const named = [...reply.matchAll(NAMED_SCORE)].map((m) => ({ score: Number(m[1]), end: m.index + m[0].length, text: m[0] }));
+  const named = [...reply.matchAll(NAMED_SCORE)].map((m) => ({ score: Number(m[1]), at: m.index, end: m.index + m[0].length, text: m[0] }));
   const head = ASKED_FORM.exec(reply)?.groups!.head;
   const given = head !== undefined
     ? named.filter((n) => n.end <= head.length).slice(0, 1)
     : named.filter((n) => !(IN_A_SENTENCE.test(n.text) && ANOTHER_CASE.test(reply.slice(n.end))));
   if (!given.length) return null;
   const { score, end } = given.reduce((low, n) => (n.score < low.score ? n : low));
+  const whole = new Set(named.map((n) => n.at));
+  if (head === undefined && passes(score) && [...reply.matchAll(NAMED_NUMBER)].some((m) => !whole.has(m.index))) return null;
   return { score, end };
 }
 
@@ -554,12 +565,12 @@ export async function judgeAnswer(
   });
   const m = out.text ? judgeScore(out.text) : null;
   if (m) {
-    const score = (m.score - 1) / 4;
+    const score = share(m.score);
     // The reason after the score, else the first one.
     const reason = (REASON.exec(out.text!.slice(m.end)) ?? REASON.exec(out.text!))?.[1]?.replace(/(?<![\s*_`])[\s*_`]+$/, "").trim() || null;
     return {
       name: "judge",
-      passed: score >= JUDGE_PASS,
+      passed: passes(m.score),
       score,
       detail: reason ? reason.slice(0, 300) : `score ${m.score}/5`,
       code: "judge_score",
