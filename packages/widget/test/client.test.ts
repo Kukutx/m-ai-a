@@ -250,6 +250,49 @@ describe("client streams", () => {
     }
   });
 
+  it("an answer's stream cut again and again with nothing new in it is opened again after longer and longer pauses; one that brings something, at once (1.0.59)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const at = (seq: number, type: string, data: unknown) => `id: ${seq}\ndata: ${JSON.stringify({ seq, runId: "run_1", ts: "2026-01-01T00:00:00Z", type, data })}\n\n`;
+      const said = (n: number) => at(n, "message.delta", { messageId: "m", text: `${n}` });
+      // A proxy that cuts every stream: only a keepalive, or events read before.
+      let bodies = [said(1), said(2)];
+      const fetchMock = vi.fn(async (url: string) =>
+        new URL(url).pathname === "/v1/sessions"
+          ? new Response(JSON.stringify(session), { status: 200 })
+          : // Asked in a loop, it stops answering: this test fails then, instead of never ending.
+            calls(fetchMock, "/events") > 99
+            ? new Promise<Response>(() => {})
+            : new Response(bodies.shift() ?? (calls(fetchMock, "/events") % 2 ? ": keepalive\n\n" : said(2)), { status: 200, headers: { "content-type": "text/event-stream" } }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const c = new Client("https://a.example", "wgt_1", "it");
+      const texts: string[] = [];
+      const lost = vi.fn();
+      const stop = new AbortController();
+      const stream = c.streamRun("run_1", (e) => void (e.type === "message.delta" && texts.push(e.data.text)), stop.signal, lost);
+      // Two that brought something and the first that did not, with no pause between.
+      await vi.advanceTimersByTimeAsync(10);
+      expect([texts, calls(fetchMock, "/events")]).toEqual([["1", "2"], 3]);
+      // 0.4, 0.8, 1.6, 3.2, 6.4, then 8 s each.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(calls(fetchMock, "/events")).toBe(3 + 5 + 5);
+      // Something new: no pause after it, the next one short again.
+      bodies = [said(3), said(4)];
+      await vi.advanceTimersByTimeAsync(500);
+      expect(texts).toEqual(["1", "2", "3", "4"]);
+      const n = calls(fetchMock, "/events");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(calls(fetchMock, "/events")).toBe(n + 1);
+      expect(lost).not.toHaveBeenCalledWith(true);
+      stop.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(stream).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("an answer whose stream cannot be had, seven times, ends as an error here, although it is complete on the server (1.0.57)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {

@@ -143,6 +143,7 @@ export default {
   handoffRequested: "Solicitare trimisă",
   handoffWaiting: "Se așteaptă un operator",
   handoffWith: "Vă răspunde {name}",
+  personTeam: "Persoană din echipă",
   faqTitle: "Întrebări frecvente",
   servicesTitle: "Servicii online",
   usefulLinks: "Linkuri utile",

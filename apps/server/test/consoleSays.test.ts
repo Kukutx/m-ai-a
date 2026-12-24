@@ -46,10 +46,18 @@ describe("an answer in plain words", () => {
     expect(plainAnswer(null, md)).toBe("");
   });
 
+  it("is there with the renderer of the version before too, as an update can serve it", () => {
+    const before = { plainText: md.plainText };
+    expect(plainAnswer("See the **office page** [1].", before)).toBe("See the office page.");
+    expect(plainAnswer(null, before)).toBe("");
+  });
+
   it("has no mark or address left open where the piece was cut", () => {
     expect(plainAnswer("See the **office pa", md)).toBe("See the office pa");
     expect(plainAnswer("See the **office pa…", md)).toBe("See the office pa…");
     expect(plainAnswer("Book [on the page](https://www.example.org/bo", md)).toBe("Book on the page");
+    expect(plainAnswer("Book *on the page", md)).toBe("Book on the page");
+    expect(plainAnswer("Book [on the pa", md)).toBe("Book on the pa");
     // Not a mark: nothing is taken away.
     expect(plainAnswer("2 ** 3 is 8", md)).toBe("2 ** 3 is 8");
   });
