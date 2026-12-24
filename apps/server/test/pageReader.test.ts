@@ -719,16 +719,19 @@ ${o.open ?? `<form method="post" action="./pagina" id="pagina">`}
 ${o.close ?? "</form>"}${o.after ?? ""}
 </body></html>`;
 
-const tari = `<h1>Tassa sui rifiuti</h1><p>La tassa sui rifiuti si paga in due rate, con il modello inviato a casa o online.</p><h2>Scadenze</h2><p>La prima rata scade il 16 giugno, la seconda il 2 dicembre.</p>`;
+// Long enough for a page: a form with little text is a control, whatever share of the page it holds.
+const tariMore = "Chi occupa o possiede un locale o un'area scoperta nel territorio dell'ente presenta la dichiarazione entro novanta giorni dall'inizio dell'occupazione. La riduzione per chi vive da solo si chiede con lo stesso modello e vale dall'anno dopo la richiesta. Chi lascia il locale lo comunica entro la fine dell'anno, altrimenti la tassa resta dovuta.";
+const tari = `<h1>Tassa sui rifiuti</h1><p>La tassa sui rifiuti si paga in due rate, con il modello inviato a casa o online.</p><p>${tariMore}</p><h2>Scadenze</h2><p>La prima rata scade il 16 giugno, la seconda il 2 dicembre.</p>`;
 const menu = `[Comune di Esempio](${site}/)\n\n- [Amministrazione](${site}/amministrazione)\n- [Servizi](${site}/servizi)`;
 
 describe("forms", () => {
   const read = (html: string) => extractPage(html, `${site}/pagina`).text;
-  const tariText = "# Tassa sui rifiuti\n\nLa tassa sui rifiuti si paga in due rate, con il modello inviato a casa o online.\n\n## Scadenze\n\nLa prima rata scade il 16 giugno, la seconda il 2 dicembre.";
+  const tariText = `# Tassa sui rifiuti\n\nLa tassa sui rifiuti si paga in due rate, con il modello inviato a casa o online.\n\n${tariMore}\n\n## Scadenze\n\nLa prima rata scade il 16 giugno, la seconda il 2 dicembre.`;
   // The rating block's question, written without a form of its own, is read; its fieldsets are not.
   const rating = "\n\n## Hai trovato utile questa pagina?";
-  const home = `<h2>Notizie</h2><p>Dal 1° marzo l'ufficio anagrafe riceve su appuntamento.</p><h2>Eventi</h2><p>Sabato 14 giugno, festa d'estate in piazza Grande.</p>`;
-  const homeText = "## Notizie\n\nDal 1° marzo l'ufficio anagrafe riceve su appuntamento.\n\n## Eventi\n\nSabato 14 giugno, festa d'estate in piazza Grande.";
+  const homeMore = "Il municipio resta aperto anche il sabato mattina fino alla fine di giugno. Per la carta d'identità servono una fototessera recente, il documento scaduto e la tessera sanitaria; il ritiro è allo sportello o per posta. Chi non può venire di persona chiede una visita a domicilio all'ufficio, che risponde entro cinque giorni lavorativi. La biblioteca prolunga l'orario serale e la sala studio accoglie quaranta persone, con prenotazione dal portale o per telefono nei giorni di apertura.";
+  const home = `<h2>Notizie</h2><p>Dal 1° marzo l'ufficio anagrafe riceve su appuntamento.</p><p>${homeMore}</p><h2>Eventi</h2><p>Sabato 14 giugno, festa d'estate in piazza Grande.</p>`;
+  const homeText = `## Notizie\n\nDal 1° marzo l'ufficio anagrafe riceve su appuntamento.\n\n${homeMore}\n\n## Eventi\n\nSabato 14 giugno, festa d'estate in piazza Grande.`;
 
   it("reads a page inside one form, without its fields and the controls in it", () => {
     expect(read(inOneForm(tari))).toBe(`Vai al contenuto\n\n${menu}\n\n${tariText}${rating}`);
@@ -804,8 +807,8 @@ describe("forms", () => {
     const fields = `<label for="d">Dimensioni pagina:</label><select id="d"><option>10</option><option>20</option></select><button type="submit">Vai</button>`;
     expect(read(inOneForm(`<main>${tari}${fields}</main><p>Comune di Esempio, via Roma 1.</p>`))).toBe(tariText);
     const inMain = `<header><a href="/">Comune di Esempio</a></header><div class="colonne" role="main"><form method="post" action="./pagina"><input type="hidden" name="__STATO" value="x">
-      <h2>Notizie</h2><p>Dal 1° marzo l'ufficio anagrafe riceve su appuntamento.</p><button type="submit">Altre notizie</button></form></div>`;
-    expect(read(inMain)).toBe("## Notizie\n\nDal 1° marzo l'ufficio anagrafe riceve su appuntamento.");
+      ${home}<button type="submit">Altre notizie</button></form></div>`;
+    expect(read(inMain)).toBe(homeText);
   });
 
   it("reads a form around the main landmark when a stray end tag closed that early", () => {
@@ -826,6 +829,17 @@ describe("forms", () => {
 <article><h1>Avviso</h1><p>Lo sportello resta chiuso il 24 dicembre.</p></article>
 <form action="/iscriviti" method="post"><h2>Iscriviti alla newsletter</h2><p>${"Ricevi ogni settimana le notizie del Comune e gli avvisi sui servizi. ".repeat(4)}</p><input name="e"><button>Iscriviti</button></form></body></html>`;
     expect(read(page)).toBe("# Avviso\n\nLo sportello resta chiuso il 24 dicembre.");
+  });
+
+  it("leaves out a form with little text, though it is all the main area holds", () => {
+    const main = (form: string) => read(`<!doctype html><html><body><header><a href="/">Comune di Esempio</a></header><main>${form}</main></body></html>`);
+    expect(main(`<form action="/accedi" method="post"><h1>Accedi</h1><label for="u">Nome utente</label><input id="u" name="u"><button>Entra</button><p>Password dimenticata? Chiedine una nuova all'ufficio.</p></form>`)).toBe("");
+    expect(main(`<form class="cookie"><h2>Cookie</h2><p>${"Scegli quali cookie accettare in questo sito. ".repeat(5)}</p><button>Accetta</button></form>`)).toBe("");
+    // Counted without spaces and without the fields: 499 characters are too few, 500 are a page's text.
+    const words = (n: number) => `${"parola ".repeat(83)}${"x".repeat(n - 83 * 6)}`;
+    const form = (n: number) => `<form><p>${words(n)}</p><label>Cerca nel sito</label><textarea>bozza</textarea><button>Vai</button></form>`;
+    expect(main(form(499))).toBe("");
+    expect(main(form(500))).toBe(words(500));
   });
 
   it("leaves out a form the page marks as a search, whatever it holds", () => {

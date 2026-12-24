@@ -203,16 +203,22 @@ const LAYOUT_SHARE_MIN = 0.9;
  * bar, with the site's name) is not.
  */
 const HEADING_SHARE_MIN = 0.5;
+/**
+ * The least text (characters without spaces, fields aside) of such a form: below it, a form that is all the content holds
+ * is a control too (a sign-in, a contact page, the cookie choices of a page that scripts build). The shortest content of
+ * those 293 pages' layout forms is 1,254 characters. One around the main landmark needs none: the page itself says so.
+ */
+const LAYOUT_TEXT_MIN = 500;
 /** A `<fieldset>` that holds this share of the content's text or more is around the content, not a group of fields. */
 const FIELDSET_SHARE_MIN = 0.5;
 
 /**
  * What is left out of `scope`: chrome (DROP) and forms. A form is a control (a search box, a sign-in, a contact or
  * feedback form) and goes whole, unless it is the page's layout, as on systems that wrap the whole page in one form:
- * it holds the page's main landmark, nearly all of the content's text, or its first `<h1>` with half of its text
- * (fields aside). Such a form stays, and only its fields go; so do the fields of a scope that lies inside a form (a
- * `<main>` inside the page's form). Each form is judged on its own, one inside another too. Every step is one walk of
- * the page, without recursion, however many forms there are and however deep.
+ * it holds the page's main landmark, or enough text (LAYOUT_TEXT_MIN) and with it nearly all of the content's, or its
+ * first `<h1>` and half of it (fields aside). Such a form stays, and only its fields go; so do the fields of a scope
+ * that lies inside a form (a `<main>` inside the page's form). Each form is judged on its own, one inside another too.
+ * Every step is one walk of the page, without recursion, however many forms there are and however deep.
  */
 function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[] {
   const chrome = selectInside(scope, DROP);
@@ -225,10 +231,11 @@ function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[
   if (forms.length) {
     const own = new Map(forms.map((form) => [form, 0]));
     const text = readableLength(scope, new Set([...chrome, ...fields]), own);
-    const share = (form: HTMLElement) => (text > 0 ? own.get(form)! / text : 0);
     const aroundLandmark = ancestors(landmark);
     for (const form of forms) {
-      if (aroundLandmark.has(form) || share(form) >= LAYOUT_SHARE_MIN || (aroundHeading.has(form) && share(form) >= HEADING_SHARE_MIN)) opened.add(form);
+      const held = own.get(form)!;
+      const least = Math.max(LAYOUT_TEXT_MIN, text * (aroundHeading.has(form) ? HEADING_SHARE_MIN : LAYOUT_SHARE_MIN));
+      if (aroundLandmark.has(form) || held >= least) opened.add(form);
     }
   }
   const gone = [...chrome, ...forms.filter((form) => !opened.has(form))];
