@@ -18,6 +18,7 @@ import { outsideHoursBanner } from "./hours.js";
 import { teamEventsOf, teamHistory, teamWords, transferDialog } from "./teams.js";
 import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personAddress, personLabel, personText, windowBar, windowOpen } from "./channels.js";
 import { INBOX_LAST, quickReplies } from "./replies.js";
+import { requestSummary } from "./inboxSummary.js";
 import { mailReplyButton, mailReplyMark } from "./inboxMailReply.js";
 import { onIdentityChange } from "../lib/session.js";
 import { filterPanel, onTyped } from "../lib/filters.js";
@@ -2615,7 +2616,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   sendHint.textContent = hintText();
   // Over the reply box, or at the end of the conversation for who may not reply.
   if (form) form.append(newButton);
-  pane.append(h("div", { class: "ib-body" }, h("div", { class: "ib-conv" }, ...present(header, thread, form ?? h("div", { class: "ib-newmsg-at" }, newButton))), details));
+  pane.append(h("div", { class: "ib-body" }, h("div", { class: "ib-conv" }, ...present(header, requestSummary(state), thread, form ?? h("div", { class: "ib-newmsg-at" }, newButton))), details));
   const want = focusNext && !focusNext.find && Date.now() - focusNext.at < 5000 ? focusNext : null;
   if (want) focusWhenShown(want.to === "reply" && form ? input : heading, () => focusNext === want && (focusNext = null));
   // «Show all» only when the title, the person, where from or the reason is cut (or all are shown whole after a click),

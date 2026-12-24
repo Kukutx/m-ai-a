@@ -3903,5 +3903,9 @@
 "Not answered: it handed over to a person.": "Senza risposta: ha passato la richiesta a una persona.",
 "Not answered: no answer.": "Senza risposta: nessuna risposta.",
 "Not answered: it cites a page, but says that the sources do not have what was asked, a question without an answer as Insights count one.": "Senza risposta: cita una pagina, ma dice che nelle fonti non c'è quanto chiesto, una domanda senza risposta come la conta Analisi.",
-"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "Senza risposta: non ha trovato nulla o non cita nessuna delle sue fonti, una domanda senza risposta come la conta Analisi."
+"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "Senza risposta: non ha trovato nulla o non cita nessuna delle sue fonti, una domanda senza risposta come la conta Analisi.",
+"Summary of the request": "Riassunto della richiesta",
+"Prepared by AI": "Preparato dall'IA",
+"Written by the AI model: it can be wrong or leave something out.": "Scritto dal modello di IA: può sbagliare o tralasciare qualcosa.",
+"What was written later is not in it.": "Quello che è stato scritto dopo non c'è."
 }

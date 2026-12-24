@@ -12,5 +12,14 @@
   written by the same call as the webhook's, whose text keeps its language and form; without a model, with the day's
   tokens used up or while the widget is paused there is none. A new request replaces it. It is in the export of a person's
   data (`GET /v1/admin/conversations/export`) and is deleted with the conversation.
+- **The open request shows it over the messages**, marked **Prepared by AI** with the time, folded into one line with one
+  press (kept per person, in the browser). It comes by itself when it is written while the request is open. A request
+  without one shows nothing.
 
 ## Per i clienti
+
+### Novità
+
+- **Una richiesta si capisce senza rileggere tutta la conversazione.** In cima ai messaggi c'è il **Riassunto della
+  richiesta**: che cosa chiede la persona, che cosa le è già stato detto e che cosa resta da fare. È segnato come
+  **Preparato dall'IA**, con l'ora, e si riduce a una riga con un clic. Quando l'IA non può scriverlo non compare nulla.
