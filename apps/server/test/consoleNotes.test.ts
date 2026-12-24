@@ -3,7 +3,10 @@
  * Console: a note among colleagues. What the server masked in it reads in words, as in a message, and the question before
  * it is deleted names it by its first words, on one line. Runs on happy-dom, in English.
  */
-import { beforeAll, beforeEach, expect, it } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+
+// Who is signed in, without the rest of the console behind it.
+vi.mock("../static/admin/lib/auth.js", () => ({ me: { id: "u1", type: "user" }, allowed: () => true }));
 
 let noteCard: (id: string, note: Record<string, unknown>, changed: () => void) => HTMLElement;
 
