@@ -597,14 +597,16 @@ test("a file uploaded again after it was left out says that the answers do not u
       await dialog.locator('input[type="file"]').setInputFiles([hours, library]);
       await dialog.locator("button[type=submit]").click();
       await expect(dialog).toContainText("Reading");
+      const [mark, before] = [() => page.locator("section.page:not(.pending)").evaluate((el) => (el.dataset.before = "")), page.locator("[data-before]")];
+      await mark();
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
-      await expect(page.locator("section.page.pending")).toHaveCount(0);
-      await page.locator("section.page").evaluate((el) => (el.dataset.before = ""));
+      // The list is drawn again as the window closes, once by itself when all is read, and once more after the results.
+      await expect(before).toHaveCount(0);
+      await mark();
       answer();
       await expect(page.locator(".toast-text:visible")).toHaveText(`Upload to “${source.name}”: 2 of 2 files read. The answers do not use 1 of them.`);
-      // The list is drawn again once by itself, and once more after the results.
-      await expect(page.locator("[data-before]")).toHaveCount(0);
+      await expect(before).toHaveCount(0);
       await expect(rowOf(page, source).getByText("1 not used", { exact: true })).toBeVisible();
       await page.locator(".toast-action", { hasText: "See the results" }).click();
       await row.getByRole("button", { name: "Use again «hours.txt»" }).press("Enter");
