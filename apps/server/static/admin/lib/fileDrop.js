@@ -43,7 +43,7 @@ function contents(data) {
 /** A file dropped where the page takes none is not opened by the browser. A file field takes its own. */
 export function keepPage() {
   const guard = (e) => {
-    if (e.defaultPrevented || !hasFiles(e) || e.target?.closest?.('input[type="file"]:enabled')) return;
+    if (e.defaultPrevented || !hasFiles(e) || e.target?.closest?.('input[type="file"]:not([disabled])')) return;
     e.preventDefault();
     // The pointer does not promise a copy.
     e.dataTransfer.dropEffect = "none";
