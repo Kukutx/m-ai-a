@@ -603,8 +603,8 @@ export class Client {
     } catch {
       /* storage full or blocked: degrade to in-memory */
     }
-    // A conversation in use here: the one an open left is offered no more (see previous).
-    if (name === "conversation" && value) this.set("previous", null);
+    // A conversation in use here: the one an open left is offered no more (see previous), nor is it the new one looked for.
+    if (name === "conversation" && value) this.set("previous", (this.newId = null));
     // A request for a person followed under this id: the id stays for the next conversation (ownPerConversation).
     if (name === "handoff" && value) this.set("helped", JSON.stringify({ ...(parsed(value) as Note | null), a: this.get("anon") }));
     // Each under an id of its own: noted, so History still finds it once the tab is on another (see held).
@@ -1407,19 +1407,21 @@ export class Client {
   }
   /** `ack`: the version of the privacy notice the visitor acknowledged, recorded on the new conversation (and needed where the widget asks for it first). */
   async createConversation(ack?: string | null): Promise<Conversation> {
-    // Asked for again after no answer: under the id it was asked for with, which its late answer is for.
+    // Asked for again after no answer: made all the same, it is the only one of its id, and that one is taken (an id with
+    // two can keep neither).
     let made: Conversation | undefined;
-    if (!this.newId || this.newId !== this.get("anon")) this.ownPerConversation();
-    // Made all the same, it is the only one of its id: that one, as an id with two can keep neither. Not under an id that
-    // reaches another conversation, where a person was asked for: the question would go there.
-    else if (this.isolated && this.ownsOne()) made = (await this.listConversations()).items[0];
+    if (this.newId && this.newId === this.get("anon")) made = (await this.listConversations()).items[0];
+    else this.ownPerConversation();
     this.newId = null;
     if (made) return made;
     const body = ack ? { privacyAckVersion: ack } : {};
+    // Not an id that reaches another conversation, where a person was asked for: the next question would go there.
+    const a = this.isolated && this.ownsOne() && this.anonymousId();
     try {
       return await this.request<Conversation>("POST", "/v1/conversations", body);
     } catch (err) {
-      if (errIs(err, "timeout")) this.newId = this.get("anon");
+      // Nor the id of one opened meanwhile.
+      if (a && errIs(err, "timeout") && a === this.get("anon")) this.newId = a;
       // This visitor id is closed to the conversation kept with it (close-identity): the new one under a new id.
       if (reasonOf(err) !== "identity_closed") throw err;
       this.newVisitor();

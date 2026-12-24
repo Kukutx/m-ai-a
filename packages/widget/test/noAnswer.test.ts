@@ -466,6 +466,76 @@ describe("a request without an answer", () => {
       expect(p.chat.messages.map((m) => m.content)).toEqual(["Another matter", "Answer to Another matter"]);
     });
 
+  describe("the new conversation looked for is never one the visitor had", () => {
+    const making = (r: Seen) => r.method === "POST" && r.path.endsWith("/conversations");
+    /** A client whose conversations are kept each on its own, with a first one. */
+    const withFirst = async () => {
+      vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+        url.includes("/config") ? Promise.resolve(json({ widgetId: "wgt_1", theme: {}, features: { storage: "session", keep: true, keepDays: 7 } })) : server.fetch(url, init),
+      );
+      const c = newClient();
+      await c.config();
+      const { id } = await c.createConversation();
+      c.set("conversation", id);
+      return { c, first: id };
+    };
+
+    it("opened from History while the creation had no answer yet", async () => {
+      const { c, first } = await withFirst();
+      c.set("conversation", null);
+      server.fate = (r) => (making(r) ? "lost" : undefined);
+      const lost = c.createConversation().catch((err: unknown) => err);
+      await after(10_000);
+      expect(c.takeUp(first)).toBe(true);
+      await after(ANSWER_MS);
+      expect(await lost).toMatchObject({ code: "timeout" });
+      server.fate = () => undefined;
+      c.set("conversation", null);
+      expect((await c.createConversation()).id).not.toBe(first);
+    });
+
+    it("opened from History while the session of the creation was still starting", async () => {
+      const { c, first } = await withFirst();
+      c.set("conversation", null);
+      server.fate = (r) => (making(r) ? "lost" : r.path.endsWith("/sessions") ? wait(20) : undefined);
+      const lost = c.createConversation().catch((err: unknown) => err);
+      await after(10_000);
+      expect(c.takeUp(first)).toBe(true);
+      await after(ANSWER_MS + 60_000);
+      expect(await lost).toMatchObject({ code: "timeout" });
+      server.fate = () => undefined;
+      c.set("conversation", null);
+      expect((await c.createConversation()).id).not.toBe(first);
+    });
+
+    it("made all the same, and opened from History before the next one", async () => {
+      const { c } = await withFirst();
+      c.set("conversation", null);
+      server.fate = (r) => (making(r) ? "mute" : undefined);
+      expect((await ends(c.createConversation()))?.err).toMatchObject({ code: "timeout" });
+      server.fate = () => undefined;
+      const made = (await c.listConversations()).items[0]!.id;
+      c.set("conversation", made);
+      c.set("conversation", null);
+      expect((await c.createConversation()).id).not.toBe(made);
+    });
+
+    it("kept on the device while the creation had no answer, a person asked for in it before", async () => {
+      const { c, first } = await withFirst();
+      c.set("handoff", JSON.stringify({ c: first, t: Date.now() }));
+      c.set("handoff", null);
+      server.fate = (r) =>
+        making(r) ? "lost" : r.path.endsWith("/close-identity") ? wait(5).then(() => json({ conversationId: first, until: new Date(Date.now() + 7 * 86_400_000).toISOString() })) : undefined;
+      const kept = c.keep(first, () => true);
+      c.set("conversation", null);
+      expect((await ends(c.createConversation()))?.err).toMatchObject({ code: "timeout" });
+      await kept;
+      expect(c.holdsKept()).toBe(true);
+      server.fate = () => undefined;
+      expect((await c.createConversation()).id).not.toBe(first);
+    });
+  });
+
   it("an answer that comes past the limit is only for who asked: not for the next visitor of the page", async () => {
     const c = newClient();
     c.setTokenProvider(async () => "anna");
@@ -1094,6 +1164,44 @@ describe("another tab asks while an answer here still sends its follow-up questi
       await after(1000);
       expect(texts(b)).toEqual(["Q1", "Answer to Q1", "Q2", "Answer to Q2"]);
     });
+
+  it("asked there while the conversation loads here and a question waits for it: both show, in their order", async () => {
+    server.hold = true;
+    const a = page();
+    const conv = await a.chat.ensureConversation();
+    server.store(conv, "Earlier");
+    const p = page();
+    server.fate = (r) => (r.method === "GET" && r.path.endsWith("/messages") ? wait(5) : undefined);
+    void p.chat.load(conv);
+    await after(1000);
+    server.store(conv, "Asked there");
+    void p.chat.send("Q1");
+    void p.chat.catchUp();
+    await after(10_000);
+    server.fate = () => undefined;
+    expect(texts(p)).toEqual(["Earlier", "Q1", "(streaming)"]);
+    written(0);
+    over(0);
+    await after(1000);
+    expect(texts(p)).toEqual(["Earlier", "Asked there", "Q1", "Answer to Q1"]);
+  });
+
+  it("messages the server stored in another order are no news: a few reads, not one after the other for ever", async () => {
+    const a = page();
+    const conv = await a.chat.ensureConversation();
+    server.store(conv, "One");
+    server.store(conv, "Two");
+    const p = page();
+    void p.chat.load(conv);
+    await after(500);
+    let reads = 0;
+    const [one, two] = p.chat.messages.map((m) => ({ id: m.id!, conversationId: conv, role: "user" as const, content: m.content, citations: [], status: "complete" as const, feedback: null, createdAt: NOW }));
+    server.fate = (r) => (r.method === "GET" && r.path.endsWith("/messages") ? (++reads > 20 ? "lost" : json({ items: [two, one], nextCursor: null })) : undefined);
+    void p.chat.catchUp();
+    await after(1000);
+    expect(reads).toBeLessThan(4);
+    expect(texts(p)).toEqual(["One", "Two"]);
+  });
 
   it("an answer written between the reading of its question and of the conversation shows at once", async () => {
     const a = page();
@@ -2016,6 +2124,19 @@ describe("a request for a person without an answer", () => {
       expect(p.chat.human.pending).toBe(false);
       expect(notices(p)).toEqual([]);
     }
+  });
+
+  it("cancelled while the server is slow to answer it: its answer brings nothing back", async () => {
+    const { p, conv, end } = await ask((r) => (isAsk(r) ? wait(20) : undefined), true);
+    // The conversation's stream says that the visitor waits.
+    await after(1000);
+    expect(p.chat.human.pending).toBe(true);
+    void p.chat.human.cancel();
+    expect(await end).toMatchObject({ err: null });
+    await after(1000);
+    expect(notices(p)).toEqual([]);
+    expect(p.chat.human.pending).toBe(false);
+    expect(server.state.get(conv)!.handoffWaitingSince).toBeNull();
   });
 
   it("cancelled and asked again before the first is answered: that one is not sent a second time, and it is said once", async () => {
