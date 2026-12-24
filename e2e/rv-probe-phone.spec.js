@@ -71,3 +71,43 @@ for (const ms of [300, 3000, 12_500])
     console.log(`FINGER ${ms}: under before ${before}, at lifting ${after}, opened ${dialog}, selection ${JSON.stringify(await page.evaluate(() => String(getSelection())))}, ${JSON.stringify(await page.evaluate(() => window.__ev))}`);
     if (dialog) expect(dialog).toContain(before);
   });
+const made = [];
+test.afterEach(async ({ page }) => {
+  if (!made.length) return;
+  await page.close();
+  await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id IN ${sql(made)}`);
+  made.length = 0;
+});
+for (const ms of [3000, 12_500])
+  test(`Inbox: a finger on a row for ${ms} ms while the first one is taken by a colleague`, async ({ page, request }) => {
+    await withTestDatabase(async (sql) => {
+      await sql`DELETE FROM conversations WHERE handoff_at IS NOT NULL`;
+      const [w] = await sql`SELECT id, tenant_id, assistant_id FROM widgets WHERE id = ${seed().widgetId}`;
+      for (let i = 0; i < 4; i++) {
+        const id = `conv_RVFINGER${Date.now().toString(36).toUpperCase()}${i}`;
+        const at = new Date(Date.now() - (600 - i) * 60_000);
+        await sql`INSERT INTO conversations ${sql({ id, tenant_id: w.tenant_id, assistant_id: w.assistant_id, widget_id: w.id, subject_id: `anon:${id}`, subject_kind: "anonymous", title: `Riga ${i}`, created_at: at, updated_at: at, handoff_at: at, handoff_notified_at: at, handoff_reason: "x" })}`;
+        made.push(id);
+      }
+    });
+    await signInAs(page, "agent");
+    await page.goto("/admin/#/inbox?tab=waiting");
+    const items = shown(page).locator(".ib-item");
+    await expect(items).toHaveCount(4);
+    await page.waitForTimeout(2500);
+    const box = await items.nth(1).boundingBox();
+    const at = { x: Math.round(box.x + 90), y: Math.round(box.y + box.height / 2) };
+    const under = () => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest(".ib-item")?.dataset.id, [at.x, at.y]);
+    const before = await under();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+    const res = await request.fetch(`/v1/admin/conversations/${made[0]}/assign`, { method: "POST", headers: { authorization: `Bearer ${seed().adminKey}` }, data: { displayName: "Maria Rossi" } });
+    expect(res.status()).toBe(200);
+    await page.waitForTimeout(ms);
+    const after = await under();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(1500);
+    const open = new URLSearchParams(page.url().split("?")[1] ?? "").get("c");
+    console.log(`FINGER INBOX ${ms}: on ${made.indexOf(before)}, at lifting ${made.indexOf(after)}, opened ${open ? made.indexOf(open) : null}`);
+    if (open) expect(open).toBe(before);
+  });
