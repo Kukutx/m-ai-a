@@ -14,7 +14,8 @@ export const CHECK_LIMITS = {
   again: 100,
   /**
    * All checks of one run's calls to tools that came with the question, which anyone may have written. A question holds
-   * 64 KB: reading that much in ordinary schemas and checking 80 calls against them takes about 100.
+   * 64 KB: reading that much in ordinary schemas and checking 80 calls against them takes about 100, and up to 270 in
+   * the first answer after a start.
    */
   pageTools: 300,
   /** All checks of one run's calls to its other tools, which an administrator chose. */
