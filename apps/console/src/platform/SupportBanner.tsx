@@ -44,16 +44,16 @@ export function SupportBanner() {
       <Popover>
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost" className="-ms-3 h-auto min-w-0 flex-1 justify-start md:hidden">
-            {/* A long name is cut; the line under it never: it wraps. It has its room before the time is known. */}
+            {/* A long name is cut, and one written from the right starts where the line under it does; the line under it never: it wraps. It has its room before the time is known. */}
             <span className="flex min-w-0 flex-col text-start leading-tight">
-              <span dir="auto" className="truncate">
+              <span dir="auto" className="max-w-full self-start truncate">
                 {info.data?.tenantName ?? t("Support access")}
               </span>
               <span data-slot="support-until" className="overflow-hidden text-xs leading-tight font-normal whitespace-normal">
-                {/* Each has the room of a «·» before it, which is out of sight at the start of a line. */}
+                {/* Each has the room of a «·» before it, which is out of sight at the start of a line. The time goes with the word before it. */}
                 <span className="-ms-2.5 flex flex-wrap *:relative *:ps-2.5">
                   <span>{until ? t("Support") : "\u00a0"} </span>
-                  {until ? <span className="before:absolute before:start-1 before:content-['·']">{t("ends at {0}", until)}</span> : null}
+                  {until ? <span className="before:absolute before:start-1 before:content-['·']">{t("ends at {0}", until).replace(/ (?=\d)/, "\u00a0")}</span> : null}
                 </span>
               </span>
             </span>

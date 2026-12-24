@@ -179,7 +179,7 @@ test.describe("on a phone", () => {
         await open(page, "/console/overview", { width, height: 740 }, text);
         const line = page.getByRole("region", { name: "Support access" });
         const until = line.locator("[data-slot=support-until]");
-        await expect(until).toHaveText(/^Support ends at \d.*\d/);
+        await expect(until).toHaveText(/^Support ends at\s\d.*\d/);
         await expect(until).toBeInViewport({ ratio: 1 });
         // Whole: none of its words is cut, and it stands under the name, inside the line and off its edge.
         expect(await until.evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).textOverflow !== "ellipsis")).toBe(true);
