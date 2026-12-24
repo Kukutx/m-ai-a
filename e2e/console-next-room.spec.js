@@ -1,0 +1,112 @@
+// The new console in Italian, with a busy organisation's figures: how a page shares out its room. No card is half empty
+// beside a longer one, no figure or explanation is squeezed in a corner of a wide page, and what opens or arrives does
+// not push the rest away. The server's answers are given.
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
+import { preview } from "./preview.js";
+
+test.beforeEach(() => clearSignInLimits(preview.database));
+
+/** Signed in, in Italian, on `path` of the new console. */
+async function open(page, path, { width, height, text = 1 }) {
+  await page.setViewportSize({ width, height });
+  if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
+  await page.goto(path);
+  const field = await nextKeyField(page);
+  await field.fill(seed(preview.state).adminKey);
+  await settled(page, async () => {
+    await field.press("Enter");
+    await expect(field).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  });
+}
+
+/** The server's answer to `url` with some of it changed. */
+const answered = (page, url, change) =>
+  page.route(url, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: change(await response.json()) });
+  });
+
+/** What needs a person, much of it (`busy`) or nothing. */
+const overview = (page, busy) =>
+  answered(page, /\/v1\/admin\/overview\?/, (o) => ({
+    ...o,
+    daily: o.daily.map((d, i) => ({ ...d, conversations: 380 + ((i * 97) % 160), handoffs: 90 + (i % 9) })),
+    attention: {
+      ...Object.fromEntries(Object.entries(o.attention).map(([k, v]) => [k, Array.isArray(v) ? [] : typeof v === "number" ? 0 : typeof v === "boolean" ? false : v])),
+      ...(busy
+        ? {
+            waitingHandoffs: 3,
+            knowledgeGaps: 1_406,
+            downvoted: 238,
+            failedAnswers: 12,
+            nobodyAlerted: true,
+            failedSources: [{ id: "src_room", name: "Deliberazioni e determinazioni dell'amministrazione", error: "getaddrinfo ENOTFOUND" }],
+            failedMcpServers: [{ id: "mcp_room", name: "Prenotazione degli appuntamenti allo sportello", error: "connect ECONNREFUSED" }],
+          }
+        : {}),
+    },
+  }));
+const health = (page) => answered(page, /\/v1\/admin\/capacity\?/, (c) => ({ ...c, alerts: [] }));
+const ready = (page) => page.route(/\/v1\/admin\/readiness\?/, (route) => route.fulfill({ json: { items: [] } }));
+
+const box = (locator) =>
+  locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top + scrollY), bottom: Math.round(r.bottom + scrollY) };
+  });
+const card = (page, name) => page.locator("[data-slot=card]").filter({ has: page.getByRole("heading", { name, exact: true }) });
+/** The empty room of a card under its last part, over the margin it has above the first. */
+const empty = (locator) =>
+  locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const [first, last] = [el.firstElementChild.getBoundingClientRect(), el.lastElementChild.getBoundingClientRect()];
+    return Math.round(r.bottom - last.bottom - (first.top - r.top));
+  });
+
+test.describe("Overview on a laptop", () => {
+  const LAPTOP = { width: 1526, height: 780 };
+
+  test("beside a long «Da controllare» the chart's card ends with the chart, and the health report comes up under it", async ({ page }) => {
+    await overview(page, true);
+    await health(page);
+    await open(page, "/console/overview", LAPTOP);
+    const [chart, list, report] = [card(page, "Conversazioni al giorno"), card(page, "Da controllare"), page.getByRole("region", { name: "Stato e previsioni" })];
+    await expect(list.getByRole("listitem")).not.toHaveCount(0);
+    await expect(report).toContainText("tutto a posto");
+    expect(await empty(chart), "px of empty card under the chart").toBeLessThanOrEqual(1);
+    expect(await empty(list), "px of empty card under the list").toBeLessThanOrEqual(1);
+    const [c, l, r] = [await box(chart), await box(list), await box(report)];
+    expect(l.bottom - c.bottom, "the list is the longer one").toBeGreaterThan(100);
+    expect(r.top - c.bottom, "the report starts just under the chart").toBeLessThanOrEqual(40);
+    expect([r.left, r.right <= l.left], JSON.stringify({ c, l, r })).toEqual([c.left, true]);
+    // Read in the order they are seen: the chart, what needs a look, then the report.
+    expect(await page.locator("main").getByRole("heading", { level: 2 }).evaluateAll((all) => all.map((h) => h.textContent).slice(-3))).toEqual(["Conversazioni al giorno", "Da controllare", "Stato e previsioni"]);
+  });
+
+  test("with nothing to check the two cards end on one line, and the health report has the whole width under them", async ({ page }) => {
+    await overview(page, false);
+    await health(page);
+    await ready(page);
+    await open(page, "/console/overview", LAPTOP);
+    await expect(card(page, "Da controllare")).toContainText("tutto a posto");
+    const [c, l, r] = [await box(card(page, "Conversazioni al giorno")), await box(card(page, "Da controllare")), await box(page.getByRole("region", { name: "Stato e previsioni" }))];
+    expect(l.bottom).toBe(c.bottom);
+    expect([r.left, r.right], JSON.stringify({ c, l, r })).toEqual([c.left, l.right]);
+    expect(r.top).toBeGreaterThan(c.bottom);
+  });
+});
+
+test("390 × 844, text at 125 %: Overview's parts follow one another, each as wide as the page", async ({ page }) => {
+  await overview(page, true);
+  await health(page);
+  await open(page, "/console/overview", { width: 390, height: 844, text: 1.25 });
+  const parts = [card(page, "Conversazioni al giorno"), card(page, "Da controllare"), page.getByRole("region", { name: "Stato e previsioni" })];
+  await expect(parts[2]).toContainText("tutto a posto");
+  const boxes = [];
+  for (const part of parts) boxes.push(await box(part));
+  expect(new Set(boxes.map((b) => `${b.left} ${b.right}`)).size, JSON.stringify(boxes)).toBe(1);
+  for (const [i, b] of boxes.entries()) if (i) expect(b.top).toBeGreaterThan(boxes[i - 1].bottom);
+});

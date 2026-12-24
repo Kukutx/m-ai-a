@@ -71,6 +71,25 @@ export function OverviewPage() {
   const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: ({ signal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal }), enabled: config });
   const setup = useSetup(config, overview.isSuccess);
   const updating = overview.isPlaceholderData || capacity.isPlaceholderData;
+  // What follows the page's figures, drawn once these are there (or could not be read): nothing moves it then.
+  const more = (
+    <>
+      {capacity.isPending ? (
+        <Section title={t("Health and forecast")} description={t("Last {0} days", days)}>
+          <Skeleton className="h-6 w-full max-w-prose" />
+        </Section>
+      ) : capacity.isError ? (
+        capacity.error instanceof ApiError && capacity.error.status === 404 ? null : (
+          <Section title={t("Health and forecast")}>
+            <ErrorNotice title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
+          </Section>
+        )
+      ) : (
+        <Health alerts={capacity.data.alerts} days={days} f={f} />
+      )}
+      {config ? <ModelAliases /> : null}
+    </>
+  );
 
   return (
     <>
@@ -79,7 +98,10 @@ export function OverviewPage() {
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />
 
         {overview.isError && !overview.data ? (
-          <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
+          <>
+            <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
+            {more}
+          </>
         ) : overview.isPending || setup.waiting ? (
           <Loading />
         ) : (
@@ -91,20 +113,9 @@ export function OverviewPage() {
             toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
             days={days}
             f={f}
+            more={more}
           />
         )}
-
-        {capacity.isPending ? null : capacity.isError ? (
-          capacity.error instanceof ApiError && capacity.error.status === 404 ? null : (
-            <Section title={t("Health and forecast")}>
-              <ErrorNotice title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
-            </Section>
-          )
-        ) : (
-          <Health alerts={capacity.data.alerts} days={days} f={f} />
-        )}
-
-        {config ? <ModelAliases /> : null}
       </div>
     </>
   );
@@ -133,9 +144,35 @@ interface BodyProps {
   toApprove: McpServer[];
   days: Period;
   f: Formats;
+  /** The health report and the model types, after the figures. */
+  more: React.ReactNode;
 }
 
-function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f }: BodyProps) {
+/** How much lower than the first card of the row the second may end, in rem, before what follows comes up beside it. */
+const LOWER = 2;
+
+/**
+ * Whether the second card of a row asks for more room than the first: each by its own content, not by how tall the row
+ * makes it. Read before the page is painted, and again when a card's content or its width changes.
+ */
+function useTaller(first: React.RefObject<HTMLElement | null>, second: React.RefObject<HTMLElement | null>): boolean {
+  const [taller, setTaller] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const cards = [first, second].map((ref) => ref.current?.querySelector<HTMLElement>("[data-slot=card]"));
+    const [a, b] = cards;
+    if (!a || !b) return;
+    const own = (card: HTMLElement) => (card.lastElementChild?.getBoundingClientRect().bottom ?? 0) - card.getBoundingClientRect().top;
+    const read = () => setTaller(own(b) - own(a) > LOWER * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16));
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const sized = new ResizeObserver(read);
+    for (const card of [a, b]) for (const part of card.children) sized.observe(part);
+    return () => sized.disconnect();
+  }, [first, second]);
+  return taller;
+}
+
+function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f, more }: BodyProps) {
   const { t, plural, lang } = useI18n();
   const { can } = useSession();
   const support = useSupport();
@@ -144,19 +181,26 @@ function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f }: Bod
     f,
     { attention: ov.attention, notReady, toApprove, alerts, can, days, support },
   );
+  const trend = React.useRef<HTMLDivElement>(null);
+  const attention = React.useRef<HTMLDivElement>(null);
+  const long = useTaller(trend, attention);
   // One gutter between the page's blocks, as between its tiles (app.css .tile-grid: 1rem), as Shopify's admin home.
   return (
     <div className="flex flex-col gap-4">
       <Welcome overview={ov} lines={lines} days={days} f={f} />
       <SetupCard facts={setup} />
       <Figures overview={ov} days={days} f={f} />
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
-        <div className="xl:col-span-3">
+      {/* The chart and what needs attention end on one line, with the rest of the page under them. When there is much to
+          check, each card is as tall as its own content and the rest comes up under the chart, beside the long list: no
+          card half empty. */}
+      <div data-long={long || undefined} className="group/board grid grid-cols-1 gap-4 xl:grid-cols-5 xl:grid-rows-[auto_1fr]">
+        <div ref={trend} className="xl:col-span-3">
           <Trend daily={ov.daily} f={f} />
         </div>
-        <div className="xl:col-span-2">
+        <div ref={attention} className="xl:col-span-2 xl:group-data-long/board:row-span-2 xl:group-data-long/board:self-start">
           <Attention lines={lines} />
         </div>
+        <div className="mt-4 flex min-w-0 flex-col gap-8 xl:col-span-5 xl:group-data-long/board:col-span-3">{more}</div>
       </div>
     </div>
   );

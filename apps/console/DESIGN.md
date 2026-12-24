@@ -310,6 +310,11 @@ chosen tab is in sight from the start and whenever another is chosen, and each e
 tab it cuts and an arrow that shows the next ones. The arrows are for the pointer and the finger; the keyboard (one stop,
 arrow keys, Home and End) and screen readers have the tabs themselves.
 
+**No card is half empty beside a longer one.** Two cards side by side end on one line only when they are about as tall as
+each other; else each ends with its own content, and what follows them on the page comes up under the shorter one
+(Overview's chart and «Needs attention», `useTaller`; Insights' two columns, `CardColumns`). A chart is not stretched to
+fill a hole.
+
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
 Where the place can be narrower than the two together (a figure, a narrow row, a phone with the text at 200 %) the words
