@@ -437,9 +437,9 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
   .ib-head-rest{padding-top:0}
 }
 /* ---------------------------------------------------------------- every screen */
-/* The bar at the top of a phone or a tablet is solid: the text scrolling under it does not show through. */
 /* A request open on a phone starts right under the console's bar, when nothing is said over it (inbox.css has the pane). */
 @media (max-width:900px){.mobilebar+main>.page.ib-page:not([aria-busy])>.content>.ib.has-open:first-child>.ib-pane{margin-top:calc(-1*var(--main-pad-top));border-top:0}}
+/* The bar at the top of a phone or a tablet is solid: the text scrolling under it does not show through. */
 @media (max-width:900px){.mobilebar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
 /* A box of fields shrinks with its card (a fieldset keeps its content's width otherwise): Operator hours on a phone. */
 fieldset.box{min-width:0;margin-inline:0}

@@ -50,6 +50,13 @@ const overview = (page, busy) =>
     },
   }));
 const health = (page) => answered(page, /\/v1\/admin\/capacity\?/, (c) => ({ ...c, alerts: [] }));
+/** One widget with something to do: a line of what needs attention that is a button. */
+const notReady = (page) =>
+  page.route(/\/v1\/admin\/readiness\?/, (route) =>
+    route.fulfill({
+      json: { items: [{ widgetId: "wgt_room", widgetName: "Sito del Comune", assistantId: "ast_room", assistantName: "Assistente", ready: false, open: { blocking: 1, advice: 0 }, items: [], checkedAt: "2026-12-15T10:00:00Z" }] },
+    }),
+  );
 const ready = (page) => page.route(/\/v1\/admin\/readiness\?/, (route) => route.fulfill({ json: { items: [] } }));
 
 const box = (locator) =>
@@ -284,17 +291,13 @@ test.describe("a finger", () => {
       return up + down + 1;
     });
 
-  for (const text of [1, 1.25])
-    test(`each line that opens something answers over 44 px, its neighbours' with it: text at ${text * 100} %`, async ({ page }) => {
+  // On its side a phone has each on one line, no higher by itself than its words.
+  for (const [width, height, text] of [[390, 844, 1], [390, 844, 1.25], [844, 390, 1]])
+    test(`each line that opens something answers over 44 px, its neighbours' with it: ${width} px, text at ${text * 100} %`, async ({ page }) => {
       await overview(page, true);
       await health(page);
-      // One widget with something to do: its line is a button, the others' are links.
-      await page.route(/\/v1\/admin\/readiness\?/, async (route) => {
-        const response = await route.fetch();
-        const items = [{ widgetId: "wgt_room", widgetName: "Sito del Comune", assistantId: "ast_room", assistantName: "Assistente", ready: false, open: { blocking: 1, advice: 0 }, items: [], checkedAt: "2026-12-15T10:00:00Z" }];
-        await route.fulfill({ response, json: { items } });
-      });
-      await open(page, "/console/overview", { width: 390, height: 844, text });
+      await notReady(page);
+      await open(page, "/console/overview", { width, height, text });
       const attention = card(page, "Da controllare");
       await expect(attention.getByRole("button", { name: /^1 widget non pronto/ })).toBeVisible();
       const lines = await attention.locator("li :is(a, button, summary)").all();
@@ -354,9 +357,11 @@ test.describe("a read that fails or comes late moves nothing on the page", () =>
     test(`Overview without its health report, and what needs attention read late: ${width} px`, async ({ page }) => {
       await overview(page, true);
       await down(page, /\/v1\/admin\/capacity\?/);
+      await notReady(page);
       await late(page, /\/v1\/admin\/(readiness\?|mcp-servers$)/, 500);
       expect(await moved(page, "/console/overview", width, problem("rapporto sullo stato"))).toEqual([]);
       await expect(page.getByText("Tipi di modello")).toBeVisible();
+      await expect(card(page, "Da controllare").getByRole("button", { name: /^1 widget non pronto/ })).toBeVisible();
     });
 
     test(`Usage without its figures, and with its cost read late: ${width} px`, async ({ page }) => {
@@ -558,21 +563,30 @@ test("«e-mail» stands on one line at every width of a phone", async ({ page })
   for (const screen of ["forgot", "sent"]) {
     await page.goto(`/console/gallery/sign-in?screen=${screen}`);
     await expect(page.locator("main, body").first().getByText(/e-\u2060?mail/).first()).toBeVisible();
-    for (let width = 320; width <= 440; width += 4) {
-      await page.setViewportSize({ width, height: 844 });
-      const cut = await page.evaluate(() => {
-        const out = [];
-        const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        for (let node = texts.nextNode(); node; node = texts.nextNode())
+    // Each text as wide as its page and ever narrower: the word comes to the end of a line at one width or another.
+    const { cut, tried } = await page.evaluate(() => {
+      const [cut, nodes] = [new Set(), []];
+      const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) if (/e-\u2060?mail/.test(node.data) && node.parentElement.checkVisibility()) nodes.push(node);
+      let tried = 0;
+      for (const node of nodes) {
+        let block = node.parentElement;
+        while (getComputedStyle(block).display.startsWith("inline")) block = block.parentElement;
+        const [as, least] = [block.style.cssText, 10 * parseFloat(getComputedStyle(block).fontSize)];
+        for (let width = block.getBoundingClientRect().width; width > least; width -= 2, tried++) {
+          Object.assign(block.style, { boxSizing: "border-box", width: `${width}px` });
           for (const found of node.data.matchAll(/e-\u2060?mail/g)) {
             const range = document.createRange();
             range.setStart(node, found.index);
             range.setEnd(node, found.index + found[0].length);
-            if (new Set([...range.getClientRects()].filter((r) => r.width > 0.5).map((r) => Math.round(r.top))).size > 1) out.push(node.data);
+            if (new Set([...range.getClientRects()].filter((r) => r.width > 0.5).map((r) => Math.round(r.top))).size > 1) cut.add(node.data);
           }
-        return out;
-      });
-      expect(cut, `${screen}, ${width} px`).toEqual([]);
-    }
+        }
+        block.style.cssText = as;
+      }
+      return { cut: [...cut], tried };
+    });
+    expect(tried, "widths tried").toBeGreaterThan(20);
+    expect(cut, screen).toEqual([]);
   }
 });

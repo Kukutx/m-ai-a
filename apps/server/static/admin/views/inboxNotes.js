@@ -6,7 +6,7 @@ import { allowed, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { field } from "../lib/form.js";
 import { clock } from "../lib/saving.js";
-import { announce, api, busy, busySubmit, confirmAction, errorNotice, errorText, fmtDate, fmtNumber, formActions, guardUnsaved, h, modal, present, showError } from "../lib/ui.js";
+import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, errorText, fmtDate, fmtNumber, formActions, guardUnsaved, h, maskedText, modal, present, showError } from "../lib/ui.js";
 
 const at = (id) => `/conversations/${encodeURIComponent(id)}`;
 /** The most characters of a note, and the most colleagues it names (the server's own limits). */
@@ -37,6 +37,7 @@ export const colleagueOption = (input, p) =>
  * `changed` after it is deleted (one's own, or anybody's for an administrator).
  */
 export function noteCard(id, note, changed) {
+  const text = maskedText(note.content);
   const remove = h("button", {
     class: "btn",
     type: "button",
@@ -44,7 +45,9 @@ export function noteCard(id, note, changed) {
     "aria-label": tx("Delete the note of {0}", note.author.name),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
-        if (!(await confirmAction(tx("Delete this note? Colleagues no longer see it."), tx("Delete")))) return;
+        // Which one, by its first words: a thread may hold several of the same person.
+        const words = text.replace(/\s+/g, " ").trim();
+        if (!(await confirmAction(ask(tx("Delete the note «{0}»? Colleagues no longer see it."), words.length > 80 ? `${words.slice(0, 80)}…` : words), tx("Delete")))) return;
         try {
           await api("DELETE", `${at(id)}/notes/${encodeURIComponent(note.id)}`);
         } catch (err) {
@@ -66,7 +69,7 @@ export function noteCard(id, note, changed) {
       h("time", { datetime: note.createdAt, title: fmtDate(note.createdAt), text: clock(new Date(note.createdAt)) }),
       note.deletable ? h("span", { class: "ib-msg-acts" }, remove) : null,
     ),
-    h("div", { class: "ib-internal-text", dir: "auto", text: note.content }),
+    h("div", { class: "ib-internal-text", dir: "auto", text }),
     note.mentions.length ? h("div", { class: "ib-internal-for small", dir: "auto", text: tx("For {0}", note.mentions.map((p) => p.name).join(", ")) }) : null,
   );
 }

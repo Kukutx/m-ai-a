@@ -4,6 +4,7 @@
 // a new version the Inbox still ends inside the window. That a request is late is said by a sign with its words.
 import { randomBytes } from "node:crypto";
 import { expect, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { upgradable } from "./upgrade.js";
 
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
 const FRAME = { enabled: true, bandLogo: LOGO, bandLogoName: "Example City", footerText: "A project of", footerLogo: LOGO, footerLogoName: "Example Foundation", legalName: "Example S.r.l. - VAT 00000000000" };
@@ -265,6 +266,43 @@ test("under the notice of a new version the Inbox ends inside the window, «Invi
     await expect(notice, what).toHaveCount(0);
     await expect.poll(async () => (await shown.locator(".ib").boundingBox()).height, `${what}: the room is back`).toBeGreaterThan(tall + 40);
     expect(await under(), what).toBe(before);
+  }
+});
+
+test("that a newer console is there takes no room from the Inbox; on a phone an open request starts right under the bar, and under a line said above it", async ({ page }) => {
+  const server = await upgradable(page);
+  await signInAs(page, "agent", { lang: "it" });
+  const cid = await add("Orari della palestra", 5);
+  for (const [i, [width, height]] of [[1526, 790], [390, 844]].entries()) {
+    await page.setViewportSize({ width, height });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&groups=all&c=${cid}`);
+    await expect(shown.locator(".ib-composer")).toBeVisible();
+    const places = () =>
+      page.evaluate(() => {
+        scrollTo(0, 0);
+        const box = (at) => document.querySelector(at)?.getBoundingClientRect();
+        const [ib, pane, bar] = [box("section.page:not(.pending) .ib"), box("section.page:not(.pending) .ib-pane"), box(".mobilebar")];
+        return { top: Math.round(ib.top), height: Math.round(ib.height), pane: Math.round(pane.top), bar: Math.round(bar?.bottom ?? 0) };
+      });
+    const before = await places();
+    if (width === 390) expect(before.pane, JSON.stringify(before)).toBe(before.bar);
+    server.version = `99.0.${i}`;
+    await server.later();
+    await expect(page.locator(".update-now, .update-open").filter({ visible: true }).first()).toBeVisible();
+    expect(await places(), `${width} px, with a newer version`).toEqual(before);
+    if (width !== 390) continue;
+    // A line between the bar and the page, or in the page before the Inbox.
+    for (const at of ["main", "section.page:not(.pending) .ib"]) {
+      const apart = await page.evaluate((at) => {
+        const line = Object.assign(document.createElement("div"), { className: "notice", textContent: "Una riga sopra la richiesta." });
+        document.querySelector(at).before(line);
+        scrollTo(0, 0);
+        const gap = document.querySelector("section.page:not(.pending) .ib-pane").getBoundingClientRect().top - line.getBoundingClientRect().bottom;
+        line.remove();
+        return Math.round(gap);
+      }, at);
+      expect(apart, `under a line before ${at}`).toBeGreaterThanOrEqual(0);
+    }
   }
 });
 

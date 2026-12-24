@@ -526,3 +526,40 @@ test("of two colleagues with the same first name, the one who took the request I
   await question.getByRole("button", { name: "Annulla" }).click();
   await shown.locator(".ib-input").fill("");
 });
+
+test("beside the number a long name ends where the words after it begin, on a computer and on a phone with larger text", async ({ page }) => {
+  test.setTimeout(90_000);
+  const me = await operator(page, "Ottavia Serra");
+  const long = "maria.antonietta.quattrocchi.della.valle";
+  const named = { ...has(me, "Ottavia", 10), subject_kind: "user" };
+  const [cut, whole] = [await add("Iscrizione alla mensa scolastica e al trasporto per due bambini", 20, { ...named, subject_id: long }), await add("Cambio del medico", 21, { ...named, subject_id: "anna.example" })];
+  const text = await page.context().newCDPSession(page);
+  for (const [width, height, size] of [[1920, 1000, 16], [1526, 790, 16], [1366, 768, 16], [1280, 720, 16], [390, 844, 16], [360, 740, 20]]) {
+    const what = `${width} px, text ${size}`;
+    await page.setViewportSize({ width, height });
+    await text.send("Page.setFontSizes", { fontSizes: { standard: size, fixed: 13 } });
+    for (const cid of [cut, whole]) {
+      await open(page, `#/inbox?tab=mine&c=${cid}`);
+      const line = await shownAt(page).locator(".ib-head-lines").evaluate((lines) => {
+        const box = (el) => el.getBoundingClientRect();
+        const parts = [...lines.querySelectorAll(".ib-head-meta>span,.ib-head-why>span")].filter((el) => box(el).width > 0);
+        const meet = (a, b) => a !== b && box(a).left < box(b).right - 0.5 && box(b).left < box(a).right - 0.5 && box(a).top < box(b).bottom - 3 && box(b).top < box(a).bottom - 3;
+        const isCut = (el) => el.scrollWidth > el.clientWidth + 1;
+        const [no, person] = [".ib-head-no", ".ib-head-person"].map((x) => lines.querySelector(x));
+        return {
+          over: parts.filter((el) => parts.some((x) => meet(el, x))).map((el) => el.textContent),
+          out: parts.filter((el) => box(el).right > box(lines.closest(".ib-head-info, .ib-head")).right + 0.5).length,
+          number: isCut(no),
+          person: Math.round(box(person).width),
+          personCut: isCut(person),
+        };
+      });
+      expect(line.over, `${what}: written over each other`).toEqual([]);
+      expect(line.out, `${what}: past the header's edge`).toBe(0);
+      expect(line.number, `${what}: the number is whole`).toBe(false);
+      expect(line.person, `${what}: the name is there`).toBeGreaterThan(40);
+      // Where from gives way first: a name that fits is whole.
+      if (cid === whole || width === 1920) expect(line.personCut, `${what}: a name that fits`).toBe(false);
+    }
+  }
+});

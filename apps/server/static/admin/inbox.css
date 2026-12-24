@@ -720,6 +720,9 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
 .ib-no{margin-inline-end:2px;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
 .ib-head-meta>.ib-head-no{flex:none;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
 .ib-head-no::after{content:"\00a0\00b7";font-weight:400;color:var(--muted)}
+/* After it the name has the room that is left: where from gives way first, then the end of a long name. */
+.ib-head-no~.ib-head-person{flex:0 1 auto}
+.ib-head-no~.ib-head-from{flex-shrink:1e6}
 /* What is for me to read stands out with an outline and a dot, how long the person has waited is the row's time, above it:
    two things told apart by their words and by their shape, never by colour alone. */
 .ib-line2>:is(.ib-unread,.ib-mention,.ib-handed){color:var(--fg);background:transparent;box-shadow:inset 0 0 0 1px var(--border-strong)}

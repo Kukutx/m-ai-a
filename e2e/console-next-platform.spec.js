@@ -920,6 +920,20 @@ test.describe("a customer's tabs on a phone, text at 125 %", () => {
     }
     expect(await scrolled()).toBe(from);
 
+    // A tab chosen while the row is still on its way elsewhere: the row does not go on, and take it out of sight.
+    await more("end").evaluate(async (arrow) => {
+      const list = document.querySelector('main [data-slot="tabs-list"]');
+      const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+      arrow.click();
+      for (let n = 0; n < 120 && list.scrollLeft < 2; n++) await frame();
+      [...list.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "Persone").focus({ preventScroll: true });
+      // Until it stands still.
+      for (let still = 0, was = -1; still < 10; was = list.scrollLeft, await frame()) still = list.scrollLeft === was ? still + 1 : 0;
+    });
+    await expect.poll(() => tabRow(page), "chosen on the way").toMatchObject({ chosen: "Persone", inSight: true });
+    await page.keyboard.press("Home");
+    await expect.poll(() => tabRow(page)).toMatchObject({ chosen: "Panoramica", inSight: true });
+
     // For who does not see it, seven tabs and no arrow.
     await expect(row.getByRole("tab")).toHaveCount(7);
     await expect(row.getByRole("button")).toHaveCount(0);

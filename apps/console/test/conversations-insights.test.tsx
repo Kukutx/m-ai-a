@@ -243,14 +243,14 @@ describe("Conversations: a team that answers", () => {
   beforeEach(() => void (thread = { items: [message("m1", "user", "Orari?", "2026-12-20T10:00:00Z"), message("m2", "user", "Grazie.", "2026-12-20T10:05:00Z")] }));
 
   it("shows the request's number in the list and in the conversation, and the colleagues' notes among the messages, named as such", async () => {
-    beside = [{ id: "n1", author: { id: "u2", name: "Marco Rinaldi" }, content: "Aspetta la circolare.", mentions: [{ id: "u3", name: "Sara Conti" }], deletable: false, createdAt: "2026-12-20T10:02:00Z" }];
+    beside = [{ id: "n1", author: { id: "u2", name: "Marco Rinaldi" }, content: "Aspetta la circolare, chiama [phone].", mentions: [{ id: "u3", name: "Sara Conti" }], deletable: false, createdAt: "2026-12-20T10:02:00Z" }];
     const dialog = await open();
     expect(screen.getAllByText("n. 128").length).toBeGreaterThan(0);
     expect(dialog.querySelector('[data-slot="dialog-description"]')!.textContent).toContain("n. 128 · ");
     const items = [...dialog.querySelectorAll('ol[aria-label="Messaggi"] > li')].map((li) => li.textContent);
     expect(items).toHaveLength(3);
     expect(items[1]).toContain("Nota interna · Marco Rinaldi");
-    expect(items[1]).toContain("Aspetta la circolare.");
+    expect(items[1]).toContain("Aspetta la circolare, chiama [numero di telefono oscurato].");
     expect(items[1]).toContain("Per Sara Conti");
     expect(items[2]).toContain("Grazie.");
   });
