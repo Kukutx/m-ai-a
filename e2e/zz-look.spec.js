@@ -45,6 +45,12 @@ const win = (page) => page.evaluate(() => {
 });
 const WINDOWS = [["modifica", "widgets", "Come cambio i colori della chat?", "Modifica"], ["invita", "team", "Come aggiungo un collega?", "Invita"], ["fonte", "knowledge", "Come aggiungo un sito web?", "Aggiungi una fonte"], ["assistente", "assistants", "Come cambio il tono dell'assistente?", "Modifica"], ["ufficio", "teams", "Come creo un ufficio?", "Nuovo ufficio"], ["incorpora", "widgets", "Come metto la chat sul sito?", "Incorpora"]];
 
+async function showCategories(dialog) {
+  await expect(dialog.locator(".sf-nav")).toHaveCount(1);
+  if (await dialog.locator(".sf-nav").isVisible()) return;
+  await dialog.locator(".sf-pick").click();
+  await expect(dialog.locator(".sf-nav")).toBeVisible();
+}
 async function openCategoryIn(dialog, name) {
   await showCategories(dialog);
   await dialog.locator(".sf-nav").getByRole("tab", { name: new RegExp(`^${name}`) }).click();
