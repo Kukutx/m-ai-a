@@ -101,10 +101,10 @@ export function mountSide() {
   };
   /** Says how wide the menu is, and what the button does now. */
   const say = (rail = Boolean(kept.rail), width = px("--side-w")) => {
-    measure();
     const value = { now: width, min: px(rail ? "--rail-w" : "--side-least"), max: px("--side-most"), text: rail ? tx("Collapsed") : `${Math.round(width)} px` };
     for (const [name, v] of Object.entries(value)) bar.setAttribute(`aria-value${name}`, typeof v === "number" ? Math.round(v) : v);
     if (button.getAttribute("aria-expanded") === String(!rail)) return;
+    measure();
     button.setAttribute("aria-expanded", String(!rail));
     button.dataset.tip = rail ? tx("Expand the menu") : tx("Collapse the menu");
     button.setAttribute("aria-label", button.dataset.tip);
