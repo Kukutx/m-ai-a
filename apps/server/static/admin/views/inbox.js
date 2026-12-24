@@ -1013,7 +1013,7 @@ export async function inbox(main) {
         mark,
         // The channel's mark before what they asked: the name above keeps the whole width.
         c.channel ? h("span", { class: "ib-chan", text: channelName(c.channel.provider) }) : null,
-        second,
+        h("span", { class: "ib-said", dir: "auto", text: second }),
       );
       const group = c.team ? h("span", { class: "badge ib-team", title: `${teamWords().one}: ${c.team.name}`, dir: "auto", text: c.team.name }) : null;
       // The third line only when it has something to say; it wraps rather than running past the column.

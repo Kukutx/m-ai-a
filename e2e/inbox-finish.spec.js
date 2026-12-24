@@ -96,7 +96,7 @@ test("«Prendi in carico» keeps the list where it was: the request keeps its ro
     // Still «In attesa», every row where it was; the one taken says who handles it.
     await expect(page).toHaveURL(new RegExp(`tab=waiting&site=[^&]+&c=${ids[1]}$`));
     expect(await titles(shown)).toEqual(before);
-    await expect(shown.locator(".ib-list .ib-item.current .badge.ok")).toBeVisible();
+    await expect(shown.locator(".ib-list .ib-item.current .ib-by")).toHaveText("Tu");
     await expect(shown.locator('.ib-view[data-view="mine"] .ib-count')).toHaveText(String(mine + 1));
     // Through the list read again too.
     await readAgain(page);

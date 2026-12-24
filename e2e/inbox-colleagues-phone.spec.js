@@ -72,6 +72,8 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
     await sql`UPDATE conversations SET mode = 'human', assignee_id = ${made.people[0]}, assignee_name = 'Massimiliano Alessandro', assigned_at = ${minutes(1)} WHERE id = ${passed}`;
     await sql`INSERT INTO team_events (id, tenant_id, conversation_id, kind, actor_name, to_user_id, to_user_name, created_at) SELECT ${id("tev")}, tenant_id, id, 'passed', 'Elena', assignee_id, assignee_name, assigned_at FROM conversations WHERE id = ${passed}`;
   });
+  // My own, passed to me by a colleague with a long name: two marks after the number.
+  await withTestDatabase((sql) => sql`INSERT INTO team_events (id, tenant_id, conversation_id, kind, actor_name, to_user_id, to_user_name, created_at) SELECT ${id("tev")}, tenant_id, id, 'passed', 'Massimiliano Alessandro Quintavalle', assignee_id, assignee_name, assigned_at FROM conversations WHERE id = ${cid}`);
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/admin/#/inbox?tab=active");
   // Under the row's link, which covers it all.
@@ -86,7 +88,9 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   await expect(theirs.locator(".ib-mark")).toHaveText("Massimiliano Alessandro non l'ha aperta");
   expect(await theirs.locator(".ib-mark > span").evaluateAll((els) => els.map((el) => el.scrollWidth <= el.clientWidth + 1))).toEqual([false, true]);
   for (const part of [".ib-no", ".ib-mark", ".ib-mark > span:last-child", ".ib-time"]) expect(await drawn(theirs.locator(part)), part).toBe(true);
-  for (const part of [".ib-no", ".ib-by", ".ib-unread"]) expect(await drawn(row.locator(part)), part).toBe(true);
+  await expect(row.locator(".ib-mark")).toHaveText("Passata da Massimiliano Alessandro Quintavalle");
+  for (const part of [".ib-no", ".ib-by", ".ib-mark"]) expect(await drawn(row.locator(part)), part).toBe(true);
+  expect(await inView(row.locator(".ib-mark")), "cut in its own room, not by the row").toBe(true);
   // Opened, and a note on it for me: whose it is and the mark, side by side.
   await withTestDatabase((sql) => sql`INSERT INTO operator_reads (user_id, conversation_id, tenant_id, read_at) SELECT assignee_id, id, tenant_id, now() FROM conversations WHERE id = ${passed}`);
   const noted = await page.request.post(`/v1/admin/conversations/${passed}/notes`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { content: "Guarda tu?", mentionIds: [me] } });
@@ -94,6 +98,8 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   await page.reload();
   await expect(theirs.locator(".ib-mark")).toHaveText("Nota per te");
   for (const part of [".ib-no", ".ib-by", ".ib-mark"]) expect(await drawn(theirs.locator(part)), part).toBe(true);
+  // Of a long name beside it, the name gives way.
+  expect(await theirs.locator(":is(.ib-by,.ib-mark)").evaluateAll((els) => els.map((el) => el.scrollWidth <= el.clientWidth + 1))).toEqual([false, true]);
   expect(await fitsWidth(page)).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/#/inbox?tab=mine");

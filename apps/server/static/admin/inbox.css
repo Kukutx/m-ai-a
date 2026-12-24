@@ -215,10 +215,17 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* Who handles it and what is to read, before what was asked: no taller than the line they are on, cut with «…» (whole in
    the tip). */
 .ib-line2>:is(.ib-by,.ib-mark){display:inline-block;max-width:60%;margin-inline-end:6px;padding:0 7px;font-size:.6875rem;line-height:1.5;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* Side by side on one line after the number, also on a phone with larger text: a mark that does not fit whole is not drawn. */
-.ib-line2>.ib-mark{max-width:45%}
-.ib-line2>.ib-by:has(~.ib-mark){max-width:34%}
-.ib-line2>.ib-mark:is(.ib-handed,.ib-unopened){max-width:65%}
+/* On one line the text gives way first, then the name of who handles it, a mark last: it is there to be seen, also on a
+   phone with larger text. */
+.ib-line2>*{flex:none}
+.ib-line2>.ib-no{margin-inline-end:calc(2px + .25em)}
+.ib-line2>.ib-said{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ib-line2>.ib-by:not(.ib-own){flex-shrink:1000;min-width:0}
+.ib-line2>.ib-mark{flex-shrink:1;max-width:none;min-width:0}
+/* On two lines side by side after the number, else the mark begins the second. */
+.ib-list.tall .ib-text.short>.ib-line2>.ib-no{margin-inline-end:2px}
+.ib-list.tall .ib-text.short>.ib-line2>.ib-by:has(~.ib-mark){max-width:34%}
+.ib-list.tall .ib-text.short>.ib-line2>.ib-mark{max-width:calc(100% - 4.5rem)}
 /* One's own request, filled as the main action is: found among the colleagues' without reading. */
 .ib-line2>.ib-own{background:var(--accent);color:var(--accent-fg)}
 /* A colleague who has not opened what was passed to them: their name gives way, not what is said. */
@@ -233,7 +240,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* The room of the longest wait, kept whatever it says now (views/inbox.js LONGEST_WAIT). */
 .ib-time[data-widest]{display:grid;justify-items:end;white-space:nowrap}
 .ib-time[data-widest]::after{content:attr(data-widest);height:0;overflow:hidden;visibility:hidden;font-weight:600}
-.ib-line2{font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-line2{display:flex;align-items:flex-end;font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden}
 /* Wraps rather than running past the column (1.0.54): the channel, its mark and name never apart, has a line of its
    own, with the request's group beside it (1.0.56), so a row with a group is as tall as one without; who handles it, how
    it ended and the wait follow below, each whole or cut with «…» (whole in its tip). */

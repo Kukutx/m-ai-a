@@ -68,7 +68,8 @@ const rowOf = (page, cid) => shownAt(page).locator(`.ib-item[data-id="${cid}"]`)
 async function open(page, hash) {
   await page.goto("about:blank");
   await page.goto(`/admin/${hash}`);
-  await expect(shownAt(page).locator(".ib-list")).toBeVisible();
+  // On a phone an open request is there in the list's place.
+  await expect(shownAt(page).locator(hash.includes("&c=") ? ".ib-conv" : ".ib-list")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
 const passWindow = async (page) => {
@@ -211,6 +212,7 @@ test("among everybody's requests one's own stand out, two colleagues of the same
   await expect(longest).toHaveAttribute("href", new RegExp(`tab=active.*c=${rows[2]}`));
   await longest.click();
   await expect(shownAt(page).locator(".ib-head h2")).toHaveText("Rimborso di un doppio pagamento");
+  await expect(shownAt(page).locator(".ib-head")).toContainText("in carico a Ottavio R.");
   // In one's own list too, and only while somebody waits.
   await open(page, "#/inbox?tab=mine");
   await expect(rowOf(page, rows[0])).toBeVisible();
@@ -299,7 +301,7 @@ test("passing a request on: nobody is chosen beforehand, the window keeps its pl
 });
 
 test("a request passed to me says who passed it until I open it", async ({ page }) => {
-  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.setViewportSize({ width: 1526, height: 790 });
   const me = await operator(page, "Ottavio Rinaldi");
   const cid = await add("Rimborso di un doppio pagamento", 6, has(me, "Ottavio", 2));
   await withTestDatabase((sql) => sql`INSERT INTO team_events (id, tenant_id, conversation_id, kind, actor_name, to_user_id, to_user_name, created_at) SELECT ${id("tev")}, tenant_id, id, 'passed', 'Ginevra Ferri', assignee_id, 'Ottavio Rinaldi', assigned_at FROM conversations WHERE id = ${cid}`);
@@ -378,8 +380,10 @@ test("a colleague takes the request while I write: said by name, the header as i
   await expect(question.getByRole("button", { name: "Prendi in carico comunque" })).not.toHaveClass(/primary|danger/);
   await question.getByRole("button", { name: "Annulla" }).click();
   await expect(shown.locator(".ib-input")).toHaveValue("Buongiorno, controllo");
-  // She closes it: said in its own words, not as a request nobody joined.
+  // She closes it while I go on writing: said in its own words, not as a request nobody joined.
+  await shown.locator(".ib-input").click();
   await change(cid, { mode: "assistant", assignee_id: null, assignee_name: null, assigned_at: null, handoff_resolved_at: new Date(), handoff_resolved_by: "Ginevra Ferri" });
+  await readAgain(page);
   await expect(notice).toContainText("Nel frattempo Ginevra Ferri ha risolto la richiesta.", { timeout: 20_000 });
   await shown.locator(".ib-input").fill("");
 });

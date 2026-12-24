@@ -214,7 +214,7 @@ test("what a colleague changes while one writes is said over the messages: the h
     await watch(page, PLACES);
     await change(cid, { mode: "human", assignee_id: made.colleague, assignee_name: "Collega", assigned_at: new Date() });
     const notice = shown.locator(".ib-stale");
-    await expect(notice, `${size.width}`).toContainText("Nel frattempo Collega ha preso in carico la richiesta.", { timeout: 20_000 });
+    await expect(notice, `${size.width}`).toContainText(/Nel frattempo Collega( \S\.)? ha preso in carico la richiesta\./, { timeout: 20_000 });
     await expect(notice).toBeInViewport({ ratio: 1 });
     await page.waitForTimeout(300);
     const was = await seen(page);
@@ -394,7 +394,7 @@ test("the rows keep one height when a request is taken over, and what a row has 
   for (const at of ["gaps", "ends"]) expect(Math.max(...before[at]) - Math.min(...before[at]), `${at}: ${before[at]}`).toBeLessThanOrEqual(1);
   await watch(page, { next: { at: `.ib-item[data-id="${ids[1]}"]` }, last: { at: `.ib-item[data-id="${ids[3]}"]` } });
   await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
-  await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Agent");
+  await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Tu");
   await page.waitForTimeout(300);
   const was = await seen(page);
   expect([was.next.length, was.last.length], JSON.stringify(was)).toEqual([1, 1]);

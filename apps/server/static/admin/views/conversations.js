@@ -3,7 +3,7 @@ import { LANG, numberText, plural, tx } from "../lib/i18n.js";
 import { announce, api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
-import { noteCard, notesOf, readsNotes } from "./inboxNotes.js";
+import { holderName, isMine, noteCard, notesOf, readsNotes } from "./inboxNotes.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
 import { besideTitle, filterField, filterPanel } from "../lib/filters.js";
@@ -55,7 +55,7 @@ export function waitState(c) {
     return [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(waitedSince(c)))), ends].filter(Boolean).join(" · ");
   }
   // Taken over (1.0.55): who handles it, before how long the person waited.
-  const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", c.assignee.name) : tx("handled by someone on the team")) : null;
+  const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", isMine(c) ? c.assignee.name : holderName(c)) : tx("handled by someone on the team")) : null;
   return [by, endedText(c), waitedText(c)].filter(Boolean).join(" · ");
 }
 /** The Inbox's view of an open request (waiting, or taken over and not ended); null for none or one that ended. */
