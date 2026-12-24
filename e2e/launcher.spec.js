@@ -1,4 +1,4 @@
-import { answeringAssistant, buttonPictures, expect, expectAccessible, openCategory, openPage, openPaused, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, answeringAssistant, buttonPictures, expect, expectAccessible, openCategory, openPage, openPaused, seed, signIn, test } from "./helpers.js";
 
 // The button styles and hints of 1.0.47 on the demo page, with the real loader: styles, sizes, the greeting on hover
 // and focus, the rotating hint with the suggested questions, the moving image, and reduced motion. Widgets of their
@@ -33,6 +33,21 @@ async function tabToButton(page) {
   }
   throw new Error("the button never got the focus");
 }
+
+test("a page opened while the server is away shows the button by itself when it is back", async ({ page }) => {
+  let away = true;
+  allowConsoleError(page, /status of 502 .*\/v1\/widgets\/[^/]+\/config/);
+  await page.route(/\/v1\/widgets\/[^/]+\/config(\?.*)?$/, (route) => (away ? route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad Gateway</h1>" }) : route.continue()));
+  const failed = page.waitForResponse((r) => r.status() === 502);
+  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await failed;
+  await expect(launcher(page)).toBeHidden();
+  away = false;
+  await expect(launcher(page)).toBeVisible({ timeout: 12_000 });
+  // It is the real one: the chat opens.
+  await launcher(page).click();
+  await expect(page.locator(".ga-panel")).toBeVisible();
+});
 
 test("a widget without the new settings fetches no extra file and keeps its button", async ({ page }) => {
   const seen = lookFiles(page);

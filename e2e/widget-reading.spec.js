@@ -18,10 +18,18 @@ const addMessages = (id, count, { ago = 3600, text = (i) => `Messaggio ${i + 1} 
 
 const bodyOf = (page) => page.locator(".ga-body");
 const scrollTo = (page, top) =>
-  bodyOf(page).evaluate((b, t) => {
-    b.style.scrollBehavior = "auto";
-    b.scrollTop = t;
-  }, top);
+  bodyOf(page).evaluate(
+    (b, t) =>
+      new Promise((done) => {
+        b.style.scrollBehavior = "auto";
+        const before = b.scrollTop;
+        // The chat has seen the scroll too (its listener is older): on a slow machine a message could come before that.
+        b.addEventListener("scroll", () => done(), { once: true, passive: true });
+        b.scrollTop = t;
+        if (b.scrollTop === before) done();
+      }),
+    top,
+  );
 /** How far the end of the conversation is below the view. */
 const belowEnd = (page) => bodyOf(page).evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight);
 /** Where the element that holds `text` starts, on screen. */

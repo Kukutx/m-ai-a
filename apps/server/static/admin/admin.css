@@ -1205,6 +1205,15 @@ select.hours-time{width:calc(5ch + 48px);flex:none}
 .hours-special>.hours-note{grid-area:note}
 .hours-special>.hours-remove{grid-area:remove;justify-self:start}
 @container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}.hours-range select.hours-time{width:calc(5ch + 30px);padding-inline:2px 0}}
+/* Where a day's times, their × and «+» have not the room for one line (a phone with larger text), «+» stands at the end of
+   the day's name, rather than alone on a line of its own. Measured in em: the text's size is what takes the room. The
+   name's line is as tall as «+», which grows with the text. A special day keeps «+» with its times: beside its date it
+   would read as one more day. */
+@container (max-width:17.5em){
+  .hours-day:not(.hours-special){position:relative;--row-action-h:max(44px,2.25rem)}
+  .hours-day:not(.hours-special)>strong{display:flex;align-items:center;min-height:var(--row-action-h);padding-inline-end:calc(var(--row-action-h) + 8px)}
+  .hours-day:not(.hours-special)>.hours-ranges>.row-act{position:absolute;top:8px;inset-inline-end:0}
+}
 @container (min-width:64rem){.hours-special{grid-template-columns:11rem minmax(0,1fr) minmax(10rem,16rem) auto;grid-template-areas:"date hours note remove" "yearly hours . ."}}
 @container (max-width:520px){.hours-special{grid-template-areas:"date" "yearly" "hours" "note" "remove"}}
 /* The schedule takes its columns from the room it has, not from the window. Operator hours' form, as wide as its
@@ -1388,6 +1397,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    breaks after its «_» (address() in lib/ui.js) in a card narrower than 60rem (a tablet held sideways), and inside a
    piece, in a card narrower than 50rem (a tablet held upright, a small window with larger text), only when that piece
    is wider than the column. In a wider card (a laptop) it stays whole, as other code names do. */
+/* A phone: a server's name whole, as two may begin alike (1.0.59). */
+@media (max-width:760px){.mcp-list tr.row-fold:not(.open) .row-head-name{display:block;overflow:visible}}
 table:is(.act-list,.mcp-list) td code .addr wbr{display:none}
 @container (max-width:60rem){table:is(.act-list,.mcp-list) td code .addr wbr{display:inline}}
 @container (max-width:50rem){table:is(.act-list,.mcp-list) td code{overflow-wrap:anywhere}}
@@ -1754,6 +1765,8 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
    which does not move, from a button drawn as the Inbox's, beside the search or at the end of the title's line. */
 .filter-panel{display:contents}
 .filters-btn,.head-acts{display:none}
+/* «Clear filters» of a panel: a wide screen has no panel, its filters stand in the row. */
+@media screen and (min-width:601px){.panel-clear{display:none}}
 @media screen and (max-width:600px){
   .filters:has(>.filter-panel){position:relative;flex-wrap:nowrap;align-items:end}
   .filters>.filter:has(~.filters-btn),.filters:has(>.filter-panel)>input[type=search]{flex:1 1 0;min-width:0;max-width:none}

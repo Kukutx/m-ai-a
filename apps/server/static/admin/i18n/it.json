@@ -1547,7 +1547,7 @@
 "It did not work: {0}": "Non ha funzionato: {0}",
 "Without a model the assistant answers only with quotes from your knowledge.": "Senza modello, l'assistente risponde solo con citazioni dalle fonti.",
 "Quick setup": "Configurazione rapida",
-"Template, website and embed code in one step.": "Modello, sito web e codice da incorporare, tutto in una volta.",
+"Website, assistant and embed code in one step.": "Sito web, assistente e codice da incorporare, tutto in una volta.",
 "Something else": "Altro",
 "Start with plain instructions and write your own.": "Parti da istruzioni semplici e scrivi le tue.",
 "That does not look like a web address. Try something like https://www.example.com.": "Non sembra un indirizzo web valido. Prova con un indirizzo come https://www.example.com.",

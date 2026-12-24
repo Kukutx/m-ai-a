@@ -430,7 +430,18 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // kept as written, as in the loader (see `chains`), 10,178 B less. 390 B more: a proxy's 404 told from the API's own, what
 // another tab asked before a person wrote, a text with many masked addresses compared at once.
 // App 310 KB (2026-12-24, 1.0.59; measured 316,441 B): a conversation opened while a new one is being made keeps its place and id.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 310 * 1024, look: 27.5 * 1024 };
+// App 313 KB (2026-12-24, 1.0.59; measured 320,141 B, was 316,561). 3,580 B: an answer being written or stopped without its
+// Markdown signs (begun in markdown.ts), an answered offer and its notice in one frame, the header one height with the whole
+// name of who answers.
+// App 314 KB (2026-12-24, 1.0.59; measured 321,104 B): in an answer being written the stars of a note ("22 €*") told from an
+// italic's, one sign inside the other, a table right under a line of text.
+// Loader gzip 9 KB (2026-12-24, 1.0.59; measured 9,170 B with the hash, 58 B more): the settings asked again when the
+// server did not answer (a restart), so the button comes by itself.
+// App 315 KB (2026-12-24, 1.0.59; measured 322,537 B): while a person answers the header's title is them, and their
+// joining, the close and the next message each change in one step.
+// App 316 KB (2026-12-24, 1.0.59; measured 322,602 B): a person's stream that is cut as soon as it opens is opened again after
+// 2.5 seconds, not ten times a second.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 9 * 1024, app: 316 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

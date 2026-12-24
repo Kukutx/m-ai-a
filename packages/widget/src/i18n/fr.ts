@@ -143,6 +143,7 @@ export default {
   handoffRequested: "Demande envoyée",
   handoffWaiting: "En attente d’un agent",
   handoffWith: "{name} vous répond",
+  personTeam: "Personne de l’équipe",
   faqTitle: "Questions fréquentes",
   servicesTitle: "Services en ligne",
   usefulLinks: "Liens utiles",
