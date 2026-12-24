@@ -3834,6 +3834,8 @@
 "The nightly update to version {0} started on {1} was interrupted before it told how it went: the server tries this version again in the next window.": "{1} 开始的到版本 {0} 的夜间更新在报告结果前中断：服务器会在下一个时间段重试此版本。",
 "Whoever manages the server has not allowed the nightly update yet: until then it cannot be turned on.": "服务器管理员尚未允许夜间更新：在此之前无法开启。",
 "When a newer version has been out for a few days, the server updates itself within the hours below, after a backup of the database. A version whose notes list steps to take before updating is left to a person.": "新版本发布几天后，服务器会在下面的时间段内先备份数据库，再自动更新。如果某个版本的说明列出了更新前要做的步骤，则交由人工更新。",
+"Version {0} came out a short time ago: the server installs it at night from {1} on. If a newer one comes out before then, the wait starts again.": "版本 {0} 刚发布不久：服务器将从 {1} 起在夜间安装。如果在此之前发布了更新的版本，则重新开始等待。",
+"Version {0} is out, but when it came out is not known: the server does not install it at night, and whoever manages the server updates it.": "版本 {0} 已发布，但发布时间未知：服务器不会在夜间安装，请由服务器管理员更新。",
 "The nightly update installed version {0} on {1}, but one of its steps failed: whoever manages the server checks the messages of the update.": "夜间更新已于 {1} 安装版本 {0}，但其中一个步骤未成功：服务器管理员请查看更新的输出。",
 "The conversations of a Facebook Page, through the Messenger Platform.": "通过 Messenger 平台接入 Facebook 主页的对话。",
 "The direct messages of an Instagram professional account.": "Instagram 专业账号的私信。",

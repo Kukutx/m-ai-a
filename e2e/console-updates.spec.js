@@ -120,3 +120,35 @@ test("Settings, Updates: the nightly update is off, says what it needs, and keep
   await card.getByRole("button", { name: "Salva" }).click();
   await expect(card.getByRole("status").filter({ hasText: /^Salvato alle / })).toBeVisible();
 });
+
+for (const [what, size, lang, says] of [
+  ["wide", { width: 1440, height: 900 }, "it", [/^La versione 1\.0\.57 è uscita da poco: il server la installa di notte a partire dal .*2027.*\. Se prima ne esce una più nuova, l'attesa ricomincia\.$/, /^La versione 1\.0\.57 è uscita, ma non si sa quando/]],
+  ["on a phone", { width: 390, height: 844 }, "en", [/^Version 1\.0\.57 came out a short time ago: the server installs it at night from .*2027.* on\. If a newer one/, /^Version 1\.0\.57 is out, but when it came out is not known/]],
+]) {
+  test(`Settings, Updates: which version waits, and until when, ${what}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const until = "2027-03-05T10:00:00.000Z";
+    const night = { enabled: true, allowed: true, editable: true, from: "02:00", to: "05:00", timeZone: "Europe/Rome", lastRun: null, hostAskedAt: new Date().toISOString(), waiting: { version: "1.0.57", until } };
+    let answer = { version: "1.0.56", checking: true, checkedAt: until, shared: false, available: null, night };
+    await page.route("**/v1/admin/settings/updates", (route) => route.fulfill({ json: answer }));
+    await signInAs(page, "admin", { lang });
+    await openPage(page, "settings");
+    const card = page.locator("section.set-updates");
+    const line = card.locator("[data-waits]");
+    await expect(line).toHaveText(says[0]);
+    await expectAccessible(page, { include: "section.set-updates" });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+    if (process.env.SHOTS) await card.screenshot({ path: `${process.env.SHOTS}/waits-${lang}.png` });
+    // What the save answers takes its place.
+    answer = { ...answer, night: { ...night, waiting: { version: "1.0.57", until: null } } };
+    await card.locator("select[name=nightTo]").selectOption("04:30");
+    await card.locator("button[type=submit]").click();
+    await expect(line).toHaveText(says[1]);
+    // No update script asks: nothing is installed, and only that is said.
+    answer = { ...answer, night: { ...night, hostAskedAt: null } };
+    await card.locator("select[name=nightTo]").selectOption("05:00");
+    await card.locator("button[type=submit]").click();
+    await expect(card.locator(".notice.warn").first()).toBeVisible();
+    await expect(line).toBeHidden();
+  });
+}

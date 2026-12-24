@@ -9,7 +9,7 @@ import type { Context, Hono } from "hono";
 import { forbidden } from "../../lib/errors.js";
 import { tenantMayChangeInstance } from "../../lib/instanceSettings.js";
 import { platformApiOn } from "../../platform/organization.js";
-import { hostAskedAt, readNightRun, readNightSetting, writeNightSetting } from "../../updates/night.js";
+import { hostAskedAt, nightWaiting, readNightRun, readNightSetting, writeNightSetting } from "../../updates/night.js";
 import { availableUpdate, readUpdateCheck, updateCommand } from "../../updates/releases.js";
 import { actorName, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -22,13 +22,16 @@ export function updatesRoutes(app: Hono<AppEnv>, s: Services): void {
     const shared = !(await tenantMayChangeInstance(sql, platformApi));
     const check = cfg.UPDATE_CHECK ? await readUpdateCheck(sql) : null;
     const found = shared ? null : availableUpdate(check, s.version);
+    const setting = await readNightSetting(sql);
+    const lastRun = await readNightRun(sql);
+    const waiting = nightWaiting({ allowed: cfg.NIGHT_UPDATE, minAgeDays: cfg.NIGHT_UPDATE_MIN_AGE_DAYS, setting, shared, checking: cfg.UPDATE_CHECK, check, version: s.version, lastRun, now: new Date() });
     const body: UpdatesView = {
       version: s.version,
       checking: cfg.UPDATE_CHECK,
       checkedAt: check?.checkedAt ?? null,
       available: found && { ...found, command: updateCommand(cfg.UPDATE_COMMAND, found.version) },
       shared,
-      night: { ...(await readNightSetting(sql)), editable: !shared, allowed: cfg.NIGHT_UPDATE, lastRun: await readNightRun(sql), hostAskedAt: await hostAskedAt(sql) },
+      night: { ...setting, editable: !shared, allowed: cfg.NIGHT_UPDATE, lastRun, hostAskedAt: await hostAskedAt(sql), waiting },
     };
     c.header("Cache-Control", "no-store");
     return c.json(body);
@@ -43,7 +46,7 @@ export function updatesRoutes(app: Hono<AppEnv>, s: Services): void {
         "product's public releases at most once a day (UPDATE_CHECK, UPDATE_CHECK_URL) and sends nothing but its version. " +
         "`available` is null when there is no newer version, the check is off or failed, or the installation is `shared` " +
         "(several organisations, or a platform operator): then its operator updates it. `night`: the nightly update " +
-        "(PATCH) and its last run.",
+        "(PATCH), its last run and, 1.0.59, the version that waits until it has been out long enough (`waiting`).",
       auth: "admin", response: { status: 200, schema: UpdatesView },
     },
     async (c) => view(c));
