@@ -308,6 +308,10 @@ interface Ctx {
 /** The chat is another pass's (this one outlived its lease), or ended: this pass writes nothing more of it, and stops. */
 class ChatLost extends Error {}
 
+/** The person of the team left as a message for them was being stored (postVisitorMessage): nothing was stored. */
+const personLeft = (err: unknown): boolean =>
+  err instanceof ApiError && (err.details as { reason?: string } | undefined)?.reason === "assistant_mode";
+
 /** What ask() answers when the organization was suspended since the pass read it. */
 const SUSPENDED = Symbol("suspended");
 
@@ -598,6 +602,11 @@ export class ChannelService {
     } catch (err) {
       // What it had not done yet still waits, for the pass that has the chat now or the next one.
       if (err instanceof ChatLost) return false;
+      // The message still waits, with those after it: the next pass, at once, asks the assistant.
+      if (personLeft(err)) {
+        this.wake(threadId);
+        return true;
+      }
       throw err;
     } finally {
       await sql`UPDATE channel_threads SET lease_until = NULL, lease_token = NULL WHERE id = ${threadId} AND lease_token = ${token}`;
