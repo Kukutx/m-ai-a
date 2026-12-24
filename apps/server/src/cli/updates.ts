@@ -10,6 +10,7 @@ import { createSql } from "../db/pool.js";
 import { setDefaultLanguage } from "../i18n/messages.js";
 import { createLogger } from "../lib/log.js";
 import { createMailer } from "../lib/mail.js";
+import { platformApiOn } from "../platform/organization.js";
 import { serverVersion } from "../services.js";
 import { nightCommand } from "../updates/night.js";
 
@@ -24,7 +25,7 @@ try {
     checking: cfg.UPDATE_CHECK,
     allowed: cfg.NIGHT_UPDATE,
     minAgeDays: cfg.NIGHT_UPDATE_MIN_AGE_DAYS,
-    platformApi: !!cfg.PLATFORM_ADMIN_TOKEN,
+    platformApi: platformApiOn(cfg),
     mailer: createMailer(cfg),
     log: createLogger(cfg.LOG_LEVEL === "info" ? "warn" : cfg.LOG_LEVEL),
     print: (line) => console.log(line),

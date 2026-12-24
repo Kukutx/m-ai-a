@@ -156,6 +156,23 @@ describe.skipIf(!DB)("the installation's language and first run (postgres)", () 
     await call("PUT", { language: "it", organization: "Ente di esempio" });
   });
 
+  it("follows PLATFORM_API, and the platform token only while that is unset", async () => {
+    const TOKEN = { PLATFORM_ADMIN_TOKEN: "platform-token-0123456789abcdefghijklmnop" };
+    const settings: [string, Record<string, string>, boolean][] = [
+      ["on, no token", { PLATFORM_API: "on" }, false],
+      ["off, a token", { PLATFORM_API: "off", ...TOKEN }, true],
+      ["unset, a token", TOKEN, false],
+      ["unset, no token", {}, true],
+    ];
+    for (const [what, env, may] of settings) {
+      const on = services(env);
+      await useInstallationLanguage(sql, "en");
+      expect([what, (await call("GET", undefined, on)).body.editable]).toEqual([what, may]);
+      const r = await call("PUT", { language: "it", organization: "Ente di esempio" }, on);
+      expect([what, r.status, r.body.error?.details?.reason]).toEqual(may ? [what, 200, undefined] : [what, 403, "platform_operator"]);
+    }
+  });
+
   it("is refused when the platform operator runs the server, or another organization shares it", async () => {
     const platform = services({ PLATFORM_ADMIN_TOKEN: "platform-token-0123456789abcdefghijklmnop" });
     // Services start from DEFAULT_LANGUAGE; the server then reads the installation's (main.ts), as here.

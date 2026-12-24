@@ -5,6 +5,9 @@
  * (again after an interrupted run), never on a shared installation; the outcome reaches owners and admins by e-mail,
  * with versions and nothing of a log. The database part (routes, the host's commands) needs TEST_DATABASE_URL.
  */
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
@@ -317,6 +320,18 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     expect(both.filter(Boolean)).toHaveLength(1);
     expect(both.find(Boolean)).toMatchObject({ outcome: "failed", step: "interrupted" });
   });
+
+  it("is the operator's where the platform API is on, as the host's script is told: PLATFORM_API, and the platform token only while that is unset", async () => {
+    await sql`UPDATE instance_settings SET value = value || '{"enabled": true}' WHERE key = 'night-update'`;
+    const asked = (env: Record<string, string>) =>
+      spawnSync(process.execPath, [createRequire(import.meta.url).resolve("tsx/cli"), "src/cli/updates.ts", "due"], {
+        cwd: fileURLToPath(new URL("..", import.meta.url)),
+        encoding: "utf8",
+        env: { ...process.env, ...ALLOWED, DATABASE_URL: DB!, PLATFORM_API: "", PLATFORM_ADMIN_TOKEN: "", ...env },
+      }).stdout.trim();
+    expect(asked({ PLATFORM_API: "on" })).toBe("not due: shared");
+    expect(asked({ PLATFORM_API: "off", PLATFORM_ADMIN_TOKEN: "platform-token-0123456789abcdefghijklmnop" })).toMatch(/^not due: (?!shared)/);
+  }, 60_000);
 
   it("is the operator's on a shared installation", async () => {
     await createTenant(sql, "Seconda organizzazione");

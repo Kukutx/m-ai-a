@@ -8,6 +8,7 @@ import { NightUpdatePatch, UpdatesView } from "@m-ai-a/protocol";
 import type { Context, Hono } from "hono";
 import { forbidden } from "../../lib/errors.js";
 import { tenantMayChangeInstance } from "../../lib/instanceSettings.js";
+import { platformApiOn } from "../../platform/organization.js";
 import { hostAskedAt, readNightRun, readNightSetting, writeNightSetting } from "../../updates/night.js";
 import { availableUpdate, readUpdateCheck, updateCommand } from "../../updates/releases.js";
 import { actorName, route } from "../define.js";
@@ -15,7 +16,7 @@ import type { AppEnv, Services } from "../env.js";
 
 export function updatesRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
-  const platformApi = !!cfg.PLATFORM_ADMIN_TOKEN;
+  const platformApi = platformApiOn(cfg);
 
   async function view(c: Context<AppEnv>) {
     const shared = !(await tenantMayChangeInstance(sql, platformApi));
