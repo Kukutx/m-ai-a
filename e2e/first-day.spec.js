@@ -237,6 +237,7 @@ test("kept, the examples can be deleted from Settings, in both consoles", async 
   // On a phone the closed card says what there is.
   const { width, height } = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
+  await card.locator(".card-head").click();
   await expect(card.locator(".card-state")).toHaveText("1 widget, 1 assistente e 1 fonte");
   await page.setViewportSize({ width, height });
   // Deleted (here only, as above), the card says so where one is looking, and has the focus.
