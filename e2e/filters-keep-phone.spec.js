@@ -327,6 +327,23 @@ test("Back while the list of the words searched is still being read takes them b
       await page.waitForTimeout(900);
       expect(await asked(), view).toBe("");
       await expect(search, view).toHaveValue("");
+      // Back twice, to the list before the one on screen.
+      await search.click();
+      await page.keyboard.type("no");
+      await expect(shown(page)).toHaveAttribute("data-route", /[?&]q=no$/);
+      await expect(search, view).toBeFocused();
+      const longer = await held(page, "**/v1/admin/conversations?*");
+      await page.keyboard.type("body");
+      await longer.asked("q=nobody");
+      await page.goBack();
+      await expect.poll(asked, view).toBe("no");
+      await page.goBack();
+      await expect.poll(asked, view).toBe("");
+      await longer.release();
+      await page.waitForTimeout(900);
+      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      expect(await asked(), view).toBe("");
+      await expect(search, view).toHaveValue("");
     }
   } finally {
     await waiting.remove();
@@ -347,9 +364,11 @@ test("words of a search given up for a reply not sent yet stay in the Inbox's se
     await page.locator("dialog[open]").getByRole("button", { name: "Keep editing" }).click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`c=${waiting.id}$`));
+    await shown(page).evaluate((el) => (el.id = "before-the-reply"));
     await reply.press("Control+Enter");
+    // The page is drawn anew with the reply in it.
+    await expect(page.locator("#before-the-reply")).toHaveCount(0);
     await expect(reply).toHaveValue("");
-    await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
     await expect(search).toHaveValue("nobody");
   } finally {
     await waiting.remove();
