@@ -22,7 +22,7 @@ vi.mock("../src/platform/platformSession", () => ({
   usePlatformCan: () => (p: PlatformPermission) => perms.list.includes(p),
 }));
 const { ApiError } = await import("../src/session/api");
-const { CeilingDialog, DeleteDialog, LifecycleSection, Recoveries, StartRecoveryDialog, SuspendDialog } = await import("../src/platform/lifecycle");
+const { CeilingDialog, DeleteDialog, LifecycleSection, Recoveries, StartRecoveryDialog, SuspendDialog, UndeleteDialog } = await import("../src/platform/lifecycle");
 const { EnterDialog } = await import("../src/platform/management");
 const { forgetUsedCodes } = await import("../src/shell/codes");
 
@@ -108,6 +108,16 @@ describe("the steps a customer's state offers", () => {
     show(<LifecycleSection customer={suspended({ deletion })} />);
     await screen.findAllByText("State");
     expect(stepNames()).toEqual(["Cancel the deletion"]);
+  });
+
+  it("asks before cancelling a deletion, with «Close» to leave it as it is: «Cancel» would say either", async () => {
+    const deletion = { scheduledFor: "2026-12-08T09:00:00.000Z", requestedAt: NOW, requestedBy: "ops@example.test", reason: "Contract ended" };
+    const foot = () => [...screen.getByRole("dialog").querySelectorAll("[data-slot=dialog-footer] button")].map((b) => b.textContent);
+    show(<UndeleteDialog customer={suspended({ deletion })} onClose={() => {}} />);
+    expect(foot()).toEqual(["Close", "Cancel the deletion"]);
+    cleanup();
+    show(<SuspendDialog customer={customer()} onClose={() => {}} />);
+    expect(foot()).toEqual(["Cancel", "Suspend"]);
   });
 });
 

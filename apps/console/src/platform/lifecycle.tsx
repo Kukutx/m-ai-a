@@ -222,9 +222,10 @@ export function LifecycleSection({ customer: c }: { customer: Customer }) {
   );
 }
 
-/** A dialog's frame: its title and line, the form, and Cancel beside the step's own button. */
+/** A dialog's frame: its title and line, the form, and Cancel (or `leave`) beside the step's own button. */
 function StepFrame({
   id,
+  leave,
   title,
   description,
   onClose,
@@ -238,6 +239,8 @@ function StepFrame({
   onSubmit,
 }: {
   id: string;
+  /** The button that leaves things as they are, where the step itself cancels something: «Cancel» would say either. */
+  leave?: string;
   title: string;
   description: string;
   onClose: () => void;
@@ -277,7 +280,7 @@ function StepFrame({
         </form>
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={() => guard.leave(onClose)}>
-            {t("Cancel")}
+            {leave ?? t("Cancel")}
           </Button>
           <Button wrap type="submit" form={id} variant={destructive ? "destructive" : "default"} disabled={!ready || pending}>
             {pending ? <Spinner aria-hidden="true" /> : null}
@@ -414,7 +417,7 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
   );
 }
 
-function UndeleteDialog({ customer: c, onClose }: { customer: Customer; onClose: () => void }) {
+export function UndeleteDialog({ customer: c, onClose }: { customer: Customer; onClose: () => void }) {
   const { t, lang } = useI18n();
   const save = useStep(() => api<Customer>(path(c, "/deletion"), { method: "DELETE" }), onClose);
   return (
@@ -428,6 +431,7 @@ function UndeleteDialog({ customer: c, onClose }: { customer: Customer; onClose:
           : t("The customer stays suspended until you reactivate it.")
       }
       onClose={onClose}
+      leave={t("Close")}
       submit={t("Cancel the deletion")}
       ready
       pending={save.isPending}

@@ -24,7 +24,9 @@
 - The new console (preview): what stands under a table's row starts where a column of the table does, not a few pixels beside.
 - The new console (preview): while another period is read, Overview and Usage dim the figures shown, as Insights does, and on all three a small ring turns beside the period; on a phone the page no longer moves down and up.
 - The new console (preview): words are no longer cut by a hyphen in the provider's windows, nor, in the Italian texts, «e-mail» after its «e-».
-- The new console (preview), Widgets: who may use a widget is said on one line.
+- The new console (preview), Widgets: who may use a widget is said on one line, and leaves the addresses their room.
+- The new console (preview): two buttons side by side are as tall as each other, with their words on one line.
+- Provider's console and the recovery of an access: a window that asks whether to cancel something says **Close**, no longer **Cancel**, on the button that leaves things as they are.
 - Provider's console: cancelling a recovery is a button with an edge, in line with the words above it, and two windows that only ask for a yes lose an empty gap.
 
 ## Per i clienti
