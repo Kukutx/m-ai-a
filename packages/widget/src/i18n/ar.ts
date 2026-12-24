@@ -143,6 +143,7 @@ export default {
   handoffRequested: "تم إرسال الطلب",
   handoffWaiting: "في انتظار موظف",
   handoffWith: "المحادثة مع {name}",
+  personTeam: "شخص من الفريق",
   faqTitle: "الأسئلة الشائعة",
   servicesTitle: "الخدمات الإلكترونية",
   usefulLinks: "روابط مفيدة",

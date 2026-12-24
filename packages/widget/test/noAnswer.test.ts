@@ -786,6 +786,37 @@ describe("a request without an answer", () => {
     expect(opened).toBeLessThan(10);
   });
 
+  it("a person's stream cut as soon as it opened is opened again every 2.5 s at most, and brings what they write; one that lasted, at once (1.0.59)", async () => {
+    const c = newClient();
+    await c.canStart();
+    let opened = 0;
+    let lasts = 0;
+    let said = "";
+    vi.stubGlobal("fetch", async () => {
+      opened++;
+      const text = `id: ${"p".repeat(8)}\n\n${said}`;
+      said = "";
+      return new Response(new ReadableStream({ start: (s) => (s.enqueue(new TextEncoder().encode(text)), lasts ? void setTimeout(() => s.close(), lasts) : s.close()) }), { status: 200 });
+    });
+    const heard: string[] = [];
+    void c.followConversation("conv_1", (e) => heard.push(e.type), test.signal);
+    await after(60_000);
+    expect(opened).toBeGreaterThan(20);
+    expect(opened).toBeLessThan(27);
+    said = `data: ${JSON.stringify({ type: "message.created", data: {} })}\n\n`;
+    await after(3000);
+    expect(heard).toEqual(["message.created"]);
+    // One that lasted longer than that: opened again at once, as the server ends each after a few minutes.
+    lasts = 10_000;
+    await after(3000);
+    opened = 0;
+    await after(10_000);
+    expect(opened).toBe(1);
+    const before = opened;
+    await after(10_300);
+    expect(opened).toBe(before + 1);
+  });
+
   for (const s of [65, 90])
     it(`an answer's stream that takes ${s} s to open is read`, async () => {
       const c = newClient();

@@ -143,6 +143,7 @@ export default {
   handoffRequested: "リクエスト送信済み",
   handoffWaiting: "担当者を待っています",
   handoffWith: "{name} が対応しています",
+  personTeam: "チームの担当者",
   faqTitle: "よくある質問",
   servicesTitle: "オンラインサービス",
   usefulLinks: "便利なリンク",

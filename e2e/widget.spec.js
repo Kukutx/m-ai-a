@@ -289,7 +289,7 @@ test("shows a person taking over while the chat is open, with no request and no 
   const id = await page.evaluate((w) => localStorage.getItem(`m-ai-a:${w}:conversation`), widgetId);
   const headers = { authorization: `Bearer ${adminKey}` };
   expect((await request.post(`/v1/admin/conversations/${id}/assign`, { headers, data: { displayName: "Maria Rossi" } })).status()).toBe(200);
-  await expect(page.locator(".ga-subtitle")).toHaveText("You're talking to Maria Rossi");
+  await expect(page.locator(".ga-title h2").first()).toHaveText("You're talking to Maria Rossi");
   await expect(page.locator(".ga-system").last()).toHaveText("Maria Rossi joined the conversation");
   expect((await request.post(`/v1/admin/conversations/${id}/reply`, { headers, data: { content: "Hello, I can help with that." } })).status()).toBe(201);
   await expect(page.locator(".ga-msg-assistant").last()).toContainText("Hello, I can help with that.");

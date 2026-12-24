@@ -58,6 +58,8 @@ export class MessageView {
   private atEnd = true;
   /** An answer stopped being followed with its end still below: the visitor reads it from its start, without scrolling (1.0.58). */
   private reading = false;
+  /** Where the scroll to the end under way ends (1.0.59); 0: none. */
+  goal = 0;
   /** Where the conversation was at its last scroll. */
   private lastTop = 0;
   /** Messages that came while the visitor read further up and are still below (1.0.58). */
@@ -76,6 +78,7 @@ export class MessageView {
     // Scrolling up while an answer streams stops the auto-scroll.
     const stopFollowing = () => {
       this.following = false;
+      this.goal = 0;
       // At the very top nothing scrolls any more: what came before, if it could not be read as the top came near.
       if (body.scrollTop < 1 && d.nav.view === "chat") void d.chat.older();
     };
@@ -91,6 +94,7 @@ export class MessageView {
         const top = body.scrollTop;
         const up = top < this.lastTop - 1;
         this.lastTop = top;
+        if (up || top >= Math.min(this.goal, body.scrollHeight - body.clientHeight) - 1) this.goal = 0;
         const near = this.nearBottom();
         if (near) this.ended();
         else if (up) this.atEnd = false;
@@ -132,10 +136,14 @@ export class MessageView {
     });
   }
 
-  /** The view may be shorter (see the constructor): called too by what makes it so, before anything measures how much is below. */
+  /**
+   * The view may be shorter (see the constructor): called too by what makes it so, before anything measures how much is
+   * below. Whatever its new height, a message that comes with the change is at the end at once (1.0.59): one step.
+   */
   resized() {
     const { body, high } = this;
     this.high = body.clientHeight;
+    if (this.high !== high) this.gone();
     if (this.high < high && body.scrollHeight - body.scrollTop - high <= 1) scrollAt(body, body.scrollHeight);
   }
 
@@ -269,8 +277,8 @@ export class MessageView {
     if (b.clientHeight) this.news = this.news.filter((el) => b.scrollHeight - end > 2 && this.top(el) > end - 60);
   }
 
-  /** Something of the conversation went: until the next frame, its end is reached without the smooth scrolling (see `cut`). */
-  private gone() {
+  /** Something of the conversation went, the view has another height, or a person came or left: until the next frame, its end is reached without the smooth scrolling (see `cut`). */
+  gone() {
     this.cut = true;
     requestAnimationFrame(() => (this.cut = false));
   }
@@ -399,7 +407,14 @@ export class MessageView {
       target = question;
       this.following = false;
     }
-    if (target > b.scrollTop) b.scrollTo({ top: target, behavior: "instant" as ScrollBehavior });
+    this.go(target);
+  }
+
+  /** Down to `top` at once. */
+  private go(top: number) {
+    if (top <= this.body.scrollTop) return;
+    this.goal = 0;
+    this.body.scrollTo({ top, behavior: "instant" as ScrollBehavior });
   }
 
   /** Where an element in the conversation starts, as a scroll position with a little room above it. */
@@ -418,7 +433,7 @@ export class MessageView {
     if (!card) return;
     // A card of its own (the person button's, nobody available) from the same start as scrollToEnd's.
     const target = Math.min(b.scrollHeight - b.clientHeight, this.top(card), this.cardTop());
-    if (target > b.scrollTop) b.scrollTo({ top: target, behavior: "instant" as ScrollBehavior });
+    this.go(target);
   }
 
   private nearBottom(): boolean {
@@ -433,8 +448,12 @@ export class MessageView {
   private scrollToEnd(atOnce?: boolean) {
     const b = this.body;
     const top = Math.min(b.scrollHeight, this.cardTop());
+    this.goal = 0;
     if (atOnce || this.cut) scrollAt(b, top);
-    else b.scrollTop = top;
+    else {
+      this.goal = Math.min(top, b.scrollHeight - b.clientHeight);
+      b.scrollTop = top;
+    }
     this.ended();
     this.news = [];
   }

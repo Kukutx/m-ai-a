@@ -437,7 +437,11 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // italic's, one sign inside the other, a table right under a line of text.
 // Loader gzip 9 KB (2026-12-24, 1.0.59; measured 9,170 B with the hash, 58 B more): the settings asked again when the
 // server did not answer (a restart), so the button comes by itself.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 9 * 1024, app: 314 * 1024, look: 27.5 * 1024 };
+// App 315 KB (2026-12-24, 1.0.59; measured 322,537 B): while a person answers the header's title is them, and their
+// joining, the close and the next message each change in one step.
+// App 316 KB (2026-12-24, 1.0.59; measured 322,602 B): a person's stream that is cut as soon as it opens is opened again after
+// 2.5 seconds, not ten times a second.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 9 * 1024, app: 316 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

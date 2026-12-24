@@ -233,7 +233,7 @@ test("within the hours with nobody online: the card says so, the office's contac
     // is there, at no set time); the input invites the visitor to say what they need.
     await expect(panel.locator(".ga-wait-text")).toHaveText("Richiesta lasciata al team");
     await expect(panel.locator(".ga-wait-more")).toBeHidden();
-    await expect(panel.locator(".ga-input")).toHaveAttribute("placeholder", "Descrivere qui la richiesta…");
+    await expect(panel.locator(".ga-input")).toHaveAttribute("placeholder", "Descrivere la richiesta…");
     await expect(panel.locator(".ga-wait")).not.toContainText("In attesa di un operatore");
     const conv = await w.admin("GET", `/conversations/${await w.conversation(page)}`);
     expect([conv.handoffExpiresAt, conv.waitingSince === null]).toEqual([null, false]);

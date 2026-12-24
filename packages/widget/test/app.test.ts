@@ -1298,7 +1298,7 @@ describe("views", () => {
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
     await until(() => input.placeholder === "Scrivi un messaggio…");
     expect(input.getAttribute("aria-label")).toBe("Scrivi un messaggio…");
-    expect(w.$(".ga-subtitle")!.textContent).toBe("Risponde Ufficio Relazioni con il Pubblico");
+    expect(w.$(".ga-title h2")!.textContent).toBe("Risponde Ufficio Relazioni con il Pubblico");
   });
 
   it("Help tab: an older load that fails late shows no error in the newer view", async () => {
@@ -2325,7 +2325,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     expect(w.$(".ga-subtitle")!.hidden).toBe(true);
     // The team takes it over in the inbox and writes.
     follows[0]!.push(takeover(8) + frame(9, "message.created", { message: reply }));
-    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-title h2")!.textContent === joined);
     await until(() => w.$$(".ga-msg-assistant").some((m) => m.textContent!.includes("Buongiorno, sono Maria.")));
     expect(w.$$(".ga-system").map((n) => n.textContent)).toContain(IT.agentJoined.replace("{name}", "Maria Rossi"));
     expect(w.$<HTMLTextAreaElement>(".ga-input")!.placeholder).toBe(IT.messagePerson);
@@ -2338,7 +2338,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     await until(() => w.$(".ga-msg-user") && follows.length === 1);
     expect(w.$(".ga-full")).not.toBeNull();
     follows[0]!.push(takeover(8) + frame(9, "message.created", { message: reply }));
-    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-title h2")!.textContent === joined);
     await until(() => w.$(".ga-full") === null);
     // Handed back to the assistant: the notice again.
     follows[0]!.push(
@@ -2462,7 +2462,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     w.handle.open();
     await until(() => follows.length === 2);
     expect(follows[1]!.from).toBe("7");
-    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-title h2")!.textContent === joined);
     // A person answers now: followed with the chat closed too (the badge for their replies).
     w.handle.close();
     expect(follows[1]!.signal.aborted).toBe(false);
@@ -2484,7 +2484,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
       hidden(false);
       await until(() => follows.length === 2);
       expect(follows[1]!.from).toBe("7");
-      await until(() => w.$(".ga-subtitle")!.textContent === joined);
+      await until(() => w.$(".ga-title h2")!.textContent === joined);
     } finally {
       delete (document as { hidden?: boolean }).hidden;
     }
@@ -2667,7 +2667,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     await until(() => w.$(".ga-msg-user") && follows.length === 1);
     expect(name()).toEqual(tagged);
     follows[0]!.push(takeover(8));
-    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-title h2")!.textContent === joined);
     expect(name()).toEqual([undefined, ""]);
     follows[0]!.push(handBack(9));
     await until(() => w.$(".ga-title h2")!.dataset.ai);
@@ -2818,7 +2818,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     const question = w.$(".ga-msg-user");
     // A person takes the conversation over and hands it back: the settings are read again then (see readPaused).
     follows[0]!.push(takeover(8));
-    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-title h2")!.textContent === joined);
     follows[0]!.push(handBack(9));
     await until(() => reads === 2);
     // The line's setting lives on the host alone (what is drawn is the same in both): it follows at once.
@@ -2943,7 +2943,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     await tick();
     expect(w.$("#ga-paused-text")).toBeNull();
     expect(w.$(".ga-footer")!.hidden).toBe(false);
-    expect(w.$(".ga-subtitle")!.textContent).toBe(joined);
+    expect(w.$(".ga-title h2")!.textContent).toBe(joined);
     // Opened again a day later, nothing new meanwhile (the request kept in the browser has expired): still theirs.
     w.handle.close();
     const now = Date.now.bind(Date);
@@ -5930,7 +5930,7 @@ describe("files picked (1.0.50)", () => {
           ...w.$$(".ga-tray-item").filter(shown).map(() => "picture"),
           ...(/foto|Ecco/.test(w.$(".ga-sr[aria-live]")?.textContent ?? "") ? ["read out"] : []),
           // Who answers in it: the conversation's, as nothing of it shows until Continue.
-          ...(shown(w.$(".ga-subtitle")) && w.$(".ga-subtitle")!.textContent!.includes("Maria Rossi") ? ["subtitle"] : []),
+          ...(w.$(".ga-title h2")!.textContent!.includes("Maria Rossi") ? ["title"] : []),
         ];
       };
       const { w } = await heldWithPicture({
