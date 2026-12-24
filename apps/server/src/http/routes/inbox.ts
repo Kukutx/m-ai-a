@@ -11,12 +11,12 @@
  * Visitors never see an API key's label (see operatorName).
  */
 import type { Context, Hono } from "hono";
-import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, Colleague, DraftQuery, ErrorCode, Message, ReleaseRequest, TeamEvent, TransferInput, type Conversation, type ConversationEvent } from "@m-ai-a/protocol";
+import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, Colleague, DraftQuery, ErrorCode, Message, ReleaseRequest, TeamEvent, TransferInput, type ConversationEvent } from "@m-ai-a/protocol";
 import { z } from "zod";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
 import { adminGetConversation, ANSWER, assignmentOf, channelProvider, getAssistant, handoffEnded, insertMessage, mentionedColumn, requestColumns, teamColumn, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, WAIT_KEPT, waitExpiry, type ConversationRow, type RequestColumns } from "../../db/store.js";
-import { endWait } from "../../runs/handoffWaits.js";
+import { endWait, tellMove } from "../../runs/handoffWaits.js";
 import type { StoredConversationEvent } from "../../runs/events.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { movedAway, operatorName } from "../../runs/handoff.js";
@@ -141,10 +141,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     }
   }
 
-  async function announce(row: ConversationRow, moved?: Partial<NonNullable<Conversation["handoffTransfer"]>> | null): Promise<void> {
-    const conversation = toConversation(row);
-    if (moved && conversation.handoffTransfer) Object.assign(conversation.handoffTransfer, moved);
-    await s.bus.appendConversation(row.id, "conversation.updated", { conversation });
+  async function announce(row: ConversationRow): Promise<void> {
+    await s.bus.appendConversation(row.id, "conversation.updated", { conversation: toConversation(row) });
   }
 
   /** Take over the locked conversation (409 when someone else handles it, unless `force`). */
@@ -332,7 +330,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           WHERE m.conversation_id = ${conv.id} AND m.role = 'assistant'
             AND (a.author_id = ${actor.id} OR (a.message_id IS NULL AND m.author_name = ${name})) LIMIT 1`).length > 0;
         const row = await takeOver(tx, actor, conv, name, body.force);
-        // A new person on the conversation says hello as themselves (never under the team's name: "I'm Support team"
+        // A new person on the conversation says hello as themselves (never under the team's name: "I'm Operator"
         // says nothing); taking it over again changes nothing for the visitor. A person on a channel reads the channel's
         // own line instead, which goes out only with a reply when their reply window is closed: no second hello.
         const text = fresh && own && !known && !threadOfSubject(conv.subject_id) ? await greetingFor(tx, row, name) : null;
@@ -528,7 +526,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       if (conv.mode === "human") await stopRuns(row.id);
       // The visitor reads that it was passed on, and that the wait has no limit now; while nobody of the new group can
       // answer, also that and when someone is back, with its contacts (the widget's leave-a-contact form follows them).
-      await announce(row, await movedAway(sql, row, team));
+      await tellMove(s, row, await movedAway(sql, row, team));
       // The new group's members are alerted, as for a new request (not the one who moved it); not once it is taken meanwhile.
       // Its administrators too if nobody takes it in time.
       await queueOperatorAlert(sql, row, "request", s.log, { entry: assignmentOf(row), except: actor.id });

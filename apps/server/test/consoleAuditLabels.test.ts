@@ -3,6 +3,7 @@
  * The audit log names every action in words: each action the server can write (from every admin route through
  * auditAction(), and those its sign-in, platform and sync code write themselves) has a label in the console's
  * Registro, so no raw code such as `saved-replies.create` reaches a person. One it does not know reads «Other change».
+ * The new console's platform log (apps/console/src/platform/logWords.ts) keeps the same actions and is held to the same.
  * No database: the routes are read from the app as built.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -15,11 +16,14 @@ import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 
+let platformLog: { knownLogAction: (a: string) => boolean };
 let view: { knownAction: (a: string) => boolean; actionLabel: (a: string) => string };
 
 beforeAll(async () => {
   localStorage.setItem("m-ai-a-admin-lang", "en");
   view = await import("../static/admin/lib/auditLabels.js");
+  // By its address: another package's source, outside this one's types.
+  platformLog = await import(/* @vite-ignore */ join(import.meta.dirname, "..", "..", "console", "src", "platform", "logWords.ts"));
 });
 
 /** Every action the audit middleware writes for the app's admin routes. */
@@ -79,6 +83,7 @@ describe("audit log labels", () => {
   it("names every action the server can write", async () => {
     const all = [...new Set([...(await routeActions()), ...writtenActions()])].sort();
     expect(all.filter((a) => !view.knownAction(a)), "actions shown as «Other change»").toEqual([]);
+    expect(all.filter((a) => !platformLog.knownLogAction(a)), "actions the new console's platform log shows as «Other change»").toEqual([]);
   });
 
   it("never shows a code: an unknown action is «Other change»", () => {

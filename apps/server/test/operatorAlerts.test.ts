@@ -76,6 +76,7 @@ describe("operator alerts: where they may go and what they say", () => {
   it("names who runs the server: the setting, else its https address, else the mail sender", () => {
     const base = { WEB_PUSH: true, WEB_PUSH_PUBLIC_KEY: undefined, WEB_PUSH_PRIVATE_KEY: undefined, WEB_PUSH_SUBJECT: undefined, MAIL_FROM: undefined } as const;
     expect(pushSubject({ ...base, PUBLIC_BASE_URL: "https://assist.example.org/base" })).toBe("https://assist.example.org");
+    expect(pushSubject({ ...base, PUBLIC_BASE_URL: "HTTPS://Assist.example.org" })).toBe("https://assist.example.org");
     expect(pushSubject({ ...base, PUBLIC_BASE_URL: "http://localhost:8787", MAIL_FROM: "Console <no-reply@example.org>" })).toBe("mailto:no-reply@example.org");
     expect(pushSubject({ ...base, PUBLIC_BASE_URL: "http://localhost:8787", WEB_PUSH_SUBJECT: "mailto:ops@example.org" })).toBe("mailto:ops@example.org");
   });

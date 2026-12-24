@@ -12,7 +12,8 @@
  *   views/paused.ts                     paused screen (the widget is paused)
  */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
-import { ApiError, Client, notTheirs } from "./client.js";
+import { last } from "./compat.js";
+import { Client, errIs, notTheirs } from "./client.js";
 import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
 import { availability, handoffTexts } from "./chat/human.js";
@@ -170,7 +171,13 @@ class App {
   private toLatest!: HTMLButtonElement;
   private latestFrame = 0;
   private titleText!: HTMLHeadingElement;
+  /** The title of the view on screen: the assistant's name, or the view's own. */
+  private heading = "";
+  /** The person who answers, while the header is theirs (1.0.59); else empty. */
+  private who = "";
   private titleSub!: HTMLDivElement;
+  /** The name and the line under it. */
+  private titleArea!: HTMLDivElement;
   private aiDesc!: HTMLSpanElement;
   private subtitle!: HTMLParagraphElement;
   /** This open hides the conversation until it has decided whether to ask first (decide). */
@@ -209,8 +216,9 @@ class App {
   private set previous(id: string | null) {
     this.client.previous = id;
   }
-  /** The announcement about to be read out (announce). */
+  /** The announcement about to be read out (announce), and its words. */
   private announcing = 0;
+  private saying: (string | Node)[] = [];
   /** Other tabs of this browser: whether one has a conversation open on screen (resumeGate, 1.0.50). */
   private tabs: TabProbe | null = null;
   /** Each open's question to the other tabs; a close or a later open makes an earlier one's answer moot. */
@@ -452,16 +460,19 @@ class App {
       },
       busy: () => this.composer.syncSendButton(),
       follow: (itself) => this.list.follow(itself),
+      atEnd: () => this.built && !this.list.away,
       earlier: (n) => this.built && this.list.earlier(n),
       restore: (text) => this.composer.restore(text),
       sendDraft: () => this.composer.sendDraft(),
       putBack: (text) => this.composer.putBack(text),
-      announce: (text) => this.announce(text),
+      announce: (text, after) => this.announce(text, after),
       banner: (text) => this.showBanner(text),
       syncHandoff: () => this.syncHandoff(),
       asks: (id) => this.tabs?.asks(id),
       modeChanged: () => {
         if (!this.built) return;
+        // What is said of it is there at once, also where nothing else changes its height (1.0.59).
+        this.list.gone();
         this.composer.syncPlaceholder();
         this.composer.syncNotice();
         this.syncHandoff();
@@ -478,8 +489,8 @@ class App {
       signIn: () => this.showSignIn(),
       paused: (keep) => this.pausedByServer(keep),
       // Unreadable now: as the settings last said. The view follows what they say.
-      readPaused: () =>
-        this.freshSettings().then(() => {
+      readPaused: (read = this.freshSettings()) =>
+        read.then(() => {
           this.syncPaused();
           // The paused text with the focus (moved there from the input it replaced) is read as such: not again.
           return this.raw?.paused ? (this.nav.view === "paused" && this.ctx.root.activeElement?.id !== "ga-paused-text" ? this.pausedText() : "") : null;
@@ -487,6 +498,7 @@ class App {
       pausedOnScreen: () => this.nav.view === "paused",
       taken: () => {
         if (this.raw?.paused && this.raw.paused === this.assumedPause) this.raw = { ...this.raw, paused: null };
+        this.tabs?.adds(this.chat.conversationId);
       },
       ackNeeded: () => this.built && this.ack.needed(),
       ackGiven: (version, days) => this.built && this.ack.given(version, days),
@@ -1044,6 +1056,8 @@ class App {
       client.key("tabs"),
       () => (this.opened && !this.deciding && nav.view === "chat" && chat.messages.length > 0 && !chat.isHeld ? chat.conversationId : null),
       (id) => chat.human.heard(id),
+      // Side by side with this one; hidden, it reads once it is shown (onVisibility).
+      () => document.hidden || void chat.catchUp(),
     );
     // First, so the theme's sheets override its defaults. Constructed stylesheets also work under a strict CSP.
     setStyle(ctx.root, "base", STYLES, true);
@@ -1151,7 +1165,7 @@ class App {
         "div",
         { class: "ga-header" },
         this.backBtn,
-        h("div", { class: "ga-title" }, this.avatar, h("div", { class: "ga-title-text" }, title, this.titleSub, this.aiDesc)),
+        h("div", { class: "ga-title" }, this.avatar, h("div", { class: "ga-title-box" }, (this.titleArea = h("div", { class: "ga-title-text" }, title, this.titleSub, this.aiDesc)))),
         this.handoffBtn,
         h("div", { class: "ga-menu-wrap" }, this.menuBtn, this.menu),
         this.expandBtn,
@@ -1503,8 +1517,7 @@ class App {
     const o = this.ctx.options;
     const position = o.position ?? cfg?.theme.position ?? "bottom-right";
     this.panel.classList.toggle("ga-left", position === "bottom-left");
-    this.titleText.textContent = cfg?.assistant.name ?? "";
-    this.drawAvatar(resolveLook(o, cfg?.theme), cfg?.theme.headerIconUrl);
+    this.drawAvatar();
     this.syncLauncher();
     this.composer.configure();
     this.panel.lang = env.lang;
@@ -1544,11 +1557,14 @@ class App {
 
   /**
    * The header's picture: its own image (`headerIconUrl`, 1.0.49) when set, else the button's (`look`). An image that
-   * cannot be loaded leaves the next one: the button's image, then its built-in icon on the coloured tile.
+   * cannot be loaded leaves the next one: the button's image, then its built-in icon on the coloured tile. While a person
+   * answers (1.0.59) a person's icon on that tile, whatever the picture: it may be the assistant's face or a mascot, and
+   * nothing says which, so none stands beside a person's name.
    */
-  private drawAvatar(look: Look, header?: string | null) {
-    const own = themeImage(header, this.ctx.options.apiBase, "ga-look-img", 34, () => this.drawAvatar(look));
-    const image = !!own || safeImageUrl(look.iconUrl, look.apiBase) !== null;
+  private drawAvatar(look = resolveLook(this.ctx.options, this.env.cfg?.theme), header = this.env.cfg?.theme.headerIconUrl) {
+    const { who } = this;
+    const own = who ? null : themeImage(header, this.ctx.options.apiBase, "ga-look-img", 34, () => this.drawAvatar(look, null));
+    const image = !!own || (!who && safeImageUrl(look.iconUrl, look.apiBase) !== null);
     this.avatar.classList.toggle("ga-avatar-img", image);
     this.avatar.classList.toggle("ga-avatar-own", !!own);
     // An image that cannot be loaded: the built-in icon on the coloured tile instead.
@@ -1556,7 +1572,7 @@ class App {
       this.avatar.classList.remove("ga-avatar-img");
       this.avatar.replaceChildren(lookIcon({ icon: look.icon }, 18));
     };
-    this.avatar.replaceChildren(own ?? lookIcon(look, image ? 28 : 18, builtIn));
+    this.avatar.replaceChildren(own ?? (who ? h("span", { class: "ga-look-icon", html: I.person }) : lookIcon(look, image ? 28 : 18, builtIn)));
   }
 
   private applyTheme() {
@@ -1619,7 +1635,12 @@ class App {
     if (shown()) this.teamTimer = setTimeout(() => void (shown() && this.freshSettings().then(() => this.syncHandoff())), now ? 0 : 60500 - (this.client.now() % 60e3));
   }
 
-  /** Handoff button and header subtitle: waiting for a person, a person answering, or the configured subtitle. */
+  /** The focus of a control that goes: on to the input, or on touch screens (a keyboard would open) and without one to the conversation. */
+  private moveOn() {
+    (this.mediaCoarse?.matches || this.composer.footer.hidden ? this.body : this.composer.input).focus({ preventScroll: true });
+  }
+
+  /** Handoff button, header title and subtitle: waiting for a person, a person answering, or the configured subtitle. */
   private syncHandoff() {
     if (!this.built) return;
     const { human } = this.chat;
@@ -1646,6 +1667,8 @@ class App {
     this.syncSubtitle();
     this.syncWait();
     this.composer.syncPlaceholder();
+    // Of the conversation read to its end, the end stays in view beside the strip that came.
+    this.list.resized();
     this.syncEnd();
   }
 
@@ -1662,10 +1685,9 @@ class App {
     if (since === null) {
       clearInterval(this.waitTick);
       this.waitTick = 0;
-      // The cancel button had the focus: it goes to the input, or the conversation on touch screens.
       const had = !this.waitBar.hidden && this.ctx.root.activeElement === this.cancelBtn;
       this.waitBar.hidden = true;
-      if (had) (this.mediaCoarse?.matches || this.composer.footer.hidden ? this.body : this.composer.input).focus({ preventScroll: true });
+      if (had) this.moveOn();
       return;
     }
     const minutes = Math.max(0, Math.floor((this.client.now() - since) / 60_000));
@@ -1717,6 +1739,10 @@ class App {
     return human.pending && human.mode !== "human" && !human.contactGiven && (v === "chat" || v === "paused") ? human.waitingSince : null;
   }
 
+  /**
+   * The header's title, the line under it and the handoff button. While a person answers (1.0.59) the title is that
+   * person, with a line that says so where there is room, and the button, of no use then, leaves its room to the name.
+   */
   private syncSubtitle() {
     const { env } = this;
     const { human } = this.chat;
@@ -1724,36 +1750,58 @@ class App {
     const [t, l] = env.in(human.lang);
     const v = this.nav.view;
     const main = v === "chat" || v === "home" || v === "signin" || v === "paused";
-    // Waiting: said once, by the strip where it shows. Nothing of a conversation the open may ask about (decide), as
-    // nothing of one held behind the question.
-    const status = this.veiled
-      ? null
-      : human.mode === "human" && human.agentName
-        ? t.handoffWith.replace("{name}", human.agentName)
-        : human.open && this.waitShown() === null
-          ? human.left
-            ? // Short enough for the header on a phone with large text, in every language (1.0.54).
-              t.handoffRequested
-            : t.handoffWaiting
-          : null;
+    // Nothing of a conversation the open may ask about (decide), as nothing of one held behind the question.
+    const person = !this.veiled && human.mode === "human";
+    const who = (main && person && human.agentName) || "";
+    // Waiting: said once, by the strip where it shows. Short enough for the header on a phone with large text, in every
+    // language (1.0.54).
+    const status = main && !this.veiled && human.pending && !person && this.waitShown() === null ? (human.left ? t.handoffRequested : t.handoffWaiting) : "";
     const theme = env.cfg?.theme;
-    const text = main ? (status ?? theme?.subtitle?.trim() ?? "") : "";
+    const own = (main && theme?.subtitle?.trim()) || "";
     // The AI notice off (theme.aiNotice, 1.0.56): the AI tag in view at the assistant's name, wherever the header has that
     // name (drawn by styles/panel.ts), but not while a person answers; its meaning on hover, as on the answers' tag. What
     // is read out is that meaning (aiDesc), with the tag as without it.
     const name = this.titleText;
-    const tag = main && human.mode !== "human" && theme?.aiNotice === "off";
+    const area = this.titleArea;
+    name.textContent = this.heading;
+    name.lang = who ? l : env.lang;
+    const noticeOff = main && theme?.aiNotice === "off";
+    const tag = noticeOff && human.mode !== "human";
     if (tag) name.dataset.ai = env.t.aiTag;
     else delete name.dataset.ai;
-    name.parentElement!.title = tag ? env.t.aiAssistant : "";
+    area.title = tag ? env.t.aiAssistant : "";
     // In a right-to-left chat the name is written in its own direction, and so the gap after its tag.
     name.dir = this.panel.dir === "rtl" ? "auto" : "";
     // A name of more than one line in a narrow header: with the tag it is a step smaller, so it stays as whole as without.
-    name.classList.toggle("ga-long", name.textContent!.length > 24);
-    this.subtitle.lang = status ? l : env.lang;
-    this.subtitle.textContent = text;
-    this.subtitle.hidden = !text;
-    this.titleSub.hidden = !text;
+    name.classList.toggle("ga-long", this.heading.length > 24);
+    const sub = this.subtitle;
+    const asked = !!(who || status);
+    sub.lang = asked ? l : env.lang;
+    sub.textContent = who ? t.personTeam : status || own;
+    sub.hidden = this.titleSub.hidden = !sub.textContent;
+    const offered = (v === "chat" || v === "home") && !!env.cfg?.handoff?.enabled;
+    // The header is as high as without a person or a status: the assistant's name and the line it has then hold the room,
+    // not seen, as wide as beside the button.
+    area.nextSibling?.remove();
+    area.classList.toggle("ga-by", !!who);
+    if (area.classList.toggle("ga-asked", asked)) {
+      const idle = name.cloneNode(true) as HTMLElement;
+      if (noticeOff) idle.dataset.ai = env.t.aiTag;
+      area.after(h("div", { class: `ga-title-text ga-idle${who && offered ? " ga-beside" : ""}`, "aria-hidden": "true" }, idle, own && h("div", { class: "ga-title-sub" }, h("p", { class: "ga-subtitle", text: own }))));
+    }
+    if (who) {
+      // The name alone is seen, the whole sentence read. A last word of a letter or two stays with the one before it.
+      const [before, after = ""] = t.handoffWith.split("{name}");
+      name.replaceChildren(h("span", { class: "ga-sr", text: before }), who.trim().replace(/\s(?=\S{1,2}$)/, "\u00a0"), h("span", { class: "ga-sr", text: after }));
+    }
+    if (!who !== !this.who) {
+      this.who = who;
+      this.drawAvatar();
+    }
+    const b = this.handoffBtn;
+    const had = person && !b.hidden && this.ctx.root.activeElement === b;
+    b.hidden = !offered || person;
+    if (had) this.moveOn();
   }
 
   // ---------------------------------------------------------------- views
@@ -1770,7 +1818,8 @@ class App {
       this.latestFrame = 0;
       if (!this.toLatest.isConnected) return; // removed from the page meanwhile
       const b = this.body;
-      const below = b.scrollHeight - b.scrollTop - b.clientHeight;
+      // On its way to the end by itself, it counts as there (1.0.59): the button would flash over what just came.
+      const below = b.scrollHeight - Math.max(b.scrollTop, this.list.goal) - b.clientHeight;
       this.panel.classList.toggle("ga-below", below > 2);
       // New messages while the visitor reads further up (1.0.58): how many, in words. Else the arrow alone, named.
       const n = this.list.unread;
@@ -1819,13 +1868,12 @@ class App {
     // History and Help: no request for a person there (Help's articles too), and no wider panel in their lists (unless
     // it is wider: its way back, also while it has the focus), so their titles have the room.
     const list = v === "history" || v === "help";
-    this.handoffBtn.hidden = gate || list || v === "article" || !env.cfg?.handoff?.enabled;
     if (!this.ctx.options.inline) this.expandBtn.hidden = list && !this.expanded && this.ctx.root.activeElement !== this.expandBtn;
     this.menuBtn.hidden = !this.menuItems().length;
     if (this.menuBtn.hidden) this.closeMenu(false);
     const t = env.t;
     // History, help and articles have their own titles; the chat and Home show the assistant's name.
-    this.titleText.textContent =
+    this.heading =
       v === "history"
         ? tabs
           ? t.tabMessages
@@ -1985,15 +2033,16 @@ class App {
     // Held behind the question whether to continue (1.0.50): the question, until the visitor chooses.
     if (this.chat.isHeld) this.drawResume(false);
     else this.list.render();
-    this.syncEnd();
+    this.syncEnd(true);
   }
 
   /**
    * «Nuova conversazione» under a conversation that is over (1.0.55, views/end.ts): not while an answer is written or
    * waited for, a person handles it or was asked for, or this open decides whether to ask first; at the time an answer
-   * left alone counts as over, looked at again then.
+   * left alone counts as over, looked at again then. Under the notice that the team closed the request it comes into view with it
+   * (1.0.59), for who is at the end; `drawn`: the conversation was drawn anew, at its end at once.
    */
-  private syncEnd() {
+  private syncEnd(drawn?: boolean) {
     clearTimeout(this.endTimer);
     if (!this.built) return;
     const { chat, body } = this;
@@ -2014,7 +2063,10 @@ class App {
     const label = row?.querySelector(".ga-end-btn > span");
     if (label) label.textContent = this.env.t.newChat;
     // Last in the conversation, also when something came under it (a notice).
-    if (row !== body.lastElementChild) body.appendChild(row ?? endRow(this.env.t, () => this.newChat()));
+    if (row !== body.lastElementChild) {
+      body.appendChild(row ?? endRow(this.env.t, () => this.newChat()));
+      if (last!.resolved) this.list.keepEnd(drawn);
+    }
   }
 
   private showChat() {
@@ -2343,6 +2395,7 @@ class App {
     }
     // The last answer read out stays in the live region's text: it goes too, also one about to be read out.
     clearTimeout(this.announcing);
+    this.saying = [];
     this.live.textContent = "";
     nav.view = "chat";
     this.chrome();
@@ -2424,11 +2477,11 @@ class App {
       return await this.chat.human.request(offer, team, quiet);
     } catch (err) {
       // Paused, and no conversation to ask in yet (the server takes a request in one already started).
-      if (err instanceof ApiError && err.code === "widget_paused") this.pausedByServer();
+      if (errIs(err, "widget_paused")) this.pausedByServer();
       // Asked in another tab meanwhile: nothing to try again.
       else if (!this.chat.ackRefused(err) && !this.chat.human.pending) {
         const t = this.env.t;
-        const limited = err instanceof ApiError && err.code === "rate_limited";
+        const limited = errIs(err, "rate_limited");
         this.failed = this.showBanner(limited ? t.handoffLimited : t.handoffFailed);
         // Past the limits (up to an hour): the contact page the site set, when it set one.
         const href = limited && this.env.cfg?.handoff?.url ? webUrl(this.env.cfg.handoff.url) : null;
@@ -2519,10 +2572,18 @@ class App {
     this.keepCardGone();
   }
 
-  private announce(text: string | Part[]) {
+  /** In the place of what is about to be read out; `after`: after it, as a sentence of its own. */
+  private announce(text: string | Part[], after?: boolean) {
+    const said = typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` }));
+    const before = after ? this.saying : [];
+    const tail = last(before);
+    this.saying = tail ? [...before, /[.!?\u2026\u3002\uff01\uff1f\u061f]\s*$/.test(typeof tail === "string" ? tail : tail.textContent!) ? " " : ". ", ...said] : said;
     this.live.textContent = "";
     clearTimeout(this.announcing);
-    this.announcing = window.setTimeout(() => this.live.replaceChildren(...(typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` })))), 50);
+    this.announcing = window.setTimeout(() => {
+      this.live.replaceChildren(...this.saying);
+      this.saying = [];
+    }, 50);
   }
 }
 

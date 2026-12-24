@@ -6,6 +6,9 @@
  * survives a reload and ends as every other session; an operator who signs in to the classic console is taken into the new
  * one with that sign-in, and nobody else is; and an operator and a support session use the new console.
  */
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PlatformRole } from "@m-ai-a/protocol";
 import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -276,7 +279,7 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     expect((await call(owner.token, "GET", "/v1/admin/me", {})).body).toMatchObject({ type: "user", tenantId: t.tenantId });
   });
 
-  it("ends the session of the cookie the browser had, the support sessions opened from it included", async () => {
+  it("ends the session of the cookie the browser had, and the customers' consoles opened from it go on for the same operator", async () => {
     const { who, tab } = await signedIn();
     const customer = await createTenant(t.sql, "Customer with a tab open");
     await t.sql`UPDATE tenants SET management = 'managed' WHERE id = ${customer}`;
@@ -288,8 +291,12 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     expect(r.status).toBe(200);
     expect(await cookieSessionsOf(who.id)).toHaveLength(1);
     const now = cookieOf(r)!;
-    expect(reasonOf(await c.admin({ cookie: now, id: entered.body.session }, "GET", "/me"))).toBe("support_ended");
+    expect((await c.admin({ cookie: now, id: entered.body.session }, "GET", "/me")).body).toMatchObject({ type: "support", tenantId: customer });
+    expect((await c.admin(inside, "GET", "/me")).status).toBe(401);
     expect(reasonOf(await c.admin({ cookie: now, id: tab.id }, "GET", "/me"))).toBe("session_changed");
+    // Another operator's hand-over in the same browser ends them.
+    const other = await handOver(await classicSignIn(await c.operator(platformId, "operations")), { cookie: now });
+    expect(reasonOf(await c.admin({ cookie: cookieOf(other)!, id: entered.body.session }, "GET", "/me"))).toBe("support_ended");
   });
 
   it("lets an operator change their own sign-in from either console: password, recovery codes, authenticator app, other sessions", async () => {
@@ -597,6 +604,22 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     } finally {
       await open.close();
     }
+  });
+
+  it("the classic console's page says that /console/ is there exactly where it is", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "console-next-"));
+    const seen: Record<string, [boolean, number]> = {};
+    for (const [name, preview, file] of [["platform, not built", "platform", false], ["off", "false", true], ["platform", "platform", true], ["true", "true", true]] as const) {
+      if (file) writeFileSync(join(dir, "index.html"), '<!doctype html><html lang="en"></html>');
+      const app = await consoleApp(DB!, { CONSOLE_PREVIEW: preview, SERVE_CONSOLE: "true", CONSOLE_NEXT_DIST_DIR: dir }, { keepSchema: true });
+      try {
+        const classic = await (await app.app.request("/admin/")).text();
+        seen[name] = [/<html\b[^>]* data-new-console=""/.test(classic), (await app.app.request("/console/")).status];
+      } finally {
+        await app.close();
+      }
+    }
+    expect(seen).toEqual({ "platform, not built": [false, 404], off: [false, 404], platform: [true, 200], true: [true, 200] });
   });
 
   it("changes nothing where the new console is off, or cannot sign in (production on plain http)", async () => {

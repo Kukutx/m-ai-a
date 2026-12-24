@@ -23,7 +23,7 @@ import { INBOX_LAST, quickReplies } from "./replies.js";
 import { mailReplyButton, mailReplyMark } from "./inboxMailReply.js";
 import { keepSendInRow } from "./inboxTools.js";
 import { identitySignal, onIdentityChange } from "../lib/session.js";
-import { filterPanel } from "../lib/filters.js";
+import { filterPanel, onTyped } from "../lib/filters.js";
 import { CHANNELS_FEW, channelOrder, channelRail, fromText, siteDot, sitesNamed, sourceSelects, sources } from "../lib/sites.js";
 import { loadMarkdown } from "../lib/markdown.js";
 import { followEvents } from "../lib/follow.js";
@@ -592,7 +592,7 @@ export async function inbox(main) {
   // The counts beside the views; with only the caller's groups shown, those of every group too (`everywhere`). By the
   // page itself (`background`) asked one after the other (readAgain).
   const readCounts = async (background = null) => {
-    const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`, undefined, false, background).catch(() => null);
+    const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`, undefined, { background }).catch(() => null);
     const mine = read(filterQuery());
     const [own, all] = await Promise.all([mine, team === "mine" ? (background ? mine.then((n) => n && read(filterQuery(true))) : read(filterQuery(true))) : null]);
     return own && { ...own, everywhere: all };
@@ -622,7 +622,7 @@ export async function inbox(main) {
   const views = VIEWS(hours);
   const view = views.find((v) => v.id === tab) ?? views[0];
   const { widgets, assistants, siteName } = src;
-  const fetchPage = (after, background = null) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, false, background);
+  const fetchPage = (after, background = null) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, { background });
   // The request open, read with the list: its page is drawn once, whole.
   const [first, conv] = await Promise.all([
     fetchPage(),
@@ -645,7 +645,7 @@ export async function inbox(main) {
   };
   let items = keepOpen(first.items);
   /** When the list shown was asked for. */
-  let asked = from;
+  let listAskedAt = from;
   let cursor = first.nextCursor;
   const canReply = allowed("conversations:reply");
 
@@ -1162,7 +1162,7 @@ export async function inbox(main) {
   };
   const drawList = () => {
     const focused = [...nodes].find(([, el]) => el.contains(document.activeElement))?.[0];
-    items = items.map((c) => readSince(c, asked));
+    items = items.map((c) => readSince(c, listAskedAt));
     const titles = items.map(titleText);
     twins = new Set(titles.filter((t, i) => titles.indexOf(t) !== i));
     const wanted = items.map(itemOf);
@@ -1216,19 +1216,30 @@ export async function inbox(main) {
   let searched = !!focusNext?.typing;
   search.addEventListener("focus", () => (searched = true));
   let typing;
+  /** What narrows the list in the address now: ahead of this page while the next one is read. */
+  const asked = () => {
+    if (!location.hash.startsWith("#/inbox")) return { q };
+    const p = new URLSearchParams(location.hash.split("?")[1] ?? "");
+    return { tab: p.get("tab") ?? "waiting", site: p.get("site") ?? "", assistant: p.get("assistant") ?? "", q: p.get("q") ?? "", team: teamShown(p) };
+  };
+  /** The list with `change`, on top of what was chosen and typed before it. */
+  const narrowTo = (change) => {
+    clearTimeout(typing);
+    search.dataset.asked = search.value;
+    go({ ...asked(), q: search.value.trim(), ...change, c: null });
+  };
   const find = () => {
     clearTimeout(typing);
-    if (search.value.trim() === q) return;
+    if (search.value.trim() === asked().q) return;
     // What is typed while the list is read goes on in the page drawn with it, with the cursor.
     wantControl((box) => box.querySelector(".ib-search"), search);
-    go({ q: search.value.trim(), c: null });
+    narrowTo({});
   };
   const findSoon = () => {
     clearTimeout(typing);
     typing = setTimeout(() => search.isConnected && find(), 400);
   };
-  search.addEventListener("input", findSoon);
-  search.addEventListener("keydown", (e) => e.key === "Enter" && find());
+  onTyped(search, { soon: findSoon, now: find, stop: () => clearTimeout(typing) });
   const saveName = h("input", { placeholder: tx("Name of the view"), maxlength: 40, "aria-label": tx("Name of the view") });
   const saveView = h(
     "form",
@@ -1260,13 +1271,13 @@ export async function inbox(main) {
     { class: "filters ib-filters", hidden: !filtersOpen },
     ...sourceSelects(src, { site, assistant }, (change) => choose(change), { channels: true }),
     filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Save as a view"), onclick: () => ((saveView.hidden = false), saveName.focus()) }) : null,
-    filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => (wantControl((box) => box.querySelector(".ib-filters-btn")), go({ site: "", assistant: "", q: "", c: null })) }) : null,
+    filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => (wantControl((box) => box.querySelector(".ib-filters-btn")), (search.value = ""), narrowTo({ site: "", assistant: "" })) }) : null,
     saveView,
   );
   const choose = (change) => {
     const at = [...filters.querySelectorAll("select")].indexOf(document.activeElement);
     wantControl((box) => box.querySelectorAll(".ib-filters select")[at] ?? box.querySelector(".ib-filters-btn"));
-    go({ ...change, c: null });
+    narrowTo(change);
   };
   const filterCount = [site, assistant].filter(Boolean).length;
   const filtersControl = filterPanel(filters, { count: filterCount, open: filtersOpen, onShow: (open) => (filtersOpen = open), cls: "ib-filters-btn" });
@@ -1282,7 +1293,7 @@ export async function inbox(main) {
           "span",
           { class: "ib-chip", title: teamWords().mineTip },
           h("span", { dir: "auto", text: teamWords().mine }),
-          h("button", { type: "button", class: "ib-chip-x", title: teamWords().all, "aria-label": teamWords().all, text: "×", onclick: () => (keepTeam(""), wantControl((box) => box.querySelector(".ib-views-btn") ?? box.querySelector(".ib-view.current")), go({ team: "", c: null })) }),
+          h("button", { type: "button", class: "ib-chip-x", title: teamWords().all, "aria-label": teamWords().all, text: "×", onclick: () => (keepTeam(""), wantControl((box) => box.querySelector(".ib-views-btn") ?? box.querySelector(".ib-view.current")), narrowTo({ team: "" })) }),
         )
       : null;
   // Requests that came in since the last refresh (tick): their rows lit up a moment, and a way to them when they land out
@@ -1355,8 +1366,8 @@ export async function inbox(main) {
   const pane = h("section", { class: "ib-pane", "aria-label": tx("Conversation") });
   const box = h("div", { class: `ib${openId ? " has-open" : ""}` }, rail, listPane, pane);
   // A narrower window has no room for a column of views (1.0.56): the list's title is a button with the view's name and
-  // number that opens them in a panel over the page (a popover: a click elsewhere or Escape closes it and the focus goes
-  // back to the button). A choice in it closes it at once; the switch stays under the finger. The same limit as inbox.css.
+  // number that opens them in a panel over the page (a popover: a click elsewhere closes it, and so does Escape, with the
+  // focus back on the button). A choice in it closes it at once; the switch stays under the finger. The same limit as inbox.css.
   const inPanel = matchMedia("(width<1280px),(width<75em)");
   const viewsButton = h("button", { class: "ib-views-btn", type: "button", title: tx("Inbox views"), "aria-expanded": "false" }, h("span", { class: "ib-views-name", text: view.heading ?? view.label }));
   // A double click opens the panel, once.
@@ -1417,8 +1428,9 @@ export async function inbox(main) {
   );
   main.append(box);
   filtersControl.listen();
-  // What was chosen or typed on the page before: the focus stays there, and what was typed since goes on.
-  const wanted = focusNext?.find && Date.now() - focusNext.at < 5000 ? focusNext : null;
+  // What was chosen or typed on the page before: the focus stays there, and what was typed since goes on. Being typed on a
+  // page still on screen, it does however long the list took to read.
+  const wanted = focusNext?.find && (focusNext.typing?.isConnected || Date.now() - focusNext.at < 5000) ? focusNext : null;
   if (wanted)
     whenShown(box, () => {
       if (focusNext !== wanted) return;
@@ -1428,7 +1440,8 @@ export async function inbox(main) {
       const from = wanted.typing;
       if (!to || (from && lastFocused !== from)) return;
       to.focus({ preventScroll: true });
-      if (!from) return;
+      // Nothing typed since, and the address has other words (Back while the list was read): those.
+      if (!from || (from.value === from.dataset.asked && from.value.trim() !== q)) return;
       to.value = from.value;
       to.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
       if (to.value.trim() !== q) findSoon();
@@ -1730,7 +1743,7 @@ export async function inbox(main) {
     news.forEach((c) => announced.add(c.id));
     gone.clear();
     cursor = latest.next;
-    asked = latest.asked;
+    listAskedAt = latest.asked;
     if (still || free) {
       items = fresh;
       latest = null;

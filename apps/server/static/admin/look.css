@@ -8,13 +8,15 @@
 /* The menu's column is as tall as the page. In it the menu is at least as tall as the window with the frame's band in sight
    (or as the column), and its foot is never higher than the window's bottom. One taller than the window (data-moves) is
    never lower than with its top at the window's either, and goes from one edge to the other with the page. --side-h its
-   height, --side-at where it rests in the column: lib/menu.js. The place kept above it adds nothing to the column's height,
-   so to the page's. */
+   height, --side-at where it rests in the column; as it folds, opens or gets another width (data-turns), --side-top is
+   where its top is in the window, however the browser moves the page: lib/menu.js. The place kept above it adds nothing to
+   the column's height, so to the page's. */
 @media (min-width:901px){
   .side-col{display:flex;flex-direction:column;overflow-anchor:none;background:var(--menu-ground);border-right:1px solid color-mix(in srgb,var(--border) 80%,transparent)}
   .side-col::before{content:"";flex:none;height:max(0px,min(var(--side-at,0px),100% - var(--side-h,0px)))}
   .side{flex:none;position:sticky;top:calc(100dvh - var(--side-h,100dvh));min-height:min(100dvh - var(--cf-top,0px),100%)}
   .side-col[data-moves]>.side{bottom:calc(100dvh - var(--side-h))}
+  .side-col[data-turns]>.side{top:var(--side-top);bottom:calc(100dvh - var(--side-top) - var(--side-h))}
 }
 /* The mark keeps its size up to text of 125 % and then grows with it, as the menu's width does. */
 .side .brand{--mark:max(36px,1.8rem);gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
@@ -41,7 +43,7 @@
 .nav-count{min-width:1.125rem;padding:0 .375rem;font-size:var(--text-2xs);line-height:1.125rem;font-weight:600}
 /* The Inbox's entry keeps room for its number («99+» at most), so it is as tall without one. In a menu narrower than the
    usual one (under 247 px less its paddings, 1rem; with text of 118 % and more it cannot be made so) the name needs that
-   room, and the number stands on its icon, as on the rail. */
+   room, and the number stands at the entry's upper corner: icon, name and number are whole. */
 .nav-item[data-view="inbox"]{position:relative;padding-inline-end:calc(8px + 2.375rem)}
 .nav-item[data-view="inbox"]>.nav-count{position:absolute;inset-inline-end:8px}
 /* A laptop's short window (1366×768 and the like): closer rows. */
@@ -93,10 +95,20 @@
   .help-entry{flex-wrap:wrap}
   .side-fold{display:flex}
   .help-entry>.nav-item:not(.help-open,.side-fold){flex:1 0 100%}
+  /* A newer console (lib/update.js): a row over «Help» with its ×; where that would push the menu's foot down, its icon
+     alone on the line of «Help». Folded: see the rail below. */
+  .help-entry[data-update="row"]>.update-row{display:flex;align-items:center;flex:1 0 100%}
+  .update-row>.update-now{flex:1;width:auto;min-width:0;color:var(--accent)}
+  .update-row>.update-now>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  :is(.update-now,.update-later) .icon,.help-entry>.update-open .icon{width:1.125rem;height:1.125rem;color:inherit}
+  .help-entry>.update-open{color:var(--accent)}
+  .update-row>.update-later{flex:none;padding:4px 7px}
+  .help-entry[data-update="icon"]>.nav-item.update-open{display:flex;flex:none}
+  .update-gone>:is(.update-row,.update-open){visibility:hidden}
   .nav{container-type:inline-size}
   @container (width<calc(246.5px - 1rem)){
     .nav-item[data-view="inbox"]{padding-inline-end:8px}
-    .nav-item[data-view="inbox"]>.nav-count{inset-inline:auto calc(100% - 13px - 1.125rem);top:-3px;min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
+    .nav-item[data-view="inbox"]>.nav-count{inset-inline-end:-3px;top:calc(50% - 1.5rem);min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
   }
   .nav-label{height:calc(1lh + 4px)}
 
@@ -121,24 +133,40 @@
   [data-curtain]>.side>*{width:calc(var(--side-in) - 1px)}
   [data-curtain] :is(.nav-item>span:not(.nav-count),.nav-label,.brand-text,.who-text,.side-fold){opacity:var(--side-words,1)}
 
-  /* Folded: the icons, as high as the entries were, each group under a line; the names stay for screen readers and show
-     beside the icon (lib/tip.js). The number of requests stands on the Inbox's icon. */
+  /* Folded: the icons, as high as the entries were, and the account's picture; each group under a line, which takes no room
+     of its own. The names stay for screen readers and show beside the icon (lib/tip.js). The number of requests stands on
+     the Inbox's icon. */
   :root[data-side="rail"]{--side-w:var(--rail-w);--rail-in:calc(var(--rail-w) - 1px - 2 * var(--space-2))}
   [data-side="rail"] .side .nav-item{gap:0;padding-inline:calc((var(--rail-in) - 1.125rem) / 2)}
   [data-side="rail"] .side :is(.nav-item>span:not(.nav-count),.brand-text,.who-text){flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;opacity:0}
   [data-side="rail"] .side .nav-group{grid-template-columns:minmax(0,1fr)}
-  [data-side="rail"] .side .nav-group:has(>.nav-label){border-top:1px solid var(--border)}
-  [data-side="rail"] .side .nav-label{height:0;margin-bottom:calc(var(--space-2) - 1px);padding:0;overflow:hidden;opacity:0}
+  [data-side="rail"] .side .nav-group:has(>.nav-label){position:relative}
+  [data-side="rail"] .side .nav-group:has(>.nav-label)::before{content:"";position:absolute;inset:0 0 auto;border-top:1px solid var(--border)}
+  [data-side="rail"] .side .nav-label{height:0;margin-bottom:var(--space-2);padding:0;overflow:hidden;opacity:0}
   [data-side="rail"] .side .nav-count{inset-inline:calc(var(--rail-in) / 2 + 1px) auto;translate:min(0px,calc(var(--rail-in) / 2 + var(--space-2) - 1px - 100%));top:-3px;min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
   [data-side="rail"] .side .brand{gap:0;padding-inline:calc((var(--rail-w) - 1px - var(--mark)) / 2)}
   [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap}
   [data-side="rail"] .side .help-entry>.nav-item{flex:none;width:100%}
+  /* A newer console takes no place in the rail: a badge on the account's picture, at the corner «Away» leaves free, and the
+     first entry of the account's menu. Like the picture it does not grow with the text: it would cover the letter. */
+  [data-side="rail"] .side .help-entry>:is(.update-row,.nav-item.update-open){display:none}
+  [data-side="rail"] .side .avatar:has(>.update-badge){position:relative}
+  [data-side="rail"] .side .update-badge{position:absolute;inset-block-start:-4px;inset-inline-end:-4px;display:grid;place-items:center;width:min(1rem,16px);height:min(1rem,16px);border-radius:50%;background:var(--accent);color:var(--accent-fg);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
+  /* The rings of both marks have the tint (--menu-hover) the picture stands on when pressed or under the pointer. */
+  [data-side="rail"] .side :is(.account>.who:hover,.account[open]>.who){--dot-ring:color-mix(in srgb,var(--fg) 6%,var(--menu-ground))}
+  .update-badge .icon{width:min(.625rem,10px);height:min(.625rem,10px);stroke-width:2.5}
+  [data-side="rail"] .side .update-words{display:block}
+  [data-side="rail"] .side .update-entry{display:grid;padding-bottom:var(--space-2);border-bottom:1px solid var(--border)}
+  .update-entry .icon{color:var(--accent)}
+  .update-entry .muted{margin-inline:auto 2px}
   [data-side="rail"] .side .account>.who{gap:0;padding-inline:calc((var(--rail-in) - 2px - 32px) / 2);border-color:transparent;background:none;box-shadow:none}
-  [data-side="rail"] .side .account>.who:hover,[data-side="rail"] .side .account[open]>.who{background:var(--menu-hover)}
-  [data-side="rail"] .side .who-text{height:0}
+  /* As tall as the picture; its words fade around the middle, where they were. */
+  [data-side="rail"] .side .account>.who{overflow-y:clip}
+  [data-side="rail"] .side .account>.who>.who-text{height:0;align-content:center;overflow-x:clip;overflow-y:visible}
+  [data-side="rail"] .side .account>.who:hover>.avatar,[data-side="rail"] .side .account[open]>.who>.avatar{box-shadow:0 0 0 5px var(--menu-hover)}
   /* Away, on the picture: the word is in the name beside it. */
   [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar{position:relative}
-  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{content:"";position:absolute;inset:auto -1px -1px auto;width:.625rem;height:.625rem;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--menu-ground)}
+  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{content:"";position:absolute;inset:auto -1px -1px auto;width:min(.625rem,10px);height:min(.625rem,10px);border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
   [data-side="rail"] .side .account-menu{left:calc(100% + var(--space-1));bottom:var(--space-2)}
   [data-side="rail"] .side .account-who{display:grid}
 }
@@ -151,14 +179,21 @@
 @media (min-width:901px) and (forced-colors:active){
   .side-edge::before,.side-edge>[role=separator]::before{forced-color-adjust:none}
   .side-edge>[role=separator]::before{background:ButtonBorder}
-  .side-edge:is(:hover,:has(:focus-visible))::before,[data-pulling] .side-edge::before{background:Highlight!important}
+  .side-edge:is(:hover,:has(:focus-visible))::before,[data-pulling] .side-edge::before,
+  .side-edge:is(:hover,:has(:focus-visible))>[role=separator]::before,[data-pulling] .side-edge>[role=separator]::before{background:Highlight!important}
+  /* The dot of who is away on the rail is a fill with a ring, which the theme drops: in the words' colour, and its ground. */
+  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{forced-color-adjust:none;background:CanvasText;box-shadow:0 0 0 2px Canvas}
+  /* So is the badge of a newer console. */
+  [data-side="rail"] .side .update-badge{forced-color-adjust:none;background:CanvasText;color:Canvas;box-shadow:0 0 0 2px Canvas}
 }
 @media (min-width:901px) and (prefers-reduced-motion:no-preference){
   [data-resize~="alone"]{transition:grid-template-columns .18s cubic-bezier(.2,.7,.3,1)}
-  [data-resize~="alone"] :is(.page,.update-slot){transition:max-width .18s cubic-bezier(.2,.7,.3,1)}
+  [data-resize~="alone"] .page{transition:max-width .18s cubic-bezier(.2,.7,.3,1)}
   [data-resize] .side :is(.nav-item,.nav-item>span,.nav-label,.brand,.brand-text,.who,.who-text){transition:padding .18s ease-out,gap .18s ease-out,height .18s ease-out,margin .18s ease-out,opacity .15s,background-color .12s}
   [data-resize="pulled"] .side :is(.nav-item>span,.brand-text,.who-text){transition:none}
   [data-resize="pulled"] .side .nav-label{transition:height .18s ease-out,margin .18s ease-out}
+  /* The room for the number comes and goes at once: closing slowly in a menu already narrower, it sent the name to a second line. */
+  [data-resize] .side .nav-item[data-view="inbox"]{transition:padding-inline-start .18s ease-out,gap .18s ease-out,background-color .12s}
   /* The number changes place between the entry's end and its icon once the words have gone from there. */
   [data-resize~="folds"] .side .nav-count{animation:side-count .18s}
 }
@@ -403,14 +438,14 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 }
 /* ---------------------------------------------------------------- every screen */
 /* The bar at the top of a phone or a tablet is solid: the text scrolling under it does not show through. */
+/* A request open on a phone starts right under the console's bar, when nothing is said over it (inbox.css has the pane). */
+@media (max-width:900px){.mobilebar+main>.page.ib-page:not([aria-busy])>.content>.ib.has-open:first-child>.ib-pane{margin-top:calc(-1*var(--main-pad-top));border-top:0}}
 @media (max-width:900px){.mobilebar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
 /* A box of fields shrinks with its card (a fieldset keeps its content's width otherwise): Operator hours on a phone. */
 fieldset.box{min-width:0;margin-inline:0}
 /* So does what is in it: a long word at a large text size breaks instead of widening the fields past the box. */
 :where(fieldset.box){grid-template-columns:minmax(0,1fr)}
 .choices .choice>span{overflow-wrap:anywhere}
-/* Conversations' export on a phone: its words and buttons wrap instead of widening the page. */
-@media (max-width:760px){[role=group][aria-labelledby="cv-export-label"]{flex-wrap:wrap!important;white-space:normal!important}}
 
 /* A row's actions sit on the line of its first text, as GitHub's and Linear's lists put them: the actions' cell starts
    higher by half a button less half a line of the page's text, so a button's middle is on that line's middle, but never
@@ -434,6 +469,12 @@ table.fit>*>tr>td.small{white-space:nowrap}
 @container (max-width:39rem){table.fit.cv-list>*>tr>td.small{white-space:normal}}
 /* And the visitor's id, a hint cut short anyway, takes the width its column has instead of asking for its own. */
 @media (min-width:761px){@container (max-width:46rem){table.cv-list .cv-who{display:block;contain:inline-size}}}
+/* People, in the narrowest card with columns (a tablet held upright): seven columns have no room for two actions side by
+   side. They stand one over the other, in a row as tall already for its name and status, and the name gives way a little. */
+@media (min-width:761px){@container (max-width:44rem){
+  .page[data-route^="#/team"] td.row.keep-line{white-space:normal}
+  .page[data-route^="#/team"] table:has(td.row) td:first-child{min-width:7.5rem}
+}}
 table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3){white-space:normal}
 /* ---------------------------------------------------------------- wide screens (1.0.54)
    A page's cards in columns (Settings; lib/columns.js, 1.0.56): each card right under the one before, whatever their
@@ -514,6 +555,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   :is(.card,.dlg-body) :is(fieldset.box,fieldset.aliases)>legend{padding-inline:0 8px}
   /* A notice ends where the text and the boxes around it end; its own edge is thinner on a narrow screen, so its words keep the width. */
   :is(.card,.dlg-body) .notice{padding-inline:clamp(6px,1.7vw,12px)}
+  /* The coloured line beside a warning of Overview stands a little before the text, which stays in line with the rest. */
+  .health>li{margin-inline-start:-8px;padding-inline-start:10px}
   /* Overview. Getting started: a line between the steps, each pressed as a whole; the empty circle says «to do», the ticked one «done». */
   .page[data-route^="#/overview"] .steps{gap:0}
   .page[data-route^="#/overview"] .kpi{padding-inline:var(--box-pad)}

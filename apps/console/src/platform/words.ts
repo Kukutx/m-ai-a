@@ -97,9 +97,6 @@ export const fullTime = (lang: Lang, iso: string): string => dateWithTime(lang, 
 /** A day, for dates far from now. */
 export const day = (lang: Lang, iso: string): string => new Date(iso).toLocaleDateString(lang, { dateStyle: "medium" });
 
-/** Large token counts short: 1,2 Mln, 350 mila. */
-export const compact = (lang: Lang, n: number): string => new Intl.NumberFormat(lang, { notation: "compact", maximumFractionDigits: 1 }).format(n);
-
 /**
  * A count in words with its number written as the language writes it (1.234): `one` or `other` by the language's
  * rules. Pass the texts through msg() so the catalogue check finds them.

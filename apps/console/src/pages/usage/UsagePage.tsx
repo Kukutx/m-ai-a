@@ -7,7 +7,6 @@ import * as React from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { USAGE_EXPORT_MAX_DAYS, type CapacityBudget, type CapacityDeployment, type CapacityReport, type ModelKind, type UsageBucket, type UsageGroup, type UsageSummary } from "@m-ai-a/protocol";
-import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
@@ -17,15 +16,18 @@ import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, Download } from "lucide-react";
-import { csvSemicolon, dayInZone, formats, type Formats } from "../../format";
-import { DEFAULT_PERIOD, PERIODS, type Period } from "../../period";
+import { Download } from "lucide-react";
+import { compact, csvSemicolon, dayInZone, formats, type Formats } from "../../format";
+import { DEFAULT_PERIOD, type Period } from "../../period";
+import { useSupport } from "../../links";
 import { api, download } from "../../session/api";
+import { coming, useHeld, useOnce } from "../../session/held";
 import { useQueryKey } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
-import { PageHeading } from "../../shell/PageHeading";
+import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
+import { HeadingAction, PageHeading } from "../../shell/PageHeading";
+import { PeriodRow, UPDATING } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
 import { TileGrid } from "../../shell/TileGrid";
 import { withZone } from "../../zone";
@@ -61,61 +63,43 @@ export function UsagePage() {
     placeholderData: keepPreviousData,
   });
   const updating = usage.isPlaceholderData || capacity.isPlaceholderData;
+  // The cost, the last of the figures, is in the health report; and what follows the figures is drawn with them or after
+  // them, also when one of the two reads fails: nothing on the page moves when the other comes. Drawn once, neither goes
+  // while the other is read again.
+  const figures = useHeld(coming(capacity), !usage.isPending) || usage.isPending;
+  const drawn = useOnce(!figures);
 
   return (
     <>
       <PageHeading
         title={t("Usage")}
         description={t("What your assistants used: answers, tokens, speed, daily budgets and estimated cost.")}
-        actions={<ExportDialog days={days} />}
+        aside={<ExportDialog days={days} />}
       />
       <div className="flex flex-col gap-8">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={String(days)}
-            onValueChange={(v) => {
-              // A second click on the chosen period would clear it: the period stays.
-              if (v) void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: Number(v) as Period } });
-            }}
-            aria-label={t("Period")}
-          >
-            {PERIODS.map((d) => (
-              <ToggleGroupItem key={d} value={String(d)}>
-                {t("{0} days", d)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            {updating ? (
-              <>
-                <Spinner aria-hidden="true" />
-                {t("Updating…")}
-              </>
-            ) : null}
-          </p>
+        <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: d } })} />
+
+        <div aria-busy={updating} className={`flex flex-col gap-8 ${UPDATING}`}>
+          {figures ? (
+            <Loading />
+          ) : usage.isError ? (
+            <LoadError title={t("The usage could not be loaded")} error={usage.error} retry={() => void usage.refetch()} />
+          ) : (
+            <Figures usage={usage.data} cost={capacity.data?.cost ?? null} f={f} />
+          )}
+
+          {!drawn || capacity.isPending ? (
+            <Loading />
+          ) : capacity.isError ? (
+            <LoadError title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
+          ) : (
+            <>
+              <Budgets budgets={capacity.data.budgets} f={f} />
+              <WhoAnswered report={capacity.data} days={days} f={f} />
+              <Storage storage={capacity.data.storage} f={f} />
+            </>
+          )}
         </div>
-
-        {usage.isPending ? (
-          <Loading />
-        ) : usage.isError ? (
-          <LoadError title={t("The usage could not be loaded")} retry={() => void usage.refetch()} />
-        ) : (
-          <Figures usage={usage.data} cost={capacity.data?.cost ?? null} f={f} />
-        )}
-
-        {capacity.isPending ? (
-          <Loading />
-        ) : capacity.isError ? (
-          <LoadError title={t("The health report could not be loaded.")} retry={() => void capacity.refetch()} />
-        ) : (
-          <>
-            <Budgets budgets={capacity.data.budgets} f={f} />
-            <WhoAnswered report={capacity.data} days={days} f={f} />
-            <Storage storage={capacity.data.storage} f={f} />
-          </>
-        )}
       </div>
     </>
   );
@@ -126,37 +110,21 @@ function Loading() {
   return (
     <TileGrid role="status" aria-label={t("Loading")}>
       {[0, 1, 2, 3].map((i) => (
-        <Skeleton key={i} className="h-32 w-full" />
+        <Skeleton key={i} className="h-36 w-full" />
       ))}
     </TileGrid>
   );
 }
 
-function LoadError({ title, retry }: { title: string; retry: () => void }) {
-  const { t } = useI18n();
-  return (
-    <Alert variant="destructive">
-      <AlertCircle />
-      <AlertTitle>{title}</AlertTitle>
-      <AlertDescription>
-        <p>{t("Check the connection and try again.")}</p>
-        <Button variant="outline" size="sm" className="mt-2" onClick={retry}>
-          {t("Try again")}
-        </Button>
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-/** One figure of the period, with a line or two that explain it; a long one (`fit`) stays on one line. */
-function Figure({ title, value, lines, fit = false }: { title: string; value: React.ReactNode; lines?: (string | null)[]; fit?: boolean }) {
+/** One figure of the period, with a line or two that explain it. */
+function Figure({ title, value, lines }: { title: string; value: React.ReactNode; lines?: (string | null)[] }) {
   const shown = (lines ?? []).filter((l): l is string => Boolean(l));
   return (
     <div className="@container/figure">
       <Card size="sm" className="h-full">
         <CardHeader>
           <CardDescription>{title}</CardDescription>
-          <CardTitle variant={fit ? "figure-fit" : "figure"}>{value}</CardTitle>
+          <CardTitle variant="figure">{value}</CardTitle>
         </CardHeader>
         {shown.length ? (
           <CardFooter>
@@ -173,21 +141,13 @@ function Figure({ title, value, lines, fit = false }: { title: string; value: Re
 }
 
 function Figures({ usage: u, cost, f }: { usage: UsageSummary; cost: CapacityReport["cost"]; f: Formats }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <TileGrid>
       {/* From the usage ledger: answers of deleted conversations count too. */}
       <Figure title={t("Answers (deleted ones too)")} value={f.num(u.runs)} lines={[u.runs ? t("Failed: {0} ({1})", f.num(u.failedRuns), f.share(u.failedRuns, u.runs)) : null]} />
-      <Figure
-        title={t("Tokens in / out")}
-        value={
-          // Each number whole; only a figure too long for any size breaks, and then at the slash.
-          <>
-            <span className="whitespace-nowrap">{f.num(u.inputTokens)}</span> / <span className="whitespace-nowrap">{f.num(u.outputTokens)}</span>
-          </>
-        }
-        fit
-      />
+      {/* The total short, as in the provider's page of a customer; what it is made of whole, in sight of everyone. */}
+      <Figure title={t("Tokens")} value={compact(lang, u.inputTokens + u.outputTokens)} lines={[t("{0} in", f.num(u.inputTokens)), t("{0} out", f.num(u.outputTokens))]} />
       <Figure
         title={t("Time to the first words")}
         value={u.p50FirstTokenMs === null ? "—" : f.duration(u.p50FirstTokenMs)}
@@ -310,22 +270,23 @@ function Storage({ storage: st, f }: { storage: CapacityReport["storage"]; f: Fo
   );
 }
 
-/** The period's figures as a CSV file, one row per hour, day or month, split as chosen. */
+/** The period's figures as a CSV file, one row per hour, day or month, split as chosen; its button goes beside the title (PageHeading's `aside`). */
 export function ExportDialog({ days }: { days: Period }) {
   const { t, lang } = useI18n();
   const [open, setOpen] = React.useState(false);
   const [bucket, setBucket] = React.useState<UsageBucket>("day");
   const [by, setBy] = React.useState<UsageGroup>("organisation");
   const [busy, setBusy] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
+  const [failed, setFailed] = React.useState<unknown>(null);
   // The server refuses hourly rows over a longer range.
   const hourly = days <= USAGE_EXPORT_MAX_DAYS.hour;
   const rows = bucket === "hour" && !hourly ? "day" : bucket;
   const id = React.useId();
+  const support = useSupport();
 
   const save = async () => {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       await withZone((tz) => {
         const query = new URLSearchParams({ format: "csv", ...(csvSemicolon(lang) ? { separator: "semicolon" } : {}), from: dayInZone(tz, days - 1), tz, bucket: rows, by });
@@ -334,27 +295,26 @@ export function ExportDialog({ days }: { days: Period }) {
       setOpen(false);
     } catch (err) {
       // Stopped because the person changed: nothing failed for them to read.
-      if ((err as Error).name !== "AbortError") setFailed(true);
+      if ((err as Error).name !== "AbortError") setFailed(err);
     } finally {
       setBusy(false);
     }
   };
 
+  // The provider's support access saves no file.
+  if (support) return null;
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) setFailed(false);
+        if (next) setFailed(null);
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">
-          <Download aria-hidden="true" />
-          {t("Export")}
-        </Button>
+        <HeadingAction icon={Download} name={t("Export")} />
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent size="reader">
         <DialogHeader>
           <DialogTitle>{t("Export")}</DialogTitle>
           <DialogDescription>{t("Download the figures of these {0} days as a spreadsheet (CSV): conversations, questions, tokens and estimated cost.", days)}</DialogDescription>
@@ -362,7 +322,8 @@ export function ExportDialog({ days }: { days: Period }) {
         <FieldGroup>
           <FieldSet>
             <FieldLegend variant="label">{t("One row per")}</FieldLegend>
-            <RadioGroup value={rows} onValueChange={(v) => setBucket(v as UsageBucket)}>
+            {/* Three short words: one row, so the chosen one is in sight when the window opens on a low screen too. */}
+            <RadioGroup value={rows} onValueChange={(v) => setBucket(v as UsageBucket)} inline>
               {BUCKETS.map(([value, label]) => {
                 const off = value === "hour" && !hourly;
                 return (
@@ -391,13 +352,7 @@ export function ExportDialog({ days }: { days: Period }) {
             </RadioGroup>
           </FieldSet>
         </FieldGroup>
-        {failed ? (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>{t("The file could not be downloaded")}</AlertTitle>
-            <AlertDescription>{t("Check the connection and try again.")}</AlertDescription>
-          </Alert>
-        ) : null}
+        {failed ? <ErrorNotice title={t("The file could not be downloaded")} error={failed} /> : null}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline">{t("Cancel")}</Button>

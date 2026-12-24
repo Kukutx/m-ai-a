@@ -428,8 +428,8 @@ export async function replies(main) {
         ? h(
             "div",
             { class: "rp-tools row-acts" },
-            h("button", { class: "btn", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
-            h("button", { class: "btn", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
+            rowAction("up", tx("Move up"), { disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
+            rowAction("down", tx("Move down"), { disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
             rowAction("edit", tx("Edit"), { "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
             rowAction("trash", tx("Delete"), {
               danger: true,

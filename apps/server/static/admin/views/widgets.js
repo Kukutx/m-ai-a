@@ -3,9 +3,9 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask, fewNames } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask, fewNames } from "../lib/ui.js";
 import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
-import { clock, toast, toastText } from "../lib/saving.js";
+import { clock, leaveToast, toast, toastText } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences, widgetFixPlace } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
@@ -14,13 +14,14 @@ import { installation, installationLanguage, interfaceLanguages, languageBar, la
 import { showsAssistantTexts, showsWidgetTexts } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
 import { answerLanguagesField, mainLanguage } from "../lib/answerLanguages.js";
+import { sharedLimit, tellAnswers } from "../lib/tokenEstimate.js";
 
 export async function widgets(main) {
   const canWrite = allowed("config:write");
   // Deleting a widget deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
   const [list, assistantsList, settings] = await Promise.all([
-    // Channel widgets have a page of their own (Channels).
+    // Channel widgets have a page of their own (Messaging).
     api("GET", "/widgets?kind=website"),
     api("GET", "/assistants"),
     // The budget that applies to widgets without their own; only roles that manage Settings may read it.
@@ -59,7 +60,7 @@ export async function widgets(main) {
             label: tx("Rotate secret"),
             danger: true,
             run: safely(async () => {
-              if (!(await confirmAction(tx("Rotate the identity secret? User tokens signed with the old secret stop working immediately."), tx("Rotate secret")))) return;
+              if (!(await confirmAction(ask(tx("Rotate the identity secret of \"{0}\"? User tokens signed with the old secret stop working immediately."), w.name), tx("Rotate secret")))) return;
               const r = await api("POST", `/widgets/${w.id}/rotate-secret`);
               if (w.identitySecretUnreadable) route();
               const secret = secretBox(r.identitySecret);
@@ -162,7 +163,7 @@ async function backToToggle(id) {
 function pauseButton(w, done, addTexts = null, inForm = false) {
   const button = (glyph, text, props) => (inForm ? h("button", { class: "btn", type: "button", ...props, text }) : rowAction(glyph, text, props));
   if (w.paused) {
-    return button("play", tx("Resume"), {
+    return button("power", tx("Resume"), {
       // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).
       "data-focus-key": "pause",
       onclick: safely(async () => {
@@ -452,12 +453,31 @@ async function showSnippet(w, signal) {
   );
 }
 
+/** How long the readiness check may take before the save is said without it: ms. */
+const CHECK_WAIT = 400;
 /**
- * After a save, the readiness check may open a dialog over the message that said it (a modal comes above what was in the
- * top layer before it): said again, quietly, while it is still shown, so it is drawn in that dialog, above it.
+ * A save said once. The readiness check that may open after it (`check`, showReadinessIfOpen's promise) says it in its
+ * first line, with nothing lying over its list, and a screen reader hears that line. Without that window the message at the
+ * bottom says `text`. `told`: the message was shown before the check began.
  */
-export function toastAboveDialog(text) {
-  if (text && toastText() === text && document.querySelector("dialog[open]")) toast(text, { quiet: true });
+export async function saidOnce(text, check, { told = false } = {}) {
+  const say = () => {
+    if (!told) toast(text);
+    told = true;
+  };
+  const slow = setTimeout(say, CHECK_WAIT);
+  try {
+    await check;
+  } catch (err) {
+    say();
+    throw err;
+  } finally {
+    clearTimeout(slow);
+  }
+  const line = document.querySelector("dialog[open] .rd-said");
+  if (!line) return say();
+  if (told) toastText() === text && leaveToast();
+  else announce(line.textContent);
 }
 
 /**
@@ -1368,7 +1388,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const canWrite = allowed("config:write");
   const t = w?.theme ?? {};
   // What an empty budget means: the Settings value, else the server's default (null = no limit).
-  const shared = settings ? (settings.dailyTokenBudget ?? settings.serverDefaults?.dailyTokenBudget ?? null) : undefined;
+  const shared = settings ? sharedLimit(settings) : undefined;
   const f = {
     name: h("input", { value: w?.name ?? "", required: true, maxlength: 100 }),
     assistantId: namesSelect(h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.name })))),
@@ -1735,7 +1755,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     const label = place && cats.label(place.section);
     return label ? { text: tx("Open {0}", label), go: () => (place.field ? showField(place.field) : cats.select(place.section, true)) } : null;
   };
-  const cats = widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere });
+  const cats = widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere, sharedBudget: shared });
   const form = h(
     "form",
     {
@@ -1854,8 +1874,6 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
           if (!r) return;
           dlg.close();
           done();
-          const said = w ? tx("Widget “{0}” saved at {1}.", r.name ?? w.name, clock()) : null;
-          if (said) toast(said);
           if (!w) {
             // Nothing signs with the new identity secret yet: closing without copying it asks nothing (Rotate secret
             // makes another), so the readiness check's buttons lead on at once. The focus goes to the next step.
@@ -1866,10 +1884,10 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
               { wide: true },
             );
             copySnippet.focus();
-          } else
-            showReadinessIfOpen({ widgetId: w.id })
-              .then(() => toastAboveDialog(said))
-              .catch(showError);
+          } else {
+            const at = clock();
+            saidOnce(tx("Saved at {0}", at), showReadinessIfOpen({ widgetId: w.id, said: tx("Widget saved at {0}", at) })).catch(showError);
+          }
         } catch (err) {
           msg.replaceChildren(errorNotice(err, form));
           // A refused value: its category is shown, and its language's tab when it is a text of another language.
@@ -1924,7 +1942,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
  * first, the settings most never change under «Advanced settings» at its end, closed; one short line under a field and
  * the details behind the «?» after its label. A category's hints stay whole (`fullHelp`): they are one line each.
  */
-function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere }) {
+function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere, sharedBudget }) {
   const toTexts = h("button", { type: "button", class: "btn small", text: tx("Open Texts for visitors"), onclick: () => cats.select("texts", true) });
   const embed = h("div", { class: "sf-embed" });
   // The accent colour says what the chat does with it right under the field, in the field (so the row stays level).
@@ -1972,11 +1990,15 @@ function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fon
             null,
             // Empty: the limit in Settings, as its placeholder says.
             narrow(
-              field(
-                tx("Daily token budget (optional)"),
+              tellAnswers(
+                field(
+                  tx("Daily token budget (optional)"),
+                  f.budget,
+                  null,
+                  tx("Once it reaches the limit, the widget answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
+                ),
                 f.budget,
-                null,
-                tx("Once it reaches the limit, the widget answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
+                sharedBudget,
               ),
             ),
           ),

@@ -2,14 +2,15 @@
 // problem, C18), the health report's alerts, and the getting-started steps.
 import { isValidElement, type ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { CapacityAlertCode, type CapacityAlert, type McpServer, type ModelAliasInfo, type Overview, type WidgetReadiness } from "@m-ai-a/protocol";
+import { CapacityAlertCode, McpServerErrorCode, type CapacityAlert, type McpServer, type ModelAliasInfo, type Overview, type WidgetReadiness } from "@m-ai-a/protocol";
 import { format, makeT } from "@m-ai-a/ui/i18n";
 import { formats } from "../src/format";
 import { CATALOGS } from "../src/i18n";
-import { alertText } from "../src/pages/overview/alertText";
-import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
+import { alertText, theirsToDo } from "../src/pages/overview/alertText";
+import { attentionLines, channelsOnly, delta, helpful, helpfulDelta, helpfulText, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
 import { channelOffText } from "../src/words";
 import { setupSteps, whole, type SetupFacts } from "../src/pages/overview/SetupCard";
+import { ACCOUNT_PAGE, GROUPS, closedToSupport } from "../src/shell/nav";
 
 const en = (text: string, ...args: unknown[]) => format(text, args);
 const w = { t: en, lang: "en" as const };
@@ -19,10 +20,10 @@ const plural = (n: number, one: string, other: string) => en(n === 1 ? one : oth
 describe("the change against the previous period", () => {
   it("compares counts in percent and shares in points, with the direction that is better", () => {
     expect(delta(w, 120, 100, 7)).toEqual({ change: "+20%", text: "vs previous 7 days", tone: "neutral", arrow: "up" });
-    expect(delta(w, 0.9, 0.85, 30, { points: true, better: 1 })).toEqual({ change: "+5 pts", text: "vs previous 30 days", tone: "better", arrow: "up" });
-    expect(delta(w, 0.2, 0.25, 7, { points: true, better: 1 })).toMatchObject({ change: "−5 pts", tone: "worse", arrow: "down" });
+    expect(delta(w, 0.9, 0.85, 30, { points: true, better: 1 })).toEqual({ change: "+5 pts", text: "better than the previous 30 days", tone: "better", arrow: "up" });
+    expect(delta(w, 0.2, 0.25, 7, { points: true, better: 1 })).toMatchObject({ change: "−5 pts", text: "worse than the previous 7 days", tone: "worse", arrow: "down" });
     // Fewer handed to a person is better.
-    expect(delta(w, 0.08, 0.09, 7, { points: true, better: -1 })).toEqual({ change: "−1 pt", text: "vs previous 7 days", tone: "better", arrow: "down" });
+    expect(delta(w, 0.08, 0.09, 7, { points: true, better: -1 })).toEqual({ change: "−1 pt", text: "better than the previous 7 days", tone: "better", arrow: "down" });
     expect(delta(w, 0.5, 0.5, 7, { points: true, better: 1 })).toEqual({ change: "±0 pts", text: "vs previous 7 days", tone: "neutral", arrow: "level" });
   });
 
@@ -35,8 +36,22 @@ describe("the change against the previous period", () => {
   it("reads shares only where there is a whole", () => {
     expect(rate(3, 0)).toBeNull();
     expect(rate(1, 4)).toBe(0.25);
-    expect(helpful({ feedbackUp: 0, feedbackDown: 0 } as Overview["current"])).toBeNull();
-    expect(helpful({ feedbackUp: 3, feedbackDown: 1 } as Overview["current"])).toBe(0.75);
+    expect(helpful({ feedbackUp: 0, feedbackDown: 0 })).toBeNull();
+    expect(helpful({ feedbackUp: 9, feedbackDown: 3 })).toBe(0.75);
+  });
+
+  it("counts a few ratings instead of sharing them out, and calls them neither better nor worse", () => {
+    const [few, enough, none] = [{ feedbackUp: 8, feedbackDown: 1 }, { feedbackUp: 8, feedbackDown: 2 }, { feedbackUp: 0, feedbackDown: 0 }];
+    expect(helpful(few)).toBeNull();
+    expect(helpfulText(w, f, few)).toBe("8 of 9");
+    expect(helpfulText({ t: makeT("it", CATALOGS) }, formats("it"), { feedbackUp: 1, feedbackDown: 0 })).toBe("1 su 1");
+    expect(helpfulText(w, f, enough)).toBe("80%");
+    expect(helpfulText(w, f, none)).toBe("—");
+    const nothing = { change: null, text: "too few ratings to compare", tone: "neutral", arrow: null };
+    expect(helpfulDelta(w, few, enough, 7)).toEqual(nothing);
+    expect(helpfulDelta(w, enough, few, 7)).toEqual(nothing);
+    expect(helpfulDelta(w, enough, none, 7)).toMatchObject({ change: null, text: "no data for the previous 7 days" });
+    expect(helpfulDelta(w, enough, { feedbackUp: 5, feedbackDown: 5 }, 7)).toMatchObject({ change: "+30 pts", tone: "better" });
   });
 
   it("says a part of a whole in the number the whole takes, with the language's way of writing numbers", () => {
@@ -141,13 +156,29 @@ describe("what needs a person", () => {
     expect(byKind.readiness!.text).toBe("1 widget not ready (1 item to complete)");
   });
 
+  it("says why the one MCP server does not connect, by the server's code, in words; several: their names only", () => {
+    const line = (...codes: (McpServerErrorCode | null | undefined)[]) =>
+      attentionLines(lineWords, f, {
+        attention: { ...quiet, failedMcpServers: codes.map((code, i) => ({ id: `x${i}`, name: `Desk ${i}`, error: "fetch failed", ...(code === undefined ? {} : { code }) })) },
+        notReady: [], toApprove: [], alerts: [], can: every, days: 7,
+      }).find((l) => l.kind === "mcp")!;
+    expect(line("timeout")).toMatchObject({ text: "MCP server not reachable: Desk 0", detail: "The server there did not answer in time.", technical: "fetch failed" });
+    expect(line("secret_unreadable").detail).toBe("Headers not readable: enter them again.");
+    // Every code has words of its own; without one (an older server, or not known) the general sentence.
+    const general = "The server could not be reached, or it did not answer as an MCP server.";
+    for (const none of [null, undefined]) expect(line(none).detail).toBe(general);
+    const said = McpServerErrorCode.options.map((code) => line(code).detail);
+    expect(new Set([...said, general]).size).toBe(McpServerErrorCode.options.length + 1);
+    expect(line("timeout", "tls")).toMatchObject({ detail: null, technical: null });
+  });
+
   it("says that nobody would be told of a request, opening the people's page; nothing when somebody would, or when it is not said", () => {
     const lines = (nobodyAlerted?: boolean) => attentionLines(lineWords, f, { attention: { ...quiet, ...(nobodyAlerted === undefined ? {} : { nobodyAlerted }) }, notReady: [], toApprove: [], alerts: [], can: every, days: 7 });
     expect(lines(true)).toMatchObject([{ kind: "alerts", count: "!", text: "With the console closed, nobody gets alerts of new requests", link: { pageId: "team" } }]);
     expect([lines(false), lines()]).toEqual([[], []]);
   });
 
-  it("gives channels lines of their own, opening Channels: off, and not ready (with their own dialog's words)", () => {
+  it("gives channels lines of their own, opening Messaging: off, and not ready (with their own dialog's words)", () => {
     const channel = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetName: `Channel ${id}`, widgetKind: "channel" });
     const site = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetKind: "website" });
     const pausedAt = "2026-12-15T09:00:00Z";
@@ -176,7 +207,7 @@ describe("what needs a person", () => {
     expect(byKind.readiness!.readiness!.map((r) => r.widgetId)).toEqual(["w3"]);
     expect(byKind["channels-readiness"]!.readiness!.map((r) => r.widgetId)).toEqual(["c2"]);
     expect([channelsOnly(byKind.readiness!.readiness!), channelsOnly(byKind["channels-readiness"]!.readiness!), channelsOnly([site("w9", 1), channel("c9", 1)]), channelsOnly([])]).toEqual([false, true, false, false]);
-    // Several channels: Channels itself, their names in the line.
+    // Several channels: Messaging itself, their names in the line.
     const many = attentionLines(lineWords, f, {
       attention: { ...quiet, pausedWidgets: ["c1", "c2"].map((id) => ({ id, name: `Bot ${id}`, kind: "channel" as const, pausedAt, pausedBy: null, mode: "notice" as const })) },
       notReady: [channel("c3", 2), channel("c4", 1)],
@@ -247,6 +278,13 @@ describe("what needs a person", () => {
   });
 });
 
+it("what needs a person, in the provider's support access: a page it does not open is named only to the customer's own people", () => {
+  const input = { attention: { ...quiet, nobodyAlerted: true, expiringModels: [{ name: "Main", availability: "limited", availableUntil: "2026-12-31" }] as never }, notReady: [], toApprove: [], alerts: [], can: every, days: 7 as const };
+  const details = (support: boolean) => attentionLines(lineWords, f, { ...input, support }).map((l) => l.detail);
+  expect(details(false)).toEqual(["Those who answer can turn them on from their device; or check the office e-mail in Operator hours.", "Connect the next model before that date, then run the quality tests."]);
+  expect(details(true)).toEqual(details(false).map((said) => `For the customer's own people: ${said}`));
+});
+
 describe("the health report's alerts", () => {
   it("words every alert code the server sends, with what to do", () => {
     for (const code of CapacityAlertCode.options) {
@@ -254,6 +292,21 @@ describe("the health report's alerts", () => {
       expect(words.title, code).not.toBe(code);
       expect(words.action, code).not.toBe("");
     }
+  });
+
+  it("sends the provider's support access to no page it does not open: what is done there is the customer's own people's", () => {
+    const closed = [...GROUPS.flatMap((g) => g.pages), ACCOUNT_PAGE].filter(closedToSupport).map((p) => p.title);
+    expect(closed).toEqual(expect.arrayContaining(["AI models", "Settings", "Webhooks"]));
+    const kinds = ["model_connection", "widget", "action", "mcp_server", "source", "webhook", "sso", "console_user", "other"];
+    for (const code of CapacityAlertCode.options)
+      for (const params of [{}, { fix: "address" }, ...kinds.map((kind) => ({ kind, names: "A", count: 1 }))] as Record<string, string | number | null>[]) {
+        const words = alertText({ ...w, plural }, f, { code, severity: "warning", params, target: null }, 7);
+        const sends = closed.some((title) => new RegExp(`\\b${title}\\b`).test(words.action));
+        if (sends || (words.link && closed.includes(words.link.label))) expect(theirsToDo(code, words.link), `${code} ${JSON.stringify(params)}: ${words.action}`).toBe(true);
+      }
+    // What it can do itself, and what whoever manages the server does, is said as before.
+    expect(theirsToDo("source_sync_failed", { pageId: "knowledge", label: "Knowledge", perm: "config:read" })).toBe(false);
+    expect(theirsToDo("vector_index_invalid", null)).toBe(false);
   });
 
   it("says what happened with the server's values, and where it is done", () => {
@@ -264,6 +317,19 @@ describe("the health report's alerts", () => {
     const failed = alertText({ ...w, plural }, f, { code: "source_sync_failed", severity: "critical", params: { source: "Site", error: "HTTP 503", documents: 0 }, target: null }, 7);
     expect(failed).toMatchObject({ title: "The knowledge source \"Site\" could not be updated", technical: "HTTP 503", link: { pageId: "knowledge" } });
     expect(failed.meaning).toBe("No page has been read: the assistant has no content from this source.");
+    // What only whoever manages the server can do says so, and the setting they look for is folded, not in the sentence.
+    const unreadable = alertText({ ...w, plural }, f, { code: "secret_unreadable", severity: "critical", params: { kind: "sso", names: "", count: 1 }, target: null }, 7);
+    expect(unreadable.technical).toBe("SECRET_KEY, SECRET_KEY_PREVIOUS");
+    expect(`${unreadable.title} ${unreadable.meaning} ${unreadable.action}`).not.toMatch(/SECRET_KEY/);
+    const refused = (fix: string) => alertText({ ...w, plural }, f, { code: "model_unreachable", severity: "warning", params: { deployment: "internal", fix }, target: null }, 7);
+    expect(refused("allow").technical).toBe("OUTBOUND_ALLOW_PRIVATE_NETWORKS=true");
+    expect(refused("allow").action).not.toMatch(/OUTBOUND/);
+    // An address never called: no setting helps, so none is named.
+    expect(refused("address").technical).toBeNull();
+    // A model type by the name people see; one the installation added, as it is called there.
+    const none = (alias: string) => alertText({ ...w, plural }, f, { code: "alias_missing", severity: "warning", params: { alias, assistants: "Desk", count: 1 }, target: null }, 7).title;
+    expect(none("fast")).toBe("No model serves the type \"Fast\": its assistants use the models of the type \"Standard\"");
+    expect(none("support")).toContain("the type \"support\"");
     // Done outside the console: no link.
     expect(alertText({ ...w, plural }, f, { code: "storage_high", severity: "warning", params: { percent: 100, used: 1, cap: 1 }, target: null }, 7).link).toBeNull();
   });

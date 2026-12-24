@@ -10,7 +10,8 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { PERIODS, type Period } from "./period";
 import { useSession } from "./session/session";
-import { findPage, type Page } from "./shell/nav";
+import { LongText } from "./shell/LongText";
+import { closedToSupport, findPage, type Page } from "./shell/nav";
 
 export interface PageRef {
   pageId: string;
@@ -36,38 +37,51 @@ export const movedPage = (pageId: string): boolean => Boolean(findPage(pageId)?.
  */
 export const opensHere = ({ pageId, open, query }: PageRef): boolean => movedPage(pageId) && !open && Object.keys(query ?? {}).every((k) => k === "days");
 
+/** The sign of a link that opens a new tab. Centred on the text's middle: on the baseline it stood higher than the words and,
+ * in a button, pushed them down. */
+const NEW_TAB = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-middle" />;
+
+/** A page of a customer's website, in a new tab, by its name: as text in a line, so it wraps beside a row's actions. */
+export function SiteLink({ href, children }: { href: string; children: string }) {
+  const { t } = useI18n();
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium wrap-anywhere text-primary underline-offset-4 hover:underline" dir="auto">
+      <LongText end={NEW_TAB}>{children}</LongText>
+      <span className="sr-only"> {t("(opens in a new tab)")}</span>
+    </a>
+  );
+}
+
 type PageLinkProps = PageRef & Omit<React.ComponentPropsWithoutRef<"a">, "href" | "target"> & { children: React.ReactNode };
 
 /** Inline link text to a page (in a sentence, a list, a card); a component's props (asChild) pass through. */
 export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(function PageLink({ pageId, open, query, children, ...rest }, ref) {
   const { t } = useI18n();
-  if (opensHere({ pageId, open, query })) {
+  const support = useSupport();
+  const here = opensHere({ pageId, open, query });
+  // Support access opens this console alone, and not all of it: its page without the item where there is one, else the
+  // words without a link; a button that would lead nowhere is not there.
+  if (useClosedPage(pageId)) return "data-slot" in rest ? null : <span>{children}</span>;
+  if (here || support) {
     const days = Number(query?.days);
     return (
       <Link ref={ref} {...rest} to="/$pageId" params={{ pageId }} search={PERIODS.includes(days as Period) ? { days: days as Period } : {}}>
-        {children}
+        {typeof children === "string" ? <LongText>{children}</LongText> : children}
       </Link>
     );
   }
-  // Centred on the text's middle: on the baseline it stood higher than the words and, in a button, pushed them down.
-  const icon = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-middle" />;
-  // The icon stays with the last word: a line never starts with it alone. One outer span, so a
-  // flex parent (a button) sees one item and adds no gap inside the label.
-  const words = typeof children === "string" ? /^([\s\S]*?)(\S+)\s*$/.exec(children) : null;
+  // The icon stays with the last word: a line never starts with it alone. One outer span, so a flex parent (a button) sees
+  // one item and adds no gap inside the label.
   return (
     <a ref={ref} {...rest} href={classicHref({ pageId, open, query })} target="_blank" rel="noopener">
-      {words ? (
+      {typeof children === "string" ? (
         <span>
-          {words[1]}
-          <span className="whitespace-nowrap">
-            {words[2]}
-            {icon}
-          </span>
+          <LongText end={NEW_TAB}>{children}</LongText>
         </span>
       ) : (
         <>
           {children}
-          {icon}
+          {NEW_TAB}
         </>
       )}
       <span className="sr-only"> {t("(classic console, new tab)")}</span>
@@ -75,10 +89,29 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
   );
 });
 
+/** Whether the console is open with the provider's support access (platform/SupportBanner.tsx). */
+export function useSupport(): boolean {
+  const { state } = useSession();
+  return state.status === "signed-in" && state.me.type === "support";
+}
+
+/** Whether the console is open with support access and that access does not open the page: a sentence that sends there is left out. */
+export function useClosedPage(pageId: string): boolean {
+  const support = useSupport();
+  const page = findPage(pageId)?.page;
+  return support && (!page || closedToSupport(page));
+}
+
+/** Whether the person may open a page: their permissions, and, inside a customer's console, what support access reads. */
+export function useOpens(): (page: Page) => boolean {
+  const { can } = useSession();
+  const support = useSupport();
+  return (page) => can(page.perm) && !(support && closedToSupport(page));
+}
+
 /** Whether an entry leaves for the classic console: a page not built here yet, but never inside a support session. */
 export function useLeaves(): (page: Page) => boolean {
-  const { state } = useSession();
-  const support = state.status === "signed-in" && state.me.type === "support";
+  const support = useSupport();
   return (page) => !page.built && !support;
 }
 /** What an entry that leaves says of it. */

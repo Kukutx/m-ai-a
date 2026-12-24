@@ -92,8 +92,15 @@ function show(state) {
   titleCount(text);
   const item = document.querySelector('.nav [data-view="inbox"]');
   if (!item) return;
-  item.querySelector(".nav-count")?.remove();
-  if (n) item.append(h("span", { class: "nav-count" }, h("span", { "aria-hidden": "true", text: n > 99 ? "99+" : text }), srOnly(plural(n, tx("{0} request waiting", text), tx("{0} requests waiting", text)))));
+  let count = item.querySelector(".nav-count");
+  if (!count && !n) return;
+  if (!count) item.append((count = h("span", { class: "nav-count" }, h("span", { "aria-hidden": "true" }), srOnly(""))));
+  // The same elements stay, also with no number: a press that began on them opens the Inbox only if they are still there
+  // when it ends.
+  count.hidden = !n;
+  const [short, whole] = count.children;
+  short.textContent = n > 99 ? "99+" : text;
+  whole.textContent = n ? plural(n, tx("{0} request waiting", text), tx("{0} requests waiting", text)) : "";
 }
 
 /** A short two-note chime, made in the browser (no sound file). */
@@ -330,7 +337,7 @@ async function readWaiting(signal) {
   const all = [];
   let cursor = null;
   do {
-    const r = await api("GET", `/conversations?handoff=waiting&sort=waiting_oldest&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, undefined, false, { signal });
+    const r = await api("GET", `/conversations?handoff=waiting&sort=waiting_oldest&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, undefined, { background: { signal } });
     all.push(...r.items);
     cursor = r.nextCursor;
   } while (cursor && all.length < MOST);

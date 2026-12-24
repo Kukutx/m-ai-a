@@ -32,6 +32,9 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 export const MAX_CASES_PER_SUITE = 500;
 /** A judged answer passes at 4 of 5. */
 const JUDGE_PASS = 0.75;
+/** A judge's score from 1 to 5 as a share of the way up, and whether it passes. */
+const share = (score: number) => (score - 1) / 4;
+const passes = (score: number) => share(score) >= JUDGE_PASS;
 const LEXICAL_PASS = 0.6;
 
 // ---------------------------------------------------------------------------
@@ -367,10 +370,10 @@ export function lexicalRecall(answer: string, reference: string): number {
  * Whether the assistant answered: not refused, not handed over and, for an assistant with knowledge to search
  * (`knowledge`), not a question without an answer as Insights count one (insights/unanswered.ts: its search found
  * nothing and it cites nothing, or, answering only from its sources (`grounded`), it searched again and still cites
- * none). What a case with no checks is scored by.
+ * none, or a model's answer opens by saying that the sources lack what was asked). What a case with no checks is scored by.
  */
 export function answered(
-  r: Pick<AnswerResult, "answer" | "sources" | "citations" | "guardrail" | "refused" | "handoff"> & Partial<Pick<AnswerResult, "cited" | "facts">>,
+  r: Pick<AnswerResult, "answer" | "sources" | "citations" | "guardrail" | "refused" | "handoff"> & Partial<Pick<AnswerResult, "cited" | "facts" | "model">>,
   knowledge: boolean,
   grounded = false,
 ): boolean {
@@ -386,6 +389,7 @@ export function answered(
     searched: r.facts?.searched ?? false,
     otherMaterial: r.facts?.otherMaterial ?? false,
     courtesy: r.facts?.courtesy ?? false,
+    answer: r.model && r.model.provider !== "builtin" ? { text: r.answer, citations: r.citations } : undefined,
   });
 }
 
@@ -463,20 +467,39 @@ export function judgeAlias(models: ModelRegistry, alias: string): string {
  * 5 = correct)»), or the scale before a colon («Score 1-5: 4»). Brackets that hold a score alone are none («(1/5)»).
  */
 const SCALE = String.raw`(?:\s*[([](?!\s*[1-5]\s*(?:/\s*5\s*)?[)\]])[^()[\]\n]{0,60}[)\]](?=[^\p{L}\p{N}.,;!?]{0,4}[:=\uff1a]|\s*[1-5])|\s+(?:from\s+|on\s+a\s+)?1\s*(?:[-–—]|to)\s*5(?:\s+scale)?(?=\s*[:=\uff1a]))?`;
+/** A minus of the number after it («: -5», «: **-5»): not a dash between the word and its score («SCORE - 1», «Score-1»). */
+const MINUS = String.raw`[\s:=\uff1a][^\p{L}\p{N}\s]{0,4}[-−–]`;
+/**
+ * What makes a digit part of something else than a score from 1 to 5: more digits, a decimal or a fraction («45», «4.5»,
+ * «4½», «4 1/2»), a plus, a percentage, another scale («4/10», «4 out of 10»), a range («4-5», «4 or 5»), and the scale
+ * itself, when no whole score follows it («(1 to 5)», «1 - 5:», «1 = wrong, 5 = correct»).
+ */
+const NOT_A_SCORE = [
+  String.raw`\p{N}|[.,]+\p{N}|[^\S\n]+\d+\s*/|\+|[^\S\n]*(?:[%\uff05]|per\s?cent)`,
+  String.raw`\s*/(?!\s*5(?!\p{N}|[.,]\p{N}))|\s+(?:out\s+)?of\s+(?:(?!5(?!\p{N}|[.,]\p{N}))\p{N}|ten(?!\p{L}))`,
+  String.raw`[-–—]\p{N}|[^\S\n]+(?:to|or|through)\s+\p{N}`,
+  String.raw`\s*(?:[-–—]|to)\s*5\s*[)\]:=\uff1a]|\s*=[^()[\]\n]{0,60}[1-5]\s*=`,
+].join("|");
 /**
  * A score from 1 to 5 that a judge's reply names, in whatever form: `SCORE: 4`, `**Score:** 4/5`, `"score": 4`,
- * `Score (1 to 5): 4`, `a score of 4`.
+ * `Score (1 to 5): 4`, `a score of 4`. Only the whole number: of `4.5`, `-5` or `5%` no part is a score.
  */
 const NAMED_SCORE = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])score(?:\s+(?:is|of))?${SCALE}[^\p{L}\p{N}.,;!?]{0,8}([1-5])(?!\d|\s*/(?!\s*5(?!\d))|\s*(?:[-–—]|to)\s*5\s*[)\]])`,
+  String.raw`(?<![\p{L}\p{N}])score(?:\s+(?:is|of))?${SCALE}[^\p{L}\p{N}.,;!?]{0,8}(?<!${MINUS})([1-5])(?!${NOT_A_SCORE})`,
+  "giu",
+);
+/** Any number named where the score stands, whole or not («score 2.5», «SCORE: 1-2»): all but the scale itself. */
+const NAMED_NUMBER = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])score(?:\s+(?:is|of))?${SCALE}[^\p{L}\p{N}.,;!?]{0,8}(?!1\s*(?:[-–—]|to)\s*5(?!\p{N}|[.,]\p{N})|[1-5]\s*=[^()[\]\n]{0,60}[1-5]\s*=)\p{N}`,
   "giu",
 );
 /**
  * The form the prompt asks for, also in Markdown or in a code fence: the score, its reason on one line, and nothing else.
- * The reason starts after the last colon before its first word.
+ * The reason starts after the last colon before its first word. `head`: what comes before the reason; its number may be no
+ * score («4.5/10», «4 out of 10»).
  */
 const ASKED_FORM = new RegExp(
-  String.raw`^(?:\s*(?:${"```"}|~~~)[\w-]*[^\S\n]*\n)?[\s>*_#-]*score${SCALE}[\s*_:=#]{0,8}[1-5](?:\s*/\s*5)?[\s>*_#.,;|-]*reason(?:[^\w:=]*[:=])+(?![^\w:=]*[:=])[^\n]*(?:\n\s*(?:(?:${"```"}|~~~)\s*)?)?$`,
+  String.raw`^(?<head>(?:\s*(?:${"```"}|~~~)[\w-]*[^\S\n]*\n)?[\s>*_#-]*score${SCALE}[\s*_:=#]{0,8}(?:[1-5](?:\s*/\s*5)?|[-−–+]?\d(?:[^\p{L}\n]|out|of|per\s?cent){0,15})[\s>*_#.,;|-]*)reason(?:[^\w:=]*[:=])+(?![^\w:=]*[:=])[^\n]*(?:\n\s*(?:(?:${"```"}|~~~)\s*)?)?$`,
   "iu",
 );
 const REASON = /\breason\W*?[:=][\s*_]*(.+)/i;
@@ -489,17 +512,21 @@ const IN_A_SENTENCE = /^score(?:\s+of)?\s+["'«“(*_`]*[1-5]$/iu;
 const ANOTHER_CASE = /^(?:\s*\/\s*5)?["'»”)*_`]*[^\S\n]+(?:would|could|might)\s+(?:only\s+|also\s+)?(?:need|require|take|have\s+(?:needed|required|taken))(?!\s+no|\w)/i;
 
 /**
- * The judge's score, and where it ends (for the reason after it): in the form asked for the first one, whatever the
- * reason quotes; in any other reply the lowest it gives, since a higher one may be quoted from the texts it grades. One it
+ * The judge's score, and where it ends (for the reason after it): in the form asked for its first line's, whatever the
+ * reason quotes, or none; in any other reply the lowest it gives, since a higher one may be quoted from the texts it grades; one that
+ * would pass is none when the reply also names a number that is no score («2.5»), which may be the judge's own. A score it
  * names only to say what another case would need does not count. Null when it gives none.
  */
 export function judgeScore(reply: string): { score: number; end: number } | null {
-  const named = [...reply.matchAll(NAMED_SCORE)].map((m) => ({ score: Number(m[1]), end: m.index + m[0].length, text: m[0] }));
-  const given = ASKED_FORM.test(reply)
-    ? named.slice(0, 1)
+  const named = [...reply.matchAll(NAMED_SCORE)].map((m) => ({ score: Number(m[1]), at: m.index, end: m.index + m[0].length, text: m[0] }));
+  const head = ASKED_FORM.exec(reply)?.groups!.head;
+  const given = head !== undefined
+    ? named.filter((n) => n.end <= head.length).slice(0, 1)
     : named.filter((n) => !(IN_A_SENTENCE.test(n.text) && ANOTHER_CASE.test(reply.slice(n.end))));
   if (!given.length) return null;
   const { score, end } = given.reduce((low, n) => (n.score < low.score ? n : low));
+  const whole = new Set(named.map((n) => n.at));
+  if (head === undefined && passes(score) && [...reply.matchAll(NAMED_NUMBER)].some((m) => !whole.has(m.index))) return null;
   return { score, end };
 }
 
@@ -538,12 +565,12 @@ export async function judgeAnswer(
   });
   const m = out.text ? judgeScore(out.text) : null;
   if (m) {
-    const score = (m.score - 1) / 4;
+    const score = share(m.score);
     // The reason after the score, else the first one.
     const reason = (REASON.exec(out.text!.slice(m.end)) ?? REASON.exec(out.text!))?.[1]?.replace(/(?<![\s*_`])[\s*_`]+$/, "").trim() || null;
     return {
       name: "judge",
-      passed: score >= JUDGE_PASS,
+      passed: passes(m.score),
       score,
       detail: reason ? reason.slice(0, 300) : `score ${m.score}/5`,
       code: "judge_score",

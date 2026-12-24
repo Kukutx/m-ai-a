@@ -95,6 +95,7 @@
   "Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the API in full.": "Vengono eliminati esattamente questi documenti, oppure nessuno: nessuno se a quel punto l'aggiornamento ne eliminerebbe altri, o non riesce a leggere l'API per intero.",
   "Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole list.": "Vengono eliminati esattamente questi documenti, oppure nessuno: nessuno se a quel punto l'aggiornamento ne eliminerebbe altri, o non riesce a leggere l'elenco per intero.",
   "Export CSV": "Esporta CSV",
+  "Fast": "Veloce",
   "Files": "File",
   "Files cannot be added here.": "Qui non si possono aggiungere file.",
   "Fill in the required fields before switching the channel on.": "Compila i campi obbligatori prima di attivare il canale.",
@@ -102,6 +103,7 @@
   "Filters": "Filtri",
   "Filters ({0})": "Filtri ({0})",
   "For a custom font, write the font names.": "Per un carattere personalizzato, scrivi i nomi dei caratteri.",
+  "For the customer's own people: {0}": "Per le persone del cliente: {0}",
   "Frequency": "Frequenza",
   "Greeting": "Messaggio di benvenuto",
   "Headers (JSON, stored encrypted)": "Intestazioni (JSON, salvate cifrate)",
@@ -156,6 +158,7 @@
   "People who write get no reply.": "Chi scrive non riceve risposta.",
   "Price per million input tokens": "Prezzo per milione di token in entrata",
   "Price per million output tokens": "Prezzo per milione di token in uscita",
+  "Private": "Privato",
   "Question": "Domanda",
   "Raise Max items.": "Aumenta il numero massimo di elementi.",
   "Raise Max pages or narrow the start address.": "Aumenta il numero massimo di pagine o scegli un indirizzo di partenza più specifico.",
@@ -269,5 +272,6 @@
   "The current password or code is wrong.": "La password attuale o il codice sono errati.",
   "Your session ended or the key was revoked: sign in again, then try again.": "La sessione è terminata o la chiave è stata revocata: accedi di nuovo, poi riprova.",
   "Your session ended or the key was revoked: sign in again.": "La sessione è terminata o la chiave è stata revocata: accedi di nuovo.",
-  "Your session has ended: sign in again, then add the passkey.": "La sessione è terminata: accedi di nuovo, poi aggiungi la passkey."
+  "Your session has ended: sign in again, then add the passkey.": "La sessione è terminata: accedi di nuovo, poi aggiungi la passkey.",
+  "The customer's own people see to it.": "Se ne occupano le persone del cliente."
 }

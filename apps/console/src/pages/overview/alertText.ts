@@ -7,18 +7,30 @@ import type { CapacityAlert } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
 import { listWords, partialRead } from "../../knowledge/syncWords";
-import { isOne, sentences } from "../../words";
+import { closedToSupport, findPage } from "../../shell/nav";
+import { isOne, modelTypeName, sentences } from "../../words";
 
 type Words = Pick<I18n, "t" | "plural" | "lang">;
 
 export interface AlertWords {
   title: string;
   meaning: string;
-  /** The server's own words, folded under Technical details. */
+  /** The server's own words, or the setting whoever manages it looks for: folded under Technical details. */
   technical?: string | null;
   action: string;
   /** The page where it is done (its id, label and the permission to see it); null when it is done outside the console. */
   link: { pageId: string; label: string; perm: string } | null;
+}
+
+/**
+ * Whether what an alert asks for is the customer's own people's, for the provider's support access: it is done on a page
+ * that access does not open, on a widget, which this console only shows, or it is a secret of theirs.
+ */
+export function theirsToDo(code: CapacityAlert["code"], link: AlertWords["link"]): boolean {
+  // Its sentence sends to Settings, without a link.
+  const place = link?.pageId ?? (code === "storage_high" ? "settings" : null);
+  const page = place ? findPage(place)?.page : null;
+  return code === "secret_unreadable" || place === "widgets" || Boolean(page && closedToSupport(page));
 }
 
 const CAUSE: Record<string, string> = {
@@ -172,28 +184,28 @@ export function alertText(w: Words, f: Formats, a: CapacityAlert, days: number):
       };
     case "private_alias_missing":
       return {
-        title: t("Assistants on the alias \"{0}\" have no model that keeps the data in-house", p.alias),
+        title: t("Assistants with the model type \"{0}\" have no model that keeps the data in-house", modelTypeName(t, p.alias)),
         meaning: t("They answer with quotes from your knowledge only, so nothing leaves your network."),
-        action: t("Connect a model on your network for this alias, or ask whoever manages the server to configure one."),
+        action: t("Connect a model on your network for this type, or ask whoever manages the server to configure one."),
         link: MODELS,
       };
     case "alias_missing":
       return {
-        title: t("No model serves the alias \"{0}\": its assistants use the standard models", p.alias),
+        title: t("No model serves the type \"{0}\": its assistants use the models of the type \"{1}\"", modelTypeName(t, p.alias), modelTypeName(t, "standard")),
         meaning: n(p.count) > 5 ? t("Used by {0} and {1} more.", p.assistants, f.num(n(p.count) - 5)) : t("Used by {0}.", p.assistants),
-        action: t("Connect a model for this alias, or give these assistants another alias. Only the private alias keeps the data on your network."),
+        action: t("Connect a model for this type, or give these assistants another type. Only the type \"{0}\" keeps the data on your network.", modelTypeName(t, "private")),
         link: MODELS,
       };
     case "private_outside_only":
       return {
-        title: t("No model on your network is left to answer the alias \"{0}\"", p.alias),
+        title: t("No model on your network is left to answer the type \"{0}\"", modelTypeName(t, p.alias)),
         meaning: t("Its questions go to the outside services trusted with private data."),
-        action: t("Connect a model on your network for this alias, or check its order in AI models."),
+        action: t("Connect a model on your network for this type, or check its order in AI models."),
         link: MODELS,
       };
     case "private_outside_first":
       return {
-        title: t("A model outside your network answers the alias \"{0}\" first", p.alias),
+        title: t("A model outside your network answers the type \"{0}\" first", modelTypeName(t, p.alias)),
         meaning: t("By the saved order, its questions go first to an outside service trusted with private data."),
         action: t("To have a model on your network answer first, move it to the top of the order in AI models."),
         link: MODELS,
@@ -201,30 +213,31 @@ export function alertText(w: Words, f: Formats, a: CapacityAlert, days: number):
     case "model_unreachable":
       return {
         title: t("The model \"{0}\" cannot be called from this server", p.deployment ?? a.target?.name ?? ""),
-        meaning: t("This server refuses its address, so it never answers, whatever alias it serves."),
+        meaning: t("This server refuses its address, so it never answers, whatever type it is used for."),
         action:
           p.fix === "address"
             ? t("This server never calls this address (for example a cloud metadata service): give the model another address in AI models.")
-            : t("This server does not call addresses on your network: ask whoever manages the server to set OUTBOUND_ALLOW_PRIVATE_NETWORKS=true."),
+            : t("This server does not call addresses on your network: ask whoever manages the server to allow it."),
+        technical: p.fix === "address" ? null : "OUTBOUND_ALLOW_PRIVATE_NETWORKS=true",
         link: MODELS,
       };
     case "private_model_dropped":
       return {
-        title: t("The model \"{0}\" is not used for the alias \"{1}\"", p.deployment ?? a.target?.name ?? "", p.alias),
-        meaning: t("It is outside your network and not marked as trusted with private data, so it never gets the questions of this alias."),
+        title: t("The model \"{0}\" is not used for the type \"{1}\"", p.deployment ?? a.target?.name ?? "", modelTypeName(t, p.alias)),
+        meaning: t("It is outside your network and not marked as trusted with private data, so it never gets the questions of this type."),
         action:
           p.source === "server"
             ? t(
-                "It is set in the server's configuration: ask whoever manages the server to take it off this alias or, if this provider may receive private data, to mark it as trusted with private data.",
+                "It is set in the server's configuration: ask whoever manages the server to take it off this type or, if this provider may receive private data, to mark it as trusted with private data.",
               )
-            : t("Remove the alias from this model or, if this provider may receive private data, mark it as trusted with private data."),
+            : t("Take this type off the model or, if this provider may receive private data, mark it as trusted with private data."),
         link: MODELS,
       };
     case "model_order_ignored":
       return {
-        title: t("The saved order of the alias \"{0}\" is not used", p.alias),
+        title: t("The saved order of the type \"{0}\" is not used", modelTypeName(t, p.alias)),
         meaning: t("It leaves no model that can answer now (one may have lost its key), so the usual order answers."),
-        action: t("Open AI models and check the order of this alias."),
+        action: t("Open AI models and check the order of this type."),
         link: MODELS,
       };
     case "origin_public_suffix":
@@ -239,8 +252,9 @@ export function alertText(w: Words, f: Formats, a: CapacityAlert, days: number):
       const [title, action, link] = UNREADABLE[s(p.kind)]?.(t, names) ?? [t("Saved keys or secrets cannot be read: {0}", names), t("Enter them again where they are set"), null];
       return {
         title,
-        meaning: t("Saved with another server key (SECRET_KEY), for example in a restored backup."),
-        action: t("{0}, or have whoever manages the server add the previous key as SECRET_KEY_PREVIOUS.", action),
+        meaning: t("Saved with another server key, for example in a restored backup."),
+        action: t("{0}, or have whoever manages the server add the previous key.", action),
+        technical: "SECRET_KEY, SECRET_KEY_PREVIOUS",
         link,
       };
     }

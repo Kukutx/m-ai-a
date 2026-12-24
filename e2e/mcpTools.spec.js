@@ -46,6 +46,21 @@ test("an admin key sees the tools waiting, and cannot approve them", async ({ pa
   }
 });
 
+test("a server's tools open at the top: the text of the first is read before its «Ask the visitor»", async ({ page, request }) => {
+  const desk = await helpDesk(request, tools(Array.from({ length: 60 }, (_, i) => `Rule ${i + 1}: find a case by its number.`).join("\n")));
+  try {
+    await signInAs(page, "admin");
+    await openPage(page, "mcp");
+    await page.getByRole("row", { name: /Help desk/ }).getByRole("button", { name: "Tools" }).click();
+    const dialog = page.getByRole("dialog", { name: "Tools of Help desk" });
+    await expect(dialog.getByRole("heading", { name: "Tools of Help desk" })).toBeFocused();
+    await expect(dialog.getByText("Rule 1: find a case")).toBeInViewport();
+    expect(await dialog.locator(".dlg-body").evaluate((el) => [el.scrollTop, el.scrollHeight > el.clientHeight])).toEqual([0, true]);
+  } finally {
+    await desk.remove();
+  }
+});
+
 test("the overview says which server has tools waiting, and its link opens them", async ({ page, request }) => {
   const desk = await helpDesk(request);
   try {
@@ -404,7 +419,8 @@ test("approving all waiting tools works past the most one request may name", asy
   try {
     await signInAs(page, "admin");
     await openPage(page, "mcp");
-    await page.getByRole("row", { name: /Help desk/ }).getByRole("button", { name: "Tools" }).click();
+    // By its whole name: with this many tools the row has «200 more · Tools of Help desk» as well.
+    await page.getByRole("row", { name: /Help desk/ }).getByRole("button", { name: "Tools", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Tools of Help desk" });
     await dialog.getByRole("button", { name: "Approve all 205 waiting" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Approve all", exact: true }).click();
@@ -469,7 +485,7 @@ test("Tools and Edit clicked while the server is slow open one dialog, the one a
     await row.getByRole("button", { name: /^More actions for / }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
     const asked = page.getByRole("dialog", { name: 'Remove MCP server "Help desk"?' });
-    await expect(asked).toBeVisible();
+    await expect(asked).toContainText("Its tools are removed from every assistant.");
     await answer(page, slowTools, tools);
     expect(slowTools.requested).toBe(true);
     await expect(open).toHaveCount(1);

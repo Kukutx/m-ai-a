@@ -3,7 +3,7 @@ import { startNotice } from "../ai-notice.js";
 import type { ChatController } from "../chat/controller.js";
 import { I, LINK_ICONS, h, link, themeImage } from "../dom.js";
 import { webUrl } from "../links.js";
-import { plainText } from "../markdown.js";
+import { begun, plainText } from "../markdown.js";
 import { quotesNow, sectorTexts, tabsOn, type Env } from "../state.js";
 import { teamRow } from "./availability.js";
 import { searchForm } from "./help.js";
@@ -95,7 +95,7 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
     const ask = h(
       "button",
       { class: "ga-ask", type: "button" },
-      h("span", { class: "ga-ask-text" }, h("b", { text: last ? t.continueChat : t.askQuestion }), last ? h("span", { text: plainText(last.content).slice(0, 120) }) : null),
+      h("span", { class: "ga-ask-text" }, h("b", { text: last ? t.continueChat : t.askQuestion }), last ? h("span", { text: plainText(last.status === "complete" ? last.content : begun(last.content, true)).slice(0, 120) }) : null),
       h("span", { class: "ga-ask-go", html: I.send }),
     );
     ask.addEventListener("click", () => d.showChat());

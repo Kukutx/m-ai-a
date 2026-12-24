@@ -1,7 +1,8 @@
 // A sign-in the person leaves while one of its answers is on its way (Back to sign-in, Change account, another step, the
 // dialog closed): the answer goes nowhere. Nothing of it is shown or kept in the tab, and a session it opened ends on the
 // server. Every request of the sign-in page and of "Sign in again" is met here once. And whoever stays gets in: with a
-// second way pressed while the first is answered, and with a server too busy to say whose the new session is.
+// second way pressed while the first is answered, and with a server too busy to say whose the new session is. So does
+// whoever opens the console while signed in: only a refusal ends their sign-in, never a server that does not answer.
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -376,7 +377,8 @@ test("an admin key sent while the password is answered: the tab is the key's", a
   expect(await kept(page)).toBe(seed().adminKey);
 });
 
-test("«Sign in again» closed, or Back in it, while a code is checked: the tab still asks, and what was typed is kept", async ({ page, request, baseURL }) => {
+/** Someone in the console whose session ended: at "Sign in again" (`dlg`); `asks()` opens it once more. */
+async function atSignInAgain(page, request, baseURL) {
   await fromSources(page);
   allowConsoleError(page, /status of 401/);
   const who = await person(request, baseURL, { role: "owner", app: true });
@@ -393,7 +395,11 @@ test("«Sign in again» closed, or Back in it, while a code is checked: the tab 
   await page.evaluate(() => import("/admin/lib/ui.js").then(({ api }) => api("GET", "/me")).catch(() => {}));
   const dlg = page.getByRole("dialog", { name: "Sign in again" });
   if (!(await dlg.isVisible())) await asks();
+  return { who, dlg, asks };
+}
 
+test("«Sign in again» closed, or Back in it, while a code is checked: the tab still asks, and what was typed is kept", async ({ page, request, baseURL }) => {
+  const { who, dlg, asks } = await atSignInAgain(page, request, baseURL);
   for (const leave of ["Back", "Close"]) {
     await dlg.locator('input[autocomplete="current-password"]').fill(PW);
     await dlg.locator("form.signin-form button[type=submit]").click();
@@ -415,12 +421,29 @@ test("«Sign in again» closed, or Back in it, while a code is checked: the tab 
   // With a busy server it waits in the dialog.
   const server = await busyServer(page);
   await dlg.getByRole("button", { name: "Verify and sign in" }).click();
-  await expect(dlg.getByText(WAITS)).toBeVisible();
+  await expect(waiting(dlg)).toBeVisible();
   expect(await kept(page)).toBeNull();
   server.answers();
   await expect(dlg).toHaveCount(0);
   await expect(named(page)).toHaveText(who.name);
   expect(await kept(page)).toMatch(/^ga_cs_/);
+});
+
+test("«Sign in again» closed: an answer that comes before the dialog has left the page goes nowhere either", async ({ page, request, baseURL }) => {
+  const { who, dlg } = await atSignInAgain(page, request, baseURL);
+  await dlg.locator('input[autocomplete="current-password"]').fill(PW);
+  await dlg.locator("form.signin-form button[type=submit]").click();
+  await dlg.locator('input[name="code"]').fill(await freshCode(who));
+  const answer = await answerOnItsWay(page, "/auth/second-factor");
+  await dlg.getByRole("button", { name: "Verify and sign in" }).click();
+  const { token } = (await answer.answered).json;
+  // The browser says a frame later that a dialog closed: here it does not come at all.
+  await page.evaluate(() => document.querySelector("dialog.sign-in-again").addEventListener("close", (e) => e.stopImmediatePropagation(), true));
+  await dlg.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.locator("dialog.sign-in-again:not([open])")).toHaveCount(1);
+  await answer.arrive();
+  await isOver(request, token);
+  expect(await kept(page)).toBeNull();
 });
 
 test("a second way pressed while a code, a passkey or «Later» is answered is not sent: the right answer signs in", async ({ page, request, baseURL }) => {
@@ -524,6 +547,9 @@ async function busyServer(page, how = [503]) {
   return { answers: () => (busy = false), asked: () => asked };
 }
 const WAITS = /^The server is not answering yet\. Your sign-in goes on by itself/;
+/** The page says that it waits (the same words are read out from a line nobody sees). */
+const waiting = (scope) => scope.locator(".loading").filter({ hasText: WAITS });
+const readOut = (page) => page.locator('[role="status"][aria-live]').filter({ hasText: WAITS });
 
 test("a right sign-in while the server is busy: it goes on by itself or once the page is loaded again, and ends with Back", async ({ page, request, baseURL }) => {
   const who = await person(request, baseURL);
@@ -534,7 +560,7 @@ test("a right sign-in while the server is busy: it goes on by itself or once the
     const opened = page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/password");
     await signIn(page, who);
     const { token } = await (await opened).json();
-    await expect(page.getByText(WAITS)).toBeVisible();
+    await expect(waiting(page)).toBeVisible();
     // The tab takes it only once it knows whose it is.
     expect(await kept(page)).toBeNull();
     return { ...server, token };
@@ -587,7 +613,7 @@ test("a password chosen from an invitation while the server is busy: the page lo
   await page.locator('input[name="password"]').fill(PW);
   await page.locator('input[name="again"]').fill(PW);
   await press(page, "Activate the account");
-  await expect(page.getByText(WAITS)).toBeVisible();
+  await expect(waiting(page)).toBeVisible();
   server.answers();
   await page.reload();
   await expect(named(page)).toHaveText(who.name);
@@ -605,17 +631,18 @@ test("a right sign-in with a server that never answers whose it is ends after tw
     return (await (await opened).json()).token;
   };
   const token = await signsIn();
-  await expect(page.getByText(WAITS)).toBeVisible();
+  await expect(waiting(page)).toBeVisible();
+  await expect(readOut(page)).toHaveCount(1);
   // Until then it keeps asking.
   for (const when of ["after 50 seconds", "after 100"]) {
     const asked = server.asked();
     await page.clock.fastForward(50_000);
     await expect.poll(server.asked, when).toBeGreaterThan(asked);
   }
-  await expect(page.getByText(WAITS)).toBeVisible();
+  await expect(waiting(page)).toBeVisible();
   await page.clock.fastForward(25_000);
   await expect(page.locator(".login .notice.error")).toBeVisible();
-  await expect(page.getByText(WAITS)).toHaveCount(0);
+  await expect(waiting(page)).toHaveCount(0);
   await isOver(request, token);
   server.answers();
   // Only the way back is left.
@@ -626,8 +653,168 @@ test("a right sign-in with a server that never answers whose it is ends after tw
   let refused = 0;
   await page.route((url) => url.pathname === "/v1/admin/me", (route) => (refused++ ? route.fallback() : route.fulfill({ status: 403, json: { error: { code: "forbidden", message: "no" } } })));
   const second = await signsIn();
-  await expect(page.locator(".login .notice.error")).toBeVisible();
+  // All they typed was right: what ended is this sign-in.
+  await expect(page.locator(".login .notice.error")).toHaveText(/This sign-in has expired\. Start again\./);
   await isOver(request, second);
   expect(refused).toBe(1);
   await nobody(page);
+});
+
+/** The server never answers who is signed in, until `answers()`: what was asked before stays without an answer. */
+async function silentServer(page) {
+  let silent = true;
+  let asked = 0;
+  await page.route(
+    (url) => url.pathname === "/v1/admin/me",
+    (route) => {
+      if (!silent) return route.fallback();
+      asked++;
+    },
+  );
+  return { answers: () => (silent = false), asked: () => asked };
+}
+
+for (const [how, answers] of [["503", [503]], ["429", [429]], ["no connection", [0]]])
+  test(`the console opened while the server is busy (${how}) stays signed in: it says so, and goes on by itself where the person was`, async ({ page, request, baseURL }) => {
+    const who = await person(request, baseURL);
+    await open(page);
+    await signIn(page, who);
+    await expect(named(page)).toHaveText(who.name);
+    const token = await kept(page);
+    await page.goto("/admin/#/account");
+    await expect(title(page)).toHaveText("My account");
+    const server = await busyServer(page, answers);
+    await page.reload();
+    await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+    await expect(readOut(page)).toHaveCount(1);
+    expect(await kept(page)).toBe(token);
+    server.answers();
+    await expect(title(page)).toHaveText("My account", { timeout: 15_000 });
+    await expect(named(page)).toHaveText(who.name);
+    expect(await kept(page)).toBe(token);
+  });
+
+test("the console opened while the server is busy: a moment of it is not even said, a sign-in that ended meanwhile ends there, and Back to sign-in is a sign-out", async ({ page, request, baseURL }) => {
+  const who = await person(request, baseURL);
+  await open(page);
+  await signIn(page, who);
+  await expect(named(page)).toHaveText(who.name);
+  const moment = await busyServer(page, [503, 500, null]);
+  await page.reload();
+  await expect(named(page)).toHaveText(who.name);
+  expect(moment.asked()).toBe(2);
+
+  const token = await kept(page);
+  const left = await busyServer(page);
+  // Whose alerts this browser shows.
+  const alertsOf = () => page.evaluate(() => localStorage.getItem("m-ai-a-admin-alerts-owner"));
+  await page.evaluate(() => localStorage.setItem("m-ai-a-admin-alerts-owner", "ten_a:usr_a"));
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+  expect(await alertsOf()).toBe("ten_a:usr_a");
+  await press(page, "Back to sign-in");
+  await expect(emailField(page)).toBeVisible();
+  await expect.poll(alertsOf).toBeNull();
+  expect(await kept(page)).toBeNull();
+  await isOver(request, token);
+  left.answers();
+  await nobody(page);
+
+  allowConsoleError(page, /status of 401 .*\/v1\/admin\/me/);
+  await signIn(page, who);
+  await expect(named(page)).toHaveText(who.name);
+  const ends = await busyServer(page);
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+  await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${who.id}`);
+  ends.answers();
+  await expect(emailField(page)).toBeVisible({ timeout: 15_000 });
+  await nobody(page);
+});
+
+test("a sign-in that ended, while the ways to sign in cannot be read: the sign-in page says so, with the admin key at hand, and promises nothing", async ({ page }) => {
+  allowConsoleError(page, /status of (401|503) /);
+  await open(page);
+  await page.evaluate((k) => sessionStorage.setItem(k, "ga_cs_over"), KEY);
+  await page.route("**/auth/methods", (route) => route.fulfill({ status: 503, contentType: "text/html", body: "<h1>busy</h1>" }));
+  await page.reload();
+  await expect(page.locator(".login .notice.warn")).toContainText("Your session ended", { timeout: 15_000 });
+  await expect(page.locator(".login").getByText("The ways to sign in could not be loaded.")).toBeVisible({ timeout: 15_000 });
+  await page.locator(".login details.other-ways summary").click();
+  await expect(page.locator('.login input[name="adminKey"]')).toBeVisible();
+  // Longer than the page waits before it would say so.
+  await page.waitForTimeout(4000);
+  await expect(page.getByText(/goes on by itself|may still be signed in/)).toHaveCount(0);
+  await expect(page.locator('.login input[name="adminKey"]')).toBeVisible();
+});
+
+test("without the new console, a tab that may have been on the browser's session says so and names no page that is not there", async ({ page }) => {
+  await open(page);
+  // As a tab kept it while the new console was on.
+  await page.evaluate(() => sessionStorage.setItem("m-ai-a-admin-cookie", "1"));
+  allowConsoleError(page, /status of (404|503) /);
+  await page.route("**/auth/methods", (route) => route.fulfill({ status: 503, contentType: "text/html", body: "<h1>busy</h1>" }));
+  await page.reload();
+  await page.getByRole("button", { name: "Back to sign-in" }).click({ timeout: 20_000 });
+  const notice = page.locator(".login .notice.warn");
+  await expect(notice).toHaveText("This browser may still be signed in. Before you leave this computer, open the console again and, if it opens, sign out.");
+  await expect(notice.getByRole("link")).toHaveCount(0);
+  expect((await page.request.get("/console/")).status()).toBe(404);
+});
+
+for (const status of [401, 403])
+  test(`a page with ${status} in the place of whose a right sign-in is: it waits as for a busy server, and goes on`, async ({ page, request, baseURL }) => {
+    const who = await person(request, baseURL);
+    await open(page);
+    allowConsoleError(page, new RegExp(`status of ${status} `));
+    let inFront = true;
+    await page.route("**/v1/admin/me", (route) => (inFront ? route.fulfill({ status, contentType: "text/html", body: "<h1>Not here</h1>" }) : route.fallback()));
+    await signIn(page, who);
+    await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".login .notice.error")).toHaveCount(0);
+    inFront = false;
+    await expect(named(page)).toHaveText(who.name, { timeout: 15_000 });
+  });
+
+test("a page with 403 in the place of who is signed in ends no sign-in: the console opened waits, and goes on", async ({ page, request, baseURL }) => {
+  const who = await person(request, baseURL);
+  await open(page);
+  await signIn(page, who);
+  await expect(named(page)).toHaveText(who.name);
+  allowConsoleError(page, /status of 403 /);
+  let inFront = true;
+  await page.route("**/v1/admin/me", (route) => (inFront ? route.fulfill({ status: 403, contentType: "text/html", body: "<h1>Not here</h1>" }) : route.fallback()));
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+  inFront = false;
+  await expect(named(page)).toHaveText(who.name, { timeout: 15_000 });
+});
+
+test("a server that takes the question and never answers it counts as busy, at a sign-in and when the console is opened", async ({ page, request, baseURL }) => {
+  const who = await person(request, baseURL);
+  await page.clock.install();
+  await open(page);
+  const first = await silentServer(page);
+  await signIn(page, who);
+  await expect.poll(first.asked).toBe(1);
+  await expect(waiting(page)).toHaveCount(0);
+  await page.clock.fastForward(5_500);
+  await expect(waiting(page)).toBeVisible();
+  first.answers();
+  await page.clock.fastForward(16_000);
+  await page.clock.fastForward(1_000);
+  await expect(named(page)).toHaveText(who.name);
+
+  const token = await kept(page);
+  const again = await silentServer(page);
+  await page.reload();
+  await expect.poll(again.asked).toBe(1);
+  await page.clock.fastForward(3_500);
+  await expect(waiting(page)).toBeVisible();
+  expect(await kept(page)).toBe(token);
+  again.answers();
+  await page.clock.fastForward(16_000);
+  await page.clock.fastForward(1_000);
+  await expect(named(page)).toHaveText(who.name);
+  expect(await kept(page)).toBe(token);
 });

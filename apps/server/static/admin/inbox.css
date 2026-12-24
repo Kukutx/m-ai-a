@@ -5,14 +5,11 @@
 /* On a phone the first control starts where every page's does. */
 @media (max-width:760px){.ib-page .page-head{margin-bottom:var(--space-4)}}
 main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
-/* The line about a newer console (admin.css .update) above the Inbox, whose title has no space of its own above it. */
-main:has(>.page.ib-page:not(.pending))>.update-slot{max-width:none;padding-bottom:var(--space-3)}
-main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
-/* The Inbox fills the window (1.0.56), under the installation's band when it is on (--cf-top, frame.css), the notice of a
-   version just installed (--news-h, lib/help.js) and the line about a newer console (--update-h, lib/update.js): the list and the conversation scroll in it, each on its own. It is as tall as
-   that, and stays there (look.css), while the menu, taller than the window, goes by with the page as on every page. A window
+/* The Inbox fills the window (1.0.56), under the installation's band when it is on (--cf-top, frame.css) and the notice
+   of a version just installed (--news-h, lib/help.js): the list and the conversation scroll in it, each on its own. It is as
+   tall as that, and stays there (look.css), while the menu, taller than the window, goes by with the page as on every page. A window
    too low for that scrolls as any page. */
-.page.ib-page{--ib-less:calc(var(--ib-top,28px) + 16px);--ib-over:calc(var(--cf-top,0px) + var(--news-h,0px) + var(--update-h,0px));display:flex;flex-direction:column;
+.page.ib-page{--ib-less:calc(var(--ib-top,28px) + 16px);--ib-over:calc(var(--cf-top,0px) + var(--news-h,0px));display:flex;flex-direction:column;
   height:calc(100vh - var(--ib-less) - var(--ib-over));height:calc(100dvh - var(--ib-less) - var(--ib-over));min-height:calc(24rem - var(--ib-less))}
 .ib-page>.content{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 /* Opened by its address or from another page, slowly (admin.js route): once the box is there its place is the one it keeps,
@@ -621,8 +618,6 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-listpane>.ib-list{padding:0}
   .ib>.ib-pane{margin-inline:calc(-1*var(--main-pad-x));border-inline:0;border-radius:0;--ib-pad:max(var(--main-pad-x),calc((100cqi - 52rem) / 2))}
   .ib-list{overflow:visible}
-  /* Right under the console's bar, when nothing stands between them (a notice in the page, or the one of a new version). */
-  .mobilebar+main>.update-slot:empty+.page.ib-page:not([aria-busy])>.content>.ib.has-open:first-child>.ib-pane{margin-top:calc(-1*var(--main-pad-top));border-top:0}
   .ib.has-open .ib-listpane{display:none}
   .ib:not(.has-open) .ib-pane{display:none}
   .page.ib-page{display:block;height:auto;min-height:0}

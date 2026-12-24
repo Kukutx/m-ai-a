@@ -3,7 +3,7 @@
 // Italian and in English: a wrong or an already used code is said at the field, brought into view, with the focus in it
 // for the next one; only a missing right speaks of the role; a code used in this page is refused without asking.
 import * as React from "react";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock("../src/session/api", async (original) => ({ ...(await original<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
   useSession: () => ({ state: { status: "signed-in", me: { tenantId: "t0", type: "user", id: "op1" } }, can: () => true }),
+  useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["t0", "op1", ...parts],
 }));
 vi.mock("../src/platform/platformSession", () => ({ usePlatformCan: () => () => true }));
@@ -121,6 +122,17 @@ const send = (d: (typeof DIALOGS)[number], code: string) => {
   fireEvent.submit(at(d.code).form!);
 };
 const alerts = () => [...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
+
+it.each(DIALOGS)("$name: while it is being sent the window stays, and asks nothing", async (d) => {
+  api.mockReturnValue(new Promise(() => {}));
+  await show("en", d);
+  send(d, "123456");
+  const cancel = screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+  await waitFor(() => expect(cancel.disabled).toBe(true));
+  fireEvent.keyDown(at(d.code), { key: "Escape" });
+  expect(document.querySelectorAll('[role="dialog"], [role="alertdialog"]')).toHaveLength(1);
+  expect(closed).not.toHaveBeenCalled();
+});
 
 /** The refusal stands at the code's field: marked, tied to it, in view, with the focus in the field and its text selected. */
 async function saidAtField(d: (typeof DIALOGS)[number], words: string) {

@@ -254,10 +254,13 @@ test("the one waiting longest is a press away also with a request open and on a 
       const button = el.querySelector(".ib-filters-btn");
       if (filters) [...button.childNodes].find((n) => n.textContent.trim()).textContent = filters;
       const box = el.getBoundingClientRect();
+      const words = document.createRange();
+      words.selectNodeContents(name);
       const end = Math.max(box.right, el.querySelector(".ib-bell").getBoundingClientRect().right);
       const all = [...el.querySelectorAll(".ib-listtitle>.btn,.ib-search")].map((b) => b.getBoundingClientRect()).filter((r) => r.width);
       return {
-        name: name.scrollWidth <= name.clientWidth,
+        // Measured in parts of a pixel: the whole numbers round the two widths differently.
+        name: words.getBoundingClientRect().width <= name.getBoundingClientRect().width + 0.5,
         inside: all.every((r) => r.left >= box.left && r.right <= end + 1),
         apart: all.every((a, i) => all.every((b, j) => i === j || a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1)),
       };

@@ -3,7 +3,7 @@
  * approvals and the page's own tools. No DOM: what the visitor sees goes through ChatView.
  */
 import type { ClientToolDef, Conversation, CreateRunResponse, Message, PageContext, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
-import { ApiError, needsSignIn, pause, privacyAckVersion, refused, type Client } from "../client.js";
+import { ApiError, errIs, needsSignIn, pause, privacyAckVersion, refused, type Client } from "../client.js";
 import { last } from "../compat.js";
 import { errorText, firstSentence, maskedData, uploadCode, uploadErrorText } from "../format.js";
 import type { Strings } from "../i18n/types.js";
@@ -18,6 +18,8 @@ export interface ChatView {
   added(vm: ViewMessage, news?: boolean | "kept"): void;
   /** The first `n` messages of the list are new there: read as the visitor scrolled up to them. */
   earlier(n: number): void;
+  /** Whether the visitor is at the end of the conversation: nobody reads further up. */
+  atEnd(): boolean;
   /** A message was taken out of the list. */
   removed(vm: ViewMessage): void;
   /** A message changed: draw it again. */
@@ -38,8 +40,8 @@ export interface ChatView {
   restore(text: string): void;
   /** A message the person on the team did not get: back in the input box, likewise. */
   putBack(text: string): void;
-  /** Read out by screen readers; parts each in their language. */
-  announce(text: string | Part[]): void;
+  /** Read out by screen readers; parts each in their language. `after`: after what is about to be read out, not in its place. */
+  announce(text: string | Part[], after?: boolean): void;
   /** An error above the composer. */
   banner(text: string): void;
   /** The handoff button and the header subtitle. */
@@ -65,9 +67,10 @@ export interface ChatView {
   paused(keep?: boolean): void;
   /**
    * The settings read again from the server now (else as last known), the view following them: null when the widget is
-   * not paused, else what the paused view says ("" when it is not on screen, or its text has the focus).
+   * not paused, else what the paused view says ("" when it is not on screen, or its text has the focus). `read`: they
+   * are being read already, or just were: not again.
    */
-  readPaused(): Promise<string | null>;
+  readPaused(read?: Promise<unknown>): Promise<string | null>;
   /** The paused view is on screen: nothing can be asked. */
   pausedOnScreen(): boolean;
   /** The server took a question: a pause the widget assumed from a refusal or a stopped answer is over. */
@@ -128,6 +131,8 @@ const CATCH_UP_PAGES = 5;
 export const THINKING_SAID_MS = 1500;
 /** How long an answer may show no words before the visitor is told that it is still waited for. */
 export const SLOW_MS = 15_000;
+/** Something else is said by then (a step, an earlier answer): looked at again after this long. */
+const SLOW_AGAIN_MS = 5000;
 /** What still counts of a stopped answer's events: the steps that were done, and its end. */
 const AFTER_STOP = /^(tool\.(started|completed)|handoff\.requested|run\.cancelled)$/;
 /** Notices kept per conversation, and conversations kept. */
@@ -139,20 +144,7 @@ const MARK_MS = 3600_000;
 const PAGE_TOOL_INTERRUPTED = "The page that asked for this tool was closed or reloaded: whether the tool ran is unknown.";
 
 /** Waits for `p`, at most `ms`, or until `signal` aborts. */
-function settled(p: Promise<void>, ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.resolve();
-  let timer = 0;
-  let stop = () => {};
-  const limit = new Promise<void>((r) => {
-    timer = setTimeout(r, Math.max(0, ms));
-    stop = r;
-    signal.addEventListener("abort", stop, { once: true });
-  });
-  return Promise.race([p, limit]).finally(() => {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", stop);
-  });
-}
+const settled = (p: Promise<void>, ms: number, signal: AbortSignal) => Promise.race([p, pause(ms, signal)]);
 
 /** The answer being generated. */
 interface Running {
@@ -173,6 +165,9 @@ interface Running {
   /** Its page tool calls that wait for the lock. */
   calls?: (() => void)[];
 }
+
+/** Refused because a person handles the conversation now. */
+const toPerson = (err: unknown) => errIs(err, 409) && (err.details as { mode?: string } | null)?.mode === "human";
 
 /**
  * What the server may be answering without this page knowing: a question sent (with `key`) and not answered yet, or a `run`
@@ -228,8 +223,8 @@ export class ChatController {
   private loadSeq = 0;
   /** The conversation load under way, which a question waits for so it lands after that history. */
   private pendingLoad: Promise<void> | null = null;
-  /** Counts resets (a new chat, another identity), so a waiting question knows it was left behind. */
-  private resets = 0;
+  /** Counts resets (a new chat, another identity), so a waiting question or request knows it was left behind. */
+  resets = 0;
   /** A new conversation being created, shared by everyone who needs one meanwhile. */
   private creating: { resets: number; id: Promise<string> } | null = null;
   /** Object URLs of stored attachments shown in the current conversation, by attachment id. */
@@ -378,27 +373,40 @@ export class ChatController {
 
   /**
    * Load a conversation; `show` false keeps the current view (Home shows it as "continue"),
-   * a function decides once the conversation has loaded (the visitor may have moved meanwhile).
+   * a function decides once the conversation has loaded (the visitor may have moved meanwhile). `still`: the one on screen
+   * read again, unasked: asked just before it is drawn anew (false: nothing changes), and nothing is said when it fails.
    */
-  load(id: string, show: boolean | (() => boolean) = true): Promise<void> {
+  load(id: string, show: boolean | (() => boolean) = true, still?: () => boolean): Promise<void> {
     if (this.answering) return Promise.resolve();
-    const p = this.fetch(id, show);
+    const p = this.fetch(id, show, still);
     this.pendingLoad = p;
     void p.finally(() => {
-      if (this.pendingLoad === p) this.pendingLoad = null;
+      if (this.pendingLoad !== p) return;
+      this.pendingLoad = null;
+      this.free(this.running);
     });
     return p;
   }
 
-  private async fetch(id: string, show: boolean | (() => boolean)) {
+  private async fetch(id: string, show: boolean | (() => boolean), still?: () => boolean) {
     const { client, view } = this.d;
     const seq = ++this.loadSeq;
     try {
       // The session first: it may find the conversation kept is someone else's (then it is forgotten).
       await client.canStart();
       if (seq !== this.loadSeq) return;
-      const [page, conv] = await Promise.all([client.listMessages(id), client.getConversation(id)]);
-      if (seq !== this.loadSeq || this.answering) return; // superseded by a newer load or a new question
+      let [page, conv] = await Promise.all([client.listMessages(id), client.getConversation(id)]);
+      // An answer under way that is not among the messages: its question may have been asked between the two readings, and
+      // the answer under way be the one before, whose follow-up questions were still being written.
+      if (conv.activeRunId && last(page.items)?.status !== "streaming") {
+        page = await client.listMessages(id);
+        if (last(page.items)?.role === "user") {
+          conv = await client.getConversation(id);
+          // Answered meanwhile: read after this.
+          this.due ||= !conv.activeRunId;
+        }
+      }
+      if (seq !== this.loadSeq || this.answering || still?.() === false) return; // superseded by a newer load or a new question
       // An answer only checked now and then belongs to the list being replaced.
       if (this.running?.passive) this.disconnect();
       this.setConversation(id);
@@ -413,8 +421,8 @@ export class ChatController {
       if (seq !== this.loadSeq) return;
       // Slower than a request waits: shown all the same once it is here, if nothing else happened (only kept ready where the visitor opened another view).
       const place = view.place();
-      void (err as ApiError).late?.then((came) => came && seq === this.loadSeq && this.load(id, show === true ? () => view.place() === place || view.inChat() : show));
-      if (err instanceof ApiError && err.status === 404) {
+      void (err as ApiError).late?.then((came) => came && seq === this.loadSeq && this.load(id, show === true ? () => view.place() === place || view.inChat() : show, still));
+      if (errIs(err, 404)) {
         // Gone (deleted, or past the server's retention): nothing on this device leads to it any more. Said when the
         // visitor opened it.
         client.gone(id);
@@ -422,7 +430,7 @@ export class ChatController {
         view.refreshHistory();
         if (show === true) view.banner(this.d.env.t.conversationGone);
       } else if (needsSignIn(err)) view.signIn();
-      else view.banner(errorText(this.d.env.t, err));
+      else if (!still) view.banner(errorText(this.d.env.t, err));
     }
   }
 
@@ -472,12 +480,15 @@ export class ChatController {
    * What another tab added to the conversation meanwhile (1.0.58), read when the page is shown again: at its end, moving
    * nothing. Not while something is under way here, a person answers, or the fate of the latest question here is not known.
    * What a person wrote comes with their stream, in its place between its notices; what came after it once they are done
-   * (Human.updated).
+   * (Human.updated). While an answer is followed, a question waits to go or the conversation loads: right after (free).
    */
-  async catchUp() {
+  async catchUp(): Promise<void> {
     const id = this.conversationId;
+    const { env, view } = this.d;
+    const say = (n: number) => view.announce(n > 1 ? env.t.newMessages.replace("{n}", `${n}`) : env.t.newMessage);
     const talk = () => this.messages.filter((m) => m.role !== "notice");
     const busy = () => this.running || this.sendWaiting || this.pendingLoad || this.human.mode === "human" || last(talk().filter((m) => m.role === "user"))?.id === null;
+    if (this.running || this.sendWaiting || this.pendingLoad) this.due = true;
     if (!id || !talk().length || busy()) return;
     const seq = this.loadSeq;
     const stale = () => seq !== this.loadSeq || id !== this.conversationId || busy();
@@ -500,13 +511,22 @@ export class ChatController {
       const here = new Set(talk().map((m) => m.id));
       at = items.map((m) => here.has(m.id)).lastIndexOf(true);
     }
+    // Asked in another tab before a person wrote, whose words came first, with their stream: read again as a reload does. Not
+    // while the visitor reads further up, who would be moved: the next time.
+    const missed = items.filter((m, i) => i < at && !talk().some((x) => x.id === m.id));
+    // Said once it is there.
+    if (missed.some((m) => m.role === "user") && view.atEnd())
+      return this.load(id, () => view.inChat(), () => {
+        if (view.atEnd()) queueMicrotask(() => say(missed.length));
+        return view.atEnd();
+      });
     // An answer given up here (its stream was lost, a phone asleep) that the server has: that one, in its place.
     const given = last(talk())!;
     const theirs = given.status === "failed" && items.find((m, i) => m.role === "assistant" && (given.id ? m.id === given.id : i > 0 && items[i - 1]!.id === talk().slice(-2)[0]!.id));
     if (theirs && theirs.status !== "failed") {
       Object.assign(given, { retryText: undefined, retryKey: undefined, retryFiles: undefined, tools: [] }, fromMessage(theirs), { key: given.key });
       this.human.offers([given]);
-      this.d.view.changed(given);
+      view.changed(given);
       if (given.status === "complete") this.answered(given);
     }
     const added = items.slice(at + 1);
@@ -517,18 +537,31 @@ export class ChatController {
       const vm = fromMessage(m);
       this.append(vm, undefined, "kept");
       this.human.offers([vm]);
-      if (vm.proposal?.open) this.d.view.changed(vm);
+      if (vm.proposal?.open) view.changed(vm);
     }
-    const { t } = this.d.env;
-    if (added.length) this.d.view.announce(added.length > 1 ? t.newMessages.replace("{n}", `${added.length}`) : t.newMessage);
+    if (added.length) say(added.length);
     const latest = last(talk())!;
     let active: string | null = null;
     if (latest.role === "user") {
       // Its answer has not begun, or its run ended without one.
       active = (await this.d.client.getConversation(id).catch(() => null))?.activeRunId ?? null;
       if (stale() || last(talk()) !== latest) return;
+      // Asked in another tab since the messages were read (that question is not here yet, and comes first), or answered.
+      const now = await this.d.client.listMessages(id).catch(() => null);
+      if (!now || stale() || last(talk()) !== latest) return;
+      if (!talk().some((m) => m.id === last(now.items)?.id)) return this.catchUp();
     }
     this.resumeLatest(active, (vm) => this.append(vm, undefined, "kept"));
+  }
+
+  /** What another tab added was to be read (catchUp) while an answer was followed here, or the conversation loaded. */
+  private due = false;
+  /** That has ended; `next`: the answer followed now, if any. */
+  private free(next: Running | null) {
+    this.running = next;
+    if (next || !this.due) return;
+    this.due = false;
+    void this.catchUp();
   }
 
   /**
@@ -556,6 +589,12 @@ export class ChatController {
     if (held !== null) this.d.view.unheld(id === held);
   }
 
+  /** The conversation just created is the one here, followed from its start: nothing is missed, however late its stream opens. */
+  private begin(id: string) {
+    this.human.at = { c: id, e: "0" };
+    this.setConversation(id);
+  }
+
   /**
    * The current conversation's id, created when there is none yet. A question and a handoff asked
    * at the same time get the same one; a failed creation is not kept, so the next try starts again.
@@ -571,8 +610,8 @@ export class ChatController {
     const resets = this.resets;
     if (this.creating?.resets !== resets) {
       const id = this.created().then((c) => {
-        // Not attached to a new chat started meanwhile.
-        if (this.resets === resets) this.setConversation(c.id);
+        // Not attached to a new chat started meanwhile, nor in the place of a conversation opened, or being opened, meanwhile.
+        if (this.resets === resets && !this.conversationId && !this.pendingLoad) this.begin(c.id);
         return c.id;
       });
       const done = () => {
@@ -723,7 +762,8 @@ export class ChatController {
         // No conversation now (paused, offline, signed out): the file waits and goes with the question, which says why.
         return {};
       }
-      if (abort.signal.aborted || this.resets !== gen) return {};
+      // Another conversation opened meanwhile: the file goes there, with the question.
+      if (abort.signal.aborted || this.resets !== gen || (conv !== this.conversationId && conv !== this.held)) return {};
       try {
         const att = await this.withAck(conv, () =>
           client.uploadAttachment(conv, p.blob, p.name, {
@@ -743,7 +783,7 @@ export class ChatController {
         return { state: "ready" };
       } catch (err) {
         // Something to do first (sign in, the notice, a pause): the file waits and goes with the question, which shows it.
-        if (abort.signal.aborted || needsSignIn(err) || privacyAckVersion(err) !== null || (err instanceof ApiError && err.code === "widget_paused")) return {};
+        if (abort.signal.aborted || needsSignIn(err) || privacyAckVersion(err) !== null || errIs(err, "widget_paused")) return {};
         return { state: "failed", error: uploadErrorText(env.t, err, p.image), retryable: retryableUpload(err) };
       }
     };
@@ -779,7 +819,7 @@ export class ChatController {
         } catch (err) {
           // The conversation is gone, the visitor must sign in, or acknowledge the privacy notice first (the file
           // waits in the tray meanwhile): handled like any other request.
-          if (needsSignIn(err) || (err instanceof ApiError && err.status === 404) || privacyAckVersion(err) !== null) throw err;
+          if (needsSignIn(err) || errIs(err, 404) || privacyAckVersion(err) !== null) throw err;
           p.error = uploadErrorText(env.t, err, p.image);
           p.state = "failed";
           p.retryable = retryableUpload(err);
@@ -814,6 +854,7 @@ export class ChatController {
       if (this.answering || this.d.view.pausedOnScreen()) return;
     }
     const { client, ctx, env, view } = this.d;
+    let since: number | undefined;
     // A question asked while the conversation is still loading waits for it, so it shows after
     // the history it continues; anything loading after that is then out of date.
     if (this.pendingLoad) {
@@ -824,6 +865,7 @@ export class ChatController {
       const shown = this.held || retried ? [] : [localMessage("user", text, files.length ? { images: this.shownFiles(files) } : undefined), localMessage("assistant", "", { status: "streaming", phase: "searching" })];
       const wait = new AbortController();
       if (shown.length) {
+        since = Date.now();
         this.waiting = wait;
         if (!view.inChat()) view.showChat();
         for (const m of shown) this.append(m);
@@ -898,7 +940,7 @@ export class ChatController {
     const left = () => this.resets !== gen;
     view.follow(itself);
     view.busy();
-    const said = this.awaited(vm, () => !left() && this.running === run);
+    const said = this.awaited(vm, () => !left() && this.running === run, since);
 
     /** Stopped, or left behind: it then touches nothing more. */
     const over = () => left() || abort.signal.aborted;
@@ -929,7 +971,7 @@ export class ChatController {
               void (err as ApiError).late?.then((r) => r && this.cancel((r as CreateRunResponse).run.id, conv));
             } else this.unsure.delete(q);
             if (over()) return null;
-            if (!(err instanceof ApiError && err.status === 409 && (err.details as { mode?: string } | null)?.mode !== "human") || Date.now() > until) throw err;
+            if (!errIs(err, 409) || toPerson(err) || Date.now() > until) throw err;
             // It may be a question stopped before that holds the conversation.
             let ended = false;
             for (const x of this.unsure) if (x.conv === conv && x.over()) ended = (await this.unask(x)) || ended;
@@ -950,7 +992,7 @@ export class ChatController {
         return await asked(conversationId);
       } catch (err) {
         if (over() || err instanceof UploadFailed) throw err;
-        if (err instanceof ApiError && err.status === 409 && (err.details as { mode?: string } | null)?.mode === "human") {
+        if (toPerson(err)) {
           // A person took over in the meantime: deliver the message to them instead.
           const conv = await client.getConversation(conversationId);
           if (over()) return null;
@@ -962,11 +1004,11 @@ export class ChatController {
           this.human.follow(conversationId);
           return "person";
         }
-        if (!(err instanceof ApiError && err.status === 404)) throw err;
+        if (!errIs(err, 404)) throw err;
         // Conversation was deleted elsewhere: start a new one transparently.
         conversationId = (await this.created()).id;
         if (over()) return null;
-        this.setConversation(conversationId);
+        this.begin(conversationId);
         return asked(conversationId);
       }
     };
@@ -1051,7 +1093,7 @@ export class ChatController {
         view.signIn();
         return;
       }
-      if (err instanceof ApiError && err.code === "widget_paused") {
+      if (errIs(err, "widget_paused")) {
         // Nothing was asked: the question stays in view (also a failed one asked again, unless the server has it), marked
         // as not sent; it (and its files) wait in the box, behind the paused view, to be sent once the widget runs again.
         this.remove(vm);
@@ -1091,7 +1133,7 @@ export class ChatController {
       run.open = false;
       end();
       if (run.cancelTimer) clearTimeout(run.cancelTimer);
-      if (this.running === run) this.running = handBack();
+      if (this.running === run) this.free(handBack());
       if (!left()) {
         if (vm.status === "streaming") vm.status = "failed";
         vm.offline = false;
@@ -1104,21 +1146,25 @@ export class ChatController {
   /**
    * While the words of `vm` are waited for (and `live`): screen readers hear once, after a moment, that the answer is on
    * its way (the list is not read out while it changes; the answer is, once complete), and after SLOW_MS the visitor reads
-   * that it is still waited for. Not while a step waits for the visitor: its card says it. Ended by the function returned.
+   * that it is still waited for. Not while a step is under way: it says what is done; looked at again a little later.
+   * `from`: since when the question shows, each is said once in that time. Ended by the function returned.
    */
-  private awaited(vm: ViewMessage, live: () => boolean): () => void {
+  private awaited(vm: ViewMessage, live: () => boolean, from = Date.now()): () => void {
     const { env, view } = this.d;
     const none = () => live() && vm.status === "streaming" && !vm.content;
+    const waited = Date.now() - from;
     const said = setTimeout(() => {
-      if (none() && !vm.confirm) view.announce(vm.phase === "queued" ? env.t.waitingPrevious : env.t.thinking);
-    }, THINKING_SAID_MS);
-    const slow = setTimeout(() => {
+      if (waited < THINKING_SAID_MS && none() && !vm.confirm) view.announce(vm.phase === "queued" ? env.t.waitingPrevious : env.t.thinking);
+    }, THINKING_SAID_MS - waited);
+    const look = () => {
+      if (!none()) return;
       const step = vm.tools.some((x) => x.state === "running" || x.state === "waiting");
-      if (!none() || step || (vm.phase !== "searching" && vm.phase !== "thinking")) return;
+      if (step || (vm.phase !== "searching" && vm.phase !== "thinking")) return void (slow = setTimeout(look, SLOW_AGAIN_MS));
       vm.slow = true;
       view.changed(vm);
-      view.announce(env.t.stillWaiting);
-    }, SLOW_MS);
+      if (waited < SLOW_MS) view.announce(env.t.stillWaiting);
+    };
+    let slow = setTimeout(look, SLOW_MS - waited);
     return () => {
       clearTimeout(said);
       clearTimeout(slow);
@@ -1175,7 +1221,7 @@ export class ChatController {
       try {
         if (!(await this.d.client.listMessages(conv)).items.some((m) => m.status === "streaming")) return;
       } catch (err) {
-        if (needsSignIn(err) || (err instanceof ApiError && err.status === 404)) throw err;
+        if (needsSignIn(err) || errIs(err, 404)) throw err;
       }
     }
   }
@@ -1242,7 +1288,7 @@ export class ChatController {
       } finally {
         run.open = false;
         end();
-        if (this.running === run) this.running = null;
+        if (this.running === run) this.free(null);
         if (!left()) {
           if (vm.status === "streaming" && !abort.signal.aborted) vm.status = "failed";
           vm.offline = false;
@@ -1269,7 +1315,7 @@ export class ChatController {
         const after = items.findIndex((x) => x.id === asked);
         m = vm.id ? items.find((x) => x.id === vm.id) : after >= 0 ? items.slice(after + 1).find((x) => x.role === "assistant") : undefined;
       } catch (err) {
-        if (needsSignIn(err) || (err instanceof ApiError && err.status === 404)) throw err;
+        if (needsSignIn(err) || errIs(err, 404)) throw err;
         continue; // offline for a moment: checked again later
       }
       if (!m) {
@@ -1589,7 +1635,8 @@ export class ChatController {
     const { [id]: own = [], ...others } = this.notes();
     // Kept once per event (or per message, for an assistant's handoff or offer), also when another tab keeps it too.
     const key = (n: Note) => (n.m ? `m${n.a}` : n.p ? `p${n.a}` : n.k);
-    if (key(note) && own.some((n) => key(n) === key(note))) return;
+    // Heard from its event in one tab and read by another (Human.unheard), it is the same one.
+    if (own.some((n) => (key(note) && key(n) === key(note)) || (!n.k !== !note.k && n.t && n.t === note.t && n.a === note.a))) return;
     const all = { ...others, [id]: [...own, note].slice(-NOTES_PER_CONVERSATION) };
     const ids = Object.keys(all);
     for (const k of ids.slice(0, Math.max(0, ids.length - NOTES_CONVERSATIONS))) delete all[k];
@@ -1704,7 +1751,7 @@ export class ChatController {
       this.markCall(runId, body.callId, "a");
     } catch (err) {
       // 409: answered already, or the run no longer waits for it.
-      if (!(err instanceof ApiError && err.status === 409)) console.warn("[m-ai-a] could not send tool result", err);
+      if (!errIs(err, 409)) console.warn("[m-ai-a] could not send tool result", err);
     }
   }
 }

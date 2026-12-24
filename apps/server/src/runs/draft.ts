@@ -12,7 +12,9 @@ import { retrieve } from "../knowledge/retrieve.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { latestLanguage, messages as texts } from "../i18n/messages.js";
 import { assistantForms, teamAddress } from "../inbox/greeting.js";
+import { cutAfterSteps, interruptedNote, type ToolLogEntry } from "./steps.js";
 import { visitorTurns } from "./visitorText.js";
+import { sourceUrl } from "./prompt.js";
 import { voiceProblems, withoutWrongVoice } from "./draftVoice.js";
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -62,12 +64,14 @@ export async function draftReply(
   const a = p.assistant;
   const operator = texts(p.operatorLocale);
   if (!models.hasLanguageModel(a.model_alias)) throw new DraftUnavailable(operator.draftNeedsModel, "no_model");
-  const rows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; team_answer: boolean }[]>`
-    SELECT m.role, m.content, m.author_name, ${sql.unsafe(TEAM_ANSWER)} AS team_answer FROM messages m
-    WHERE m.tenant_id = ${p.conversation.tenant_id} AND m.conversation_id = ${p.conversation.id} AND m.status = 'complete'
+  // An answer cut short after it did something elsewhere is there as what it did (1.0.59), so that the draft neither
+  // promises it again nor says that it was not done.
+  const rows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; team_answer: boolean; cut: ToolLogEntry[] | null }[]>`
+    SELECT m.role, m.content, m.author_name, ${sql.unsafe(TEAM_ANSWER)} AS team_answer, CASE WHEN m.status <> 'complete' THEN m.tool_calls END AS cut FROM messages m
+    WHERE m.tenant_id = ${p.conversation.tenant_id} AND m.conversation_id = ${p.conversation.id} AND (m.status = 'complete' OR ${cutAfterSteps(sql)})
     ORDER BY m.created_at DESC, m.id DESC LIMIT 30`;
   // What the model sees of what people wrote (the visitor, the team): masked when the assistant masks personal data.
-  const messages = visitorTurns(p.assistant, rows.reverse());
+  const messages = visitorTurns(p.assistant, rows.reverse().map((m) => (m.cut ? { ...m, content: interruptedNote(m.cut) } : m)));
   const visitor = messages.filter((m) => m.role === "user");
   if (!visitor.length) throw new DraftUnavailable(operator.draftNoVisitor, "no_visitor_message");
   // The team wrote last: a new draft would answer the same message again, unless a follow-up is asked for. The greeting
@@ -149,5 +153,5 @@ export async function draftReply(
   if (out && voiceProblems(out, a.name).length) ({ text: out, removed } = withoutWrongVoice(out, a.name));
   if (!out) throw new DraftUnavailable(operator.draftFailed, "draft_failed", true);
   const draft = out.trim();
-  return { draft, sources: passages.map((d) => ({ title: d.title, url: d.url })), toFill: partsToFill(draft), ...(removed ? { removed } : {}) };
+  return { draft, sources: passages.map((d) => ({ title: d.title, url: sourceUrl(d) })), toFill: partsToFill(draft), ...(removed ? { removed } : {}) };
 }

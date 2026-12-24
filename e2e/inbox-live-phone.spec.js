@@ -151,3 +151,25 @@ for (const [width, height, px] of [
     expect(height - Number(seen.places[0].split("-")[1])).toBeLessThan(48);
   });
 }
+
+test("Conversations opened empty has its search, filters and export with the first one that comes in by itself", async ({ page, request }) => {
+  await signInAs(page, "admin");
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Empty until the first one is there: the other tests' conversations stay in the database.
+  let empty = true;
+  await page.route(/\/v1\/admin\/conversations\?(?!.*limit=200)/, (route) => (empty ? route.fulfill({ json: { items: [], nextCursor: null } }) : route.continue()));
+  await page.goto("/admin/#/conversations");
+  const shown = page.locator("section.page:not(.pending):not([aria-busy])");
+  const tools = [shown.getByRole("searchbox"), shown.getByRole("button", { name: "Filters" }), shown.getByRole("button", { name: "Export" })];
+  await expect(shown.getByText("No conversations yet.")).toBeVisible();
+  for (const tool of tools) await expect(tool).toBeHidden();
+  await page.waitForTimeout(2200);
+  empty = false;
+  await asks(request, "Certificato di residenza");
+  await expect(shown.locator(".cv-list tbody tr").filter({ hasText: "Certificato di residenza" })).toBeVisible({ timeout: SOON });
+  for (const tool of tools) await expect(tool).toBeVisible();
+  // They work: the search leaves the one it is for.
+  await tools[0].fill("residenza");
+  await expect(page).toHaveURL(/[?&]q=residenza/);
+  await expect(shown.locator(".cv-list tbody tr:not([hidden])").first()).toContainText("Certificato di residenza");
+});

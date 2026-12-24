@@ -80,6 +80,7 @@ Each rule has an example from the console, before and after.
 | assistente | assistant | 助手 | what answers, with its instructions and knowledge |
 | widget | widget | 聊天组件 | the chat on a website |
 | canale | channel | 渠道 | where people write to an assistant: a widget, Telegram, WhatsApp… |
+| Messaggistica | Messaging | 消息服务 | the page of the channels on messaging services (Telegram, WhatsApp…), never of the websites |
 | persona | person | 对方 | whoever writes to an assistant, on any channel |
 | visitatore | visitor | 访客 | only where the text is about the website widget |
 | operatore | operator | 工作人员（人工） | a person of the team who answers a request |

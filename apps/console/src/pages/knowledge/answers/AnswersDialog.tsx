@@ -32,14 +32,17 @@ import { csvSemicolon, formats } from "../../../format";
 import { intoView } from "../../../inView";
 import { firstQuestion, NOT_TEXT, rowPlace, skipReason } from "../../../knowledge/answers";
 import { VisitorWords } from "../../../knowledge/VisitorWords";
+import { useSupport } from "../../../links";
 import { api, ApiError, download } from "../../../session/api";
 import { useQueryKey } from "../../../session/session";
+import { AnswerLines } from "../../../shell/AnswerText";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { ListRow } from "../../../shell/ListRow";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { dateTime, isOne, listOf, shortQuestion } from "../../../words";
 import { FORM_STACK, HelpLine } from "../../../shell/form";
 import { AreaField, focusRefused, labelsIn, refusedOf } from "../../../shell/formFields";
+import { LongText } from "../../../shell/LongText";
 import { useKnowledgeRights } from "../rights";
 import { ANSWERS_FIRST, QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
@@ -139,7 +142,7 @@ export function AnswersDialog({
       <Dialog open onOpenChange={(o) => o || guard.leave(finish)}>
         <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{s.name}</DialogTitle>
+            <DialogTitle><LongText>{s.name}</LongText></DialogTitle>
             <HelpLine
               id="answers-about"
               line={DialogDescription}
@@ -249,6 +252,7 @@ function AnswerList({
   const q = filter.trim().toLowerCase();
   const shown = q ? items.filter((a) => `${a.question}\n${a.answer}`.toLowerCase().includes(q)) : items;
   const num = formats(lang).num;
+  const file = useExport(s, !items.length);
   return (
     <>
       {gone ? (
@@ -257,21 +261,23 @@ function AnswerList({
           <AlertDescription>{t("This answer was deleted meanwhile.")}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      {/* One line from sm up: the search takes what the buttons leave, so a phone held sideways keeps its room for the list. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {/* The search of a list, as Conversations' (GitHub's and Linear's lists): a magnifier, no label above it. */}
-        <InputGroup icon={<Search />} className="sm:w-72">
+        <InputGroup icon={<Search />} className="min-w-0 sm:max-w-72 sm:flex-1">
           <Input type="search" aria-label={t("Search the answers")} placeholder={t("Search…")} value={filter} onChange={(e) => setFilter(e.target.value)} />
         </InputGroup>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 sm:shrink-0 sm:flex-nowrap">
           {write ? (
             <Button data-focus="add" onClick={onAdd}>
               <Plus aria-hidden="true" />
               {t("Add an answer")}
             </Button>
           ) : null}
-          <ExportButton source={s} disabled={!items.length} />
+          {file.button}
         </div>
       </div>
+      {file.failed}
       <p className="text-sm text-muted-foreground" aria-live="polite">
         {q
           ? t("{0} of {1} answers match.", num(shown.length), num(items.length))
@@ -290,9 +296,9 @@ function AnswerList({
                 className="px-3 py-3"
                 name={
                   <div className="flex flex-wrap items-center gap-2">
-                    {/* A visitor's words, maybe: a long one (an address) breaks anywhere, within the window. */}
+                    {/* A visitor's words, maybe: a long one (an address) breaks within the window. */}
                     <span className="line-clamp-3 min-w-0 font-medium wrap-anywhere @sm/row:line-clamp-2 text-heading" dir="auto">
-                      {main}
+                      <LongText>{main}</LongText>
                     </span>
                     {a.questionFromVisitor ? <Badge variant="warning">{t("A visitor's words")}</Badge> : null}
                   </div>
@@ -316,12 +322,12 @@ function AnswerList({
               >
                 {more.length ? (
                   <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
-                    {t("Also asked as: {0}", more.join(" · "))}
+                    <LongText>{t("Also asked as: {0}", more.join(" · "))}</LongText>
                   </p>
                 ) : null}
                 {/* Beside the actions if it fits there, else as wide as the row: its two lines never show less of it. */}
                 <p className="line-clamp-2 w-max max-w-full text-sm wrap-anywhere" dir="auto">
-                  {a.answer}
+                  <AnswerLines>{a.answer}</AnswerLines>
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {a.updatedBy ? t("Updated {0} by {1}", dateTime(lang, a.updatedAt), a.updatedBy) : t("Updated {0}", dateTime(lang, a.updatedAt))}
@@ -350,8 +356,11 @@ function AnswerList({
   );
 }
 
-/** The answers as a CSV file the server writes, with the separator and column names of the console's language. */
-function ExportButton({ source: s, disabled }: { source: KnowledgeSource; disabled: boolean }) {
+/**
+ * The answers as a CSV file the server writes, with the separator and column names of the console's language: its button,
+ * and why the last one could not be downloaded, which has the window's width under the buttons.
+ */
+function useExport(s: KnowledgeSource, disabled: boolean): { button: React.ReactNode; failed: React.ReactNode } {
   const { t, lang } = useI18n();
   const save = useMutation({
     mutationFn: () => {
@@ -359,16 +368,18 @@ function ExportButton({ source: s, disabled }: { source: KnowledgeSource; disabl
       return download(`/v1/admin/sources/${s.id}/answers/export?${query}`, "answers.csv");
     },
   });
-  return (
-    <div className="flex flex-col gap-2">
+  // The provider's support access saves no file.
+  const support = useSupport();
+  return {
+    button: support ? null : (
       <Button variant="outline" disabled={disabled || save.isPending} onClick={() => save.mutate()}>
         {save.isPending ? <Spinner aria-hidden="true" /> : <Download aria-hidden="true" />}
         {t("Export CSV")}
       </Button>
-      {/* Stopped because the person changed: nothing failed for them to read. */}
-      {save.isError && (save.error as Error).name !== "AbortError" ? <ErrorNotice title={t("The file could not be downloaded")} error={save.error} /> : null}
-    </div>
-  );
+    ),
+    // Stopped because the person changed: nothing failed for them to read.
+    failed: save.isError && (save.error as Error).name !== "AbortError" ? <ErrorNotice title={t("The file could not be downloaded")} error={save.error} /> : null,
+  };
 }
 
 /** A file of answers, read by the server: what it saved, and each row it left out with its place and why. */
@@ -531,7 +542,9 @@ function DeleteAnswer({ source: s, answer: a, onClose, onDeleted }: { source: Kn
       <DialogContent className="sm:max-w-md" onCloseAutoFocus={(e) => done.current && e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>{t("Please confirm")}</DialogTitle>
-          <DialogDescription>{t("Delete the answer to \"{0}\"?", firstQuestion(a.question))}</DialogDescription>
+          <DialogDescription>
+            <LongText>{t("Delete the answer to \"{0}\"?", firstQuestion(a.question))}</LongText>
+          </DialogDescription>
         </DialogHeader>
         {remove.isError ? (
           <div ref={intoView}>

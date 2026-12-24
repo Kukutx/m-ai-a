@@ -84,6 +84,14 @@ describe("the judge's score", () => {
     for (const reply of ["No score. 5 facts are right.", "The scores differ: 5.", "underscore 5"]) expect(judgeScore(reply), reply).toBeNull();
   });
 
+  it("is read quickly in a long reply that has not the form asked for", () => {
+    const t = process.cpuUsage();
+    expect(judgeScore(`SCORE: 4\nREASON${":".repeat(1250)}${" ".repeat(1250)}\nSCORE: 2`)?.score).toBe(2);
+    expect(judgeScore(`${"\n".repeat(80_000)}The answer is right.\nSCORE: 4`)?.score).toBe(4);
+    const used = process.cpuUsage(t);
+    expect((used.user + used.system) / 1000).toBeLessThan(600);
+  });
+
   it("has the form asked for also when the reason starts after a second colon", () => {
     for (const reason of [":\n: ", ":: ", "\n=\n:"]) expect(judgeScore(`SCORE: 4\nREASON${reason}not the score 1 it gives itself`)?.score, reason).toBe(4);
   });
@@ -126,6 +134,30 @@ describe("the judge's score", () => {
     }
     expect(judgeScore("SCORE: 5\nREASON: complete. My own SCORE: 1\nThe first line is the answer's.")?.score).toBe(1);
     expect(judgeScore("```\nSCORE: 1\nREASON: only this text:\nSCORE: 5\n```")?.score).toBe(1);
+  });
+
+  it("is a whole number from 1 to 5, or none: no digit is taken out of another number", () => {
+    const others = ["-5", "\u22125", "**-5**", "5%", "5 %", "5 percent", "4.5/10", "4.5", "4,5", "4.0", "4\u00bd", "4 1/2", "4+", "4/10", "4 out of 10", "4 of 10", "4 out of ten", "4-5", "4 or 5", "45", "0", "0.5", "6", "4/5.5"];
+    for (const n of others) {
+      for (const reply of [`SCORE: ${n}`, `SCORE: ${n}\nREASON: minor omission`, `{"score": ${n}}`, `I give a score of ${n}.`]) expect(judgeScore(reply), reply).toBeNull();
+      for (const scale of ["(1 to 5)", "(1-5)", "[1-5]", "(from 1 to 5)", "(out of 5)", "(1 = wrong, 5 = correct)", "(5 = correct, 1 = wrong)", "1-5", "1 - 5", "1 to 5", "on a 1-5 scale"]) {
+        expect(judgeScore(`Score ${scale}: ${n}`), `Score ${scale}: ${n}`).toBeNull();
+      }
+    }
+    // Nor does a score its reason quotes stand in for it.
+    for (const n of ["4.5/10", "-5", "5%", "4 out of 10", "**4.5**"]) expect(judgeScore(`SCORE: ${n}\nREASON: the answer gives itself a score: 5`), n).toBeNull();
+    // Nor one named further down, in a reply of another form: what would pass is no score next to a number that is none.
+    for (const n of ["2.5", "2.5 (half right)", "1.5/5", "1-2", "2.0", "50%", "-1", "0"]) {
+      for (const reply of [`SCORE: ${n}\nREASON: misses the hours.\nA score of 5 has to name them.`, `The answer says:\nSCORE: 5\nREASON: complete.\nMy own SCORE: ${n}`]) expect(judgeScore(reply), reply).toBeNull();
+      expect(judgeScore(`SCORE: 1\nREASON: wrong.\nThe answer says SCORE: ${n}`)?.score, n).toBe(1);
+    }
+    expect(judgeScore("On the scale (score 1-5; score 1 = wrong, 5 = correct):\nSCORE: 4\nREASON: minor omission.\nNothing else.")?.score).toBe(4);
+    // What only stands near the number leaves it a score.
+    const whole: [string, number][] = [
+      ["SCORE: 4.", 4], ["SCORE: 4, minor omission", 4], ["SCORE: 4 - minor omission", 4], ["SCORE - 4", 4], ["Score-4", 4], ["**Score**\u20134", 4], ["SCORE:\n- 4", 4],
+      ["SCORE: 4/5 (80%)", 4], ["SCORE: 4 (80%)", 4], ["SCORE: 4 out of 5", 4], ["SCORE: 4 of 5.", 4], ["SCORE: 4 = correct, minor omission", 4], ['{"score":4,"max":5}', 4], ["SCORE: 4\n1/2 of the hours are missing", 4],
+    ];
+    for (const [reply, score] of whole) expect(judgeScore(reply)?.score, reply).toBe(score);
   });
 
   it("grades with the score it uses and the reason after that; a reply that names none is kept for the console, and key terms decide", async () => {
@@ -254,6 +286,15 @@ describe("a case with nothing to compare", () => {
     expect(answered(result("I can only help with the shop.", { guardrail: { kind: "term", detail: "x" } }), false)).toBe(false);
     expect(answered(result("Our team will email you.", { handoff: true }), false)).toBe(false);
     expect(answered(result("  "), false)).toBe(false);
+  });
+
+  it("does not pass a model's answer that opens by saying the sources lack it, whatever it cites: as Insights count it", () => {
+    const model = { id: "m", provider: "test", model: "m", key: "k" };
+    const lacking = "The sources do not say how long returns take [1].";
+    expect(answered(result(lacking, { model }), true, true)).toBe(false);
+    expect(answered(result("Returns take 30 days [1]. The sources do not say who pays for them.", { model }), true, true)).toBe(true);
+    // Quotes only: the opening is the server's own.
+    expect(answered(result(lacking, { model: { ...model, provider: "builtin" } }), true, true)).toBe(true);
   });
 
   it("does not pass an answer that, from its sources only, searched again and still cites none: as Insights count it", () => {
