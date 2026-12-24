@@ -158,10 +158,11 @@ export async function overview(main) {
   // (health, usage, what is still to set up) is drawn again now and then, when nobody is at it.
   let drawn = from;
   const drawWhole = () => {
-    // The menu's button one came by keeps the focus, and the page takes it from a phone's menu: nobody is at them.
+    // The menu's button one came by keeps the focus, and the page takes it from a phone's menu: nobody is at them, once that
+    // menu is closed.
     const at = document.activeElement;
-    const rests = at === document.body || (at?.matches("main, .nav [aria-current=page]") && !document.body.classList.contains("nav-open"));
-    const inUse = !rests || main.querySelector("details[open]") || getSelection()?.toString();
+    const rests = at === document.body || at?.matches("main, .nav [aria-current=page]");
+    const inUse = !rests || document.body.classList.contains("nav-open") || main.querySelector("details[open]") || getSelection()?.toString();
     // Not while the server refuses: the page stays as it is.
     if (inUse || pausedUntil() || Date.now() - drawn < WHOLE_EVERY) return;
     drawn = Date.now();

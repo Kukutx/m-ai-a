@@ -2571,10 +2571,12 @@ class App {
     this.keepCardGone();
   }
 
-  /** In the place of what is about to be read out; `after`: after it. */
+  /** In the place of what is about to be read out; `after`: after it, as a sentence of its own. */
   private announce(text: string | Part[], after?: boolean) {
     const said = typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` }));
-    this.saying = after && this.saying.length ? [...this.saying, " ", ...said] : said;
+    const before = after ? this.saying : [];
+    const last = before.at(-1);
+    this.saying = last ? [...before, /[.!?\u2026\u3002\uff01\uff1f\u061f]\s*$/.test(typeof last === "string" ? last : last.textContent!) ? " " : ". ", ...said] : said;
     this.live.textContent = "";
     clearTimeout(this.announcing);
     this.announcing = window.setTimeout(() => {
