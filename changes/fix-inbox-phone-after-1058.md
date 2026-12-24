@@ -20,7 +20,7 @@
 - **An empty Inbox says so once.** The list says it; no view shows a «0» and the column beside it stays empty.
 - **The marks of the channels have one colour**: colours made from their ids looked alike with a few channels.
 - **A row of the list is as tall as what it says**, with no empty line in it or under it. It keeps its lines while the list is
-  open, so a longer wait or a colleague's name moves no row.
+  open, so a longer wait or a colleague's name moves no row, and «To read» or «Draft» leaves no empty line once it goes.
 - **That a request is over its time is said by a sign too**, with its words for a screen reader and in the tip, not by the
   colour alone.
 - **A double click on the button of the views opens their panel once.** The second click used to close it.

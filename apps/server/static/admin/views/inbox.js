@@ -1113,10 +1113,12 @@ export async function inbox(main) {
       text.classList.remove("short");
     }
     for (const r of fresh) of.set(r.id, { title: lines(r.title), text: 1 });
-    // Free to take two lines while counted; on one line the text gives way to the marks before it.
+    // Free to take two lines while counted, and without the marks before it that go once read or sent: they make no row
+    // taller and leave no empty line; on one line the text gives way to them.
     const free = fresh.filter((r) => of.get(r.id).title === 1);
-    for (const { text } of free) text.classList.add("short");
+    for (const { text } of free) text.classList.add("short", "bare");
     for (const { id, text } of free) of.get(id).text = lines(text.querySelector(".ib-line2"));
+    for (const { text } of free) text.classList.remove("bare");
     for (const { id, el, text } of rows) {
       text.classList.toggle("short", of.get(id).text > 1);
       el.style.setProperty("--title-lines", of.get(id).title);

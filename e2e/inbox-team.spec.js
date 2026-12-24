@@ -247,26 +247,28 @@ test("the one waiting longest is a press away also with a request open and on a 
   const head = shown.locator(".ib-listhead").getByRole("link", { name: "Apri quella in attesa da più tempo" });
   const title = shown.locator(".ib-head h2");
   /** The view's name whole, every button of the head in the list's column (on a phone none past the bell, whose picture ends with the cards) and none over another. */
-  const inPlace = (count = null) =>
-    shown.locator(".ib-listhead").evaluate((el, count) => {
+  const inPlace = (count = null, filters = null) =>
+    shown.locator(".ib-listhead").evaluate((el, [count, filters]) => {
       const name = el.querySelector("h2");
       if (count) el.querySelector(".ib-listtitle .muted").textContent = count;
+      const button = el.querySelector(".ib-filters-btn");
+      if (filters) [...button.childNodes].find((n) => n.textContent.trim()).textContent = filters;
       const box = el.getBoundingClientRect();
       const end = Math.max(box.right, el.querySelector(".ib-bell").getBoundingClientRect().right);
       const all = [...el.querySelectorAll(".ib-listtitle>.btn,.ib-search")].map((b) => b.getBoundingClientRect()).filter((r) => r.width);
       return {
-        name: name.scrollWidth <= name.clientWidth + 1,
+        name: name.scrollWidth <= name.clientWidth,
         inside: all.every((r) => r.left >= box.left && r.right <= end + 1),
         apart: all.every((a, i) => all.every((b, j) => i === j || a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1)),
       };
-    }, count);
+    }, [count, filters]);
   await open(page, `#/inbox?tab=mine&c=${answered}`);
   await expect(head).toHaveAttribute("href", new RegExp(`tab=mine.*c=${longest}`));
   await expect(head).toHaveAttribute("title", "Apri quella in attesa da più tempo");
   for (const width of [1526, 1366, 1280, 1100]) {
     await page.setViewportSize({ width, height: 790 });
-    // As it is, and with as many requests as a busy office has.
-    for (const count of [null, "128"]) expect(await inPlace(count), `${width} px, ${count ?? "few"}`).toEqual({ name: true, inside: true, apart: true });
+    // As it is, with as many requests as a busy office has, and with a filter chosen.
+    for (const [count, filters] of [[null, null], ["128", "Filtri"], [width === 1280 ? "18" : "128", "Filtri (1)"]]) expect(await inPlace(count, filters), `${width} px, ${count ?? "few"}, ${filters ?? "no filter"}`).toEqual({ name: true, inside: true, apart: true });
   }
   await page.setViewportSize({ width: 1526, height: 790 });
   await open(page, `#/inbox?tab=mine&c=${answered}`);
