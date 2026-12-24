@@ -29,6 +29,8 @@ export interface Kept {
   concerns: (event: InboxEvent) => boolean;
   /** The slow check while something is under way, and in quiet times. */
   every: readonly [number, number];
+  /** Something is under way already as the page is drawn: the first slow check comes sooner too. */
+  moving?: boolean;
   /** From one round to the next at least: after a change of a request, and after messages alone. */
   gap: readonly [number, number];
   /** Something is open over the page, or a round would get in the way: it waits. */
@@ -58,7 +60,7 @@ export function keepCurrent(kept: () => Kept, { from = Date.now(), used = () => 
   let over = false;
   let began = from;
   let between = kept().gap[0];
-  let rest = kept().every[1];
+  let rest = kept().every[kept().moving ? 0 : 1];
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const dueAt = () => {

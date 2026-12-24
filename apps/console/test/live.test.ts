@@ -291,7 +291,7 @@ it("other rights: everything is read again and who they are is asked; refused, i
 // ---- the rounds a page reads
 const EVENT = { conversationId: "c1", request: true };
 /** A page that reads: when each round began, and what it answers. */
-function page({ answer = async () => false as boolean, busy = () => false, every = [5_000, 30_000] as const } = {}) {
+function page({ answer = async () => false as boolean, busy = () => false as boolean, moving = false } = {}) {
   const rounds: { at: number; all: boolean; request: boolean; signal: AbortSignal }[] = [];
   const zero = Date.now();
   const stop = ended(
@@ -301,7 +301,8 @@ function page({ answer = async () => false as boolean, busy = () => false, every
         return answer();
       },
       concerns: (e) => e.conversationId === "c1",
-      every,
+      every: [5_000, 30_000],
+      moving,
       gap: [1_000, 5_000],
       busy,
     })),
@@ -364,6 +365,12 @@ it("at rest the slow check comes twice a minute at most, sooner while something 
   await later(40_000);
   // After the next one, each 5 s.
   expect(rounds.length).toBeGreaterThanOrEqual(6);
+});
+
+it("opened while an answer is written, the first check comes soon", async () => {
+  const { rounds } = page({ moving: true });
+  await later(5_100);
+  expect(rounds).toHaveLength(1);
 });
 
 it("a tab nobody sees asks for nothing; seen again it reads once, whatever tells it so", async () => {

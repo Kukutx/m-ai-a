@@ -10,7 +10,7 @@ export interface ConversationPage {
   items: AdminConversation[];
   nextCursor: string | null;
 }
-export type Loaded = InfiniteData<ConversationPage, string | null>;
+export type Loaded = InfiniteData<ConversationPage>;
 
 /** Rows of a page, as the list asks for them. */
 export const PAGE = 50;

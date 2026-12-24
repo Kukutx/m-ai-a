@@ -219,7 +219,7 @@ test("a search stays: what it leaves out does not come in, what it finds does; t
   const search = page.getByRole("searchbox");
   await search.focus();
   await expect(rows(page)).toHaveCount(3);
-  let at = Date.now();
+  const at = Date.now();
   await (await visitor(request, baseURL, "Something else")).asks();
   await expect.poll(() => asked.count("conversations", at), { timeout: SOON }).toBeGreaterThan(0);
   await page.waitForTimeout(500);

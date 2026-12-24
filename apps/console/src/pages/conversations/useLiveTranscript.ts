@@ -154,6 +154,7 @@ export function useLiveTranscript({
       },
       concerns: (event) => event.conversationId === id,
       every: EVERY,
+      moving: data !== undefined && underWay(data),
       gap: [1_000, 1_000],
     },
     askedAt,
