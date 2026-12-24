@@ -73,7 +73,7 @@ export function SignInPolicyFacts({ tenantId }: { tenantId: string }) {
     retry: false,
   });
   if (q.isPending) return <FactListLoading label={t("Console sign-in")} names={[t("Rule"), ...RULES.map((x) => t(x)), t("People still without two-step verification")]} />;
-  if (q.isError) return q.error instanceof ApiError && q.error.status === 404 ? <Unavailable /> : <LoadError title={t("The sign-in rules could not be loaded")} error={q.error} retry={() => void q.refetch()} />;
+  if (q.isError && !q.data) return q.error instanceof ApiError && q.error.status === 404 ? <Unavailable /> : <LoadError title={t("The sign-in rules could not be loaded")} error={q.error} retry={() => void q.refetch()} />;
   const v = q.data;
   return (
     <FactList
@@ -103,6 +103,6 @@ export function SignInFloorFacts() {
     retry: false,
   });
   if (q.isPending) return <FactListLoading label={t("Floor for every customer")} names={RULES.map((x) => t(x))} />;
-  if (q.isError) return q.error instanceof ApiError && q.error.status === 404 ? <Unavailable /> : <LoadError title={t("The sign-in rules could not be loaded")} error={q.error} retry={() => void q.refetch()} />;
+  if (q.isError && !q.data) return q.error instanceof ApiError && q.error.status === 404 ? <Unavailable /> : <LoadError title={t("The sign-in rules could not be loaded")} error={q.error} retry={() => void q.refetch()} />;
   return <FactList label={t("Floor for every customer")} facts={rules(q.data.floor)} />;
 }

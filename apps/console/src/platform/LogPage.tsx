@@ -19,7 +19,7 @@ import { ScrollText, X } from "lucide-react";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
-import { LoadError } from "../shell/ErrorNotice";
+import { ErrorNotice, LoadError } from "../shell/ErrorNotice";
 import { PlatformHeading } from "./PlatformHeading";
 import { LOG_KINDS, type LogKind } from "./search";
 import { logAction } from "./logWords";
@@ -99,7 +99,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
         ))}
       </div>
     );
-  if (list.isError) return <LoadError title={t("The log could not be loaded")} error={list.error} retry={() => void list.refetch()} />;
+  if (list.isError && !list.data) return <LoadError title={t("The log could not be loaded")} error={list.error} retry={() => void list.refetch()} />;
   if (!rows.length)
     return (
       <Empty variant="outline">
@@ -158,6 +158,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
   return (
     <div className="flex flex-col gap-3">
       <DataTable label={t("Platform log")} rows={rows} rowKey={(e) => e.id} columns={columns} titles />
+      {list.isFetchNextPageError ? <ErrorNotice error={list.error} retry={() => void list.fetchNextPage()} /> : null}
       {list.hasNextPage ? (
         <Button variant="outline" className="self-start" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
           {list.isFetchingNextPage ? <Spinner aria-hidden="true" /> : null}

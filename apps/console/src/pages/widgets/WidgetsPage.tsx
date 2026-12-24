@@ -38,7 +38,7 @@ export function WidgetsPage() {
             <Skeleton key={i} className="h-16 w-full" />
           ))}
         </div>
-      ) : widgets.isError ? (
+      ) : widgets.isError && !widgets.data ? (
         <LoadError title={t("The widgets could not be loaded")} error={widgets.error} retry={() => void widgets.refetch()} />
       ) : widgets.data.length === 0 ? (
         <Empty variant="outline">

@@ -555,6 +555,59 @@ test("«Load more» refused: the list goes on by itself, and the page more is th
   await expect(rows(page)).toHaveCount(71);
 });
 
+test("the network is back before the server: the words being written in «Save as verified answer» are still there", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /ERR_INTERNET_DISCONNECTED/);
+  await signedIn(context, request, baseURL, "editor");
+  const [id] = await already(1, { name: "To correct" });
+  // A reply with the answer it came from: «Correct this answer» stands on it.
+  await db(async (sql) => {
+    await says(sql, id, "user", "When is the desk open?", new Date(Date.now() - 2_000));
+    await says(sql, id, "assistant", "From nine.", new Date(Date.now() - 1_000), { run_id: `run_${randomUUID()}` });
+  });
+  await open(page);
+  await rows(page).filter({ hasText: "To correct" }).getByRole("button").first().click();
+  await page.getByRole("button", { name: /^Correct this answer/ }).click();
+  const writing = page.getByRole("dialog", { name: "Save as verified answer" });
+  const words = "From nine to one, Monday to Friday.";
+  await writing.getByRole("textbox", { name: "Answer" }).fill(words);
+  await inFront(page, (url) => url.pathname === "/v1/admin/sources", BUSY);
+  const asked = requests(page);
+  const at = Date.now();
+  await context.setOffline(true);
+  await page.waitForTimeout(1_500);
+  await context.setOffline(false);
+  // The query's own tries, all refused.
+  await expect.poll(() => asked.count("sources", at), { timeout: 20_000 }).toBe(3);
+  await page.waitForTimeout(1_000);
+  await expect(writing.getByText("The knowledge sources could not be loaded")).toHaveCount(0);
+  await expect(writing.getByRole("textbox", { name: "Answer" })).toHaveValue(words);
+  await expect(writing.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+});
+
+test("a reading the server itself refuses takes away what was on the screen, and a later failure does not bring it back", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /ERR_INTERNET_DISCONNECTED/);
+  await signedIn(context, request, baseURL, "editor");
+  await page.goto("/console/widgets");
+  const shown = page.locator("#main").getByText("Signed-in visitors only").or(page.locator("#main").getByText("Every visitor")).filter({ visible: true }).first();
+  await expect(shown).toBeVisible({ timeout: 15_000 });
+  const again = async () => {
+    await context.setOffline(true);
+    await page.waitForTimeout(1_500);
+    await context.setOffline(false);
+  };
+  const refused = await inFront(page, (url) => url.pathname === "/v1/admin/widgets", { status: 403, contentType: "application/json", body: JSON.stringify({ error: { code: "forbidden", message: "not yours" } }) });
+  await again();
+  await expect(page.getByText("The widgets could not be loaded")).toBeVisible({ timeout: 20_000 });
+  refused();
+  await inFront(page, (url) => url.pathname === "/v1/admin/widgets", BUSY);
+  const asked = requests(page);
+  const at = Date.now();
+  await again();
+  await expect.poll(() => asked.count("widgets", at), { timeout: 20_000 }).toBe(3);
+  await page.waitForTimeout(1_000);
+  await expect(shown).toHaveCount(0);
+});
+
 test("a list and a conversation that could not be read as they opened, a firewall's page in their place, are there by themselves", async ({ page, context, request, baseURL }) => {
   await signedIn(context, request, baseURL);
   await already(3, { name: "Behind the firewall", messages: 2 });

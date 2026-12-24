@@ -84,7 +84,7 @@ export function UsagePage() {
         <div aria-busy={updating} className={`flex flex-col gap-8 ${UPDATING}`}>
           {figures ? (
             <Loading />
-          ) : usage.isError ? (
+          ) : usage.isError && !usage.data ? (
             <LoadError title={t("The usage could not be loaded")} error={usage.error} retry={() => void usage.refetch()} />
           ) : (
             <Figures usage={usage.data} cost={capacity.data?.cost ?? null} f={f} />
@@ -92,7 +92,7 @@ export function UsagePage() {
 
           {!drawn || capacity.isPending ? (
             <Loading />
-          ) : capacity.isError ? (
+          ) : capacity.isError && !capacity.data ? (
             <LoadError title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
           ) : (
             <>

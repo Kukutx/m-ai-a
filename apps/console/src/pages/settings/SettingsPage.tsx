@@ -33,6 +33,7 @@ export function SettingsPage() {
   const vendor = useQuery({ queryKey: key("settings", "vendor"), queryFn: ({ signal }) => api<VendorSettingsView>("/v1/admin/settings/vendor", { signal }) });
   const keys = useQuery({ queryKey: key("keys"), queryFn: ({ signal }) => api<ApiKey[]>("/v1/admin/keys", { signal }) });
   const queries = [settings, vendor, keys];
+  const unread = queries.find((q) => q.isError && !q.data);
 
   return (
     <>
@@ -47,8 +48,8 @@ export function SettingsPage() {
             <Skeleton key={i} className="h-40 w-full" />
           ))}
         </div>
-      ) : settings.isError || vendor.isError || keys.isError ? (
-        <LoadError title={t("The settings could not be loaded")} error={queries.find((q) => q.isError)!.error} retry={() => queries.forEach((q) => q.isError && void q.refetch())} />
+      ) : unread ? (
+        <LoadError title={t("The settings could not be loaded")} error={unread.error} retry={() => queries.forEach((q) => q.isError && void q.refetch())} />
       ) : (
         <div className="flex flex-col gap-8">
           <DataAndUsage settings={settings.data!} />
