@@ -419,13 +419,16 @@ test("signed out in another tab: the stream ends, nothing more is asked and noth
   await already(6);
   const asked = requests(page);
   await open(page);
-  const over = page.waitForEvent("requestfailed", { predicate: (r) => r.url().endsWith("/conversations/events"), timeout: 10_000 });
+  let over = false;
+  page.on("requestfailed", (r) => (over ||= r.url().endsWith("/conversations/events")));
   const other = await context.newPage();
   await other.goto("/console/overview");
   await other.getByRole("button", { name: /Ada Example/ }).click();
   await other.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: /Sign in/ })).toBeVisible({ timeout: 10_000 });
-  await over;
+  // At once, not only when no page has listened for a while.
+  await page.waitForTimeout(500);
+  expect(over).toBe(true);
   const at = Date.now();
   await (await visitor(request, baseURL, "After they left")).asks();
   await page.waitForTimeout(SOON);
