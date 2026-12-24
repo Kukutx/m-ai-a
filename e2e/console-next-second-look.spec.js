@@ -571,7 +571,7 @@ test("away and a newer version show on the folded account's picture together, on
   expect(mark.y).toBeLessThan(picture.y);
   expect(mark.x + mark.width).toBeGreaterThan(picture.x + picture.width);
   await expect(account(page)).toHaveAccessibleName(/Away.*·\sNew version$/);
-  // Under the pointer the button has a tint: the rings of both marks have it too, no paler bite in it.
+  // Under the pointer a ring of tint is round the picture: the rings of both marks have it too, no paler bite in it.
   const colours = () =>
     account(page).evaluate((el) => {
       const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -587,8 +587,9 @@ test("away and a newer version show on the folded account's picture together, on
       el.after(ground);
       const menu = getComputedStyle(ground).backgroundColor;
       ground.remove();
-      const ring = (mark) => seen("#fff", getComputedStyle(mark).boxShadow.match(/(?:rgba?|color|oklch|oklab)\([^)]*\)(?= 0px 0px 0px 2px)/)[0]);
-      return { menu: seen("#fff", menu), tile: seen("#fff", menu, getComputedStyle(el).backgroundColor), badge: ring(el.querySelector("[data-slot=update-badge]")), away: ring(el.querySelector(".bg-warning")) };
+      const round = (part, px) => getComputedStyle(part).boxShadow.match(new RegExp(`(?:rgba?|color|oklch|oklab)\\([^)]*\\)(?= 0px 0px 0px ${px}px)`))?.[0];
+      const ring = (mark) => seen("#fff", round(mark, 2));
+      return { menu: seen("#fff", menu), tile: seen("#fff", menu, round(el.querySelector("[data-slot=avatar]"), 5) ?? "transparent"), badge: ring(el.querySelector("[data-slot=update-badge]")), away: ring(el.querySelector(".bg-warning")) };
     });
   await expect.poll(async () => { const c = await colours(); return [c.tile, c.badge, c.away].map(String); }).toEqual(Array(3).fill(String((await colours()).menu)));
   await account(page).hover();
