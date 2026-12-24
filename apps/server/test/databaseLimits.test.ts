@@ -265,6 +265,7 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
 
   it("answers a request whose statement ran past the limit as busy (503, Retry-After)", async () => {
     const before = rejected("database_statement");
+    const warned = vi.spyOn(s.log, "warn");
     const held = await holding("LOCK TABLE widgets IN ACCESS EXCLUSIVE MODE");
     try {
       const started = performance.now();
@@ -273,7 +274,10 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
       expect(res.headers.get("retry-after")).toBe("5");
       expect((await res.json()).error).toMatchObject({ code: "busy", message: "the server is busy: try again in a moment" });
       expect(performance.now() - started).toBeLessThan(HOLD_MS);
+      // The log names the route that was asked for.
+      expect(warned.mock.calls.map(([fields]) => (fields as unknown as { route: string }).route)).toEqual(["/v1/admin/widgets"]);
     } finally {
+      warned.mockRestore();
       await held.done;
     }
     expect(rejected("database_statement")).toBe(before + 1);

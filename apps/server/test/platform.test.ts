@@ -123,7 +123,7 @@ describe.skipIf(!DB)("platform API and secret rotation (postgres)", () => {
     expect((await admin("GET", "/me", undefined, 200)).tenantId).toBe(acme.tenant.id);
     const audit = await admin("GET", "/audit-log");
     expect(audit.items.map((e: { action: string }) => e.action)).toEqual(expect.arrayContaining(["tenant.create", "tenant.suspend", "tenant.reactivate"]));
-    expect(audit.items.find((e: { action: string }) => e.action === "tenant.suspend").actor).toMatchObject({ type: "system", name: "platform operator" });
+    expect(audit.items.find((e: { action: string }) => e.action === "tenant.suspend")).toMatchObject({ actor: { type: "system", name: "platform operator" }, route: "/v1/platform/tenants/{id}" });
 
     // Recovery key.
     const k = await p("POST", `/tenants/${acme.tenant.id}/keys`, { name: "support" }, 201);
