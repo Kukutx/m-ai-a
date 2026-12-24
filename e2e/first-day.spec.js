@@ -361,20 +361,37 @@ test("on a phone the first steps take no more of the page in the new console tha
   expect(await height(next)).toBeLessThanOrEqual(classic);
 });
 
-test("once visitors write, both consoles say that nobody has an account of their own", async ({ page, request }) => {
+test("once visitors write, both consoles say that nobody has an account of their own, to who may create one", async ({ page, request }) => {
   await page.route(/\/v1\/admin\/setup$/, async (route) => {
     const json = await call(request, "GET", "/setup");
     await route.fulfill({ json: { ...json, inUse: true, examples: null } });
   });
+  const me = /\/v1\/admin\/me(\?|$)/;
+  const mayNot = async (route) => {
+    const response = await route.fetch();
+    const who = await response.json();
+    await route.fulfill({ response, json: { ...who, permissions: who.permissions.filter((x) => x !== "security:manage") } });
+  };
   await signIn(page);
   await expect(shown(page).getByRole("link", { name: "Crea il tuo account" })).toHaveAttribute("href", "#/team");
   await expect(steps(page)).toHaveCount(0);
+  await page.route(me, mayNot);
+  await page.reload();
+  await expect(shown(page).getByRole("heading", { name: "Da controllare" })).toBeVisible();
+  await expect(shown(page).getByText("Crea il tuo account")).toHaveCount(0);
+  await page.unroute(me);
+
   await page.goto("/console/overview");
   const field = await nextKeyField(page);
   await field.fill(seed(installed.state).adminKey);
   await field.press("Enter");
-  await expect(page.getByRole("main").getByRole("link", { name: /^Crea il tuo account/ })).toBeVisible();
-  await expect(page.getByText("Entra con la tua e-mail; la chiave di amministrazione resta per le emergenze.")).toBeVisible();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: /^Crea il tuo account/ })).toBeVisible();
+  await expect(main.getByText("Entra con la tua e-mail; la chiave di amministrazione resta per le emergenze.")).toBeVisible();
+  await page.route(me, mayNot);
+  await page.reload();
+  await expect(main.locator(".tile-grid [data-slot=card]").first()).toBeVisible();
+  await expect(main.getByText("Crea il tuo account")).toHaveCount(0);
 });
 
 test("the example sites added later are examples too; a list that changed under the question deletes nothing", async ({ page, request }) => {

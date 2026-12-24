@@ -458,7 +458,10 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       expect(await seen()).toEqual(TRIED);
       const { revision } = (await setup()).examples!;
       await a.sql`UPDATE conversations SET handoff_at = now() WHERE id = ${id}`;
-      expect(await seen()).toEqual({ ...USED, done: ["assistant", "website", "questions"], quickSetup: false });
+      const used = { ...USED, done: ["assistant", "website", "questions"], quickSetup: false };
+      expect(await seen()).toEqual(used);
+      await a.sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${id}`;
+      expect(await seen(), "closed since").toEqual(used);
       expect((await remove(revision)).status).toBe(409);
       expect((await a.admin("GET", `/widgets/${widget.id}`)).body.example).toBeUndefined();
     }, 60_000);

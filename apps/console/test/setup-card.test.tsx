@@ -408,6 +408,15 @@ describe("deleting the examples", () => {
     const { dialog, go } = await ask();
     go();
     expect(await within(dialog).findByRole("alert")).toBeTruthy();
+    // It stays in sight until the next answer: the window keeps its height at the press.
+    const sure = within(dialog).getByRole("button", { name: "Delete the examples" });
+    await waitFor(() => expect(sure.hasAttribute("disabled")).toBe(false));
+    const seen: boolean[] = [];
+    new MutationObserver(() => seen.push(!!within(dialog).queryByRole("alert"))).observe(dialog, { subtree: true, childList: true, attributes: true });
+    go();
+    await waitFor(() => expect(server.sent).toHaveLength(2));
+    await waitFor(() => expect(sure.hasAttribute("disabled")).toBe(false));
+    expect(new Set(seen)).toEqual(new Set([true]));
     refusal = changed();
     server.now.setup = state([]);
     go();
