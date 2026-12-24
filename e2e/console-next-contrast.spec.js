@@ -534,11 +534,12 @@ test("a contrast theme: Overview's charts and link buttons, and a running widget
   test.setTimeout(180_000);
   const blank = await reader(context);
   const wrong = [];
-  // A week with figures and with visitors waiting for a person: the way to them is a link that looks like a button.
+  // A week with figures and with visitors waiting for a person: the way to them is a link that looks like a button. None of
+  // twelve ratings is a helpful one: a ring of nothing (under ten ratings there is no ring).
   await page.route("**/v1/admin/overview?*", async (route) => {
     const response = await route.fetch();
     const { current, daily, attention, ...rest } = await response.json();
-    const figures = { conversations: 120, engaged: 100, resolved: 80, questions: 100, unanswered: 3, handoffs: 9, feedbackUp: 0, feedbackDown: 0 };
+    const figures = { conversations: 120, engaged: 100, resolved: 80, questions: 100, unanswered: 3, handoffs: 9, feedbackUp: 0, feedbackDown: 12 };
     const days = daily.map((day, i) => ({ ...day, conversations: [12, 18, 15, 22, 9, 25, 19][i % 7], handoffs: [2, 1, 3, 2, 1, 2, 3][i % 7] }));
     await route.fulfill({ response, json: { ...rest, current: { ...current, ...figures }, daily: days, attention: { ...attention, waitingHandoffs: 2 } } });
   });

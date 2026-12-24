@@ -356,6 +356,11 @@ function Components({ scheme }: { scheme: Scheme }) {
             {t("Forgot password?")}
           </Button>
         </p>
+        <div>
+          <Button variant="link" size="line">
+            {t("Back to sign-in")}
+          </Button>
+        </div>
       </Group>
       <Group title="Badge">
         <Row>

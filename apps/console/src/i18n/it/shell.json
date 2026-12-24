@@ -19,10 +19,12 @@
   "Groups": "Gruppi",
   "Inbox": "Richieste all'operatore",
   "Insights": "Analisi",
+  "It is still in the classic console, which support access does not open.": "È ancora nella console classica, che l'accesso di assistenza non apre.",
   "It moves to the new console in one of the next versions. Until then, open it in the classic console.": "Arriverà nella nuova console in una delle prossime versioni. Fino ad allora aprila nella console classica.",
   "Knowledge": "Base di conoscenza",
   "Language": "Lingua",
   "Language and theme": "Lingua e tema",
+  "Later": "Più tardi",
   "Light": "Chiaro",
   "MCP servers": "Server MCP",
   "Main menu": "Menu principale",
@@ -30,6 +32,8 @@
   "More about {0}": "Maggiori informazioni su {0}",
   "My account": "Il mio account",
   "Need help?": "Serve aiuto?",
+  "New version": "Nuova versione",
+  "Only the customer's own people open it.": "La aprono solo le persone del cliente.",
   "Open the classic console": "Apri la console classica",
   "Open the menu": "Apri il menu",
   "Opens in the classic console": "Si apre nella console classica",
@@ -51,5 +55,6 @@
   "This page is still in the classic console": "Questa pagina è ancora nella console classica",
   "Version {0}": "Versione {0}",
   "Viewer": "Visualizzatore",
-  "Webhooks": "Webhook"
+  "Webhooks": "Webhook",
+  "Your support access does not include this page": "Il tuo accesso di assistenza non comprende questa pagina"
 }

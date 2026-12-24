@@ -234,7 +234,7 @@ export function OtherWays({ open, children }: { open?: boolean; children: React.
   if (!items.length) return null;
   return (
     <details open={open} className="signin-other group">
-      <summary className="cursor-pointer list-none rounded-md font-medium text-foreground outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+      <summary className="relative touch-target touch-icon cursor-pointer list-none rounded-md font-medium text-foreground outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className="signin-other-icon text-primary">
           <OtherWaysIcon />
         </span>

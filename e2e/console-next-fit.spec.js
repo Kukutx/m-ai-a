@@ -3,10 +3,8 @@
 // the name column takes the rest, so a wide screen does not spread a few columns across it, and no table scrolls
 // sideways at the narrowest width that shows it (shell/DataTable.tsx). Usage's, Conversations', Knowledge's, Insights'
 // topics' and Settings' tables.
-// A table of short names is as wide as its content, with the room after its card, so a name stays near its values on
-// a wide screen (Polaris' IndexTable, GitHub); one of long titles (Conversations) takes the whole width, its spare room
-// shared among its columns on a very wide screen. On a tablet it is a table too, the columns that do not fit in a line
-// under the row (1.0.56).
+// A table is as wide as the other parts of its page at every width, its spare room shared alike among its columns. On a
+// tablet it is a table too, the columns that do not fit in a line under the row (1.0.56).
 import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -239,8 +237,9 @@ test("390 px, text at 125 %: a source and a topic say their name, state and one 
 });
 
 /**
- * For each table: the widest gap between a row's name and its first value, the least (after the longest name), and the
- * room inside its card after it.
+ * For each table: the least room between a row's name and its first value (after the longest name), what is left inside
+ * its card after it, its share of the page, whether its names are held wide (only where it does not fit as it comes), and
+ * how many of its rows have values under them.
  */
 const spread = (page) =>
   page.evaluate(() => {
@@ -253,24 +252,21 @@ const spread = (page) =>
     return [...document.querySelectorAll("main table")]
       .filter((t) => t.checkVisibility())
       .map((table) => {
-        let gap = 0;
         let least = Infinity;
         for (const tr of table.querySelectorAll(":scope>tbody>tr")) {
           const [name, ...rest] = [...tr.children].map(edges);
           const next = rest.find(Boolean);
           if (!name || !next) continue;
-          gap = Math.max(gap, Math.round(next.left - name.right));
           least = Math.min(least, Math.round(next.left - name.right));
         }
         const card = table.parentElement.parentElement;
         return {
           name: table.getAttribute("aria-label"),
-          gap,
           least,
           after: Math.round(card.getBoundingClientRect().width - table.getBoundingClientRect().width),
           share: table.getBoundingClientRect().width / card.parentElement.getBoundingClientRect().width,
-          // Its names are held wide: only where it does not fit as it comes.
           held: parseFloat(getComputedStyle(table.querySelector("[data-slot=row-name]")).minWidth) > 0,
+          under: table.querySelectorAll(":scope>tbody>tr>td[colspan] dl").length,
         };
       });
   });
@@ -279,30 +275,28 @@ for (const [width, height] of [
   [2576, 1354],
   [1920, 1080],
 ]) {
-  test(`${width} px: a table with short names is as wide as its content, one of long titles the whole width`, async ({ page }) => {
+  test(`${width} px: a table is as wide as its page, its room shared alike among its columns`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height });
     await withConversations(page);
     await signIn(page);
     const wrong = [];
     let seen = 0;
-    for (const id of ["usage", "settings"]) {
+    for (const id of ["usage", "settings", "conversations"]) {
       await openFromMenu(page, id);
-      for (const t of await spread(page)) {
+      const tables = await spread(page);
+      if (id === "conversations") expect(tables).toHaveLength(1);
+      for (const t of tables) {
         seen++;
-        if (t.gap > 400) wrong.push(`${id} «${t.name}»: ${t.gap} px between a name and its first value`);
         if (t.after > 2) wrong.push(`${id} «${t.name}»: ${t.after} px of empty card after the table`);
+        if (t.share < 0.98) wrong.push(`${id} «${t.name}»: ${Math.round(t.share * 100)} % of the width`);
+        // A long title and its values read as one line: the room after it is no more than after another column.
+        if (id === "conversations" && t.least > 480) wrong.push(`${id} «${t.name}»: ${t.least} px between the longest name and its first value`);
+        // Short names, all of whose values fit beside them: not held wide, and nothing under the rows.
+        if (id === "conversations") continue;
         if (t.held) wrong.push(`${id} «${t.name}»: its names held wide, though it fits`);
+        if (t.under) wrong.push(`${id} «${t.name}»: values under ${t.under} of its rows, though it fits`);
       }
-    }
-    await openFromMenu(page, "conversations");
-    const conversations = await spread(page);
-    expect(conversations).toHaveLength(1);
-    for (const t of conversations) {
-      seen++;
-      if (t.share < 0.98) wrong.push(`conversations «${t.name}»: ${Math.round(t.share * 100)} % of the width`);
-      // A title and its values read as one line: the room after the longest title is no more than after another column.
-      if (t.least > 480) wrong.push(`conversations «${t.name}»: ${t.least} px between the longest title and its first value`);
     }
     expect(wrong).toEqual([]);
     expect(seen, "tables were measured").toBeGreaterThan(1);

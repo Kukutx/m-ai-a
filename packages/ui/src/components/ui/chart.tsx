@@ -471,7 +471,8 @@ function TrendLegend({ series, className }: { series: readonly Pick<TrendSeries,
   return (
     <ul data-slot="trend-legend" className={cn("col-span-full flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground", className)}>
       {series.map((s) => (
-        <li key={s.label} className="flex items-start gap-2">
+        // A word longer than its line (a small phone with a very large text) breaks, instead of leaving the card.
+        <li key={s.label} className="flex items-start gap-2 wrap-anywhere">
           <SeriesMark tone={s.tone} />
           {s.label}
         </li>

@@ -171,13 +171,219 @@ function readableEnd(html: string, limits: typeof HTML_LIMITS): number {
 }
 
 /**
- * Chrome and controls, not content: by tag, and by the ARIA roles that mean the same (a feedback block written as
- * `<div role="form">`, a `<div role="navigation">`). ARIA menus and toolbars hold commands (share, print, options).
+ * Chrome and controls, not content: by tag, and by the ARIA roles that mean the same (a `<div role="navigation">`).
+ * ARIA menus and toolbars hold commands (share, print, options). Forms are judged apart (see leftOut).
  */
 const DROP = [
-  "script,style,noscript,svg,canvas,iframe,form,nav,footer,header,aside,template,[aria-hidden=true],[hidden]",
-  ...["form", "navigation", "search", "complementary", "banner", "contentinfo", "menu", "menubar", "toolbar"].map((r) => `[role=${r}]`),
+  "script,style,noscript,svg,canvas,iframe,nav,footer,header,aside,template,[aria-hidden=true],[hidden]",
+  ...["navigation", "search", "complementary", "banner", "contentinfo", "menu", "menubar", "toolbar"].map((r) => `[role=${r}]`),
 ].join(",");
+
+/** A form, or a block that ARIA marks as one (a feedback block written as `<div role="form">`). */
+const FORM = "form,[role=form]";
+/**
+ * What a person fills in, picks or reads a result from: by tag, and by the ARIA roles that mean the same. A hidden
+ * `<input>` is none: it holds no text of the page, and a `<fieldset>` around it and content is content.
+ */
+const CONTROLS = [
+  "input:not([type=hidden i]),select,textarea,button,output,meter,progress,datalist,option,[contenteditable]:not([contenteditable=false])",
+  ...["textbox", "searchbox", "combobox", "listbox", "option", "radio", "checkbox", "switch", "slider", "spinbutton"].map((r) => `[role=${r}]`),
+].join(",");
+
+/**
+ * A form that holds this share of the content's text or more is the page's layout, not a control. Measured on 293
+ * pages of 159 public sites (fields aside, as leftOut counts): a form that wraps the whole page or its whole content
+ * holds 99 to 100% of the text; the largest control, a contact form under the page's heading and introduction, 78%;
+ * the others (cookie choices, feedback, contact) 31% at most.
+ */
+const LAYOUT_SHARE_MIN = 0.9;
+/**
+ * A form that holds the content's first `<h1>` (chrome aside) and this share of its text or more is the page's layout,
+ * also with an unmarked footer or side text outside it. A small form around the first `<h1>` (a search box in a top
+ * bar, with the site's name) is not.
+ */
+const HEADING_SHARE_MIN = 0.5;
+/**
+ * The least text (characters without spaces, fields aside) of such a form when a person fills it in or sends it: below
+ * it, a form that is all the content holds is a control too (a sign-in, a contact page, the cookie choices of a page that
+ * scripts build). The shortest content of those 293 pages' layout forms is 1,254 characters. A form with neither a field
+ * nor a button that sends it needs none (a short notice in the form of its page), nor does the page's own form: one around
+ * the main landmark, or around the site's navigation. Of those 293 pages, 29 of the 34 layout forms hold the navigation
+ * and none of the 182 others does, while 31 of the 34 hold a field, mostly the stars of a rating block.
+ */
+const LAYOUT_TEXT_MIN = 500;
+/** A `<fieldset>` that holds this share of the content's text or more is around the content, not a group of fields. */
+const FIELDSET_SHARE_MIN = 0.5;
+
+/**
+ * What is left out of `scope`: chrome (DROP) and forms. A form is a control (a search box, a sign-in, a contact or
+ * feedback form) and goes whole, unless it is the page's layout, as on systems that wrap the whole page in one form: it
+ * holds the page's main landmark, nearly all of the content's text, or its first `<h1>` and half of that text (fields
+ * aside; at least LAYOUT_TEXT_MIN when it is filled in or sent and does not hold the site's navigation). Such a form
+ * stays, and only its fields go; so do the fields of a scope that lies inside a form (a `<main>` inside the page's
+ * form). Each form is judged on its own, one inside another too. Every step is one walk of the page, without recursion,
+ * however many forms there are and however deep.
+ */
+function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[] {
+  const chrome = selectInside(scope, DROP);
+  const forms = selectInside(scope, FORM);
+  const inForm = insideForm(scope);
+  if (!forms.length && !inForm) return chrome;
+  const aroundHeading = ancestors(firstOutside(scope, "H1", new Set(chrome)));
+  const controls = formControls(scope);
+  const fields = formFields(scope, controls, chrome, aroundHeading);
+  const opened = new Set<HTMLElement>();
+  if (forms.length) {
+    const own = new Map(forms.map((form) => [form, 0]));
+    const text = readableLength(scope, new Set([...chrome, ...fields]), own);
+    const aroundLandmark = ancestors(landmark);
+    const aroundMenu = holders(chrome.filter((el) => el.tagName === "NAV" || el.getAttribute("role") === "navigation"), scope);
+    const asking = askingForms(scope, controls, new Set(forms), new Set(chrome));
+    for (const form of forms) {
+      const held = own.get(form)!;
+      const least = Math.max(asking.has(form) && !aroundMenu.has(form) ? LAYOUT_TEXT_MIN : 0, text * (aroundHeading.has(form) ? HEADING_SHARE_MIN : LAYOUT_SHARE_MIN));
+      if (aroundLandmark.has(form) || held >= least) opened.add(form);
+    }
+  }
+  const gone = [...chrome, ...forms.filter((form) => !opened.has(form))];
+  return opened.size || inForm ? [...gone, ...fieldsIn(scope, inForm, opened, new Set(gone), fields)] : gone;
+}
+
+/** Whether `el` lies inside a form (see FORM). */
+function insideForm(el: HTMLElement): boolean {
+  for (let p = el.parentNode; p; p = p.parentNode) if (p.tagName === "FORM" || p.getAttribute("role") === "form") return true;
+  return false;
+}
+
+/**
+ * The controls in `scope`: not a button that is the title of a part of the page (sectionTitles), nor a card that a page
+ * marks as a choice (a tariff as `role="radio"`, a service as `role="option"`): one that holds a heading, or an option
+ * that holds a link. A tick box with a link is a consent to give, not a card.
+ */
+function formControls(scope: HTMLElement): HTMLElement[] {
+  const headings = selectInside(scope, "h1,h2,h3,h4,h5,h6");
+  const aroundHeadings = holders(headings, scope);
+  const titles = sectionTitles(scope, headings, aroundHeadings);
+  const controls = selectInside(scope, CONTROLS).filter((el) => !titles.has(el));
+  const role = (el: HTMLElement) => el.getAttribute("role") ?? "";
+  const aroundLinks = controls.some((el) => role(el) === "option") ? holders(selectInside(scope, "a[href]"), scope) : aroundHeadings;
+  return controls.filter((el) => !(/^(?:option|radio|checkbox|switch|slider)$/.test(role(el)) && (aroundHeadings.has(el) || (role(el) === "option" && aroundLinks.has(el)))));
+}
+
+/** A button's type, in small letters: null for what is no button. A `<button>` without one sends its form. */
+function buttonType(el: HTMLElement): string | null {
+  const type = (el.getAttribute("type") ?? "").toLowerCase();
+  if (el.tagName === "BUTTON") return /^(?:button|reset)$/.test(type) ? type : "submit";
+  return el.tagName === "INPUT" && /^(?:button|reset|submit|image)$/.test(type) ? type : null;
+}
+
+/** The forms that a person fills in or sends: the innermost one around each field or sending button outside `chrome`. */
+function askingForms(scope: HTMLElement, controls: HTMLElement[], forms: Set<HTMLElement>, chrome: Set<HTMLElement>): Set<HTMLElement> {
+  const asking = new Set<HTMLElement>();
+  const seen = new Set<HTMLElement>();
+  for (const control of controls) {
+    if (/^(?:button|reset)$/.test(buttonType(control) ?? "")) continue;
+    for (let p: HTMLElement | null = control; p && p !== scope && !seen.has(p) && !chrome.has(p); p = p.parentNode) {
+      seen.add(p);
+      if (!forms.has(p)) continue;
+      asking.add(p);
+      break;
+    }
+  }
+  return asking;
+}
+
+/**
+ * What a form that is the page's layout leaves out: its controls with their texts (a pre-filled box's, a list's
+ * options), their captions, and each `<fieldset>` that holds a control other than a button (its legend and choices, as in
+ * a rating block), but for one around the content: it holds the first `<h1>` or half of the text, and only the controls
+ * in it go.
+ */
+function formFields(scope: HTMLElement, controls: HTMLElement[], chrome: HTMLElement[], aroundHeading: Set<HTMLElement>): Set<HTMLElement> {
+  const fields = new Set([...controls, ...selectInside(scope, "label")]);
+  const blocks = [...holders(controls.filter((el) => buttonType(el) === null), scope)].filter((el) => el.tagName === "FIELDSET" && !aroundHeading.has(el));
+  if (!blocks.length) return fields;
+  const own = new Map(blocks.map((block) => [block, 0]));
+  const text = readableLength(scope, new Set([...chrome, ...fields]), own);
+  for (const block of blocks) if (own.get(block)! < FIELDSET_SHARE_MIN * text) fields.add(block);
+  return fields;
+}
+
+/**
+ * The buttons that are the title of a part of the page and not a control, as in an accordion or tabs: one with a heading
+ * around or inside it, a tab, and one that opens a part of the page (`aria-expanded`, `aria-controls`). None that opens a
+ * popup (`aria-haspopup`, or a dropdown as Bootstrap marks it): the button of a list written by hand shows the choice
+ * made. Nor one that says it sends the form, or has another role.
+ */
+function sectionTitles(scope: HTMLElement, headings: HTMLElement[], aroundHeadings: Set<HTMLElement>): Set<HTMLElement> {
+  const titles = new Set(selectInside(scope, "button[role=tab],button[aria-expanded],button[aria-controls]"));
+  for (const el of aroundHeadings) if (el.tagName === "BUTTON") titles.add(el);
+  // What the headings hold, each element once, though one heading holds another.
+  const seen = new Set<HTMLElement>();
+  const stack = [...headings];
+  for (let el = stack.pop(); el; el = stack.pop()) {
+    for (const node of el.childNodes) {
+      const child = node as HTMLElement;
+      if (node.nodeType !== NodeType.ELEMENT_NODE || seen.has(child)) continue;
+      seen.add(child);
+      stack.push(child);
+      if (child.tagName === "BUTTON") titles.add(child);
+    }
+  }
+  const has = (el: HTMLElement, name: string, values: RegExp) => values.test(el.getAttribute(name) ?? "");
+  for (const el of titles) {
+    const popup = !has(el, "aria-haspopup", /^(?:false)?$/i) || has(el, "data-bs-toggle", /^dropdown$/) || has(el, "data-toggle", /^dropdown$/) || has(el, "class", /(?:^|\s)dropdown-toggle(?:\s|$)/);
+    if (popup || has(el, "type", /^submit$/i) || !has(el, "role", /^(?:button|tab)?$/)) titles.delete(el);
+  }
+  return titles;
+}
+
+/** The elements in `scope` around any of `inside`: each walk up ends at an element already seen, so each is seen once. */
+function holders(inside: HTMLElement[], scope: HTMLElement): Set<HTMLElement> {
+  const all = new Set<HTMLElement>();
+  for (const el of inside) for (let p = el.parentNode; p && p !== scope && !all.has(p); p = p.parentNode) all.add(p);
+  return all;
+}
+
+/** The first element named `tag` in `scope`, in the page's order, outside the elements in `skip`. */
+function firstOutside(scope: HTMLElement, tag: string, skip: Set<HTMLElement>): HTMLElement | null {
+  const stack: HTMLElement[] = [scope];
+  for (let el = stack.pop(); el; el = stack.pop()) {
+    if (el !== scope && el.tagName === tag) return el;
+    for (let i = el.childNodes.length - 1; i >= 0; i--) {
+      const child = el.childNodes[i]!;
+      if (child.nodeType === NodeType.ELEMENT_NODE && !skip.has(child as HTMLElement)) stack.push(child as HTMLElement);
+    }
+  }
+  return null;
+}
+
+/** The elements around `el`, up to the top. */
+function ancestors(el: HTMLElement | null): Set<HTMLElement> {
+  const all = new Set<HTMLElement>();
+  for (let p = el?.parentNode; p; p = p.parentNode) all.add(p);
+  return all;
+}
+
+/**
+ * The fields inside the forms in `opened`, or anywhere in `scope` when it lies inside a form, outside the elements in
+ * `gone`.
+ */
+function fieldsIn(scope: HTMLElement, inForm: boolean, opened: Set<HTMLElement>, gone: Set<HTMLElement>, fields: Set<HTMLElement>): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  const stack: [HTMLElement, boolean][] = [[scope, inForm]];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const [el, within] = next;
+    for (const node of el.childNodes) {
+      if (node.nodeType !== NodeType.ELEMENT_NODE) continue;
+      const child = node as HTMLElement;
+      if (gone.has(child)) continue;
+      if (within && fields.has(child)) found.push(child);
+      else stack.push([child, within || opened.has(child)]);
+    }
+  }
+  return found;
+}
 
 const TEXT_ELEMENTS = { blockTextElements: TEXT_ONLY };
 /**
@@ -235,8 +441,9 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   // Read before the walk below removes parts of the tree.
   const event = pageEvent(root, html, dates.published);
   const ctx = linkContext(root, baseUrl);
-  const main = contentRoot(root, html);
-  removeAll(selectInside(main, DROP));
+  const landmark = mainLandmark(root);
+  const main = contentRoot(root, landmark, html);
+  removeAll(leftOut(main, landmark));
   dropPageIndexes(main, baseUrl);
   const out = new Written();
   walk(main, out, ctx);
@@ -494,15 +701,17 @@ const ARTICLE_SHARE_MIN = 0.25;
  * declares; else its `<article>` when it has only one (of several, the first is one card or one section) and that
  * holds a fair share of the page's text; else the body.
  */
-function contentRoot(root: HTMLElement, html: string): HTMLElement {
+function contentRoot(root: HTMLElement, landmark: HTMLElement | null, html: string): HTMLElement {
   const body = root.querySelector("body") ?? root;
-  const landmark = root.querySelector("main") ?? root.querySelector("[role=main]");
   if (landmark) return closedEarly(landmark, html) ? body : landmark;
   const articles = root.querySelectorAll("article");
   if (articles.length !== 1) return body;
-  const skip = new Set(root.querySelectorAll(DROP));
+  const skip = new Set(leftOut(body, null));
   return readableLength(articles[0]!, skip) < ARTICLE_SHARE_MIN * readableLength(body, skip) ? body : articles[0]!;
 }
+
+/** The main landmark the page declares (`<main>`, `role="main"`), if any. */
+const mainLandmark = (root: HTMLElement): HTMLElement | null => root.querySelector("main") ?? root.querySelector("[role=main]");
 
 /**
  * Whether the end tag of an element around `<main>` (a stray `</div>`) closed it before its own `</main>`, as a
@@ -517,12 +726,22 @@ function closedEarly(landmark: HTMLElement, html: string): boolean {
   return found !== null && found.index >= landmark.range[1];
 }
 
-/** Characters of text (without spaces) outside the elements in `skip`. */
-function readableLength(node: Node, skip: Set<HTMLElement>): number {
-  if (node.nodeType === NodeType.TEXT_NODE) return node.rawText.replace(/\s+/g, "").length;
-  if (node.nodeType !== NodeType.ELEMENT_NODE || skip.has(node as HTMLElement)) return 0;
+/**
+ * Characters of text (without spaces) outside the elements in `skip`; each element that is a key of `own` gets its
+ * own count there. One walk without recursion: what a form left out holds is measured too, however deep.
+ */
+function readableLength(node: Node, skip: Set<HTMLElement>, own?: Map<HTMLElement, number>): number {
   let n = 0;
-  for (const child of node.childNodes) n += readableLength(child, skip);
+  // An element of `own` comes back after what it holds, with the count it started at.
+  const stack: (Node | [HTMLElement, number])[] = [node];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    if (Array.isArray(next)) own!.set(next[0], n - next[1]);
+    else if (next.nodeType === NodeType.TEXT_NODE) n += next.rawText.replace(/\s+/g, "").length;
+    else if (next.nodeType === NodeType.ELEMENT_NODE && !skip.has(next as HTMLElement)) {
+      if (own?.has(next as HTMLElement)) stack.push([next as HTMLElement, n]);
+      for (const child of next.childNodes) stack.push(child);
+    }
+  }
   return n;
 }
 
@@ -620,6 +839,8 @@ function asLink(text: string, target: LinkTarget): string {
 
 /** An empty paragraph (a stray `</p>` makes one) is no block. */
 const BLOCK_INSIDE = "p:not(:empty),div,section,article,ul,ol,li,table,tr,blockquote,dl,dt,dd,figure,main,pre,h1,h2,h3,h4,h5,h6";
+/** What a list item starts with. */
+const ITEM_MARK = "\n- ";
 /** Text of a block link (a card) that names it when it has no heading. */
 const LINK_LABEL_MAX = 100;
 
@@ -672,9 +893,10 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
     out.push(text ? `${/^\s/.test(raw) ? " " : ""}${asLink(text, target)}${/\s$/.test(raw) ? " " : ""}` : /\s/.test(raw) ? " " : "");
     return 0;
   }
-  if (tag === "li") out.push("\n- ");
+  if (tag === "li") out.push(ITEM_MARK);
   const block = /^(p|div|section|article|ul|ol|table|tr|blockquote|dl|dt|dd|figure|main)$/.test(tag);
-  if (block) out.push("\n\n");
+  // An item's text in a paragraph (<li><p>) stays on the item's line: a mark alone on a line is no list item.
+  if (block && !((tag === "p" || tag === "div") && out.afterItemMark())) out.push("\n\n");
   const cell = tag === "td" || tag === "th";
   if (cell) out.push(" | ");
   const start = out.pieces.length;
@@ -1772,6 +1994,15 @@ class Written {
 
   push(s: string): void {
     this.pieces.push(s);
+  }
+
+  /** Whether a list item's mark was written last, with nothing but spaces after it (a few pieces back at most). */
+  afterItemMark(): boolean {
+    for (let i = this.pieces.length - 1; i >= Math.max(0, this.pieces.length - 4); i--) {
+      if (this.pieces[i] === ITEM_MARK) return true;
+      if (this.pieces[i]!.trim()) return false;
+    }
+    return false;
   }
 
   /** A heading's text: `\n\n## Title\n\n`. */

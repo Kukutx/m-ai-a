@@ -235,7 +235,7 @@ export function SignInStep({
     ways.sso && ssoElsewhere ? (
       <div className={`flex flex-col items-start gap-2 ${password ? "mt-5" : ""}`}>
         <FieldDescription>{t("Single sign-on does not open the provider console. Sign in with e-mail and password: if your account has no password, ask a provider administrator for one.")}</FieldDescription>
-        <Button wrap asChild variant="link" size="inline">
+        <Button wrap asChild variant="link" size="line">
           <a href="/admin/" target="_blank" rel="noopener">
             {t("Open the classic console")}
           </a>
@@ -393,7 +393,7 @@ export function SecondFactorStep({
       {ended ? <StartAgain onClick={onRestart} /> : null}
       {other ? (
         <p data-other-code="" className="mt-4.5 text-center">
-          <Button wrap type="button" variant="link" size="inline" onClick={() => onMode(recovery ? "totp" : "recovery")}>
+          <Button wrap type="button" variant="link" size="line" onClick={() => onMode(recovery ? "totp" : "recovery")}>
             {recovery ? t("Use the authenticator app") : t("Use a recovery code")}
           </Button>
         </p>
