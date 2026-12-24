@@ -106,12 +106,12 @@ test("a page form says what its save did: nothing to save, unsaved, refused with
       return route.fallback();
     });
 
-    // Nothing changed: the button says so, and a press says it too without sending anything.
+    // Nothing changed: there is nothing to press yet, and Enter in a field says so without sending anything.
     await expect(save).toHaveText("No changes");
     await expect(save).toHaveAttribute("aria-disabled", "true");
     await expect(status).toBeHidden();
-    // Marked unavailable (aria-disabled), which Playwright will not click unless forced; a person can.
-    await save.click({ force: true });
+    await expect(save).toBeHidden();
+    await form.locator('input[name="dailyTokenBudget"]').press("Enter");
     await expect(toast(page)).toHaveText("No changes to save.");
     expect(patches).toBe(0);
 

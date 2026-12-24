@@ -399,21 +399,24 @@ test("in a window the first line, the choices and the boxes under them stand on 
   }
 });
 
-test("every form of Settings saves from the same place: at the end of its card, and reads «No changes» until something changes", async ({ page }) => {
+test("every form of Settings has nothing to press until something changes, then saves from the same place: at the end of its card", async ({ page }) => {
   await signIn(page);
   await openPage(page, "settings");
-  const forms = await page.locator("section.page:not(.pending) .card form:visible").evaluateAll((all) =>
-    all
-      .filter((form) => form.querySelector("button[type=submit]") && !form.matches(":has([name=subjectId])"))
-      .map((form) => {
-        const card = form.closest(".card").getBoundingClientRect();
-        const button = form.querySelector("button[type=submit]");
-        const box = button.getBoundingClientRect();
-        return { title: form.closest(".card").querySelector("h2")?.textContent, text: button.textContent, bar: !!button.closest(".save-bar"), end: Math.round(card.right - box.right) };
-      }),
-  );
+  const forms = await page.locator("section.page:not(.pending) .card form:visible").evaluateAll(async (all) => {
+    const read = [];
+    for (const form of all) {
+      const button = form.querySelector("button[type=submit]");
+      if (!button || form.matches(":has([name=subjectId])")) continue;
+      const atRest = button.getClientRects().length;
+      form.dataset.dirty = "1";
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const card = form.closest(".card").getBoundingClientRect();
+      read.push({ title: form.closest(".card").querySelector("h2")?.textContent, atRest, text: button.textContent, bar: !!button.closest(".save-bar"), end: Math.round(card.right - button.getBoundingClientRect().right) });
+    }
+    return read;
+  });
   expect(forms.length).toBeGreaterThan(3);
-  expect(forms.filter((f) => !f.bar || f.text !== "No changes")).toEqual([]);
+  expect(forms.filter((f) => !f.bar || f.atRest || f.text !== "Save")).toEqual([]);
   expect(Math.max(...forms.map((f) => f.end)) - Math.min(...forms.map((f) => f.end))).toBeLessThanOrEqual(2);
 });
 
