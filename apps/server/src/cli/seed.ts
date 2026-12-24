@@ -35,7 +35,7 @@ import { randomToken } from "../lib/ids.js";
 import { loadModelsFile, ModelRegistry } from "../models/registry.js";
 import { installDemoGallery } from "../templates/gallery.js";
 import { commandName } from "./command.js";
-import { DEMO_DOCS } from "./demoDocs.js";
+import { demoDocs } from "./demoDocs.js";
 import { demoOrigins, readSeedOptions, SeedUsageError, type SeedTexts } from "./seedSetup.js";
 import { markFirstRunOrganization } from "../lib/firstRunOrganization.js";
 
@@ -110,7 +110,7 @@ try {
     const models = new ModelRegistry(loadModelsFile(cfg));
     const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
     const source = await createSource(sql, tenantId, { name: names.source, type: "manual", url: null, access: ["public"], maxPages: 1 });
-    for (const d of DEMO_DOCS) await upsertDocument(deps, source, { externalId: d.slug, title: d.title, url: null, content: d.content });
+    for (const d of demoDocs(opts.language)) await upsertDocument(deps, source, { externalId: d.slug, title: d.title, url: null, content: d.content });
     await setSourceStatus(sql, tenantId, source.id, "succeeded");
 
     const assistant = await createAssistant(sql, tenantId, AssistantInput.parse(assistantInput(opts.texts, [source.id])));
