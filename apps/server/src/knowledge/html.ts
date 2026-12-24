@@ -207,8 +207,9 @@ const HEADING_SHARE_MIN = 0.5;
  * The least text (characters without spaces, fields aside) of such a form when a person fills it in or sends it: below
  * it, a form that is all the content holds is a control too (a sign-in, a contact page, the cookie choices of a page that
  * scripts build). The shortest content of those 293 pages' layout forms is 1,254 characters. A form with neither a field
- * nor a button that sends it needs none (a short notice in the form of its page), nor does one around the main landmark:
- * the page itself says so.
+ * nor a button that sends it needs none (a short notice in the form of its page), nor does the page's own form: one around
+ * the main landmark, or around the site's navigation. Of those 293 pages, 29 of the 34 layout forms hold the navigation
+ * and none of the 182 others does, while 31 of the 34 hold a field, mostly the stars of a rating block.
  */
 const LAYOUT_TEXT_MIN = 500;
 /** A `<fieldset>` that holds this share of the content's text or more is around the content, not a group of fields. */
@@ -218,10 +219,10 @@ const FIELDSET_SHARE_MIN = 0.5;
  * What is left out of `scope`: chrome (DROP) and forms. A form is a control (a search box, a sign-in, a contact or
  * feedback form) and goes whole, unless it is the page's layout, as on systems that wrap the whole page in one form: it
  * holds the page's main landmark, nearly all of the content's text, or its first `<h1>` and half of that text (fields
- * aside; at least LAYOUT_TEXT_MIN when it is filled in or sent). Such a form stays, and only its fields go; so do the
- * fields of a scope that lies inside a form (a `<main>` inside the page's form). Each form is judged on its own, one
- * inside another too. Every step is one walk of the page, without recursion, however many forms there are and however
- * deep.
+ * aside; at least LAYOUT_TEXT_MIN when it is filled in or sent and does not hold the site's navigation). Such a form
+ * stays, and only its fields go; so do the fields of a scope that lies inside a form (a `<main>` inside the page's
+ * form). Each form is judged on its own, one inside another too. Every step is one walk of the page, without recursion,
+ * however many forms there are and however deep.
  */
 function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[] {
   const chrome = selectInside(scope, DROP);
@@ -236,10 +237,11 @@ function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[
     const own = new Map(forms.map((form) => [form, 0]));
     const text = readableLength(scope, new Set([...chrome, ...fields]), own);
     const aroundLandmark = ancestors(landmark);
+    const aroundMenu = holders(chrome.filter((el) => el.tagName === "NAV" || el.getAttribute("role") === "navigation"), scope);
     const asking = askingForms(scope, controls, new Set(forms), new Set(chrome));
     for (const form of forms) {
       const held = own.get(form)!;
-      const least = Math.max(asking.has(form) ? LAYOUT_TEXT_MIN : 0, text * (aroundHeading.has(form) ? HEADING_SHARE_MIN : LAYOUT_SHARE_MIN));
+      const least = Math.max(asking.has(form) && !aroundMenu.has(form) ? LAYOUT_TEXT_MIN : 0, text * (aroundHeading.has(form) ? HEADING_SHARE_MIN : LAYOUT_SHARE_MIN));
       if (aroundLandmark.has(form) || held >= least) opened.add(form);
     }
   }
