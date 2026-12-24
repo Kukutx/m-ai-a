@@ -5,6 +5,8 @@
 import * as React from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { covered } from "../session/covered";
+import { useSessionIfAny } from "../session/session";
 import { platformPageOf } from "../shell/nav";
 
 let shown = false;
@@ -34,9 +36,10 @@ export function PlatformHeading({
   const ref = React.useRef<HTMLHeadingElement>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const group = platformPageOf(pathname)?.group.label;
+  const under = covered(useSessionIfAny()?.state);
   React.useEffect(() => {
-    document.title = `${title} · ${t("Provider console")}`;
-  }, [title, t]);
+    if (!under) document.title = `${title} · ${t("Provider console")}`;
+  }, [title, t, under]);
   React.useEffect(() => {
     if (shown) ref.current?.focus({ preventScroll: true });
     shown = true;

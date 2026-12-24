@@ -6,6 +6,13 @@
 @import "./signin/signin.css";
 @source "./";
 
+/* Pages under a sign-in (signin/SignInAgain.tsx): whoever prints them or saves them as a PDF gets the sign-in alone. */
+@media print {
+  [data-covered] {
+    display: none !important;
+  }
+}
+
 /* A row of tiles (shell/TileGrid.tsx): each tile --cols to its row (the fuller rows first), so no row ends in an empty
    cell; the tiles of a row are equally tall (stretched), so a tile's card fills its cell (h-full). */
 @layer components {

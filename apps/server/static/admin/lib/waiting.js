@@ -335,7 +335,7 @@ async function readWaiting(signal) {
   const all = [];
   let cursor = null;
   do {
-    const r = await api("GET", `/conversations?handoff=waiting&sort=waiting_oldest&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, undefined, false, { signal });
+    const r = await api("GET", `/conversations?handoff=waiting&sort=waiting_oldest&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, undefined, { background: { signal } });
     all.push(...r.items);
     cursor = r.nextCursor;
   } while (cursor && all.length < MOST);

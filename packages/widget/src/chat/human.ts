@@ -3,7 +3,7 @@
  * answer, and sending them the visitor's messages. No DOM.
  */
 import type { Conversation, ConversationEvent, HandoffResult, Message, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
-import { ApiError, needsSignIn, notTheirs, pause, refused, teamGone } from "../client.js";
+import { ApiError, errIs, needsSignIn, notTheirs, pause, refused, teamGone } from "../client.js";
 import { last } from "../compat.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
@@ -157,7 +157,7 @@ export class Human {
   /** The server is asked at the limit (`checking`: which limit) when no event said the wait ended. */
   private checkTimer = 0;
   private checking: number | null = null;
-  /** Updates of the conversation from its events, and words of other tabs: a check's answer older than one of them is left out. */
+  /** Updates of the conversation, requests made and cancelled here, and words of other tabs: a check's answer older than one of them is left out. */
   private seen = 0;
   private following: { id: string; abort: AbortController } | null = null;
   /** Where the conversation's events were last read: following it again picks up from there. */
@@ -222,16 +222,21 @@ export class Human {
 
   /**
    * Sends a request for a person in conversation `id` (`send`), counted from now (began, requesting). The other tabs hear
-   * it until it is answered; how it ended, also in vain, they read from the server.
+   * it until it is answered; how it ended, also in vain, they read from the server. `late`: takes the answer of one given up
+   * (it rejected), when that comes after all and nothing was asked since (`newest`, given to `send` too).
    */
-  async sent<T>(id: string, send: () => Promise<T>): Promise<T> {
+  async sent<T>(id: string, send: (newest: () => boolean) => Promise<T>, late?: (r: T) => void): Promise<T> {
     const say = () => this.d.view.asks(id);
-    this.began++;
+    const n = ++this.began;
+    const newest = () => n === this.began && id === this.chat.conversationId;
     this.asking.push(id);
     say();
     const again = setInterval(say, TAB_SAYS_MS);
     try {
-      return await send();
+      return await send(newest);
+    } catch (err) {
+      void (err as ApiError).late?.then((r) => r && newest() && late?.(r as T));
+      throw err;
     } finally {
       clearInterval(again);
       this.asking.splice(this.asking.indexOf(id), 1);
@@ -261,6 +266,7 @@ export class Human {
    */
   asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
     this.began++;
+    this.seen++;
     this.d.view.asks(this.chat.conversationId);
     if (this.mode === "human") return;
     if (!this.waiting) this.contactGiven = this.away = false;
@@ -306,7 +312,7 @@ export class Human {
       .followConversation(id, (e) => this.onEvent(id, e), abort.signal, from, (e) => {
         this.at = { c: id, e };
         if (this.note()?.c === id) this.keep({ e });
-      }, () => this.unheard(id).catch(() => {}))
+      }, () => this.unheard(id))
       .catch((err: unknown) => {
         if (this.following?.abort !== abort) return;
         this.following = null;
@@ -315,17 +321,21 @@ export class Human {
         // The assistant is now for signed-in users only: the sign-in screen instead of retrying.
         if (needsSignIn(err)) this.d.view.signIn();
         // Opened but never readable (1.0.55): said, instead of asking for it again forever.
-        else if (err instanceof ApiError && err.code === "stream_unreadable") this.d.view.banner(errorText(this.d.env.t, err));
+        else if (errIs(err, "stream_unreadable")) this.d.view.banner(errorText(this.d.env.t, err));
       });
   }
 
-  /** The stream of conversation `id` ended without a byte: a person joining and what they wrote are read once instead. */
+  /**
+   * What the stream of conversation `id` did not bring (see followConversation) is read: a person joining, and what they
+   * wrote after the first message here (a conversation that failed to load shows nothing of before), or since one was asked for.
+   */
   private async unheard(id: string) {
     if (id !== this.chat.conversationId) return;
     await this.reread();
     const { items } = await this.d.client.listMessages(id);
     if (this.chat.destroyed) return;
-    for (const m of items) if (m.author) this.message(id, m);
+    const first = items.findIndex((m) => this.chat.messages.some((x) => x.id === m.id));
+    items.forEach((m, i) => m.author && (first < 0 ? m.createdAt >= (this.askedAt ?? "") : i > first) && this.message(id, m));
   }
 
   unfollow() {
@@ -792,8 +802,13 @@ export class Human {
     const id = this.chat.conversationId;
     if (!id || !this.waiting) return;
     const conv = await this.chat.withAck(id, () => this.d.client.cancelHandoff(id));
-    if (id === this.chat.conversationId && !this.chat.destroyed) this.updated(conv);
+    if (id !== this.chat.conversationId || this.chat.destroyed) return;
+    this.cancels++;
+    this.seen++;
+    this.updated(conv);
   }
+  /** Requests cancelled here. */
+  private cancels = 0;
 
   /** In human mode messages go to the person, with the files picked (1.0.50); no AI answer is generated. */
   async sendToPerson(content: string, files: PendingFile[] = []): Promise<void> {
@@ -834,7 +849,7 @@ export class Human {
         view.filesBack(files, content, uploadCode(err.reason) === "files_unavailable");
         return;
       }
-      if (err instanceof ApiError && err.status === 409) {
+      if (errIs(err, 409)) {
         // The person handed the conversation back in the meantime: to the assistant, unless another message went there
         // already, or the widget is paused (the paused view shows): then it stays, marked as not sent, its text in the box.
         this.setMode("assistant", null, true);
@@ -845,7 +860,7 @@ export class Human {
         } else if (!chat.answering && !chat.sendWaiting && !files.length) return chat.send(content, false, files);
       } else if (needsSignIn(err)) view.signIn();
       // Not acknowledged (a newer notice, or asked again after some days): the notice shows.
-      else if (!chat.ackRefused(err)) view.banner(err instanceof ApiError && err.code === "timeout" ? this.d.env.t.messageNoAnswer : errorText(this.d.env.t, err));
+      else if (!chat.ackRefused(err)) view.banner(errIs(err, "timeout") ? this.d.env.t.messageNoAnswer : errorText(this.d.env.t, err));
       // Not sent: back in the box, to send again (or next, after the other message), the files back in the tray.
       if (files.length) view.filesBack(files, content, false);
       else view.putBack(content);
@@ -890,13 +905,53 @@ export class Human {
       view.askAck();
       return false;
     }
+    const { resets } = chat;
     const conversationId = await chat.ensureConversation();
-    // A new chat started meanwhile (also while the acknowledgement is sent): nobody is asked, nothing is shown in it.
+    // A new chat started meanwhile (also while the acknowledgement is sent): nobody is asked, nothing is shown in it. In
+    // another conversation, opened while this one was made, the visitor reads that nobody was asked.
     const left = () => chat.conversationId !== conversationId;
-    if (left()) return false;
+    if (left()) {
+      if (resets === chat.resets) throw new ApiError(0, "network", "left");
+      return false;
+    }
+    const { seen, cancels } = this;
+    // It still holds: the server said nothing since, or that the visitor waits (not cancelled, nor ended meanwhile).
+    const holds = () => seen === this.seen || this.waiting;
+    /** Asked: the page hears it, the card and the notice say it. `late`: the visitor was told that it failed. */
+    const taken = (r: HandoffResult, late?: boolean) => {
+      // The page hears it also when the visitor opened another chat meanwhile (then nothing shows there).
+      // With operator hours (1.0.49) also whether it was passed on and when the team is back.
+      ctx.emit("handoff", { conversationId, trigger: "visitor", message: r.message, url: r.url, ...hoursOf(r) });
+      if (left()) return;
+      // Asked: the card answered Yes becomes its line, also when something closed it while the request was sent (only now,
+      // a request that failed asked nobody); other offers go by. Before the request's notice.
+      if (offer) this.closeOffer(offer, cardTexts(this.d.env, offer.proposal?.texts)?.nobody ? "l" : "y");
+      this.closeOffers();
+      // With the group chosen (1.0.55), which a contact left under it goes to also after a reload (the notice is kept with it).
+      const handoff = handoffOf(r, team);
+      chat.append(localMessage("notice", "", { handoff }), undefined, late);
+      // Outside operator hours and not passed on (1.0.49): the message and the office's contacts only; nobody is waited for.
+      if (r.recorded === false) return view.announce(handoffParts(handoff));
+      this.team = r.team?.name ?? this.d.env.cfg?.handoff?.teams?.find((g) => g.id === team)?.name;
+      this.asked(r);
+      // As the box shows it, each part in its language, then the strip's first line: the visitor waits, or the request was
+      // left for the team (1.0.54), in the request's language (1.0.54).
+      const [t, lang] = this.d.env.in?.(langOf(handoff)) ?? [this.d.env.t];
+      view.announce(this.mode === "human" ? handoffParts(handoff) : [...handoffParts(handoff), { text: `${this.left ? this.leftText(t) : t.handoffWaiting}.`, lang }]);
+      view.syncHandoff();
+      this.follow(conversationId);
+    };
     let r: HandoffResult | null;
     try {
-      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(conversationId, () => client.handoff(conversationId, offer?.id ?? undefined, team, offer ? undefined : this.d.env.cfg?.handoff?.auto, this.waiting || undefined))));
+      r = await chat.withAck(conversationId, async () =>
+        left()
+          ? null
+          : this.sent(
+              conversationId,
+              (newest) => client.handoff(conversationId, offer?.id ?? undefined, team, offer ? undefined : this.d.env.cfg?.handoff?.auto, this.waiting || undefined, () => newest() && holds()),
+              (r) => holds() && taken(r, true),
+            ),
+      );
     } catch (err) {
       // The visitor is asked first (1.0.56): whether they want a person, naming the group, or which group.
       const card = (err as { details?: { card?: ProposalTexts } }).details?.card;
@@ -906,30 +961,9 @@ export class Human {
       if (!left()) await this.regroup(offer);
       return false;
     }
-    if (!r) return false;
-    // A person was asked for: the page hears it, also when the visitor opened another chat meanwhile (then nothing shows there).
-    // With operator hours (1.0.49) also whether it was passed on and when the team is back.
-    ctx.emit("handoff", { conversationId, trigger: "visitor", message: r.message, url: r.url, ...hoursOf(r) });
-    if (left()) return true;
-    // Asked: the card answered Yes becomes its line, also when something closed it while the request was sent (only now,
-    // a request that failed asked nobody); other offers go by. Before the request's notice.
-    if (offer) this.closeOffer(offer, cardTexts(this.d.env, offer.proposal?.texts)?.nobody ? "l" : "y");
-    this.closeOffers();
-    // With the group chosen (1.0.55), which a contact left under it goes to also after a reload (the notice is kept with it).
-    const handoff = handoffOf(r, team);
-    chat.append(localMessage("notice", "", { handoff }));
-    // Outside operator hours and not passed on (1.0.49): the message and the office's contacts only; nobody is waited for.
-    if (r.recorded === false) {
-      view.announce(handoffParts(handoff));
-      return true;
-    }
-    this.team = r.team?.name ?? this.d.env.cfg?.handoff?.teams?.find((g) => g.id === team)?.name;
-    this.asked(r);
-    // As the box shows it, each part in its language, then the strip's first line: the visitor waits, or the request was
-    // left for the team (1.0.54), in the request's language (1.0.54).
-    const [t, lang] = this.d.env.in?.(langOf(handoff)) ?? [this.d.env.t];
-    view.announce(this.mode === "human" ? handoffParts(handoff) : [...handoffParts(handoff), { text: `${this.left ? this.leftText(t) : t.handoffWaiting}.`, lang }]);
-    this.follow(conversationId);
+    // Cancelled while it was on its way: the server's answer is of before that.
+    if (!r || cancels !== this.cancels) return false;
+    taken(r);
     return true;
   }
 
