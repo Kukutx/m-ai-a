@@ -1075,7 +1075,7 @@ describe("operator names", () => {
 
   it("has a default team name in every language", () => {
     expect(["en", "it", "zh", "es", "fr", "de", "ja", "pt", "ru"].map((l) => messages(l).teamName)).toEqual([
-      "Support team", "Operatore", "人工客服", "Equipo de atención", "Équipe d'assistance", "Support-Team", "サポート担当", "Equipe de atendimento", "Support team",
+      "Operator", "Operatore", "人工客服", "Operador", "Conseiller", "Ansprechperson", "担当者", "Atendente", "Operator",
     ]);
   });
 });

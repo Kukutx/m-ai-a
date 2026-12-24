@@ -228,7 +228,7 @@ export const HandoffConfig = z.object({
   urlLabel: z.string().trim().max(60).nullable().optional(),
   /**
    * Name visitors see when the person answering has no name of their own (e.g. an API key).
-   * null: a localized "Support team". Omitted on update: unchanged.
+   * null: a localized "Operator". Omitted on update: unchanged.
    */
   agentName: VisibleLine().min(1).max(80).nullable().optional(),
   /**
@@ -2984,7 +2984,7 @@ export type InboxCounts = z.infer<typeof InboxCounts>;
 export const AssignRequest = z.object({
   /**
    * Name shown to the visitor. Default: a console user's name for visitors (`Me.visitorName`: the one set in My account,
-   * else their first name, 1.0.51), else the assistant's `handoff.agentName`, else a localized "Support team". An API
+   * else their first name, 1.0.51), else the assistant's `handoff.agentName`, else a localized "Operator". An API
    * key's label is never shown.
    */
   displayName: VisibleLine().min(1).max(80).optional(),
@@ -4109,7 +4109,10 @@ export const Insights = z.object({
   to: Timestamp,
   conversations: z.number().int(),
   questions: z.number().int(),
-  /** Questions without an answer: retrieval found nothing, or (from 1.0.46) an answer only from the sources searched again and cites none. */
+  /**
+   * Questions without an answer: retrieval found nothing, or (from 1.0.46) an answer only from the sources searched again and cites none,
+   * or (from 1.0.59) an answer opens by saying that the sources lack what was asked, also when it cites a page beside that.
+   */
   unanswered: z.number().int(),
   handoffs: z.number().int(),
   feedbackUp: z.number().int(),
@@ -4179,7 +4182,10 @@ export const OverviewPeriod = z.object({
   /** Engaged conversations the assistant resolved on its own (same rule as Insights). */
   resolved: z.number().int(),
   questions: z.number().int(),
-  /** Questions without an answer: retrieval found nothing, or (from 1.0.46) an answer only from the sources searched again and cites none. */
+  /**
+   * Questions without an answer: retrieval found nothing, or (from 1.0.46) an answer only from the sources searched again and cites none,
+   * or (from 1.0.59) an answer opens by saying that the sources lack what was asked, also when it cites a page beside that.
+   */
   unanswered: z.number().int(),
   handoffs: z.number().int(),
   feedbackUp: z.number().int(),

@@ -266,8 +266,8 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
   it("never shows visitors an API key's label: default team name in the visitor's language, or the assistant's", async () => {
     const en = await fresh("Where is my parcel? It has not arrived yet.");
     const taken = await admin("POST", `/conversations/${en}/assign`, {});
-    expect(taken.assignee).toEqual({ id: null, name: "Support team" });
-    expect((await json(req("GET", `/v1/conversations/${en}`, { token }))).agentName).toBe("Support team");
+    expect(taken.assignee).toEqual({ id: null, name: "Operator" });
+    expect((await json(req("GET", `/v1/conversations/${en}`, { token }))).agentName).toBe("Operator");
 
     const italian = await fresh("Dove si trova il mio pacco? Non è ancora arrivato.");
     const reply = await json(req("POST", `/v1/admin/conversations/${italian}/reply`, { token: adminKey, body: { content: "Buongiorno, controllo subito." } }), 201);
@@ -277,7 +277,7 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     // Messages that show no language: the widget's default locale.
     await admin("PATCH", `/widgets/${widgetId}`, { defaultLocale: "de-CH" });
     const german = await fresh("ok?");
-    expect((await admin("POST", `/conversations/${german}/assign`, {})).assignee.name).toBe("Support-Team");
+    expect((await admin("POST", `/conversations/${german}/assign`, {})).assignee.name).toBe("Ansprechperson");
     await admin("PATCH", `/widgets/${widgetId}`, { defaultLocale: null });
 
     // The assistant's team name; an update without it keeps it.
@@ -316,7 +316,7 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     const luca = await signIn("luca@shop.example", null);
     const b = await fresh("Where is my parcel?");
     const reply = await json(req("POST", `/v1/admin/conversations/${b}/reply`, { token: luca.token, body: { content: "On its way." } }), 201);
-    expect(reply.author.name).toBe("Support team");
+    expect(reply.author.name).toBe("Operator");
     await admin("PATCH", `/assistants/${assistantId}`, handoff({ agentName: "Customer service" }));
     const d = await fresh("Where is my parcel?");
     expect((await json(req("POST", `/v1/admin/conversations/${d}/assign`, { token: luca.token, body: {} }), 200)).assignee).toEqual({ id: luca.id, name: "Customer service" });
@@ -337,9 +337,9 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
 
     // Two bridges without a display name: visitors would see the same name, yet they are two people.
     const a = await fresh("Where is my parcel?");
-    expect((await assign(adminKey, a, {}, 200)).assignee).toEqual({ id: null, name: "Support team" });
+    expect((await assign(adminKey, a, {}, 200)).assignee).toEqual({ id: null, name: "Operator" });
     await assign(adminKey, a, {}, 200); // the same key again: still its own
-    expect((await assign(second, a, {}, 409)).error.message).toBe("Support team is already handling this conversation");
+    expect((await assign(second, a, {}, 409)).error.message).toBe("Operator is already handling this conversation");
     await assign(second, a, { force: true }, 200);
     await assign(adminKey, a, {}, 409);
     // "Mine" for a key: what it took over.
@@ -357,7 +357,7 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     const old = await fresh("Where is my parcel?");
     await sql`UPDATE conversations SET mode = 'human', assignee_name = 'second-bridge', handoff_at = now() WHERE id = ${old}`;
     await assign(adminKey, old, {}, 409);
-    expect((await assign(second, old, {}, 200)).assignee).toEqual({ id: null, name: "Support team" });
+    expect((await assign(second, old, {}, 200)).assignee).toEqual({ id: null, name: "Operator" });
     await assign(adminKey, old, {}, 409);
     for (const id of [a, b, old]) await admin("POST", `/conversations/${id}/release`, {});
   });
