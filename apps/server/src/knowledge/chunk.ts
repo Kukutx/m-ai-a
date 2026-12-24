@@ -1,3 +1,5 @@
+import { splitTable, tableHeaders } from "./tables.js";
+
 export interface Chunk {
   heading: string | null;
   content: string;
@@ -8,12 +10,14 @@ export interface Chunk {
  * of every document's hash and of what a sync's validators belong to (ingest.ts), so every document is chunked again
  * once, also those of sources that answer 304 Not Modified. 1: until 1.0.45 (not in the hash); 2: pre-release builds
  * of 1.0.46 only; 3: 1.0.46 (from 1.0.45 one rebuild either way; passages whose text is unchanged keep their vectors).
+ * 4: a table longer than a passage is cut between its rows, each passage with its header (tables.ts), and a "# comment"
+ * in a fenced code block is no heading.
  * Not raised for HEADING_MAX nor HEADING_PATH_MAX (1.0.55), on purpose: they change only a page with a heading over 200
  * characters or a heading path over 600 (the longest of a municipal portal's 3,342 passages has 197 and 237), so a
  * rebuild of every document would buy nothing; such a page is cut the new way when it changes, and one whose heading
  * made it fail was never stored, so it is read again.
  */
-export const CHUNKER_VERSION = 3;
+export const CHUNKER_VERSION = 4;
 
 /** The heading each page of a PDF is put under (extract.ts), so a passage's heading path says its page. */
 export const pdfPageHeading = (n: number) => `Page ${n}`;
@@ -101,8 +105,10 @@ const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase
 export function chunkText(text: string, title: string): Chunk[] {
   const intro: string[] = [];
   const heads: Heading[] = [];
-  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
-    const h = /^(#{1,6})\s+(?!\s)(.*)$/.exec(line.trim());
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const code = fencedLines(lines);
+  for (const [i, line] of lines.entries()) {
+    const h = code(i) ? null : /^(#{1,6})\s+(?!\s)(.*)$/.exec(line.trim());
     if (h) {
       const text = h[2]!.trim();
       const short = shortHeading(text);
@@ -122,18 +128,47 @@ export function chunkText(text: string, title: string): Chunk[] {
       .split(/\n{2,}/)
       .map((p) => p.trim())
       .filter(Boolean)
-      .flatMap((p) => (p.length > MAX ? splitLong(p) : [p]));
+      .flatMap((p) => (p.length > MAX ? (splitTable(p, TARGET) ?? splitLong(p)) : [p]));
+    const headers = tableHeaders(paragraphs);
     let buf = "";
-    for (const p of paragraphs) {
+    for (const [i, p] of paragraphs.entries()) {
       if (buf && buf.length + p.length + 2 > TARGET) {
         chunks.push({ heading: s.heading ?? title, content: buf });
-        buf = "";
+        // A passage that goes on inside a table starts with the table's header.
+        const header = headers[i];
+        buf = header && header.length + p.length + 2 <= TARGET ? header : "";
       }
       buf = buf ? `${buf}\n\n${p}` : p;
     }
     if (buf) chunks.push({ heading: s.heading ?? title, content: buf });
   }
   return chunks;
+}
+
+/**
+ * Which lines are inside a fenced code block (``` or ~~~, as CommonMark has them), where "# install" is a comment. Only
+ * a block that is closed counts: a lone fence in a page's text must not take the headings after it.
+ */
+function fencedLines(lines: readonly string[]): (i: number) => boolean {
+  const blocks = new Map<number, number>();
+  let open: { at: number; marker: string } | null = null;
+  for (const [i, line] of lines.entries()) {
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!m) continue;
+    const [, marker, rest] = m as unknown as [string, string, string];
+    if (!open) {
+      if (marker[0] !== "`" || !rest.includes("`")) open = { at: i, marker };
+    } else if (marker[0] === open.marker[0] && marker.length >= open.marker.length && !rest.trim()) {
+      blocks.set(open.at, i);
+      open = null;
+    }
+  }
+  let end = -1;
+  // Asked line by line, in order.
+  return (i) => {
+    end = blocks.get(i) ?? end;
+    return i <= end;
+  };
 }
 
 /**
