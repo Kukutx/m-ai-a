@@ -93,7 +93,7 @@ use: `/immagini/` is fine; not `/admin/`, `/console/`, `/v1/`, `/auth/`,
 `/widget/`, `/demo`, `/mcp`, `/healthz`, `/readyz` or `/metrics`. With the
 single-server Caddy, mount the folder into the `caddy` service and serve it
 with a `handle_path /immagini/*` block (`root` and `file_server`) before the
-`reverse_proxy` of the site. Then check that
+site's `import server` lines. Then check that
 `curl -I https://<your host>/immagini/logo.png` answers `200` with an image
 type, and save the addresses in the settings. An image that does not load is
 left out of the page.
@@ -299,7 +299,7 @@ has what it can give, so that nobody reads a bare "404" or "502":
 
 | In front of the server | What happens |
 | --- | --- |
-| Caddy, [on a single server](../deploy/single-server/) | on from the installation. What is asked while the server cannot be reached waits for it, up to 20 seconds: an upgrade is a few seconds' wait, not an error (only a request that the server had already taken as it stopped can be cut short). Past that, 503 with the page or the JSON |
+| Caddy, [on a single server](../deploy/single-server/) | on from the installation. What is asked while the server cannot be reached waits for it, up to 20 seconds: an upgrade is a few seconds' wait, not an error (only a request that the server had already taken as it stopped can be cut short, and is not sent to it again). Past that, 503 with the page or the JSON. The script that brings the chat (`/widget/loader.js`) waits 5 seconds only: another site's page has not finished loading without it |
 | Apache with Passenger (a hosting panel's Node.js application) | add [`apache.htaccess`](../deploy/unavailable/apache.htaccess) ([below](#apache-with-passenger)) |
 | Kubernetes | the chart's [README](../deploy/helm/m-ai-a/README.md#when-no-pod-answers) |
 | Another proxy or load balancer | give the two files on its own errors only (502, 503, 504: the server did not answer), never in the place of what the server answers. Keep the status (never 200) and add `Retry-After: 5`, `Cache-Control: no-store` and `X-Robots-Tag: noindex`. The page is for requests whose `Accept` has `text/html`, outside `/v1/`, `/mcp`, `/readyz` and the like; if only one can be given, the page |
@@ -310,14 +310,21 @@ it, and has one colour for the light page and one for the dark: the line
 first. On a single server the file is `sites/unavailable.html`, read at each
 request. Where the server is under a path, write it in `data-ready` too.
 
+A monitor that asks `/readyz` through Caddy hears that the server is off only
+after those 20 seconds, and does not hear of a shorter pause: give it a limit of
+30 seconds, or let it ask the server directly.
+
 ### Apache with Passenger
 
 Copy `unavailable.html` and `unavailable.json` into the site's folder and add the
-lines of `apache.htaccess` at the end of its `.htaccess`. Two things to know:
+lines of `apache.htaccess` at the end of its `.htaccess`. They are for an
+application at the site's own address; for one under a path, and for a site with
+folders that something else serves, the first lines of the file say what to
+change. Two things to know:
 
-- With the application switched off, the site's address and its folders answer
-  503 (200 on a host without `mod_actions`), every other address 404, with the
-  same page or JSON: Apache looks for a file and does not find it, and a rule
+- With the application switched off, the site's own address answers 503 (200 on
+  a host without `mod_actions`), every other address 404, with the same page or
+  JSON: Apache looks for a file and does not find it, and a rule
   that turned every such 404 into a 503 would take the application's own
   addresses while it is on. Search engines index neither.
 - An application that does not start (Passenger's own 500) is not in the reach of

@@ -115,8 +115,7 @@ describe.skipIf(!hasBash)("install.sh on a server already installed", () => {
     expect(s.text("Caddyfile")).toBe(NEW);
     // The same file, written again: a running Caddy has that one, whatever takes its name; and it reads it before the server goes.
     expect(file()).toBe(before);
-    const script = read("single-server", "install.sh");
-    expect(script.indexOf("caddy reload --config /etc/caddy/Caddyfile 2>")).toBeLessThan(script.indexOf("\ndocker compose up -d\n"));
+    expect(read("single-server", "install.sh")).toMatch(/\n +docker compose exec -T caddy caddy reload --config \/etc\/caddy\/Caddyfile [\s\S]*\ndocker compose up -d\n/);
     expect(existsSync(s.at("Caddyfile.new"))).toBe(false);
   });
 

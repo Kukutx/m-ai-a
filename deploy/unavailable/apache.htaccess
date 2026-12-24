@@ -5,6 +5,12 @@
 # the application is switched off (404), the host's limit of requests at once (508), Apache's own errors. What the
 # application answers, its 404 and 503 included, passes as it is, as long as PassengerErrorOverride stays off (its
 # default). Do not add FallbackResource here: it would take the application's addresses.
+# The addresses are those of an application at the site's own address. For one under a path (/assistant) these lines go
+# into that folder, with the path before each of them: /unavailable.html, /unavailable.json, /m-ai-a-off, the '/' of <If>
+# and of the redirect, those in THE_REQUEST, and data-ready in the page. Their RewriteEngine takes the place of the
+# rewrite rules of the folder above (a redirect to https, say): write those here too.
+# A folder that something else serves (its .htaccess has PassengerEnabled off) gives the page for its own 404s too, with
+# the application on: "ErrorDocument 404 default" in that .htaccess keeps it out.
 ErrorDocument 404 /unavailable.html
 ErrorDocument 500 /unavailable.html
 ErrorDocument 502 /unavailable.html
@@ -13,10 +19,12 @@ ErrorDocument 504 /unavailable.html
 ErrorDocument 508 /unavailable.html
 <IfModule mod_rewrite.c>
 RewriteEngine On
-# A folder's address, "/" the first, with the application off: Apache would refuse it (403) or list its files. The page is
-# the index it looks for, with 503 where the host has mod_actions (with 200 elsewhere). With the application on Passenger
-# answers these addresses, and Apache looks for no index.
+# The site's own address, with the application off: Apache would refuse it (403) or list its files. The page is the index
+# it looks for there, with 503 where the host has mod_actions (with 200 elsewhere). With the application on Passenger
+# answers it, and Apache looks for no index. The site's folders keep the index they have.
+<If "%{REQUEST_URI} == '/'">
 DirectoryIndex index.html /unavailable.html
+</If>
 <IfModule mod_actions.c>
 Action m-ai-a-off /m-ai-a-off virtual
 RewriteCond %{IS_SUBREQ} =true

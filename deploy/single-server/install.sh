@@ -264,7 +264,8 @@ for f in $kept; do
   echo "You changed $DIR/$f: it stays as it is, and the new one is beside it, $f.new."
   if [ "$f" = Caddyfile ] && ! grep -q unavailable.html Caddyfile; then
     echo "To have visitors wait during an upgrade, and read a page of yours when the server does not answer, copy into your"
-    echo "Caddyfile its line lb_try_duration and its block handle_errors, then run in $DIR:"
-    echo "  docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile"
+    echo "Caddyfile its part (server), the two lines \"import server\" in the place of your reverse_proxy to the server, and"
+    echo "its block handle_errors, then run in $DIR:"
+    echo "  docker compose restart caddy"
   fi
 done

@@ -25,15 +25,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The stand-in: /own<status> is an error of its own, in the kind asked for; everything else 200, with how many POSTs it took.
+# The stand-in: /own<status> is an error of its own, in the kind asked for; /drop is taken and never answered; everything
+# else 200, with how many POSTs it took and how many times it was asked for /drop.
 cat > "$work/app.cjs" <<'APP'
-let posts = 0;
+let posts = 0, drops = 0;
 require("node:http").createServer((q, r) => {
   const own = Number(/^\/own(\d{3})$/.exec(q.url)?.[1] ?? 0);
   const page = /html/.test(q.headers.accept ?? "");
   if (q.method === "POST") posts++;
+  if (q.url === "/drop") return drops++, q.socket.destroy();
   r.writeHead(own || 200, { "content-type": page ? "text/html" : "application/json", "retry-after": "77" });
-  r.end(page ? "<h1>stand-in</h1>" : JSON.stringify({ "stand-in": true, posts }));
+  r.end(page ? "<h1>stand-in</h1>" : JSON.stringify({ "stand-in": true, posts, drops }));
 }).listen(8787);
 APP
 
@@ -100,6 +102,11 @@ docker start "$name-caddy" >/dev/null
 base=$(address "$name-caddy")
 for _ in $(seq 1 30); do [ "$(ask "$base" / "$PERSON")" = "200 application 77" ] && break; sleep 1; done
 passes Caddy "$base"
+# A request that the server drops may be what stops it: not sent again for as long as the front waits. (Twice: Caddy asks
+# once more by itself when the connection was one kept open, which the server may have closed at that moment.)
+expect "Caddy, a page the server takes and drops" "503 page 5" "$base" /drop "$PERSON"
+drops=$(curl -sS -m 5 "$base/" | sed 's/.*"drops":\([0-9]*\).*/\1/') || true
+if [ "$drops" = 1 ] || [ "$drops" = 2 ]; then echo "ok: Caddy, that page was asked for $drops times"; else echo "::error::Caddy, that page was asked for $drops times instead of once or twice"; echo 1 >> "$work/failed"; fi
 
 # As in an upgrade: the container goes away and another takes its place. What is asked meanwhile waits, and is done once.
 docker rm -f "$name-app1" >/dev/null
@@ -119,13 +126,16 @@ expect "Caddy off, a person with a form" "503 page 5" "$base" /x "$PERSON" -X PO
 expect "Caddy off, a person coming back with a sign-in" "503 page 5" "$base" "/auth/callback?code=1" "$PERSON" &
 expect "Caddy off, a person at an address of the API" "503 json 5" "$base" /v1/x "$PERSON" &
 expect "Caddy off, a program" "503 json 5" "$base" /auth/methods application/json &
-expect "Caddy off, a script of a page" "503 json 5" "$base" /widget/loader.js '*/*' &
+expect "Caddy off, a script of a page" "503 json 5" "$base" /widget/x.js '*/*' &
+{ expect "Caddy off, the script that brings the chat" "503 json 5" "$base" /widget/loader.js '*/*'; echo $((SECONDS - start)) > "$work/loader"; } &
 expect "Caddy off, an event stream" "503 json 5" "$base" /v1/x/events text/event-stream &
 expect "Caddy off, a POST" "503 json 5" "$base" /v1/x application/json -X POST -d '{}' &
 expect "Caddy off, a page the browser has kept" "503 page 5" "$base" /admin/ "$PERSON" -H "If-Modified-Since: $(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S GMT')" -H 'Range: bytes=0-9' &
 wait
 took=$((SECONDS - start))
 if [ "$took" -ge 18 ] && [ "$took" -le 35 ]; then echo "ok: Caddy waited $took s before it"; else echo "::error::Caddy waited $took s before it instead of about 20"; echo 1 >> "$work/failed"; fi
+took=$(cat "$work/loader")
+if [ "$took" -ge 4 ] && [ "$took" -le 12 ]; then echo "ok: Caddy waited $took s for the script that brings the chat"; else echo "::error::Caddy waited $took s for the script that brings the chat instead of about 5"; echo 1 >> "$work/failed"; fi
 headers Caddy "$base" 503
 
 # Apache whose application is switched off: it looks for files, and finds none.
@@ -150,20 +160,34 @@ refused() {
     expect "$where, the host's $status for a program" "$status json 5" "$base" "/host$status" application/json
   done
   expect "$where, the page's own address leads to the site" "302 other 5" "$base" /unavailable.html "$PERSON"
+  expect "$where, a folder with an index of its own" "200 other -" "$base" /blog/ "$PERSON"
+  expect "$where, a 404 of that folder's own" "404 other -" "$base" /blog/none "$PERSON"
 }
-mkdir -p "$work/site/pictures"
+mkdir -p "$work/site/pictures" "$work/site/blog"
 cp deploy/unavailable/unavailable.html deploy/unavailable/unavailable.json "$work/site/"
 echo logo > "$work/site/pictures/logo.txt"
+echo blog > "$work/site/blog/index.php"
+printf '<IfModule mod_passenger.c>\nPassengerEnabled off\n</IfModule>\nErrorDocument 404 default\n' > "$work/site/blog/.htaccess"
 { cat deploy/unavailable/apache.htaccess; for s in 500 502 503 504 508; do echo "RewriteRule ^host$s\$ - [R=$s,L]"; done; } > "$work/site/.htaccess"
 chmod -R a+rX "$work/site"
 
 echo "== Apache (httpd:2.4), its application off"
 docker create --name "$name-apache" -p 127.0.0.1::80 httpd:2.4 sh -c '
-  sed -i -E "s/^#(LoadModule (rewrite|actions)_module)/\1/; s/AllowOverride None/AllowOverride All/I" conf/httpd.conf && rm -f htdocs/index.html && exec httpd-foreground' >/dev/null
-copy "$work/site/." "$name-apache:/usr/local/apache2/htdocs/"
+  sed -i -E "s/^#(LoadModule (rewrite|actions)_module)/\1/; s/AllowOverride None/AllowOverride All/I; s/(DirectoryIndex index.html)/\1 index.php/" conf/httpd.conf && rm -f htdocs/index.html && exec httpd-foreground' >/dev/null
+# First an application under a path, its lines changed as they say, in a site that has none of its own.
+mkdir -p "$work/under/assistant"
+cp deploy/unavailable/unavailable.html deploy/unavailable/unavailable.json "$work/under/assistant/"
+sed -E "s# /(unavailable\.|m-ai-a-off )# /assistant/\1#; s#== '/'#== '/assistant/'#; s#\\$ / \[R=302#$ /assistant/ [R=302#; s# /\(\?:v1# /assistant/(?:v1#" deploy/unavailable/apache.htaccess > "$work/under/assistant/.htaccess"
+chmod -R a+rX "$work/under"
+copy "$work/under/." "$name-apache:/usr/local/apache2/htdocs/"
 docker start "$name-apache" >/dev/null
 base=$(address "$name-apache")
-for _ in $(seq 1 20); do curl -sS -m 5 "$base/pictures/logo.txt" >/dev/null 2>&1 && break; sleep 1; done
+for _ in $(seq 1 20); do curl -sS -m 5 "$base/" >/dev/null 2>&1 && break; sleep 1; done
+expect "Apache, an application under a path, off" "503 page 5" "$base" /assistant/ "$PERSON"
+expect "Apache, a page of it" "404 page 5" "$base" /assistant/admin/ "$PERSON"
+expect "Apache, an address of its API" "404 json 5" "$base" /assistant/v1/x "$PERSON"
+expect "Apache, its page's own address leads to it" "302 other 5" "$base" /assistant/unavailable.html "$PERSON"
+copy "$work/site/." "$name-apache:/usr/local/apache2/htdocs/"
 off Apache "$base"
 refused Apache "$base"
 
