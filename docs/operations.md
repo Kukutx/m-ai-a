@@ -500,10 +500,10 @@ files and pushed documents exist only in the database.
 
 ### Restored under another key
 
-After an upgrade from 1.0.58 or an earlier version, first ask whether the secret was
-last saved before 1.0.45. If so, do not enter it again and do not rotate it (rotating a
-widget's identity secret stops every site's backend that signs with it): nothing was
-overwritten. Go back to 1.0.58, run `node dist/cli/rotateSecrets.js` there, check that
+After an upgrade from 1.0.58 or an earlier version, or with a copy made by one, first ask
+whether the secret was last saved before 1.0.45. If so, do not enter it again and do not
+rotate it (rotating a widget's identity secret stops every site's backend that signs with
+it): nothing was overwritten. Go back to 1.0.58, run `node dist/cli/rotateSecrets.js` there, check that
 its `--dry-run` counts 0 to re-encrypt, and upgrade again: every secret is read.
 
 A database restored on a server with another `SECRET_KEY` still works, but
