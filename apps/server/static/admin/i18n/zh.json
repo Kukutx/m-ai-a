@@ -4076,6 +4076,6 @@
 "The page at this address is not used in another source either.": "该地址的页面在另一个来源中也设为不使用。",
 "Pages not used stay out for good, also when their text or address changes.": "未使用的页面会一直排除，即使文本或地址改变。",
 "They stay out of the sources you add later too. An address with something else after its «?» (such as ?lang=en) is another page: leave it out as well if the answers should not use it.": "在您以后添加的来源中也同样排除。“?”后内容不同的地址（例如 ?lang=en）是另一个页面：如果回答不应使用它，请也将其设为不使用。",
-"Saved, but the answers do not use it: this document, or the page at its address, was left out.": "已保存，但回答不使用它：该文档或其地址的页面之前已设为不使用。",
+"Saved, but it stays out of the answers.": "已保存，但回答仍不使用它。",
 "The documents of this source are not for you to read, or the source was deleted meanwhile. Ask whoever manages the knowledge.": "您无权阅读此来源的文档，或该来源已被删除。请询问知识库的管理者。"
 }

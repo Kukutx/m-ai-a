@@ -1541,6 +1541,8 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   body:has(dialog[open]) .toast-host{bottom:calc(5rem + env(safe-area-inset-bottom))}
 }
 @media (pointer:coarse){.toast-close,.toast-action{min-width:44px;min-height:44px}}
+/* A larger text on a small phone: the action goes under the words, which would have the width of one of them beside it. */
+@media (max-width:20em){.toast:has(.toast-action){display:grid;grid-template-columns:auto minmax(0,1fr) auto;row-gap:0}.toast-action{grid-area:2/2;justify-self:start;padding-inline:0}}
 @media (prefers-reduced-motion:no-preference){.toast-host:popover-open .toast{animation:toast-in .16s ease-out}}
 @keyframes toast-in{from{opacity:0;transform:translateY(6px)}}
 /* What a verified answer was written for (1.0.55): «Corrected on …» / «Answer written on …» with «See the answer», in

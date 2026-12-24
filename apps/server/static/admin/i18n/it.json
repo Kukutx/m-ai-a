@@ -4076,6 +4076,6 @@
 "The page at this address is not used in another source either.": "La pagina a questo indirizzo non è usata nemmeno in un'altra fonte.",
 "Pages not used stay out for good, also when their text or address changes.": "Le pagine non usate restano fuori per sempre, anche se cambiano testo o indirizzo.",
 "They stay out of the sources you add later too. An address with something else after its «?» (such as ?lang=en) is another page: leave it out as well if the answers should not use it.": "Restano fuori anche dalle fonti che aggiungi in seguito. Un indirizzo con qualcosa di diverso dopo il «?» (ad esempio ?lang=en) è un'altra pagina: se non deve servire alle risposte, scegli Non usare anche per quella.",
-"Saved, but the answers do not use it: this document, or the page at its address, was left out.": "Salvato, ma le risposte non lo usano: questo documento, o la pagina al suo indirizzo, era stato tolto dalle risposte.",
+"Saved, but it stays out of the answers.": "Salvato, ma resta fuori dalle risposte.",
 "The documents of this source are not for you to read, or the source was deleted meanwhile. Ask whoever manages the knowledge.": "Non puoi leggere i documenti di questa fonte, oppure la fonte è stata eliminata nel frattempo. Chiedi a chi gestisce la base di conoscenza."
 }

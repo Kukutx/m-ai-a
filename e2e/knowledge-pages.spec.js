@@ -244,7 +244,7 @@ test("a page left out is out in a source added later too, which says so, and in 
         await dialog.getByLabel("Page address (optional)").fill(at("/fees/"));
         await dialog.getByLabel("Content", { exact: true }).fill("The certificate costs 16 euro, by phone too.");
         await dialog.getByRole("button", { name: "Save document" }).click();
-        await expect(dialog.locator(".toast-text")).toHaveText("Saved, but the answers do not use it: this document, or the page at its address, was left out.");
+        await expect(dialog.locator(".toast-text")).toHaveText("Saved, but it stays out of the answers.");
         const typed = dialog.getByRole("row", { name: /Fees by phone/ });
         await expect(typed.getByText("not used", { exact: true })).toBeVisible();
         expect(await now()).toMatchObject({ documentCount: 1, leftOutPages: 1 });
@@ -261,6 +261,7 @@ test("a page left out is out in a source added later too, which says so, and in 
               return Math.round(notice.bottom - save.top);
             });
           await expect.poll(over, { message: `the notice over the button at ${width}, text ${px} px` }).toBeLessThanOrEqual(0);
+          expect(await dialog.locator(".toast-text").evaluate((el) => el.getBoundingClientRect().width), `room for the words at ${width}, text ${px} px`).toBeGreaterThan(120);
         }
         await cdp.send("Page.setFontSizes", { fontSizes: { standard: 16, fixed: 13 } });
         await page.setViewportSize(was);
@@ -296,6 +297,13 @@ test("a file uploaded again after it was left out says that the answers do not u
       await expect(dialog.getByText("The answers do not use 1 of the files read: the list above says which.")).toBeVisible();
       await expectAccessible(page, { include: "dialog[open]" });
       expect(await now()).toMatchObject({ documentCount: 2, leftOutPages: 1 });
+      // On a phone its row is open already, and says each thing once.
+      const was = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(row.locator("button.row-head")).toHaveAttribute("aria-expanded", "true");
+      await expect(row.getByRole("button", { name: "Use again «hours.txt»" })).toBeVisible();
+      for (const said of ["saved, not used", "This document had been left out of the answers, and stays out."]) await expect(row.getByText(said, { exact: true }).filter({ visible: true })).toHaveCount(1);
+      await page.setViewportSize(was);
       await row.getByRole("button", { name: "Use again «hours.txt»" }).press("Enter");
       await expect(row.getByText("The answers use it again.")).toBeFocused();
       // The foot says the same as the list.

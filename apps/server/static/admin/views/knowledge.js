@@ -1507,22 +1507,22 @@ function uploadProblem(r) {
   }
 }
 
-/** The result of a file read whose document was left out of the answers earlier: that they do not use it, and the way back (`used`: taken). */
+/** The «Result» of a file read whose document was left out of the answers earlier: that they do not use it, and the way back (`used`: taken). */
 function leftOutFile(s, r, used) {
-  const box = h("div", { "aria-live": "polite" });
+  const cell = h("td", { "data-label": tx("Result"), "aria-live": "polite" });
   const use = safely(async () => {
     await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ documentId: r.documentId })}`);
-    box.replaceChildren(h("span", { class: "badge ok", text: tx("saved") }), h("div", { class: "small", tabindex: "-1", text: tx("The answers use it again.") }));
-    box.lastChild.focus();
+    cell.replaceChildren(h("span", { class: "badge ok", text: tx("saved") }), h("div", { class: "small", tabindex: "-1", text: tx("The answers use it again.") }));
+    cell.lastChild.focus();
     used();
   });
-  box.append(
+  cell.append(
     h("span", { class: "badge warn", text: tx("saved, not used") }),
     // On a phone its row opens by itself: the way back is in it.
     h("div", { class: "small", "data-waits": "", text: tx("This document had been left out of the answers, and stays out.") }),
     h("button", { class: "btn small status-line", type: "button", onclick: use }, tx("Use again"), srOnly(` «${r.name}»`)),
   );
-  return box;
+  return cell;
 }
 
 function uploadDialog(s) {
@@ -1580,15 +1580,15 @@ function uploadDialog(s) {
                       {},
                       // A name breaks only where it does not fit, not to make room for the technical details.
                       h("td", { dir: "auto", "data-label": tx("File"), style: "overflow-wrap:break-word", text: r.name }),
-                      h(
-                        "td",
-                        { "data-label": tx("Result") },
-                        r.error
-                          ? h("div", { class: "bad" }, uploadProblem(r) ?? tx("This file could not be added."), uploadProblem(r) && !r.pageLimits ? null : technicalDetails(r.error))
-                          : r.leftOut
-                            ? leftOutFile(s, r, used)
-                            : h("span", { class: "badge ok", text: r.changed ? tx("saved") : tx("unchanged") }),
-                      ),
+                      r.leftOut
+                        ? leftOutFile(s, r, used)
+                        : h(
+                            "td",
+                            { "data-label": tx("Result") },
+                            r.error
+                              ? h("div", { class: "bad" }, uploadProblem(r) ?? tx("This file could not be added."), uploadProblem(r) && !r.pageLimits ? null : technicalDetails(r.error))
+                              : h("span", { class: "badge ok", text: r.changed ? tx("saved") : tx("unchanged") }),
+                          ),
                       h("td", { class: "small muted", dir: "auto", "data-label": r.title ? tx("Title") : "", text: r.title ?? "" }),
                     ),
                   ),

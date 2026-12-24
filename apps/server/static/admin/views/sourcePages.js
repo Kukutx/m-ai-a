@@ -476,7 +476,7 @@ export async function sourcePagesDialog(s) {
                 await load(true);
                 toast(tx("The answers use it again."));
               };
-              toast(tx("Saved, but the answers do not use it: this document, or the page at its address, was left out."), { tone: "warn", action: { label: tx("Use again"), run: () => safely(use)({}) } });
+              toast(tx("Saved, but it stays out of the answers."), { tone: "warn", action: { label: tx("Use again"), run: () => safely(use)({}) } });
             } catch (err) {
               msg.replaceChildren(errorNotice(err, form));
             }
