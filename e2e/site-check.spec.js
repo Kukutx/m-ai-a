@@ -64,6 +64,9 @@ test("a site is checked before it is added, and the folders ticked are left out 
     expect((await sources(request)).filter((s) => s.name === name), "a check saves nothing").toEqual([]);
     await add.getByRole("button", { name: "Add", exact: true }).click();
     await expect(add).toBeHidden();
+    // Its row is in sight, and it is said that the read has started.
+    await expect(page.locator(".toast-text")).toHaveText(new RegExp(`^“${name}” was added: its first read has started\\.`));
+    await expect(rowOf(page, name)).toBeInViewport();
     const now = async () => (await sources(request)).find((s) => s.name === name);
     await expect.poll(async () => (await now()).status, { timeout: 20_000 }).toBe("succeeded");
     expect(await now()).toMatchObject({ leftOutFolders: ["/news/"], documentCount: 3 });
@@ -74,7 +77,7 @@ test("the check says what stands in the way, what to use instead and what would 
   await signIn(page);
   await answer(
     page,
-    { ...found({ pages: 0 }), problems: [{ code: "robots_closed", params: { url: `${base}/robots.txt` } }] },
+    { ...found({ pages: 0 }), problems: [{ code: "robots_closed", params: { url: `${base}/robots.txt`, reader: "m-ai-a" } }] },
     found({ pages: 640, more: true, landed: "https://www.site.example/en/", looked: { pages: 20, text: 17, javascript: 2, noindex: 1 }, sections: [{ folder: "/en/news/", pages: 420 }, { folder: "/en/services/", pages: 130 }] }),
     found({ pages: 1, looked: { pages: 1, text: 1, javascript: 0, noindex: 0 } }),
     found({ pages: 1 }),
@@ -84,7 +87,8 @@ test("the check says what stands in the way, what to use instead and what would 
   const max = add.getByLabel("Max pages");
   await url.fill(`${base}/`);
   await add.getByRole("button", { name: "Check the site" }).click();
-  await expect(add.getByText(/The site asks automatic programs not to read its pages/)).toBeVisible();
+  // With the name to write there, for whoever runs the site.
+  await expect(add.getByText(/The site asks automatic programs not to read its pages .+ Ask whoever runs the site to allow this assistant in that file, where its name is m-ai-a\.$/)).toBeVisible();
   // What was found is about the address looked at: it goes as soon as that changes.
   await url.fill("https://site.example/");
   await expect(add.getByText(/The site asks automatic programs/)).toHaveCount(0);
@@ -95,15 +99,17 @@ test("the check says what stands in the way, what to use instead and what would 
   await expect(add.getByText("Of the 20 pages looked at, 2 show their content only with JavaScript: such pages stay out.")).toBeVisible();
   await expect(add.getByText("Of the 20 pages looked at, 1 asks not to be used (noindex): such pages stay out.")).toBeVisible();
   // The limit is measured without the folders ticked, and can be raised from here.
-  const over = add.getByText(/^More than the 200 pages this source may read/);
-  await expect(over).toBeVisible();
+  const over = add.getByText(/pages are more than the 200 this source may read/);
+  await expect(over).toHaveText(/^640 pages/);
+  await expect(add.getByText(/^2 folders found\./)).toBeVisible();
   await add.getByRole("checkbox", { name: "/en/news/ 420 pages" }).check();
   await expect(add.getByRole("button", { name: "Read up to 300 pages" })).toBeVisible();
   await add.getByRole("checkbox", { name: "/en/services/ 130 pages" }).check();
-  await expect(over).toHaveCount(0);
+  await expect(over).toBeHidden();
+  await expect(add.getByText("At least 90 pages will be read: the limit is 200 (Max pages).")).toBeVisible();
   await add.getByRole("checkbox", { name: "/en/services/ 130 pages" }).uncheck();
   await add.getByRole("button", { name: "Read up to 300 pages" }).click();
-  await expect(add.getByText("This source will read up to 300 pages.")).toBeVisible();
+  await expect(add.getByText("At least 220 pages will be read: the limit is 300 (Max pages).")).toBeFocused();
   await add.locator("summary", { hasText: "Advanced settings" }).click();
   await expect(max).toHaveValue("300");
 
@@ -117,6 +123,45 @@ test("the check says what stands in the way, what to use instead and what would 
   await expect(add.getByText("The page can be read.")).toBeVisible();
   await add.getByLabel("Type").selectOption("manual");
   await expect(add.getByRole("button", { name: /^Check the/ })).toHaveCount(0);
+});
+
+test("ticking folders moves nothing under the hand, and says how many pages are left to read", async ({ page }) => {
+  await signIn(page);
+  const sections = Array.from({ length: 12 }, (_, i) => ({ folder: `/folder-${i + 1}/`, pages: 60 - i }));
+  await answer(page, ...Array(4).fill(found({ pages: 720, sections })));
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, height, px] of [[1526, 790, 16], [1366, 768, 16], [390, 844, 16], [360, 780, 20]]) {
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
+    await page.setViewportSize({ width, height });
+    if (width < 761) await page.goto("/admin/#/knowledge");
+    else await openPage(page, "knowledge");
+    await shown(page).getByRole("button", { name: "Add knowledge" }).click();
+    const add = page.getByRole("dialog", { name: "Add knowledge" });
+    await add.getByRole("textbox", { name: "URL", exact: true }).fill("https://www.site.example/");
+    await add.getByRole("button", { name: "Check the site" }).click();
+    await expect(add.getByText(/^12 folders found\./)).toBeVisible();
+    const boxes = add.getByRole("group", { name: "Folders to leave out" }).getByRole("checkbox");
+    await boxes.nth(4).scrollIntoViewIfNeeded();
+    const places = () => boxes.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)).join(" "));
+    const before = await places();
+    // Ten pages at the edge of the limit: from too many to within it, and back.
+    for (let i = 0; i < 10; i++) {
+      await boxes.nth(i).evaluate((el) => el.click());
+      expect(await places(), `after ${i + 1} ticks at ${width}`).toBe(before);
+    }
+    await expect(add.getByText("About 165 pages will be read, within the limit of 200 (Max pages).")).toBeVisible();
+    await boxes.nth(9).evaluate((el) => el.click());
+    await expect(add.getByText(/^216 pages are more than the 200/)).toBeVisible();
+    expect(await places()).toBe(before);
+    // What it says stays inside the form.
+    const out = await add.evaluate((el) => {
+      const form = el.querySelector("form").getBoundingClientRect();
+      return [...el.querySelectorAll(".sc-out .notice, .sc-folders")].filter((x) => x.getBoundingClientRect().left < form.left - 1 || x.getBoundingClientRect().right > form.right + 1).map((x) => x.className);
+    });
+    expect(out, `boxes wider than the form at ${width}`).toEqual([]);
+    await add.getByRole("textbox", { name: "URL", exact: true }).fill("");
+    await add.locator(".dlg-close").click();
+  }
 });
 
 test("a sitemap given as a website is checked as what it is", async ({ page }) => {

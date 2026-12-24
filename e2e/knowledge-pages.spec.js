@@ -72,6 +72,21 @@ const rowUnder = (page, point) =>
     return row ? (row.querySelector("strong") ?? row.cells[0]).textContent : null;
   }, point);
 
+/** Where the documents window stands: its place, its size and that of its search. */
+const frameOf = (dialog) =>
+  dialog.evaluate((el) => {
+    const { top, left, width, height } = el.getBoundingClientRect();
+    return [top, left, width, height, el.querySelector(".dlg-body").clientWidth].map(Math.round).join(" ");
+  });
+/** Where the list's rows stand, and their buttons. */
+const placesOf = (dialog) =>
+  dialog.evaluate((el) => [...el.querySelectorAll("tbody tr, tbody td:last-child button")].filter((x) => x.checkVisibility()).map((x) => { const r = x.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)}`; }).join(" "));
+/** Sets the browser's text size, as a person does. */
+const textSizes = async (page) => {
+  const cdp = await page.context().newCDPSession(page);
+  return (px) => cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
+};
+
 test("a document's text is read as the assistant has it, never as the page's HTML", async ({ page, request }) => {
   await withSite(request, async (source) => {
     await signIn(page);
@@ -91,7 +106,99 @@ test("a document's text is read as the assistant has it, never as the page's HTM
     // Back to the list, where the person was.
     await dialog.getByRole("button", { name: "All documents" }).press("Enter");
     await expect(dialog.getByRole("row", { name: /Fees/ }).getByRole("button", { name: /^Read/ })).toBeFocused();
+    // Its title opens it too. Escape goes back to the list, with the search as it was; there it closes the window.
+    const search = dialog.getByRole("searchbox", { name: "Search titles and addresses" });
+    await search.fill("fees");
+    await expect(dialog.getByRole("row")).toHaveCount(2);
+    await dialog.getByText("Fees", { exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: "Fees", level: 3 })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(search).toBeVisible();
+    await expect(search).toHaveValue("fees");
+    await expect(dialog.getByRole("row")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
   });
+});
+
+test("the documents window keeps its place and its size, whatever it holds", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  await withSite(request, async (source) => {
+    await signIn(page);
+    const textSize = await textSizes(page);
+    for (const [width, height, px] of [[1920, 1080, 16], [1526, 790, 16], [1366, 768, 16], [768, 1024, 16], [390, 844, 16], [360, 780, 20]]) {
+      await textSize(px);
+      await page.setViewportSize({ width, height });
+      await goTo(page, "knowledge");
+      let go;
+      const wait = new Promise((ok) => (go = ok));
+      await page.route(/\/pages\?/, async (route) => {
+        await wait;
+        await route.continue();
+      });
+      await pressInRow(await openRow(rowOf(page, source)), source.name, "Documents");
+      const dialog = page.getByRole("dialog", { name: `${source.name} · documents` });
+      await expect(dialog.getByText("Loading…")).toBeVisible();
+      const seen = { loading: await frameOf(dialog) };
+      go();
+      await expect(dialog.getByText("5 documents", { exact: true })).toBeVisible();
+      await page.unroute(/\/pages\?/);
+      seen.list = await frameOf(dialog);
+      const search = dialog.getByRole("searchbox", { name: "Search titles and addresses" });
+      const top = async () => Math.round((await search.boundingBox()).y);
+      const [searchAt, listAt] = [await top(), await dialog.locator("tbody tr").first().evaluate((el) => Math.round(el.getBoundingClientRect().top))];
+      for (const [words, rows] of [["archive", 3], ["archive 2019", 1], ["archive 2019 nowhere", 0], ["", 5]]) {
+        await search.fill(words);
+        await expect(dialog.locator("tbody tr")).toHaveCount(rows);
+        seen[`«${words}»`] = await frameOf(dialog);
+        expect(await top(), `the search with «${words}» at ${width}`).toBe(searchAt);
+        if (rows) expect(await dialog.locator("tbody tr").first().evaluate((el) => Math.round(el.getBoundingClientRect().top)), `the list with «${words}» at ${width}`).toBe(listAt);
+      }
+      await (await openRow(dialog.locator("tbody tr", { hasText: "Fees" }))).getByRole("button", { name: /^Read/ }).click();
+      await expect(dialog.getByRole("heading", { name: "Fees", level: 3 })).toBeVisible();
+      seen.text = await frameOf(dialog);
+      await dialog.getByRole("button", { name: "Do not use this document" }).click();
+      await expect(dialog.getByRole("button", { name: "Use this document again" })).toBeVisible();
+      seen["text, not used"] = await frameOf(dialog);
+      await dialog.getByRole("button", { name: "Use this document again" }).click();
+      await dialog.getByRole("button", { name: "All documents" }).click();
+      await dialog.getByRole("button", { name: "Do not use a folder" }).click();
+      await expect(dialog.getByRole("heading", { name: "Folders not used" })).toBeVisible();
+      seen.folders = await frameOf(dialog);
+      await dialog.getByRole("button", { name: "All documents" }).click();
+      seen.back = await frameOf(dialog);
+      expect(new Set(Object.values(seen)).size, `at ${width}: ${JSON.stringify(seen)}`).toBe(1);
+      await dialog.locator(".dlg-close").click();
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+});
+
+test("a document is found by any of its words, in any order, with or without accents", async ({ page, request }) => {
+  await withSite(
+    request,
+    async (source) => {
+      const titles = { rates: "Tassa sui rifiuti (TARI) 2024", card: "Carta d'identità elettronica" };
+      for (const [id, title] of Object.entries(titles)) await request.put(`/v1/admin/sources/${source.id}/documents`, { headers: headers(), data: { externalId: id, title, url: `https://www.site.example/servizi/${id}`, content: `La prima rata scade a giugno. ${words}` } });
+      await signIn(page);
+      await openPage(page, "knowledge");
+      await rowOf(page, source).getByRole("button", { name: "Documents", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: `${source.name} · documents` });
+      const search = dialog.getByRole("searchbox", { name: "Search titles and addresses" });
+      for (const [typed, title] of [["tari 2024", titles.rates], ["tassa rifiuti", titles.rates], ["carta identità", titles.card], ["Carta d'identita", titles.card], ["servizi card", titles.card]]) {
+        await search.fill(typed);
+        await expect(dialog.getByText("1 document found", { exact: true }), typed).toBeVisible();
+        await expect(dialog.locator("tbody tr"), typed).toHaveText(new RegExp(title.replace(/[()]/g, "\\$&")));
+      }
+      // What is only in a text is not looked for here, and the empty list says so.
+      for (const typed of ["prima rata", "tasse"]) {
+        await search.fill(typed);
+        await expect(dialog.getByText("0 documents found", { exact: true }), typed).toBeVisible();
+        await expect(dialog.getByText("No document has all these words in its title or address. The text of the documents is not searched."), typed).toBeVisible();
+      }
+    },
+    { type: "manual" },
+  );
 });
 
 test("a document is left out, found among those not used, and used again", async ({ page, request }) => {
@@ -99,22 +206,33 @@ test("a document is left out, found among those not used, and used again", async
     await signIn(page);
     const dialog = await openDocuments(page, source);
     const fees = dialog.getByRole("row", { name: /Fees/ });
-    // What it means for good is said once something is out.
-    const forGood = dialog.getByText("Pages not used stay out for good, also when their text or address changes.");
+    // What it means for good is behind the «?» of the line over the list, and moves nothing when the first one is out.
+    const forGood = dialog.getByText("Pages not used stay out for good, also when their text or address changes.", { exact: false });
     await expect(forGood).toBeHidden();
+    const [home, before] = [dialog.locator("tbody tr").last(), await placesOf(dialog)];
+    await expect(home).toContainText("Home");
+    await home.getByRole("button", { name: /^Do not use/ }).press("Enter");
+    await expect(home.getByText("not used", { exact: true })).toBeVisible();
+    expect(await placesOf(dialog), "the rows and their buttons after the first «Do not use»").toBe(before);
+    await home.getByRole("button", { name: /^Use again/ }).press("Enter");
+    await expect(home.getByText("in use", { exact: true })).toBeVisible();
     await fees.getByRole("button", { name: /^Do not use/ }).press("Enter");
     await expect(fees.getByText("not used", { exact: true })).toBeVisible();
+    await dialog.locator(".sp-line").getByRole("button", { name: "Read more" }).click();
     await expect(forGood).toBeVisible();
+    await dialog.locator(".sp-line").getByRole("button", { name: "Read more" }).click();
+    await fees.getByRole("button", { name: /^Use again/ }).press("Enter");
+    await fees.getByRole("button", { name: /^Do not use/ }).press("Enter");
     // The same button with its other word keeps the focus.
     await expect(fees.getByRole("button", { name: /^Use again/ })).toBeFocused();
     await expect(dialog.getByText("5 documents · 1 not used")).toBeVisible();
     const said = dialog.locator(".toast-text");
-    await expect(said).toHaveText("The answers no longer use it. Its text stays up to date.");
-    // The notice covers no button of the last row once the list is at its end, on a phone and with a larger text too.
+    // The notice names the page.
+    await expect(said).toHaveText("The answers no longer use “Fees”.");
+    // The notice covers no button of the last row once the list is at its end, on a phone and with a larger text too; on a wider screen none at all.
     const was = page.viewportSize();
-    const cdp = await page.context().newCDPSession(page);
-    const textSize = (px) => cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
-    for (const [width, height, px] of [[1366, 480, 16], [390, 560, 16], [360, 640, 20]]) {
+    const textSize = await textSizes(page);
+    for (const [width, height, px] of [[1920, 480, 16], [1366, 480, 16], [768, 480, 16], [390, 560, 16], [360, 640, 20]]) {
       await page.setViewportSize({ width, height });
       await textSize(px);
       const room = () =>
@@ -125,6 +243,9 @@ test("a document is left out, found among those not used, and used again", async
           return el.querySelector(".toast-host").getBoundingClientRect().top - shown.at(-1).bottom;
         });
       await expect.poll(room, { message: `room between the last row and the notice at ${width}, text ${px} px` }).toBeGreaterThanOrEqual(0);
+      if (width < 761) continue;
+      const beside = await dialog.evaluate((el) => Math.min(...[...el.querySelectorAll("tbody td:last-child button")].map((b) => b.getBoundingClientRect().left)) - el.querySelector(".toast-host").getBoundingClientRect().right);
+      expect(beside, `room beside the notice at ${width}`).toBeGreaterThan(0);
     }
     await textSize(16);
     await page.setViewportSize(was);
@@ -136,7 +257,10 @@ test("a document is left out, found among those not used, and used again", async
     await fees.getByRole("button", { name: /^Read/ }).click();
     await dialog.getByRole("button", { name: "Do not use this document" }).click();
     await expect(dialog.getByText("The answers do not use it. Its text stays up to date.")).toBeVisible();
+    await expect(said).toBeVisible();
     await dialog.getByRole("button", { name: "All documents" }).click();
+    // It was about the view left.
+    await expect(said).toBeHidden();
     await expect(fees.getByRole("button", { name: /^Read/ })).toBeFocused();
     await dialog.getByLabel("Show", { exact: true }).selectOption({ label: "Not used" });
     await expect(dialog.getByRole("row")).toHaveCount(2);
@@ -144,12 +268,14 @@ test("a document is left out, found among those not used, and used again", async
     await dialog.getByLabel("Show", { exact: true }).selectOption({ label: "All" });
     await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("archive/20");
     await expect(dialog.getByRole("row")).toHaveCount(4);
+    // Only what was found is counted while one searches.
+    await expect(dialog.locator(".sp-line")).toHaveText("3 documents found?");
     // Every word, in any order.
     await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("2019 ARCHIVE");
     await expect(dialog.getByRole("row")).toHaveCount(2);
     await expect(dialog.getByRole("row", { name: /Archive 2019/ })).toBeVisible();
     await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("nothing like it");
-    await expect(dialog.getByText("No document matches.")).toBeVisible();
+    await expect(dialog.getByText("No document has all these words in its title or address.", { exact: false })).toBeVisible();
     // The list of sources says how many are not used.
     await dialog.locator(".dlg-close").click();
     await expect(page.locator("section.page:not(.pending) tr", { hasText: source.name }).getByText("1 not used")).toBeVisible();
@@ -177,11 +303,16 @@ test("the documents say how often answers cite them, and which ones are never ci
       const cell = (name) => dialog.getByRole("row", { name }).getByRole("cell").nth(1);
       await expect(cell(/Fees/)).toHaveText(/^in 1 answerlast on \d/);
       await expect(cell(/Archive 2019/)).toHaveText(/^neveradded on \d/);
-      await expect(dialog.getByText(/^Answers from .+ to .+: \d+\. Answers that cite this source: 2\.$/)).toBeVisible();
+      await expect(dialog.locator(".sp-line")).toHaveText(/^5 documents· Cited in 2 answers out of \d+\?$/);
+      // The days counted, and what the figures do not say, are behind the «?».
+      const days = dialog.getByText(/^Answers from .+ to .+: \d+\. Answers that cite this source: 2\. Never cited does not mean useless/);
+      await expect(days).toBeHidden();
+      await dialog.locator(".sp-line").getByRole("button", { name: "Read more" }).click();
+      await expect(days).toBeVisible();
       await dialog.getByLabel("Answers", { exact: true }).selectOption({ label: "Last 12 months" });
       await expect(cell(/Fees/)).toHaveText(/^in 2 answers/);
       // Twelve months asked for, half a year of answers: the period says why it starts there.
-      await expect(dialog.getByText(/^Answers from .+\. There are no answers before \d[^.]*\.$/)).toBeVisible();
+      await expect(dialog.getByText(/^Answers from .+\. There are no answers before \d[^.]*\./)).toBeVisible();
       const show = dialog.getByLabel("Show", { exact: true });
       await show.selectOption({ label: "Cited, the most cited first" });
       await expect(dialog.getByRole("row")).toHaveCount(3);
@@ -250,12 +381,14 @@ test("a page left out is out in a source added later too, which says so, and in 
       await expect(fees.getByText("The page at this address was already left out of the answers.")).toBeVisible();
       // Which other pages it does not hold for is one tap away.
       await expect(dialog.getByText(/such as \?lang=en/)).toBeHidden();
-      await dialog.locator(".help-block.sp-count").getByRole("button").click();
+      await dialog.locator(".sp-line").getByRole("button", { name: "Read more" }).click();
       await expect(dialog.getByText(/such as \?lang=en/)).toBeVisible();
       await expectAccessible(page, { include: "dialog[open]" });
       await fees.getByRole("button", { name: /^Read/ }).click();
       await expect(dialog.getByText("The answers do not use it. Its text stays up to date. The page at this address was already left out of the answers.")).toBeVisible();
-      await dialog.getByRole("button", { name: "All documents" }).press("Escape");
+      await page.keyboard.press("Escape");
+      await expect(fees).toBeVisible();
+      await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
     });
     await withSite(
@@ -269,7 +402,7 @@ test("a page left out is out in a source added later too, which says so, and in 
         await dialog.getByLabel("Page address (optional)").fill(at("/fees/"));
         await dialog.getByLabel("Content", { exact: true }).fill("The certificate costs 16 euro, by phone too.");
         await dialog.getByRole("button", { name: "Save document" }).click();
-        await expect(dialog.locator(".toast-text")).toHaveText("Saved, but it stays out of the answers.");
+        await expect(dialog.locator(".toast-text")).toHaveText("Saved, but the answers do not use it.");
         const typed = dialog.getByRole("row", { name: /Fees/ });
         await expect(typed.getByText("not used", { exact: true })).toBeVisible();
         expect(await now()).toMatchObject({ documentCount: 1, leftOutPages: 1 });
@@ -385,7 +518,7 @@ test("a corrected address says how many documents are outside it, and they go on
     };
     const said = page.locator(".toast-text").last();
     await correct("/archive/");
-    await expect(said).toHaveText("Saved. The source is being read again. 2 documents are outside the new address: they stay in use, and are removed only if you confirm it here after the read.");
+    await expect(said).toHaveText("Saved. The source is being read again. 2 documents are outside the new address: they stay in use, and are deleted only if you confirm it here after the read.");
     await expect(row.getByText("to confirm", { exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(row.getByText("The address was changed and 2 documents are outside it: nothing was removed.")).toBeVisible();
     expect(await now()).toMatchObject({ documentCount: 6, shorterList: { outside: 2, toRemove: 2 } });
@@ -399,17 +532,201 @@ test("a corrected address says how many documents are outside it, and they go on
     expect(await now()).toMatchObject({ documentCount: 5, shorterList: null });
     // Right: what goes is shown before it goes.
     await correct("/archive/");
+    await expect(said).toContainText("they stay in use");
+    // Under the pointer it stays, and it would for a while after.
+    await page.locator(".toast").hover();
     await expect(row.getByText("to confirm", { exact: true })).toBeVisible({ timeout: 20_000 });
-    await row.getByRole("button", { name: "Confirm the removal" }).click();
-    const dialog = page.locator("dialog[open]");
-    await expect(dialog.getByText("The address was changed and 2 documents are outside it. The next sync removes the documents of the pages it no longer finds.")).toBeVisible();
-    await expect(dialog.getByText("2 documents will be removed.")).toBeVisible();
+    await expect(page.locator(".toast")).toBeVisible();
+    await row.getByRole("button", { name: "Delete 2 documents" }).click();
+    // One name for the act, how many, and both addresses; what was said of them before is over.
+    const dialog = page.getByRole("dialog", { name: "Delete 2 documents?" });
+    await expect(dialog.getByText(`The address was changed from ${at("/")} to ${at("/archive/")}`)).toBeVisible();
+    await expect(page.locator(".toast")).toBeHidden({ timeout: 1000 });
     await expect(dialog.getByRole("listitem")).toHaveText(["Fees", "Home"]);
+    await expect(dialog.getByText("If the new address is wrong, correct it with Edit: the documents stay.")).toBeVisible();
     await expectAccessible(page, { include: "dialog[open]" });
-    await dialog.getByRole("button", { name: "Remove and sync" }).click();
+    await dialog.getByRole("button", { name: "Delete 2 documents" }).click();
+    await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await now()).documentCount, { timeout: 20_000 }).toBe(4);
+    await expect(said).toHaveText(`2 documents deleted from “${source.name}”.`, { timeout: 20_000 });
     await expect(row.getByText("to confirm", { exact: true })).toHaveCount(0);
     expect(await now()).toMatchObject({ status: "succeeded", shorterList: null });
+  });
+});
+
+test("the question before documents are deleted keeps its button in sight, and asks again when their number changed", async ({ page, request }) => {
+  await withSite(
+    request,
+    async (source) => {
+      const list = (n) => ({ id: `list-${n}`, items: 40, lastComplete: 40 + n, held: true, listedBy: "website", toRemove: n, outside: n - 2, oldUrl: "https://www.servizi.example.com/sportello/", titles: Array.from({ length: Math.min(n, 10) }, (_, i) => `Avviso pubblico numero ${i + 1} per la concessione di contributi alle famiglie`) });
+      let shorterList = list(57);
+      const over = async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        for (const s of Array.isArray(body) ? body : [body]) if (s.id === source.id) Object.assign(s, { type: "website", url: "https://www.servizi.example.com/sportello/documenti/", status: "succeeded", shorterList });
+        await route.fulfill({ response, json: body });
+      };
+      await page.route(new RegExp(`/v1/admin/sources(/${source.id})?$`), (route) => (route.request().method() === "GET" ? over(route) : route.fallback()));
+      const sent = [];
+      await page.route(`**/v1/admin/sources/${source.id}/sync`, (route) => {
+        sent.push(route.request().postDataJSON());
+        shorterList = list(3);
+        return route.fulfill({ status: 409, json: { error: { code: "conflict", message: "another list", details: { reason: "list_changed" } } } });
+      });
+      allowConsoleError(page, /409 \(Conflict\) .*\/sync$/);
+      await signIn(page);
+      const textSize = await textSizes(page);
+      for (const [width, height, px] of [[360, 780, 20], [390, 844, 16], [1366, 768, 16]]) {
+        shorterList = list(57);
+        await textSize(px);
+        await page.setViewportSize({ width, height });
+        await goTo(page, "knowledge");
+        await (await openRow(rowOf(page, source))).getByRole("button", { name: "Delete 57 documents" }).click();
+        const dialog = page.getByRole("dialog", { name: "Delete 57 documents?" });
+        await expect(dialog.getByText("2 of them are inside the new address too, but the last read did not find them.")).toBeVisible();
+        await expect(dialog.getByRole("listitem")).toHaveCount(11);
+        const act = dialog.getByRole("button", { name: "Delete 57 documents" });
+        const { bottom, screen } = await act.evaluate((el) => ({ bottom: Math.round(el.getBoundingClientRect().bottom), screen: innerHeight }));
+        expect(bottom, `the button at ${width}, text ${px} px`).toBeLessThanOrEqual(screen);
+        expect(await dialog.locator(".dlg-body").evaluate((el) => el.scrollHeight - el.clientHeight), `only the list scrolls at ${width}`).toBeLessThanOrEqual(1);
+        await expectAccessible(page, { include: "dialog[open]" });
+        // Another number since: nothing was deleted, and the new one is asked.
+        await act.click();
+        const again = page.getByRole("dialog", { name: "Delete 3 documents?" });
+        await expect(again.getByText("The list changed meanwhile: your acceptance was not sent. Check the new one.")).toBeVisible();
+        await expect(again.getByRole("button", { name: "Delete 3 documents" })).toBeVisible();
+        await again.getByRole("button", { name: "Cancel" }).click();
+      }
+      expect(sent).toHaveLength(3);
+      expect(sent[0]).toEqual({ acceptShorterList: { id: "list-57" } });
+      await textSize(16);
+    },
+    { type: "manual" },
+  );
+});
+
+test("the documents say that their source is being read, and offer the newer list at its end", async ({ page, request }) => {
+  await withSite(request, async (source) => {
+    let running = true;
+    await page.route(new RegExp(`/v1/admin/sources(/${source.id})?$`), async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const s of Array.isArray(body) ? body : [body]) if (s.id === source.id && running) s.status = "running";
+      await route.fulfill({ response, json: body });
+    });
+    await signIn(page);
+    const dialog = await openDocuments(page, source);
+    const line = dialog.locator(".sp-line");
+    await expect(line).toContainText("Being read now…");
+    const before = await placesOf(dialog);
+    // Three pages gone since: the list does not change by itself.
+    for (const path of ["/archive/2019", "/archive/2020", "/archive/2021"]) await request.post(`/v1/admin/sources/${source.id}/left-out`, { headers: headers(), data: { externalId: at(path) } });
+    running = false;
+    const update = line.getByRole("button", { name: "Update the list" });
+    await expect(update).toBeVisible({ timeout: 10_000 });
+    await expect(dialog.getByText("not used", { exact: true })).toHaveCount(0);
+    expect(await placesOf(dialog), "the rows while and after it is read").toBe(before);
+    await expectAccessible(page, { include: "dialog[open]" });
+    await update.press("Enter");
+    await expect(dialog.getByText("not used", { exact: true })).toHaveCount(3);
+    await expect(line).toBeFocused();
+    await expect(update).toHaveCount(0);
+  });
+});
+
+test("documents that cannot be read say why, with the way to try again", async ({ page, request }) => {
+  await withSite(request, async (source) => {
+    await signIn(page);
+    allowConsoleError(page, /500 \(Internal Server Error\) .*\/pages\?/);
+    let broken = true;
+    await page.route(/\/pages\?/, (route) => (broken ? route.fulfill({ status: 500, json: { error: { code: "internal_error", message: "x" } } }) : route.continue()));
+    await openPage(page, "knowledge");
+    await rowOf(page, source).getByRole("button", { name: "Documents", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: `${source.name} · documents` });
+    const again = dialog.getByRole("button", { name: "Try again" });
+    await expect(again).toBeVisible();
+    await again.press("Enter");
+    await expect(again).toBeFocused();
+    broken = false;
+    await again.press("Enter");
+    await expect(dialog.getByRole("row", { name: /Home/ })).toBeVisible();
+    // A search that fails: no second window, and no old list under the new words.
+    broken = true;
+    const search = dialog.getByRole("searchbox", { name: "Search titles and addresses" });
+    await search.fill("archive");
+    await expect(again).toBeVisible();
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    await expect(dialog.locator("tbody tr").filter({ visible: true })).toHaveCount(0);
+    await expect(search).toHaveValue("archive");
+    await expectAccessible(page, { include: "dialog[open]" });
+    broken = false;
+    await again.press("Enter");
+    await expect(dialog.locator("tbody tr")).toHaveCount(3);
+    await expect(again).toHaveCount(0);
+  });
+});
+
+test("from an answer's details one reads the text of a document it used, and leaves it out there", async ({ page, request }) => {
+  await withSite(request, async (source, now) => {
+    await signIn(page);
+    const assistantId = await withTestDatabase(async (sql) => (await sql`SELECT assistant_id FROM widgets WHERE id = ${seed().widgetId}`)[0].assistant_id);
+    expect((await request.post(`/v1/admin/assistants/${assistantId}/sources`, { headers: headers(), data: { sourceId: source.id } })).ok()).toBe(true);
+    const question = `How much did the certificate cost in 2020? ${Date.now().toString(36)}`;
+    const ended = await page.evaluate(
+      async ({ widgetId, question }) => {
+        const post = (path, body, token) =>
+          fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
+        const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-read-text-${Date.now()}` });
+        const conv = await post("/v1/conversations", {}, token);
+        const { run } = await post(`/v1/conversations/${conv.id}/runs`, { content: question }, token);
+        for (let i = 0; i < 200; i++) {
+          const r = await fetch(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } }).then((x) => x.json());
+          if (r.status !== "queued" && r.status !== "running") return r.status;
+          await new Promise((ok) => setTimeout(ok, 50));
+        }
+        return "running";
+      },
+      { widgetId: seed().widgetId, question },
+    );
+    expect(ended).toBe("completed");
+    await openPage(page, "conversations");
+    await page.getByRole("button", { name: question }).first().click();
+    const openDetails = async () => {
+      await page.locator("dialog[open]").last().getByRole("button", { name: "Details" }).click();
+      return page.getByRole("dialog", { name: "Answer details" });
+    };
+    const details = await openDetails();
+    const read = details.getByRole("button", { name: "Read the text «Archive 2020»" });
+    await read.click();
+    const text = page.getByRole("dialog", { name: `${source.name} · documents` });
+    await expect(text.getByRole("heading", { name: "Archive 2020", level: 3 })).toBeFocused();
+    await expect(text.locator(".sp-text")).toContainText("In 2020 the certificate cost 14 euro.");
+    await expect(text.getByText("It has changed since this answer was given.")).toHaveCount(0);
+    await expectAccessible(page, { include: "dialog[open]" });
+    // Escape goes back to the answer.
+    await page.keyboard.press("Escape");
+    await expect(text).toHaveCount(0);
+    await expect(read).toBeFocused();
+    await read.press("Enter");
+    await text.getByRole("button", { name: "Do not use this document" }).click();
+    await expect(text.locator(".toast-text")).toHaveText("The answers no longer use “Archive 2020”.");
+    expect(await now()).toMatchObject({ leftOutPages: 1 });
+    // The other documents of its source are one press away, read then.
+    await text.getByRole("button", { name: "All documents" }).click();
+    await expect(text.getByText("5 documents · 1 not used", { exact: true })).toBeVisible();
+    await expect(text.getByRole("row", { name: /Archive 2020/ }).getByText("not used", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(text).toHaveCount(0);
+    // Deleted while the details are open: said in its place, and when they are opened again.
+    const docs = await (await request.get(`/v1/admin/sources/${source.id}/documents`, { headers: headers() })).json();
+    expect((await request.delete(`/v1/admin/sources/${source.id}/documents/${docs.find((d) => d.title === "Archive 2020").id}`, { headers: headers() })).ok()).toBe(true);
+    allowConsoleError(page, /404 \(Not Found\) .*\/documents\//);
+    await read.press("Enter");
+    await expect(details.getByText("This document was deleted meanwhile, or is no longer for you to read.")).toBeFocused();
+    await page.locator("dialog[open]").last().locator(".dlg-close").click();
+    await page.locator("dialog[open]").last().locator(".dlg-close").click();
+    await page.getByRole("button", { name: question }).first().click();
+    await expect((await openDetails()).getByText("This document is no longer in the knowledge: it was deleted or replaced since.").first()).toBeVisible();
   });
 });
 
@@ -486,7 +803,11 @@ test("a folder left out or used again keeps its row: the next press is on the sa
         await marked(news, "not in use");
         await typed.fill("/town/offices/closed");
         point = await pressAt(page, send);
-        await marked(dialog.locator(".sp-folders li", { hasText: "/town/offices/closed/" }), "not in use");
+        const closed = dialog.locator(".sp-folders li", { hasText: "/town/offices/closed/" });
+        await marked(closed, "not in use");
+        // Taken all the same, but nothing is in it: perhaps it is written wrong.
+        await marked(closed, "No document in this folder for now.");
+        await expect(dialog.locator(".toast-text")).toHaveText("No document is in the folder /town/offices/closed/ for now: check how it is written.");
         expect(await names()).toEqual([...before, "/town/offices/closed/"]);
         expect(await rowUnder(page, point), `under the pointer at ${width}`).toBeNull();
         // Opened again, those not used come first; used again from there, too, each keeps its row.
@@ -510,6 +831,39 @@ test("a folder left out or used again keeps its row: the next press is on the sa
     },
     { url: at("/town/") },
   );
+});
+
+test.describe("two presses at one point", () => {
+  test.use({ hasTouch: true });
+  test("leave out one folder and no other, by mouse and by finger", async ({ page, request }) => {
+    await withSite(
+      request,
+      async (source, now) => {
+        await signIn(page);
+        const dialog = await openDocuments(page, source);
+        for (const [width, height, finger] of [[1526, 790, false], [390, 844, true]]) {
+          await page.setViewportSize({ width, height });
+          await dialog.getByRole("button", { name: "Do not use a folder" }).click();
+          const button = dialog.locator(".sp-folders li", { hasText: "/town/offices/" }).getByRole("button");
+          await button.click({ trial: true });
+          const box = await button.boundingBox();
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          for (let i = 0; i < 2; i++) await (finger ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+          await expect(dialog.locator(".toast-text")).toBeVisible();
+          await expect(button).not.toHaveAttribute("aria-busy", "true");
+          // Again once it is seen to have worked: it is the same folder's button still.
+          await (finger ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+          await page.waitForTimeout(500);
+          for (const folder of (await now()).leftOutFolders) expect(folder, `at ${width}`).toBe("/town/offices/");
+          if ((await now()).leftOutFolders.length) await button.click();
+          await expect.poll(async () => (await now()).leftOutFolders).toEqual([]);
+          await dialog.getByRole("button", { name: "All documents" }).click();
+          await expect.poll(async () => { const { status, documentCount } = await now(); return `${status} ${documentCount}`; }, { timeout: 20_000 }).toBe("succeeded 13");
+        }
+      },
+      { url: at("/town/") },
+    );
+  });
 });
 
 test("a document used again keeps its row while the list shows only those not used", async ({ page, request }) => {
@@ -585,7 +939,7 @@ test("the list of sources keeps a long reason in its card, and the actions in vi
             await route.fulfill({ response, json: list });
           });
           await signIn(page);
-          for (const width of [1920, 1526, 1366]) {
+          for (const width of [2560, 1920, 1600, 1526, 1366]) {
             await page.setViewportSize({ width, height: 1080 });
             await openPage(page, "knowledge");
             await expect(rowOf(page, two).getByText("were not reached, so nothing was removed", { exact: false })).toBeVisible();
