@@ -801,6 +801,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "(today included) in time zone `tz` (an IANA name such as Europe/Rome; default UTC; 400 for a UTC offset), the same counts for the period before, " +
         "a daily series and what needs a person. " +
         "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay. " +
+        "What the installation made to try the product (`example` in the lists) is in none of these figures. " +
         "`attention.nobodyAlerted` (1.0.56), for those who manage people: a request for a person made now, within the operator hours, would be, with the console closed, " +
         "heard by nobody: no device of those who answer gets alerts, no enabled webhook takes `handoff.requested`, and no e-mail goes to the office or as a reminder (or the mail server does not work).",
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: Overview },
