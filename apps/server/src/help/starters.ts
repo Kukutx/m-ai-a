@@ -100,10 +100,12 @@ export function startersFor(page: string | null | undefined, lang: string, who: 
 /** A text as its words alone, to compare two of them. */
 export const plain = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-/** The part (`<language>/<file>#<anchor>`) that answers one of the questions offered on this page; null for any other question. */
+/** The part (`<language>/<file>#<anchor>`) that answers one of the questions offered, on this page or, when it means one thing, on another; null for any other question. */
 export function starterPart(question: string, page: string | null | undefined, language: GuideLanguage): string | null {
   const asked = plain(question);
-  const s = STARTERS.find((x) => (x.page === page || x.page === "*") && Object.values(x.text).some((t) => plain(t) === asked));
+  const said = STARTERS.filter((x) => Object.values(x.text).some((t) => plain(t) === asked));
+  const others = page === PROVIDER ? [] : said.filter((x) => x.page !== PROVIDER);
+  const s = said.find((x) => x.page === page || x.page === "*") ?? (others.every((x) => x.part[language] === others[0]!.part[language]) ? others[0] : undefined);
   if (!s) return null;
   const open = helpPage(page);
   return s.part[language] || (open ? `${language}/${open.guide[language][0]}` : null);

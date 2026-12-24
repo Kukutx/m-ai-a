@@ -11,7 +11,7 @@ import { PARTS } from "./parts.js";
 import { rootOf } from "./roots.js";
 import { plain } from "./starters.js";
 import { partOfTask, TASKS, taskOf } from "./tasks.js";
-import { ABOUT_HELP, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, OWN_THINGS, POINTS_HERE, WHAT_IS, WHAT_TIME, WHERE_IS, WHO_DID } from "./words.js";
+import { ABOUT_HELP, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, HOW_TO, OWN_THINGS, POINTS_HERE, WHAT_IS, WHAT_TIME, WHERE_IS, WHO_DID } from "./words.js";
 
 /** A found part: its text by the lines that fit (all of it when short), and the few to show first. */
 export interface GuideHit {
@@ -309,7 +309,7 @@ const THE_PAGE = /^\s*(?:(?:al)?la\s+|the\s+)?(?:pagina|page)\s+/i;
 function named(index: Index, question: string, language: GuideLanguage, readable: (s: GuideSection) => boolean): GuideSection | null {
   const pages = [...pageTitles(HAN.test(question) ? "zh" : language)].map(([title, page]) => ({ title: plain(title), page }));
   const bare = question.replace(WHERE_IS, "");
-  for (const text of [question, bare, bare.replace(THE_PAGE, "")]) {
+  for (const text of [question, bare, bare.replace(THE_PAGE, ""), question.replace(HOW_TO, "")]) {
     const name = plain(text).replace(ARTICLE, "");
     const page = pages.find((x) => x.title === name)?.page;
     if (page) return index.byId.get(`${language}/${page.guide[language][0]!}`)?.section ?? null;
@@ -382,8 +382,9 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     for (const e of ofPage.slice(0, 1)) add(e.section);
     return { hits: list, others, fit, offered, elsewhere: fit === "none" && !staff && !goesOn && isElsewhere() };
   };
+  /** Whatever page is open: it says nothing of a question that is not about the console. */
   const isElsewhere = () => {
-    const [first] = OWN_THINGS.test(question) ? [] : clock ? ways(question) : alone;
+    const [first] = OWN_THINGS.test(question) ? [] : ways(question, () => 0);
     return first?.key === NOT_ABOUT && first.p >= SURE_ELSEWHERE;
   };
   /** The parts of the page open, what it is for first. */
@@ -406,9 +407,9 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     return s && aboutPage(s) ? OPEN_PAGE * (here ? 2 : 1) : 0;
   };
   /** In the console's language, or in the other one of the guide when its words are none of it. */
-  const ways = (text: string): LikelyPart[] => {
-    const own = askedFor(text, HAN.test(text) ? "zh" : language, language, more);
-    const likely = own.length ? own : askedFor(text, language === "it" ? "en" : "it", language, more);
+  const ways = (text: string, beside = more): LikelyPart[] => {
+    const own = askedFor(text, HAN.test(text) ? "zh" : language, language, beside);
+    const likely = own.length ? own : askedFor(text, language === "it" ? "en" : "it", language, beside);
     return likely.map((x) => ({ ...x, section: (x.part && index.byId.get(x.part)?.section) || null }));
   };
   // «What time does it open?» is asked of the offices, except on the page of the hours.
@@ -418,7 +419,8 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   const likely = goesOn && !(alone[0] && alone[0].p >= SURE) ? both(ways(`${opts.before} ${question}`), terms.length ? alone : []) : alone;
   const top = likely[0];
   // No subject of its own («come si fa?»), or about «this»: the page open. Of a Chinese one, whose words are not told apart, only «this».
-  if (page && !goesOn && !terms.length && (HAN.test(question) ? here && !(top && top.p >= KNOWN) : here || ASKS.test(question))) {
+  const said = top !== undefined && top.section !== null && top.p >= (HAN.test(question) ? KNOWN : SURE_ALONE);
+  if (page && !goesOn && !terms.length && !said && (here || (!HAN.test(question) && ASKS.test(question)))) {
     for (const e of ofPage.slice(0, limit)) add(e.section);
     return found(list.length ? "clear" : "none");
   }
@@ -437,8 +439,8 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     const same = mine.filter(({ section }) => section!.id === first || section!.id === chapterOf(first) || chapterOf(section!.id) === first);
     const sure = same.reduce((x, y) => x + y.firstBy, 0) === 2 ? SURE : SURE_ALONE;
     if (same.reduce((x, y) => x + y.p, 0) >= sure) return found("clear");
-    // Not sure: what the page open has with the question's words in its heading may be meant too.
-    add(byWords.filter((s) => s.headed && aboutPage(s.entry.section) && readable(s.entry.section)).sort((x, y) => y.score - x.score)[0]?.entry.section);
+    // Not sure: what the page open has with the question's words in its heading may be meant too, unless it is surely one of these.
+    if (list.reduce((x, y) => x + y.p, 0) < SURE_ALONE) add(byWords.filter((s) => s.headed && aboutPage(s.entry.section) && readable(s.entry.section)).sort((x, y) => y.score - x.score)[0]?.entry.section);
     return found("near");
   }
   // In other words than people's ways of asking, or of a part none is written for: what the guide's headings say.

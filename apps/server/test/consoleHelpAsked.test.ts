@@ -13,7 +13,7 @@ import { guideLanguage, loadGuide, resolveGuideDir } from "../src/help/guide.js"
 import { HELP_PAGES, namesOf, type Asker } from "../src/help/pages.js";
 import { PARTS } from "../src/help/parts.js";
 import { findParts } from "../src/help/search.js";
-import { starterPart } from "../src/help/starters.js";
+import { PROVIDER, STARTERS, starterPart } from "../src/help/starters.js";
 import { partOfTask, taskOf } from "../src/help/tasks.js";
 import { ASKED, ASKED_LATER, type Asked } from "./consoleHelpAsked.js";
 import { ASKED_BY_ANOTHER, ASKED_BY_ANOTHER_LATER, ASKED_BY_OTHERS } from "./consoleHelpAskedByOthers.js";
@@ -24,6 +24,8 @@ const ask = ([question, page, role, , lang = "it"]: Asked) => {
   const language = guideLanguage(lang);
   return findParts(guide, question, language, { page, who: who(role), part: starterPart(question, page, language) });
 };
+/** Entries that are not the name of something to do. */
+const STARTS_WITH_A_QUESTION = /^(?:da dove|che cosa|where|what)/i;
 const said = (row: Asked) => `${row[0]} (${row[1]}, ${row[2]})`;
 
 /** The parts that give what a row asks for: the entry of «How to», the chapter that explains the same, or the part. */
@@ -74,6 +76,8 @@ describe("questions as people ask them, without a model", () => {
     expect(told.length / rows.filter((r) => r[3] === "none").length).toBeGreaterThanOrEqual(0.65);
     const elsewhere = (question: string, lang: "it" | "en" | "zh" = "it", more = {}) => findParts(guide, question, guideLanguage(lang), { page: "overview", who: who("admin"), ...more }).elsewhere;
     for (const [q, lang] of [["domani piove?", "it"], ["will it rain tomorrow?", "en"], ["明天会下雨吗？", "zh"]] as const) expect(elsewhere(q, lang), q).toBe(true);
+    // Whatever page is open: it says nothing of such a question.
+    for (const page of HELP_PAGES) expect(elsewhere("quando scade la tari?", "it", { page: page.id, before: "Come aggiungo un sito web?" }), page.id).toBe(true);
     // With one of the console's things in it, in words the help has not, or as the next question of a conversation: only that nothing was found.
     for (const q of ["domani piove sul sito?", "xyzzy qwrtz plugh"]) expect(ask([q, "overview", "admin", ""]), q).toMatchObject({ fit: "none", elsewhere: false });
     expect(elsewhere("e domani piove?", "it", { before: "come cambio i colori della chat?" })).toBe(false);
@@ -111,6 +115,65 @@ describe("questions as people ask them, without a model", () => {
     for (const q of ["Come sospendo la chat?", "sospendere la chat", "la chat va sospesa per un mese"]) expect(gives(q, "widgets"), q).toBe(partOfTask("pause", "it"));
     for (const q of ["Come invito una persona?", "invitare una persona", "vorrei invitare delle persone"]) expect(gives(q, "overview"), q).toBe(partOfTask("colleague", "it"));
     for (const q of ["chi ha modificato l'assistente?", "chi modifica l'assistente?"]) expect(gives(q, "audit"), q).toBe(partOfTask("who", "it"));
+  });
+
+  it("of a few plain words are answered on any page, or give the choice between the two things they ask for", () => {
+    const offered = (question: string, lang: "it" | "en" | "zh", page: string) => {
+      const { fit, hits, offered } = ask([question, page, "owner", "", lang]);
+      return `${fit} ${hits.slice(0, fit === "clear" ? 1 : offered).map((h) => h.section.id).sort().join(" ")}`;
+    };
+    const plainest: [keys: string, it: string, en: string, zh: string][] = [
+      ["first-steps", "da dove comincio?", "where do I start?", "从哪里开始？"],
+      ["roles", "chi può fare cosa?", "who can do what?", "谁能做什么？"],
+      ["reply", "come rispondo a una persona", "how do I answer a person", "怎么回复别人"],
+      ["office", "come creo un ufficio", "how do I create an office", "怎么创建科室"],
+      ["create", "come creo un assistente", "how do I create an assistant", "怎么创建助手"],
+      ["embed", "come metto la chat sul nostro sito", "how do I put the chat on my website", "怎么把聊天放到网站上"],
+      ["model", "come cambio modello", "how do I change the model", "怎么换模型"],
+      ["leaver", "come tolgo un collega", "how do I remove a colleague", "怎么删除同事"],
+      ["password", "come cambio la password", "how do I change my password", "怎么改密码"],
+      ["figures", "quanto si usa la chat", "how much is the chat used", "有多少人用聊天"],
+      ["cost", "quanto abbiamo speso", "how much did we spend", "花了多少钱"],
+      ["language languages", "come cambio la lingua", "how do I change the language", "怎么改语言"],
+      ["logo chat-logo", "come cambio il logo", "how do I change the logo", "怎么换标志"],
+      ["colors logo", "come cambio i colori", "how do I change the colors", "怎么换颜色"],
+    ];
+    for (const [keys, ...texts] of plainest)
+      for (const [i, lang] of (["it", "en", "zh"] as const).entries()) {
+        const parts = keys.split(" ").map((key) => PARTS[guideLanguage(lang)].get(key)!).sort();
+        for (const page of ["overview", "audit", "channels"]) expect(offered(texts[i]!, lang, page), `${texts[i]} on ${page}`).toBe(`${parts.length > 1 ? "near" : "clear"} ${parts.join(" ")}`);
+      }
+    // Three things it may be; the page open says which.
+    expect(offered("ho sbagliato", "it", "overview")).toBe(`near ${["correct", "resend", "undo"].map((key) => partOfTask(key, "it")).sort().join(" ")}`);
+    for (const [q, page, key] of [["ho sbagliato", "assistants", "undo"], ["come cambio il logo", "settings", "logo"], ["come cambio il logo", "widgets", "chat-logo"], ["come cambio la lingua", "account", "language"]] as const)
+      expect(offered(q, "it", page), `${q} on ${page}`).toBe(`clear ${partOfTask(key, "it")}`);
+  });
+
+  it("put as an entry's own name after «how do I», are that entry", () => {
+    for (const lang of ["it", "en"] as const) {
+      const ways = { it: ["come faccio a", "come si fa a", "vorrei", "dobbiamo"], en: ["how do I", "how can we", "I want to", "how to"] }[lang];
+      const tasks = guide.sections[lang].filter((s) => taskOf(s.id) && !STARTS_WITH_A_QUESTION.test(s.path.at(-1)!));
+      expect(tasks.length).toBeGreaterThan(40);
+      const other = tasks.flatMap((s) => ways.map((way) => ({ s, q: `${way} ${s.path.at(-1)!.replace(/^./, (c) => c.toLowerCase())}?` }))).filter(({ s, q }) => {
+        const { fit, hits } = ask([q, "overview", "owner", "", lang]);
+        return fit !== "clear" || hits[0]!.section.id !== s.id;
+      });
+      expect(other.map(({ q }) => q), lang).toEqual([]);
+    }
+  });
+
+  it("offered by the help on one page, are answered by the same part when typed on another", () => {
+    for (const s of STARTERS.filter((x) => x.page !== PROVIDER && x.page !== "*")) {
+      for (const [lang, text] of Object.entries(s.text)) {
+        const language = guideLanguage(lang);
+        const parts = new Set(STARTERS.filter((x) => x.page !== PROVIDER && Object.values(x.text).includes(text)).map((x) => x.part[language]));
+        const page = s.page === "account" ? "overview" : "account";
+        // The same words of two pages' figures: of neither, elsewhere.
+        expect(starterPart(text, page, language), `${text} on ${page}`).toBe(parts.size === 1 ? s.part[language] : null);
+      }
+    }
+    // The provider's own are for its staff alone.
+    expect(starterPart("Come sospendo un cliente?", "account", "it")).toBeNull();
   });
 
   it("in a word or two, mistyped or in the other language, are understood; an entry and its chapter are one answer", () => {
@@ -196,8 +259,12 @@ describe("the ways of asking (data/help)", () => {
       expect([...phrases.keys()].filter((k) => k !== NOT_ABOUT && !known.has(k)), lang).toEqual([]);
       for (const [key, part] of known) expect(phrases.get(key)?.length ?? 0, `${lang} ${key} ${part}`).toBeGreaterThanOrEqual(taskOf(part) ? 15 : 4);
       expect(phrases.get(NOT_ABOUT)!.length, lang).toBeGreaterThanOrEqual(100);
+      for (const [key, list] of phrases) expect(list.map(plain).filter((q, i, all) => !q || all.indexOf(q) !== i), `${lang} ${key}`).toEqual([]);
+      // The same words in two lists ask for either, and both are offered: only a few do, and never one of something else.
       const all = [...phrases.values()].flat().map(plain);
-      expect(all.filter((q, i) => !q || all.indexOf(q) !== i), lang).toEqual([]);
+      const twice = all.filter((q, i) => all.indexOf(q) !== i);
+      expect(twice.length, lang).toBeLessThanOrEqual(6);
+      expect(phrases.get(NOT_ABOUT)!.map(plain).filter((q) => twice.includes(q)), lang).toEqual([]);
     }
   });
 
@@ -223,11 +290,14 @@ describe("the ways of asking (data/help)", () => {
   it("of some words, are what they are written for word for word: adding one is enough to have it understood", () => {
     for (const lang of ["it", "en", "zh"] as const) {
       const guide = lang === "it" ? "it" : "en";
+      const all = [...phrasesOf(lang).values()].flat();
       for (const [key, phrases] of phrasesOf(lang)) {
-        const long = phrases.find((x) => (lang === "zh" ? /^\p{Script=Han}{6,}$/u.test(x) : x.split(" ").length > 4))!;
+        const long = phrases.find((x) => all.indexOf(x) === all.lastIndexOf(x) && (lang === "zh" ? /^\p{Script=Han}{6,}$/u.test(x) : x.split(" ").length > 4))!;
         expect(askedFor(long, lang, guide).map((x) => [x.key, x.p]), long).toEqual([[key, 1]]);
       }
     }
+    // In two lists, it asks for either, and says of no other question which.
+    expect(askedFor("come cambio il logo?", "it", "it").map((x) => [x.key, x.p]).sort()).toEqual([["chat-logo", 0.5], ["logo", 0.5]]);
     // Two words may mean more than one thing.
     expect(askedFor("cambiare logo", "it", "it").length).toBeGreaterThan(1);
   });

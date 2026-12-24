@@ -78,6 +78,10 @@ export const WHAT_IS = /(?:^|[^\p{L}])(?:(?:che\s+)?cos(?:'|’|a\s+)è|cosa\s+(
 export const WHERE_IS =
   /^\s*(?:dove\s+(?:sono|trovo|troviamo|si\s+trova(?:no)?|sta(?:nno)?)|dov['’]è|(?:come\s+(?:si\s+)?)?apr(?:o|e|i|ire|imi)|portami|vai|come\s+funziona(?:no)?|where(?:['’]s|\s+(?:is|are|do\s+(?:i|we)\s+find|can\s+(?:i|we)\s+find))|(?:how\s+do\s+i\s+)?(?:open|go\s+to)|take\s+me\s+to)(?=[^\p{L}])|(?:在哪里?|怎么打开|怎么用)\s*[？?]?\s*$/iu;
 
+/** How the way to do a thing is asked, before the thing itself. */
+export const HOW_TO =
+  /^\s*(?:come\s+(?:faccio|facciamo|si\s+fa|fare|posso|possiamo)\s+(?:(?:a|per)\s+)?|(?:vorrei|vorremmo|voglio|vogliamo|devo|dobbiamo)\s+|how\s+(?:do|can|could|should)\s+(?:i|we)\s+|how\s+to\s+|(?:i|we)\s+(?:want|need)\s+to\s+)/iu;
+
 /** How a question that goes on from the one before begins («e per il telefono?», "and on the phone?"). */
 export const GOES_ON = /^\s*(?:(?:e|ed|ma|poi|oppure|invece|and|but|or|then|what\s+about|how\s+about)(?=[\s,])|那|还有|如果)/iu;
 

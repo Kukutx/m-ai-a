@@ -4,6 +4,7 @@
 # understand, never a person's or an organization's name.
 
 [reply]
+how do I answer a person
 someone wrote to us, how do I write back
 a patient needs a human answer right now
 where do I type my message to the customer
@@ -47,6 +48,8 @@ reply to the visitor
 where do I type my answer
 
 [pass]
+how do I pass a request to another office
+how do I transfer a request
 this question isn't for us, who do I hand it to and how
 forward a chat to the accounts department
 wrong desk, the tax people should deal with it
@@ -88,6 +91,8 @@ give the request to a colleague
 send the request to another department
 
 [finish]
+how do I close a request
+how do I mark a request as resolved
 we're done here, how do I close the chat
 mark a request as solved
 the customer said thanks and left, what now
@@ -130,6 +135,8 @@ end a conversation
 close a conversation with a visitor
 
 [alert]
+how do I turn on notifications
+how do I turn on alerts
 I never notice when a new chat comes in
 make it ping when somebody writes
 turn on the sound for new messages
@@ -194,6 +201,8 @@ I don't get any notifications
 notifications don't arrive
 
 [resend]
+how do I correct a message I sent
+I made a mistake
 I sent the wrong time to a patient, how do I fix it
 typo in what I just wrote to a customer
 can I unsend
@@ -233,6 +242,7 @@ message not sent
 I sent the wrong message
 
 [away]
+how do I set myself away
 going to lunch, how do I tell the system
 stepping out for a coffee, don't send me anyone
 how do I go offline
@@ -271,6 +281,7 @@ stop getting requests for an hour
 pause new requests for me
 
 [quick]
+how do I add a quick reply
 I type the same answer fifty times a day
 save a canned response
 templates for the common answers we give by hand
@@ -309,6 +320,7 @@ use a canned reply
 edit a quick reply
 
 [name]
+how do I change my name
 visitors see my full name and I'd rather they didn't
 use a nickname when I answer
 it shows my email address beside my messages instead of what I'm called
@@ -346,6 +358,9 @@ show only my first name
 hide my surname
 
 [hours]
+how do I set the opening hours
+how do I change the hours
+how do I add a holiday
 we close for Christmas, where do I enter it
 bank holiday next Monday
 we now open at 8.30 instead of 9
@@ -435,6 +450,12 @@ notify the office by email
 email for unanswered requests
 
 [office]
+how do I add an office
+how do I create a group
+how do I create an office
+create a new office
+add an office
+how do I make a group of operators
 we have a new department, add it
 split requests between billing and technical support
 create a group for the library staff
@@ -476,6 +497,9 @@ add the school office
 new department
 
 [find]
+where do I see the conversations
+how do I read a conversation
+how do I search the conversations
 a lady says the bot told her something yesterday, where can I check
 look up what a customer asked last week
 where's the chat history
@@ -519,6 +543,9 @@ what did that person write to us
 search who asked about something
 
 [correct]
+how do I correct an answer
+the answers are wrong
+the answer is wrong
 the bot told someone the fee is 20 but it's 30
 it gives false info about our service
 teach it the right answer
@@ -557,6 +584,8 @@ the assistant answered wrong
 change what it answers
 
 [export]
+how do I download the conversations
+how do I export the conversations
 get all the chats into a spreadsheet
 excel file of what people wrote
 my boss wants last month's chats in a file
@@ -595,6 +624,8 @@ download conversations to excel
 save the conversations as a file
 
 [figures]
+where are the statistics
+is the chat being used
 how many people wrote to us this month
 usage statistics
 numbers for the annual report
@@ -645,6 +676,8 @@ how many chats yesterday
 how many conversations today
 
 [cost]
+how much does it cost
+how much did we spend
 how much does the AI cost us
 what will the bill be this month
 are we going over budget
@@ -706,6 +739,9 @@ currency of the prices I entered
 the cost does not match the bill
 
 [create]
+how do I create an assistant
+how do I create a new assistant
+how do I add an assistant
 make a second bot for the library
 new chatbot from scratch
 I want a separate assistant for employees
@@ -743,6 +779,8 @@ add another bot
 a second assistant
 
 [welcome]
+how do I change the welcome message
+how do I change the suggested questions
 change the first thing people read when they open the chat
 the greeting still says merry Christmas
 edit the ready questions shown under hello
@@ -782,6 +820,8 @@ remove the suggested questions
 first sentence of the chat
 
 [tone]
+how do I change the tone
+how do I make the answers shorter
 the answers are too long
 it sounds cold
 make it more polite
@@ -819,6 +859,8 @@ change how it speaks
 simpler answers
 
 [undo]
+how do I undo a change
+how do I undo
 I messed up the assistant's settings, go back
 restore yesterday's version
 it worked better before I touched it
@@ -855,6 +897,8 @@ restore a version
 undo the last change to the assistant
 
 [model]
+how do I change the model
+how do I connect a model
 where do I paste the API key
 connect our OpenAI account
 switch from ChatGPT to Claude
@@ -921,6 +965,8 @@ replace the model's key
 the key has expired
 
 [test]
+how do I test the assistant
+does it answer well
 how do I know if it answers correctly
 check quality before going live
 an exam for the robot
@@ -959,6 +1005,7 @@ try the answers
 see if it answers well
 
 [website]
+how do I add a website
 make it read our site
 crawl the pages of our web portal
 let the bot learn from our homepage
@@ -998,6 +1045,8 @@ let it read our site
 add website
 
 [file]
+how do I upload a file
+how do I add a document
 give it a PDF to study
 upload the price list in Word
 drag and drop documents
@@ -1037,6 +1086,7 @@ word
 word file
 
 [update]
+how do I update the information
 we changed prices on the site but the bot still says the old ones
 refresh the knowledge
 it isn't up to date
@@ -1074,6 +1124,9 @@ update a document
 replace a file with the new one
 
 [remove]
+how do I remove a page
+how do I delete a document
+how do I remove a source
 it must not use that document any more
 delete a source
 take an old regulation out of its knowledge
@@ -1112,6 +1165,8 @@ take a page out of the answers
 stop using a page
 
 [colors]
+how do I change the colors
+how do I change the chat's color
 the bubble should be green like our site
 the blue of the little window clashes with our page
 make the chat match our brand
@@ -1176,6 +1231,8 @@ the chat covers the cookie banner
 the chat covers the menu
 
 [size]
+how do I move the chat
+how do I make the chat bigger
 put the chat on the left
 letters are too small for older people
 make the chat icon bigger
@@ -1213,6 +1270,9 @@ make the chat smaller
 chat on the left
 
 [embed]
+how do I put the chat on the website
+how do I put the chat on my website
+where is the code
 code to paste in our site
 the assistant is ready, how do I publish it
 what do I send to the webmaster
@@ -1256,6 +1316,7 @@ drupal
 wordpress
 
 [missing]
+why does the chat not show
 the bubble vanished
 I can't see the chat on our site
 we pasted the code but nothing appears
@@ -1294,6 +1355,7 @@ the chat button is missing
 why is the chat not there
 
 [pause]
+how do I turn off the chat
 hide the chat during maintenance
 switch off the bot for the weekend
 suspend the service temporarily
@@ -1341,6 +1403,8 @@ close the chat for a while
 no chat while the office is shut
 
 [channel]
+how do I connect whatsapp
+how do I connect telegram
 answer people on WhatsApp
 link our telegram bot
 customers prefer texting us
@@ -1377,6 +1441,9 @@ messaging
 add a messaging app
 
 [colleague]
+how do I add a colleague
+how do I invite someone
+how do I add a user
 new person starts Monday, give them access
 invite someone to the console
 create an account for the trainee
@@ -1418,6 +1485,8 @@ add user
 new user
 
 [role]
+how do I change a role
+how do I change someone's role
 make someone an admin
 she can't see the settings page, give her more rights
 promote an operator
@@ -1454,6 +1523,8 @@ change a colleague's permissions
 give more permissions
 
 [roles]
+who can do what
+what can each role do
 what can an editor do compared to an analyst
 who is allowed to do what
 roles explained
@@ -1480,6 +1551,9 @@ which roles are there
 what can an editor do
 
 [leaver]
+how do I remove a colleague
+how do I delete a user
+how do I remove a user
 colleague retired
 someone resigned, close the account
 block a former employee
@@ -1518,6 +1592,8 @@ block a colleague's account
 deactivate an account
 
 [signin]
+a colleague cannot sign in
+a colleague can't log in
 a coworker forgot the password
 he lost the phone with the codes
 colleague locked out after too many attempts
@@ -1557,6 +1633,8 @@ change marco's password
 give a user a new password
 
 [who]
+who changed the settings
+who made a change
 who touched the settings
 somebody deleted a source, I want to know who
 log of changes
@@ -1599,6 +1677,9 @@ something was changed yesterday, by whom
 see which colleague edited the hours
 
 [logo]
+how do I change the logo
+how do I change the colors
+how do I change the console's logo
 put our coat of arms at the top of the console
 replace the icon in the top left with ours
 brand the admin area for our organisation
@@ -1638,6 +1719,7 @@ change the colour of the console
 our colour on the console's buttons
 
 [keep]
+when are conversations deleted
 delete old chats automatically
 how long is the history stored
 privacy says we can only keep them six months
@@ -1676,6 +1758,8 @@ change how long we keep conversations
 keep the chats for less time
 
 [erase]
+how do I erase a person's data
+how do I delete someone's data
 a citizen asked to be forgotten
 GDPR deletion request
 wipe everything about one visitor
@@ -1713,6 +1797,7 @@ delete everything a person wrote
 remove someone's personal data
 
 [password]
+how do I change my password
 I want a new password for myself
 I think somebody knows my password
 my password is too weak
@@ -1748,6 +1833,8 @@ change the password
 update my password
 
 [language]
+how do I change the theme
+how do I turn on dark mode
 everything is in Italian, I want English
 dark mode
 switch the menus to Chinese
@@ -1807,6 +1894,9 @@ what does the warning on the overview mean
 overview alerts
 
 [languages]
+how do I change the language
+how do I change the chat's language
+which language does it answer in
 greeting in French and German too
 multilingual chat
 one tab per language
@@ -2825,6 +2915,8 @@ I can't get in
 I can't log in
 
 [first-steps]
+where do I begin
+I don't know where to start
 where do I start
 just installed, now what
 quick setup
@@ -4423,6 +4515,7 @@ a whole example on the chatbot that our school can publish under privacy
 sample privacy text
 
 [chat-logo]
+how do I change the logo
 how do I put our logo in the chat
 put our logo on the chat
 our logo on the chat button
@@ -4446,6 +4539,16 @@ the school's logo in the chat header
 we have a new logo, change it in the chat too
 
 [none]
+how do I clean the windows
+how do I get to the station
+how do I play chess
+how do I treat a cold
+how tall is the tower
+how far is the sea
+how long does a cat live
+how much is a train ticket
+where do I buy bread
+where does glass waste go
 what time does the registry office open on monday
 when is the council tax due
 how much is a new passport

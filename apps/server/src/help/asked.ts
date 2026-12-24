@@ -95,8 +95,8 @@ interface Ways {
   weight: Float32Array;
   /** The words of the phrases, the most used first: what a mistyped one may be. */
   words: string[];
-  /** The key of each phrase, by its words. */
-  whole: Map<string, number>;
+  /** The keys of each phrase, by its words: more than one when it is asked for either. */
+  whole: Map<string, number[]>;
 }
 
 const ways = new Map<AskedLanguage, Ways>();
@@ -112,8 +112,15 @@ function waysOf(language: AskedLanguage): Ways {
   const ready = ways.get(language);
   if (ready) return ready;
   const lists = [...phrasesOf(language)];
-  const of = lists.flatMap(([, phrases], key) => phrases.map(() => key));
-  const found = lists.flatMap(([, phrases]) => phrases.map((x) => signsOf(x, language)));
+  const said = (phrase: string) => wordsOf(phrase).join(" ");
+  const whole = new Map<string, number[]>();
+  lists.forEach(([, phrases], key) => {
+    for (const x of new Set(phrases.map(said))) whole.set(x, [...(whole.get(x) ?? []), key]);
+  });
+  // One that asks for either of two things says of no other question which of them it asks for.
+  const own = lists.map(([, phrases]) => phrases.filter((x) => whole.get(said(x))!.length === 1));
+  const of = own.flatMap((phrases, key) => phrases.map(() => key));
+  const found = own.flatMap((phrases) => phrases.map((x) => signsOf(x, language)));
   const holding = new Map<string, number>();
   const sizes = lists.map(() => 0);
   found.forEach((signs, phrase) => {
@@ -137,7 +144,7 @@ function waysOf(language: AskedLanguage): Ways {
   const used = new Map<string, number>();
   for (const word of lists.flatMap(([, phrases]) => phrases.flatMap(wordsOf))) if (word.length >= MISTYPED_FROM) used.set(word, (used.get(word) ?? 0) + 1);
   const words = [...used].sort(([, x], [, y]) => y - x).map(([word]) => word);
-  const all = { keys: lists.map(([key]) => key), of, sizes, total, signs, at, phrase, weight, words, whole: new Map(lists.flatMap(([, phrases], key) => phrases.map((x): [string, number] => [wordsOf(x).join(" "), key]))) };
+  const all = { keys: lists.map(([key]) => key), of, sizes, total, signs, at, phrase, weight, words, whole };
   ways.set(language, all);
   return all;
 }
@@ -204,11 +211,20 @@ export function measuresOf(question: string, language: AskedLanguage): { key: st
   });
 }
 
-/** A question of this many words (Chinese: characters) that is one of the phrases word for word asks for what that one does; a shorter one may mean more than one thing. */
+/** A question of this many words (Chinese: characters) that is one of the phrases word for word asks for what that one does; a shorter one may mean more than its list says. */
 const WHOLE_FROM = 4;
+/** Of a phrase that asks for either of two things, what else speaks for one of them (the page open) says which. */
+const TELLS = 4;
 
 /** How the two measures are weighed together, and what a question not about the console starts from (fitted on questions kept apart from the phrases). */
 export const WEIGHTS = { words: 0.13, near: 4.2, notAbout: 2 };
+
+/** From what speaks for each, how likely each is, the likeliest first. */
+function likeliest(list: Likely[]): Likely[] {
+  const top = Math.max(...list.map((x) => x.p));
+  const all = list.reduce((x, y) => x + Math.exp(y.p - top), 0);
+  return list.map((x) => ({ ...x, p: Math.exp(x.p - top) / all })).sort((x, y) => y.p - x.p);
+}
 
 /**
  * What a question asks for, the likeliest first; empty when its words do not say (measuresOf). `more`: what else speaks for a part of the guide or against it, on the
@@ -216,11 +232,13 @@ export const WEIGHTS = { words: 0.13, near: 4.2, notAbout: 2 };
  */
 export function askedFor(question: string, language: AskedLanguage, guide: GuideLanguage, more: (part: string) => number = () => 0): Likely[] {
   const words = wordsOf(question);
-  const same = words.reduce((n, word) => n + (HAN.test(word) ? word.length : 1), 0) >= WHOLE_FROM ? waysOf(language).whole.get(words.join(" ")) : undefined;
-  if (same !== undefined) {
-    const key = waysOf(language).keys[same]!;
-    return [{ key, part: PARTS[guide].get(key) ?? null, p: 1, firstBy: 2 }];
-  }
+  const same = waysOf(language).whole.get(words.join(" ")) ?? [];
+  if (same.length > 1 || (same.length && words.reduce((n, word) => n + (HAN.test(word) ? word.length : 1), 0) >= WHOLE_FROM))
+    return likeliest(same.map((at) => {
+      const key = waysOf(language).keys[at]!;
+      const part = PARTS[guide].get(key) ?? null;
+      return { key, part, p: part ? more(part) * TELLS : 0, firstBy: same.length > 1 ? 1 : 2 };
+    }));
   const measures = measuresOf(question, language);
   const first = (by: "words" | "near") => measures.reduce<(typeof measures)[number] | undefined>((x, y) => (x && x[by] >= y[by] ? x : y), undefined)?.key;
   const firsts = [first("words"), first("near")];
@@ -229,7 +247,5 @@ export function askedFor(question: string, language: AskedLanguage, guide: Guide
     const p = WEIGHTS.words * words + WEIGHTS.near * near + (key === NOT_ABOUT ? WEIGHTS.notAbout : part ? more(part) : 0);
     return { key, part, p, firstBy: firsts.filter((x) => x === key).length };
   });
-  const top = Math.max(...list.map((x) => x.p));
-  const all = list.reduce((x, y) => x + Math.exp(y.p - top), 0);
-  return list.map((x) => ({ ...x, p: Math.exp(x.p - top) / all })).sort((x, y) => y.p - x.p);
+  return likeliest(list);
 }

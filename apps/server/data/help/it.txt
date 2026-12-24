@@ -4,6 +4,8 @@
 # understand, never a person's or an organization's name.
 
 [reply]
+come rispondo a una richiesta
+come rispondo a una persona
 un cittadino mi ha scritto in chat, dove gli rispondo
 come prendo in carico una domanda arrivata adesso
 voglio parlare io con la persona al posto del robot
@@ -74,6 +76,8 @@ come rispondo a chi scrive
 rispondere a un messaggio
 
 [pass]
+come passo la richiesta a un altro ufficio
+come trasferisco una richiesta
 questa domanda non è di mia competenza, a chi la giro
 trasferire la chat all'anagrafe
 riguarda i tributi e non noi, come la mando a loro
@@ -146,6 +150,8 @@ la richiesta è assegnata a un collega che non c'è
 cambiare l'operatore di una richiesta
 
 [finish]
+come chiudo una richiesta
+come segno una richiesta come risolta
 ho risolto, come chiudo
 segnare una richiesta come fatta
 togliere dall'elenco una domanda già sistemata
@@ -214,6 +220,8 @@ chiudo la chat con la persona
 richiesta risolta, la chiudo
 
 [alert]
+come ricevo le notifiche
+come accendo gli avvisi
 non suona niente quando arriva qualcuno, come lo metto
 avvisami appena entra una nuova domanda
 attivare le notifiche del browser
@@ -319,6 +327,8 @@ niente avvisi
 il suono non parte
 
 [resend]
+come correggo un messaggio inviato
+ho sbagliato
 ho scritto una stupidaggine al cittadino, si può cancellare?
 ritirare un messaggio inviato
 ho comunicato io una cifra errata a un cliente, come rimedio
@@ -387,6 +397,9 @@ messaggio non partito
 reinviare un messaggio
 
 [away]
+come mi metto assente
+come segnalo che mi allontano
+dire che mi allontano
 vado in pausa pranzo, cosa devo fare
 mi assento dieci minuti
 non voglio ricevere richieste mentre sono in riunione
@@ -455,6 +468,8 @@ mettermi in pausa
 torno più tardi, non mandatemi richieste
 
 [quick]
+come aggiungo una risposta rapida
+come creo una risposta pronta
 scrivo sempre le stesse cose, si può preparare un testo
 salvare una frase da riusare
 creare un modello di messaggio per gli operatori
@@ -522,6 +537,8 @@ usare una risposta pronta
 modificare una risposta rapida
 
 [name]
+come cambio il mio nome
+come cambio il nome che vedono le persone
 non voglio che si legga il mio cognome
 nella chat compare il mio nome completo
 quando rispondo io, chi risulta al cittadino?
@@ -587,6 +604,10 @@ mostrare solo il nome di battesimo
 cambiare il nome mostrato in chat
 
 [hours]
+come imposto gli orari
+come cambio gli orari
+come metto le ferie
+come metto un giorno di chiusura
 siamo aperti dal lunedì al venerdì, dove lo scrivo
 il martedì facciamo anche il pomeriggio
 segnare la chiusura natalizia
@@ -747,6 +768,11 @@ avvisare l'ufficio per e-mail
 e-mail per le richieste senza risposta
 
 [office]
+come aggiungo un ufficio
+come creo un gruppo
+come creo un ufficio
+creare un ufficio nuovo
+come faccio un gruppo di operatori
 è nato un nuovo settore, come lo inserisco
 dividere gli operatori per argomento
 aprire uno sportello separato per i tributi
@@ -817,6 +843,9 @@ manca l'ufficio anagrafe nell'elenco degli uffici
 inserire un nuovo reparto
 
 [find]
+dove vedo le conversazioni
+come leggo una conversazione
+come cerco una conversazione
 ritrovare la chiacchierata di ieri con una signora
 cosa ha scritto quel cliente la settimana scorsa
 leggere quello che l'assistente ha detto a un utente
@@ -890,6 +919,10 @@ cercare chi ha chiesto una certa cosa
 leggere che cosa ha chiesto un genitore la settimana scorsa
 
 [correct]
+come correggo una risposta
+la risposta è sbagliata
+l'assistente risponde male
+ho sbagliato
 il bot ha detto una cosa falsa
 la risposta sulla tassa rifiuti è sbagliata, come la aggiusto
 insegnare all'assistente la versione giusta
@@ -957,6 +990,8 @@ insegnare la risposta giusta
 cambiare una risposta dell'assistente
 
 [export]
+come scarico le conversazioni
+come esporto le conversazioni
 scaricare tutto in excel
 file csv delle chat
 mi serve un foglio con i messaggi dell'ultimo mese
@@ -1023,6 +1058,9 @@ esportazione delle conversazioni
 export delle conversazioni
 
 [figures]
+dove vedo le statistiche
+quanto si usa la chat
+quanto viene usata la chat
 quanti la usano davvero
 numero di persone che hanno scritto questo mese
 statistiche della chat
@@ -1103,6 +1141,8 @@ quante chat ieri
 quante persone hanno scritto oggi
 
 [cost]
+quanto abbiamo speso
+quanto si spende
 quanto ci costa l'intelligenza artificiale
 spesa del mese per il chatbot
 stiamo sforando il budget?
@@ -1208,6 +1248,8 @@ la spesa non torna
 il costo è diverso dalla fattura
 
 [create]
+come creo un assistente
+come aggiungo un assistente
 fare un secondo bot per la biblioteca
 partire da zero con un chatbot nuovo
 ci serve un altro assistente solo per il turismo
@@ -1272,6 +1314,7 @@ creare un secondo chatbot
 fare un assistente per un altro ufficio
 
 [welcome]
+come cambio le domande suggerite
 cambiare la frase iniziale ciao come posso aiutarti
 i pulsanti con le domande già scritte sotto il saluto
 il primo testo che si legge aprendo la chat
@@ -1339,6 +1382,8 @@ scrivere un altro testo di apertura
 modificare le domande suggerite
 
 [tone]
+come cambio il tono
+come rendo le risposte più brevi
 è troppo freddo quando parla
 dare del lei invece del tu
 risposte più corte
@@ -1405,6 +1450,8 @@ risposte più semplici
 farlo parlare in modo più formale
 
 [undo]
+come annullo una modifica
+ho sbagliato
 ho rovinato l'assistente, come torno a ieri
 ripristinare la versione precedente
 da quando ho toccato le impostazioni il bot è peggiorato, rivoglio quelle di prima
@@ -1470,6 +1517,9 @@ rimettere come prima
 annullare le ultime modifiche all'assistente
 
 [model]
+come cambio modello
+come collego un modello
+come collego chatgpt
 collegare chatgpt alla console
 usare claude al posto di quello attuale
 dove incollo la chiave api
@@ -1610,6 +1660,8 @@ se chatgpt non funziona
 il modello principale è fermo
 
 [test]
+come provo l'assistente
+come vedo se risponde bene
 prima di andare online voglio essere sicura che non dica stupidaggini
 come faccio a sapere se ci azzecca
 interrogare il bot come a scuola, con le domande e le soluzioni
@@ -1706,6 +1758,8 @@ che cosa vuol dire peggiorata
 quando un test va bene
 
 [website]
+come aggiungo un sito
+come aggiungo un sito web
 fargli studiare le pagine del nostro portale
 vorrei che pescasse le notizie dal sito istituzionale
 che impari da quello che abbiamo già pubblicato online
@@ -1776,6 +1830,9 @@ inserire un sito come fonte
 aggiungi sito
 
 [file]
+come carico un file
+come carico un pdf
+come aggiungo un documento
 ho un regolamento in pdf e voglio che ne tenga conto
 dove metto i documenti word
 allegare la carta dei servizi
@@ -1852,6 +1909,7 @@ mettere un file excel
 aggiungere una tabella
 
 [update]
+come aggiorno le informazioni
 continua a dare l'indirizzo della vecchia sede
 abbiamo cambiato le tariffe e lui dice ancora quelle dell'anno scorso
 ho sistemato la pagina web ma il bot non se n'è accorto
@@ -1920,6 +1978,9 @@ sostituire un file con quello nuovo
 rileggere il sito
 
 [remove]
+come tolgo una pagina
+come elimino un documento
+come tolgo una fonte
 non deve più citare il vecchio regolamento
 eliminare un pdf superato dalla base di conoscenza
 questa pagina non la deve usare
@@ -1987,6 +2048,8 @@ rimuovere una pagina dalle risposte
 cancellare un file caricato
 
 [colors]
+come si cambia il colore della chat
+come cambio i colori
 la finestrella è blu e noi siamo verdi
 intonare la chat alla grafica del sito
 vorrei il bottone rosso come il nostro stemma
@@ -2059,6 +2122,8 @@ vorrei la chat verde come il comune
 il blu del comune sulla chat
 
 [size]
+come sposto la chat
+come ingrandisco la chat
 gli anziani dicono che le scritte della chat sono minuscole
 spostare la bolla a sinistra
 ingrandire il testo dei messaggi per chi legge
@@ -2160,6 +2225,10 @@ la chat copre il menu
 la chat finisce sotto
 
 [embed]
+come metto la chat sul sito
+come metto la chat sul mio sito
+come metto la chat sul nostro sito
+dove trovo il codice
 ho creato l'assistente, adesso come lo pubblico
 che cosa devo mandare al webmaster
 codice da incollare nella pagina
@@ -2231,6 +2300,7 @@ mettere la chat su joomla
 drupal
 
 [missing]
+perché la chat non si vede sul sito
 ho messo il codice ma non appare nulla
 la bolla è sparita dal sito
 ieri la chat c'era, oggi no
@@ -2299,6 +2369,8 @@ perché la chat non appare
 la chat non funziona sul sito
 
 [pause]
+come spengo la chat
+come riaccendo la chat
 domani c'è manutenzione, vorrei staccare la chat
 spegnere il bot finché siamo in ferie
 nascondere la chat per una settimana
@@ -2376,6 +2448,8 @@ nascondere il bot
 rimettere in funzione la chat
 
 [channel]
+come collego whatsapp
+come collego telegram
 i ragazzi usano solo whatsapp
 rispondere anche su telegram
 vorrei che ci scrivessero dal telefono, come agli amici
@@ -2449,6 +2523,8 @@ uotsap
 collegare telegramm
 
 [colleague]
+come invito una persona
+come aggiungo un utente
 da lunedì arriva una stagista e le serve entrare
 invitare qualcuno a usare la console
 creare un account per il nuovo assunto
@@ -2519,6 +2595,8 @@ invitare qualcuno
 aggiungi utente
 
 [role]
+come cambio il ruolo
+come cambio il ruolo di una persona
 adesso deve poter modificare le fonti ma non vede il menù
 promuovere una collega ad amministratrice
 togliere i privilegi di amministratore senza cancellare l'utente
@@ -2578,6 +2656,9 @@ dare più permessi a un collega
 cambiare i permessi di un utente
 
 [roles]
+che cosa può fare ogni ruolo
+che ruoli ci sono
+che differenza c'è tra i ruoli
 che differenza c'è tra operatore e analista
 chi può fare cosa
 cosa può fare un operatore
@@ -2621,6 +2702,9 @@ cosa può fare un redattore
 differenza tra i ruoli
 
 [leaver]
+come tolgo un collega
+come elimino un utente
+come tolgo una persona
 è andata in pensione venerdì
 un dipendente si è licenziato e può ancora entrare
 bloccare subito l'utenza di un ex collega
@@ -2766,6 +2850,7 @@ azzerare la password di un operatore
 reimpostare la password di una persona
 
 [who]
+chi ha fatto una modifica
 chi ha toccato le impostazioni?
 ieri l'assistente era diverso, qualcuno ci ha messo le mani
 storico delle operazioni fatte dagli utenti
@@ -2837,6 +2922,10 @@ ieri è cambiato qualcosa, da parte di chi
 vedere quale collega ha modificato gli orari
 
 [logo]
+come cambio il logo
+come cambio i colori
+come cambio il logo della console
+come cambio i colori della console
 mettere lo stemma del comune nella console
 in alto a sinistra c'è un simbolo che non è il nostro
 personalizzare il pannello di lavoro con la nostra immagine
@@ -2907,6 +2996,8 @@ colore dei pulsanti della console
 mettere il nostro colore nella console
 
 [keep]
+per quanto tempo si conservano le conversazioni
+dopo quanto si cancellano le conversazioni
 per legge dobbiamo tenerle solo sei mesi
 cancellazione automatica delle vecchie chat
 dopo quanti giorni spariscono le conversazioni
@@ -2974,6 +3065,8 @@ cancellazione automatica delle conversazioni
 tenere le conversazioni meno tempo
 
 [erase]
+come cancello i dati di una persona
+come cancello i dati di un cittadino
 un cittadino chiede il diritto all'oblio
 richiesta gdpr di cancellazione
 una signora vuole che spariscano tutte le sue chat
@@ -3044,6 +3137,7 @@ togliere un messaggio scritto dal visitatore
 il cittadino ha scritto dati che non doveva, cancellarli
 
 [password]
+come cambio la password
 la mia parola d'ordine la conosce troppa gente
 voglio cambiare la mia chiave d'accesso
 ho lasciato il foglietto con le mie credenziali sulla scrivania
@@ -3111,6 +3205,9 @@ voglio un'altra password
 ho dimenticato la password
 
 [language]
+come cambio la lingua
+come cambio il tema
+come metto il tema scuro
 è tutto in inglese e non capisco i comandi
 modalità scura
 lo schermo bianco mi stanca gli occhi
@@ -3213,6 +3310,9 @@ c'è qualcosa che non funziona
 c'è un problema da qualche parte
 
 [languages]
+come cambio la lingua
+come cambio la lingua della chat
+in che lingua risponde
 testi tradotti
 chat in più lingue
 arrivano turisti stranieri e il benvenuto esce solo in italiano
@@ -4672,6 +4772,9 @@ come si entra nella console
 accedere alla console
 
 [first-steps]
+da dove inizio
+non so da dove cominciare
+da che parte comincio
 primi passi
 da dove comincio
 appena installato, che si fa per prima cosa
@@ -6925,6 +7028,8 @@ relazione finale sull'incidente
 segnalare una vulnerabilità
 
 [chat-logo]
+come cambio il logo
+come metto il logo nella chat
 mettere il nostro logo nella chat
 come metto il logo sulla chat
 logo sulla chat
@@ -6961,6 +7066,17 @@ abbiamo rifatto il logo, come lo cambio nella chat
 l'assistente sul sito deve avere il nostro stemma
 
 [none]
+come cucino il riso
+come lavo i vetri
+come vado in stazione
+come si gioca a scacchi
+come curo il raffreddore
+quanto è alta la torre
+quanto dista il mare
+quanto vive un gatto
+quanto costa un biglietto del treno
+dove compro il pane
+dove si butta il vetro
 quando scade la tassa sui rifiuti
 quanto costa la carta d'identità elettronica
 che documenti servono per cambiare residenza
