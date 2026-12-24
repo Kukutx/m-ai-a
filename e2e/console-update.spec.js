@@ -431,6 +431,40 @@ for (const [room, height] of [
     await expect(badge(page)).toHaveCount(0);
   });
 
+test("folded with the row in sight, «Help» goes down from where it is to its place, without a jump on any frame", async ({ page }) => {
+  const server = await upgradable(page);
+  await page.setViewportSize({ width: 1366, height: 1000 });
+  await signIn(page);
+  await expect(page.locator(".loading")).toHaveCount(0);
+  await away(page);
+  server.version = "99.0.0";
+  await server.later();
+  await expect(page.locator(".help-entry")).toHaveAttribute("data-update", "row");
+  // Every 10 ms of the way, whatever frames a busy computer would draw: the movements are held and put at each time.
+  const way = await page.evaluate(() => {
+    const top = () => document.querySelector(".side .help-open").getBoundingClientRect().top;
+    const tops = [top()];
+    document.querySelector(".side .side-fold").click();
+    top();
+    const moves = document.querySelector(".layout").getAnimations({ subtree: true });
+    for (const m of moves) m.pause();
+    for (let t = 0; t <= 180; t += 10) {
+      for (const m of moves) m.currentTime = t;
+      tops.push(top());
+    }
+    for (const m of moves) m.finish();
+    return tops;
+  });
+  await expect(page.locator(".layout[data-resize]")).toHaveCount(0);
+  const rest = await page.locator(".side .help-open").evaluate((el) => el.getBoundingClientRect().top);
+  const [steps, whole] = [way.slice(1).map((y, i) => y - way[i]), Math.abs(rest - way[0])];
+  expect(whole, "it has some way to go").toBeGreaterThan(5);
+  expect(Math.abs(steps[0]), `it sets out from where it was: ${way}`).toBeLessThanOrEqual(1);
+  expect(Math.max(...steps.map(Math.abs)), `no jump: ${way}`).toBeLessThanOrEqual(whole / 5);
+  expect(steps.filter((by) => by * Math.sign(rest - way[0]) < -1), `never the other way: ${way}`).toEqual([]);
+  expect(Math.abs(way.at(-1) - rest), `its place at rest is ${rest}: ${way}`).toBeLessThanOrEqual(1);
+});
+
 /** The menu's parts on every frame from now on, with what the menu and the offer are then. */
 const watch = (page) =>
   page.evaluate(() => {
