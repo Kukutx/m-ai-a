@@ -661,6 +661,32 @@ test("a newer version's row gives way to the icon in a window that gets lower, a
   await expect(row).toBeInViewport({ ratio: 1 });
 });
 
+test("a newer version in a menu with room for its row and no more: the row stays as the window changes by a pixel", async ({ page }) => {
+  const server = await upgradable(page);
+  await open(page, "/console/overview", { width: 1526, height: 1200 });
+  await page.getByRole("heading", { level: 1 }).hover();
+  const spare = await page.locator('[data-slot="sidebar-footer"]').evaluate((el) => {
+    const style = getComputedStyle(el);
+    const gap = parseFloat(style.rowGap) || 0;
+    const tall = (part) => part.getBoundingClientRect().height;
+    const blank = tall(el) - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - [...el.children].reduce((sum, part) => sum + tall(part) + gap, -gap);
+    return blank - tall(el.querySelector('[data-slot="sidebar-fold"]')) - gap;
+  });
+  expect(spare).toBeGreaterThan(10);
+  const height = 1200 - Math.floor(spare) + 4;
+  await page.setViewportSize({ width: 1526, height });
+  server.version = "99.0.0";
+  await server.later();
+  const row = page.locator('[data-slot="sidebar-container"] [data-update=row]');
+  await expect(row).toBeInViewport({ ratio: 1 });
+  for (const by of [1, 0, 1]) {
+    await page.setViewportSize({ width: 1526, height: height + by });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await settled(page, async () => {});
+    await expect(row).toHaveCount(1);
+  }
+});
+
 test("a newer version that takes room from «Help» waits until the pointer has left the menu", async ({ page }) => {
   const server = await upgradable(page);
   await open(page, "/console/overview", { width: 1526, height: 480 });
@@ -682,10 +708,12 @@ test("a newer version that takes room from «Help» waits until the pointer has 
 
 test("inside a customer's console: nothing leads to what support access cannot open, and an address says why", async ({ page }) => {
   await asSupport(page);
+  // No model yet: the first steps are there whatever the other tests have made.
+  await page.route("**/v1/admin/models", (route) => route.fulfill({ json: [] }));
   await open(page, "/console/overview", LAPTOP);
   // The whole sentence, as before, on a laptop.
   await expect(page.getByRole("region", { name: "Support access" }).getByText("You act as Example Operator for Example Provider", { exact: false }).first()).toBeVisible();
-  // What is no link here has the look of its neighbours: the figures' names, and the first steps' while there are any.
+  // What is no link here has the look of its neighbours: the figures' names, and the first steps'.
   const looks = (names, colour) => names.evaluateAll((all, colour) => [...new Set(all.map((el) => {
     const style = getComputedStyle(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode().parentElement);
     return colour ? `${style.fontWeight} ${style.color}` : style.fontWeight;
@@ -694,7 +722,8 @@ test("inside a customer's console: nothing leads to what support access cannot o
   await expect(figures.first()).toBeVisible();
   expect(await looks(figures, true)).toHaveLength(1);
   const steps = page.locator(".setup-steps li > div");
-  if (await steps.count()) expect(await looks(steps, false)).toHaveLength(1);
+  await expect(steps).toHaveCount(5);
+  expect(await looks(steps, false)).toHaveLength(1);
   const menu = page.getByRole("navigation", { name: "Pages" });
   await expect(menu.getByRole("link", { name: "Knowledge" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Settings" })).toHaveCount(0);
