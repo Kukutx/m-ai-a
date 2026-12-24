@@ -63,7 +63,8 @@ interface Plain {
   cuts: ReadonlySet<number>;
 }
 const NO_CUTS: ReadonlySet<number> = new Set();
-const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+/** Invisible characters, control characters among them (not those that separate: tab, line breaks). */
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?![\t-\r\u0085])\p{Cc}/u;
 const DASH = /[\u2010-\u2015\u2212]/g;
 const DIGIT = /^\p{Nd}$/u;
 /** The value of a digit of any script: each script keeps its ten digits in a row. */
@@ -88,8 +89,7 @@ function plainChar(c: string): string {
 
 function plain(text: string): Plain {
   const written = new Map(Array.from(text.matchAll(WRITTEN), (m) => [m.index, m[0]] as const));
-  // eslint-disable-next-line no-control-regex
-  if (!written.size && /^[\u0000-\u007f]*$/.test(text)) return { text, at: null, cuts: NO_CUTS };
+  if (!written.size && /^[\t-\r -~]*$/.test(text)) return { text, at: null, cuts: NO_CUTS };
   const out: string[] = [];
   const from: number[] = [];
   const to: number[] = [];
@@ -98,7 +98,7 @@ function plain(text: string): Plain {
     const w = written.get(i);
     const c = w ?? String.fromCodePoint(text.codePointAt(i)!);
     // Markdown's backslash is left out; it cuts no word.
-    const v = w ? (w === "%40" ? "@" : w === "\\" ? "" : " ") : c <= "\u007f" ? c : plainChar(c);
+    const v = w ? (w === "%40" ? "@" : w === "\\" ? "" : " ") : c >= " " && c <= "~" ? c : plainChar(c);
     if (v) out.push(v);
     else if (!w) cuts.add(from.length);
     for (let k = 0; k < v.length; k++) {
@@ -198,13 +198,13 @@ const oneOf = (re: RegExp) => {
   const known = Array.from({ length: 128 }, (_, n) => re.test(String.fromCharCode(n)));
   return (c: string) => known[c.charCodeAt(0)] ?? re.test(c);
 };
-const isNameChar = oneOf(/[\p{L}\p{N}._%+'&-]/u);
-const isDomainChar = oneOf(/[\p{L}\p{N}.-]/u);
+const isNameChar = oneOf(/[\p{L}\p{M}\p{N}._%+'&-]/u);
+const isDomainChar = oneOf(/[\p{L}\p{M}\p{N}.-]/u);
 const isSpace = oneOf(/\s/);
 /** How many invisible characters are looked at in the name of an address, and in its domain. */
 const MAX_CUTS = 10;
 /**
- * The e-mail address around the "@" at `at`, and its keys: lower case, without a "+tag", the spaces or line break beside
+ * The e-mail address around the "@" at `at`, and its keys: lower case, an accent one with its letter, without a "+tag", the spaces or line break beside
  * the "@" or marks around it (Markdown's "_"); with invisible characters taken out, also from or up to those nearest to
  * the "@", and from its last apostrophe ("all'anna@…" is anna's address or, whole, o'neil's).
  */
@@ -223,9 +223,9 @@ function emailAt(p: Plain, at: number): { start: number; end: number; keys: stri
   const between = (a: number, b: number) => Array.from({ length: Math.max(0, b - a - 1) }, (_, i) => a + 1 + i);
   const apostrophe = t.slice(start, nameEnd).lastIndexOf("'") + 1;
   const names = [start, ...(apostrophe ? [start + apostrophe] : []), ...cuts(between(start, nameEnd).reverse())].map((s) =>
-    t.slice(s, nameEnd).toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "").replace(/\+.*$/, "").replace(/[^\p{L}\p{N}]+$/u, ""),
+    t.slice(s, nameEnd).normalize("NFC").toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "").replace(/\+.*$/, "").replace(/[^\p{L}\p{N}]+$/u, ""),
   );
-  const domains = [end, ...cuts(between(domain, end))].map((e) => t.slice(domain, e).toLowerCase()).filter((d) => d.includes("."));
+  const domains = [end, ...cuts(between(domain, end))].map((e) => t.slice(domain, e).normalize("NFC").toLowerCase()).filter((d) => d.includes("."));
   const keys = names.filter(Boolean).flatMap((n) => domains.map((d) => `${n}@${d}`));
   return keys.length ? { start, end, keys: [...new Set(keys)] } : null;
 }

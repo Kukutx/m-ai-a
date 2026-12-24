@@ -288,4 +288,35 @@ describe("details in other characters", () => {
     expect(one("Tel. +39 000\u200B000\u00AD5555.", said("numero +39 000 000 5555")).text).toBe("Tel. [phone].");
     expect(one("Pratica 0000004321.", said("Il mio numero: 000\u200B0004321")).text).toBe("Pratica [phone].");
   });
+
+  it("takes an accent written apart from its letter for the same letter, both ways, in the name and in the domain", () => {
+    for (const whole of ["niccol\u00f2@example.com", "luca@citt\u00e0.example"]) {
+      const apart = whole.normalize("NFD");
+      expect(apart).not.toBe(whole);
+      for (const [given, saved] of [[whole, apart], [apart, whole], [apart, apart]] as const) {
+        expect(one(`We write to ${saved}.`, said(`My e-mail is ${given}`)), whole).toEqual({ text: "We write to [email].", masked: ["email"] });
+      }
+      // Another letter is another address.
+      const plainLetter = apart.replace(/\p{M}/gu, "");
+      expect(one(`We write to ${apart}.`, said(`My e-mail is ${plainLetter}`)).masked, whole).toEqual([]);
+    }
+  });
+
+  it("reads a control character inside a detail as if it were not there, both ways, and a tab or a line break as a space", () => {
+    for (const c of ["\u0002", "\u007f", "\u0090"]) {
+      for (const [whole, broken, kind] of [
+        ["luca.verdi@example.com", `luca.${c}verdi@example.com`, "email"],
+        ["luca.verdi@example.com", `luca.verdi@exam${c}ple.com`, "email"],
+        ["333 1234567", `333 1${c}234567`, "phone"],
+      ] as const) {
+        const name = `${kind} ${c.charCodeAt(0)}`;
+        for (const [given, saved] of [[whole, broken], [broken, whole], [broken, broken]] as const) {
+          const r = one(`Write to ${saved} today.`, said(`Mine is ${given}`));
+          expect(r.masked, name).toEqual([kind]);
+          expect(r.text, name).toMatch(/^Write to \[(?:email|phone)\] today\.$/);
+        }
+      }
+    }
+    for (const c of ["\t", "\n", "\u0085"]) expect(one(`Write to${c}luca.verdi@example.com`, visitor).text).toBe(`Write to${c}[email]`);
+  });
 });
