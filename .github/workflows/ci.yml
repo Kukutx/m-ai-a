@@ -179,6 +179,8 @@ jobs:
           cache-to: type=gha,mode=max
       - name: The image starts and serves the new console when its preview is on
         run: scripts/check-image.sh m-ai-a:ci
+      - name: What stands in front of the server says when it does not answer, and only then
+        run: scripts/check-fronts.sh m-ai-a:ci
       - name: CI tests the database image the compose files pin
         run: |
           # Dependabot updates the compose files only: an update that leaves CI on the old image fails here.
