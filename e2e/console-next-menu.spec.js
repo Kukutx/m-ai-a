@@ -3,7 +3,7 @@
 // open now.
 import AxeBuilder from "@axe-core/playwright";
 import { allowConsoleError, clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, pageBeside, titlePlaces, watchBack } from "./menu-place.js";
+import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, pageBeside, placesDuring, titlePlaces, watchBack } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -283,17 +283,15 @@ for (const [frame, lines] of [[true, 2], [false, 2], [false, 3]]) {
         const [panel, fold] = [page.locator("#help-panel"), page.locator(where.fold)];
         const icon = await page.locator(where.help).locator("svg").first().boundingBox();
         const press = () => page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2);
-        await press();
-        await expect(panel, label).toBeVisible();
-        await expect(fold, label).toHaveAttribute("aria-expanded", "false");
-        // The menu is at rest, folded: Help is where it was.
-        await page.waitForTimeout(300);
-        const now = await page.locator(where.help).locator("svg").first().boundingBox();
-        expect(Math.abs(now.y - icon.y), label).toBeLessThanOrEqual(1);
-        await press();
-        await expect(panel, label).toBeHidden();
-        await expect(fold, label).toHaveAttribute("aria-expanded", "true");
-        await page.waitForTimeout(300);
+        const tall = (await page.locator(where.side).boundingBox()).height;
+        for (const [shown, open] of [[true, "false"], [false, "true"]]) {
+          // Help stays, in every frame; in a window the open menu is taller than it goes up once, as the folded one fits there.
+          const seen = await placesDuring(page, `${where.help} svg`, press);
+          const said = `${label}, Help ${shown ? "opened" : "closed"}: ${seen.map(Math.round).join(" ")}, the menu ${Math.round(tall)} px`;
+          expect(seen.length, said).toBeLessThanOrEqual(tall > height + 1 ? 2 : 1);
+          await expect(panel, said).toBeVisible({ visible: shown });
+          await expect(fold, said).toHaveAttribute("aria-expanded", open);
+        }
       }
     };
     await setFrame(request, frame);

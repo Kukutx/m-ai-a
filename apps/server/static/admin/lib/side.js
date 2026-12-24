@@ -16,13 +16,6 @@ const STEP = 10;
 /** Folding and opening by themselves, as look.css times them, and a little more than that. */
 const MOVE = { duration: 180, easing: "ease-out" };
 const MOVES = 200;
-/** The button in a line of its own: not in sight, and not in the way of a press, until what was there has gone. */
-const COMES = [
-  { opacity: 0, pointerEvents: "none" },
-  { opacity: 0, pointerEvents: "none", offset: 0.5 },
-  { opacity: 0, pointerEvents: "auto", offset: 0.5 },
-  { opacity: 1, pointerEvents: "auto" },
-];
 /**
  * A press this soon after the one before (ms), and this near to the one that folds or opens the menu (px), is its double: a
  * mouse stays where it is, a finger does not. The middle of what else may be pressed there is further away.
@@ -67,7 +60,7 @@ export function lendRoom(on) {
   lent = on;
   if (on) kept.rail = true;
   else delete kept.rail;
-  moved ? moved() : put();
+  atOnce ? atOnce() : put();
 }
 const onRail = (yes) => (yes && beside.matches ? (root.dataset.side = "rail") : delete root.dataset.side);
 /** The choice, on the page. */
@@ -75,6 +68,7 @@ function put() {
   if (kept.width) root.style.setProperty("--side-more", `${(kept.width - USUAL) / REM}rem`);
   else root.style.removeProperty("--side-more");
   onRail(kept.rail);
+  root.toggleAttribute("data-lent", lent);
 }
 /** A size of the stylesheet, in pixels (each is registered as a length: admin.css). */
 const px = (name) => parseFloat(getComputedStyle(root).getPropertyValue(name));
@@ -120,8 +114,8 @@ function atEnd(el, read) {
 
 /** What the menu drawn last does at a new window size, and its end. */
 let drawn = null;
-/** Moves the menu drawn last to the choice. */
-let moved = null;
+/** The menu drawn last folded for the help, or opened after it, at once. */
+let atOnce = null;
 let life = null;
 /** Lets go of the edge a pointer holds, as if it had never been pulled. */
 let drop = null;
@@ -146,17 +140,6 @@ export function mountSide() {
   menu.querySelector(".help-entry")?.append(button);
 
   const now = () => column.getBoundingClientRect().width;
-  /**
-   * The rail is as tall as the menu it was, also where that is taller than the window, so «Help» keeps its place. What is
-   * free there: over the account's card, as tall as its picture, what its words took (--who-gives); over the fold button's own
-   * line, what the groups' names took beyond it (--names-give: each its line and 4 px, on the rail 8).
-   */
-  const measure = () => {
-    const [words, picture] = [".who-text", ".avatar"].map((part) => menu.querySelector(`.account>.who ${part}`));
-    const names = [...menu.querySelectorAll(".nav-label")].reduce((sum, name) => sum + parseFloat(getComputedStyle(name).lineHeight) - 4, 0);
-    menu.style.setProperty("--who-gives", `${words && picture ? Math.max(0, words.scrollHeight - picture.offsetHeight) : 0}px`);
-    menu.style.setProperty("--names-give", `${Math.max(0, names - button.getBoundingClientRect().height)}px`);
-  };
   /** Says how wide the menu is, and what the button does now. */
   const say = (rail = Boolean(kept.rail), width = px("--side-w")) => {
     const value = { now: width, min: px(rail ? "--rail-w" : "--side-least"), max: px("--side-most"), text: rail ? tx("Collapsed") : `${Math.round(width)} px` };
@@ -166,12 +149,11 @@ export function mountSide() {
     button.dataset.tip = rail ? tx("Expand the menu") : tx("Collapse the menu");
     button.setAttribute("aria-label", button.dataset.tip);
     button.replaceChildren(icon(rail ? "unfold" : "fold"));
-    measure();
     // What the rail's names over the icons (tip.js) took from the browser's own.
     if (!rail) for (const el of menu.querySelectorAll(".who[data-tip],.help-entry>[data-tip]:not(.side-fold)")) (el.title = el.dataset.tip), delete el.dataset.tip;
   };
 
-  /** The menu's foot: the room over «Help» and the button, how tall they are, what is between them and the account's card, the card's height. */
+  /** The menu's foot: the room over «Help», the height of its line, what is between it and the account's card, the card's height. */
   const parts = () => {
     const all = [menu.querySelector(".side-foot"), button.parentElement, menu.querySelector(".account>.who")];
     if (!all.every(Boolean)) return null;
@@ -181,12 +163,14 @@ export function mountSide() {
   /** The foot's own, on the way to the form it has now. */
   let moves = [];
   /**
-   * Changes the menu's form, and all that goes with it, so that «Help» stays where it is and the account's card goes straight
-   * to its new place. The groups' names go or come in a while, and all the rest at once: the button gets a line of its own
-   * over «Help», or leaves it; the card is as tall as its words or, on the rail, as its picture; and there is more room over
-   * them in a menu that no longer fills the window. Each of these goes from what it was to what it will be as the names do.
+   * Changes the menu's form, and all that goes with it, so that «Help» and the account's card go straight to their new
+   * places. The groups' names go or come in a while, and all the rest at once: the button gets a line of its own under
+   * «Help», or leaves it; the card is as tall as its words or, on the rail, as its picture; and there is more room over them
+   * in a menu that no longer fills the window. Each of these goes from what it was to what it will be as the names do.
    */
   const turn = (change) => {
+    // «Help» is in its place already (atOnce).
+    if (root.hasAttribute("data-lent")) return change();
     const was = parts();
     change();
     for (const m of moves) m.cancel();
@@ -195,13 +179,13 @@ export function mountSide() {
     if (!was || !now || calm.matches) return;
     const { over } = atEnd(menu, parts);
     const base = parseFloat(getComputedStyle(now.help).marginBlockEnd);
-    const [line, under] = [was.line - now.line, was.gap - now.gap];
-    if (line || under || over !== was.over)
-      moves.push(now.help.animate([{ marginBlock: `${was.over + line}px ${base + under}px` }, { marginBlock: `${over}px ${base}px` }], MOVE));
+    const under = was.line + was.gap - now.line - now.gap;
+    if (under || over !== was.over)
+      moves.push(now.help.animate([{ marginBlock: `${was.over}px ${base + under}px` }, { marginBlock: `${over}px ${base}px` }], MOVE));
     // (Cut where the card is: on the way its words are taller than it.)
     if (was.tall !== now.tall) moves.push(now.card.animate([was, now].map(({ tall }) => ({ height: `${tall}px`, clipPath: "inset(-2px -8px)" })), MOVE));
-    // The last page's entry is still in the button's own line, and takes its press.
-    if (now.line > was.line) moves.push(button.animate(COMES, MOVE));
+    // The card is still over the button's own line.
+    if (now.line > was.line) moves.push(button.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], MOVE));
   };
 
   let timer = 0;
@@ -242,7 +226,28 @@ export function mountSide() {
     else turn(go);
     timer = setTimeout(arrive, MOVES);
   };
-  moved = settle;
+  /**
+   * For the help the menu folds, and opens again, at once: the page beside it moves already. Folded that way it is as tall
+   * as it was, as far as the window has room, so what was pressed is still under the pointer: free are, over the account's
+   * card, what its words took (--who-gives) and, over the button's own line, what the groups' names took beyond that
+   * (--names-give); --side-tall is the height it had (look.css).
+   */
+  atOnce = () => {
+    const tall = (at) => menu.getBoundingClientRect().height - at.over;
+    for (const m of moves) m.cancel();
+    moves = [];
+    rest();
+    const was = lent && parts();
+    const high = was && tall(was);
+    holdMenu();
+    for (const name of ["--who-gives", "--names-give", "--side-tall"]) menu.style.removeProperty(name);
+    put();
+    say();
+    const now = was && parts();
+    if (!now) return;
+    const over = was.gap + was.tall - now.gap - now.tall;
+    for (const [name, room] of [["--who-gives", over], ["--names-give", high - tall(now) - over], ["--side-tall", high]]) menu.style.setProperty(name, `${Math.max(0, room)}px`);
+  };
   const fold = () => {
     choose({ rail: kept.rail ? undefined : true });
     settle();

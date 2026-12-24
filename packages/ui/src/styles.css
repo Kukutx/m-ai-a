@@ -378,6 +378,23 @@
     }
   }
 }
+/* The menu folded for something beside it opened from its foot (lib/menu-foot.ts): that stays under the pointer. A window too
+   low for all takes the room over the fold button first, then the one over the card; what was pressed goes up by that, and is
+   pressed also a little under its row. */
+[data-lent] [data-slot="sidebar-footer"] > [data-sidebar="menu"]:first-child {
+  --low: max(0px, var(--menu-tall, 0px) - 100vh);
+  margin-block: max(0px, var(--names-give, 0px) - var(--low)) max(0px, var(--card-gives, 0px) - max(0px, var(--low) - var(--names-give, 0px)));
+  & > :first-child > button {
+    position: relative;
+    z-index: 1;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 100% 0 auto;
+      height: 0.75rem;
+    }
+  }
+}
 /* While the menu's edge is pulled the pointer keeps its look over the page, and no text is selected. */
 [data-pulling] {
   cursor: col-resize;

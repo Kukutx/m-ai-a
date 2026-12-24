@@ -4,7 +4,7 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { flushSync } from "react-dom"
 import { menuIcon } from "../../lib/menu-icon"
-import { footMoves } from "../../lib/menu-foot"
+import { footMoves, footStays } from "../../lib/menu-foot"
 import { keepMenu, menuFolded, watchMenuEdge } from "../../lib/menu-width"
 import { holdMenu, moveWithPage } from "../../lib/moving-menu"
 import { onlyOnce } from "../../lib/only-once"
@@ -54,6 +54,8 @@ type SidebarContextProps = {
   menuId: string
   /** m-ai-a: the name under which this browser keeps the menu's form and width, if it does. */
   kept?: string
+  /** m-ai-a: folded for something beside it, not by the person. */
+  lent: boolean
 }
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null)
@@ -130,31 +132,8 @@ function SidebarProvider({
   const [mine, setMine] = React.useState(false)
   if (!fold && mine) setMine(false)
   const open = openProp ?? (_open && (!fold || mine))
-  // m-ai-a: folded or opened for something beside it, it has its new width at once, without the slide it has under the
-  // person's hand: what came or went moves the page already, and a page that moves twice swings.
-  const beside = React.useRef(fold)
-  React.useLayoutEffect(() => {
-    const el = wrapper.current
-    if (!el || beside.current === fold) return
-    beside.current = fold
-    // As while its edge is pulled (in-data-pulling:), until its new width is worked out.
-    el.setAttribute("data-pulling", "")
-    void el.offsetWidth
-    el.removeAttribute("data-pulling")
-  }, [fold])
-  // m-ai-a: the rail is as tall as the menu it was, also where that is taller than the window: what stands beside the fold
-  // button keeps its place, and pressed again there the same button is under the pointer. What the card's words took stays
-  // free over the card (--card-gives), what the groups' names took over the fold button's own line (--names-give: SidebarFooter).
-  React.useLayoutEffect(() => {
-    const el = wrapper.current
-    const [card, fold] = [el?.querySelector("[data-sidebar=footer] [data-variant=card]"), el?.querySelector("[data-slot=sidebar-fold]")?.parentElement]
-    const [picture, words] = [card?.firstElementChild, card?.lastElementChild]
-    // (A name takes its line and a step, on the rail two steps: SidebarGroupLabel.)
-    const names = [...(el?.querySelectorAll("[data-sidebar=group-label]") ?? [])].map((name) => parseFloat(getComputedStyle(name).lineHeight) || 0)
-    const line = fold?.previousElementSibling ? fold.getBoundingClientRect().height + 1 : 0
-    el?.style.setProperty("--card-gives", `${picture && words ? Math.max(0, words.scrollHeight - picture.clientHeight) : 0}px`)
-    el?.style.setProperty("--names-give", `max(0rem, ${names.reduce((x, y) => x + y, 0) - line}px - ${names.length} * var(--spacing))`)
-  }, [open])
+  /** m-ai-a: folded for something beside it, not by the person. */
+  const lent = openProp === undefined && _open && !open
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = typeof value === "function" ? value(open) : value
@@ -209,8 +188,9 @@ function SidebarProvider({
       toggleSidebar,
       menuId,
       kept,
+      lent,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, menuId, kept]
+    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, menuId, kept, lent]
   )
 
   return (
@@ -218,6 +198,7 @@ function SidebarProvider({
       <div
         ref={setWrapper}
         data-slot="sidebar-wrapper"
+        data-lent={lent || undefined}
         style={style}
         className={cn(
           "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
@@ -372,8 +353,8 @@ function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof S
   const name = open ? kitText("Collapse the menu") : kitText("Expand the menu")
   const Icon = open ? FoldIcon : UnfoldIcon
   return (
-    // On the rail it is over what it stands beside, which keeps its place.
-    <SidebarMenuItem className="group-data-[collapsible=icon]:-order-1">
+    // Over what it stands beside, which keeps its place, where that folded the menu.
+    <SidebarMenuItem className="in-data-lent:-order-1">
       <SidebarMenuButton
         type="button"
         aria-label={name}
@@ -482,13 +463,13 @@ function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 /** Takes the foot from one form of the menu to the other (lib/menu-foot.ts), the menu held in its place meanwhile. A class: only one is told just before the page changes. */
-class FootMoves extends React.Component<{ state: string; foot: React.RefObject<HTMLDivElement | null> }> {
+class FootMoves extends React.Component<{ state: string; lent: boolean; foot: React.RefObject<HTMLDivElement | null> }> {
   moves = footMoves()
-  override getSnapshotBeforeUpdate(was: { state: string }) {
-    const { state, foot } = this.props
+  override getSnapshotBeforeUpdate(was: { state: string; lent: boolean }) {
+    const { state, lent, foot } = this.props
     if (was.state === state || !foot.current) return null
     holdMenu(foot.current.closest("[data-slot=sidebar]"))
-    return this.moves(foot.current)
+    return was.lent || lent ? footStays(foot.current, lent) : this.moves(foot.current)
   }
   override componentDidUpdate(_was: unknown, _state: unknown, go: (() => void) | null) {
     go?.()
@@ -499,7 +480,7 @@ class FootMoves extends React.Component<{ state: string; foot: React.RefObject<H
 }
 
 function SidebarFooter({ className, children, ...props }: Omit<React.ComponentProps<"div">, "ref">) {
-  const { state, isMobile } = useSidebar()
+  const { state, lent, isMobile } = useSidebar()
   const foot = React.useRef<HTMLDivElement>(null)
   return (
     // m-ai-a: after the pages; where there is room to spare it rests at the menu's foot.
@@ -507,11 +488,11 @@ function SidebarFooter({ className, children, ...props }: Omit<React.ComponentPr
       ref={foot}
       data-slot="sidebar-footer"
       data-sidebar="footer"
-      className={cn("flex shrink-0 grow flex-col justify-end gap-2 px-2 pt-1 pb-2 group-data-[collapsible=icon]:gap-[calc(--spacing(2)+var(--card-gives))] group-data-[collapsible=icon]:[&>:first-child]:mt-(--names-give)", className)}
+      className={cn("flex shrink-0 grow flex-col justify-end gap-2 px-2 pt-1 pb-2", className)}
       {...props}
     >
       {children}
-      {isMobile ? null : <FootMoves state={state} foot={foot} />}
+      {isMobile ? null : <FootMoves state={state} lent={lent} foot={foot} />}
     </div>
   )
 }

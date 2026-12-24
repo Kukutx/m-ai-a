@@ -1267,6 +1267,30 @@ export async function titlePlaces(page, { main }, act) {
   return page.evaluate(() => { window.titleWatch.on = false; return window.titleWatch.seen; });
 }
 
+/** Where a part of the menu stands in the window from before `act` until the menu has rested, in every frame drawn: each place, in order. */
+export async function placesDuring(page, selector, act) {
+  await page.evaluate((selector) => {
+    const watch = (window.placeWatch = { on: true, seen: [] });
+    const place = () => {
+      const at = document.querySelector(selector).getBoundingClientRect().top;
+      if (!watch.seen.length || Math.abs(at - watch.seen.at(-1)) > 0.75) watch.seen.push(at);
+    };
+    const run = () => {
+      if (!watch.on) return;
+      // Once the frame is drawn: what follows the menu's height is set between the layout and the paint.
+      const drawn = new MessageChannel();
+      drawn.port1.onmessage = place;
+      drawn.port2.postMessage(0);
+      requestAnimationFrame(run);
+    };
+    place();
+    run();
+  }, selector);
+  await act();
+  await page.waitForTimeout(400);
+  return page.evaluate(() => { window.placeWatch.on = false; return window.placeWatch.seen; });
+}
+
 /** The page beside a panel that starts at `from`: whether it is wider than the window, or ends under the panel, and what of it to press is past the panel's edge, but where it scrolls by itself (a table). */
 export const pageBeside = (page, main, from) =>
   page.locator(main).evaluate((el, from) => {
