@@ -31,6 +31,11 @@ const MOVE_MS = 15_000;
 const LOAD_MS = 5_000;
 const notMoved = () => new Promise((r) => setTimeout(r, MOVE_MS, false));
 
+/** The provider's staff go on in the provider's console, unless the address names a page of this one. */
+const toProvidersConsole = (who, address) => who.providerConsole === "this-sign-in" && !namesPage(address);
+/** This sign-in goes on, where it can, in another console: nothing shown over this page would be read. */
+export const goesOnElsewhere = (who, address) => toProvidersConsole(who, address) || prefersNew();
+
 /** `address`: what the person had opened when they signed in (the sign-in clears it before it ends); `who`: /me, once asked. */
 export async function signedIn(address = location.hash, who = null) {
   // Whoever was here before: their requests on the way are cancelled and what was kept for them forgotten, first.
@@ -40,7 +45,7 @@ export async function signedIn(address = location.hash, who = null) {
   // The provider's staff work in the provider's console: without a page of this one in the address, the sign-in moves
   // there. So it does for a browser that chose the new console: what the address asked is done (a sign-in). A sign-in that
   // cannot move (single sign-on, a passkey as the only second factor) goes on here.
-  const toProvider = me.providerConsole === "this-sign-in" && !namesPage(address);
+  const toProvider = toProvidersConsole(me, address);
   // Signed in from here on: the card they came from takes no more clicks while the page sees where they go on.
   const shown = [...(document.getElementById("app")?.children ?? [])];
   const still = (yes) => {

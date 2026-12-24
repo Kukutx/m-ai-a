@@ -1,6 +1,6 @@
 // Signing in with the console's own accounts: e-mail and password, forgot password, set-password links.
 // Single sign-on and admin keys stay in auth.js; every way ends in the same session token in tab storage.
-import { signInBrand, signedIn } from "./auth.js";
+import { goesOnElsewhere, signInBrand, signedIn } from "./auth.js";
 import { brandName, currentBrand, signInTexts } from "./brand.js";
 import { fetchRead } from "./busy.js";
 import { tx } from "./i18n.js";
@@ -525,12 +525,18 @@ async function continueSignIn(step, flow, { whose }) {
     typedEmail = "";
     const opened = location.hash;
     if (flow === PAGE) history.replaceState(null, "", "/admin/#/");
+    const left = step.recoveryCodesLeft;
+    // On a step of its own where the sign-in goes on elsewhere, before it does.
+    if (left !== undefined && flow === PAGE && goesOnElsewhere(who, opened)) {
+      const go = h("button", { class: "btn primary block", type: "button", text: tx("Continue"), onclick: (e) => busy(e.currentTarget, () => flow.done(opened, who)) });
+      return flow.show({ title: tx("Recovery code used") }, ...codesLeft(left), go);
+    }
     const finish = async () => {
       const moves = await flow.done(opened, who);
-      if (step.recoveryCodesLeft === undefined) return;
+      if (left === undefined) return;
       // «Sign in again» may go on to another page: a dialog opened before that move would close with it.
       if (moves) await new Promise((resolve) => window.addEventListener("hashchange", resolve, { once: true }));
-      recoveryCodeUsed(step.recoveryCodesLeft);
+      recoveryCodeUsed(left);
     };
     // Right after setting up a second factor: the recovery codes first, shown this once.
     if (step.recoveryCodes?.length) return flow.show({ title: tx("Recovery codes") }, recoveryCodesPanel(step.recoveryCodes, step.user?.email, finish, { heading: false }));
@@ -540,6 +546,11 @@ async function continueSignIn(step, flow, { whose }) {
   return setupView(step, flow);
 }
 
+const codesLeft = (left) => [
+  h("p", { text: tx("You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.", left) }),
+  left < 3 ? notice(tx("Make new recovery codes in My account before they run out."), true) : null,
+];
+
 /** Once after signing in with a recovery code: how many are left, and where to make new ones. */
 function recoveryCodeUsed(left) {
   const dlg = modal(
@@ -547,8 +558,7 @@ function recoveryCodeUsed(left) {
     h(
       "div",
       {},
-      h("p", { text: tx("You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.", left) }),
-      left < 3 ? notice(tx("Make new recovery codes in My account before they run out."), true) : null,
+      ...codesLeft(left),
       h("div", { class: "row end" }, h("button", { class: "btn primary", type: "button", text: tx("My account"), onclick: () => (dlg.close(), (location.hash = "#/account")) })),
     ),
   );

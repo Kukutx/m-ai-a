@@ -264,10 +264,11 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     const secret = ((await page.locator("code").first().textContent()) ?? "").replace(/\s/g, "");
     await page.getByLabel("Enter the 6-digit code it shows").fill(new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret) }).generate());
     await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    const codes = await page.getByRole("list", { name: "Recovery codes" }).getByRole("listitem").allTextContents();
     await page.getByText("I have saved them").click();
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("button", { name: /Olga Neri/ }).first()).toBeVisible();
-    return { email, secret };
+    return { email, secret, codes };
   };
   const signOut = async (page) => {
     await page.getByRole("button", { name: /Olga Neri/ }).first().click();
@@ -404,6 +405,25 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(customers(page)).toBeVisible();
     // One session, not two: the classic console's went with the move.
     expect(await withTestDatabase((sql) => sql`SELECT carrier FROM console_sessions s JOIN console_users u ON u.id = s.user_id WHERE u.email = ${op.email}`, platform.database)).toEqual([{ carrier: "cookie" }]);
+  });
+
+  test("an operator who signs in to the classic console with a recovery code reads how many are left before going on to the customers", async ({ page, request }) => {
+    const op = await operator(page, request);
+    await signOut(page);
+    await expect(signInField(page)).toBeVisible();
+    await page.goto("/admin/");
+    await page.getByLabel(/e-?mail/i).first().fill(op.email);
+    await page.locator('input[type="password"]').first().fill(PW);
+    await page.getByRole("button", { name: "Sign in", exact: true }).first().click();
+    await page.getByRole("button", { name: "Use a recovery code" }).click();
+    await page.locator('input[name="recovery"]').fill(op.codes[0]);
+    await page.getByRole("button", { name: "Verify and sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Recovery code used", level: 1 })).toBeFocused();
+    await expect(page.getByText(`Recovery codes left: ${op.codes.length - 1}.`)).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/admin/");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(customers(page)).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
   test("with a page of the classic console in the address the operator stays there, and its menu leads to the customers", async ({ page, request }) => {
