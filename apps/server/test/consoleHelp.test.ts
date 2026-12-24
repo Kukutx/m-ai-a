@@ -311,6 +311,14 @@ describe("the help assistant's answer", () => {
       expect(near, text).toMatchObject({ answer: null, reason: "not_in_guide", found: "near" });
       expect(near.more.length, text).toBeGreaterThan(0);
     }
+    // A text that is the guide's, without its line: where the steps are found for sure they win; where not, it is the answer.
+    const its = "In **Widget** premi **Modifica** sulla riga della chat, in **Aspetto** scegli il **Colore principale**, guarda l'**Anteprima** e premi **Salva**.";
+    const surely = await say(its, "Come cambio il colore?", "widgets");
+    expect(surely).toMatchObject({ answer: null, reason: "not_in_guide", found: "answer" });
+    expect(surely.more[0]!.id).toBe(partOfTask("colors", "it"));
+    const unsure = await say(its, "Come cambio il colore?", "settings");
+    expect(unsure).toMatchObject({ answer: its, reason: null });
+    expect(unsure.sources.map((p) => p.id)).toContain(partOfTask("colors", "it"));
   });
 
   it("says what kept a written answer from coming, with what the guide says all the same", async () => {

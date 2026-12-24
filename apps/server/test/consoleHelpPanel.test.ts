@@ -214,6 +214,8 @@ describe("the conversation in the Help panel", () => {
     const ask = await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent");
     expect(ask.body).toMatchObject({ question: "How do I answer a request?", history: [], pageId: "inbox" });
     expect($(".help-start")!.hidden).toBe(true);
+    // Of no list: no way back to one.
+    expect($(".help-back")).toBeNull();
   });
 
   it("goes on with the turns before, kept while the panel is closed and from page to page, until «New question»", async () => {

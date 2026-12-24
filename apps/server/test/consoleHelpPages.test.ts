@@ -176,7 +176,8 @@ describe("«How to», as the help knows it", () => {
       expect(offered.length).toBeGreaterThan(5);
       expect(listed.length).toBeGreaterThan(1);
       for (const s of guide.sections[lang]) for (const name of listed) expect(s.content.includes(`**${name}**`), `${s.id}: ${name}`).toBe(false);
-      expect(howTo(lang).some(({ content }) => offered.some((name) => content.includes(`**${name}**`)))).toBe(true);
+      // Where a source is added, the type to choose is one of those.
+      for (const key of ["website", "file"]) expect(offered.some((name) => howTo(lang).find((x) => x.key === key)!.content.includes(`**${name}**`)), `${lang} ${key}`).toBe(true);
     }
   });
 

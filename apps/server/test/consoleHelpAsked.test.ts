@@ -77,6 +77,8 @@ describe("questions as people ask them, without a model", () => {
     // With one of the console's things in it, in words the help has not, or as the next question of a conversation: only that nothing was found.
     for (const q of ["domani piove sul sito?", "xyzzy qwrtz plugh"]) expect(ask([q, "overview", "admin", ""]), q).toMatchObject({ fit: "none", elsewhere: false });
     expect(elsewhere("e domani piove?", "it", { before: "come cambio i colori della chat?" })).toBe(false);
+    // The lists are of a customer's console: of the provider's own they say nothing.
+    expect(elsewhere("domani piove?", "it", { who: { can: () => true, provider: true } })).toBe(false);
   });
 
   it("of what the person's role does not do, name what it is and who does it", () => {

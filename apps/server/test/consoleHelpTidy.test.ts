@@ -43,7 +43,8 @@ describe("the parts an answer names", () => {
     // A name none of them has, or too few words to tell: on none either.
     expect(restsOn("Premi **Aggiungi fonte**, scegli **Sito web**, incolla l'indirizzo del sito e poi premi **Stampa**.", PARTS)).toEqual([]);
     expect(restsOn("Premi **Aggiungi fonte**.", PARTS)).toEqual([]);
-    // What the parts do not say rests on none of them.
+    // What the parts do not say rests on none of them, even with a name of theirs in it.
+    expect(restsOn("Premi **Aggiungi fonte** e porta al responsabile il modulo firmato, la fotocopia del documento e la ricevuta del pagamento.", PARTS)).toEqual([]);
     expect(restsOn("Il treno per la montagna parte dal binario tre alle nove, con cambio a metà strada.", PARTS)).toEqual([]);
   });
 
