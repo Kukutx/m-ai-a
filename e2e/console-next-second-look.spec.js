@@ -218,7 +218,8 @@ test.describe("on a phone", () => {
       });
 
   // The greeting changes with the hour: a long first name is wider than the page at any of them. The two buttons are there
-  // whatever this database holds: a visitor waits for a person, and no widget is on a site yet.
+  // whatever this database holds: a visitor waits for a person, and no widget is on a site yet. So is the longest line of what
+  // needs attention, whose last word has an icon beside it: nobody is told of new requests.
   test("a greeting with a long name and the buttons under it are no wider than the page, 320 px wide with the text at 200 %", async ({ page }) => {
     const name = "Wolfeschlegelsteinhausen";
     await page.route("**/v1/admin/me", async (route) => {
@@ -230,7 +231,7 @@ test.describe("on a phone", () => {
       const res = await route.fetch();
       if (!res.ok()) return route.fulfill({ response: res });
       const overview = await res.json();
-      await route.fulfill({ response: res, json: { ...overview, attention: { ...overview.attention, waitingHandoffs: 2 } } });
+      await route.fulfill({ response: res, json: { ...overview, attention: { ...overview.attention, waitingHandoffs: 2, nobodyAlerted: true } } });
     });
     await page.route("**/v1/admin/widgets", async (route) => {
       const res = await route.fetch();
@@ -241,7 +242,7 @@ test.describe("on a phone", () => {
     await expect(greeting).toBeVisible();
     const box = await greeting.boundingBox();
     expect(box.x + box.width).toBeLessThanOrEqual(320);
-    for (const name of ["Go to the requests", "Quick setup"]) await expect(page.getByRole("link", { name })).toBeVisible();
+    for (const name of ["Go to the requests", "Quick setup", "nobody gets alerts of new requests"]) await expect(page.getByRole("link", { name })).toBeVisible();
     expect(await tooWide(page)).toEqual([]);
   });
 
