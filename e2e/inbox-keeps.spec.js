@@ -77,6 +77,16 @@ const slow = (page, path, ms, method = "GET") =>
     if (r.request().method() === method) await new Promise((go) => setTimeout(go, ms));
     await r.fallback().catch(() => {});
   });
+/** The answers of `path` held until the function it gives is called: for what must be looked at while a page is read. */
+async function hold(page, path) {
+  let go;
+  const until = new Promise((resolve) => (go = resolve));
+  await page.route(path, async (r) => {
+    await until;
+    await r.fallback().catch(() => {});
+  });
+  return go;
+}
 /** The page on screen, to tell it from one drawn in its place. */
 const mark = (page) => page.evaluate((here) => void (window.__was = document.querySelector(here)), HERE);
 const same = (page) => page.evaluate(() => window.__was.isConnected);
@@ -346,13 +356,18 @@ test("a colleague's change to the request being left says nothing and starts not
   await signInAs(page, "agent", { lang: "it" });
   const [a, b] = [await add("Richiesta prima", 30), await add("Richiesta seconda", 29)];
   await open(page, a);
-  await slow(page, `**/v1/admin/conversations/${b}/messages*`, 6000);
-  await at(page, `.ib-item[data-id="${b}"] .ib-open`).click();
-  await expect(page.locator("section.page.pending")).toHaveCount(1);
-  await page.evaluate(() => void (window.__was = document.querySelector("section.page.pending")));
-  await heard(page, a, () => taken(page, a));
-  // As it is now, not once the other shows.
-  expect([await at(page, ".ib-head h2").textContent(), await notice(page).count()]).toEqual(["Richiesta prima", 0]);
+  // Shown only once the first was looked at, however long the console takes to hear of the change.
+  const go = await hold(page, `**/v1/admin/conversations/${b}/messages*`);
+  try {
+    await at(page, `.ib-item[data-id="${b}"] .ib-open`).click();
+    await expect(page.locator("section.page.pending")).toHaveCount(1);
+    await page.evaluate(() => void (window.__was = document.querySelector("section.page.pending")));
+    await heard(page, a, () => taken(page, a));
+    // As it is now, not once the other shows.
+    expect([await at(page, ".ib-head h2").textContent(), await notice(page).count()]).toEqual(["Richiesta prima", 0]);
+  } finally {
+    go();
+  }
   await expect(at(page, ".ib-head h2")).toHaveText("Richiesta seconda", { timeout: 15_000 });
   expect(await same(page)).toBe(true);
 });

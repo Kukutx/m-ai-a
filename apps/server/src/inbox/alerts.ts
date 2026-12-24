@@ -3,8 +3,13 @@
  * request a person handles, on each computer where that person turned alerts on, also while the console is closed
  * (Web Push through the browser's own push service). Off until a person turns them on, per computer.
  *
- * What an alert says: «New request» or «New message in a request» and the site's or channel's name, never a visitor's
- * words (a notification can show on a locked or shared screen), and which request it opens. The words travel encrypted
+ * Among colleagues: a request passed to a person (`passed`), and to those who may answer it when that person has
+ * not opened it in the reminder time (`unopened`); one that left the person who had it, moved or taken over by somebody
+ * else (`taken`); a note that names a colleague (`mention`).
+ *
+ * What an alert says: what happened («New request», «New message in a request»), the request's number and the site's or
+ * channel's name, never a visitor's or a colleague's words (a notification can show on a locked or shared screen), and
+ * which request it opens. The words travel encrypted
  * to the browser (RFC 8291): the push service sees when an alert goes to which computer, its size and an opaque tag
  * per request and computer, never the words or the request.
  *
@@ -19,7 +24,7 @@ import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
-import { assignmentOf, INBOX_WAITING, type ConversationRow } from "../db/store.js";
+import { assignmentOf, INBOX_WAITING, requestColumns, type ConversationRow, type RequestColumns } from "../db/store.js";
 import { enqueueJob, held, NotThisServer, type JobRow } from "../knowledge/jobs.js";
 import { guardedFetch } from "../knowledge/safeFetch.js";
 import { retryAfterMs } from "../channels/adapters/http.js";
@@ -30,7 +35,8 @@ import { isoOrNull } from "../lib/time.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
-export type AlertKind = "request" | "message";
+const KINDS = ["request", "message", "passed", "unopened", "taken", "mention"] as const;
+export type AlertKind = (typeof KINDS)[number];
 
 export interface AlertConversation {
   id: string;
@@ -75,8 +81,9 @@ export const alertedOf = (sql: Tx): Fragment =>
  * assignment as queued): taken, handed back again or closed before it goes, it is not sent. `except`: the person who
  * handed it back. A message's alert names when the message was written (`messageAt`): a person whose console has shown
  * it to them by the time the alert goes is not told (their read position, inbox/reminders.ts), and which message it is
- * (`messageId`), as the inbox's stream names it to the console (AlertPayload.event). Nothing is queued for an
- * organization where nobody turned alerts on. Never throws: an alert that cannot be queued must not fail the visitor's
+ * (`messageId`), as the inbox's stream names it to the console (AlertPayload.event). `to`: who had the request (`taken`);
+ * `from`: who passed it (`unopened`); `noteId`: the note (`mention`). `afterSeconds`: when it is due, not now. Nothing is
+ * queued for an organization where nobody turned alerts on. Never throws: an alert that cannot be queued must not fail the visitor's
  * request.
  */
 export async function queueOperatorAlert(
@@ -84,12 +91,13 @@ export async function queueOperatorAlert(
   conv: Pick<AlertConversation, "id" | "tenant_id">,
   kind: AlertKind,
   log: Pick<Logger, "warn">,
-  extra: { entry?: string; except?: string; messageAt?: string; messageId?: string } = {},
+  extra: { entry?: string; except?: string; messageAt?: string; messageId?: string; to?: string; from?: string; noteId?: string } = {},
+  afterSeconds = 0,
 ): Promise<void> {
   try {
     const [any] = await sql`SELECT 1 FROM operator_push_devices WHERE tenant_id = ${conv.tenant_id} LIMIT 1`;
     if (!any) return;
-    await enqueueJob(sql as Sql, conv.tenant_id, "operator_alert", { kind, conversationId: conv.id, at: new Date().toISOString(), ...extra });
+    await enqueueJob(sql as Sql, conv.tenant_id, "operator_alert", { kind, conversationId: conv.id, at: new Date(Date.now() + afterSeconds * 1000).toISOString(), ...extra }, { afterSeconds });
   } catch (err) {
     log.warn({ err }, "operator alert not queued");
   }
@@ -305,14 +313,17 @@ export function usableKeys(keys: BrowserSubscription["keys"]): boolean {
   }
 }
 
-/** What a notification shows, in the console's three languages: the title by kind (`waiting`: a reminder's, for a request that came long ago); the site's name is the body. */
+/** What a notification shows, in the console's three languages: the title by kind (`waiting`: a reminder's, for a request that came long ago); the request's number and the site's name are the body. */
 const WORDS = {
-  en: { request: "New request", waiting: "Request still waiting", message: "New message in a request", test: "Test notification", testBody: "Alerts reach this device." },
-  it: { request: "Nuova richiesta", waiting: "Richiesta ancora in attesa", message: "Nuovo messaggio in una richiesta", test: "Notifica di prova", testBody: "Gli avvisi arrivano su questo dispositivo." },
-  zh: { request: "新的请求", waiting: "请求仍在等待", message: "请求中有新消息", test: "测试通知", testBody: "提醒会显示在这台设备上。" },
+  en: { request: "New request", waiting: "Request still waiting", message: "New message in a request", passed: "A colleague passed you a request", unopened: "A request passed to a colleague is not open yet", taken: "A request is no longer assigned to you", mention: "A colleague mentioned you in a note", test: "Test notification", testBody: "Alerts reach this device." },
+  it: { request: "Nuova richiesta", waiting: "Richiesta ancora in attesa", message: "Nuovo messaggio in una richiesta", passed: "Un collega ti ha passato una richiesta", unopened: "Una richiesta passata a un collega non è ancora stata aperta", taken: "Una richiesta non è più in carico a te", mention: "Un collega ti ha menzionato in una nota", test: "Notifica di prova", testBody: "Gli avvisi arrivano su questo dispositivo." },
+  zh: { request: "新的请求", waiting: "请求仍在等待", message: "请求中有新消息", passed: "同事把一个请求转给了你", unopened: "转给同事的请求尚未打开", taken: "一个请求不再由你处理", mention: "同事在备注中提到了你", test: "测试通知", testBody: "提醒会显示在这台设备上。" },
 } as const;
 export type AlertLanguage = keyof typeof WORDS;
 export const alertLanguage = (lang: string | null | undefined): AlertLanguage => (lang && lang in WORDS ? (lang as AlertLanguage) : "en");
+
+/** A request's number as each language writes it. */
+const NUMBER: Record<AlertLanguage, (n: number) => string> = { en: (n) => `#${n}`, it: (n) => `n. ${n}`, zh: (n) => `#${n}` };
 
 /** The notification an alert carries (the payload the browser's worker shows), with no visitor text. */
 export interface AlertPayload {
@@ -323,7 +334,7 @@ export interface AlertPayload {
   /** The request it opens; empty for a test. */
   conversationId: string;
   /** The Inbox view it opens in. */
-  view: "waiting" | "mine";
+  view: "waiting" | "mine" | "active";
   /**
    * What it is about, as the console's open tabs name it too (static/admin/lib/waiting.js): still on screen, it is
    * replaced without a second sound. Absent for a test, and for an alert queued before 1.0.56.
@@ -343,10 +354,12 @@ export const stillWaiting = (language: AlertLanguage): string => WORDS[language]
 export const requestEvent = (c: { id: string; team_id?: string | null; handoff_notified_at?: Date | null }, assignment: string): string =>
   `request:${c.id}:${c.team_id ?? ""}:${assignment}:${isoOrNull(c.handoff_notified_at ?? null) ?? ""}`;
 
-export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, site: string, conversationId = "", event?: string): AlertPayload {
+export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, site: string, conversationId = "", event?: string, number?: number | null, held = false): AlertPayload {
   const w = WORDS[language];
   if (kind === "test") return { v: 1, kind, title: w.test, body: w.testBody, conversationId: "", view: "waiting" };
-  return { v: 1, kind, title: w[kind], body: site, conversationId, view: kind === "message" ? "mine" : "waiting", ...(event ? { event } : {}) };
+  const body = number ? `${NUMBER[language](number)} · ${site}` : site;
+  const view = kind === "message" || kind === "passed" ? "mine" : held ? "active" : "waiting";
+  return { v: 1, kind, title: w[kind], body, conversationId, view, ...(event ? { event } : {}) };
 }
 
 /** What the push service answered: its status, with how long it asks to be left alone (Retry-After) when it does. */
@@ -764,27 +777,40 @@ async function notToldSince(sql: Sql, job: AlertJob, devices: (DeviceRow & { use
   return devices.filter((d) => !told.has(d.id));
 }
 
+/** The people note `noteId` names who may answer the request now; nobody once the note is deleted. */
+const mentionedIn = async (sql: Tx, conv: AlertConversation, noteId: string): Promise<string[]> => {
+  const named = await sql<{ user_id: string }[]>`
+    SELECT m.user_id FROM note_mentions m JOIN conversation_notes n ON n.tenant_id = m.tenant_id AND n.id = m.note_id
+    WHERE n.tenant_id = ${conv.tenant_id} AND n.conversation_id = ${conv.id} AND n.id = ${noteId}`;
+  const may = named.length ? new Set(await eligibleUsers(sql, conv)) : new Set<string>();
+  return named.map((r) => r.user_id).filter((id) => may.has(id));
+};
+
 /**
  * The `operator_alert` job: checks again that the alert still holds (a request still in the Inbox's waiting list, as it
- * was queued; a request still handled by a person), finds who gets it and sends it to their computers, at most once to
+ * was queued; a request still handled by a person; one passed still with that person, and for `unopened` not yet opened;
+ * one that left somebody still not theirs; a note not deleted), finds who gets it and sends it to their computers, at most once to
  * each (pushToDevices). It fails when the database did not answer, and is left to another server when this one cannot
  * read the key pair. Too old by then, it is given up, saying so; tried again, it passes over the computers a newer alert
  * of the same request told meanwhile.
  */
 export async function deliverOperatorAlert(deps: AlertDeps, job: AlertJob): Promise<number> {
   const { sql } = deps;
-  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string; messageAt?: string; messageId?: string };
-  if ((p.kind !== "request" && p.kind !== "message") || !p.conversationId) return 0;
-  type Row = AlertConversation & Pick<ConversationRow, "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "handoff_notified_at" | "assignment_rev"> & { waiting: boolean; site: string };
+  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string; messageAt?: string; messageId?: string; to?: string; from?: string; noteId?: string };
+  if (!p.kind || !KINDS.includes(p.kind) || !p.conversationId) return 0;
+  type Row = AlertConversation & RequestColumns & Pick<ConversationRow, "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "handoff_notified_at" | "assignment_rev"> & { waiting: boolean; site: string };
   /** The conversation now, while the alert still holds; and the computers that may get it now. */
   const holding = async (): Promise<Row | null> => {
     const [conv] = await sql<Row[]>`
       SELECT c.*, w.name AS site FROM (
         SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, handoff_notified_at, assignment_rev,
-          (${sql.unsafe(INBOX_WAITING)}) AS waiting FROM conversations
+          (${sql.unsafe(INBOX_WAITING)}) AS waiting, ${sql.unsafe(requestColumns("conversations"))} FROM conversations
         WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId!}
       ) c JOIN widgets w ON w.id = c.widget_id`;
     if (!conv) return null;
+    if ((p.kind === "passed" || p.kind === "unopened") && (conv.mode !== "human" || assignmentOf(conv as never) !== p.entry)) return null;
+    if (p.kind === "unopened" && (!conv.passed || conv.passed.opened)) return null;
+    if (p.kind === "taken" && (!p.to || conv.assignee_id === p.to)) return null;
     if (p.kind === "request" && (!conv.waiting || (p.entry !== undefined && assignmentOf(conv as never) !== p.entry))) return null;
     if (p.kind === "message" && conv.mode !== "human") return null;
     return conv;
@@ -799,8 +825,17 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: AlertJob): Prom
     const seen = new Set(read.map((r) => r.user_id));
     return users.filter((u) => !seen.has(u));
   };
+  const recipients = async (conv: Row): Promise<string[]> => {
+    if (p.kind === "taken") return eligibleUsers(sql, conv, { user: p.to! });
+    if (p.kind === "mention") return mentionedIn(sql, conv, p.noteId ?? "");
+    if (p.kind !== "unopened") return alertRecipients(sql, conv);
+    // As if it waited: those who may take it, and whoever passed it on; not the person who has it, told when it came.
+    const others = await alertRecipients(sql, { ...conv, mode: "assistant" });
+    const sender = p.from ? await eligibleUsers(sql, conv, { user: p.from }) : [];
+    return [...new Set([...others, ...sender])].filter((u) => u !== conv.assignee_id);
+  };
   const reachable = async (conv: Row) =>
-    meantFor(job, await liveDevices(sql, conv.tenant_id, await notRead((await alertRecipients(sql, conv)).filter((u) => u !== p.except)), deps.cfg.CONSOLE_IDLE_MINUTES));
+    meantFor(job, await liveDevices(sql, conv.tenant_id, await notRead((await recipients(conv)).filter((u) => u !== p.except)), deps.cfg.CONSOLE_IDLE_MINUTES));
   const conv = await holding();
   if (!conv) return 0;
   let devices = await reachable(conv);
@@ -826,8 +861,12 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: AlertJob): Prom
     return new Set(now ? (await reachable(now)).map((d) => d.id) : []);
   };
   try {
-    const event = p.kind === "request" ? requestEvent(conv, assignmentOf(conv as never)) : p.messageId && `message:${p.messageId}`;
-    return await pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id, event), still, job);
+    const event =
+      p.kind === "request" ? requestEvent(conv, assignmentOf(conv as never))
+      : p.kind === "message" ? p.messageId && `message:${p.messageId}`
+      : p.kind === "mention" ? `mention:${p.noteId}`
+      : `${p.kind}:${conv.id}:${assignmentOf(conv as never)}`;
+    return await pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id, event, conv.request_number, conv.mode === "human"), still, job);
   } catch (err) {
     // Some were not told: the visitor's next message alerts them.
     for (const d of devices) lastMessageAlert.delete(`${d.id}:${conv.id}`);

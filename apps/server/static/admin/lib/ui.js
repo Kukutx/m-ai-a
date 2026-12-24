@@ -1205,6 +1205,8 @@ document.addEventListener(
   true,
 );
 
+/** Asks the question of a form that has one of its own (guardUnsaved `losing`): resolves true to lose what it holds. */
+const losings = new WeakMap();
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
  * language, signing out, closing the tab. Returns a function to call once the form is saved.
@@ -1215,8 +1217,10 @@ document.addEventListener(
  * A field that only drives a one-off action (a test's recipient) carries `data-unsaved="ignore"`: typing in it is no change.
  * A form whose text waits where it was written (a reply in its request) names it in `data-kept`: while lib/drafts.js has
  * it, only what ends the tab's memory asks about it.
+ * `losing`: what the question says where nothing is being edited but a text would be lost: { ask, act, stay }.
  */
-export function guardUnsaved(form) {
+export function guardUnsaved(form, losing = null) {
+  if (losing) losings.set(form, () => confirmAction(losing.ask, losing.act, { cancelLabel: losing.stay }));
   if (!touched.has(form)) {
     touched.set(form, new Set());
     remember(form, form, "all");
@@ -1438,8 +1442,9 @@ export async function mayLeave(within = document, { end = false } = {}) {
   if (!during) return false;
   const dirty = dirtyForms(within).filter((f) => !isKept(f));
   if (dirty.length && during !== "leave") {
-    const button = dirty.length === 1 ? saveButtonOf(dirty[0]) : null;
-    const choice = await leaveChoice(!!button);
+    const lose = dirty.length === 1 ? losings.get(dirty[0]) : null;
+    const button = dirty.length === 1 && !lose ? saveButtonOf(dirty[0]) : null;
+    const choice = lose ? (await lose()) && "leave" : await leaveChoice(!!button);
     if (!choice) return false;
     if (choice === "save" && !(await saveBeforeLeaving(dirty[0], button))) return false;
   }
@@ -1696,12 +1701,13 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
  * blocks the page and cannot be styled or translated). Resolves true only when the action button
  * is pressed; Cancel, Escape, Close and leaving the page resolve false. Cancel has the focus, so Enter does not act.
  * `details` (elements) go under the message. `message`: a text, or ask(template, …values) when values fill it.
+ * `advised: false`: what is asked is possible, not what one usually wants (taking a colleague's request): Cancel is the main button.
  */
-export function confirmAction(message, actionLabel, { danger = true, details = null, cancelLabel = tx("Cancel") } = {}) {
+export function confirmAction(message, actionLabel, { danger = true, details = null, cancelLabel = tx("Cancel"), advised = true } = {}) {
   return new Promise((resolve) => {
     let ok = false;
-    const cancel = h("button", { class: "btn", type: "button", text: cancelLabel, onclick: () => dlg.close() });
-    const act = h("button", { class: `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
+    const cancel = h("button", { class: advised ? "btn" : "btn primary", type: "button", text: cancelLabel, onclick: () => dlg.close() });
+    const act = h("button", { class: !advised ? "btn" : `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
     const id = `dlg-msg-${++dialogMessages}`;
     // The question is the title, what follows from it the line under it (docs/console-texts.md, rule 9). A message
     // with values comes from ask(), split before they were filled in.
@@ -2121,12 +2127,13 @@ export function helpLine(line, more, cls = "muted small", id = undefined) {
 /**
  * The buttons at the foot of a dialog's form: «Cancel» (it closes the dialog, asking first about unsaved changes)
  * and the primary button, bottom-right. `msg`: the element where the form writes what Save answers; it stands above them,
- * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer).
+ * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer). `saves`: false for
+ * a form that sends something and saves no change: no «Unsaved changes» beside its buttons.
  */
-export function formActions(primary, { msg = null } = {}) {
+export function formActions(primary, { msg = null, saves = true } = {}) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
   // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
-  const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
+  const unsaved = saves ? h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") }) : null;
   if (msg) formAnswer(msg, ".form-actions");
   return keepClear(h("div", { class: "row end form-actions" }, msg, unsaved, cancel, primary));
 }

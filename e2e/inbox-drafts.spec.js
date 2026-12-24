@@ -115,6 +115,29 @@ test("a reply begun waits in its request: another one opens without a question a
   expect(await sent(b)).toEqual([]);
 });
 
+test("on a request in charge «Bozza» stands in the place of «Tu», and beside a colleague's name", async ({ page, request }) => {
+  const me = await signInAs(page, "agent", { lang: "it" });
+  const other = (await api(request)("POST", "/users", { email: `bozze-${Date.now()}@example.com`, name: "Zenobia Example", role: "agent" })).id;
+  try {
+    const inCharge = (user, name) => ({ mode: "human", assignee_id: user, assignee_name: name, assigned_at: new Date(Date.now() - 60_000) });
+    const [mine, theirs, last] = [await add("Richiesta mia", 30, inCharge(me, "Agent")), await add("Richiesta sua", 29, inCharge(other, "Zenobia")), await add("Richiesta terza", 28, inCharge(me, "Agent"))];
+    const chip = (cid) => row(page, cid).locator(".ib-by");
+    await open(page, mine, "active");
+    await expect(chip(mine)).toHaveText("Tu");
+    await box(page).fill("Buongiorno");
+    await choose(page, theirs, "Richiesta sua");
+    await expect(mark(page, mine)).toHaveText("Bozza");
+    await expect(chip(mine)).toHaveCount(0);
+    await box(page).fill("Per la collega");
+    await choose(page, last, "Richiesta terza");
+    await expect(mark(page, theirs)).toHaveText("Bozza");
+    await expect(chip(theirs)).toHaveText("Zenobia");
+  } finally {
+    await page.goto("about:blank");
+    await api(request)("DELETE", `/users/${other}`);
+  }
+});
+
 test("written while the next request is still being read: the text is the first one's, never the other's", async ({ page }) => {
   await signInAs(page, "agent", { lang: "it" });
   const [a, b] = [await add("Richiesta prima", 30), await add("Richiesta seconda", 29)];

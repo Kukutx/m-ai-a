@@ -212,9 +212,9 @@ test("what a colleague changes while one writes is said over the messages: the h
     const shown = await open(page, cid);
     await shown.locator(".ib-input").fill("Sto scrivendo");
     await watch(page, PLACES);
-    await change(cid, { mode: "human", assignee_name: "Collega", assigned_at: new Date() });
+    await change(cid, { mode: "human", assignee_id: made.colleague, assignee_name: "Collega", assigned_at: new Date() });
     const notice = shown.locator(".ib-stale");
-    await expect(notice, `${size.width}`).toContainText("Nel frattempo questa conversazione è cambiata", { timeout: 20_000 });
+    await expect(notice, `${size.width}`).toContainText(/Nel frattempo Collega( \S\.)? ha preso in carico la richiesta\./, { timeout: 20_000 });
     await expect(notice).toBeInViewport({ ratio: 1 });
     await page.waitForTimeout(300);
     const was = await seen(page);
@@ -310,7 +310,7 @@ for (const [size, name] of [
     expect(Math.abs((await at()) - y), "after «Prendi in carico»").toBeLessThanOrEqual(1);
     // A colleague's change, with nobody writing: the page is drawn again where it was read.
     await page.evaluate(() => document.activeElement.blur());
-    await change(cid, { assignee_id: null, assignee_name: "Collega", assigned_at: new Date(Date.now() + 1000) });
+    await change(cid, { assignee_id: made.colleague, assignee_name: "Collega", assigned_at: new Date(Date.now() + 1000) });
     await expect(shown.locator(".ib-head-wait")).toContainText("Collega", { timeout: 20_000 });
     await expect(more).toHaveText("2 nuovi messaggi ↓");
     expect(Math.abs((await at()) - y), "after a colleague's change").toBeLessThanOrEqual(1);
@@ -398,7 +398,7 @@ test("a row is as tall as what it says, with no empty line in it or under it, an
   for (const at of ["gaps", "channel", "ends"]) expect(Math.max(...before[at]) - Math.min(...before[at]), `${at}: ${before[at]}`).toBeLessThanOrEqual(1);
   await watch(page, { next: { at: `.ib-item[data-id="${ids[1]}"]` }, last: { at: `.ib-item[data-id="${ids[3]}"]` } });
   await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
-  await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Agent");
+  await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Tu");
   await page.waitForTimeout(300);
   const was = await seen(page);
   expect([was.next.length, was.last.length], JSON.stringify(was)).toEqual([1, 1]);

@@ -65,6 +65,12 @@ const mayPass = (err: unknown): boolean => {
 export const held = (sql: Sql, job: Pick<JobRow, "id" | "attempts">) =>
   sql`id = ${job.id} AND attempts = ${job.attempts} AND status IN ('running', 'queued')`;
 
+/**
+ * SQL: what a job that ended keeps of its payload. A webhook delivery loses its body: it holds what people
+ * wrote, and nothing sends it any more, while its row stays 30 days for the list of deliveries.
+ */
+const endedPayload = (sql: Sql) => sql`CASE WHEN type = 'deliver_webhook' THEN payload - 'body' ELSE payload END`;
+
 /** Queues a job, to run now or `afterSeconds` from now (run_after). */
 export async function enqueueJob(
   sql: Sql | import("postgres").TransactionSql<{}>,
@@ -138,6 +144,7 @@ export class JobWorker {
     const last = () => this.sql`attempts - CASE WHEN jsonb_typeof(payload->'putBack') = 'number' THEN (payload->>'putBack')::int ELSE 0 END >= coalesce((${this.sql.json(MAX_ATTEMPTS)}::jsonb ->> type)::int, 3)`;
     const reset = await this.sql<(JobRow & { status: string })[]>`
       UPDATE jobs SET status = CASE WHEN ${last()} THEN 'failed' ELSE 'queued' END,
+        payload = CASE WHEN ${last()} THEN ${endedPayload(this.sql)} ELSE payload END,
         last_error = CASE WHEN ${last()} THEN ${STOPPED_ERROR} ELSE last_error END, locked_at = NULL, locked_by = NULL, updated_at = now()
       WHERE status = 'running' AND locked_at < now() - ${STALE_AFTER}::interval
       RETURNING id, tenant_id, type, payload, attempts, status`;
@@ -179,7 +186,7 @@ export class JobWorker {
     }
     const at = Date.now();
     if (!failed) {
-      await this.save(job, () => this.sql`UPDATE jobs SET status = 'succeeded', last_error = NULL, updated_at = now() WHERE ${held(this.sql, job)}`);
+      await this.save(job, () => this.sql`UPDATE jobs SET status = 'succeeded', payload = ${endedPayload(this.sql)}, last_error = NULL, updated_at = now() WHERE ${held(this.sql, job)}`);
       return true;
     }
     // No NUL: PostgreSQL's text takes none.
@@ -199,7 +206,7 @@ export class JobWorker {
     // Its next attempt waits from the failure: one saved only once the database answers again may start at once.
     const wait = Math.min(3600, 15 * 2 ** attempt);
     await this.save(job, () => this.sql`
-      UPDATE jobs SET status = ${final ? "failed" : "queued"}, last_error = ${message}, locked_at = NULL,
+      UPDATE jobs SET status = ${final ? "failed" : "queued"}, payload = ${final ? endedPayload(this.sql) : this.sql`payload`}, last_error = ${message}, locked_at = NULL,
         run_after = now() + make_interval(secs => ${Math.max(0, wait - Math.round((Date.now() - at) / 1000))}), updated_at = now()
       WHERE ${held(this.sql, job)}`);
     return true;

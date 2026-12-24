@@ -1,5 +1,5 @@
 /** Live agent inbox: take over a handed-off chat, reply in real time, hand back. */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
@@ -327,6 +327,58 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     // Another person, in plain words.
     const busy = await json(req("POST", `/v1/admin/conversations/${c}/assign`, { token: luca.token, body: {} }), 409);
     expect(busy.error.message).toBe("Giulia B. is already handling this conversation");
+  });
+
+  it("drafts an answer to the visitor's question right after a take-over: the greeting it sends answers nothing", async () => {
+    const signIn = async (email: string, name: string) => {
+      const user = await createUser(sql, tenantId, { email, name, role: "agent" });
+      return (await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null }))!.token;
+    };
+    const elena = await signIn("elena@shop.example", "Elena");
+    const marco = await signIn("marco@shop.example", "Marco");
+    const c = await fresh("Where is my parcel?");
+    const at = `/v1/admin/conversations/${c}`;
+    const last = async () => (await sql<{ author_name: string | null; content: string }[]>`SELECT author_name, content FROM messages WHERE conversation_id = ${c} ORDER BY created_at DESC, id DESC LIMIT 1`)[0]!;
+    const draft = (query = "", status = 200) => json(req("POST", `${at}/draft${query}`, { token: elena }), status);
+    const asked = () => model.requests.findLast((r) => r.system.includes("You draft a reply"))!;
+
+    await admin("PUT", "/saved-replies/greeting", { enabled: true });
+    onTestFinished(async () => void (await admin("PUT", "/saved-replies/greeting", { enabled: false })));
+    await json(req("POST", `/v1/conversations/${c}/handoff`, { token, body: {} }), 200);
+    await json(req("POST", `${at}/assign`, { token: elena, body: {} }), 200);
+    const hello = await last();
+    expect(hello.author_name, "the take-over said hello").toBe("Elena");
+    await draft();
+    expect(asked().system).not.toContain("The team wrote last");
+    expect(asked().question).toContain(`Team (Elena): ${hello.content}`);
+    // Insisting changes nothing: the model answers the question, it does not go on from the greeting.
+    await draft("?followUp=true");
+    expect(asked().system).not.toContain("The team wrote last");
+
+    // A message the person wrote is an answer.
+    await json(req("POST", `${at}/reply`, { token: elena, body: { content: "One moment, I am checking." } }), 201);
+    expect((await draft("", 409)).error.details).toEqual({ reason: "no_new_visitor_message" });
+    // Also when a colleague takes over after it and says hello.
+    await json(req("POST", `${at}/assign`, { token: marco, body: { force: true } }), 200);
+    expect((await last()).author_name).toBe("Marco");
+    expect((await draft("", 409)).error.details).toEqual({ reason: "no_new_visitor_message" });
+    await draft("?followUp=true");
+    expect(asked().system).toContain("The team wrote last");
+  });
+
+  it("tells the model that sums up a request which messages a person of the team wrote", async () => {
+    const c = await fresh("Where is parcel 4711?");
+    await insertMessage(sql, { tenantId, conversationId: c, role: "assistant", content: "It left on Monday.", status: "complete" });
+    await json(req("POST", `/v1/admin/conversations/${c}/reply`, { token: adminKey, body: { content: "I will ask the carrier." } }), 201);
+    await admin("POST", `/conversations/${c}/release`, {});
+    await json(req("POST", `/v1/conversations/${c}/handoff`, { token, body: {} }), 200);
+    const summary = await vi.waitFor(() => {
+      const r = model.requests.findLast((x) => x.system.includes("Summarize a support conversation") && x.question.includes("4711"));
+      expect(r, "a summary was asked for").toBeDefined();
+      return r!;
+    }, 10_000);
+    expect(summary.question).toContain("Visitor: Where is parcel 4711?\nAssistant: It left on Monday.\nTeam: I will ask the carrier.");
+    await admin("POST", `/conversations/${c}/release`, {});
   });
 
   it("tells API keys apart by key, not by the name visitors see", async () => {

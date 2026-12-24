@@ -41,7 +41,7 @@ type Widget = { id: string; name: string };
 let channelOrder: (widgets: Widget[], waitingBy?: Record<string, number>, before?: string[] | null) => string[];
 let channelRail: (widgets: Widget[], waitingBy?: Record<string, number>, current?: string, few?: number, order?: string[], kept?: Set<string>) => { shown: Widget[]; hidden: Widget[] };
 let repeats: (reason: string | null, title: string | null) => boolean;
-let changedText: (latest: { channel?: { provider: string } | null }, ended: string | false | null) => string;
+let changedText: (latest: Record<string, unknown>, ended: string | false | null, before?: Record<string, unknown>) => string;
 
 beforeAll(async () => {
   const g = globalThis as Record<string, unknown>;
@@ -138,5 +138,19 @@ describe("console: the Inbox's words", () => {
     expect(changedText({ channel: null }, "Nobody joined in time")).toBe("The request ended meanwhile with nobody joining. A reply still reaches the person while their chat is open.");
     expect(changedText({ channel: { provider: "whatsapp" } }, "Nobody joined in time")).toBe("The request ended meanwhile with nobody joining. You can still reply on WhatsApp.");
     expect(changedText({ channel: { provider: "telegram" } }, "Nobody joined in time")).toBe("The request ended meanwhile with nobody joining. You can still reply on Telegram.");
+  });
+
+  it("names the colleague who changed the open conversation, and what became of it", () => {
+    const waiting = { mode: "assistant", waitingSince: "2026-01-01T10:00:00.000Z" };
+    const theirs = { mode: "human", assignee: { id: "adm_2", name: "Marco" } };
+    expect(changedText(theirs, false, waiting)).toBe("Marco took the request over meanwhile.");
+    // Two people go by the same name: the server sends the whole one.
+    expect(changedText({ ...theirs, assignee: { id: "adm_2", name: "Marco", fullName: "Marco Neri" } }, false, waiting)).toBe("Marco N. took the request over meanwhile.");
+    expect(changedText(theirs, false, { mode: "human", assignee: { id: "adm_3", name: "Giulia" } })).toBe("The request is now in the charge of Marco.");
+    expect(changedText(waiting, false, theirs)).toBe("The request is waiting again: nobody is in charge of it.");
+    // Resolved by somebody on the team did not end with nobody joining.
+    const resolved = { mode: "assistant", channel: null, handoffEnded: "resolved", handoffResolvedBy: "Marco" };
+    expect(changedText(resolved, "Resolved by Marco: today", theirs)).toBe("Marco resolved the request meanwhile.");
+    expect(changedText({ ...resolved, handoffResolvedBy: null }, "Resolved request", theirs)).toBe("The request was resolved meanwhile.");
   });
 });
