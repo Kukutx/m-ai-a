@@ -154,15 +154,15 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
     const refused = await enqueueJob(sql, tenantId, "deliver_webhook", delivery);
     await w.tick(["deliver_webhook"]);
     expect([await state(refused), await payload(refused)]).toEqual([{ status: "queued", attempts: 1 }, delivery]);
-    await sql`UPDATE jobs SET attempts = 8, run_after = now() WHERE id = ${refused}`;
+    await sql`UPDATE jobs SET attempts = 10, run_after = now() WHERE id = ${refused}`;
     await w.tick(["deliver_webhook"]);
-    expect([await state(refused), await payload(refused)]).toEqual([{ status: "failed", attempts: 9 }, rest]);
+    expect([await state(refused), await payload(refused)]).toEqual([{ status: "failed", attempts: 11 }, rest]);
 
     const [again, last] = [await enqueueJob(sql, tenantId, "deliver_webhook", delivery), await enqueueJob(sql, tenantId, "deliver_webhook", delivery)];
-    await sql`UPDATE jobs SET status = 'running', attempts = CASE WHEN id = ${last} THEN 9 ELSE 1 END, locked_at = now() - interval '16 minutes', run_after = now() + interval '1 hour' WHERE id IN (${again}, ${last})`;
+    await sql`UPDATE jobs SET status = 'running', attempts = CASE WHEN id = ${last} THEN 11 ELSE 1 END, locked_at = now() - interval '16 minutes', run_after = now() + interval '1 hour' WHERE id IN (${again}, ${last})`;
     await w.tick(["ingest_source"]);
     expect([await state(again), await payload(again)]).toEqual([{ status: "queued", attempts: 1 }, delivery]);
-    expect([await state(last), await payload(last)]).toEqual([{ status: "failed", attempts: 9 }, rest]);
+    expect([await state(last), await payload(last)]).toEqual([{ status: "failed", attempts: 11 }, rest]);
 
     // Another job's payload stays as it is; the clean-up takes the bodies left by earlier versions, not a waiting one's.
     const other = await enqueueJob(sql, tenantId, "ingest_source", { sourceId: "src_x", body: "kept" });
