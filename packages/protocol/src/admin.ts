@@ -4447,6 +4447,11 @@ export const QuestionTopic = z.object({
       action: z.enum(["write", "update"]),
       title: z.string(),
       outline: z.array(z.string()),
+      /**
+       * Written also from sources that only some visitors may read, or that only assistants on `private` read (1.0.59):
+       * the digest webhook leaves it out and says so (`suggestionWithheld`).
+       */
+      reserved: z.literal(true).optional(),
     })
     .nullable(),
   /** Has questions asked under `private`: the digest webhook gives only its counts (no name, examples or suggestion). */
