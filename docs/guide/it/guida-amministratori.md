@@ -522,6 +522,8 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 **Correggi questa risposta** salva la risposta giusta come risposta verificata (vedi [Base di conoscenza](#risposte-verificate)). Il pulsante compare ai ruoli che possono modificare i contenuti.
 
+**Usa come risposta verificata**, sotto la risposta di un collega, prepara la stessa finestra con la domanda della persona e la risposta del collega. Telefoni, e-mail, codici fiscali e simili arrivano oscurati e la finestra non salva finché ne resta uno nella risposta. I nomi e i fatti privati scritti a parole non si riconoscono da soli: toglili prima di salvare, perché l'assistente darà quel testo a chiunque faccia la domanda.
+
 ### Esportare
 
 Sul telefono i due formati si aprono dall'icona **Esporta** accanto al titolo.

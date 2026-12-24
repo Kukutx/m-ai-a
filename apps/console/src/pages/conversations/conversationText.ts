@@ -119,6 +119,9 @@ export function correction(t: I18n["t"], messages: readonly Message[], i: number
   return { question: questionBefore(t, messages, i), answer: m.citations.length ? withoutCitations(m.content) : "" };
 }
 
+/** A colleague's reply that can become a verified answer (1.0.60), as the classic console's reuseButton; the caller checks knowledge:write. */
+export const reusable = (m: Message): boolean => m.role === "assistant" && Boolean(m.author) && m.status === "complete" && Boolean(m.content.trim());
+
 /** The extensions each stored type may keep (attachments/names.ts); the first is the one a name gets otherwise. */
 const FILE_EXTENSIONS: Record<string, string[]> = {
   "image/png": ["png"],

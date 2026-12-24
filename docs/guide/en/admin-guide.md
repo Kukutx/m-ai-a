@@ -522,6 +522,8 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 **Correct this answer** saves the right answer as a verified answer (see [Knowledge](#verified-answers)). It is shown to roles that can change knowledge.
 
+**Use as verified answer**, under a colleague's reply, opens the same window with the person's question and the colleague's reply filled in. Phone numbers, e-mail addresses, tax codes and the like come hidden, and nothing is saved while one of them is still in the answer. Names and private facts written in words are not recognized: take them out before you save, because the assistant will give that text to anyone who asks.
+
 ### Export
 
 On a phone both formats open from the **Export** icon beside the title.

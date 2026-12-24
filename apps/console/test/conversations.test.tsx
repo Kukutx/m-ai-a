@@ -14,7 +14,7 @@ import { Attachments } from "../src/pages/conversations/Attachments";
 import { tracesByMessage } from "../src/pages/conversations/Transcript";
 import { forgetConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
 import { formats } from "../src/format";
-import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, answerState, attachmentName, correction, exportDays, handedOver, inboxTab, loadedText, offeredPerson, requestState, visitorKind, waitState } from "../src/pages/conversations/conversationText";
+import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, answerState, attachmentName, correction, exportDays, handedOver, inboxTab, loadedText, offeredPerson, requestState, reusable, visitorKind, waitState } from "../src/pages/conversations/conversationText";
 import { actionName } from "../src/words";
 
 const t = (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i: string) => String(a[Number(i)]));
@@ -239,6 +239,10 @@ describe("Correct this answer on a reply (views/answers.js correctButton)", () =
     expect(at(all, reply)).toEqual({ question: "When is the office open?", answer: "" });
     for (const x of [asked, team, streaming, failed, stopped]) expect(at(all, x), x.content).toBeNull();
     expect(correction(t, all, 99, undefined)).toBeNull();
+    // A colleague's own reply can be taken as a verified answer instead (1.0.60), once it has words.
+    expect(all.filter(reusable)).toEqual([team]);
+    expect(reusable(m("assistant", " ", { author: { type: "human", name: "Maria" } }))).toBe(false);
+    expect(reusable(m("user", "I would like to know", { author: { type: "human", name: "Maria" } }))).toBe(false);
   });
 
   it("is not on a line no run wrote: a fixed one answers no question", () => {

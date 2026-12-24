@@ -43,7 +43,7 @@ import { CheckField, FORM_STACK, Note } from "../../../shell/form";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { useTestSets } from "../../../testSets";
 import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../../../shell/formFields";
-import { listOf, maskedText } from "../../../words";
+import { listOf, maskedText, maskedWords, sentences } from "../../../words";
 import { ANSWERS_FIRST, QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
 const FORM = "verify";
@@ -63,6 +63,11 @@ export interface VerifyAnswerProps {
   askedIn?: readonly string[];
   /** What the answer is written for: the reply it corrects, or the gap it closes. */
   origin?: VerifiedAnswerInput["origin"];
+  /**
+   * The answer is a colleague's reply to one person (1.0.60): the window says what to take out before anybody else reads it.
+   * `hidden`: some of it is masked, and it is not saved while the words for that are in it.
+   */
+  colleague?: { hidden: boolean } | null;
   /** The question is a visitor's words: masked by the server, and marked until its first line is rewritten. */
   fromVisitor?: boolean;
   /**
@@ -82,6 +87,7 @@ export function VerifyAnswerDialog({
   assistantId = null,
   askedIn = NOBODY,
   origin,
+  colleague = null,
   fromVisitor = false,
   onSaved,
   onClose,
@@ -166,7 +172,7 @@ export function VerifyAnswerDialog({
   const left = concerned.filter((a) => !uses(a)).map((a) => a.name);
   const visitors = fromVisitor && firstQuestion(question) === firstQuestion(prefill);
 
-  const words = error ? (error instanceof TooLong ? { text: error.message, technical: null, fields: [] } : errorWords({ t, lang }, error, labels)) : null;
+  const words = error ? (error instanceof NotSent ? { text: error.message, technical: null, fields: [] } : errorWords({ t, lang }, error, labels)) : null;
   const refused = refusedOf(words);
   React.useEffect(() => {
     if (error) focusRefused(box.current, FORM, refused);
@@ -208,6 +214,9 @@ export function VerifyAnswerDialog({
     setError(null);
     setAfter(null);
     try {
+      // Every visitor would read «[phone number hidden]».
+      const still = colleague ? maskedWords(t, text) : undefined;
+      if (still) throw new NotSent(t("The answer still says “{0}”: write what everyone may read, or take it out.", still));
       let target = sourceId;
       if (target === NEW) {
         // Kept, so trying again after a later step failed reuses it.
@@ -230,7 +239,7 @@ export function VerifyAnswerDialog({
       // The one an earlier try made is saved as written now, its first line and mark too.
       const own = Boolean(again?.made);
       const merged = existing && !own ? mergeLines(existing.question, q) : q;
-      if (merged.length > VERIFIED_QUESTION_MAX) throw new TooLong(t("The question lines are too long together ({0} of {1} characters): remove some.", merged.length.toLocaleString(lang), VERIFIED_QUESTION_MAX.toLocaleString(lang)));
+      if (merged.length > VERIFIED_QUESTION_MAX) throw new NotSent(t("The question lines are too long together ({0} of {1} characters): remove some.", merged.length.toLocaleString(lang), VERIFIED_QUESTION_MAX.toLocaleString(lang)));
       // Added to an answer the source has: its first line stays, and so does its mark.
       const mark = fromVisitor && (own || !existing) ? { questionFromVisitor: firstQuestion(q) === firstQuestion(prefill) } : {};
       writing = existing ? { sourceId: target, id: existing.id } : null;
@@ -328,6 +337,15 @@ export function VerifyAnswerDialog({
                 }}
                 options={[...answerSources.map((s) => [s.id, s.name] as const), [NEW, t("New: {0}", t("Verified answers"))] as const]}
               />
+              {colleague ? (
+                <Note id="verify-colleague">
+                  {sentences(
+                    lang,
+                    t("A colleague wrote this to one person: take out names and whatever concerns only them. The assistant will give it to anyone who asks."),
+                    colleague.hidden && t("Phone numbers, e-mail addresses and the like are hidden: write back only the office's."),
+                  )}
+                </Note>
+              ) : null}
               {/* The note on visitors' words belongs to the question: no gap of its own while it is empty. */}
               <div className="flex flex-col">
                 <AreaField
@@ -359,6 +377,15 @@ export function VerifyAnswerDialog({
                 onChange={setTyped}
                 refused={refused}
               />
+              {/* The question has an answer already, and that one shows: the colleague's, one press away. */}
+              {colleague && shown && typed === null ? (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                  <span>{t("This question already has a verified answer: it is the one above.")}</span>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setTyped(suggested)}>
+                    {t("Use the colleague's reply")}
+                  </Button>
+                </div>
+              ) : null}
               {assistants.data?.length ? (
                 <FieldSet>
                   <FieldLegend variant="label">{t("Used by")}</FieldLegend>
@@ -422,7 +449,7 @@ export function VerifyAnswerDialog({
                 </div>
               ) : words ? (
                 <div ref={intoView}>
-                  {error instanceof TooLong ? (
+                  {error instanceof NotSent ? (
                     <Alert variant="destructive">
                       <AlertCircle />
                       <AlertDescription>{words.text}</AlertDescription>
@@ -483,5 +510,5 @@ export function VerifyAnswerDialog({
   );
 }
 
-/** The question lines together are longer than an answer takes: nothing was sent. */
-class TooLong extends Error {}
+/** What was typed cannot be saved as it is (too long together, or data still hidden in it): nothing was sent. */
+class NotSent extends Error {}

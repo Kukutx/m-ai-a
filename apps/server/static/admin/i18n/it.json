@@ -3903,5 +3903,12 @@
 "Not answered: it handed over to a person.": "Senza risposta: ha passato la richiesta a una persona.",
 "Not answered: no answer.": "Senza risposta: nessuna risposta.",
 "Not answered: it cites a page, but says that the sources do not have what was asked, a question without an answer as Insights count one.": "Senza risposta: cita una pagina, ma dice che nelle fonti non c'è quanto chiesto, una domanda senza risposta come la conta Analisi.",
-"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "Senza risposta: non ha trovato nulla o non cita nessuna delle sue fonti, una domanda senza risposta come la conta Analisi."
+"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "Senza risposta: non ha trovato nulla o non cita nessuna delle sue fonti, una domanda senza risposta come la conta Analisi.",
+"Use as verified answer": "Usa come risposta verificata",
+"Check this reply and save it as a verified answer: the assistant will give it to the next person who asks.": "Controlla questa risposta e salvala come risposta verificata: l'assistente la darà alla prossima persona che lo chiede.",
+"A colleague wrote this to one person: take out names and whatever concerns only them. The assistant will give it to anyone who asks.": "Un collega l'ha scritta a una persona sola: togli i nomi e ciò che riguarda solo lei. L'assistente la darà a chiunque faccia la domanda.",
+"Phone numbers, e-mail addresses and the like are hidden: write back only the office's.": "Telefoni, e-mail e simili sono nascosti: riscrivi solo quelli dell'ufficio.",
+"This question already has a verified answer: it is the one below.": "Questa domanda ha già una risposta verificata: è quella qui sotto.",
+"Use the colleague's reply": "Usa la risposta del collega",
+"The answer still says “{0}”: write what everyone may read, or take it out.": "Nella risposta c'è ancora «{0}»: scrivi ciò che tutti possono leggere, oppure toglilo."
 }

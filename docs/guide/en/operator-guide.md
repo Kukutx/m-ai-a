@@ -123,6 +123,7 @@ If the visitor closed the page, they may see your reply the next time they open 
 - **Do not promise** what you cannot guarantee (dates, outcomes, refunds).
 - **Check facts** before sending, especially in AI drafts.
 - **If the assistant was wrong**, say so plainly and give the correct information. Then tell an editor, or use **Correct this answer** if your role shows it, so it does not happen again.
+- **If your reply would help others too**, choose **Use as verified answer** under your message if your role shows it, or tell an editor: the next person gets it from the assistant at once. Before you save, take out names and whatever concerns only that person.
 - **Close properly**: a short summary, the next steps, and "Is there anything else I can help with?". Then **Resolve**.
 - **One person per conversation.** Do not write in a conversation a colleague is handling.
 - **End of your shift**: leave nothing in **Mine**. Resolve, or hand back what a colleague must continue.

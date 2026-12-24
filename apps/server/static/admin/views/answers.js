@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask, rowAction } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, maskedWords, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask, rowAction } from "../lib/ui.js";
 import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
 import { filterField } from "../lib/filters.js";
@@ -334,9 +334,10 @@ export function writtenMark(w, { corrected = false } = {}) {
 
 /**
  * Save a question and its answer as a verified answer: from an assistant reply ("Correct this
- * answer"), a question the knowledge did not cover, or one rated not helpful.
+ * answer"), a question the knowledge did not cover, or one rated not helpful. `colleague`: the answer is a colleague's reply
+ * to one person ({ hidden }: some of it is masked), so it says what to take out before anybody else reads it.
  */
-export async function verifyAnswerDialog({ question, answer = "", assistantId = null, askedIn = [], fromVisitor = false, origin = null, onSaved = null }) {
+export async function verifyAnswerDialog({ question, answer = "", assistantId = null, askedIn = [], fromVisitor = false, origin = null, colleague = null, onSaved = null }) {
   const [sources, assistantsList, suites] = await Promise.all([
     api("GET", "/sources"),
     allowed("config:write") ? api("GET", "/assistants") : [],
@@ -440,6 +441,9 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
           const question = f.question.value;
           const answer = f.answer.value;
           try {
+            // Every visitor would read «[phone number hidden]».
+            const [still] = colleague ? maskedWords(answer) : [];
+            if (still) throw Object.assign(new Error(tx("The answer still says “{0}”: write what everyone may read, or take it out.", still)), { field: f.answer });
             if (!pick.value) {
               // Selected at once, so trying again after a later step failed reuses it.
               const created = await api("POST", "/sources", { name: tx("Verified answers"), type: "answers", url: null, access: ["public"], maxPages: 1 });
@@ -529,6 +533,23 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
           }
         }),
       },
+      colleague
+        ? h("div", { class: "notice warn", role: "note", text: [tx("A colleague wrote this to one person: take out names and whatever concerns only them. The assistant will give it to anyone who asks."), colleague.hidden ? tx("Phone numbers, e-mail addresses and the like are hidden: write back only the office's.") : null].filter(Boolean).join(" ") })
+        : null,
+      // The question has an answer already, and that one shows (a save never replaces it unseen): the colleague's, one press away.
+      colleague && found
+        ? h("p", { class: "small" }, tx("This question already has a verified answer: it is the one below."), " ", h("button", {
+            class: "link-btn",
+            type: "button",
+            text: tx("Use the colleague's reply"),
+            onclick: (e) => {
+              f.answer.value = answer;
+              f.answer.dispatchEvent(new Event("input", { bubbles: true }));
+              f.answer.focus();
+              e.currentTarget.parentElement.remove();
+            },
+          }))
+        : null,
       // What the answer says first; where it is kept and checked after.
       field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways people ask it."), visitorMark]),
       field(tx("Answer"), f.answer, tx("As the assistant should give it. You can use bold, lists and links.")),
@@ -560,13 +581,15 @@ export const offeredPerson = (m) => m.role === "assistant" && !m.author && !!m.h
 /**
  * "Correct this answer" for an assistant reply, with the question before it. None for a line no run wrote (a fixed line
  * such as «I passed your request on…», or one stored before 1.0.42), for one that only handed over (its run's trace),
- * nor for an offer of a person: none of them answers the question.
+ * nor for an offer of a person: none of them answers the question. For a colleague's reply, "Use as verified answer"
+ * (1.0.60).
  */
 export function correctButton(msgs, i, assistantId, trace, corrections = []) {
   const m = msgs[i];
   // A reply a verified answer was saved for since (1.0.55): it says so, for everyone who reads the conversation.
   const done = corrections.find((x) => x.messageId === m.id);
-  if (done) return writtenMark(done, { corrected: true });
+  if (done) return writtenMark(done, { corrected: !m.author });
+  if (m.role === "assistant" && m.author && m.status === "complete" && m.content.trim() && allowed("knowledge:write")) return reuseButton(m, assistantId);
   if (m.role !== "assistant" || m.author || !m.runId || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m) || !allowed("knowledge:write")) return null;
   const question = msgs.slice(0, i).reverse().find((x) => x.role === "user")?.content ?? "";
   const button = h("button", {
@@ -587,6 +610,30 @@ export function correctButton(msgs, i, assistantId, trace, corrections = []) {
         onSaved: (w, { inUse }) => inUse && slot.replaceChildren(writtenMark(w, { corrected: true })),
       }),
     ),
+  });
+  const slot = h("span", { class: "correct-slot" }, button);
+  return slot;
+}
+
+/** A colleague's reply as a verified answer: read from the server with what it can recognize masked, then checked and saved by a person. */
+function reuseButton(m, assistantId) {
+  const button = h("button", {
+    class: "btn small",
+    type: "button",
+    text: tx("Use as verified answer"),
+    title: tx("Check this reply and save it as a verified answer: the assistant will give it to the next person who asks."),
+    onclick: safely(async () => {
+      const reply = await api("GET", `/conversations/${encodeURIComponent(m.conversationId)}/messages/${encodeURIComponent(m.id)}/answer`);
+      await verifyAnswerDialog({
+        question: maskedText(reply.question),
+        answer: maskedText(reply.answer),
+        assistantId,
+        fromVisitor: true,
+        origin: { messageId: m.id },
+        colleague: { hidden: reply.hidden },
+        onSaved: (w, { inUse }) => inUse && slot.replaceChildren(writtenMark(w)),
+      });
+    }),
   });
   const slot = h("span", { class: "correct-slot" }, button);
   return slot;

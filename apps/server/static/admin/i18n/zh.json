@@ -3903,5 +3903,12 @@
 "Not answered: it handed over to a person.": "未作答：已转交给人工。",
 "Not answered: no answer.": "未作答：没有回答。",
 "Not answered: it cites a page, but says that the sources do not have what was asked, a question without an answer as Insights count one.": "未作答：引用了页面，但说明来源中没有所问内容，按「洞察」的算法属于未回答的问题。",
-"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "未作答：没有找到内容，或没有引用任何来源，按「洞察」的算法属于未回答的问题。"
+"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "未作答：没有找到内容，或没有引用任何来源，按「洞察」的算法属于未回答的问题。",
+"Use as verified answer": "用作核定答案",
+"Check this reply and save it as a verified answer: the assistant will give it to the next person who asks.": "检查这条回复并保存为核定答案：下次有人问到时，助手会这样回答。",
+"A colleague wrote this to one person: take out names and whatever concerns only them. The assistant will give it to anyone who asks.": "这是同事写给某一个人的：请删去姓名和只与这个人有关的内容。助手会把它回答给任何提问的人。",
+"Phone numbers, e-mail addresses and the like are hidden: write back only the office's.": "电话、邮箱等已隐藏：只补回办公室的。",
+"This question already has a verified answer: it is the one below.": "这个问题已有核定答案，就是下面这条。",
+"Use the colleague's reply": "改用同事的回复",
+"The answer still says “{0}”: write what everyone may read, or take it out.": "回答里还有“{0}”：请写上大家都能看的内容，或把它删去。"
 }
