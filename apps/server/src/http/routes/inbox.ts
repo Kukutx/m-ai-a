@@ -152,10 +152,17 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     if (conv.mode === "human" && !force && !handledBy(conv, actor, name)) throw busy(conv);
     const userId = actor.type === "user" ? actor.id : null;
     const keyId = actor.type === "api_key" ? actor.id : null;
-    // Closed, and nobody asked again: when, for since when the visitor waits (requestColumns). One that ran out waits still.
-    if (conv.handoff_resolved_at)
-      await tx`UPDATE request_numbers n SET closed_at = c.handoff_resolved_at FROM conversations c
-        WHERE c.id = ${conv.id} AND n.conversation_id = c.id AND c.handoff_resolved_at IS DISTINCT FROM c.handoff_expired_at`;
+    // Ended, and nobody asked again: until when nothing is owed, for since when the visitor waits (waitsSince). Closed: until
+    // then; handed back or out of time: until the last answer since, the assistant's, and without one the visitor waits still.
+    const ended = handoffEnded(conv);
+    if (ended) {
+      const settled =
+        ended === "resolved" || ended === "cancelled"
+          ? tx`c.handoff_resolved_at`
+          : tx`(SELECT max(m.created_at) FROM messages m WHERE m.conversation_id = c.id AND m.created_at > coalesce(c.handoff_resolved_at, c.handoff_released_at)
+              AND m.role = 'assistant' AND m.status = 'complete')`;
+      await tx`UPDATE request_numbers n SET closed_at = GREATEST(n.closed_at, ${settled}) FROM conversations c WHERE c.id = ${conv.id} AND n.conversation_id = c.id`;
+    }
     const [row] = await tx<ConversationRow[]>`
       UPDATE conversations SET mode = 'human', assignee_id = ${userId}, assignee_key_id = ${keyId}, assigned_at = now(), assignment_rev = assignment_rev + 1,
         assignee_key_at = CASE WHEN ${keyId}::text IS NULL THEN NULL ELSE now() END, assignee_name = ${name},

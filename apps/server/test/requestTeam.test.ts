@@ -770,6 +770,20 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         "the team answers": (v) => admin("POST", `/conversations/${v.conv}/reply`, { content: "Ecco" }, 201, holder.token),
         "the visitor writes": (v) => says(v, "E il modulo?"),
         "the assistant answers": assistantAnswers,
+        // Asked just before the take-over, answered while it was being written: the answer is later than it.
+        "an answer of the assistant crossed it": async (v) => {
+          for (const [i, role] of (["user", "assistant"] as const).entries())
+            await sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, created_at)
+              SELECT ${`msg_cross_${i}_${Math.random().toString(36).slice(2)}`}, tenant_id, id, ${role}, 'Che orari avete?', 'complete', assigned_at + ${`${i + 5} milliseconds`}::interval FROM conversations WHERE id = ${v.conv}`;
+        },
+        "Bruno takes it while the assistant writes": async (v) => {
+          await assistantAnswers(v);
+          const to = (status: string) => sql`UPDATE messages SET status = ${status} WHERE id = (SELECT id FROM messages WHERE conversation_id = ${v.conv} AND role = 'assistant' AND author_name IS NULL ORDER BY created_at DESC LIMIT 1)`;
+          await to("streaming");
+          await takes(v, bruno);
+          await to("cancelled");
+        },
+        "passed to Bruno": (v) => admin("POST", `/conversations/${v.conv}/transfer`, { userId: (holder = bruno).id }),
         "moved to a group": (v) => admin("POST", `/conversations/${v.conv}/transfer`, { teamId }),
         "moved to the general queue": (v) => admin("POST", `/conversations/${v.conv}/transfer`, { teamId: null }),
         "Anna may no longer answer": async () => {
@@ -815,6 +829,15 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         ["closed after a thank you and asked for again: from the new request", [...answered, "the visitor writes", "closed", 30, "asks", 1, "Bruno takes it"], 1],
         ["given up: nobody waits", ["asks", 1, "the visitor gives up", 1, "Bruno takes it"], null],
         ["nobody came in time: from the request", ["asks", 1, "nobody comes in time", 1, "Bruno takes it"], 2],
+        ["nobody came in time, the assistant answered: nobody waits", ["asks", 1, "nobody comes in time", 1, "the assistant answers", 1, "Bruno takes it"], null],
+        ["nobody came in time, the assistant answered, the visitor writes: from that message", ["asks", 1, "nobody comes in time", 1, "the assistant answers", 1, "Bruno takes it", "the visitor writes", 1], 1],
+        ["answered by the assistant after a hand-back, handed back again: nobody waits", ["asks", 1, "Anna takes it", "handed back", 1, "the assistant answers", 1, "Bruno takes it", 1, "handed back", 1, "Anna takes it"], null],
+        ["answered by the assistant as it is taken: from the request", ["asks", 1, "Anna takes it", "an answer of the assistant crossed it", 1], 2],
+        ["answered by the assistant as it is taken, then passed on: from the request", ["asks", 1, "Anna takes it", "an answer of the assistant crossed it", 1, "passed to Bruno", 1], 3],
+        ["answered by the assistant as it is taken, then taken by a colleague: from the request", ["asks", 1, "Anna takes it", "an answer of the assistant crossed it", 1, "Bruno takes it from Anna", 1], 3],
+        ["answered by the assistant as it is taken, then handed back: from the request", ["asks", 1, "Anna takes it", "an answer of the assistant crossed it", 1, "handed back", 1, "Bruno takes it"], 3],
+        ["answered by the assistant as it is taken, then moved: from the request", ["asks", 1, "Anna takes it", "an answer of the assistant crossed it", 1, "moved to a group", 1, "Bruno takes it"], 3],
+        ["handed back, taken while the assistant writes: from what the visitor asked it", [...answered, "handed back", 2, "Bruno takes it while the assistant writes", 1], 1],
         ["joined unasked: nobody waits", ["the assistant answers", 2, "Anna takes it"], null],
         ["joined unasked, the visitor writes: from that message", ["the assistant answers", 2, "Anna takes it", "the visitor writes", 1], 1],
         ["joined unasked, then moved: from the move", ["Anna takes it", 3, "moved to a group", 4, "Bruno takes it", 1], 5],
@@ -829,6 +852,38 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         expect(unansweredSince && Math.round((Date.now() - Date.parse(unansweredSince)) / 36e5)).toBe(hours);
         expect((await listed(v.conv, org.key))!.unansweredSince).toBe(unansweredSince);
       });
+
+      it("a return, a move and a take-over write the wait of their own request alone", async () => {
+        const play = async (v: V, what: (string | number)[]) => {
+          for (const w of what) await (typeof w === "number" ? later(v.conv, w) : steps[w]!(v));
+        };
+        const [theirs, v] = [await conversation(), await conversation()];
+        await play(theirs, ["asks", 2, "Bruno takes it", "moved to a group", 1, "Bruno takes it"]);
+        const kept = async () => [(await shown(theirs.conv)).unansweredSince, ...(await sql`SELECT closed_at, moved_at, waits_since FROM request_numbers WHERE conversation_id = ${theirs.conv}`)];
+        const before = await kept();
+        await play(v, ["asks", 1, "Anna takes it", "Anna may no longer answer", 1, "Bruno takes it", "moved to a group", 1, "Bruno takes it", "closed", 1, "Bruno takes it"]);
+        expect(await kept()).toEqual(before);
+      });
+    });
+
+    it("waits since the request also when the assistant answers at the moment somebody takes it", async () => {
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      const all = await Promise.all(Array.from({ length: 24 }, () => request()));
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      // The question first or the take-over first, from 0 to 11 ms apart.
+      await Promise.all(all.map(async (v, i) => {
+        const ms = Math.floor(i / 2);
+        await Promise.all([
+          wait(i % 2 ? ms : 0).then(async () => expect([202, 409]).toContain((await req("POST", `/v1/conversations/${v.conv}/runs`, v.token, { content: "Che orari avete?" })).status)),
+          wait(i % 2 ? 0 : ms).then(() => admin("POST", `/conversations/${v.conv}/assign`, {}, 200, anna.token)),
+        ]);
+      }));
+      const ids = all.map((v) => v.conv);
+      await expect.poll(async () => (await sql`SELECT 1 FROM runs WHERE conversation_id IN ${sql(ids)} AND status IN ('queued', 'running')`).length, { timeout: 20_000 }).toBe(0);
+      const since = async () => Promise.all(ids.map(async (id) => ((c) => c.unansweredSince === c.handoffRequestedAt)(await shown(id))));
+      expect(await since()).toEqual(ids.map(() => true));
+      for (const id of ids) await admin("POST", `/conversations/${id}/transfer`, { userId: bruno.id }, 200, anna.token);
+      expect(await since()).toEqual(ids.map(() => true));
     });
 
     it("says the whole name of who has it only where a colleague goes by the same one, in the same organization", async () => {
@@ -980,6 +1035,28 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         expect(await hers.heard()).toHaveLength(1);
         expect(await elsewhere.heard(sites.second)).toEqual([]);
         expect(await outside.heard()).toEqual([]);
+      });
+
+      it("nothing more of a batch once access changed while one of its writes waited for a slow connection", async () => {
+        const anna = await person("Anna");
+        const res = await req("GET", "/v1/admin/conversations/events", anna.token);
+        const reader = res.body!.getReader();
+        open.push(() => reader.cancel().catch(() => {}));
+        const decoder = new TextDecoder();
+        let text = "";
+        const read = async () => {
+          const { done, value } = await reader.read();
+          if (value) text += decoder.decode(value, { stream: true });
+          return !done;
+        };
+        while (!text.includes(": ready")) await read();
+        await Promise.all(Array.from({ length: 30 }, (_, i) => s.bus.requestOpened({ id: `conv_slow${i}`, tenantId: org.id, widgetId: org.widgetId })));
+        // The first has come; the page takes nothing more, and the next ones wait.
+        while (!text.includes("opened_")) await read();
+        await sql`UPDATE console_users SET disabled = true WHERE id = ${anna.id}`;
+        await new Promise((r) => setTimeout(r, 600));
+        while (await read());
+        expect(text.split("opened_").length - 1).toBeLessThan(10);
       });
 
       it("also at a list open on another server", async () => {

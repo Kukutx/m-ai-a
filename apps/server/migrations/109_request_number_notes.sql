@@ -28,8 +28,8 @@ CREATE TABLE IF NOT EXISTS request_numbers (
   conversation_id text PRIMARY KEY,
   tenant_id       text NOT NULL,
   number          integer NOT NULL,
-  -- When it was closed, once a person joins again and nobody asked: conversations forgets it then, and what the visitor
-  -- wrote before is no longer waiting for an answer.
+  -- Written when a person joins again and nobody asked: when it was closed or, handed back or out of time, the assistant's
+  -- last answer since. What the visitor wrote before is no longer waiting for an answer; conversations forgets it then.
   closed_at       timestamptz,
   -- When it last left whoever had it for a queue (moved, or returned by itself), and since when the visitor waited then:
   -- conversations keeps only the new wait.
