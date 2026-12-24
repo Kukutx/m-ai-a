@@ -12,7 +12,7 @@
 // sent before the tab found that session ends nothing. "Sign in again" closed with Esc after the session ended asks again
 // at the next refused request, and what was typed stays.
 import { randomUUID } from "node:crypto";
-import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, fromSources, seed, test, title, withTestDatabase } from "./helpers.js";
+import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, fromSources, printed, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
 /** The waiting count the console reads in the background. */
@@ -423,6 +423,9 @@ test("the same person signed in again after their role or sites were lowered: an
   expect(await page.evaluate(() => window.__samePage === true)).toBe(true);
 });
 
+/** The page says that it waits for a busy server. */
+const waiting = (scope) => scope.locator(".loading").filter({ hasText: /^The server is not answering yet/ });
+
 /** What a tab at "Sign in again" asks when it is looked at again: who the browser's session is; and then who that is now. */
 const SESSION = /\/auth\/console-session$/;
 const ME = /\/v1\/admin\/me$/;
@@ -669,7 +672,7 @@ test("\"Sign in again\" that waits for a busy server is a sign-in under way: som
   await page.route(ME, (route) => (busy ? route.fulfill({ status: 503, json: { error: { code: "busy", message: "not now" } } }) : route.fallback()));
   await password.fill(PW);
   await again.getByRole("button", { name: "Sign in", exact: true }).first().click();
-  await expect(again.getByText(/^The server is not answering yet/)).toBeVisible();
+  await expect(waiting(again)).toBeVisible();
   await cookieOf(context, baseURL, await editorWithPassword(request, baseURL));
   // Looked at again, the tab does not even ask whose session the browser has.
   const asks = await page.evaluate(async () => {
@@ -679,7 +682,7 @@ test("\"Sign in again\" that waits for a busy server is a sign-in under way: som
     return window.__asked - before;
   });
   expect(asks).toBe(0);
-  await expect(again.getByText(/^The server is not answering yet/)).toBeVisible();
+  await expect(waiting(again)).toBeVisible();
   busy = false;
   await expect(again).toHaveCount(0);
   await expect(name).toHaveValue(draft);
@@ -1165,7 +1168,8 @@ test("someone else signs in while something is typed in the new console: it stay
   await lookAgain(page);
   const again = signInAgain(page);
   await expect(again).toBeVisible();
-  await expect(again.getByText("Your session ended. Sign in again to go on: what you typed is kept.").last()).toBeVisible();
+  // Someone else uses this browser: until when it waits is said.
+  await expect(again.getByText(/^Your session ended\. Sign in again by .+ to go on: what you typed is kept until then\.$/).last()).toBeVisible();
   await expect(page.getByText(other)).toHaveCount(0);
 
   await again.getByLabel("E-mail").fill(email);
@@ -1291,21 +1295,537 @@ test("a tab signed out on purpose stays so until someone signs in again, and one
   await page.waitForTimeout(500);
   expect(asked).toHaveLength(1);
 
-  // The sign-out does not reach the server, so that session is still in the cookie: it is not taken up again.
+  // The sign-out does not reach the server, so this browser is still signed in: the page says so instead of looking signed out.
   await cookieOf(context, baseURL, email);
   await page.reload();
   await expect(named(page)).toHaveText(email);
   await page.route("**/v1/admin/logout", (route) => route.abort());
   await page.locator("details.account summary").click();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.locator(".login form.signin-form")).toBeVisible();
+  const said = page.locator("dialog.shown-error");
+  await expect(said).toContainText("The sign-out did not reach the server.");
   expect(await consoleCookie(context)).toBeTruthy();
+  await said.getByRole("button", { name: "Close" }).last().click();
+  await expect(named(page)).toHaveText(email);
+  await page.unroute("**/v1/admin/logout");
+  await page.locator("details.account summary").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator(".login form.signin-form")).toBeVisible();
+  expect(await consoleCookie(context)).toBeUndefined();
   await lookedAt(page);
   await expect(page.locator(".login form.signin-form")).toBeVisible();
 
+  // Someone signs in in another tab: a password being typed here is not cut short, and none of it goes elsewhere.
+  const password = page.locator('.login input[autocomplete="current-password"]');
+  await password.click();
+  await page.keyboard.type("a quiet book");
   await cookieOf(context, baseURL, email);
   await lookAgain(page);
+  await page.waitForTimeout(500);
+  await expect(password).toHaveValue("a quiet book");
+  await password.press("ControlOrMeta+a");
+  await password.press("Delete");
+  await lookAgain(page);
   await expect(named(page)).toHaveText(email);
+});
+
+const CARD = ".login form.signin-form";
+/** The server is busy at these addresses until `answers()`; `how`: what comes in the place of its answer. */
+const busyAt = async (page, paths, how = unavailable) => {
+  let busy = true;
+  allowConsoleError(page, /status of (403|404|503) /);
+  await page.route((url) => [paths].flat().includes(url.pathname), (route) => (busy ? how(route) : route.fallback()));
+  return { answers: () => (busy = false) };
+};
+/** Whose session the server finds in this browser: their e-mail, null for nobody's. A cookie whose session is over opens nothing. */
+const inBrowser = async (context) =>
+  (await (await context.request.get("/auth/console-session", { headers: { "x-m-ai-a-console": "1" } })).json()).session?.actor.email ?? null;
+/** What a tab asks while somebody leaves it: who is in the browser, and the sign-out. */
+const LEAVES = ["/auth/console-session", "/v1/admin/logout"];
+
+for (const path of ["/auth/methods", "/auth/console-session", "/v1/admin/me"])
+  test(`a tab on the browser's session loaded while the server is busy (${path}) says so, stays signed in and goes on by itself`, async ({ page, context, request, baseURL }) => {
+    await english(page);
+    const email = await editorWithPassword(request, baseURL);
+    await cookieOf(context, baseURL, email);
+    await page.goto("/admin/#/account");
+    await expect(title(page)).toHaveText("My account");
+    const server = await busyAt(page, path);
+    await page.reload();
+    await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+    expect(await consoleCookie(context)).toBeTruthy();
+    server.answers();
+    await expect(title(page)).toHaveText("My account", { timeout: 15_000 });
+    await expect(named(page)).toHaveText(email);
+  });
+
+test("while a busy server does not say whose the browser's session is: Back to sign-in signs out; a tab never on it shows the sign-in page, and goes on unless something is typed there", async ({ page, context, request, baseURL }) => {
+  await english(page);
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+  // A tab opened now has nothing to say: the page to sign in is there at once.
+  const server = await busyAt(page, "/auth/console-session");
+  await page.goto("/admin/");
+  await expect(page.locator(CARD)).toBeVisible();
+  await page.locator('.login input[autocomplete="current-password"]').click();
+  await page.keyboard.type("a quiet book");
+  server.answers();
+  // Longer than the wait before it asks again.
+  await page.waitForTimeout(6000);
+  await expect(page.locator('.login input[autocomplete="current-password"]')).toHaveValue("a quiet book");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Delete");
+  await lookAgain(page);
+  await expect(named(page)).toHaveText(email);
+
+  const whose = await busyAt(page, "/v1/admin/me");
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect(page.locator(CARD)).toBeVisible();
+  await expect.poll(() => inBrowser(context)).toBeNull();
+  whose.answers();
+  await page.reload();
+  await expect(page.locator(CARD)).toBeVisible();
+});
+
+/** The page of whoever asked to be out while the server has not confirmed it. */
+const leavingCard = (page) => page.locator(".loading").filter({ hasText: /^The server has not confirmed the sign-out yet/ });
+/** A tab of the classic console on this person's session in the cookie, on My account. */
+async function onTheCookie({ page, context, request, baseURL }) {
+  await english(page);
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
+  return email;
+}
+
+test("Back to sign-in while the server does not say who the browser's session is: this browser is signed out as soon as it can be, says so until then, and opens for nobody meanwhile", async ({ page, context, request, baseURL }) => {
+  await onTheCookie({ page, context, request, baseURL });
+  const server = await busyAt(page, LEAVES);
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect(leavingCard(page)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Signing out" })).toBeVisible();
+  expect(await consoleCookie(context)).toBeTruthy();
+  // Neither a look nor the page loaded again changes that.
+  await lookAgain(page);
+  await page.reload();
+  await expect(leavingCard(page)).toBeVisible({ timeout: 10_000 });
+  server.answers();
+  await expect(page.locator(CARD)).toBeVisible({ timeout: 20_000 });
+  expect(await inBrowser(context)).toBeNull();
+  await expect(stillIn(page)).toHaveCount(0);
+  await lookAgain(page);
+  await page.waitForTimeout(1500);
+  await expect(page.locator(CARD)).toBeVisible();
+});
+
+/** The sign-in page says that the browser may be signed in all the same. */
+const stillIn = (page) => page.locator(".login .notice.warn").filter({ hasText: /^This browser may still be signed in/ });
+const pageInFront = (status) => (route) => route.fulfill({ status, contentType: "text/html", body: "<h1>Not here</h1>" });
+
+for (const status of [200, 403, 404])
+  test(`Back to sign-in while a page with ${status} comes in the place of every answer: this browser is not taken for signed out`, async ({ page, context, request, baseURL }) => {
+    test.setTimeout(60_000);
+    const email = await onTheCookie({ page, context, request, baseURL });
+    const inFront = await busyAt(page, [...LEAVES, "/auth/methods", "/v1/admin/me"], (route) => route.fulfill({ status, contentType: "text/html", body: "<h1>Not here</h1>" }));
+    await page.reload();
+    await expect(waiting(page)).toBeVisible({ timeout: 15_000 });
+    // Nor by itself.
+    await page.waitForTimeout(4000);
+    await expect(waiting(page)).toBeVisible();
+    await page.getByRole("button", { name: "Back to sign-in" }).click();
+    // Longer than several questions take.
+    await page.waitForTimeout(6000);
+    await expect(leavingCard(page)).toBeVisible();
+    expect(await inBrowser(context)).toBe(email);
+    inFront.answers();
+    await expect(page.locator(CARD)).toBeVisible({ timeout: 20_000 });
+    expect(await inBrowser(context)).toBeNull();
+  });
+
+test("Sign out answered by a page in the place of the server's answer: this browser is still signed in, and the page says so", async ({ page, context, request, baseURL }) => {
+  const email = await onTheCookie({ page, context, request, baseURL });
+  const inFront = await busyAt(page, "/v1/admin/logout", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Welcome</h1>" }));
+  const signOut = async () => {
+    await page.locator("details.account summary").click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  };
+  await signOut();
+  const said = page.locator("dialog.shown-error");
+  await expect(said).toContainText("The sign-out did not reach the server.");
+  expect(await inBrowser(context)).toBe(email);
+  await said.getByRole("button", { name: "Close" }).last().click();
+  inFront.answers();
+  await signOut();
+  await expect(page.locator(CARD)).toBeVisible();
+  expect(await consoleCookie(context)).toBeUndefined();
+});
+
+test("a tab closed while it signs out and opened again by the browser ends the session it was on, not the one the same person signed in to since", async ({ page, context, request, baseURL }) => {
+  const email = await onTheCookie({ page, context, request, baseURL });
+  await busyAt(page, LEAVES);
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect(leavingCard(page)).toBeVisible();
+  const kept = await page.evaluate(() => Object.entries(sessionStorage));
+  await page.close();
+  await cookieOf(context, baseURL, email);
+  const restored = await context.newPage();
+  allowConsoleError(restored, /status of 409 /);
+  // As the browser does: the tab's own storage is there before its page.
+  await restored.addInitScript((all) => {
+    if (sessionStorage.getItem("restored")) return;
+    for (const [k, v] of [...all, ["restored", "1"]]) sessionStorage.setItem(k, v);
+  }, kept);
+  const asked = restored.waitForResponse("**/v1/admin/logout");
+  await restored.goto("/admin/");
+  expect((await asked).status()).toBe(409);
+  await expect(restored.locator(CARD)).toBeVisible();
+  await expect(stillIn(restored)).toBeVisible();
+  expect(await inBrowser(context)).toBe(email);
+});
+
+test("the answer to the sign-out of a tab that waits comes once somebody else has signed in: their sign-in stays, in the cookie too", async ({ page, context, request, baseURL }) => {
+  await onTheCookie({ page, context, request, baseURL });
+  const other = await editorWithPassword(request, baseURL);
+  await busyAt(page, "/v1/admin/me");
+  const [asked, go] = [gate(), gate()];
+  await page.route("**/v1/admin/logout", async (route) => {
+    // The server ends the session at once; its answer, with what it does to the cookie, reaches the browser later.
+    const before = await context.cookies();
+    const response = await route.fetch();
+    await context.clearCookies();
+    await context.addCookies(before);
+    asked.open();
+    await go.done;
+    await route.fulfill({ response }).catch(() => {});
+  }, { times: 1 });
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await asked.done;
+  await cookieOf(context, baseURL, other);
+  go.open();
+  await expect(page.locator(CARD)).toBeVisible();
+  expect(await consoleCookie(context)).toBeTruthy();
+  expect(await inBrowser(context)).toBe(other);
+});
+
+test("a sign-out whose answer was lost: once the tab learns that it is over, the new console's tabs leave at once", async ({ page, context, request, baseURL }) => {
+  await onTheCookie({ page, context, request, baseURL });
+  const open = await context.newPage();
+  allowConsoleError(open, /status of 401 /);
+  await open.goto("/console/widgets");
+  const widgets = open.getByRole("heading", { name: "Widgets", level: 1 });
+  await expect(widgets).toBeVisible();
+  await busyAt(page, "/v1/admin/me");
+  allowConsoleError(page, /ERR_FAILED|status of 401 .*\/v1\/admin\/logout/);
+  let lost = 0;
+  await page.route("**/v1/admin/logout", async (route) => {
+    if (lost++) return route.fallback();
+    await route.fetch();
+    await route.abort();
+  });
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect(page.locator(CARD)).toBeVisible({ timeout: 15_000 });
+  expect(lost).toBeGreaterThan(1);
+  await expect(widgets).toHaveCount(0);
+  await expect(open.getByLabel("E-mail")).toBeVisible();
+});
+
+test("a sign-out that waits long says whom to tell and what to do before leaving the computer, and goes on trying", async ({ page, context, request, baseURL }) => {
+  await onTheCookie({ page, context, request, baseURL });
+  const server = await busyAt(page, LEAVES);
+  await page.clock.install();
+  await page.reload();
+  await page.clock.fastForward(4000);
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect(leavingCard(page)).toBeVisible();
+  const longer = page.locator(".login").getByText("tell whoever runs the server");
+  await page.clock.fastForward(170_000);
+  await expect(longer).toHaveCount(0);
+  await page.clock.fastForward(15_000);
+  await expect(longer).toContainText("closing the windows does not end the sign-in");
+  server.answers();
+  await page.clock.fastForward(20_000);
+  await expect(page.locator(CARD)).toBeVisible();
+  expect(await inBrowser(context)).toBeNull();
+});
+
+test("a tab that does not know which session it ran on: Back to sign-in shows the sign-in page, says that the browser may be signed in, and signs nobody out", async ({ page, context, request, baseURL }) => {
+  const email = await onTheCookie({ page, context, request, baseURL });
+  // As a tab of 1.0.58 kept it.
+  await page.evaluate(() => sessionStorage.setItem("m-ai-a-admin-cookie", "1"));
+  await busyAt(page, "/auth/console-session");
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect(page.locator(CARD)).toBeVisible();
+  await expect(stillIn(page)).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(await inBrowser(context)).toBe(email);
+  // The page it names is the one where whoever is signed in is, with a way out.
+  const opened = context.waitForEvent("page");
+  await stillIn(page).getByRole("link", { name: "/console/" }).click({ modifiers: ["ControlOrMeta"] });
+  const there = await opened;
+  await there.getByRole("button", { name: email }).first().click();
+  await there.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(there.getByLabel("E-mail")).toBeVisible();
+  expect(await inBrowser(context)).toBeNull();
+});
+
+test("a page with 401 in the place of an answer, in a tab at work: nobody is asked to sign in again, and the tab goes on; the server's own 401 asks", async ({ page, context, request, baseURL }) => {
+  test.setTimeout(60_000);
+  allowConsoleError(page, /status of 401 /);
+  const email = await onTheCookie({ page, context, request, baseURL });
+  const front = (url) => url.pathname.startsWith("/v1/admin/");
+  const asked = page.getByRole("dialog", { name: "Sign in again" });
+  await page.route(front, pageInFront(401));
+  const told = page.waitForResponse("**/v1/admin/session/keep-alive");
+  await lookAgain(page);
+  expect((await told).status()).toBe(401);
+  await expect(asked).toHaveCount(0);
+  // The page read again keeps what it showed, and says that it could not be updated.
+  await page.evaluate(() => void window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: location.href, newURL: location.href })));
+  await expect(page.locator("[data-refresh-error]")).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(asked).toHaveCount(0);
+  await expect(title(page)).toHaveText("My account");
+  await page.unroute(front);
+  await page.reload();
+  await expect(named(page)).toHaveText(email);
+
+  // The new console, on the same session.
+  await page.goto("/console/widgets");
+  const widgets = page.getByRole("heading", { name: "Widgets", level: 1 });
+  await expect(widgets).toBeVisible();
+  await page.route(front, pageInFront(401));
+  const again = page.waitForResponse("**/v1/admin/session/keep-alive");
+  await lookAgain(page);
+  expect((await again).status()).toBe(401);
+  await page.waitForTimeout(1000);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(widgets).toBeVisible();
+  await page.unroute(front);
+  await endSession(email);
+  await lookAgain(page);
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("a tab whose own sign-in ended, while the server does not say who the browser's session is: the sign-in page, and whoever is signed in stays so", async ({ page, context, request, baseURL }) => {
+  await english(page);
+  allowConsoleError(page, /status of 401 .*\/v1\/admin\/me/);
+  const other = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, other);
+  await page.goto("/admin/#/login?error=x");
+  await page.evaluate((k) => sessionStorage.setItem(k, "ga_cs_over"), KEY);
+  const server = await busyAt(page, LEAVES);
+  await page.goto("/admin/");
+  await expect(page.locator(".login .notice.warn")).toContainText("Your session ended", { timeout: 15_000 });
+  await expect(page.locator(CARD)).toBeVisible();
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Back to sign-in" })).toHaveCount(0);
+  expect(await inBrowser(context)).toBe(other);
+  // Nothing typed: it goes on with whoever is there, as any tab on the sign-in page.
+  server.answers();
+  await expect(named(page)).toHaveText(other, { timeout: 20_000 });
+});
+
+test("Back to sign-in while the server does not answer, and somebody else signs in in another tab meanwhile: their session is left alone", async ({ page, context, request, baseURL }) => {
+  await onTheCookie({ page, context, request, baseURL });
+  allowConsoleError(page, /status of 409 /);
+  const server = await busyAt(page, LEAVES);
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect(leavingCard(page)).toBeVisible();
+  const other = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, other);
+  server.answers();
+  await expect(page.locator(CARD)).toBeVisible({ timeout: 20_000 });
+  await expect(stillIn(page)).toBeVisible();
+  expect(await inBrowser(context)).toBe(other);
+  const second = await context.newPage();
+  await second.goto("/admin/");
+  await expect(named(second)).toHaveText(other);
+});
+
+test("Back to sign-in while the server answers nothing at all: the page says at once that this browser may still be signed in, and signs it out later", async ({ page, context, request, baseURL }) => {
+  await onTheCookie({ page, context, request, baseURL });
+  let silent = true;
+  await page.route((url) => ["/v1/admin/me", "/v1/admin/logout"].includes(url.pathname), (route) => (silent ? undefined : route.fallback()));
+  await page.clock.install();
+  await page.reload();
+  await page.clock.fastForward(4000);
+  await expect(waiting(page)).toBeVisible();
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect(leavingCard(page)).toBeVisible({ timeout: 2000 });
+  silent = false;
+  await page.clock.fastForward(16_000);
+  await page.waitForTimeout(500);
+  await page.clock.fastForward(2000);
+  await expect(page.locator(CARD)).toBeVisible();
+  expect(await inBrowser(context)).toBeNull();
+});
+
+test("signed in by hand while the tab still asks who the browser's session is: nothing covers the console that opened", async ({ page, context, request, baseURL }) => {
+  await english(page);
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+  const server = await busyAt(page, "/auth/console-session");
+  let open;
+  const held = new Promise((r) => (open = r));
+  await page.route("**/v1/admin/me", async (route) => {
+    // Only what is asked on the cookie waits.
+    if (!route.request().headers().authorization) await held;
+    await route.fallback().catch(() => {});
+  });
+  const asked = page.waitForRequest((r) => r.url().endsWith("/v1/admin/me") && !r.headers().authorization, { timeout: 40_000 });
+  await page.goto("/admin/");
+  await expect(page.locator(CARD)).toBeVisible();
+  // Filled in by a password manager: nothing is typed, so the tab goes on by itself.
+  await page.evaluate(([e, p]) => {
+    for (const [field, value] of [["input[type=email]", e], ['input[autocomplete="current-password"]', p]]) document.querySelector(`.login ${field}`).value = value;
+  }, [email, PW]);
+  server.answers();
+  await asked;
+  await page.locator(".login form.signin-form button[type=submit]").click();
+  await expect(title(page)).toBeVisible();
+  // Longer than the page waits before it says so.
+  await page.waitForTimeout(4000);
+  open();
+  await page.waitForTimeout(500);
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(title(page)).toBeVisible();
+  await expect(named(page)).toHaveText(email);
+});
+
+test("a password begun on the sign-in page while the tab learns who the browser's session is: it stays, and the tab goes on once nothing is typed there", async ({ page, context, request, baseURL }) => {
+  await english(page);
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+  const server = await busyAt(page, "/auth/console-session");
+  await page.goto("/admin/");
+  await expect(page.locator(CARD)).toBeVisible();
+  const me = await hold(page, ME);
+  server.answers();
+  await expect.poll(me.asked, { timeout: 20_000 }).toBe(1);
+  await page.locator('.login input[autocomplete="current-password"]').click();
+  await page.keyboard.type("a quiet book");
+  me.open();
+  await page.waitForTimeout(1000);
+  await expect(page.locator('.login input[autocomplete="current-password"]')).toHaveValue("a quiet book");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Delete");
+  await lookAgain(page);
+  await expect(named(page)).toHaveText(email);
+});
+
+test("Sign out pressed again because nothing happened: once signed out, the answer that never came for the first changes nothing", async ({ page, context, request, baseURL }) => {
+  await onTheCookie({ page, context, request, baseURL });
+  let outs = 0;
+  await page.route("**/v1/admin/logout", (route) => (outs++ ? route.fallback() : undefined));
+  await page.clock.install();
+  const out = page.getByRole("button", { name: "Sign out", exact: true });
+  await page.locator("details.account summary").click();
+  await out.click();
+  await expect.poll(() => outs).toBe(1);
+  if (!(await out.isVisible())) await page.locator("details.account summary").click();
+  await out.click();
+  await expect(page.locator(CARD)).toBeVisible();
+  await page.clock.fastForward(16_000);
+  await page.waitForTimeout(500);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(page.locator(CARD)).toBeVisible();
+  expect(await consoleCookie(context)).toBeUndefined();
+});
+
+test("a sign-in that never learns whether it moved to the new console changes nothing for whoever signed in after it in the tab", async ({ page, request, baseURL }) => {
+  const [first, second] = [await editorWithPassword(request, baseURL), await editorWithPassword(request, baseURL)];
+  await english(page);
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-console", "new"));
+  allowConsoleError(page, /status of 409 .*\/auth\/console-session\/handover/);
+  await page.clock.install();
+  let moves = 0;
+  await page.route("**/auth/console-session/handover", (route) => (moves++ ? route.fulfill({ status: 409, json: { error: { code: "conflict", message: "refused" } } }) : undefined));
+  await page.goto("/admin/");
+  await page.locator(".login input[type=email]").first().fill(first);
+  await page.locator('.login input[autocomplete="current-password"]').fill(PW);
+  await page.locator(".login form.signin-form button[type=submit]").click();
+  await expect.poll(() => moves).toBe(1);
+  // Somebody opens their set-password link in this tab.
+  const users = await (await admin(request, "GET", "/users")).json();
+  const { id } = users.find((u) => u.email === second);
+  const link = await (await admin(request, "POST", `/users/${id}/password-link`, { purpose: "reset", send: false })).json();
+  await page.evaluate((hash) => void (location.hash = hash), new URL(link.url).hash);
+  await page.locator('input[name="password"]').fill(`${PW}, again`);
+  await page.locator('input[name="again"]').fill(`${PW}, again`);
+  await page.locator('.login form button[type="submit"]').click();
+  await expect(named(page)).toHaveText(second);
+  await page.evaluate(() => void (document.querySelector(".layout").dataset.theirs = "yes"));
+  await page.clock.fastForward(16_000);
+  await page.waitForTimeout(500);
+  await expect(page.locator('.layout[data-theirs="yes"]')).toHaveCount(1);
+  await expect(named(page)).toHaveText(second);
+});
+
+test("a page that waits longer than any restart takes says whom to tell", async ({ page, context, request, baseURL }) => {
+  await onTheCookie({ page, context, request, baseURL });
+  allowConsoleError(page, /status of 404 /);
+  await page.route("**/v1/admin/me", (route) => route.fulfill({ status: 404, contentType: "text/html", body: "<h1>Not here</h1>" }));
+  await page.clock.install();
+  await page.reload();
+  await page.clock.fastForward(4000);
+  await expect(waiting(page)).toBeVisible();
+  const longer = page.locator(".login").getByText("This is taking longer than usual.");
+  await expect(longer).toHaveCount(0);
+  await page.clock.fastForward(180_000);
+  await expect(longer).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back to sign-in" })).toBeVisible();
+});
+
+test("under \"Sign in again\" the page is not printed: a PDF has the sign-in alone", async ({ page, context, request, baseURL }) => {
+  const { draft, form, again } = await refusedInTheGap({ page, context, request, baseURL });
+  const sheet = await printed(page);
+  expect(sheet).toContain("Sign in again");
+  expect(sheet).not.toContain(draft);
+  expect(sheet).not.toContain("Add knowledge");
+  // Closed, it is the person's page as before.
+  await page.keyboard.press("Escape");
+  await expect(again).toHaveCount(0);
+  await expect(form).toBeVisible();
+  expect(await printed(page)).toContain("Add knowledge");
+});
+
+test("signing out of the classic console reaches the new console's tabs at once; what is typed in one waits under a sign-in", async ({ page, context, request, baseURL }) => {
+  await english(page);
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+  const [open, typing] = [await context.newPage(), await context.newPage()];
+  await open.goto("/console/widgets");
+  await expect(open.getByRole("heading", { name: "Widgets", level: 1 })).toBeVisible();
+  await typing.goto("/console/knowledge");
+  await typing.getByRole("button", { name: "Add knowledge" }).first().click();
+  await typing.getByRole("dialog", { name: "Add knowledge" }).getByLabel("Name").fill("Typed before");
+  await page.goto("/admin/");
+  await expect(named(page)).toHaveText(email);
+  await page.locator("details.account summary").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator(".login form.signin-form")).toBeVisible();
+  // Nobody touches them.
+  await expect(open.getByRole("heading", { name: "Widgets", level: 1 })).toHaveCount(0);
+  await expect(open.getByLabel("E-mail")).toBeVisible();
+  await expect(signInAgain(typing)).toBeVisible();
+  // Out of reach under it, and there.
+  await expect(typing.getByRole("dialog", { name: "Add knowledge" })).toHaveCount(0);
+  expect(await typing.locator("input").evaluateAll((all) => all.map((i) => i.value))).toContain("Typed before");
 });
 
 /**

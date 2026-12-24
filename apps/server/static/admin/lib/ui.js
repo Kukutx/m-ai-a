@@ -3,7 +3,8 @@
 import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, PRODUCT_MARK, useBrand } from "./brand.js";
 import { frameBand, frameFooter, mountFrame } from "./frame.js";
-import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, sameOwner, sessionHeaders } from "./session.js";
+import { retryAfter } from "./busy.js";
+import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, saidByServer, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
 import { bareLabel } from "./labels.js";
@@ -274,10 +275,11 @@ const BY_ITSELF = /^\/me\/(?:reads|alerts\/device|whats-new\/seen)$/;
 const personAsks = (method, path) => acts > 0 || (method !== "GET" && !BY_ITSELF.test(path) && !writing(1500));
 
 /**
- * Whether an answer says the sign-in is no longer accepted: a 401, but for one that refuses the code of an authenticator
- * app typed while signed in (My account): that one is about the code, and its message goes beside the field.
+ * Whether an answer says the sign-in is no longer accepted: a 401 of the server's own, but for one that refuses the code
+ * of an authenticator app typed while signed in (My account): that one is about the code, and its message goes beside the
+ * field.
  */
-const signInRefused = (res, data) => res.status === 401 && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
+const signInRefused = (res, data) => res.status === 401 && saidByServer(data?.error) && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
 
 let confirmAgain = null;
 /**
@@ -292,9 +294,10 @@ const signedOut = (data, details) => new ApiError(401, { error: { code: "session
 
 /**
  * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
- * resolves (see changeIdentity): nothing done with its answer happens for the next one. `background`: see requestAs.
+ * resolves (see changeIdentity): nothing done with its answer happens for the next one. `once`, `background`: see
+ * requestAs. `again`: sent a second time.
  */
-export async function api(method, path, body, again = false, background = null) {
+export async function api(method, path, body, { once = false, background = null, again = false } = {}) {
   const form = body instanceof FormData;
   const key = getKey();
   const onCookie = !key && !!cookieSession();
@@ -310,7 +313,7 @@ export async function api(method, path, body, again = false, background = null) 
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     },
     (r) => (r.status === 204 ? null : r.json()),
-    background,
+    { once, background },
   );
   // No answer at all: the network or the server is down.
   if (!res) throw unreachable();
@@ -321,7 +324,7 @@ export async function api(method, path, body, again = false, background = null) 
     const details = data?.error?.details;
     // Signed in again in another tab: the same person goes on with that session; anyone else gets the page afresh.
     if (res.status === 409 && details?.reason === "session_changed") {
-      if (sameOwner(details.session)) return api(method, path, body, true, background);
+      if (sameOwner(details.session)) return api(method, path, body, { once, background, again: true });
       if (cookieSession()) await reloadFor(details.session);
       if (signal.aborted) return NEVER;
       notTheirs = method !== "GET" && details.session?.actor?.id !== asker?.id ? { reason: "someone_else" } : {};
@@ -330,12 +333,12 @@ export async function api(method, path, body, again = false, background = null) 
       const confirmed = await confirmAgain({ method, path, body, action: details.action, methods: details.methods ?? [] });
       // Signed out while it was asked: the call is no longer anyone's.
       if (signal.aborted) return NEVER;
-      if (confirmed) return api(method, path, body, true);
+      if (confirmed) return api(method, path, body, { again: true });
     }
   }
   const ended = (notTheirs || signInRefused(res, data)) && sessionEnded(key, sentOn, asked);
   if (ended || notTheirs) throw signedOut(data, notTheirs);
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) throw Object.assign(new ApiError(res.status, data), { retryAfter: retryAfter(res) });
   return data;
 }
 

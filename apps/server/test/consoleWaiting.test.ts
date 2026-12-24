@@ -51,7 +51,7 @@ vi.mock("../static/admin/lib/ui.js", () => ({
   srOnly: () => null,
   fmtNumber: String,
   signedInHere: () => world.signedIn,
-  api: async (_method: string, _path: string, _body: unknown, _again: boolean, background: { signal: AbortSignal }) => {
+  api: async (_method: string, _path: string, _body: unknown, { background }: { background: { signal: AbortSignal } }) => {
     world.asked++;
     world.signals.push(background.signal);
     // As the server has them when it is asked, not when the answer comes.

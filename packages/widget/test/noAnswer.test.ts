@@ -1999,6 +1999,27 @@ describe("what a person writes while the page has no position in the conversatio
     expect(texts(again)).toEqual(texts());
   });
 
+  it("missing before a person's words while the visitor reads further up: it waits, and what came after the last message here is shown all the same", async () => {
+    await loaded();
+    await after(1000);
+    const texts = () => p.chat.messages.map((m) => m.content);
+    server.store(conv, "Asked there");
+    server.store(conv, "Answered there", "assistant");
+    server.update(conv, { mode: "human", agentName: "Anna" });
+    server.write(conv, "From Anna");
+    p.answers.atEnd = false;
+    await after(1000);
+    server.update(conv, { mode: "assistant", agentName: null, handoffEnded: "resolved" });
+    await after(1000);
+    const here = ["Q1", T.agentJoined.replace("{name}", "Anna"), "From Anna", T.handoffClosed];
+    expect(texts()).toEqual(here);
+    server.store(conv, "Asked later");
+    server.store(conv, "Answered later", "assistant");
+    void p.chat.catchUp();
+    await after(1000);
+    expect(texts()).toEqual([...here, "Asked later", "Answered later"]);
+  });
+
   for (const what of ["the visitor scrolls up meanwhile", "that reading fails"])
     it(`the conversation is read again for it, and ${what}: nothing moves and nothing is said; there the next time`, async () => {
       await loaded();
