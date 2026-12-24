@@ -125,25 +125,23 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     }
   }
 
-  async function announce(row: ConversationRow, moved?: Partial<NonNullable<Conversation["handoffTransfer"]>> | null, tx?: Tx): Promise<void> {
-    const conversation = toConversation(row);
-    if (moved && conversation.handoffTransfer) Object.assign(conversation.handoffTransfer, moved);
-    await s.bus.appendConversation(row.id, "conversation.updated", { conversation }, tx);
+  async function announce(row: ConversationRow): Promise<void> {
+    await s.bus.appendConversation(row.id, "conversation.updated", { conversation: toConversation(row) });
   }
 
   /**
    * Tells the visitor that their request moved to `team`, and while nobody of it can answer, what movedAway reads, which
    * takes a moment: only while the request is still as the move left it, with its row held, so that whatever changes it
-   * next is told after this. Changed meanwhile, it was told already, or is about to be.
+   * next is told after this. Changed meanwhile, it was told already, or is about to be. The move's own moment counts too:
+   * another one after it may leave who handles the request as it was.
    */
   async function announceMove(row: ConversationRow, team: TeamRow | null): Promise<void> {
-    // The move's own moment: another one after it may leave who handles the request as it was.
-    const asMoved = (r: ConversationRow) => `${assignmentOf(r)} ${r.handoff_transferred_at?.getTime()}`;
     const moved = await movedAway(sql, row, team);
-    await sql.begin(async (tx) => {
-      const [now] = await tx<ConversationRow[]>`SELECT * FROM conversations WHERE tenant_id = ${row.tenant_id} AND id = ${row.id} FOR SHARE`;
-      if (now && asMoved(now) === asMoved(row)) await announce({ ...row, ...now }, moved, tx);
-    });
+    const [now] = await sql<ConversationRow[]>`SELECT * FROM conversations WHERE tenant_id = ${row.tenant_id} AND id = ${row.id}`;
+    const conversation = toConversation({ ...row, ...now });
+    if (moved && conversation.handoffTransfer) Object.assign(conversation.handoffTransfer, moved);
+    const still = sql`assignment_rev = ${row.assignment_rev!} AND date_trunc('milliseconds', handoff_transferred_at) = ${row.handoff_transferred_at!}`;
+    await s.bus.appendConversation(row.id, "conversation.updated", { conversation }, still);
   }
 
   /** Take over the locked conversation (409 when someone else handles it, unless `force`). */

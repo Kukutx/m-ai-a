@@ -122,6 +122,8 @@ describe.skipIf(!DB)("between the visitor, the assistant and a person (postgres)
       await done;
     };
   };
+  /** How many wait for a lock now, whatever for. */
+  const inLine = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0]!.n;
   /** How many wait for a lock now to change who handles a chat or to store what was written there (not a channel's own lines). */
   const waitingInLine = async () =>
     (await sql<{ n: number }[]>`
@@ -353,25 +355,34 @@ describe.skipIf(!DB)("between the visitor, the assistant and a person (postgres)
       expect((await told(id, from)).map((c) => c.handoffTransfer?.team)).toEqual(["Returns"]);
     });
 
+    it("is not told after the person who joins as it is about to be stored", async () => {
+      const { id, from } = await waiting();
+      let joined: Promise<unknown> | undefined;
+      gate.beforeMovedAway = async () => {
+        gate.beforeMovedAway = null;
+        await hold(id);
+        joined = take(id);
+        await waitFor(async () => (await inLine()) >= 1, "the one who joins");
+      };
+      const moved = move(id);
+      await waitFor(async () => (await inLine()) >= 2, "the move's note in line");
+      await letGo();
+      await Promise.all([moved, joined]);
+      expect((await told(id, from)).map((c) => c.mode)).toEqual(["human"]);
+    });
+
     it("is told before the person who joins as it is being told", async () => {
       const { id, from } = await waiting();
-      const append = s.bus.appendConversation.bind(s.bus) as (...args: unknown[]) => Promise<number>;
-      let joined: Promise<unknown> | undefined;
-      const spy = vi.spyOn(s.bus, "appendConversation").mockImplementation((async (...args: unknown[]) => {
-        if (!joined) {
-          let done = false;
-          joined = take(id).finally(() => (done = true));
-          // They wait for the request's row, or have already joined and said so.
-          await waitFor(async () => done || (await waitingInLine()) > 0, "the one who joins");
-        }
-        return append(...args);
-      }) as never);
-      try {
-        await move(id);
-        await joined;
-      } finally {
-        spy.mockRestore();
-      }
+      gate.beforeMovedAway = async () => {
+        gate.beforeMovedAway = null;
+        await hold(id);
+      };
+      const moved = move(id);
+      await waitFor(async () => (await inLine()) >= 1, "the move's note in line");
+      const joined = take(id);
+      await waitFor(async () => (await inLine()) >= 2, "the one who joins");
+      await letGo();
+      await Promise.all([moved, joined]);
       const events = await told(id, from);
       expect(events.map((c) => c.mode)).toEqual(["assistant", "human"]);
       expect(events[0]!.handoffTransfer?.team).toBe("Deliveries");
@@ -422,7 +433,6 @@ describe.skipIf(!DB)("between the visitor, the assistant and a person (postgres)
       const { id, visitor } = await conversation();
       expect((await visitor("POST", "/handoff", { reason: "late parcel" })).status).toBe(200);
       await admin("POST", `/conversations/${id}/transfer`, { teamId });
-      const inLine = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0]!.n;
       await hold(id);
       const asked = visitor("POST", "/handoff", { reason: "still late" });
       await waitFor(async () => (await inLine()) >= 1, "the request in line");
