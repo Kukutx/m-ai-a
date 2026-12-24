@@ -1399,7 +1399,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    keeps its place and its size from opening to closing, whatever it holds. */
 dialog.sp-dialog{height:min(54rem,calc(100vh - 48px));--sp-under:max(24px,(100vh - 54rem) / 2)}
 .sp-dialog>.dlg-body{scrollbar-gutter:stable}
-.sp{padding-bottom:5rem}
+.sp{padding-bottom:6rem}
 .sp-top{margin-bottom:var(--space-2)}
 @media (min-width:761px){.sp-filters{display:contents}.sp-filters input[type=search]{flex:1 1 14rem;width:auto;min-width:0}}
 /* «Filters» is as wide as the list. A phone's bars come and go: the window takes the height left. */

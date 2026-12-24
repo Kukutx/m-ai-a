@@ -352,17 +352,8 @@ test("two documents of a source that are the same page change together, and the 
       const same = dialog.locator("tbody tr", { hasText: "Opening hours" });
       const marked = dialog.getByText("not used", { exact: true }).filter({ visible: true });
       await expect(same).toHaveCount(2);
-      await same.first().getByRole("button", { name: /^Do not use/ }).click();
-      await expect(dialog.locator(".toast-text")).toHaveText("The answers no longer use “Opening hours”. Another document of this source has the same address: changed too.");
-      await expect(marked).toHaveCount(2);
-      await expect(same.getByRole("button", { name: /^Use again/ })).toHaveCount(2);
-      await expect(dialog.getByText("4 documents · 2 not used", { exact: true })).toBeVisible();
-      expect(await now()).toMatchObject({ leftOutPages: 2 });
-      await dialog.getByRole("button", { name: "Undo" }).click();
-      await expect(marked).toHaveCount(0);
-      await expect(dialog.getByText("4 documents", { exact: true })).toBeVisible();
-      expect(await now()).toMatchObject({ leftOutPages: 0 });
       // The first of them grows above the second: the button pressed stays under the hand, where the window can scroll.
+      const size = page.viewportSize();
       await page.setViewportSize({ width: 1366, height: 440 });
       // Not every browser keeps the place by itself.
       await dialog.locator(".dlg-body").evaluate((el) => (el.style.overflowAnchor = "none"));
@@ -373,6 +364,17 @@ test("two documents of a source that are the same page change together, and the 
         const box = await button.boundingBox();
         expect(Math.abs(box.y + box.height / 2 - point.y), `the button moved, ${count} not used`).toBeLessThan(2);
       }
+      await page.setViewportSize(size);
+      await same.first().getByRole("button", { name: /^Do not use/ }).click();
+      await expect(dialog.locator(".toast-text")).toHaveText("The answers no longer use “Opening hours”. Another document of this source has the same address: changed too.");
+      await expect(marked).toHaveCount(2);
+      await expect(same.getByRole("button", { name: /^Use again/ })).toHaveCount(2);
+      await expect(dialog.getByText("4 documents · 2 not used", { exact: true })).toBeVisible();
+      expect(await now()).toMatchObject({ leftOutPages: 2 });
+      await dialog.getByRole("button", { name: "Undo" }).click();
+      await expect(marked).toHaveCount(0);
+      await expect(dialog.getByText("4 documents", { exact: true })).toBeVisible();
+      expect(await now()).toMatchObject({ leftOutPages: 0 });
     },
     { url: at("/twice/") },
   );
