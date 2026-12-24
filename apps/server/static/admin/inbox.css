@@ -124,7 +124,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
    ends where the search does. */
 @media (width>=1280px) and (width>=75em){
   .ib-listtitle>:is(h2:has(+[hidden]),h2+:not([hidden])){margin-inline-end:auto}
-  .ib-listtitle>.ib-bell{margin-inline-end:-8px}
+  .ib-listtitle>.ib-bell{margin-inline-end:-9px}
 }
 .ib-listtitle>.btn.on{color:var(--active-fg);background:var(--fill-active)}
 /* «Open the one waiting longest»: before the bell and «Filters», which stay at the row's end with it and without it. */
@@ -589,7 +589,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
        two lines for the title and three for who asked, how it ended and why. */
     .ib-head:not(:has(.ib-buttons>.btn+.btn)){
       >.ib-head-top{flex-wrap:nowrap}
-      >.ib-head-top>h2{flex:1 1 0;padding-inline-end:0;-webkit-line-clamp:2;line-clamp:2}
+      >.ib-head-top>.ib-head-title>h2{flex:1 1 0;padding-inline-end:0;-webkit-line-clamp:2;line-clamp:2}
       >.ib-head-top>.ib-actions{flex:none;max-width:50%;align-items:flex-end}
       >.ib-head-info>.ib-head-all{position:static}
       .ib-head-lines:not(.open){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
