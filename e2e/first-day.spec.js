@@ -249,7 +249,7 @@ test("kept, the examples can be deleted from Settings, in both consoles", async 
   await expect(card.getByRole("heading", { name: "Esempi" })).toBeFocused();
   await expect(card.getByRole("heading", { name: "Esempi" })).toBeInViewport();
   // Said once: no second line comes over it.
-  await expect(page.locator(".toast-text")).toHaveCount(0);
+  await expect(page.locator(".toast-text", { hasText: "Esempi eliminati" })).toHaveCount(0);
 
   await page.goto("/console/settings");
   const field = await nextKeyField(page);

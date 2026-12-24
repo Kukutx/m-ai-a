@@ -1019,12 +1019,13 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       await a.sql`UPDATE tenants SET retention_days = 0 WHERE id = ${a.tenant}`;
       expect(await found(30)).toEqual(recorded);
       // One of them asked something on a later day still kept, one given a name of theirs, one answering on a widget of theirs.
+      await a.sql`UPDATE tenants SET retention_days = 90 WHERE id = ${a.tenant}`;
       const [asked, named, answers] = sites.slice(1, 4);
       await ledger(asked!.id, day(3));
       await a.sql`UPDATE widgets SET name = 'Il nostro sito', updated_at = updated_at + interval '1 hour' WHERE id = ${named!.id}`;
       const { body: own } = await a.admin("POST", "/widgets", { assistantId: answers!.assistantId, name: "Sito", allowedOrigins: ["https://www.example.org"] });
       await a.sql`UPDATE widgets SET created_at = created_at - ${year}, updated_at = updated_at - ${year} WHERE id = ${own.widget.id}`;
-      await found(30);
+      await found();
       const { ids } = await examplesOf(a.sql, a.tenant);
       const marked = async ({ id }: { id: string }) => {
         const [w] = await a.sql<{ ids: string[] }[]>`SELECT ARRAY[w.id, a.id] || a.source_ids AS ids FROM widgets w JOIN assistants a ON a.id = w.assistant_id WHERE w.id = ${id}`;

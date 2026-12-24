@@ -124,10 +124,11 @@ for (const [locale, words] of [
         for (const word of words) await expect(steps.getByText(word, { exact: true }).first()).toBeVisible();
         const rows = await steps.evaluateAll((all) =>
           all.map((li) => {
-            const [badge, circle, title] = [li.querySelector("[data-slot=badge]"), li.querySelector("[aria-hidden] > svg"), li.querySelector("strong, a")].map((el) => el.getBoundingClientRect());
+            const words = li.querySelector("strong, a");
+            const [badge, circle, title] = [li.querySelector("[data-slot=badge]"), li.querySelector("[aria-hidden] > svg"), words].map((el) => el.getBoundingClientRect());
             const state = circle.width ? circle : badge;
             const middle = (box) => box.top + box.height / 2;
-            return { across: title.left - state.right, off: Math.abs(middle(title) - middle(state)), circle: circle.width, words: badge.width, left: title.left, cut: li.scrollWidth - li.clientWidth };
+            return { across: title.left - state.right, off: Math.abs(title.top + parseFloat(getComputedStyle(words).lineHeight) / 2 - middle(state)), circle: circle.width, words: badge.width, left: title.left, cut: li.scrollWidth - li.clientWidth };
           }),
         );
         const rem = 16 * text;
@@ -138,7 +139,7 @@ for (const [locale, words] of [
         expect(Math.min(...rows.map((r) => r.across))).toBeCloseTo(0.75 * rem, 0);
         expect(rows.map((r) => r.circle > 0), "one drawing of the state").toEqual(rows.map(() => !beside));
         if (beside) return;
-        // Its words are only read out, and it stands on the title's own line.
+        // Its words are only read out, and it stands on the title's first line.
         expect(Math.max(...rows.map((r) => r.words))).toBeLessThanOrEqual(1);
         expect(Math.max(...rows.map((r) => r.off))).toBeLessThanOrEqual(2);
       });
