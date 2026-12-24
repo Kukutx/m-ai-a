@@ -95,7 +95,7 @@ export async function overview(main) {
   let unheard = !!shown.nobodyAlerted && !joining;
   const attention = () => attentionCard({ ...shown, nobodyAlerted: unheard }, days, notReady, toApprove);
   const needs = livePart(attention());
-  const readFigures = (background = null) => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`, undefined, false, background);
+  const readFigures = (background = null) => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`, undefined, { background });
   /** Read again once this computer is registered, or could not be; and again while it still tries. */
   const readAlerted = async () => {
     const still = registering();

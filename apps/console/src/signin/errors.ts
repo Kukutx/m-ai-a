@@ -38,8 +38,10 @@ function ownWords(err: unknown, t: T): string | null {
       return t("This sign-in has expired. Start again.");
     case "factor_added":
       return t("This sign-in has ended: two-step verification was set up meanwhile (in another tab, say). Sign in again and use it.");
-    case "held":
-      return t("Too many wrong codes. Wait {0} minutes and try again.", Math.max(1, Math.ceil((refused?.retryAfter ?? 60) / 60)));
+    case "held": {
+      const minutes = Math.ceil((refused?.retryAfter ?? 60) / 60);
+      return minutes > 1 ? t("Too many wrong codes. Wait {0} minutes and try again.", minutes) : t("Too many wrong codes. Wait one minute and try again.");
+    }
     case "not_postponable":
       return t("Two-step verification is required now: set it up.");
     case "secret_unreadable":

@@ -181,7 +181,7 @@ export async function conversations(main) {
           : null,
       ),
     );
-  const readPage = (after, background = null, limit = 50) => api("GET", `/conversations?limit=${limit}${f.query ? `&${f.query}` : ""}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, false, background);
+  const readPage = (after, background = null, limit = 50) => api("GET", `/conversations?limit=${limit}${f.query ? `&${f.query}` : ""}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, { background });
   /** A conversation with its row. */
   const entry = (c) => {
     const x = { c };
