@@ -9,6 +9,7 @@ import type { Sql } from "../db/pool.js";
 import { pauseOf, type WidgetRow } from "../db/store.js";
 import { inSiteConversations, inSites, type Sites } from "../lib/siteFilter.js";
 import { iso } from "../lib/time.js";
+import { failedMcpServers } from "../mcp/servers.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "./fewAtATime.js";
 import { availabilityOf, dayOf } from "../models/expiry.js";
 import { countedRun, unansweredRun } from "./unanswered.js";
@@ -97,10 +98,11 @@ export async function periodBounds(sql: Sql, days: number, tz: string): Promise<
 
 /** `warnDays`: MODEL_EXPIRY_WARNING_DAYS, from when a model connection's end date is shown. */
 /** For a person limited to some sites (`sites`), the figures and paused sites are theirs; shared settings (sources, tools, models) stay. */
-export async function overview(sql: Sql, tenantId: string, days: number, timeZone: string, warnDays = 60, sites: Sites = null): Promise<Overview> {
+/** `key` reads the stored headers of MCP servers, to say when that is why one does not connect. */
+export async function overview(sql: Sql, tenantId: string, days: number, timeZone: string, warnDays = 60, sites: Sites = null, key: Buffer | null = null): Promise<Overview> {
   const tz = validTimeZone(timeZone) ? timeZone : "UTC";
   const { from, to, prevFrom, prevTo } = await periodBounds(sql, days, tz);
-  const [current, previous, daily, [attention], failedSources, failedMcpServers, ending, paused, gapRows] = await fewAtATime(REPORT_QUERY_WIDTH, [
+  const [current, previous, daily, [attention], failedSources, failedServers, ending, paused, gapRows] = await fewAtATime(REPORT_QUERY_WIDTH, [
     () => period(sql, tenantId, from, to, sites),
     () => period(sql, tenantId, prevFrom, prevTo, sites),
     // `to` is exclusive: the last day is that of its last millisecond.
@@ -125,9 +127,7 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
         (SELECT count(*) FROM runs WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND status = 'failed'${inSites(sql, sites, sql`widget_id`)})::int AS failed`,
     () => sql<{ id: string; name: string; error: string | null }[]>`
       SELECT id, name, last_error AS error FROM knowledge_sources WHERE tenant_id = ${tenantId} AND status = 'failed' ORDER BY name`,
-    () => sql<{ id: string; name: string; error: string | null }[]>`
-      SELECT id, title AS name, last_error AS error FROM mcp_servers
-      WHERE tenant_id = ${tenantId} AND enabled AND last_error IS NOT NULL ORDER BY title`,
+    () => failedMcpServers(sql, tenantId, key),
     () => sql<{ id: string; name: string; model: string; available_until: Date | string }[]>`
       SELECT id, name, model, available_until FROM model_connections
       WHERE tenant_id = ${tenantId} AND enabled AND available_until IS NOT NULL ORDER BY available_until, name`,
@@ -158,7 +158,7 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
       downvoted: attention!.down,
       failedAnswers: attention!.failed,
       failedSources,
-      failedMcpServers,
+      failedMcpServers: failedServers,
       expiringModels,
       // A channel is paused while it is off: the console opens it on its own page.
       pausedWidgets: paused.map((w) => ({ id: w.id, name: w.name, kind: w.kind ?? "website", pausedAt: iso(w.paused_at!), pausedBy: w.paused_by ?? null, mode: pauseOf(w)!.mode })),

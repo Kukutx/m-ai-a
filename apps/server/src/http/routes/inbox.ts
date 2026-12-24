@@ -304,7 +304,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           WHERE m.conversation_id = ${conv.id} AND m.role = 'assistant'
             AND (a.author_id = ${actor.id} OR (a.message_id IS NULL AND m.author_name = ${name})) LIMIT 1`).length > 0;
         const row = await takeOver(tx, actor, conv, name, body.force);
-        // A new person on the conversation says hello as themselves (never under the team's name: "I'm Support team"
+        // A new person on the conversation says hello as themselves (never under the team's name: "I'm Operator"
         // says nothing); taking it over again changes nothing for the visitor. A person on a channel reads the channel's
         // own line instead, which goes out only with a reply when their reply window is closed: no second hello.
         const text = fresh && own && !known && !threadOfSubject(conv.subject_id) ? await greetingFor(tx, row, name) : null;

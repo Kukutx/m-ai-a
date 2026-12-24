@@ -187,7 +187,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     handoffUrlLabel: h("input", { value: a?.handoff?.urlLabel ?? "", maxlength: 60, placeholder: tx("Contact page"), "data-placeholder": "default", dir: "auto" }),
     handoffLabel: h("input", { value: a?.handoff?.label ?? "", maxlength: 60, placeholder: tx("Talk to a person"), "data-placeholder": "default", dir: "auto" }),
     // Empty: the server's team name in each visitor's language, shown here in the console's.
-    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), "data-placeholder": "default", dir: "auto" }),
+    handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Operator"), "data-placeholder": "default", dir: "auto" }),
     // Asking first, the limit on a wait and the office's contacts after it (1.0.47).
     handoffConfirm: h("input", { type: "checkbox", checked: a?.handoff?.confirm ?? true }),
     handoffWaitMinutes: h("input", { type: "number", min: 1, max: 60, step: 1, required: true, value: String(a?.handoff?.waitMinutes ?? 3) }),
@@ -648,9 +648,9 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         group(
           null,
           null,
-          tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.")),
+          tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach a webhook if you use one for them.")),
           field(tx("Message shown to the person (optional)"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
-          // Empty: «Support team» in the person's language, as the placeholder shows.
+          // Empty: «Operator» in the person's language, as the placeholder shows.
           row(field(tx("“Talk to a person” button text (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
           tick(f.handoffConfirm, tx("Ask for confirmation before handing over to a person"), tx("A card with Yes and No: nothing reaches the team before Yes.")),
           offered.el,
@@ -1158,7 +1158,7 @@ const CONFIG_PARTS = (refs = null) => ({
     url: [tx("Contact link address"), shownValue],
     urlLabel: [tx("Contact link text"), (v) => (v ? String(v) : builtIn(tx("Contact page")))],
     label: [tx("“Talk to a person” button text"), shownValue],
-    agentName: [tx("Team name people see"), (v) => (v ? String(v) : builtIn(tx("Support team")))],
+    agentName: [tx("Team name people see"), (v) => (v ? String(v) : builtIn(tx("Operator")))],
     confirm: [tx("Ask for confirmation before handing over to a person"), yesNo],
     waitMinutes: [tx("Maximum wait (minutes)"), shownValue],
     afterWait: [tx("After the wait"), (v) => (v === "contacts" ? tx("Show the office's contacts") : shownValue(v))],

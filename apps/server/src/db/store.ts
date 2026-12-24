@@ -368,6 +368,8 @@ export interface ConversationRow {
   team?: { id: string; name: string } | null;
   /** 1.0.55: whether its group's history has any line (kept when the group is deleted). */
   team_history?: boolean;
+  /** Its place in the list it was read from (see pageCursor); absent where not read in pages. */
+  page_at?: string;
   created_at: Date;
   updated_at: Date;
 }
@@ -397,6 +399,8 @@ export interface MessageRow {
   via_address?: string | null;
   /** With `via`: 'sending' while the mail server has it, 'uncertain' when it did not confirm it (105); null once sent. */
   via_state?: string | null;
+  /** Its place in the conversation, where read in pages (see pageCursor). */
+  page_at?: string;
   /** The language the answer is written in (1.0.55; message_languages, 106, read with langMark); null for quotes, replies by a person and older rows. */
   lang?: string | null;
   created_at: Date;
@@ -1496,6 +1500,35 @@ export async function getOwnedConversation(sql: Tx, owner: Owner, id: string): P
   return rows[0] ?? null;
 }
 
+/**
+ * Where a page of a list ended: the time and the id of its last row. The next page is found from the cursor alone, so it
+ * comes also when that row was deleted or changed meanwhile. The time is in microseconds, as the database keeps it (a Date
+ * has milliseconds).
+ */
+const PAGE_CURSOR = /^(\d{1,16})\.(.+)$/;
+
+/** SQL: a row's place in a list ordered by `time`, read with it as page_at. */
+const pageAt = (sql: Tx, time: string) => sql.unsafe(`(extract(epoch FROM ${time}) * 1000000)::bigint::text AS page_at`);
+
+/** The cursor of the page that ended with `row`. */
+export const pageCursor = (row: { id: string; page_at?: string }): string => `${row.page_at}.${row.id}`;
+
+/** The same for a list ordered by a text, then by id: the cursor of the page that ended with `row`, `text` as the database orders it. */
+export const textCursor = (row: { id: string; text: string }): string => pageCursor({ id: row.id, page_at: Buffer.from(row.text).toString("base64url") });
+
+/** What a cursor of textCursor stands for; null for anything else. */
+export function textPlace(cursor: string): { text: string; id: string } | null {
+  const [, text, id] = /^([\w-]*)\.([\w-]+)$/.exec(cursor) ?? [];
+  if (text === undefined || !id) return null;
+  return { text: Buffer.from(text, "base64url").toString(), id };
+}
+
+/** SQL: the `(time, id)` a cursor stands for. One given before 1.0.59 is the row's id alone: `lookup` reads the row. */
+const cursorPlace = (sql: Tx, cursor: string, lookup: () => ReturnType<typeof siteScope>) => {
+  const [, time, id] = PAGE_CURSOR.exec(cursor) ?? [];
+  return time && id ? sql`('epoch'::timestamptz + ${time}::bigint * interval '1 microsecond', ${id}::text)` : sql`(${lookup()})`;
+};
+
 export async function listOwnedConversations(
   sql: Tx,
   owner: Owner,
@@ -1503,10 +1536,10 @@ export async function listOwnedConversations(
   before: string | null,
 ): Promise<ConversationRow[]> {
   return sql<ConversationRow[]>`
-    SELECT *, ${waitExpiry(sql)} FROM conversations
+    SELECT *, ${waitExpiry(sql)}, ${pageAt(sql, "updated_at")} FROM conversations
     WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
       AND subject_id = ${owner.subjectId} AND deleted_at IS NULL ${notClosedAway(sql, owner)}
-      ${before ? sql`AND (updated_at, id) < (SELECT updated_at, id FROM conversations WHERE id = ${before} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId})` : sql``}
+      ${before ? sql`AND (updated_at, id) < ${cursorPlace(sql, before, () => sql`SELECT updated_at, id FROM conversations WHERE id = ${before} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}`)}` : sql``}
     ORDER BY updated_at DESC, id DESC
     LIMIT ${limit}`;
 }
@@ -1544,13 +1577,13 @@ export async function listMessages(
   limit: number,
   before: string | null,
 ): Promise<MessageRow[]> {
-  // newest first for paging, returned oldest-first to the caller; the cursor is a message of this conversation
+  // newest first for paging, returned oldest-first to the caller
   const rows = await sql<MessageRow[]>`
     SELECT *, ${proposalMark(sql)}, (SELECT a.via FROM message_authors a WHERE a.message_id = messages.id) AS via,
       (SELECT a.via_address FROM message_authors a WHERE a.message_id = messages.id) AS via_address,
-      (SELECT a.via_state FROM message_authors a WHERE a.message_id = messages.id) AS via_state, ${langMark(sql)} FROM messages
+      (SELECT a.via_state FROM message_authors a WHERE a.message_id = messages.id) AS via_state, ${langMark(sql)}, ${pageAt(sql, "created_at")} FROM messages
     WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}
-      ${before ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND tenant_id = ${tenantId} AND conversation_id = ${conversationId})` : sql``}
+      ${before ? sql`AND (created_at, id) < ${cursorPlace(sql, before, () => sql`SELECT created_at, id FROM messages WHERE id = ${before} AND tenant_id = ${tenantId} AND conversation_id = ${conversationId}`)}` : sql``}
     ORDER BY created_at DESC, id DESC
     LIMIT ${limit}`;
   return rows.reverse();
@@ -1821,20 +1854,22 @@ export function conversationWhere(sql: Tx, tenantId: string, f: Omit<Conversatio
     ${q ? sql`AND (c.title ILIKE ${contains(q)} OR c.handoff_reason ILIKE ${contains(q)} OR c.subject_id ILIKE ${contains(q)} OR c.id = ${q})` : sql``}`;
 }
 
+/** One page of the console's conversations, and the cursor of the next one (null on the last). */
 export async function adminListConversations(
   sql: Tx,
   tenantId: string,
   limit: number,
   before: string | null,
   filter: ConversationFilter = {},
-): Promise<AdminConversation[]> {
+): Promise<{ items: AdminConversation[]; nextCursor: string | null }> {
   const h = filter.handoff;
   // Longest waiting first: from the last hand-back after the request, else the request (see waitingSince).
   const waitingOldest = filter.sort === "waiting_oldest";
-  // The cursor is a conversation of the same organization and of the caller's sites, as the rows of the list.
-  const key = () => sql.unsafe(waitingOldest ? `${QUEUED_SINCE}, c.id` : "c.updated_at, c.id");
+  const time = waitingOldest ? QUEUED_SINCE : "c.updated_at";
+  const key = () => sql.unsafe(`${time}, c.id`);
+  // An id as cursor is a conversation of the same organization and of the caller's sites, as the rows of the list.
   const page = before
-    ? sql`AND (${key()}) ${sql.unsafe(waitingOldest ? ">" : "<")} (SELECT ${key()} FROM conversations c WHERE c.tenant_id = ${tenantId} AND c.id = ${before} ${siteScope(sql, filter.scope)})`
+    ? sql`AND (${key()}) ${sql.unsafe(waitingOldest ? ">" : "<")} ${cursorPlace(sql, before, () => sql`SELECT ${key()} FROM conversations c WHERE c.tenant_id = ${tenantId} AND c.id = ${before} ${siteScope(sql, filter.scope)}`)}`
     : sql``;
   const hours = filter.staleHours ?? DEFAULT_STALE_HOURS;
   const stale =
@@ -1844,7 +1879,7 @@ export async function adminListConversations(
         ? sql`AND ${sql.unsafe(QUEUED_SINCE)} < now() - make_interval(hours => ${hours})`
         : sql`AND ${sql.unsafe(QUEUED_SINCE)} >= now() - make_interval(hours => ${hours})`;
   const rows = await sql<(ConversationRow & { message_count: string })[]>`
-    SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count, ${waitExpiry(sql, "c")}, ${channelProvider(sql, "c")}
+    SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count, ${waitExpiry(sql, "c")}, ${channelProvider(sql, "c")}, ${pageAt(sql, time)}
     FROM conversations c
     WHERE c.tenant_id = ${tenantId}
       ${page}
@@ -1856,8 +1891,9 @@ export async function adminListConversations(
       ${stale}
       ${conversationWhere(sql, tenantId, filter)}
     ${waitingOldest ? sql`ORDER BY GREATEST(c.handoff_at, c.handoff_released_at), c.id` : sql`ORDER BY c.updated_at DESC, c.id DESC`}
-    LIMIT ${limit}`;
-  return rows.map((r) => toAdminConversation(r, !!filter.contact));
+    LIMIT ${limit + 1}`;
+  const shown = rows.slice(0, limit);
+  return { items: shown.map((r) => toAdminConversation(r, !!filter.contact)), nextCursor: rows.length > limit ? pageCursor(shown.at(-1)!) : null };
 }
 
 /** How many requests each inbox view holds (1.0.51), with the list's site, assistant, search and scope filters. */
@@ -2098,7 +2134,7 @@ export async function listDocuments(
            (SELECT count(*) FROM chunks c WHERE c.document_id = d.id) AS chunk_count
     FROM documents d WHERE d.tenant_id = ${tenantId} AND d.source_id = ${sourceId}
       ${externalId !== undefined ? sql`AND d.external_id = ${externalId}` : sql``}
-    ORDER BY d.title LIMIT ${limit} OFFSET ${offset}`;
+    ORDER BY d.title, d.id LIMIT ${limit} OFFSET ${offset}`;
   return rows.map((r) => ({
     id: r.id,
     sourceId: r.source_id,

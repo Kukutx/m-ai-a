@@ -126,6 +126,13 @@ describe("AI notice: says the answers come from AI", () => {
     expect(saysAi("FAI DA TE")).toBe(false);
   });
 
+  it("reads a long notice quickly", () => {
+    const t = process.cpuUsage();
+    expect(saysAi(`${"a".repeat(80_000)}. Risposte AI`)).toBe(true);
+    const used = process.cpuUsage(t);
+    expect((used.user + used.system) / 1000).toBeLessThan(500);
+  });
+
   it("passes the product's own notices: the widget's built-in one in every language, the templates', the installation's and the console's default", () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
     const quoted = String.raw`("(?:[^"\\]|\\.)*")`;

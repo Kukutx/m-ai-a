@@ -211,30 +211,31 @@ for (const [name, use] of [
 test.describe("Insights on a phone, the text at 125 %", () => {
   test.use({ ...device(devices["Pixel 7"]), viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 } });
 
-  test("the period and an icon button beside it, which folds out the site and the assistant", async ({ page }) => {
-    await filled(page);
-    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
-    await openInsights(page);
-    const period = page.getByRole("combobox", { name: "Periodo" });
-    const filters = page.getByRole("button", { name: "Filtri", exact: true });
-    const [p, b] = await Promise.all([period.boundingBox(), filters.boundingBox()]);
-    expect(Math.abs(p.y + p.height / 2 - (b.y + b.height / 2))).toBeLessThanOrEqual(1);
-    expect(b.x).toBeGreaterThan(p.x + p.width);
-    await expect(page.getByRole("combobox", { name: "Sito" })).toBeHidden();
-    await filters.click();
-    const site = page.getByRole("combobox", { name: "Sito" });
-    await expect(site).toBeVisible();
-    await site.selectOption({ index: 1 });
-    await page.getByRole("button", { name: "Filtri (1)" }).click();
-    // Folded, the site chosen is a chip that takes it off, and the button has the focus back.
-    const chip = page.getByRole("button", { name: /^Rimuovi il filtro «Sito: / });
-    const { x, width } = await chip.boundingBox();
-    expect(x + width, "a long name is cut inside the chip, its × in sight").toBeLessThanOrEqual(b.x + b.width + 0.5);
-    await chip.click();
-    await expect(page.getByRole("button", { name: "Filtri", exact: true })).toBeFocused();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    expect(await frames(page)).toBe(1);
-  });
+  for (const text of [1, 1.25])
+    test(`the period and an icon button beside it, which folds out the site and the assistant, text at ${text * 100} %`, async ({ page }) => {
+      await filled(page);
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
+      await openInsights(page);
+      const period = page.getByRole("combobox", { name: "Periodo" });
+      const filters = page.getByRole("button", { name: "Filtri", exact: true });
+      const [p, b] = await Promise.all([period.boundingBox(), filters.boundingBox()]);
+      expect(Math.abs(p.y + p.height / 2 - (b.y + b.height / 2))).toBeLessThanOrEqual(1);
+      expect(b.x).toBeGreaterThan(p.x + p.width);
+      await expect(page.getByRole("combobox", { name: "Sito" })).toBeHidden();
+      await filters.click();
+      const site = page.getByRole("combobox", { name: "Sito" });
+      await expect(site).toBeVisible();
+      await site.selectOption({ index: 1 });
+      await page.getByRole("button", { name: "Filtri (1)" }).click();
+      // Folded, the site chosen is a chip that takes it off, and the button has the focus back.
+      const chip = page.getByRole("button", { name: /^Rimuovi il filtro «Sito: / });
+      const { x, width } = await chip.boundingBox();
+      expect(x + width, "a long name is cut inside the chip, its × in sight").toBeLessThanOrEqual(b.x + b.width + 0.5);
+      await chip.click();
+      await expect(page.getByRole("button", { name: "Filtri", exact: true })).toBeFocused();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      expect(await frames(page)).toBe(1);
+    });
 
   test("the figures inside their tiles, at one size; a question with its count beside it; a frequent one's menu on the bar's line", async ({ page }) => {
     await filled(page);
@@ -288,6 +289,28 @@ test.describe("Insights on a phone, the text at 125 %", () => {
     await expect(top).toHaveText("");
   });
 });
+
+for (const [width, height] of [
+  [360, 780],
+  [950, 700],
+  [1526, 780],
+])
+  test(`${width} px, the text at 125 %: the bars of the frequent questions are all as long, each row's button on its bar's line`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await filled(page);
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await openInsights(page);
+    const rows = await card(page, "Domande più frequenti").getByRole("listitem").evaluateAll((all) =>
+      all.map((li) => {
+        const [bar, count, actions] = ["[aria-hidden=true]:has(> [style])", "[data-slot=badge]", "[data-slot=row-actions]"].map((s) => li.querySelector(s).getBoundingClientRect());
+        return { from: Math.round(bar.left), to: Math.round(bar.right), count: Math.round(count.left), off: Math.round(Math.max(Math.abs(count.top + count.height / 2 - bar.top - bar.height / 2), Math.abs(actions.top + actions.height / 2 - bar.top - bar.height / 2))) };
+      }),
+    );
+    expect(rows.length).toBeGreaterThan(2);
+    for (const k of ["from", "to", "count"]) expect(new Set(rows.map((r) => r[k])).size, `${k}: ${JSON.stringify(rows)}`).toBe(1);
+    expect(Math.max(...rows.map((r) => r.off)), JSON.stringify(rows)).toBeLessThanOrEqual(2);
+    expect(rows[0].to - rows[0].from).toBeGreaterThan(60);
+  });
 
 for (const text of [1, 1.25])
   test.describe(`a phone, the text at ${text * 100} %: rows of questions`, () => {

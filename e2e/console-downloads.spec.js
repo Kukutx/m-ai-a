@@ -91,3 +91,21 @@ test("a visitor's image shows and its PDF downloads, and the conversations expor
   const lines = readFileSync(await ndjson.path(), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   expect(lines.find((c) => c.id === conversationId)?.messages?.[0]?.content).toBe(question);
 });
+
+// Two zones 25 hours apart: at any moment the day of at least one is not the UTC day.
+for (const timezoneId of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+  test.describe(`a reader in ${timezoneId}`, () => {
+    test.use({ timezoneId });
+    test("gets the conversations as a spreadsheet named after their own day", async ({ page }) => {
+      await signIn(page);
+      await page.locator('.nav [data-view="conversations"]').click();
+      const day = () => new Intl.DateTimeFormat("en-CA", { timeZone: timezoneId, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const before = day();
+      const [file] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "CSV" }).click(),
+      ]);
+      expect([before, day()].map((d) => `conversations-${d}.csv`)).toContain(file.suggestedFilename());
+    });
+  });
+}

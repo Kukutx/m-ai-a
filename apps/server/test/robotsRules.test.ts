@@ -6,6 +6,7 @@
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { Writable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
@@ -13,8 +14,8 @@ import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createSource, createTenant } from "../src/db/store.js";
 import type { Services } from "../src/http/env.js";
-import { parseRobots, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, robotsAllows, robotsRuleMatches, type Robots } from "../src/knowledge/crawl.js";
-import { ingestSource } from "../src/knowledge/ingest.js";
+import { crawl, parseRobots, ROBOTS_MATCH_MAX, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, robotsAllows, robotsRuleMatches, type Robots } from "../src/knowledge/crawl.js";
+import { collectSitemapUrls, ingestSource } from "../src/knowledge/ingest.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -145,6 +146,87 @@ describe("robots.txt rules", () => {
     const full = parseRobots(`User-agent: *\n${line.repeat(Math.floor((512 * 1024) / line.length))}`);
     expect(full.disallow.length).toBeGreaterThan(30_000);
     expect(elapsed(() => expect(robotsAllows(full, path)).toBe(true))).toBeLessThan(5000);
+  });
+
+  it("compare at most a set number of characters for one address, whatever the file and the address hold", () => {
+    // As many different rules with a star as a file of 512 KiB holds, and an address that has the start of each.
+    const rules = Array.from({ length: 29_000 }, (_, i) => `/*z${i.toString(36).padStart(4, "0")}z`);
+    const many = robots(rules);
+    // The limits of time leave room for a slower machine.
+    expect(elapsed(() => expect(robotsAllows(many, `/${"za".repeat(100_000)}`)).toBe(false))).toBeLessThan(2000);
+    // One rule alone, long, that nearly matches at each place of the address.
+    const half = "a".repeat(50_000);
+    expect(elapsed(() => expect(robotsAllows(robots([`/*${half}b${half}`]), `/${"a".repeat(800_000)}`)).toBe(false))).toBeLessThan(2000);
+    // An address of a common length is matched with every rule.
+    expect(robotsAllows(many, `/${"za".repeat(340)}`)).toBe(true);
+    expect(robotsAllows(many, "/orari?p=z00rsz")).toBe(false);
+    // Rules without a star, or few with one, leave room for a very long address.
+    const long = `/${"za".repeat(100_000)}`;
+    expect(robotsAllows(robots(Array.from({ length: 29_000 }, (_, i) => `/chiusa/${i}`)), long)).toBe(true);
+    expect(robotsAllows(robots(rules.slice(0, 200)), long)).toBe(true);
+    // At the limit it is still matched; a character more and the address counts as closed.
+    const thousand = robots(rules.slice(0, 1000));
+    const room = ROBOTS_MATCH_MAX / (1000 * rules[0]!.length);
+    expect(robotsAllows(thousand, `/${"a".repeat(room - 1)}`)).toBe(true);
+    expect(robotsAllows(thousand, `/${"a".repeat(room)}`)).toBe(false);
+  });
+
+  it("are read in linear time from lines with long runs of spaces", () => {
+    // About a millisecond here: the limit leaves room for a slower machine.
+    const spaces = " ".repeat(128 * 1024);
+    let read: Robots | undefined;
+    expect(
+      elapsed(() => {
+        read = parseRobots(`User-agent: *\nDisallow:${spaces}/a\u2028b\nDisallow${spaces}:${spaces}/private\nAllow:${spaces}/private/aperta${spaces}\n`);
+      }),
+    ).toBeLessThan(2000);
+    // A line with a line separator inside is no rule.
+    expect(read).toEqual({ allow: ["/private/aperta"], disallow: ["/private"], sitemaps: [] });
+  });
+
+  it("answer quickly for many pages", () => {
+    const r = parseRobots(`User-agent: *\n${Array.from({ length: 30_000 }, (_, i) => `Disallow: /*${i}x\n`).join("")}Allow: /notizie/tutte\n`);
+    const t = process.cpuUsage();
+    let open = 0;
+    for (let i = 0; i < 2000; i++) if (robotsAllows(r, `/notizie/tutte/${i}`)) open++;
+    const used = process.cpuUsage(t);
+    expect(open).toBe(2000);
+    expect((used.user + used.system) / 1000).toBeLessThan(1000);
+  });
+
+  it("give the event loop its turn between many pages", { timeout: 60_000 }, async () => {
+    // Each list holds the loop for over 3 seconds when it is read without a pause: the limit leaves room for a busy machine.
+    const most = 2000;
+    /** The longest wait of the event loop while `run` works. */
+    const held = async (run: () => Promise<unknown>) => {
+      const delay = monitorEventLoopDelay({ resolution: 5 });
+      const turn = () => new Promise((ok) => setTimeout(ok, 30));
+      delay.enable();
+      await turn();
+      await run();
+      await turn();
+      delay.disable();
+      return delay.max / 1e6;
+    };
+    const slowly = () => {
+      for (const at = performance.now(); performance.now() - at < 5; );
+      return true;
+    };
+    const start = "https://example.org/";
+    const pages = Array.from({ length: 700 }, (_, i) => `${start}p/${i}`);
+    expect(await held(() => crawl([start], { maxPages: 701, accept: slowly }, async (u) => (u === start ? pages : [])))).toBeLessThan(most);
+    const long = Array.from({ length: 300 }, () => `${start}?${"ref=1&".repeat(16_000)}id=1`);
+    expect(await held(() => crawl([start], { maxPages: 9, accept: () => true }, async (u) => (u === start ? long : [])))).toBeLessThan(most);
+    const site = createServer((_rq, rs) => void rs.writeHead(200, { "content-type": "text/xml" }).end(`<urlset>${pages.map((u) => `<url><loc>${u}</loc></url>`).join("")}</urlset>`));
+    await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+    try {
+      const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/s.xml`;
+      let listed: string[] = [];
+      expect(await held(async () => ({ urls: listed } = await collectSitemapUrls(url, 5000, { allowPrivate: true }, { accept: slowly })))).toBeLessThan(most);
+      expect(listed).toEqual(pages);
+    } finally {
+      site.close();
+    }
   });
 
   it("keep every Disallow rule, whatever its length and number, and skip only Allow rules past the limits", () => {

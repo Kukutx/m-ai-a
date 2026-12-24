@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
+import { announce, api, ask, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDateTwoLines, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -9,6 +9,7 @@ import { besideTitle, filterField, filterPanel } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
+import { shortNotice } from "../lib/readiness.js";
 
 /** Visitor kinds and answer states as the API names them. */
 const SUBJECT_KINDS = { user: tx("signed in"), anonymous: tx("anonymous") };
@@ -112,6 +113,12 @@ export async function conversations(main) {
     // Said again to a screen reader only when it changes.
     if (status.textContent !== text) status.textContent = text;
   };
+  /** A deleted row left: when it was the last of those loaded and there are more, these are read at once. */
+  const afterDelete = async () => {
+    if (!cursor || loaded.some((x) => table.contains(x.row))) return filter();
+    more.hidden = true;
+    await load().finally(() => (more.hidden = !cursor));
+  };
   const row = (x, c = x.c) =>
     h(
       "tr",
@@ -143,11 +150,11 @@ export async function conversations(main) {
       // The count alone under its column's name; in a phone's one line under the title, with its word.
       h("td", { "data-label": tx("Messages") }, h("span", { class: "cv-count", text: fmtNumber(c.messageCount) }), h("span", { class: "cv-count-words", text: plural(c.messageCount, tx("{0} message", fmtNumber(c.messageCount)), tx("{0} messages", fmtNumber(c.messageCount))) })),
       // The date may leave its time to the next line, only in a narrow card (look.css).
-      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDate(c.updatedAt).replace("\u00a0", " ") }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
+      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDateTwoLines(c.updatedAt) }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
       h(
         "td",
         { class: "row" },
-        // Delete behind «⋯», asking first; once the row is gone the focus goes to the next one (else the previous, else the search).
+        // Delete behind «⋯», asking first; once the row is gone the focus goes to the next one (else the previous, else the first, else the search).
         canDelete
           ? rowMenu(tx("More actions for {0}", c.title ? maskedText(c.title).slice(0, 80) : tx("(untitled)")), [
               {
@@ -157,14 +164,14 @@ export async function conversations(main) {
                 run: (more) => {
                   const tr = more.closest("tr");
                   return busy(more, async () => {
-                    if (!(await confirmAction(tx("Delete this conversation permanently?"), tx("Delete")))) return;
+                    if (!(await confirmAction(ask(tx("Delete the conversation \"{0}\"? Its messages and files are deleted permanently."), c.title ? shortNotice(maskedText(c.title)) : tx("(untitled)")), tx("Delete")))) return;
                     try {
                       await deleteItem(`/conversations/${c.id}`);
                       deleted.add(c.id);
                       const next = [tr.nextElementSibling, tr.previousElementSibling].find((x) => x && !x.hidden && x.querySelector(".cell-btn"));
                       tr.remove();
-                      filter();
-                      (next?.querySelector(".cell-btn") ?? search).focus();
+                      await afterDelete();
+                      (next?.querySelector(".cell-btn") ?? table.querySelector("tr:not([hidden]) .cell-btn") ?? search).focus();
                     } catch (err) {
                       showError(errorText(err));
                     }
@@ -289,13 +296,14 @@ export async function conversations(main) {
       if (tr === at) at = at.nextElementSibling;
       else table.insertBefore(tr, at);
     }
-    // The older ones go on after the last row.
-    if (!latest.meets) cursor = latest.nextCursor;
-    else if (cursor) cursor = loaded.at(-1)?.c.id ?? null;
+    // The older ones go on from the end of what was read: from the first page's when nothing older than it is here. A cursor
+    // is a place in the list, so it holds also when the row it came with is gone or has moved.
+    if (!latest.meets || !others.length) cursor = latest.nextCursor;
     top = latest.items[0] ?? null;
     more.hidden = !cursor;
     latest = null;
     newPill.hidden = true;
+    showTools();
     filter();
     const rows = first.filter((x) => fresh.includes(x.c)).map((x) => x.row);
     for (const tr of rows) {
@@ -358,22 +366,29 @@ export async function conversations(main) {
     );
   // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
   await load();
-  // Decided once, with the answer in hand: no conversation at all, so a phone shows no search, filters or export (look.css).
-  const none = !loaded.length && !f.query && !period.value;
+  const toolbar = h(
+    "div",
+    { class: "row toolbar filters cv-toolbar none", style: "margin-bottom:12px" },
+    filterField(tx("Search titles and people"), search, { short: true }),
+    filtersControl.button,
+    filtersBox,
+    canExport
+      ? [
+          h("span", { class: "cv-gap", style: "flex:1" }),
+          h("span", { class: "cv-export" }, exportMenu()),
+        ]
+      : null,
+  );
+  // With no conversation at all a phone shows no search, filters or export (look.css): decided with the answer in hand, and
+  // again when the first one comes in by itself (comeIn). Once there, they stay.
+  const showTools = () => {
+    if (!toolbar.classList.contains("none") || (!loaded.length && !f.query && !period.value)) return;
+    toolbar.classList.remove("none");
+    if (!canExport) return;
+    besideTitle(main, exportMenu({ glyph: "download" }));
+  };
   main.append(
-    h(
-      "div",
-      { class: `row toolbar filters cv-toolbar${none ? " none" : ""}`, style: "margin-bottom:12px" },
-      filterField(tx("Search titles and people"), search, { short: true }),
-      filtersControl.button,
-      filtersBox,
-      canExport
-        ? [
-            h("span", { class: "cv-gap", style: "flex:1" }),
-            h("span", { class: "cv-export" }, exportMenu()),
-          ]
-        : null,
-    ),
+    toolbar,
     h("div", { class: "cv-new-at" }, newPill),
     h(
       "div",
@@ -383,7 +398,7 @@ export async function conversations(main) {
       h("div", { class: "cv-foot" }, more, status),
     ),
   );
-  if (canExport && !none) besideTitle(main, exportMenu({ glyph: "download" }));
+  showTools();
   filtersControl.listen();
   // The requests' changes come by the stream, a conversation with the assistant alone with the slow check: often enough.
   keepCurrent(table, readAgain, { from, every: () => [30_000, 30_000], messages: () => true });
@@ -693,7 +708,8 @@ async function exportCsv() {
       rows.push([title, c.subjectId, fmtDateText(m.createdAt), by, maskedText(m.content), rating, m.feedbackComment ?? ""]);
     }
   }
-  saveFile(`conversations-${new Date().toISOString().slice(0, 10)}.csv`, csvFile(rows), "text/csv;charset=utf-8");
+  // The day where the reader is, as the times in the file.
+  saveFile(`conversations-${new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}.csv`, csvFile(rows), "text/csv;charset=utf-8");
 }
 
 /**

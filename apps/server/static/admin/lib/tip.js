@@ -17,6 +17,9 @@ const LINGER = 1500;
 const GAP = 6;
 const EDGE = 8;
 
+/** From where it was pressed the pointer has moved once it is this far: px. */
+const MOVED = 4;
+
 /** After a button took the focus, the page may scroll to show it: the name goes with it. */
 const SCROLLS = 500;
 
@@ -36,6 +39,10 @@ let focusedAt = Number.NEGATIVE_INFINITY;
 let restsAt = "";
 /** The button just pressed: its name stays away until the pointer has left it. */
 let pressed = null;
+/** Where the pointer was last pressed, until it moves from there: what comes under it meanwhile (a menu that folds) has nothing to say. */
+let pressedAt = null;
+/** What came under it meanwhile: told of once it moves. */
+let missed = null;
 /** The button a finger is held on whose name shows: its press is not carried out. */
 let held = null;
 
@@ -123,32 +130,36 @@ export function startTips() {
     clearTimeout(timer);
     timer = setTimeout(run, ms);
   };
-  document.addEventListener(
-    "pointerover",
-    (e) => {
-      if (e.pointerType === "touch" || !(e.target instanceof Element)) return;
-      const at = `${e.clientX},${e.clientY}`;
-      const still = at === restsAt;
-      restsAt = at;
-      // The keyboard's name stays while the pointer rests.
-      if (still && owner && owner === document.activeElement) return;
-      if (tip?.contains(e.target)) return giveWay(e) || clearTimeout(timer);
-      const el = e.target.closest(WITH_TIP);
-      if (el && el === pressed) return;
-      pressed = null;
-      if (el && el === owner) return clearTimeout(timer);
-      // Nothing to press here: the tip goes, unless the pointer is on its way to it.
-      if (!el) return owner ? later(hide, LEAVE) : clearTimeout(timer);
-      // Read now, before the browser shows its own.
-      if (!textOf(el)) return owner ? later(hide, LEAVE) : undefined;
-      if (owner || performance.now() - closedAt < NEXT) show(el);
-      else later(() => show(el), WAIT);
-    },
-    { passive: true },
-  );
+  /** The pointer has come over `target`. */
+  const over = (e, target) => {
+    const at = `${e.clientX},${e.clientY}`;
+    const still = at === restsAt;
+    restsAt = at;
+    // The keyboard's name stays while the pointer rests.
+    if (still && owner && owner === document.activeElement) return;
+    if (tip?.contains(target)) return giveWay(e) || clearTimeout(timer);
+    const el = target.closest(WITH_TIP);
+    if (el && el === pressed) return;
+    // Read now, before the browser shows its own.
+    const said = el && textOf(el);
+    if (pressedAt) return void (missed = target);
+    pressed = null;
+    if (el && el === owner) return clearTimeout(timer);
+    // Nothing to press here: the tip goes, unless the pointer is on its way to it.
+    if (!el) return owner ? later(hide, LEAVE) : clearTimeout(timer);
+    if (!said) return owner ? later(hide, LEAVE) : undefined;
+    if (owner || performance.now() - closedAt < NEXT) show(el);
+    else later(() => show(el), WAIT);
+  };
+  document.addEventListener("pointerover", (e) => e.pointerType !== "touch" && e.target instanceof Element && over(e, e.target), { passive: true });
   document.addEventListener(
     "pointermove",
     (e) => {
+      if (pressedAt && Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) >= MOVED) {
+        pressedAt = null;
+        if (missed?.isConnected) over(e, missed);
+        missed = null;
+      }
       restsAt = `${e.clientX},${e.clientY}`;
       if (owner && e.target instanceof Node && tip.contains(e.target)) giveWay(e);
     },
@@ -167,6 +178,7 @@ export function startTips() {
       held = null;
       const on = e.target instanceof Element ? e.target.closest(WITH_TIP) : null;
       pressed = e.pointerType === "touch" ? null : on;
+      [pressedAt, missed] = [e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY }, null];
       const el = e.pointerType === "touch" ? on : null;
       if (el && !el.disabled && textOf(el))
         later(() => {
@@ -194,6 +206,8 @@ export function startTips() {
     (e) => {
       const on = held;
       held = null;
+      // The keyboard's press: the button may say something else now, or stand elsewhere.
+      if (!e.detail) hide();
       if (!on || !(e.target instanceof Node) || !on.contains(e.target)) return;
       e.preventDefault();
       e.stopImmediatePropagation();

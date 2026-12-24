@@ -1299,7 +1299,8 @@ for (const [what, waiting, unasked, others, named] of [
       await expect(said).toBeVisible();
       await page.setViewportSize({ width: 390, height: 844 });
       await openRow(row);
-      await expect(said).toBeVisible();
+      // Once, in sight: at the row's head when it is the row's first caution (lib/foldRows.js), else among its values.
+      await expect(row.locator(".badge.warn", { hasText: `${unasked} tools run without asking` }).filter({ visible: true })).toHaveCount(1);
     } finally {
       await request.delete(`/v1/admin/mcp-servers/${id}`, { headers: auth() });
     }

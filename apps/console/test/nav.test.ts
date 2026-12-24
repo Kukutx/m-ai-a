@@ -28,9 +28,9 @@ describe("the menu", () => {
     for (const id of Object.keys(LEFT_OUT)) expect(classic, `${id} is no longer in the classic menu: drop it from LEFT_OUT`).toContain(id);
   });
 
-  it("shows Channels in Deploy, between Widgets and Webhooks, for roles that read the configuration", () => {
+  it("shows Messaging in Deploy, between Widgets and Webhooks, for roles that read the configuration", () => {
     const deploy = GROUPS.find((g) => g.pages.some((p) => p.id === "widgets"))!;
     expect(deploy.pages.map((p) => p.id)).toEqual(["widgets", "channels", "webhooks"]);
-    expect(deploy.pages[1]).toMatchObject({ title: "Channels", perm: "config:read", built: false });
+    expect(deploy.pages[1]).toMatchObject({ title: "Messaging", perm: "config:read", built: false });
   });
 });

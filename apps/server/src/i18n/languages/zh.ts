@@ -6,8 +6,9 @@ export default {
   englishName: "Chinese",
   address: { default: "informal", formal: { takeoverGreeting: "您好，我是{operator}，请问有什么可以帮您？" } },
   messages: {
-    extractiveIntro: "以下是我在文档中找到的内容：",
-    extractiveNothing: "在我能查阅的文档中没有找到相关内容。请换一种方式提问，或联系客服团队。",
+    extractiveIntro: "以下是我在现有资料中找到的内容：",
+    extractiveNothing:
+      "在我能查阅的资料中没有找到相关内容。请换一种方式提问，或直接联系该机构。",
     refusal: "抱歉，我无法协助处理这个请求。",
     failed: {
       model_error: "AI 服务暂时不可用，请稍后再试。",
@@ -32,7 +33,7 @@ export default {
     draftNothingNew: "访客在团队上次回复后还没有写新内容。",
     draftFailed: "模型没有返回草稿。请重试，或在“AI 模型”中检查模型。",
     teamName: "人工客服",
-    searchStep: "正在检索知识库",
+    searchStep: "正在检索网站信息",
     pageStep: "正在阅读页面",
     handoffStep: "正在联系工作人员",
     playbookStep: "正在查看操作指南",
@@ -142,8 +143,10 @@ export default {
       leaveRequestSent: "谢谢：工作人员会尽快在这里回复您。",
     },
   },
-  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  // For a public administration (ServerLanguage.publicSector).
   publicSector: {
+    extractiveNothing:
+      "在我能查阅的资料中没有找到相关内容。请换一种方式提问，或联系相关部门。",
     handoffLine: "请求将发送给办公室工作人员。",
     channelQueued: "办公室的工作人员会尽快在此聊天中回复您。您可以关闭应用：回复会发送到这里。",
   },

@@ -17,6 +17,7 @@ import { listWords } from "../../knowledge/syncWords";
 import { api, ApiError } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice } from "../../shell/ErrorNotice";
+import { LongText } from "../../shell/LongText";
 import { isOne } from "../../words";
 
 type List = NonNullable<KnowledgeSource["shorterList"]>;
@@ -118,8 +119,8 @@ export function AcceptListDialog({ source: s, onClose, onCloseAutoFocus }: { sou
               {shown.titles.length ? (
                 <ul className="flex list-disc flex-col gap-1 ps-5" aria-label={t("Documents to remove")}>
                   {shown.titles.map((title) => (
-                    <li key={title} dir="auto">
-                      {title}
+                    <li key={title} dir="auto" className="wrap-anywhere">
+                      <LongText>{title}</LongText>
                     </li>
                   ))}
                   {shown.toRemove > shown.titles.length ? (
