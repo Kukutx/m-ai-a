@@ -61,6 +61,11 @@ async function withSite(request, run, more = {}) {
   }
 }
 const rowOf = (page, source) => page.locator("section.page:not(.pending) tr", { hasText: source.name });
+/** The open window for axe, once a notice that is still coming in has its colours. */
+const accessible = async (page) => {
+  await page.evaluate(() => Promise.all([...document.querySelectorAll(".toast")].flatMap((el) => el.getAnimations()).map((a) => a.finished.catch(() => {}))));
+  await expectAccessible(page, { include: "dialog[open]" });
+};
 const openDocuments = async (page, source) => {
   await openPage(page, "knowledge");
   await rowOf(page, source).getByRole("button", { name: "Documents", exact: true }).click();
@@ -129,7 +134,7 @@ test("a document's text is read as the assistant has it, never as the page's HTM
     expect(await text.locator("img, script").count()).toBe(0);
     expect(await page.evaluate(() => window.hacked)).toBeUndefined();
     await expect(dialog.getByRole("link", { name: "Open the original page" })).toHaveAttribute("href", /\/fees$/);
-    await expectAccessible(page, { include: "dialog[open]" });
+    await accessible(page);
     // Back to the list, where the person was.
     await dialog.getByRole("button", { name: "All documents" }).press("Enter");
     await expect(dialog.getByRole("row", { name: /Fees/ }).getByRole("button", { name: /^Read/ })).toBeFocused();
@@ -165,6 +170,8 @@ test("the documents window keeps its place and its size, whatever it holds", asy
         const response = await route.fetch();
         const json = await response.json();
         for (const p of json.items) if (p.title === "Home") p.title = "Home page of the site, with the news, the notices and everything the offices publish during the year";
+        // As after a year of answers: on a phone the line over the list says it on two lines, and a search leaves it out.
+        Object.assign(json.cited, { answers: 12_345, citing: 1234 });
         await route.fulfill({ response, json });
       });
       await pressInRow(await openRow(rowOf(page, source)), source.name, "Documents");
@@ -330,7 +337,7 @@ test("a document is left out, found among those not used, and used again", async
     await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("archive/20");
     await expect(dialog.getByRole("row")).toHaveCount(4);
     // Only what was found is counted while one searches.
-    await expect(dialog.locator(".sp-line")).toHaveText("3 documents found?");
+    await expect(dialog.locator(".sp-line")).toHaveText("3 documents found?", { useInnerText: true });
     // Every word, in any order.
     await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("2019 ARCHIVE");
     await expect(dialog.getByRole("row")).toHaveCount(2);
@@ -418,7 +425,7 @@ test("the documents say how often answers cite them, and which ones are never ci
       await show.selectOption({ label: "Never cited" });
       await expect(dialog.getByRole("row")).toHaveCount(4);
       await expect(dialog.getByText("Never cited does not mean useless", { exact: false })).toBeVisible();
-      await expectAccessible(page, { include: "dialog[open]" });
+      await accessible(page);
     } finally {
       await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE subject_id = ${said}`);
     }
@@ -447,7 +454,7 @@ test("on a phone the choices over the documents are behind «Filters», which cl
     await expect(button).toHaveText("Filters");
     await expect(first).toBeVisible();
     expect(await at(), "the list under the panel does not move").toBe(before);
-    await expectAccessible(page, { include: "dialog[open]" });
+    await accessible(page);
     // Escape closes the panel; the next one closes the window.
     await show.press("Escape");
     await expect(show).toBeHidden();
@@ -487,7 +494,7 @@ test("a page left out is out in a source added later too, which says so, and in 
       await expect(dialog.getByText(/such as \?lang=en/)).toBeHidden();
       await dialog.locator(".sp-line").getByRole("button", { name: "Read more" }).click();
       await expect(dialog.getByText(/such as \?lang=en/)).toBeVisible();
-      await expectAccessible(page, { include: "dialog[open]" });
+      await accessible(page);
       await fees.getByRole("button", { name: /^Read/ }).click();
       await expect(dialog.getByText("The answers do not use it. Its text stays up to date. The page at this address was already left out of the answers.")).toBeVisible();
       await page.keyboard.press("Escape");
@@ -568,7 +575,7 @@ test("a file uploaded again after it was left out says that the answers do not u
       await expect(row.getByText("This document had been left out of the answers, and stays out.")).toBeVisible();
       await expect(dialog.getByRole("row", { name: /library\.txt/ }).getByText("saved", { exact: true })).toBeVisible();
       await expect(dialog.getByText("The answers do not use 1 of the files read: the list above says which.")).toBeVisible();
-      await expectAccessible(page, { include: "dialog[open]" });
+      await accessible(page);
       expect(await now()).toMatchObject({ documentCount: 2, leftOutPages: 1 });
       // On a phone its row is open already, and says each thing once.
       const was = page.viewportSize();
@@ -700,7 +707,7 @@ test("a corrected address says how many documents are outside it, and they go on
     await expect(page.locator(".toast")).toBeHidden({ timeout: 1000 });
     await expect(dialog.getByRole("listitem")).toHaveText(["Fees", "Home"]);
     await expect(dialog.getByText("If the new address is wrong, correct it with Edit: the documents stay.")).toBeVisible();
-    await expectAccessible(page, { include: "dialog[open]" });
+    await accessible(page);
     await dialog.getByRole("button", { name: "Delete 2 documents" }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await now()).documentCount, { timeout: 20_000 }).toBe(4);
@@ -747,7 +754,7 @@ test("the question before documents are deleted keeps its button in sight, and a
         const { bottom, screen } = await act.evaluate((el) => ({ bottom: Math.round(el.getBoundingClientRect().bottom), screen: innerHeight }));
         expect(bottom, `the button at ${width}, text ${px} px`).toBeLessThanOrEqual(screen);
         expect(await dialog.locator(".dlg-body").evaluate((el) => el.scrollHeight - el.clientHeight), `only the list scrolls at ${width}`).toBeLessThanOrEqual(1);
-        await expectAccessible(page, { include: "dialog[open]" });
+        await accessible(page);
         // Another number since: nothing was deleted, and the new one is asked.
         await act.click();
         const again = page.getByRole("dialog", { name: "Delete 3 documents?" });
@@ -784,7 +791,7 @@ test("the documents say that their source is being read, and offer the newer lis
     await expect(update).toBeVisible({ timeout: 10_000 });
     await expect(dialog.getByText("not used", { exact: true })).toHaveCount(0);
     expect(await placesOf(dialog), "the rows while and after it is read").toBe(before);
-    await expectAccessible(page, { include: "dialog[open]" });
+    await accessible(page);
     await update.press("Enter");
     await expect(dialog.getByText("not used", { exact: true })).toHaveCount(3);
     await expect(line).toBeFocused();
@@ -827,7 +834,7 @@ test("documents that cannot be read say why, with the way to try again", async (
     await expect(dialog.locator("tbody tr").filter({ visible: true })).toHaveCount(0);
     expect(await line(), "the line over the list, with an error and without").toBe(withList);
     await expect(search).toHaveValue("archive");
-    await expectAccessible(page, { include: "dialog[open]" });
+    await accessible(page);
     broken = false;
     await again.press("Enter");
     await expect(dialog.locator("tbody tr")).toHaveCount(3);
@@ -885,7 +892,7 @@ for (const [what, start, question, cites] of [
         // What was only found is told apart: with one text on every page, another one had been found.
         if (cites.length === 1) {
           expect((await under("Found by the search, not cited in the answer")).map(([, title]) => title)).toContain("Town forms");
-          await expectAccessible(page, { include: "dialog[open]" });
+          await accessible(page);
         }
         // The first button leads to the page the answer cites.
         await details.getByRole("button", { name: /^Read the text/ }).first().click();
@@ -941,7 +948,7 @@ test("from an answer's details one reads the text of a document it used, and lea
     await expect(text.getByRole("heading", { name: "Archive 2020", level: 3 })).toBeFocused();
     await expect(text.locator(".sp-text")).toContainText("In 2020 the certificate cost 14 euro.");
     await expect(text.getByText("It has changed since this answer was given.")).toHaveCount(0);
-    await expectAccessible(page, { include: "dialog[open]" });
+    await accessible(page);
     // One window at a time, each in the place of the one before. Escape goes back to the answer.
     const windows = page.locator("dialog[open]");
     await expect(windows).toHaveCount(3);
@@ -1022,7 +1029,7 @@ test("a folder of the site is left out and used again", async ({ page, request }
     await dialog.locator(".sp-folders li", { hasText: "/archive/" }).getByRole("button", { name: /^Do not use/ }).click();
     await expect(dialog.getByText("3 documents, taken out of the answers, not off the site.")).toBeVisible();
     await expect(dialog.getByText("Marked «not in use» below.")).toBeVisible();
-    await expectAccessible(page, { include: "dialog[open]" });
+    await accessible(page);
     await dialog.getByRole("button", { name: "All documents" }).click();
     await expect(dialog.getByRole("button", { name: "Folders not used: 1" })).toBeVisible();
     const old = dialog.getByRole("row", { name: /Archive 2019/ });

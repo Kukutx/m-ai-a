@@ -524,7 +524,7 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .ks-list>tbody>tr{height:var(--row-was,auto)}
   table.ks-list>*>tr>:nth-child(3){width:12.5rem;white-space:normal}
   table.ks-list>*>tr>:nth-child(4){width:7.5rem}
-  table.ks-list>*>tr>:nth-child(5){width:8.5rem}
+  table.ks-list>*>tr>:nth-child(5){width:9.5rem}
   @container (min-width:50rem){table.ks-list>*>tr>:nth-child(3){width:28%}}
   @container (min-width:60rem){table.ks-list>thead>tr>th{white-space:nowrap}}
 }
