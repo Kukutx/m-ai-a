@@ -700,7 +700,8 @@ test("other sites, in every tab: the rows of «Load more», another search's and
     await search.fill(`${word} lost`);
     await sent;
     await page.waitForTimeout(300);
-    await expect(row(page, `${word} lost`)).toHaveCount(0);
+    // Counted now: an assertion that tries again would wait for the answer.
+    expect(await row(page, `${word} lost`).count()).toBe(0);
     await expect(page.getByText("No conversation matches.")).toBeVisible();
   } finally {
     await db((sql) => sql`DELETE FROM conversations WHERE widget_id = ${site}`);
