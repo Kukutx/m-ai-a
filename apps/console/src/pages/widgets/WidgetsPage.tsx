@@ -119,9 +119,9 @@ export function WidgetsPage() {
                     <TableCell className="max-w-72">
                       <Sites origins={w.allowedOrigins} />
                     </TableCell>
-                    {/* As wide as its words, which are few; the longer ones wrap in two, not at every word. */}
+                    {/* As wide as its words, which are few; the longer ones on two lines where the table is narrow. */}
                     <TableCell>
-                      <div className={w.access === "signed-in" ? "min-w-26" : "whitespace-nowrap"}>
+                      <div className={w.access === "signed-in" ? "@max-4xl/widgets:max-w-28" : "whitespace-nowrap"}>
                         <Access widget={w} />
                       </div>
                     </TableCell>
