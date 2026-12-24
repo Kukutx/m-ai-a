@@ -13,6 +13,7 @@ import { helpfulText } from "./overview.js";
 import { cardColumns } from "../lib/columns.js";
 import { besideTitle, filterAddress, filterPanel } from "../lib/filters.js";
 import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
+import { withZone } from "../lib/zone.js";
 
 export async function insights(main) {
   const days = Number(hashParam("days") ?? 30);
@@ -24,7 +25,9 @@ export async function insights(main) {
   const narrow = new URLSearchParams();
   if (f.site) narrow.set("widgetId", f.site);
   if (f.assistant) narrow.set("assistantId", f.assistant);
-  const [ins, src] = await Promise.all([api("GET", `/insights?days=${days}${narrow.size ? `&${narrow}` : ""}`), sources(), loadMarkdown()]);
+  // Whole days in the viewer's zone, as the overview counts them: a figure opened from there is the same here.
+  const read = (tz) => api("GET", `/insights?days=${days}&tz=${encodeURIComponent(tz)}${narrow.size ? `&${narrow}` : ""}`);
+  const [ins, src] = await Promise.all([withZone(read), sources(), loadMarkdown()]);
   const stat = (k, v) => h("div", { class: "card stat" }, h("div", { class: "v", text: String(v) }), h("div", { class: "k", text: k }));
   const percent = new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 });
   const rate = (r) => (r === null || r === undefined ? "—" : percent.format(r));

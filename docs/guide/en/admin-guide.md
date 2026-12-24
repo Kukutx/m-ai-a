@@ -43,6 +43,8 @@ Written for whoever looks after the assistant, technical or not. It answers two 
 | "Search by meaning failed … times in the last hour" | The search model (embeddings) did not answer, so answers found passages by key words only and may be less precise | Ask technical support to check the search model in the server's configuration (it is not set in the console) |
 | "…% of answers failed" | Visitors got an error instead of an answer | Look at the failed answers in **Conversations**; if the share keeps growing, call technical support |
 | "Answers are slow to start" | The slowest 5% of answers wait too long for their first words (above 10 seconds by default) | Choose a faster model, or ask technical support for more capacity |
+| "Your organization used up today's token limit" | The answers of every site are quotes only until the count starts again | Your provider sets this limit: ask for a higher one if it happens often |
+| "At this pace, your organization reaches today's token limit at about …" | It will be used up later today | Ask your provider for a higher limit, or warn colleagues that answers will be quotes only for the rest of the day |
 | "… used up today's token budget" | That widget answers with quotes only until the budget resets | If it happens often, raise the widget's daily token budget |
 | "At this pace, … runs out of today's token budget at about …" | It will run out later today | Raise the budget, or warn colleagues that answers will be quotes only for the rest of the day |
 | "… uses on average …% of its daily token budget" / "… uses more tokens every day" | Over the last 7 days use is close to the budget, or growing towards it | Plan a higher budget, or find out why questions are growing |
@@ -63,7 +65,7 @@ Then **figures** for the period:
 - **Who answered**: **Cloud model**, **Local model**, **Quotes only** (and **No longer configured** for models since removed);
 - **Answered by a backup**: answers where a model failed and the next one took over, and quotes-only answers because no model could answer or the budget was used up; also background tasks (such as follow-up suggestions or the handoff summary) that moved to a backup model, which do not affect the answers;
 - **Time to the first words**: the typical wait and the wait of the slowest 5%;
-- **Daily token budget**: today's use of the widget closest to its limit, when it runs out at this pace, and the 7-day average;
+- **Daily token budget**: today's use of the widget closest to its limit, when it runs out at this pace, and the 7-day average; if your provider set a limit for the whole organization, that one when it is closer to its end;
 - **Attachments stored**, and the number of sources, documents and passages;
 - **Estimated cost**, only if you entered prices for your models (see [AI models](#ai-models)).
 
@@ -730,7 +732,7 @@ Only **Owner** and **Admin** see this page.
 
 - **Delete conversations after (days)**: how long conversations, attachments and what the assistant remembers are kept, counted from the last message. 90 to 180 days is recommended; state the same period in your privacy notice. Empty keeps them forever and shows a warning; if technical support has set a default on the server, the empty field shows it in grey and uses it. Only an **Owner** can change it: for an **Admin** the field is read-only, with "Only an Owner can change how long conversations are kept.", and **Save** keeps the other values.
 - **Daily token budget per widget**: the daily budget of every widget that has none of its own. Each widget counts its own use: it is not a pool they share. Empty uses the server's default, shown in grey in the field. When the console has enough answers of the last 30 days for an average, the line under the field says **About … answers a day**, here, in a widget and in a messaging channel: an estimate by the average of all widgets, as each answer uses a different number of tokens.
-- **Weekly insights digest**: every 7 days, analyzes the week's questions into topics and sends the summary to a webhook (technical support connects it, for example to your team chat). When no webhook receives it, the page says so under the box, with the link **Add a webhook** (or **Webhooks**, when there is already one to switch on or to give this event): the week's questions stay in **Insights** all the same.
+- **Weekly insights digest**: every 7 days, analyzes the week's questions into topics and sends the summary to a webhook (technical support connects it, for example to your team chat). When no webhook receives it, the page says so under the box, with the link **Add a webhook** (or **Webhooks**, when there is already one to switch on or to give this event): the week's questions stay in **Insights** all the same. A suggested article written from sources that not every visitor may read is not sent: it stays in **Insights** too.
 
 Press **Save**. Expired data is deleted for good by an hourly job.
 

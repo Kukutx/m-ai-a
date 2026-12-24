@@ -49,6 +49,7 @@ What visitors see: "Here is what I found in the available sources:" followed by 
 | Likely cause | What to do |
 | --- | --- |
 | No language model is connected | **AI models → Connect a model** |
+| The daily limit your provider set for the whole organization is used up (alert "Your organization used up today's token limit") | Every site returns to normal when the count starts again (00:00 UTC). If it happens often, ask your provider for a higher limit |
 | The widget's daily token budget is used up (alert "… used up today's token budget") | It returns to normal when the count starts again (00:00 UTC; the hour on your clock is under the field's «?»). If it happens often, raise **Daily token budget** in **Widgets → Edit** (or the default in **Settings**) |
 | Every model failed (key refused, no credit, provider down) | **AI models → Test** each model; see below |
 

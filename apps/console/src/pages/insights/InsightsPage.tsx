@@ -42,6 +42,7 @@ import { CardColumns } from "./CardColumns";
 import { AddSuggestionDialog, AddToTestSetDialog } from "./dialogs";
 import { ShowAll, useFirstRows } from "./firstRows";
 import { helpful, helpfulText, rate, unansweredText, withAnswerText } from "../overview/figures";
+import { withZone } from "../../zone";
 import { barShare, insightsQuery } from "./insightsText";
 import { Topics } from "./Topics";
 import { MomentText } from "../../shell/MomentText";
@@ -63,7 +64,7 @@ export function InsightsPage() {
   // Another period or site keeps the figures shown until its own arrive, so the page does not jump.
   const insights = useQuery({
     queryKey: key("insights", days, filters),
-    queryFn: ({ signal }) => api<Insights>(`/v1/admin/insights?${insightsQuery(days, filters)}`, { signal }),
+    queryFn: ({ signal }) => withZone((tz) => api<Insights>(`/v1/admin/insights?${insightsQuery(days, filters, tz)}`, { signal })),
     placeholderData: keepPreviousData,
   });
   const go = (change: PageSearch) =>

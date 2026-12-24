@@ -7,10 +7,11 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { analyzeTopicsJob, createTopicReport, failTopicReport, groupByKeywords, parseJsonObject, scheduleDigests, topicOf, type QuestionStat } from "../src/insights/topics.js";
+import { analyzeTopicsJob, createTopicReport, failTopicReport, groupByKeywords, parseJsonObject, scheduleDigests, sourceLimits, topicOf, type QuestionStat } from "../src/insights/topics.js";
 import { JobWorker, STOPPED_ERROR, type JobRow } from "../src/knowledge/jobs.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import type { Reranker } from "../src/models/rerank.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
 
@@ -39,6 +40,15 @@ describe("topics (unit)", () => {
     expect(t).toMatchObject({ questions: 5, conversations: 2, unanswered: 2, downvoted: 1, handoffs: 1, problemRate: 0.8, examples: ["refund?", "money back"] });
   });
 
+  it("lets a source's text go as far as the strictest assistant that reads it, and one nobody reads stays in", () => {
+    const models = { dataLimit: (alias: string) => (alias === "private" ? ("network" as const) : ("external" as const)) };
+    const inside = { source_ids: ["staff", "both"], model_alias: "private" };
+    const outside = { source_ids: ["site", "both"], model_alias: "standard" };
+    expect(Object.fromEntries(sourceLimits(models, ["site", "staff", "both", "new"], [inside, outside]))).toEqual({ site: "external", staff: "network", both: "network", new: "network" });
+    expect(Object.fromEntries(sourceLimits(models, ["site", "new"], [outside]))).toEqual({ site: "external", new: "network" });
+    expect(Object.fromEntries(sourceLimits(models, ["new"], []))).toEqual({ new: "network" });
+  });
+
   it("reads JSON from chatty model replies", () => {
     expect(parseJsonObject('Sure:\n```json\n{"topics":[]}\n```')).toEqual({ topics: [] });
     expect(parseJsonObject("no json")).toBeNull();
@@ -55,6 +65,8 @@ class AnalystModel implements ChatModel {
   readonly provider = "test";
   readonly model = "analyst";
   prompts: string[] = [];
+  /** What happens elsewhere while it writes a suggestion. */
+  whileSuggesting: (() => Promise<void>) | null = null;
   available() {
     return true;
   }
@@ -72,6 +84,7 @@ class AnalystModel implements ChatModel {
       yield { type: "text", text: `Here you go:\n{"topics":[{"name":"Refunds","questions":[${refunds.join(",")},999]},{"name":"Login problems","questions":[${login.join(",")}]}${more}]}` };
     } else if (req.system.includes("help articles")) {
       this.prompts.push(text);
+      await this.whileSuggesting?.();
       // A topic outside what the organisation does gets no article, even with a title the model filled in.
       if (/batman/i.test(text)) yield { type: "text", text: '{"action":"none","title":"Chi è Batman","outline":["Origini del personaggio"]}' };
       else yield { type: "text", text: '{"action":"write","title":"How refunds work","outline":["Who can get a refund","How long it takes"]}' };
@@ -126,7 +139,7 @@ describe.skipIf(!DB)("topics (postgres)", () => {
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
     const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: process.env.TEST_LOG ?? "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
-    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: [], private: ["extractive"] } });
     models.register(model, ["standard"]);
     s = createServices(cfg, { sql, log: createLogger((process.env.TEST_LOG ?? "silent") as "silent"), models });
     app = createApp(s);
@@ -377,6 +390,180 @@ describe.skipIf(!DB)("topics (postgres)", () => {
       await analyze(r.as(2));
       expect(await report(r.id)).toMatchObject({ status: "completed", error: null });
       expect(await digests(r.id)).toBe(1);
+    });
+  });
+
+  describe("what a suggestion is written from", () => {
+    /** A weekly analysis, run now: its topics as the console has them, and the summary its webhook gets. */
+    const analyzed = async () => {
+      model.prompts.length = 0;
+      deliveries.length = 0;
+      const [hooks] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM webhooks WHERE tenant_id = ${tenantId} AND 'insights.digest' = ANY(events)`;
+      if (!hooks!.n) await admin("POST", "/webhooks", { url: "https://hooks.example/digest", events: ["insights.digest"] }, 201);
+      const r = await createTopicReport(sql, { tenantId, assistantId: null, days: 7, trigger: "schedule", createdBy: null });
+      await drain();
+      const report = await admin("GET", `/insights/topics/${r.id}`, undefined, 200);
+      expect(report.status).toBe("completed");
+      type Topic = { name: string; suggestion: Record<string, unknown> | null; suggestionWithheld?: true; relatedDocuments?: { title: string }[] };
+      const login = (topics: unknown) => (topics as Topic[]).find((t) => t.name === "Login problems")!;
+      return {
+        console: login(report.topics),
+        webhook: login(deliveries.find((d) => d.type === "insights.digest")!.data.topics),
+        prompt: model.prompts.find((x) => x.includes("<topic>Login problems</topic>"))!,
+      };
+    };
+    const source = async (name: string, access: string[], title: string, content: string) => {
+      const src = await admin("POST", "/sources", { name, type: "manual", access }, 201);
+      await admin("PUT", `/sources/${src.id}/documents`, { title, content }, 200);
+      return src.id as string;
+    };
+    let assistantId: string;
+    let own: string[];
+
+    beforeAll(async () => {
+      // A visitor's questions without an answer: the topic that gets a suggestion.
+      await ask("I forgot my password");
+      const [w] = await sql<{ assistant_id: string }[]>`SELECT assistant_id FROM widgets WHERE id = ${widgetId}`;
+      assistantId = w!.assistant_id;
+      own = (await admin("GET", `/assistants/${assistantId}`, undefined, 200)).sourceIds;
+    });
+
+    it("goes to the webhook when every visitor may read it", async () => {
+      const r = await analyzed();
+      expect(r.console.suggestion).toEqual({ action: "write", title: "How refunds work", outline: ["Who can get a refund", "How long it takes"] });
+      expect(r.webhook.suggestion).toEqual(r.console.suggestion);
+      expect(r.webhook).not.toHaveProperty("suggestionWithheld");
+    });
+
+    it("stays in the console when it holds a source for some visitors only", async () => {
+      const staff = await source("Staff handbook", ["staff"], "Forgotten password", "# Forgotten password\n\nI forgot my password: staff call the desk on 4411.");
+      const inside = await source("Personnel files", ["public"], "Holidays", "# Holidays\n\nEveryone has 26 days.");
+      const a = await admin("POST", "/assistants", { name: "Personnel", modelAlias: "private", followUps: false, queryRewrite: false, sourceIds: [inside] }, 201);
+      await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [...own, staff] }, 200);
+      const r = await analyzed();
+      expect(r.prompt).toContain("4411");
+      // Kept in the console, it may name what the outside model gets anyway; no source that model may not read.
+      expect(r.prompt).toContain("Staff handbook");
+      expect(r.prompt).not.toContain("Personnel files");
+      expect(r.console.suggestion).toMatchObject({ title: "How refunds work", reserved: true });
+      expect(r.webhook).toMatchObject({ suggestion: null, suggestionWithheld: true });
+      expect(JSON.stringify(r.webhook)).not.toContain("How refunds work");
+      await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: own }, 200);
+      await admin("DELETE", `/assistants/${a.id}`, undefined, 204);
+      for (const id of [staff, inside]) await admin("DELETE", `/sources/${id}`, undefined, 204);
+    });
+
+    it("holds nothing of a reserved source no passage is from, not its name either", async () => {
+      const staff = await source("Merger of the two offices", ["staff"], "Timetable", "# Timetable\n\nThe move is planned for spring.");
+      await admin("PATCH", `/sources/${staff}`, { description: "For the board only" }, 200);
+      await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [...own, staff] }, 200);
+      try {
+        const r = await analyzed();
+        expect(r.prompt).not.toMatch(/Merger|board only/);
+        expect(r.webhook.suggestion).toMatchObject({ title: "How refunds work" });
+      } finally {
+        await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: own }, 200);
+        await admin("DELETE", `/sources/${staff}`, undefined, 204);
+      }
+    });
+
+    it("holds nothing of a source no assistant reads", async () => {
+      const draft = await source("Next year's rules", ["public"], "Password rules", "# Password rules\n\nI forgot my password: draft code 9931.");
+      try {
+        const r = await analyzed();
+        expect(r.prompt).not.toMatch(/9931|Next year|Password rules/);
+        expect(r.webhook.suggestion).toMatchObject({ title: "How refunds work" });
+      } finally {
+        await admin("DELETE", `/sources/${draft}`, undefined, 204);
+      }
+    });
+
+    it("stays in the console when its source is reserved or deleted while the model writes", async () => {
+      for (const change of ["reserved", "deleted"] as const) {
+        const src = await source("Accounts", ["public"], "Forgotten password", "# Forgotten password\n\nI forgot my password: press the button on the sign-in page.");
+        await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [...own, src] }, 200);
+        try {
+          model.whileSuggesting = async () => {
+            model.whileSuggesting = null;
+            if (change === "reserved") await admin("PATCH", `/sources/${src}`, { access: ["staff"] }, 200);
+            else await sql`DELETE FROM knowledge_sources WHERE id = ${src}`;
+          };
+          const r = await analyzed();
+          expect(r.prompt, change).toContain("press the button");
+          expect(r.console.suggestion, change).toMatchObject({ reserved: true });
+          expect(r.webhook, change).toMatchObject({ suggestion: null, suggestionWithheld: true });
+        } finally {
+          model.whileSuggesting = null;
+          await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: own }, 200);
+          await sql`DELETE FROM knowledge_sources WHERE id = ${src}`;
+        }
+      }
+    });
+
+    it("holds nothing of a source reserved while another topic's suggestion is written", async () => {
+      const src = await source("Accounts register", ["public"], "Forgotten password", "# Forgotten password\n\nI forgot my password, refund, Batman: placeholder.");
+      const a = await admin("POST", "/assistants", { name: "Inside", modelAlias: "private", followUps: false, queryRewrite: false, sourceIds: [] }, 201);
+      await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [...own, src] }, 200);
+      let at = -1;
+      try {
+        model.whileSuggesting = async () => {
+          model.whileSuggesting = null;
+          at = model.prompts.length;
+          await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: own }, 200);
+          await admin("PATCH", `/assistants/${a.id}`, { sourceIds: [src] }, 200);
+          await admin("PUT", `/sources/${src}/documents`, { title: "Forgotten password", content: "# Forgotten password\n\nI forgot my password, refund, Batman: cabinet 5519." }, 200);
+        };
+        await analyzed();
+        // The suggestion being written had it, those after it do not.
+        expect(model.prompts.slice(0, at).join("\n")).toContain("Accounts register");
+        const later = model.prompts.slice(at);
+        expect(later.length).toBeGreaterThan(0);
+        expect(later.join("\n")).not.toMatch(/5519|Accounts register/);
+      } finally {
+        model.whileSuggesting = null;
+        await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: own }, 200);
+        await admin("DELETE", `/assistants/${a.id}`, undefined, 204);
+        await admin("DELETE", `/sources/${src}`, undefined, 204);
+      }
+    });
+
+    it("holds nothing of a source that an assistant on private reads, when an outside model writes it", async () => {
+      const inside = await source("Personnel files", ["public"], "Password register", "# Password register\n\nI forgot my password: the register is in cabinet 7731.");
+      // A second passage about it: one alone has no order to give, and the reranker is not asked.
+      const archive = await source("Personnel archive", ["public"], "Password archive", "# Password archive\n\nI forgot my password of the archive: the key is in cabinet 7731.");
+      const a = await admin("POST", "/assistants", { name: "Personnel", modelAlias: "private", followUps: false, queryRewrite: false, sourceIds: [inside, archive] }, 201);
+      const seen: string[] = [];
+      const reranker: Reranker = { id: "outside", model: "outside", rerank: async (_query, docs) => (seen.push(...docs), docs.map((_, i) => i)) };
+      const m = s.models as unknown as { reranker: Reranker | null };
+      m.reranker = reranker;
+      try {
+        const r = await analyzed();
+        expect(r.prompt).not.toMatch(/7731|Personnel|register/);
+        expect(r.console.suggestion).not.toHaveProperty("reserved");
+        expect(seen.join("\n")).not.toContain("7731");
+        // Without an outside reranker the search stays here: the console names the document, the model still gets nothing of it.
+        m.reranker = null;
+        const here = await analyzed();
+        expect(here.console.relatedDocuments!.map((d) => d.title)).toContain("Password register");
+        expect(here.prompt).not.toMatch(/7731|Personnel|register/);
+        // Read also by an assistant that answers with outside models: the strictest of the two decides.
+        await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [...own, inside, archive] }, 200);
+        m.reranker = reranker;
+        const both = await analyzed();
+        expect(both.prompt).not.toMatch(/7731|Personnel|register/);
+        expect(seen.join("\n")).not.toContain("7731");
+        // Read by no assistant on private any more: its text goes to the outside models.
+        await admin("PATCH", `/assistants/${a.id}`, { modelAlias: "standard" }, 200);
+        const outside = await analyzed();
+        expect(outside.prompt).toContain("7731");
+        expect(seen.join("\n")).toContain("7731");
+        expect(outside.webhook.suggestion).toMatchObject({ title: "How refunds work" });
+      } finally {
+        m.reranker = null;
+        await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: own }, 200);
+        await admin("DELETE", `/assistants/${a.id}`, undefined, 204);
+        for (const id of [inside, archive]) await admin("DELETE", `/sources/${id}`, undefined, 204);
+      }
     });
   });
 });

@@ -496,6 +496,33 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     expect(r.rate).toBeCloseTo(r.resolved / r.engaged);
   });
 
+  it("counts the same days on Insights as on the overview, given the same time zone", async () => {
+    const days = "days=7&tz=Europe/Rome";
+    const figures = (x: Record<string, unknown>) => ({ conversations: x.conversations, questions: x.questions, unanswered: x.unanswered, handoffs: x.handoffs });
+    const from = new Date((await json(admin("GET", `/overview?${days}`), 200)).current.from as string);
+    // A conversation begun a second before the first of these days, less than 7 times 24 hours ago, whose request for a
+    // person came later.
+    const [c] = await sql<{ id: string; created_at: Date }[]>`SELECT id, created_at FROM conversations WHERE assistant_id = ${assistantId} AND handoff_at IS NOT NULL ORDER BY id LIMIT 1`;
+    const back = `${(c!.created_at.getTime() - from.getTime()) / 1000 + 1} seconds`;
+    const move = async (by: string) => {
+      for (const t of ["runs", "messages"]) await sql`UPDATE ${sql(t)} SET created_at = created_at - ${by}::interval WHERE conversation_id = ${c!.id}`;
+      await sql`UPDATE conversations SET created_at = created_at - ${by}::interval WHERE id = ${c!.id}`;
+    };
+    const before = await json(admin("GET", `/insights?${days}`), 200);
+    await move(back);
+    try {
+      const [ov, ins, hours] = await Promise.all([`/overview?${days}`, `/insights?${days}`, "/insights?days=7"].map((x) => json(admin("GET", x), 200)));
+      expect(figures(ins)).toEqual(figures(ov.current));
+      expect(ins).toMatchObject({ conversations: before.conversations - 1, handoffs: before.handoffs - 1 });
+      // Without a zone, 7 times 24 hours, as before.
+      expect(hours).toMatchObject({ conversations: before.conversations, handoffs: before.handoffs });
+    } finally {
+      await move(`-${back}`);
+    }
+    const refused = await json(admin("GET", "/insights?days=7&tz=%2B02:00"), 400);
+    expect(refused.error.details).toEqual(expect.arrayContaining([expect.objectContaining({ reason: "time_zone" })]));
+  });
+
   it("compares outcomes with the previous period on the overview", async () => {
     const ins = await json(admin("GET", "/insights?days=7"), 200);
     const ov = await json(admin("GET", "/overview?days=7&tz=Europe/Rome"), 200);

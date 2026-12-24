@@ -4,9 +4,9 @@ import { msg, type I18n, type Lang } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
 import { isOne } from "../../words";
 
-/** The report's address: the period, and one site or assistant when chosen. */
-export function insightsQuery(days: number, f: { site: string; assistant: string }): string {
-  const p = new URLSearchParams({ days: String(days) });
+/** The report's address: the period in the viewer's days, as the overview counts them, and one site or assistant when chosen. */
+export function insightsQuery(days: number, f: { site: string; assistant: string }, tz: string): string {
+  const p = new URLSearchParams({ days: String(days), tz });
   if (f.site) p.set("widgetId", f.site);
   if (f.assistant) p.set("assistantId", f.assistant);
   return p.toString();

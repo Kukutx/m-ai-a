@@ -348,6 +348,46 @@ test("who answered is a figure as the others: the most used kind's share, the ot
   await expect(who.locator("li")).toHaveText([/^Solo citazioni\s*10%$/, /^Non più configurato\s*1%$/]);
 });
 
+test("the daily limit the provider set for the whole organization stands with the widgets' own, and is said when it is used up", async ({ page }) => {
+  const resetsAt = new Date(new Date().setUTCHours(24, 0, 0, 0)).toISOString();
+  const site = { widgetId: "wgt_e2e_limit", widgetName: "Sito dei limiti", budget: 50_000, budgetFrom: "widget", usedToday: 10_000, usedUp: false, resetsAt, runsOutAt: null, averageDaily: 9_000, averageShare: 0.18, daysToBudget: null };
+  let ceiling = { limit: 100_000, usedToday: 82_000, usedUp: false, resetsAt, runsOutAt: null, averageDaily: 40_000 };
+  await page.route(/\/v1\/admin\/capacity\?/, async (route) => {
+    const response = await route.fetch();
+    const alerts = ceiling.usedUp ? [{ code: "ceiling_used_up", severity: "critical", params: { ceiling: ceiling.limit, used: ceiling.usedToday, resetsAt }, target: null }] : [];
+    await route.fulfill({ response, json: { ...(await response.json()), budgets: [site], ceiling, alerts } });
+  });
+  await signIn(page, { lang: "it" });
+  const shown = page.locator("section.page:not(.pending)");
+  const tile = shown.locator(".kpi").filter({ hasText: "Limite giornaliero di token" });
+  const rows = () => shown.locator("details.health-details").evaluate((el) => {
+    el.open = true;
+    return [...[...el.querySelectorAll("table")].at(-1).querySelectorAll("tbody>tr")].map((r) => [...r.cells].slice(0, 3).map((c) => c.textContent));
+  });
+  await expect(tile.locator(".v")).toHaveText("82%");
+  await expect(tile).toContainText("Tutta l'organizzazione: 82.000 di 100.000 token oggi");
+  expect(await rows()).toEqual([
+    ["Per tutta l'organizzazione", expect.stringContaining("82.000"), "Basta per la giornata"],
+    ["Sito dei limiti", expect.stringContaining("10.000"), "Basta per la giornata"],
+  ]);
+  for (const [now, figure] of [
+    [{ ...ceiling, usedToday: 101_000, usedUp: true }, "101%"],
+    // Somebody limited to some sites is told so without the figures, which count every site.
+    [{ ...ceiling, limit: null, usedToday: null, usedUp: true, averageDaily: null }, "100%"],
+  ]) {
+    ceiling = now;
+    await openPage(page, "webhooks");
+    await openPage(page, "overview");
+    await expect(tile.locator(".v")).toHaveText(figure);
+    await expect(tile).toContainText("Esaurito: solo citazioni fino al ripristino");
+    await expect(shown).toContainText("La tua organizzazione ha esaurito il limite di token di oggi");
+    expect(await rows()).toEqual([
+      ["Per tutta l'organizzazione", now.limit === null ? "—" : expect.stringContaining("101.000"), expect.stringContaining("Esaurito fino al ripristino")],
+      ["Sito dei limiti", expect.stringContaining("10.000"), expect.stringContaining("Solo citazioni fino al ripristino")],
+    ]);
+  }
+});
+
 // «Needs attention» says a failing knowledge source and MCP server in the person's words, the same sentences as the pages
 // it leads to and «Health and forecast»; the server's own text (English, for whoever runs the server) stays on those
 // pages under «Technical details».
