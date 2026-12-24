@@ -1767,6 +1767,8 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
 /* Alerts on this computer (1.0.55), in My account and the Inbox: what they do, then the buttons. */
 .alerts-panel>p{margin:0 0 var(--space-2)}
 .alerts-panel>.row{margin-bottom:var(--space-2)}
+.alerts-steps{margin:0 0 var(--space-2);padding-inline-start:1.5rem}
+.alerts-steps>li{padding-block:2px}
 /* A long label (Italian, large text on a phone) wraps inside its button instead of widening the panel past its card or dialog. */
 .alerts-panel .btn{white-space:normal;max-width:100%;text-align:start}
 .alerts-panel>p[role=status]:empty{display:none}

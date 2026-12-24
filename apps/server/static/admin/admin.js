@@ -18,7 +18,7 @@ import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inS
 import { updateSlot, watchVersion } from "./lib/update.js";
 import { consoleVersion } from "./lib/version.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
-import { resumeAlerts } from "./lib/alerts.js";
+import { answers, resumeAlerts } from "./lib/alerts.js";
 import { awayMark } from "./lib/presence.js";
 import { startTips } from "./lib/tip.js";
 import { leaveToast } from "./lib/saving.js";
@@ -42,7 +42,8 @@ async function route() {
   if (!me) return;
   const seq = ++routeSeq;
   const address = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
-  const asked = address || "overview";
+  // Opened from the phone's Home screen (the manifest's «#/app», http/consoleApp.ts): the requests, for who answers them.
+  const asked = address === "app" && answers() ? "inbox" : address || "overview";
   const known = Object.hasOwn(VIEWS, asked) && allowed(VIEWS[asked].perm);
   const name = known ? asked : Object.keys(VIEWS).find((v) => allowed(VIEWS[v].perm));
   const view = VIEWS[name];
