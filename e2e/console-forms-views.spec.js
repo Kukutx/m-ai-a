@@ -660,7 +660,7 @@ test("«(z-index)» never breaks at its hyphen, whatever the room of its label",
   expect(seen.broken).toEqual([]);
 });
 
-// A save is said once: the readiness check that opens after it begins with «Saved», so no toast lies over its list; where no
+// A save is said once: the readiness check that opens after it says it in its first line, so no toast lies over its list; where no
 // such window opens, the toast says it. Each in a browser of its own, as the check opens once for the same items.
 const CHECK = /^Readiness check/;
 /** Every toast shown in the page from now on, also one gone again. */
@@ -674,6 +674,17 @@ const toasts = (page) =>
     new MutationObserver(look).observe(document.documentElement, { subtree: true, childList: true, attributes: true });
   });
 const saidSoFar = (page) => page.evaluate(() => window.toasts);
+/** The check's first line: what was saved and when, with a tick, in the ink of a title; then why the list is there. */
+async function saidFirst(check, said, why) {
+  const line = check.locator(".dlg-body p").first();
+  await expect(line).toHaveText(said);
+  const [ink, muted] = await Promise.all([line, check.locator(".dlg-body p").nth(1)].map((p) => p.evaluate((el) => (({ color, fontWeight }) => ({ color, fontWeight }))(getComputedStyle(el)))));
+  expect(ink.fontWeight).toBe("600");
+  expect(ink.color).toBe(await check.getByRole("heading").first().evaluate((el) => getComputedStyle(el).color));
+  expect(ink.color).not.toBe(muted.color);
+  expect((await line.locator(".toast-mark").boundingBox()).width).toBeGreaterThan(10);
+  await expect(check.locator(".dlg-body p").nth(1)).toHaveText(why);
+}
 // On a phone the categories are a menu under one button, as the Inbox's views (1.0.57): a row of them showed two of six.
 // The button says the category shown and the worst mark of any other; a refused save opens the right one by itself.
 test("the editor's categories on a phone: one button with the category's name, a menu for finger, keyboard and screen reader, and the marks of all", async ({ page }) => {
@@ -836,9 +847,9 @@ for (const [w, h] of [
       await toasts(page);
       await renamed(page, `${widget.name} b`);
       const check = page.getByRole("dialog", { name: CHECK });
-      await expect(check).toContainText("Saved. Before visitors use the chat");
+      await saidFirst(check, /^Widget saved at \d{1,2}[:.]\d{2}/, /^Before visitors use the chat.* Widgets\u00a0→ Embed\.$/);
       // Heard as well as read; and no message at the bottom, not even for a moment.
-      await expect(check.getByRole("status").filter({ hasText: /^Saved at \d{1,2}[:.]\d{2}/ })).toHaveCount(1);
+      await expect(check.getByRole("status").filter({ hasText: /^Widget saved at \d{1,2}[:.]\d{2}/ })).toHaveCount(1);
       expect(await saidSoFar(page)).toEqual([]);
       expect(await page.evaluate(() => window.answered)).toBeGreaterThan(0);
       await expect(page.locator(".toast-host:popover-open")).toHaveCount(0);
@@ -864,8 +875,8 @@ test("an assistant's save is said once too, its version with it", async ({ page,
     await toasts(page);
     await renamed(page, `${a.name} b`);
     const check = page.getByRole("dialog", { name: CHECK });
-    await expect(check).toContainText("Saved. The widget");
-    await expect(check.getByRole("status").filter({ hasText: /^Saved at .* \(version \d+\)$/ })).toHaveCount(1);
+    await saidFirst(check, /^Assistant saved at .* \(version \d+\)$/, /^This widget uses the assistant/);
+    await expect(check.getByRole("status").filter({ hasText: /^Assistant saved at .* \(version \d+\)$/ })).toHaveCount(1);
     expect(await saidSoFar(page)).toEqual([]);
     expect(await page.evaluate(() => window.answered)).toBeGreaterThan(0);
   });

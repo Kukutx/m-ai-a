@@ -79,6 +79,8 @@ test("a visitor's image shows and its PDF downloads, and the conversations expor
   await page.getByRole("button", { name: "Export", exact: true }).click();
   const menu = page.getByRole("menu", { name: "Export the last 30 days" });
   await expect(menu).toContainText("Export the last 30 days:");
+  // On a computer each format has its line whole.
+  expect(await menu.getByRole("menuitem").evaluateAll((all) => all.map((el) => (el.clientHeight - parseFloat(getComputedStyle(el).paddingTop) * 2) / parseFloat(getComputedStyle(el).lineHeight)).filter((lines) => lines >= 2))).toEqual([]);
   const [ndjson, exported] = await Promise.all([
     page.waitForEvent("download"),
     page.waitForResponse((r) => r.url().includes("/v1/admin/conversations/export")),

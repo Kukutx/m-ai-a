@@ -165,7 +165,7 @@ export function loginView(error) {
   // A session that ended is not a mistake of the person's: a warning, not an error (read out at once, as an error is).
   const msg = h("div", {}, error?.warn ? h("div", { class: "notice warn", role: "alert", text: error.text }) : error ? notice(error, true) : null);
   // Sent here from the provider's console: where one is now. Nothing about what was typed there.
-  const here = !error && location.hash === SENT_HERE ? h("div", { class: "notice", id: "login-here", text: tx("This is your organization's console: sign in here.") }) : null;
+  const here = !error && location.hash === SENT_HERE ? h("div", { class: "notice", id: "login-here", text: tx("Sign in here: this is your organization's console.") }) : null;
   // Read out with the first field, which takes the focus.
   const start = (field) => {
     if (!field) return;
@@ -196,7 +196,8 @@ export function loginView(error) {
         return;
       }
       methods.replaceChildren(...ways);
-      lead.hidden = !o.password?.enabled;
+      // The line that says where one is asks to sign in already.
+      lead.hidden = !o.password?.enabled || !!here;
       others.replaceChildren(otherWays(form));
       start(firstEmpty(methods));
     };

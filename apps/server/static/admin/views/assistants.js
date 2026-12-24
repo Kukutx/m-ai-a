@@ -745,7 +745,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             if (a) {
               const page = currentPage();
               const failed = (err) => new Promise((closed) => showError(err).addEventListener("close", closed, { once: true }));
-              const said = tx("Saved at {0} (version {1})", clock(), out.version);
+              const at = clock();
+              const said = tx("Saved at {0} (version {1})", at, out.version);
               // The offer says nothing of the save: the message does, at once.
               const offers = out.modelAlias !== a.modelAlias;
               if (offers) toast(said);
@@ -753,7 +754,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
                 ? offerQualityRuns([out.id], tx("This assistant now uses the model type {0}, so its answers may change. Run its quality tests to compare with the last results.", typeName(out.modelAlias))).catch(failed)
                 : Promise.resolve();
               rerun
-                .then(() => saidOnce(said, showReadinessIfOpen({ assistantId: out.id, page }), { told: offers }))
+                .then(() => saidOnce(said, showReadinessIfOpen({ assistantId: out.id, page, said: tx("Assistant saved at {0} (version {1})", at, out.version) }), { told: offers }))
                 .catch(showError);
             }
           } catch (err) {

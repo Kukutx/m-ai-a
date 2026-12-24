@@ -1,13 +1,29 @@
-// What a person reads and presses in the classic console's windows on a phone, with the text at 125 % (1.0.59): a long
-// name shows from its start when its window opens, a visitor's code goes on to the next line at the edge, and the actions
-// beside a message are words, as in the Inbox, with a finger's 44 px. A newer version of the console is offered in the bar at
+// What a person reads and presses in the classic console on a phone, with the text at 125 % (1.0.59): a long name shows from
+// its start when its window opens, a visitor's code goes on to the next line at the edge, and the actions beside a message
+// are words on one low line, as in the Inbox, with a finger's 44 px around each. A newer version of the console is offered in the bar at
 // the top, which keeps its height and its buttons' places.
 import { goTo } from "./dialog-actions.js";
 import { expect, seed, signIn, test } from "./helpers.js";
-import { namedAsSeen, offerMovesNothing, upgradable } from "./upgrade.js";
+import { dotOffTheArrows, namedAsSeen, offerMovesNothing, upgradable } from "./upgrade.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const larger = async (page) => (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+
+/** The words of each line of an element's text, as they are drawn. */
+const linesOf = (el) =>
+  el.evaluate((node) => {
+    const lines = new Map();
+    const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode())
+      for (const { 0: word, index } of walk.currentNode.data.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(walk.currentNode, index);
+        range.setEnd(walk.currentNode, index + word.length);
+        const top = Math.round(range.getBoundingClientRect().top);
+        lines.set(top, [...(lines.get(top) ?? []), word]);
+      }
+    return [...lines.values()].map((words) => words.join(" "));
+  });
 
 /** A conversation with an answered question of a visitor whose code is as long as a site's may be. */
 async function conversation(page, question) {
@@ -30,7 +46,7 @@ async function conversation(page, question) {
 }
 
 for (const width of [360, 390]) {
-  test(`a conversation at ${width} px: the visitor's code whole, and the actions beside the answer words of 44 px`, async ({ page }) => {
+  test(`a conversation at ${width} px: the visitor's code whole, and the actions beside the answer words on one low line, each with 44 px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await larger(page);
     // An answer whose run and source have the widest codes there can be: how wide a real one is changes with its letters.
@@ -41,7 +57,7 @@ for (const width of [360, 390]) {
       for (const t of traces.items) Object.assign(t, { runId: `run_${wide}`, sources: [{ title: "Hours", url: `https://example.org/${wide}`, snippet: "Monday" }] });
       await route.fulfill({ response, json: traces });
     });
-    await signIn(page);
+    await signIn(page, { lang: "it" });
     const question = `Until when is the office open? ${Date.now()}`;
     await conversation(page, question);
     await goTo(page, "conversations");
@@ -58,17 +74,40 @@ for (const width of [360, 390]) {
     expect(seen.past).toBeLessThanOrEqual(0.5);
     expect(seen.aside).toBeLessThanOrEqual(0);
     // Underlined, as in the Inbox: without a frame nothing else says that they can be pressed.
-    for (const name of ["Details", "Correct this answer"]) {
-      const word = dialog.locator(".who").getByRole("button", { name }).first();
-      expect((await word.boundingBox()).height).toBeGreaterThanOrEqual(44);
-      expect(await word.evaluate((el) => ((s) => [s.borderTopWidth, s.backgroundColor, s.textDecorationLine])(getComputedStyle(el))), name).toEqual(["0px", "rgba(0, 0, 0, 0)", "underline"]);
+    const who = dialog.locator(".msg .who", { has: page.getByRole("button", { name: "Dettagli" }) });
+    const words = ["Dettagli", "Correggi questa risposta"].map((name) => who.getByRole("button", { name }));
+    for (const word of words) expect(await word.evaluate((el) => ((s) => [s.borderTopWidth, s.backgroundColor, s.textDecorationLine])(getComputedStyle(el)))).toEqual(["0px", "rgba(0, 0, 0, 0)", "underline"]);
+    // Side by side right under the name, at the text's edge, and the answer right under them.
+    const [details, correct, line, answer] = await Promise.all([...words, who, who.locator("xpath=following-sibling::*[1]")].map((el) => el.boundingBox()));
+    expect(details.y).toBe(correct.y);
+    expect(Math.abs(details.x - line.x)).toBeLessThanOrEqual(0.5);
+    expect(correct.x + correct.width).toBeLessThanOrEqual(line.x + line.width + 0.5);
+    expect(details.height).toBeLessThanOrEqual(28);
+    expect(answer.y - (details.y + details.height)).toBeLessThanOrEqual(8);
+    // A finger has 44 px around each, which end where the other's begin and before the texts above and under them.
+    const areas = await Promise.all(
+      words.map((word) =>
+        word.evaluate((el) => {
+          const [r, s] = [el.getBoundingClientRect(), getComputedStyle(el, "::after")];
+          const [top, right, bottom, left] = [r.top + parseFloat(s.top), r.right - parseFloat(s.right), r.bottom - parseFloat(s.bottom), r.left + parseFloat(s.left)];
+          const hit = [top + 1, bottom - 1].map((y) => el === document.elementFromPoint((left + right) / 2, y));
+          return { top, right, bottom, left, hit };
+        }),
+      ),
+    );
+    for (const area of areas) {
+      expect(area.hit).toEqual([true, true]);
+      expect(Math.min(area.right - area.left, area.bottom - area.top)).toBeGreaterThanOrEqual(43.9);
+      expect(area.bottom).toBeLessThanOrEqual(answer.y + 0.5);
+      expect(area.top).toBeGreaterThanOrEqual(line.y);
     }
+    expect(areas[0].right).toBeLessThanOrEqual(areas[1].left + 0.5);
     // What the answer was made with: nothing to the side there either.
-    await dialog.getByRole("button", { name: "Details" }).first().click();
-    const details = page.locator("dialog[open]").last();
-    await expect(details).toContainText("run_WWW");
-    await expect(details).toContainText("https://example.org/WWW");
-    expect(await details.locator(".dlg-body").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await words[0].click();
+    const made = page.locator("dialog[open]").last();
+    await expect(made).toContainText("run_WWW");
+    await expect(made).toContainText("https://example.org/WWW");
+    expect(await made.locator(".dlg-body").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   });
 }
 
@@ -126,8 +165,22 @@ for (const width of [360, 390])
       },
       icon,
     );
-    const box = await icon.boundingBox();
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    await dotOffTheArrows(icon);
+    // Every button of the bar has a finger's 44 px, none reaches into the next, and the first and last icon stay where they were.
+    const buttons = await page.locator(".mobilebar button").evaluateAll((all) =>
+      all.map((el) => {
+        const [r, i] = [el, el.querySelector("svg")].map((x) => x.getBoundingClientRect());
+        return { left: r.left, right: r.right, height: r.height, icon: i.left + i.width / 2 };
+      }),
+    );
+    expect(buttons).toHaveLength(3);
+    for (const [i, b] of buttons.entries()) {
+      expect(Math.min(b.right - b.left, b.height)).toBeGreaterThanOrEqual(43.9);
+      if (i) expect(b.left).toBeGreaterThanOrEqual(buttons[i - 1].right - 0.1);
+    }
+    expect(Math.abs(buttons[0].icon - 28)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(buttons[2].icon - (width - 28))).toBeLessThanOrEqual(0.5);
+    expect((await page.locator(".mobilebar .brand").boundingBox()).x).toBeGreaterThanOrEqual(buttons[0].right);
     await icon.tap();
     const panel = page.locator(".update-panel");
     await expect(panel).toBeVisible();
@@ -144,4 +197,32 @@ for (const width of [360, 390])
     await icon.tap();
     await panel.getByRole("button", { name: "Più tardi" }).click();
     await expect(icon).toHaveCount(0);
+  });
+
+for (const width of [360, 390])
+  test(`at ${width} px no line ends on one word alone: the formats of «Esporta», and the line of whoever signs in at the wrong console, with «Accedi» in sight`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    await larger(page);
+    await page.route(/\/auth\/methods/, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), keyFirst: false, password: { enabled: true, forgotPassword: true } } });
+    });
+    await page.addInitScript(() => window.origin !== "null" && localStorage.setItem("m-ai-a-admin-lang", "it"));
+    await page.goto("/admin/#/sign-in-here");
+    const here = page.locator("#login-here");
+    await expect(here).toHaveText("Accedi qui: è la console della tua organizzazione.");
+    const said = await linesOf(here);
+    expect(said.length).toBeLessThanOrEqual(2);
+    expect(said.at(-1)).toMatch(/\S \S/);
+    await expect(page.getByRole("button", { name: "Accedi", exact: true })).toBeInViewport({ ratio: 1 });
+
+    await signIn(page, { lang: "it" });
+    await goTo(page, "conversations");
+    await page.getByRole("button", { name: "Esporta", exact: true }).click();
+    const menu = page.locator(".row-menu:popover-open");
+    await expect(menu).toBeVisible();
+    for (const item of await menu.getByRole("menuitem").all()) {
+      const lines = await linesOf(item);
+      if (lines.length > 1) expect(lines.at(-1), lines.join(" / ")).toMatch(/\S \S/);
+    }
   });

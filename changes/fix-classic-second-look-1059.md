@@ -14,15 +14,17 @@
 ### Fixes
 
 - **Whoever signs in at the provider's console by mistake is told where they are.** With `CONSOLE_PREVIEW=platform` a
-  customer's person was sent to the classic sign-in page, empty and without a word. It now says «This is your organization's
-  console: sign in here.», the same for a key, a password and a code. Who may enter where does not change.
+  customer's person was sent to the classic sign-in page, empty and without a word. It now says «Sign in here: this is your
+  organization's console.», the same for a key, a password and a code. Who may enter where does not change.
 - **A save is said once.** The message at the bottom covered the readiness check that opens after a widget or an assistant is
-  saved, which itself begins with «Saved». It shows only where no such window opens.
+  saved. That window's first line now says what was saved and when, and the message shows only where no such window opens.
 - **A long name shows from its start** when a widget, an assistant or any other window opens on its name. What one types still
   goes on at its end.
-- **In a conversation's window on a phone the visitor's code stays whole**, on as many lines as it needs, and **Details** and
-  **Correct this answer** beside an answer are words, underlined under a finger, as in the Inbox.
+- **In a conversation's window the visitor's code stays whole on a phone**, on as many lines as it needs, and **Details** and
+  **Correct this answer** beside an answer are underlined words, side by side under a finger too, as in the Inbox.
   **Answer details** no longer slides sideways for a long code or address.
+- **The buttons of the bar at the top of a phone are as wide as a finger needs**, 44 px instead of 32, their icons where they
+  were; and a menu's entry no longer leaves one word alone on its last line.
 
 ## Per i clienti
 
@@ -36,7 +38,8 @@
 
 ### Correzioni
 
-- **Dopo un salvataggio il messaggio in basso non copre più l'elenco di ciò che manca** per pubblicare un widget o un assistente.
+- **Dopo un salvataggio il messaggio in basso non copre più l'elenco di ciò che manca** per pubblicare un widget o un assistente:
+  la prima riga dell'elenco dice che cosa è stato salvato e a che ora.
 - **I nomi lunghi si leggono dall'inizio** quando apri un widget o un assistente.
 - **Sul telefono il codice del visitatore si legge per intero** nella finestra di una conversazione.
 - **Se accedi alla console sbagliata, la pagina di accesso ti dice dove sei** e che puoi accedere lì.

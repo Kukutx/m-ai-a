@@ -455,9 +455,9 @@ async function showSnippet(w, signal) {
 /** How long the readiness check may take before the save is said without it: ms. */
 const CHECK_WAIT = 400;
 /**
- * A save said once. The readiness check that may open after it (`check`, showReadinessIfOpen's promise) begins with
- * «Saved»: then it says it, with nothing lying over its list, and a screen reader hears `text` as well. Without that window
- * the message at the bottom says it. `told`: the message was shown before the check began.
+ * A save said once. The readiness check that may open after it (`check`, showReadinessIfOpen's promise) says it in its
+ * first line, with nothing lying over its list, and a screen reader hears that line. Without that window the message at the
+ * bottom says `text`. `told`: the message was shown before the check began.
  */
 export async function saidOnce(text, check, { told = false } = {}) {
   const say = () => {
@@ -473,9 +473,10 @@ export async function saidOnce(text, check, { told = false } = {}) {
   } finally {
     clearTimeout(slow);
   }
-  if (!document.querySelector("dialog[open] .rd-widget")) return say();
+  const line = document.querySelector("dialog[open] .rd-said");
+  if (!line) return say();
   if (told) toastText() === text && leaveToast();
-  else announce(text);
+  else announce(line.textContent);
 }
 
 /**
@@ -1882,7 +1883,10 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
               { wide: true },
             );
             copySnippet.focus();
-          } else saidOnce(tx("Saved at {0}", clock()), showReadinessIfOpen({ widgetId: w.id })).catch(showError);
+          } else {
+            const at = clock();
+            saidOnce(tx("Saved at {0}", at), showReadinessIfOpen({ widgetId: w.id, said: tx("Widget saved at {0}", at) })).catch(showError);
+          }
         } catch (err) {
           msg.replaceChildren(errorNotice(err, form));
           // A refused value: its category is shown, and its language's tab when it is a text of another language.

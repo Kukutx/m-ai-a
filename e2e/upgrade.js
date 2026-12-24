@@ -86,3 +86,21 @@ export async function namedAsSeen(page, wordy) {
   expect(violations.flatMap((v) => v.nodes.map((n) => n.html))).toEqual([]);
   expect(passes.flatMap((v) => v.nodes)).toHaveLength(wordy);
 }
+
+/** The dot stands clear of the icon's lines, which stay whole: the arrows still say «reload». */
+export async function dotOffTheArrows(control) {
+  const at = await control.locator(".update-mark").evaluate((mark) => {
+    const [box, dot] = [mark.getBoundingClientRect(), getComputedStyle(mark, "::after")];
+    const wide = parseFloat(dot.width);
+    const [x, y] = [box.right - parseFloat(dot.right) - wide / 2, box.top + parseFloat(dot.top) + wide / 2];
+    const path = mark.querySelector("path");
+    const m = path.getScreenCTM();
+    const line = (parseFloat(getComputedStyle(path).strokeWidth) * m.a) / 2;
+    const ends = Array.from({ length: 401 }, (_, i) => path.getPointAtLength((path.getTotalLength() * i) / 400).matrixTransform(m));
+    // What is drawn around the dot (a ring) counts as the dot.
+    const ring = Math.max(0, ...(dot.boxShadow.match(/-?[\d.]+px/g) ?? []).map(parseFloat));
+    return { wide, clear: Math.min(...ends.map((p) => Math.hypot(p.x - x, p.y - y))) - line - wide / 2 - ring };
+  });
+  expect(at.wide).toBeGreaterThanOrEqual(5);
+  expect(at.clear, JSON.stringify(at)).toBeGreaterThanOrEqual(1);
+}

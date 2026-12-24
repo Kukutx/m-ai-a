@@ -5,7 +5,7 @@
 // (upgrade.js). The menu's own rules: what the offer would move waits until the pointer has left the menu.
 import { expect, openPage, signIn, signInAs, test } from "./helpers.js";
 import { withLongNames } from "./menu-place.js";
-import { keptPage, namedAsSeen, offerMovesNothing, OFFER as TEXT, upgradable } from "./upgrade.js";
+import { dotOffTheArrows, keptPage, namedAsSeen, offerMovesNothing, OFFER as TEXT, upgradable } from "./upgrade.js";
 
 const ASK = "Save your changes before leaving?";
 
@@ -31,6 +31,10 @@ test("an upgraded server: a row in the menu offers Reload, never reloads by itse
   await expect(reload).toBeVisible();
   await expect(reload).toHaveText("New version");
   await namedAsSeen(page, 1);
+  await dotOffTheArrows(line);
+  // Its × over the button that folds the menu.
+  const middle = async (el) => (({ x, width }) => x + width / 2)(await el.boundingBox());
+  expect(Math.abs((await middle(line.locator(".update-later"))) - (await middle(page.locator(".side .side-fold"))))).toBeLessThanOrEqual(0.5);
   await expect(page.getByRole("status").filter({ hasText: TEXT })).toHaveCount(1);
 
   // × puts it off for that version, also at the next checks; the focus goes to the page.
@@ -202,6 +206,7 @@ test("a line that comes late under «Help» takes the row's room: the offer beco
   await expect(icon).toBeVisible();
   await expect(row).toBeHidden();
   await namedAsSeen(page, 0);
+  await dotOffTheArrows(icon);
 });
 
 test("the row's × leaves everything in its place; in a window made taller or lower the right form shows, and the icon's panel gives the focus back", async ({ page }) => {
@@ -305,6 +310,26 @@ for (const [width, height] of [
     await card(page).hover();
     await expect(page.locator(".tip")).toBeVisible();
     expect(await page.locator(".tip").evaluate((el) => el.textContent)).toMatch(/Away\nNew version$/);
+    // Under the pointer the button has a tint: the rings of both marks have it too, no paler bite in it.
+    const rings = await card(page).evaluate((who) => {
+      const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const seen = (...colours) => {
+        for (const c of colours) {
+          pen.fillStyle = c;
+          pen.fillRect(0, 0, 1, 1);
+        }
+        return [...pen.getImageData(0, 0, 1, 1).data];
+      };
+      const picture = who.querySelector(".avatar");
+      const ring = (s) => seen("#fff", s.boxShadow.split(/ (?=-?[\d.]+px)/)[0]);
+      // The tint is the button's own ground, or drawn around the picture.
+      const own = getComputedStyle(who).backgroundColor;
+      const around = getComputedStyle(picture).boxShadow.split(/ (?=-?[\d.]+px)/)[0];
+      const [ground, tint] = [getComputedStyle(who.closest(".side")).backgroundColor, own === "rgba(0, 0, 0, 0)" && around !== "none" ? around : own];
+      return { ground: seen(ground), tile: seen(ground, tint), badge: ring(getComputedStyle(picture.querySelector(".update-badge"))), away: ring(getComputedStyle(picture, "::after")) };
+    });
+    expect(rings.tile).not.toEqual(rings.ground);
+    for (const mark of ["badge", "away"]) expect(Math.max(...rings[mark].map((v, i) => Math.abs(v - rings.tile[i]))), `${mark}: ${JSON.stringify(rings)}`).toBeLessThanOrEqual(1);
 
     // Taken back.
     await onMenu(page);
@@ -334,6 +359,9 @@ test("the menu folded: the account's menu begins with the new version, which rel
   await expect(entry).toBeFocused();
   await expect(entry.locator("span")).toHaveText(["New version", "Reload"]);
   await namedAsSeen(page, 1);
+  // «Reload» ends where the fields under it end.
+  const end = async (el) => (({ x, width }) => x + width)(await el.boundingBox());
+  expect(Math.abs((await end(entry.locator("span").last())) - (await end(menu.locator("select").first())))).toBeLessThanOrEqual(0.5);
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(card(page)).toBeFocused();

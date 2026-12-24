@@ -403,6 +403,8 @@ async function transcript(c) {
       const state = m.status !== "complete" ? m.status : m.role === "user" && t ? t.status : null;
       // A withdrawn reply was never sent: its text is muted.
       const texts = m.role !== "user" ? chan?.byMessage.get(m.id) : null;
+      // Together, so that they go to the next line together.
+      const acts = [traceButton(t), correctButton(page.items, i, c.assistantId, t, page.corrections)].filter(Boolean);
       return h(
         "div",
         { class: texts?.length && texts.every((o) => o.state === "cancelled") ? "msg withdrawn" : "msg" },
@@ -412,8 +414,7 @@ async function transcript(c) {
           m.role === "user" ? asker(c) : m.author ? m.author.name : tx("Assistant"),
           m.feedback ? [" ", h("span", { class: `badge ${m.feedback === "up" ? "ok" : "bad"}`, text: m.feedback === "up" ? tx("helpful") : tx("not helpful") })] : null,
           state ? [" ", h("span", { class: "badge warn", text: answerState(state, t) })] : null,
-          traceButton(t),
-          correctButton(page.items, i, c.assistantId, t, page.corrections),
+          acts.length ? h("span", { class: "msg-acts" }, acts) : null,
         ),
         messageBody(m, t),
         attachmentThumbs(c.id, m),

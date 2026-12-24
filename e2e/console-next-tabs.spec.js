@@ -645,7 +645,7 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(inClassicMenu(page)).toHaveCount(0);
   });
 
-  const HERE = "This is your organization's console: sign in here.";
+  const HERE = "Sign in here: this is your organization's console.";
   /** The classic sign-in page a refused sign-in ends on: it says where one is, the field with the focus reads it out, the address holds a fixed word only. */
   const sentHere = async (page) => {
     await page.waitForURL(`${origin}/admin/#/sign-in-here`);
@@ -655,7 +655,7 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     expect(await page.locator(".login input").evaluateAll((all) => all.map((i) => i.value).join(""))).toBe("");
   };
 
-  test("a wrong key and a right one, typed at the provider's console, end on the same words: this is your organization's console, sign in here", async ({ page, request }) => {
+  test("a wrong key and a right one, typed at the provider's console, end on the same words: sign in here, this is your organization's console", async ({ page, request }) => {
     const { adminKey } = await byToken(request, "POST", "/tenants", { name: "Harbour Town" });
     allowConsoleError(page, /status of 403 .*\/auth\/console-session\/key/);
     for (const key of ["ga_sk_not_a_key_of_anyone", adminKey]) {
@@ -671,7 +671,7 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await page.reload();
     await sentHere(page);
     await page.locator(".login-lang select").selectOption("it");
-    await expect(page.locator("#login-here")).toHaveText("Questa è la console della tua organizzazione: accedi qui.");
+    await expect(page.locator("#login-here")).toHaveText("Accedi qui: è la console della tua organizzazione.");
     const key = page.locator('.login input[name="adminKey"]');
     if (!(await key.isVisible())) await page.locator(".other-ways > summary").click();
     await key.fill(adminKey);

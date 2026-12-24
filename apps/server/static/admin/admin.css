@@ -126,14 +126,14 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
    phone's bar, an icon with a dot, and the small panel it opens; in the menu folded, a badge on the account's picture. */
 .update-row,.help-entry>.update-open,.update-badge,.update-words,.update-entry{display:none}
 .update-mark{position:relative;display:grid;flex:none}
-.update-mark::after{content:"";position:absolute;inset:-2px -3px auto auto;width:.5rem;height:.5rem;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
-.mobilebar .update-mark{--dot-ring:var(--bg)}
+/* Small and off the icon's corner, so that the arrows stay whole: no ring between them. */
+.update-mark::after{content:"";position:absolute;inset:-3px -3px auto auto;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 .update-panel{position:fixed;inset:0 auto auto 0;margin:0;width:min(20rem,calc(100vw - 16px));padding:var(--space-4);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .update-panel>p{margin:0 0 var(--space-3)}
 @media (prefers-reduced-motion:no-preference){.update-panel:popover-open{animation:update-in .2s ease-out}}
 @keyframes update-in{from{opacity:0}}
 /* A contrast theme drops the fills: the dot in the words' colour. */
-@media (forced-colors:active){.update-mark::after{forced-color-adjust:none;background:CanvasText;box-shadow:0 0 0 2px Canvas}}
+@media (forced-colors:active){.update-mark::after{forced-color-adjust:none;background:CanvasText}}
 .eyebrow{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);margin-bottom:2px}
 .loading{display:flex;align-items:center;gap:10px;color:var(--muted);padding:24px 4px}
 .spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-strong);border-top-color:var(--accent);animation:spin .8s linear infinite}
@@ -366,12 +366,19 @@ table.model-types td .badge{white-space:normal;max-width:100%;overflow-wrap:anyw
 }
 .msg .who:has(.btn){margin-bottom:4px}
 /* Its buttons read as words beside the name, as in the Inbox (inbox.css .ib-msg-who): a finger still gets its 44 px. */
-.msg .who .btn{margin-inline-start:-6px;padding:0 6px;font-size:.75rem;border:0;background:transparent;color:var(--muted)}
+.msg-acts{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.msg .who .btn{margin-inline-start:-6px;padding:0 6px;font-size:.75rem;border:0;background:transparent;color:var(--muted);text-decoration:underline;text-underline-offset:2px}
 .msg .who .btn:hover{background:var(--hover);color:var(--fg)}
-@media (pointer:coarse){.msg .who .btn{text-decoration:underline;text-underline-offset:2px}}
+/* Under a finger a low line of words, each with 44 px around it: more above, where only the name is, than below, where the
+   answer begins; side by side or one under the other, each area ends where the next begins. */
+@media (pointer:coarse){
+  .msg-acts{gap:20px 14px}
+  .msg .who .btn{position:relative;min-height:24px;margin-inline-start:0;padding:0}
+  .msg .who .btn::after{content:"";position:absolute;inset:-16px -7px -4px}
+}
 /* A code without spaces (a visitor's, a tool's) goes on to the next line at the window's edge. */
 .dlg-body :is(p .mono,div.mono){overflow-wrap:anywhere}
-.msg .who{flex-wrap:wrap;gap:4px 8px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
+.msg .who{flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
 /* A reply's «Corrected on …» in its speaker's line reads as a sentence, not as the speaker's name. */
 .msg .who .written-mark{text-transform:none;font-size:.8125rem}
 .msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -661,6 +668,7 @@ label.password-field>input{grid-row:2;grid-column:1;padding-right:5.25rem}
 :is(.login,.sign-in-again) .notice.error{--notice-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5M12 16h.01'/%3E%3C/svg%3E")}
 :is(.login,.sign-in-again) .notice.warn{--notice-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");box-shadow:inset .25rem 0 0 color-mix(in srgb,var(--warn) 45%,var(--warn-soft))}
 .login-card>.notice{margin:0 0 1.25rem}
+:is(.login,.sign-in-again) .notice{text-wrap:pretty}
 .login .or{display:flex;align-items:center;gap:.625rem;color:var(--muted);font-size:.8125rem;margin:1rem 0 .5rem}
 .login .or::before,.login .or::after{content:"";flex:1;border-top:1px solid var(--border)}
 .other-ways{margin-top:1.25rem}
@@ -1137,6 +1145,8 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .rd-later-group{display:grid;gap:4px;margin-top:8px}
 .rd-later-group>p{margin:0}
 .rd-later-group>.rd-list{margin-top:4px}
+.rd-said{display:flex;align-items:flex-start;gap:var(--space-2);margin:0 0 var(--space-2);color:var(--ink);font-weight:600}
+.rd-said>.toast-mark{height:1lh;color:var(--ok)}
 .rd-widget+.rd-widget{margin-top:18px}
 .rd-widget h3{margin:0 0 8px;font-size:.9375rem}
 .rd-box{margin-top:8px}
@@ -1396,9 +1406,9 @@ table.mcp-list td .more-names{margin-inline-start:-2px}
     table.mcp-list>tbody>tr>td.row>:first-child{margin-inline-start:-10px}
   }
 }
-.row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(20rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
+.row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(24rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .row-menu:popover-open{display:grid}
-.row-menu-item{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:32px;padding:6px 12px;border-radius:var(--radius-small);cursor:pointer;font-size:.875rem;line-height:1.35;white-space:normal;text-align:start;overflow-wrap:anywhere}
+.row-menu-item{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:32px;padding:6px 12px;border-radius:var(--radius-small);cursor:pointer;font-size:.875rem;line-height:1.35;white-space:normal;text-align:start;text-wrap:balance;overflow-wrap:anywhere}
 .row-menu-item:hover,.row-menu-item:focus-visible{background:var(--hover)}
 .row-menu-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .row-menu-item.danger{color:var(--danger)}
@@ -1520,7 +1530,10 @@ tbody tr td{transition:background-color .1s}
    bar above the page keeps its height with the taller menu button. */
 @media (pointer:coarse){
   .btn,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.sf-tab,.account>.who,label.check{min-height:44px}
-  .btn.icon-btn,.mobilebar .update-open{min-width:44px;justify-content:center}
+  .btn.icon-btn,.mobilebar .btn{min-width:44px;justify-content:center}
+  /* In a phone's bar the icons stay where 32 px put them: the rest reaches into the gaps, and ends where the next begins. */
+  .mobilebar .btn{margin-inline:-6px}
+  .mobilebar .update-open{margin-inline-end:-2px}
   .row-menu-item{min-height:44px}
   input[type=checkbox],input[type=radio]{width:20px;height:20px}
   .hint-more{position:relative}
