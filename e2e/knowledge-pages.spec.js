@@ -54,11 +54,15 @@ async function withSite(request, run, more = {}) {
   const source = await res.json();
   const now = async () => (await request.get(`/v1/admin/sources/${source.id}`, { headers: headers() })).json();
   if (data.type !== "manual") await expect.poll(async () => (await now()).status, { timeout: 20_000 }).toBe("succeeded");
+  const remove = () => request.delete(`/v1/admin/sources/${source.id}`, { headers: headers() });
   try {
     await run(source, now);
-  } finally {
-    await request.delete(`/v1/admin/sources/${source.id}`, { headers: headers() });
+  } catch (err) {
+    // What failed is what one reads: after a time-out the clean-up fails too.
+    await remove().catch(() => {});
+    throw err;
   }
+  await remove();
 }
 const rowOf = (page, source) => page.locator("section.page:not(.pending) tr", { hasText: source.name });
 /** The open window for axe, once a notice that is still coming in has its colours. */

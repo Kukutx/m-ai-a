@@ -27,11 +27,17 @@ const sources = async (request) => (await request.get("/v1/admin/sources", { hea
 /** Runs with a name for the sources of this test, and removes them. */
 async function named(request, run) {
   const name = `Site check e2e ${Date.now().toString(36)}`;
+  const remove = async () => {
+    for (const s of (await sources(request)).filter((x) => x.name === name)) await request.delete(`/v1/admin/sources/${s.id}`, { headers: headers() });
+  };
   try {
     await run(name);
-  } finally {
-    for (const s of (await sources(request)).filter((x) => x.name === name)) await request.delete(`/v1/admin/sources/${s.id}`, { headers: headers() });
+  } catch (err) {
+    // What failed is what one reads: after a time-out the clean-up fails too.
+    await remove().catch(() => {});
+    throw err;
   }
+  await remove();
 }
 const openAdd = async (page) => {
   await openPage(page, "knowledge");
