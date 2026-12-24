@@ -284,8 +284,27 @@ test.describe("on a phone", () => {
       words.selectNodeContents(el);
       return words.getClientRects().length;
     })).toBe(1);
-    expect((await page.getByRole("button", { name: "Export" }).boundingBox()).y).toBeGreaterThan((await heading.boundingBox()).y);
+    const exporting = page.getByRole("button", { name: "Export" });
+    expect((await exporting.boundingBox()).y).toBeGreaterThan((await heading.boundingBox()).y);
+    // Alone on its row it has room for its word.
+    await expect(exporting.getByText("Export")).toBeVisible();
   });
+
+  for (const [width, beside] of [[272, true], [271, false]])
+    test(`Export is ${beside ? "an icon beside the title" : "in words under it"} at ${width} px`, async ({ page }) => {
+      await open(page, "/console/conversations", { width, height: 740 });
+      const heading = page.getByRole("heading", { level: 1 });
+      const exporting = page.getByRole("button", { name: "Export" });
+      const [title, button] = [await heading.boundingBox(), await exporting.boundingBox()];
+      expect(button.y < title.y + title.height).toBe(beside);
+      await expect(exporting.getByText("Export")).toBeVisible({ visible: !beside });
+      expect(await heading.evaluate((el) => {
+        const words = document.createRange();
+        words.selectNodeContents(el);
+        return words.getClientRects().length;
+      })).toBe(1);
+      expect(await noSideScroll(page)).toBe(true);
+    });
 
   test.describe("in Italian, 360 px wide", () => {
     test.use({ locale: "it-IT" });

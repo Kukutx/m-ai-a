@@ -13,17 +13,18 @@ import { covered } from "../session/covered";
 import { useSessionIfAny } from "../session/session";
 import { currentPageId, findPage } from "./nav";
 
-/** An action beside a page's title that is not its main one: with its words, and on a phone an icon with them as its tip. */
+/** An action beside a page's title that is not its main one: with its words, and on a phone an icon with them as its tip
+ * (with a large text its words again: it has a row of its own). */
 export function HeadingAction({ icon: Icon, name, ...props }: { icon: LucideIcon; name: string } & Omit<React.ComponentProps<typeof Button>, "name" | "children" | "variant" | "className">) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button type="button" variant="outline" aria-label={name} className="max-sm:size-9 max-sm:pointer-coarse:size-(--target-touch)" {...props}>
+        <Button type="button" variant="outline" aria-label={name} className="icon-by-title:size-9 icon-by-title:pointer-coarse:size-(--target-touch)" {...props}>
           <Icon aria-hidden="true" />
-          <span className="max-sm:hidden">{name}</span>
+          <span className="icon-by-title:hidden">{name}</span>
         </Button>
       </TooltipTrigger>
-      <TooltipContent className="sm:hidden">{name}</TooltipContent>
+      <TooltipContent className="not-icon-by-title:hidden">{name}</TooltipContent>
     </Tooltip>
   );
 }
@@ -32,7 +33,7 @@ export function HeadingAction({ icon: Icon, name, ...props }: { icon: LucideIcon
 let shown = false;
 
 /** `aside`: actions that are not the page's main one (HeadingAction): on a phone icons beside the title (with a large
- * text, where the title needs the whole width, on a row under it), wider before `actions`. */
+ * text, where the title needs the whole width, with their words on a row under it), wider before `actions`. */
 export function PageHeading({ title, description, actions, aside }: { title: string; description?: string; actions?: React.ReactNode; aside?: React.ReactNode }) {
   const { t } = useI18n();
   const ref = React.useRef<HTMLHeadingElement>(null);
