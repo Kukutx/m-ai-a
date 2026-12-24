@@ -237,13 +237,16 @@ function Figure(props: { title: string; value: string; detail: string; change: D
         <CardHeader>
           {/* As tall as the longest name of its row (TileGrid), so the values line up. */}
           <CardDescription>
-            {link ? (
-              <PageLink {...link} className="font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:underline">
-                {title}
-              </PageLink>
-            ) : (
-              title
-            )}
+            {/* A name that is no link here (support access, a role that does not open the page) looks as the others. */}
+            <span className="font-medium text-foreground">
+              {link ? (
+                <PageLink {...link} className="underline-offset-4 after:absolute after:inset-0 hover:underline">
+                  {title}
+                </PageLink>
+              ) : (
+                title
+              )}
+            </span>
           </CardDescription>
           {/* Narrower than the two of them when it must be: the mini line gives way to a long number. */}
           <div className="flex min-h-12 min-w-0 items-center justify-between gap-3">
@@ -408,9 +411,11 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
                       <LongText>{l.text}</LongText>
                     </button>
                   ) : l.link ? (
-                    <PageLink {...l.link} className="font-medium text-primary underline-offset-4 hover:underline">
-                      {l.text}
-                    </PageLink>
+                    <span className="font-medium">
+                      <PageLink {...l.link} className="text-primary underline-offset-4 hover:underline">
+                        {l.text}
+                      </PageLink>
+                    </span>
                   ) : (
                     <span className="font-medium"><LongText>{l.text}</LongText></span>
                   )}

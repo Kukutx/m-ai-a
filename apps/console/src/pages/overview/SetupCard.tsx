@@ -154,13 +154,16 @@ function Steps({ steps }: { steps: SetupStep[] }) {
             {s.done ? t("done") : t("to do")}
           </Badge>
           <div className="flex min-w-0 flex-col gap-0.5">
-            {s.done ? (
-              <strong className="font-semibold">{t(s.title)}</strong>
-            ) : (
-              <PageLink pageId={s.pageId} className="font-semibold text-primary underline-offset-4 hover:underline">
-                {t(s.title)}
-              </PageLink>
-            )}
+            {/* The weight is the step's, not the link's: support access reads some of them as plain words (links.tsx). */}
+            <strong className="font-semibold">
+              {s.done ? (
+                t(s.title)
+              ) : (
+                <PageLink pageId={s.pageId} className="text-primary underline-offset-4 hover:underline">
+                  {t(s.title)}
+                </PageLink>
+              )}
+            </strong>
             {s.done ? null : <p className="text-sm break-words text-muted-foreground">{whole(t(s.hint))}</p>}
           </div>
         </li>

@@ -581,6 +581,16 @@ test("inside a customer's console: nothing leads to what support access cannot o
   await open(page, "/console/overview", LAPTOP);
   // The whole sentence, as before, on a laptop.
   await expect(page.getByRole("region", { name: "Support access" }).getByText("You act as Example Operator for Example Provider", { exact: false }).first()).toBeVisible();
+  // What is no link here has the look of its neighbours: the figures' names, and the first steps' while there are any.
+  const looks = (names, colour) => names.evaluateAll((all, colour) => [...new Set(all.map((el) => {
+    const style = getComputedStyle(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode().parentElement);
+    return colour ? `${style.fontWeight} ${style.color}` : style.fontWeight;
+  }))], colour);
+  const figures = page.locator("main [data-slot=card-description]");
+  await expect(figures.first()).toBeVisible();
+  expect(await looks(figures, true)).toHaveLength(1);
+  const steps = page.locator(".setup-steps li > div");
+  if (await steps.count()) expect(await looks(steps, false)).toHaveLength(1);
   const menu = page.getByRole("navigation", { name: "Pages" });
   await expect(menu.getByRole("link", { name: "Knowledge" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Settings" })).toHaveCount(0);
