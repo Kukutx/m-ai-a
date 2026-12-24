@@ -12,6 +12,8 @@ const PAGES = {
   "/archive/2019": ["Archive 2019", `<p>In 2019 the certificate cost 12 euro. ${words}</p>`],
   "/archive/2020": ["Archive 2020", `<p>In 2020 the certificate cost 14 euro. ${words}</p>`],
   "/archive/2021": ["Archive 2021", `<p>In 2021 the certificate cost 15 euro. ${words}</p>`],
+  // Linked from nowhere: read only by a source that starts here.
+  "/archive/": ["Archive", `<p>${words}</p><a href="/archive/2019">2019</a> <a href="/archive/2020">2020</a> <a href="/archive/2021">2021</a>`],
 };
 
 let site;
@@ -25,22 +27,25 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => site.close());
 
-/** The site as a source, read once; removed after `run`. */
-async function withSite(request, run) {
-  const res = await request.post("/v1/admin/sources", { headers: headers(), data: { name: `Pages e2e ${Date.now().toString(36)}`, type: "website", url: `http://127.0.0.1:${site.address().port}/` } });
+const at = (path) => `http://127.0.0.1:${site.address().port}${path}`;
+/** The site as a source, read once (or uploaded documents: `type: "manual"`); removed after `run`. */
+async function withSite(request, run, more = {}) {
+  const data = { name: `Pages e2e ${Date.now().toString(36)}`, type: "website", ...(more.type === "manual" ? {} : { url: at("/") }), ...more };
+  const res = await request.post("/v1/admin/sources", { headers: headers(), data });
   expect(res.ok(), await res.text()).toBe(true);
   const source = await res.json();
   const now = async () => (await request.get(`/v1/admin/sources/${source.id}`, { headers: headers() })).json();
-  await expect.poll(async () => (await now()).status, { timeout: 20_000 }).toBe("succeeded");
+  if (data.type !== "manual") await expect.poll(async () => (await now()).status, { timeout: 20_000 }).toBe("succeeded");
   try {
     await run(source, now);
   } finally {
     await request.delete(`/v1/admin/sources/${source.id}`, { headers: headers() });
   }
 }
+const rowOf = (page, source) => page.locator("section.page:not(.pending) tr", { hasText: source.name });
 const openDocuments = async (page, source) => {
   await openPage(page, "knowledge");
-  await page.locator("section.page:not(.pending) tr", { hasText: source.name }).getByRole("button", { name: "Documents", exact: true }).click();
+  await rowOf(page, source).getByRole("button", { name: "Documents", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: `${source.name} · documents` });
   await expect(dialog.getByRole("row", { name: /Home/ })).toBeVisible();
   return dialog;
@@ -73,8 +78,12 @@ test("a document is left out, found among those not used, and used again", async
     await signIn(page);
     const dialog = await openDocuments(page, source);
     const fees = dialog.getByRole("row", { name: /Fees/ });
+    // What it means for good is said once something is out.
+    const forGood = dialog.getByText("Pages not used stay out for good, also when their text or address changes.");
+    await expect(forGood).toBeHidden();
     await fees.getByRole("button", { name: /^Do not use/ }).press("Enter");
     await expect(fees.getByText("not used", { exact: true })).toBeVisible();
+    await expect(forGood).toBeVisible();
     // The same button with its other word keeps the focus.
     await expect(fees.getByRole("button", { name: /^Use again/ })).toBeFocused();
     await expect(dialog.getByText("5 documents · 1 not used")).toBeVisible();
@@ -190,6 +199,10 @@ test("on a phone the choices over the documents are behind «Filters», which cl
     await expect(show).toBeHidden();
     await expect(button).toBeFocused();
     await expect(dialog).toBeVisible();
+    await button.click();
+    await button.press("Escape");
+    await expect(show).toBeHidden();
+    await expect(dialog).toBeVisible();
     // A tap on the list closes it too, and opens nothing under the finger.
     await button.click();
     await dialog.locator("tbody tr").last().locator("button.row-head").click();
@@ -197,6 +210,142 @@ test("on a phone the choices over the documents are behind «Filters», which cl
     await expect(dialog.locator("tbody tr.open")).toHaveCount(0);
     await button.press("Escape");
     await expect(dialog).toHaveCount(0);
+  });
+});
+
+test("a page left out is out in a source added later too, which says so, and in a document typed with its address", async ({ page, request }) => {
+  await withSite(request, async (first) => {
+    await request.post(`/v1/admin/sources/${first.id}/left-out`, { headers: headers(), data: { externalId: at("/fees") } });
+    await withSite(request, async (source, now) => {
+      expect(await now()).toMatchObject({ documentCount: 5, leftOutPages: 1 });
+      await signIn(page);
+      const dialog = await openDocuments(page, source);
+      const fees = dialog.getByRole("row", { name: /Fees/ });
+      await expect(fees.getByText("not used", { exact: true })).toBeVisible();
+      await expect(fees.getByText("The page at this address is not used in another source either.")).toBeVisible();
+      // Which other pages it does not hold for is one tap away.
+      await expect(dialog.getByText(/such as \?lang=en/)).toBeHidden();
+      await dialog.locator(".help-block.sp-count").getByRole("button").click();
+      await expect(dialog.getByText(/such as \?lang=en/)).toBeVisible();
+      await expectAccessible(page, { include: "dialog[open]" });
+      await fees.getByRole("button", { name: /^Read/ }).click();
+      await expect(dialog.getByText("The answers do not use it. Its text stays up to date. The page at this address is not used in another source either.")).toBeVisible();
+      await dialog.getByRole("button", { name: "All documents" }).press("Escape");
+      await expect(dialog).toHaveCount(0);
+    });
+    await withSite(
+      request,
+      async (files, now) => {
+        await page.reload();
+        await openPage(page, "knowledge");
+        await rowOf(page, files).getByRole("button", { name: "Documents", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: `${files.name} · documents` });
+        await dialog.getByLabel("Title", { exact: true }).fill("Fees by phone");
+        await dialog.getByLabel("Page address (optional)").fill(at("/fees/"));
+        await dialog.getByLabel("Content", { exact: true }).fill("The certificate costs 16 euro, by phone too.");
+        await dialog.getByRole("button", { name: "Save document" }).click();
+        await expect(dialog.locator(".toast-text")).toHaveText("Saved, but the answers do not use it: this document, or the page at its address, was left out.");
+        const typed = dialog.getByRole("row", { name: /Fees by phone/ });
+        await expect(typed.getByText("not used", { exact: true })).toBeVisible();
+        expect(await now()).toMatchObject({ documentCount: 1, leftOutPages: 1 });
+        // The notice covers no «Save document», on a phone and with a larger text too.
+        const was = page.viewportSize();
+        const cdp = await page.context().newCDPSession(page);
+        for (const [width, height, px] of [[1366, 768, 16], [390, 844, 16], [360, 780, 20]]) {
+          await page.setViewportSize({ width, height });
+          await cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
+          const over = () =>
+            dialog.evaluate((el) => {
+              const notice = el.querySelector(".toast-host").getBoundingClientRect();
+              const save = [...el.querySelectorAll("form button[type=submit]")].at(-1).getBoundingClientRect();
+              return Math.round(notice.bottom - save.top);
+            });
+          await expect.poll(over, { message: `the notice over the button at ${width}, text ${px} px` }).toBeLessThanOrEqual(0);
+        }
+        await cdp.send("Page.setFontSizes", { fontSizes: { standard: 16, fixed: 13 } });
+        await page.setViewportSize(was);
+        // The way back is in the notice; the page is used again where it was left out too.
+        await dialog.locator(".toast").getByRole("button", { name: "Use again" }).click();
+        await expect(typed.getByText("not used", { exact: true })).toHaveCount(0);
+        expect(await now()).toMatchObject({ leftOutPages: 0 });
+        expect((await (await request.get(`/v1/admin/sources/${first.id}`, { headers: headers() })).json()).leftOutPages).toBe(0);
+      },
+      { type: "manual" },
+    );
+  });
+});
+
+test("a file uploaded again after it was left out says that the answers do not use it, with the way back", async ({ page, request }) => {
+  await withSite(
+    request,
+    async (source, now) => {
+      const hours = { name: "hours.txt", mimeType: "text/plain", buffer: Buffer.from("The offices open every morning at nine.") };
+      const library = { name: "library.txt", mimeType: "text/plain", buffer: Buffer.from("The library lends books for a month.") };
+      const sent = await (await request.post(`/v1/admin/sources/${source.id}/files`, { headers: headers(), multipart: { file: hours } })).json();
+      await request.post(`/v1/admin/sources/${source.id}/left-out`, { headers: headers(), data: { documentId: sent.results[0].documentId } });
+      await signIn(page);
+      await openPage(page, "knowledge");
+      await rowOf(page, source).getByRole("button", { name: "Upload files" }).click();
+      const dialog = page.getByRole("dialog", { name: `Upload to ${source.name}` });
+      await dialog.locator('input[type="file"]').setInputFiles([hours, library]);
+      await dialog.locator("button[type=submit]").click();
+      const row = dialog.getByRole("row", { name: /hours\.txt/ });
+      await expect(row.getByText("saved, not used", { exact: true })).toBeVisible();
+      await expect(row.getByText("This document had been left out of the answers, and stays out.")).toBeVisible();
+      await expect(dialog.getByRole("row", { name: /library\.txt/ }).getByText("saved", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("The answers do not use 1 of the files read: the list above says which.")).toBeVisible();
+      await expectAccessible(page, { include: "dialog[open]" });
+      expect(await now()).toMatchObject({ documentCount: 2, leftOutPages: 1 });
+      await row.getByRole("button", { name: "Use again «hours.txt»" }).press("Enter");
+      await expect(row.getByText("The answers use it again.")).toBeFocused();
+      // The foot says the same as the list.
+      await expect(dialog.getByText("2 files read.")).toBeVisible();
+      await expect(dialog.getByText(/The answers do not use 1/)).toHaveCount(0);
+      expect(await now()).toMatchObject({ leftOutPages: 0 });
+    },
+    { type: "manual" },
+  );
+});
+
+test("a corrected address says how many documents are outside it, and they go only once somebody confirms", async ({ page, request }) => {
+  await withSite(request, async (source, now) => {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    const row = rowOf(page, source);
+    const correct = async (path) => {
+      await row.getByRole("button", { name: "Edit", exact: true }).click();
+      const form = page.getByRole("dialog", { name: new RegExp(`Edit.*${source.name}`) });
+      await form.getByLabel("URL", { exact: true }).fill(at(path));
+      await form.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(form).toHaveCount(0);
+    };
+    const said = page.locator(".toast-text").last();
+    await correct("/archive/");
+    await expect(said).toHaveText("Saved. The source is being read again. 2 documents are outside the new address: they stay in use, and are removed only if you confirm it here after the read.");
+    await expect(row.getByText("to confirm", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(row.getByText("The address was changed and 2 documents are outside it: nothing was removed.")).toBeVisible();
+    expect(await now()).toMatchObject({ documentCount: 6, shorterList: { outside: 2, toRemove: 2 } });
+    // Overview says it in its own words.
+    const { alerts } = await (await request.get("/v1/admin/capacity?days=7&tz=UTC", { headers: headers() })).json();
+    expect(alerts.find((a) => a.code === "source_list_refused" && a.params.source === source.name)?.params).toMatchObject({ outside: 2 });
+    // Wrong after all: corrected again, nothing is asked.
+    await correct("/");
+    await expect(said).toHaveText("Saved. The source is being read again.");
+    await expect.poll(async () => (await now()).status, { timeout: 20_000 }).toBe("succeeded");
+    expect(await now()).toMatchObject({ documentCount: 5, shorterList: null });
+    // Right: what goes is shown before it goes.
+    await correct("/archive/");
+    await expect(row.getByText("to confirm", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await row.getByRole("button", { name: "Confirm the removal" }).click();
+    const dialog = page.locator("dialog[open]");
+    await expect(dialog.getByText("The address was changed and 2 documents are outside it. The next sync removes the documents of the pages it no longer finds.")).toBeVisible();
+    await expect(dialog.getByText("2 documents will be removed.")).toBeVisible();
+    await expect(dialog.getByRole("listitem")).toHaveText(["Fees", "Home"]);
+    await expectAccessible(page, { include: "dialog[open]" });
+    await dialog.getByRole("button", { name: "Remove and sync" }).click();
+    await expect.poll(async () => (await now()).documentCount, { timeout: 20_000 }).toBe(4);
+    await expect(row.getByText("to confirm", { exact: true })).toHaveCount(0);
+    expect(await now()).toMatchObject({ status: "succeeded", shorterList: null });
   });
 });
 
@@ -243,5 +392,16 @@ test("a role that only reads sees the texts and what is not used, and changes no
     await dialog.getByRole("row", { name: /Fees/ }).getByRole("button", { name: /^Read/ }).click();
     await expect(dialog.getByText("The answers do not use it.")).toBeVisible();
     await expect(dialog.getByRole("button", { name: /this document/ })).toHaveCount(0);
+    // A source that becomes one for some while the list of sources is open: its documents are not shown any more.
+    await dialog.locator(".dlg-close").click();
+    await request.patch(`/v1/admin/sources/${source.id}`, { headers: headers(), data: { access: ["users"] } });
+    allowConsoleError(page, /404 \(Not Found\) .*\/pages\?/);
+    await rowOf(page, source).getByRole("button", { name: "Documents", exact: true }).click();
+    await expect(page.locator("dialog[open]").getByText("The documents of this source are not for you to read, or the source was deleted meanwhile.")).toBeVisible();
+    await page.locator("dialog[open] .dlg-close").click();
+    // Read again, the list does not offer them; who works on the source has them.
+    await page.reload();
+    await expect(rowOf(page, source)).toBeVisible();
+    await expect(rowOf(page, source).getByRole("button", { name: "Documents", exact: true })).toHaveCount(0);
   });
 });
