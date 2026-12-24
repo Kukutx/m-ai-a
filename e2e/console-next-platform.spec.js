@@ -1651,9 +1651,11 @@ test.describe("how the provider looks after each customer", () => {
     const tab = await opened;
     await expect(tab.getByRole("region", { name: "Accesso di assistenza" })).toContainText("Comune di esempio");
     expect(await tab.evaluate(() => window.opener)).toBeNull();
-    // The session ends while the tab is open (unused for a while, or revoked): the tab says so, and signs nobody in.
+    // The session ends while the tab is open (unused for a while, or revoked): the tab says so, and signs nobody in. Its page
+    // has opened by then; what it still reads may be refused first, so the move after it waits for no heading.
+    await expect(tab.getByRole("heading", { level: 1 })).toBeVisible();
     ended = true;
-    await go(tab, "/console/knowledge");
+    await tab.evaluate(() => history.pushState({}, "", "/console/knowledge"));
     const over = tab.getByRole("dialog", { name: "La sessione di assistenza è terminata" });
     await expect(over).toBeVisible();
     await expect(over.getByRole("button", { name: "Chiudi questa scheda" })).toBeVisible();
