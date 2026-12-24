@@ -13,7 +13,7 @@ overrides:
   cross-spawn@7: ^7.1.1
   minimatch@11: ^11.0.10
 
-# node-html-parser 9.0.22 (checked on 2026-12-23): with closeAllByClosing, an end tag that also closes elements left
+# node-html-parser 9.0.23 (checked on 2026-12-24): with closeAllByClosing, an end tag that also closes elements left
 # open inside it is read again after the match (`continue` instead of `break`): when the element now innermost has the
 # same name, that one is closed too and it stops; otherwise everything up to the next ancestor with that name is closed
 # and the tag is read again. So <main> can end early. The patch also makes </body> and </html> close nothing with the
@@ -28,6 +28,6 @@ overrides:
 # tag that closes none needs no search through every open element (minutes for many end tags after many open elements);
 # and querySelectorAll walks the page as querySelector does, not with css-select 7's own walk, which takes time
 # proportional to the depth of the page squared. Drop it once a release fixes these. What an earlier patch also did,
-# 9.0.22 does itself: comments and CDATA sections never closed, and end tags of raw text in any case of A to Z.
+# 9.0.22 and later do themselves: comments and CDATA sections never closed, and end tags of raw text in any case of A to Z.
 patchedDependencies:
-  node-html-parser@9.0.22: patches/node-html-parser@9.0.22.patch
+  node-html-parser@9.0.23: patches/node-html-parser@9.0.23.patch

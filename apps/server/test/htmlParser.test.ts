@@ -1,5 +1,5 @@
 /**
- * What patches/node-html-parser@9.0.22.patch changes in the HTML parser, besides what pageReader.test.ts reads through
+ * What patches/node-html-parser@9.0.23.patch changes in the HTML parser, besides what pageReader.test.ts reads through
  * the page reader: in both builds the package ships for Node.js, the one the server imports and the one for `require`.
  */
 import { createRequire } from "node:module";
