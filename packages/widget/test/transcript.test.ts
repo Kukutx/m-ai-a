@@ -68,7 +68,7 @@ describe("transcript", () => {
   });
 
   it("writes a stopped answer without the signs it was stopped in, as on screen", () => {
-    for (const [words, shown] of [["Serve **la carta", "Serve la carta"], ["Serve **la ", "Serve la"], ["Serve **la *carta", "Serve la carta"]]) {
+    for (const [words, shown] of [["Serve **la carta", "Serve la carta"], ["Serve **la ", "Serve la"], ["Serve **la *carta", "Serve la carta"], ["Costa 22 €*, 10€** (IVA", "Costa 22 €*, 10€** (IVA"], ["Campi (*)", "Campi (*)"]]) {
       const text = transcriptText({ t: IT, lang: "it", name: "Assistente", site: "www.example.com", messages: [localMessage("assistant", words!, { status: "cancelled" })], now: AT });
       expect(text).toContain(`${shown}\nRisposta interrotta.`);
     }
