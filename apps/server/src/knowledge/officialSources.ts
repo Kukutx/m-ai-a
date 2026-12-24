@@ -243,10 +243,12 @@ type Piece = { heading: string | null; content: string; section?: number | undef
  * passages of one section of a page left it in the first, after nothing but the list's first items if any, and the
  * list going on at the start of the next: carried to the top of the next, so its items keep who or what they are for.
  * Its last line ends in ":"; text with hard line breaks (a PDF's) has the sentence over several lines, and as many of
- * them as fit are taken. A list longer than a passage keeps it in each passage it goes on in: `carried` is the lead-in
- * of the previous passage, kept while that holds nothing but list. An item that ends in ":" introduces the items under
- * it, and nested lists are written flat: it is a lead-in only as the last line before the cut, and once items follow it
- * nobody can tell which are its own and which the outer list's, so none is given. Null for anything else.
+ * them as fit are taken. A list longer than a passage keeps it in each later passage that starts with one of its items:
+ * `carried` is the lead-in of the previous passage, kept while that holds nothing but list. One that starts inside an
+ * item (chunkText cuts a long list between sentences, else at a space) has none, nor have those after it. An item that
+ * ends in ":" introduces the items under it, and nested lists are written flat: it is a lead-in only as the last line
+ * before the cut, and once items follow it nobody can tell which are its own and which the outer list's, so none is
+ * given. Null for anything else.
  */
 export function leadInOf(previous: Piece | undefined, passage: Piece, carried: string | null = null): string | null {
   if (!previous || previous.heading !== passage.heading || previous.section !== passage.section || !LIST_ITEM.test(passage.content)) return null;
