@@ -136,7 +136,7 @@ describe.skipIf(!DB)("topics (postgres)", () => {
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
     const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: process.env.TEST_LOG ?? "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
-    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: [], private: ["extractive"] } });
     models.register(model, ["standard"]);
     s = createServices(cfg, { sql, log: createLogger((process.env.TEST_LOG ?? "silent") as "silent"), models });
     app = createApp(s);
