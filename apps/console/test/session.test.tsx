@@ -167,14 +167,15 @@ describe("a tab of the console", () => {
     ["503 who the browser's session is", "/auth/console-session", 503],
     ["429 who the browser's session is", "/auth/console-session", 429],
     ["503 who the person is", "/v1/admin/me", 503],
-  ])("answered %s: it stays signed in, says that the console could not be opened, and opens it once asked again", async (_, busyAt, status) => {
+    ["502 who the person is", "/v1/admin/me", 502],
+  ])("answered %s: it stays signed in, says that the server is busy, and opens the console once asked again", async (_, busyAt, status) => {
     const b = browser();
     const { id } = b.signIn("A");
     const server = globalThis.fetch;
     let busy = true;
     vi.stubGlobal("fetch", (path: string, init?: RequestInit) => (busy && path === busyAt ? Promise.resolve(json({}, status)) : server(path, init)));
     const tab = await open();
-    expect(tab.session.state).toEqual({ status: "loading", failed: "open" });
+    expect(tab.session.state).toEqual({ status: "loading", failed: "busy" });
     expect([b.cookie?.id, b.paths().includes("POST /v1/admin/logout"), localStorage.length]).toEqual([id, false, 0]);
     busy = false;
     await act(() => tab.session.retry());

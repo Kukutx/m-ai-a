@@ -54,6 +54,8 @@
 - **New console: «Continue» after the recovery codes says why it cannot go on** when the server does not answer, and can be
   pressed again. It said nothing, as did the page with how many codes are left.
 - **«Wait one minute»** where the sign-in said «1 minutes».
+- **New console: a server that has too much to do is said as such when the console opens** (429, 502, 503, 504): it asked to
+  check the connection.
 
 ## Per i clienti
 

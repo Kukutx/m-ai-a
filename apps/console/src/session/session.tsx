@@ -33,7 +33,7 @@ import { typedHere, watchDialogs } from "./typed";
 
 export type SessionState =
   /** Asking the server who the browser's session is. `failed`: it did not answer, the browser holds two sessions, or a sign-out did not reach it. */
-  | { status: "loading"; failed?: "open" | "two-sessions" | "sign-out" }
+  | { status: "loading"; failed?: "open" | "busy" | "two-sessions" | "sign-out" }
   /**
    * `ended`: a session was there and ended. `support`: this tab was inside a customer's console, and is no longer.
    * `replaced` (a support session's end): someone signed in again in this browser since it was entered. `withOwn`: the
@@ -114,6 +114,8 @@ const replacedSince = async (from: string | null): Promise<boolean> => {
   return now !== null && now.id !== from;
 };
 
+/** Why the console could not be opened: the server, or what stands before it, has too much to do, or the connection. */
+const notOpened = (err: unknown) => (err instanceof ApiError && [429, 502, 503, 504].includes(err.status) ? "busy" : "open");
 /** The server itself refuses the support session this tab asks for: it is over. */
 const refusedInside = (err: unknown): err is ApiError => err instanceof ApiError && (err.status === 401 || err.status === 403) && saidByServer(err);
 
@@ -297,7 +299,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       const refused = err instanceof ApiError ? err : null;
       // Ended between the two questions, or this server has no such session: the sign-in.
       if (refused && saidByServer(refused) && (refused.status === 401 || refused.status === 404)) show({ status: "signed-out", ended: false });
-      else show({ status: "loading", failed: refused?.reason === "cookie_ambiguous" ? "two-sessions" : "open" });
+      else show({ status: "loading", failed: refused?.reason === "cookie_ambiguous" ? "two-sessions" : notOpened(err) });
     }
   }, [keepForAWhile, setState, take]);
 
@@ -344,7 +346,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     try {
       await enterSupport(name);
     } catch (err) {
-      if (!refusedInside(err)) return setState({ status: "loading", failed: "open" });
+      if (!refusedInside(err)) return setState({ status: "loading", failed: notOpened(err) });
       // The name stays until it is known: without it, a sign-in in another tab meanwhile would open that person's console here.
       const replaced = await replacedSince(supportTab.from());
       supportTab.forget();
