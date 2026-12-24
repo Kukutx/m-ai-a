@@ -998,11 +998,14 @@ test.describe("Conversations", () => {
     // Read again once its stream is open; and what was read less than two seconds ago is not read again when looked at.
     await page.waitForTimeout(2200);
     await waitingAlready(120, { handoff: false, minutes: 200 });
-    await page.waitForTimeout(2200);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     const more = shownIn(page).getByRole("button", { name: "Load more" });
     const listed = async () => (await rows(page).locator(".cv-title").allTextContents()).filter((t) => t.startsWith("Richiesta in lista")).length;
-    await expect.poll(listed, { timeout: SOON }).toBeGreaterThan(120);
+    // Looked at until it has read: on a slow machine the reading before may have ended less than two seconds ago.
+    const looked = async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      return listed();
+    };
+    await expect.poll(looked, { timeout: SOON + 6000, intervals: [2200] }).toBeGreaterThan(120);
     while (await more.isVisible()) {
       const n = await rows(page).count();
       await more.click();
