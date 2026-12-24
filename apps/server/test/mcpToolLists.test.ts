@@ -89,7 +89,6 @@ describe.skipIf(!DB)("refreshing an MCP server's tool list (postgres)", () => {
   it("stores an answer that is not the server's list as an error, and keeps the tools listed before", async () => {
     const cases: [string, (cursor: string | undefined) => unknown, RegExp][] = [
       ["nothing", () => ({}), /holds no tool list/],
-      ["null", () => ({ tools: null }), /holds no tool list/],
       ["words", () => ({ tools: "all of them" }), /holds no tool list/],
       ["endless", (c) => ({ tools: [tool(`t${c ?? 0}`)], nextCursor: String(Number(c ?? 0) + 1) }), new RegExp(`did not end within ${MCP_LIST_PAGES} pages`)],
     ];
@@ -101,6 +100,14 @@ describe.skipIf(!DB)("refreshing an MCP server's tool list (postgres)", () => {
       expect(after.last_error, name).toMatch(why);
       expect(after.tools.map((t) => t.name), name).toEqual(["lookup"]);
     }
+  });
+
+  it("takes null for an empty list, as some servers write it", async () => {
+    const row = await connected();
+    pages = () => ({ tools: null });
+    const after = await refreshMcpServer(deps, row);
+    expect(after.last_error).toBeNull();
+    expect(after.tools).toEqual([]);
   });
 
   it("asks again minutes after a check that failed or found no tools, and hours after a good one", () => {

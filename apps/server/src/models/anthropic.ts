@@ -182,6 +182,8 @@ export class AnthropicChat implements ChatModel {
     let inputTokens = 0;
     let outputTokens = 0;
     let stopReason: string | null = null;
+    /** The message's own end came (message_stop). */
+    let whole = false;
     let emitted = false;
     /** The API took the call (message_start): its input is billed from here. */
     let billed = false;
@@ -216,11 +218,14 @@ export class AnthropicChat implements ChatModel {
               stopReason = event.delta.stop_reason ?? stopReason;
               if (event.delta.stop_reason === "refusal") yield { type: "refusal" };
               break;
+            case "message_stop":
+              whole = true;
+              break;
           }
         }
-        // No stop reason: the SDK ends quietly when the connection closes in the middle of the answer, and when the call is
+        // No stop reason and no end of the message: the SDK ends quietly when the connection closes in the middle of the answer, and when the call is
         // stopped while the caller is busy. Only the caller's own stop is an end: a cut answer never passes for a whole one.
-        if (stopReason === null && !req.signal.aborted) throw deadline.expired(emitted) ?? new ModelError("stream ended before the answer was finished", !emitted);
+        if (stopReason === null && !whole && !req.signal.aborted) throw deadline.expired(emitted) ?? new ModelError("stream ended before the answer was finished", !emitted);
         // Read in full: no stall while the caller handles the tool calls below.
         deadline.done();
         if (stopReason === "tool_use") {

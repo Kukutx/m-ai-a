@@ -304,6 +304,9 @@ describe.skipIf(!DB)("the last step of a tool loop (postgres)", () => {
     expect(steps).toHaveLength(6);
     expect(steps[5]!.tools?.map((t) => t.name)).toContain(SEARCH_TOOL);
     expect(steps[5]!.tool_choice).toEqual({ type: "none" });
+    // The same deployment reads its own turns back as it wrote them, thinking included.
+    const replayed = steps[5]!.messages.filter((m) => m.role === "assistant").map((m) => (m.content as Block[]).map((c) => c.type).join(","));
+    expect(replayed).toEqual(Array(5).fill("thinking,tool_use"));
   });
 
   it("runs no tool a provider calls on the last step all the same", async () => {
