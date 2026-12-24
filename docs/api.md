@@ -87,7 +87,7 @@ The fields come from the tool's JSON Schema:
 | limits beside a `$ref` | hold together with those of the definition it names; the value is shown whole, read only |
 | `pattern` | checked by the server only |
 | `if`, `not`, `dependentRequired` and the like, a `$ref` to another document; `allOf`, `anyOf`, `oneOf` or `patternProperties` on the arguments themselves; `anyOf` with `oneOf` in one place; limits without a `type` | no form: the confirmation without fields. Refused with a sensitive field in the schema |
-| `format: password`, a name, title or group that asks for a password, a key or a payment card (in a definition not written in the console, a description too); a name `__proto__`, `prototype` or `constructor`, or with characters nobody sees; two fields that would read the same | refused |
+| `format: password`, a name, title or group that asks for a password, a key or a payment card (in a page's definition a description too, and in an approved one that of a sensitive field; that of any other field there gets a `note` that says not to write one); a name `__proto__`, `prototype` or `constructor`, or with characters nobody sees; two fields that would read the same | refused |
 
 Values are held to the same rules when they arrive, whoever wrote them: a key or a payment card number is refused, and invisible and text-direction characters, and runs of more than three spaces inside a line, are taken out before the value is shown, with a `note` that says so. Pictographs and check marks are taken out of the words of a definition not written in the console.
 

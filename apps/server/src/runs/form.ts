@@ -70,6 +70,8 @@ interface FieldShape {
   initial?: unknown;
   /** It has one that is not shown, being sensitive. */
   hasDefault?: true;
+  /** Its help speaks of a password, a key or a payment card, and is not the console's: a note says not to write one. */
+  warned?: true;
   /** Where the present value stands in the answer of the tool's reading call. */
   previousAt?: string;
 }
@@ -254,10 +256,11 @@ function survey(root: Json, author: Author): { condition?: string; loose?: strin
     if (++nodes > NODES_MAX) stop("too_large", at);
     within(depth, DEPTH_MAX, "too_deep", at);
     // The tool's own title asks nothing, nor does a yes or no, a choice or one of its options. A help written in the
-    // console may say «do not write your password here»; anybody else's may ask for it.
+    // console may say «do not write your password here»; a page's may ask for it. An approved one's gets a note
+    // (`warned`): today such a tool works, and its help may be as honest.
     const written = s !== root && s.type !== "boolean" && s.const === undefined && !Array.isArray(s.enum);
     const format = text(s.format);
-    const asks = (Object.hasOwn(KEY_FORMATS, format) ? KEY_FORMATS[format]! : null) ?? (written ? forbiddenAsk(text(s.title), text(s["x-group"]), at.at(-1) ?? "", author === "console" ? "" : text(s.description)) : null);
+    const asks = (Object.hasOwn(KEY_FORMATS, format) ? KEY_FORMATS[format]! : null) ?? (written ? forbiddenAsk(text(s.title), text(s["x-group"]), at.at(-1) ?? "", author === "page" ? text(s.description) : "") : null);
     if (asks) stop(asks, at);
     if (s.writeOnly === true) sensitive = true;
     condition ??= CONDITIONS.find((k) => s[k] !== undefined);
@@ -473,6 +476,9 @@ function readShape(schema: Json, marks: ReadonlySet<string>, author: Author, zon
       const title = line(s.title, here) ?? line(name, here);
       if (!title) stop("hidden_name", here);
       const help = w.help(s.description);
+      const asks = author === "approved" ? forbiddenAsk(text(s.description)) : null;
+      // A sensitive field has no note, and one that speaks of a password asks for it.
+      if (asks && hidden) stop(asks, here);
       const type = kind?.type ?? "long";
       const unit = type === "number" ? line(s["x-unit"], here) : undefined;
       // Only the console may say that a datum can be folded away.
@@ -501,6 +507,7 @@ function readShape(schema: Json, marks: ReadonlySet<string>, author: Author, zon
         whole: !kind,
         ...(fixed ? { fixed } : {}),
         ...(isEmpty(initial) ? {} : hidden ? { hasDefault: true as const } : { initial }),
+        ...(asks ? { warned: true as const } : {}),
         ...(typeof s["x-previous"] === "string" && s["x-previous"].startsWith("/") ? { previousAt: s["x-previous"] } : {}),
       });
     }
@@ -703,6 +710,8 @@ export interface FormWords {
   cleaned: string;
   /** Said where the schema has a value the card does not show: what is left out may get one of the system's own. */
   ownValue: string;
+  /** Beside a field whose help speaks of a password or a payment card: not to write one there. */
+  noKeys: string;
   /** Above the arguments the schema lets in without naming them: «not declared by the tool». */
   undeclared: string;
 }
@@ -949,6 +958,9 @@ function buildNow(shape: FormShape, head: FormHead, input: unknown, words: FormW
     }
     field.state = "missing";
   }
+  const warned = new Set(shape.fields.flatMap((f) => (f.warned ? [f.field.name] : [])));
+  if (head.purpose !== "approve")
+    for (const field of fields) if (warned.has(field.name) && !field.readOnly) field.note = [field.note, words.noKeys].filter(Boolean).join(" ");
   dropEmpty(shape, args);
   if (fields.length > FORM_LIMITS.fields) return refused("too_many_fields", []);
   const ours = cleanHead(head) as FormHead;

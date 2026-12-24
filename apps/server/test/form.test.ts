@@ -7,7 +7,7 @@ import { argumentsOf, buildForm, formShape, hourOf, type BuiltForm, type FormHea
 
 type Json = Record<string, unknown>;
 const HEAD: FormHead = { purpose: "confirm", revision: 1, expiresAt: "2027-01-14T09:00:00Z", title: "Book an appointment", party: { name: "Desk calendar" } };
-const WORDS = { assistant: "the assistant", cleaned: "Characters that cannot be seen were taken out.", ownValue: "What is left out may get a value of the system's own.", undeclared: "Not declared by the tool" };
+const WORDS = { assistant: "the assistant", cleaned: "Characters that cannot be seen were taken out.", ownValue: "What is left out may get a value of the system's own.", undeclared: "Not declared by the tool", noKeys: "Do not write passwords or card data here." };
 type Opts = Partial<Parameters<typeof formShape>[1]>;
 /** A definition written in the console, unless `opts` says otherwise. */
 const OURS = { author: "console" } as const;
@@ -540,7 +540,26 @@ describe("names, keys and cards", () => {
     expect(await asks("x", { type: "string", "x-group": "Carta di credito" })).toBe("refused:asks_card");
     const help = { type: "string", description: "Write the password of your bank" };
     expect(await asks("x", help)).toBe("form");
-    for (const author of ["approved", "page"] as const) expect(await asks("x", help, { author }), author).toBe("refused:asks_key");
+    expect(await asks("x", help, { author: "page" })).toBe("refused:asks_key");
+  });
+
+  it("an approved tool whose help speaks of a password goes on, and its field says not to write one; a sensitive field is refused", async () => {
+    const approved = { author: "approved" } as const;
+    const help = "Reason of the visit. Do not write your password here.";
+    const s = object({ x: { type: "string", description: help }, y: { type: "string", description: "The day you prefer" }, z: { type: "string", const: "a", description: help } });
+    const b = await built(s, { x: "a\u200bb", y: "c", z: "a" }, {}, approved);
+    expect(["/x", "/y", "/z"].map((n) => field(b, n)!.note)).toEqual([`${WORDS.cleaned} ${WORDS.noKeys}`, undefined, undefined]);
+    // On an empty field too; not where nothing can be written, nor in a definition of ours.
+    expect((await one({ type: "string", description: "Never your credit card" }, undefined, approved)).note).toBe(WORDS.noKeys);
+    expect(field(await built(s, { x: "a" }, { purpose: "approve" }, approved), "/x")!.note).toBeUndefined();
+    expect(field(await built(s, { x: "a" }), "/x")!.note).toBeUndefined();
+    // The value is held to the same rules, whoever writes it.
+    expect(await answer(b, { "/x": `sk_live_${"A1b2".repeat(5)}` })).toEqual([{ path: "/x", reason: "asks_key" }]);
+    const secret = object({ x: { type: "string", description: help, writeOnly: true } });
+    expect(await reasonOf(secret, approved)).toBe("refused:asks_key");
+    expect(await reasonOf(secret)).toBe("form");
+    expect(await reasonOf(object({ x: { type: "string", description: help } }), { ...approved, sensitive: ["/x"] })).toBe("refused:asks_key");
+    for (const more of [{ title: "Password" }, { "x-group": "Credit card" }]) expect(await reasonOf(object({ x: { type: "string", ...more } }), approved)).toMatch(/^refused:asks_/);
   });
 
   it("a key or a card written in other signs is found, in a value, a name or what the system holds now", async () => {
