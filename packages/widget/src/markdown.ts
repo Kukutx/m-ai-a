@@ -342,6 +342,8 @@ const isQuote = (l: string) => /^\s*>/.test(l);
 const isRule = (l: string) => /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(l);
 /** The line under a table's first row. One dash is enough beside a colon (":-:"); alone it is a list's sign. */
 const TABLE_SEP = /^\s*\|?\s*(?::?-{2,}:?|:-:?|-:)\s*(?:\|\s*(?::?-{2,}:?|:-:?|-:)\s*)*\|?\s*$/;
+/** Whether a text holds a table: its first row with that line under it. */
+export const holdsTable = (md: string) => new RegExp(`\\|.*\\n${TABLE_SEP.source.slice(1)}`, "m").test(md);
 const isTableSep = (l: string) => TABLE_SEP.test(l);
 const splitRow = (l: string) =>
   l
@@ -440,8 +442,8 @@ function closed(text: string, stopped: boolean, before: string): string {
       // Words after it, and before it no letter of ours, number or price, nor "5 *3".
       n > 3 ||
       (n < 2 && open.length % 2) ||
-      /[\s.,;:!?%)\]}»”’/|=+<>-]/.test(next) ||
-      /[\w\u00c0-\u024f€$£%)\]]/.test(was) ||
+      /[\s.,;:!?%)\]}\u00bb\u201d\u2019/|=+<>-]/.test(next) ||
+      /[\w\u00c0-\u024f\u20ac$\u00a3%)\]]/.test(was) ||
       (n < 2 && /\d \*\d/.test(seen.slice(Math.max(0, p - 2), p + 2))) ||
       // The line of a note, whose stars were after a word before.
       (!seen.slice(0, p).trim() && before.split("\n").some((l) => new RegExp(`[^\\s*]\\*{${n}}(?![\\w*])`).test(l.replace(CLOSED, ""))))

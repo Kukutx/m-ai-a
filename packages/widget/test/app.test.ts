@@ -408,8 +408,8 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
     }
   });
 
-  it("Copy puts an answer with a table on the clipboard as text with tabs and as a document's table", async () => {
-    const table = "Orari:\n\n| Ufficio | Ore |\n|---|---|\n| Anagrafe | 9-12 [1] |";
+  it.each(["|---|---|", "| :-: | --- |"])("Copy puts an answer with a table on the clipboard as text with tabs and as a document's table (%s)", async (dashes) => {
+    const table = `Orari:\n\n| Ufficio | Ore |\n${dashes}\n| Anagrafe | 9-12 [1] |`;
     const written: Record<string, Blob>[] = [];
     class Item {
       constructor(readonly parts: Record<string, Blob>) {}
