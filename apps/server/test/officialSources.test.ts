@@ -16,7 +16,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { chunkText } from "../src/knowledge/chunk.js";
 import { extractDocument } from "../src/knowledge/extract.js";
-import { embeddingScorer, leadInOf, OFFICIAL_LIMITS, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, withLeadIn, type OfficialPageReader } from "../src/knowledge/officialSources.js";
+import { embeddingScorer, leadIns, OFFICIAL_LIMITS, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, withLeadIn, type OfficialPageReader } from "../src/knowledge/officialSources.js";
 import { FetchBlockedError, type FetchedDocument } from "../src/knowledge/safeFetch.js";
 import { createLogger } from "../src/lib/log.js";
 import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
@@ -331,6 +331,9 @@ describe("the passages of the pages found", () => {
   describe("a list whose lead-in the cut left in the passage before", () => {
     const url = "https://www.interno.gov.it/contributo-famiglie";
     const leadIn = "Per chi lavora all'estero, la domanda deve essere:";
+    /** Each passage's lead-in, and the last one's of a section's texts. */
+    const leadsOf = (pieces: { heading: string; content: string; section?: number }[]) => pieces.map(leadIns());
+    const leadOf = (...texts: string[]) => leadsOf(texts.map((content) => ({ heading: "Domanda", content }))).at(-1);
     const filler = (n: number) => Array.from({ length: n }, (_, i) => `<h2>Notizia ${i}</h2><p>${"Comunicato stampa del Ministero sulle attività istituzionali della settimana. ".repeat(6)}</p>`).join("");
     // Invented text with the shape of a national benefit page: a long paragraph, then a lead-in and its list, then
     // a second lead-in («…comunque:») and its list, all in one section; the page is long, so passages are chosen.
@@ -365,18 +368,18 @@ describe("the passages of the pages found", () => {
     });
 
     it("carries one short line only when a list follows a «…:» line of the same section", () => {
-      const list = { heading: "Domanda", content: "- presentata per ogni periodo;\n- rinnovata ogni anno." };
-      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\n${leadIn}` }, list)).toBe(leadIn);
-      expect(leadInOf({ heading: "Domanda", content: "Testo.\n\n1. Primo:" }, { heading: "Domanda", content: "1) uno\n2) due" })).toBe("1. Primo:");
+      const list = "- presentata per ogni periodo;\n- rinnovata ogni anno.";
+      expect(leadOf(`Testo.\n\n${leadIn}`, list)).toBe(leadIn);
+      expect(leadOf("Testo.\n\n1. Primo:", "1) uno\n2) due")).toBe("1. Primo:");
       // A list without a lead-in.
-      expect(leadInOf({ heading: "Domanda", content: "La domanda si presenta online." }, list)).toBeNull();
+      expect(leadOf("La domanda si presenta online.", list)).toBeNull();
       // A «Nota:» line followed by a paragraph, not a list.
-      expect(leadInOf({ heading: "Domanda", content: "Testo.\n\nNota:" }, { heading: "Domanda", content: "La domanda resta valida." })).toBeNull();
+      expect(leadOf("Testo.\n\nNota:", "La domanda resta valida.")).toBeNull();
       // The line before a new section (another heading): what follows is not its list.
-      expect(leadInOf({ heading: "Requisiti", content: `Testo.\n\n${leadIn}` }, list)).toBeNull();
+      expect(leadsOf([{ heading: "Requisiti", content: `Testo.\n\n${leadIn}` }, { heading: "Domanda", content: list }])[1]).toBeNull();
       // A line too long to be a lead-in; the first passage of a page has nothing before it.
-      expect(leadInOf({ heading: "Domanda", content: `${"parola ".repeat(40)}:` }, list)).toBeNull();
-      expect(leadInOf(undefined, list)).toBeNull();
+      expect(leadOf(`${"parola ".repeat(40)}:`, list)).toBeNull();
+      expect(leadOf(list)).toBeNull();
     });
 
     it("never takes a lead-in from another page, and leaves a list without one as it is", async () => {
@@ -530,78 +533,94 @@ describe("the passages of the pages found", () => {
     });
 
     it("carries only the lead-in's sentence, and only before a list that starts the passage", () => {
-      const list = { heading: "Domanda", content: "- presentata per ogni periodo;\n- rinnovata ogni anno." };
+      const list = "- presentata per ogni periodo;\n- rinnovata ogni anno.";
       // A paragraph of several sentences: only the last is the lead-in.
-      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\nUna riga prima.\n${leadIn}` }, list)).toBe(leadIn);
+      expect(leadOf(`Testo.\n\nUna riga prima.\n${leadIn}`, list)).toBe(leadIn);
       // A list further down the passage, after a paragraph, is not introduced by the line before the passage.
-      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\n${leadIn}` }, { heading: "Domanda", content: "Un paragrafo.\n\n- voce" })).toBeNull();
+      expect(leadOf(`Testo.\n\n${leadIn}`, "Un paragrafo.\n\n- voce")).toBeNull();
       // Every way a list item starts.
       for (const item of ["- voce", "– voce", "* voce", "+ voce", "• voce", "1. voce", "12) voce", "123. voce", "a) voce", "b) voce", "  - voce rientrata"])
-        expect(leadInOf({ heading: "Domanda", content: leadIn }, { heading: "Domanda", content: `${item}\naltro` }), item).toBe(leadIn);
+        expect(leadOf(leadIn, `${item}\naltro`), item).toBe(leadIn);
       for (const text of ["voce", "A) Voce", "2025 voce", "-voce", "a. voce", "1234. voce", "2026. Anno del bando", "a)voce", "-\n\nvoce"])
-        expect(leadInOf({ heading: "Domanda", content: leadIn }, { heading: "Domanda", content: text }), text).toBeNull();
+        expect(leadOf(leadIn, text), text).toBeNull();
       // A line that ends in ":" of up to LEAD_IN_CHARS characters, and of two at least; a colon inside a line is not one.
       const longest = `${"x".repeat(199)}:`;
-      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\n${longest}` }, list)).toBe(longest);
-      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\nx${longest}` }, list)).toBeNull();
-      expect(leadInOf({ heading: "Domanda", content: "Testo.\n\na:" }, list)).toBe("a:");
-      expect(leadInOf({ heading: "Domanda", content: "Testo.\n\n:" }, list)).toBeNull();
-      expect(leadInOf({ heading: "Domanda", content: "Testo.\n\nOrario: lunedì 9-12" }, list)).toBeNull();
+      expect(leadOf(`Testo.\n\n${longest}`, list)).toBe(longest);
+      expect(leadOf(`Testo.\n\nx${longest}`, list)).toBeNull();
+      expect(leadOf("Testo.\n\na:", list)).toBe("a:");
+      expect(leadOf("Testo.\n\n:", list)).toBeNull();
+      expect(leadOf("Testo.\n\nOrario: lunedì 9-12", list)).toBeNull();
       // Sections are told apart by their place, not only by their heading.
-      expect(leadInOf({ heading: "Domanda", content: leadIn, section: 3 }, { ...list, section: 4 })).toBeNull();
-      expect(leadInOf({ heading: "Domanda", content: leadIn, section: 4 }, { ...list, section: 4 })).toBe(leadIn);
+      expect(leadsOf([{ heading: "Domanda", content: leadIn, section: 3 }, { heading: "Domanda", content: list, section: 4 }])[1]).toBeNull();
+      expect(leadsOf([{ heading: "Domanda", content: leadIn, section: 4 }, { heading: "Domanda", content: list, section: 4 }])[1]).toBe(leadIn);
     });
 
     it("takes the lines of a sentence broken over several lines, as many as fit", () => {
-      const list = { heading: "Domanda", content: "a) presentata per ogni periodo;\nb) rinnovata ogni anno." };
+      const list = "a) presentata per ogni periodo;\nb) rinnovata ogni anno.";
       const two = "Per le persone che lavorano all'estero con un contratto a tempo\ndeterminato, la domanda deve essere:";
       // The sentence starts after the end of the one before, or after a list item.
-      expect(leadInOf({ heading: "Domanda", content: `Il contributo spetta ogni anno.\n${two}` }, list)).toBe(two);
-      expect(leadInOf({ heading: "Domanda", content: `- voce di un altro elenco\n${two}` }, list)).toBe(two);
+      expect(leadOf(`Il contributo spetta ogni anno.\n${two}`, list)).toBe(two);
+      expect(leadOf(`- voce di un altro elenco\n${two}`, list)).toBe(two);
       // A paragraph ends it too, whatever its last line.
-      expect(leadInOf({ heading: "Domanda", content: `Avvisi del mese\n\n${two}` }, list)).toBe(two);
+      expect(leadOf(`Avvisi del mese\n\n${two}`, list)).toBe(two);
       // A line that would take it past LEAD_IN_CHARS stays out, with the lines before it.
       const many = `${"parola ".repeat(25).trim()}\n${"altra ".repeat(15).trim()}\n${two}`;
-      expect(leadInOf({ heading: "Domanda", content: many }, list)).toBe(`${"altra ".repeat(15).trim()}\n${two}`);
+      expect(leadOf(many, list)).toBe(`${"altra ".repeat(15).trim()}\n${two}`);
     });
 
     it("never puts an inner list's heading on the items of the outer one", async () => {
-      const next = { heading: "Domanda", content: "- copia del documento, per tutti;\n- ricevuta del pagamento." };
-      const before = (content: string) => ({ heading: "Domanda", content });
+      const next = "- copia del documento, per tutti;\n- ricevuta del pagamento.";
       const inner = "- solo per i cittadini stranieri:";
       // The cut right after the inner heading: it introduces what follows.
-      expect(leadInOf(before(`Testo.\n\n${leadIn}\n- uno;\n${inner}`), next)).toBe(inner);
-      expect(leadInOf(before(`- ${"x".repeat(200)}:`), next, leadIn)).toBeNull();
+      expect(leadOf(`Testo.\n\n${leadIn}\n- uno;\n${inner}`, next)).toBe(inner);
+      expect(leadOf(leadIn, `- ${"x".repeat(200)}:`, next)).toBeNull();
       // Items after it: its own, or the outer list's? Nobody can tell, for the outer list's lead-in too.
-      expect(leadInOf(before(`Testo.\n\n${inner}\n- permesso di soggiorno;`), next)).toBeNull();
-      expect(leadInOf(before(`${leadIn}\n- uno;\n${inner}\n- permesso di soggiorno;`), next)).toBeNull();
-      expect(leadInOf(before(`- uno;\n${inner}\n\n- permesso di soggiorno;`), next, leadIn)).toBeNull();
+      expect(leadOf(`Testo.\n\n${inner}\n- permesso di soggiorno;`, next)).toBeNull();
+      expect(leadOf(`${leadIn}\n- uno;\n${inner}\n- permesso di soggiorno;`, next)).toBeNull();
+      expect(leadOf(leadIn, `- uno;\n${inner}\n\n- permesso di soggiorno;`, next)).toBeNull();
       // Nor is it kept for the passages after the one it introduces.
-      expect(leadInOf(before("- permesso di soggiorno;\n- copia del documento;"), next, inner)).toBeNull();
-      expect(leadInOf(before("- uno;\n- due;"), next, leadIn)).toBe(leadIn);
+      expect(leadOf(inner, "- permesso di soggiorno;\n- copia del documento;", next)).toBeNull();
+      expect(leadOf(leadIn, "- uno;\n- due;", next)).toBe(leadIn);
+      // The same when its words are the item's second paragraph or line, or a paragraph between two lists.
+      const words = "Solo per i cittadini stranieri:";
+      for (const group of [`- permesso e passaporto.\n\n${words}`, `- cittadini stranieri\n${words}`, `- foto;\n- modulo.\n\n${words}`, `- foto.\n\nUn paragrafo.\n\n${words}`]) {
+        expect(leadOf(`Testo.\n\n${leadIn}\n\n${group}`, next), group).toBe(words);
+        expect(leadOf(`Testo.\n\n${leadIn}\n\n${group}`, "- permesso di soggiorno;\n- copia del documento;", next), group).toBeNull();
+        expect(leadOf(`Testo.\n\n${leadIn}\n\n${group}\n\n- permesso di soggiorno;`, next), group).toBeNull();
+        expect(leadOf(leadIn, `${group}\n\n- permesso di soggiorno;`, next), group).toBeNull();
+      }
+      // The cut between the item and its second paragraph; and words of its own after the inner list's.
+      expect(leadOf(`${leadIn}\n\n- permesso e passaporto.`, `${words}\n\n- permesso di soggiorno;`, next)).toBeNull();
+      expect(leadOf(leadIn, `- cittadini stranieri\n${words}\n- permesso di soggiorno;\nin corso di validità;`, next)).toBeNull();
+      // Another section's items say nothing of this one's list.
+      expect(leadsOf([{ heading: "A", content: "- uno;" }, { heading: "B", content: `${words}\n- due;` }, { heading: "B", content: next }])).toEqual([null, null, words]);
 
       // On a page: what everybody must attach comes after a group for some.
       const all = (from: number, n: number) => Array.from({ length: n }, (_, i) => `<li><p>documento comune numero ${from + i}, richiesto a tutte le persone che presentano la domanda.</p></li>`).join("");
-      const html = `<html><head><title>Documenti</title></head><body>${filler(8)}<h2>Domanda</h2><p>${neutral(11)}</p><p>${leadIn}</p>
-        <ul>${all(1, 2)}<li><p>solo per i cittadini stranieri:</p><ul><li>permesso di soggiorno;</li><li>passaporto.</li></ul></li>${all(3, 34)}</ul>${filler(8)}</body></html>`;
-      const { chunks } = await chunksOf(html);
-      expect(chunks.filter((c) => c.content.startsWith("- documento comune numero")).length).toBeGreaterThanOrEqual(3);
-      const found = await officialPassages([{ url, title: "Documenti" }], "documento comune richiesto a tutte le persone", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
-      expect(found.filter((f) => f.content.startsWith("- documento comune numero")).length).toBeGreaterThanOrEqual(2);
-      expect(found.filter((f) => f.content.startsWith("- solo per"))).toEqual([]);
+      const papers = "<ul><li>permesso di soggiorno;</li><li>passaporto.</li></ul>";
+      for (const [group, first] of [
+        [`<li><p>solo per i cittadini stranieri:</p>${papers}</li>`, "- solo per"],
+        [`<li><p>Permesso di soggiorno e passaporto.</p><p>${words}</p>${papers}</li>`, words],
+        [`<li><strong>Cittadini stranieri</strong><p>${words}</p>${papers}</li>`, words],
+        [`<li>Cittadini stranieri<br>${words}${papers}</li>`, words],
+        [`</ul><p>${words}</p>${papers}<ul>`, words],
+      ] as const) {
+        const html = `<html><head><title>Documenti</title></head><body>${filler(8)}<h2>Domanda</h2><p>${neutral(11)}</p><p>${leadIn}</p>
+          <ul>${all(1, 2)}${group}${all(3, 34)}</ul>${filler(8)}</body></html>`;
+        const { chunks } = await chunksOf(html);
+        expect(chunks.filter((c) => c.content.startsWith("- documento comune numero")).length).toBeGreaterThanOrEqual(3);
+        const found = await officialPassages([{ url, title: "Documenti" }], "documento comune richiesto a tutte le persone", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+        expect(found.filter((f) => f.content.startsWith("- documento comune numero")).length).toBeGreaterThanOrEqual(2);
+        expect(found.filter((f) => f.content.startsWith(first)), group).toEqual([]);
+      }
     });
 
     it("carries the lead-in to a list that began in the passage before", () => {
-      /** Each piece's lead-in, given the one before it had. */
-      const leadIns = (pieces: { heading: string; content: string; section: number }[]) => {
-        let lead: string | null = null;
-        return pieces.map((p, i) => (lead = leadInOf(pieces[i - 1], p, lead)));
-      };
-      const next = { heading: "Domanda", content: "- rinnovata ogni anno dal 1° aprile." };
-      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\n${leadIn}\n\n- presentata per ogni periodo;` }, next)).toBe(leadIn);
-      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\n${leadIn}\n- uno;\n- due;` }, next)).toBe(leadIn);
+      const next = "- rinnovata ogni anno dal 1° aprile.";
+      expect(leadOf(`Testo.\n\n${leadIn}\n\n- presentata per ogni periodo;`, next)).toBe(leadIn);
+      expect(leadOf(`Testo.\n\n${leadIn}\n- uno;\n- due;`, next)).toBe(leadIn);
       // Text after its items ends that list: the next one is another.
-      expect(leadInOf({ heading: "Domanda", content: `${leadIn}\n- uno;\n\nUn paragrafo.\n\n- due;` }, next)).toBeNull();
+      expect(leadOf(`${leadIn}\n- uno;\n\nUn paragrafo.\n\n- due;`, next)).toBeNull();
       // A passage of nothing but list goes on with the lead-in it had; one with other text does not.
       const pieces = [
         { heading: "Domanda", content: `Testo.\n\n${leadIn}`, section: 1 },
@@ -611,11 +630,11 @@ describe("the passages of the pages found", () => {
         { heading: "Domanda", content: "- sei.", section: 1 },
         { heading: "Domanda", content: "- sette.", section: 2 },
       ];
-      expect(leadIns(pieces)).toEqual([null, leadIn, leadIn, leadIn, null, null]);
-      expect(leadIns([pieces[1]!, pieces[2]!])).toEqual([null, null]);
+      expect(leadsOf(pieces)).toEqual([null, leadIn, leadIn, leadIn, null, null]);
+      expect(leadsOf([pieces[1]!, pieces[2]!])).toEqual([null, null]);
       // Nor into another section, or onto a passage that does not start with an item.
-      expect(leadIns([pieces[0]!, pieces[1]!, { ...pieces[2]!, section: 2 }])).toEqual([null, leadIn, null]);
-      expect(leadIns([pieces[0]!, pieces[1]!, { heading: "Domanda", content: "Un paragrafo.\n\n- otto.", section: 1 }])).toEqual([null, leadIn, null]);
+      expect(leadsOf([pieces[0]!, pieces[1]!, { ...pieces[2]!, section: 2 }])).toEqual([null, leadIn, null]);
+      expect(leadsOf([pieces[0]!, pieces[1]!, { heading: "Domanda", content: "Un paragrafo.\n\n- otto.", section: 1 }])).toEqual([null, leadIn, null]);
     });
   });
 });

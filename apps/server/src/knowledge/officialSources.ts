@@ -238,34 +238,59 @@ const ENDS_SENTENCE = /[.!?;:]$/u;
 /** A passage of a page as chunkText cuts it (`section`: its section's place, as two sections can share a heading). */
 type Piece = { heading: string | null; content: string; section?: number | undefined };
 
+/** A passage's lead-in, and whether the next passage may have it too. */
+type LeadIn = { text: string; goesOn: boolean } | null;
+
 /**
  * The sentence that introduces a list («Per chi lavora all'estero, la domanda deve essere:») when the cut between two
  * passages of one section of a page left it in the first, after nothing but the list's first items if any, and the
  * list going on at the start of the next: carried to the top of the next, so its items keep who or what they are for.
  * Its last line ends in ":"; text with hard line breaks (a PDF's) has the sentence over several lines, and as many of
- * them as fit are taken. A list longer than a passage keeps it in each later passage that starts with one of its items:
- * `carried` is the lead-in of the previous passage, kept while that holds nothing but list. One that starts inside an
- * item (chunkText cuts a long list between sentences, else at a space) has none, nor have those after it. An item that
- * ends in ":" introduces the items under it, and nested lists are written flat: it is a lead-in only as the last line
- * before the cut, and once items follow it nobody can tell which are its own and which the outer list's, so none is
- * given. Null for anything else.
+ * them as fit are taken. A list longer than a passage keeps it in each later passage that starts with one of its items,
+ * while the passages between hold nothing but list. One that starts inside an item (chunkText cuts a long list between
+ * sentences, else at a space) has none, nor have those after it.
+ *
+ * Nested lists are written flat, so a line that ends in ":" after an item of the section may introduce a list inside
+ * that item, whether it is an item itself, its second paragraph or line, or a paragraph between two lists. It is a
+ * lead-in only as the last line before the cut: once items follow it, nobody can tell which are its own and which the
+ * outer list's, and a wrong lead-in is worse than none.
+ *
+ * Give it a page's passages one after the other: it returns each one's lead-in, or null.
  */
-export function leadInOf(previous: Piece | undefined, passage: Piece, carried: string | null = null): string | null {
-  if (!previous || previous.heading !== passage.heading || previous.section !== passage.section || !LIST_ITEM.test(passage.content)) return null;
-  const lines = previous.content.trimEnd().split("\n").map((l) => l.trim());
-  let end = lines.length - 1;
-  if (LIST_ITEM.test(lines[end]!) && lines[end]!.endsWith(":")) return lines[end]!.length <= LEAD_IN_CHARS ? lines[end]! : null;
+export function leadIns(): (passage: Piece) => string | null {
+  let previous: Piece | undefined;
+  let lead: LeadIn = null;
+  // Whether an item stands before the previous passage, in its section.
+  let listed = false;
+  return (passage) => {
+    const before = previous && previous.heading === passage.heading && previous.section === passage.section ? previous : null;
+    const lines = before ? before.content.trimEnd().split("\n").map((l) => l.trim()) : [];
+    lead = before && LIST_ITEM.test(passage.content) ? leadInOf(lines, listed, lead?.goesOn ? lead : null) : null;
+    listed = before !== null && (listed || lines.some((l) => LIST_ITEM.test(l)));
+    previous = passage;
+    return lead?.text ?? null;
+  };
+}
+
+/** The lead-in for a list that goes on after `lines`, a passage that had `carried` itself (see leadIns). */
+function leadInOf(lines: string[], listed: boolean, carried: LeadIn): LeadIn {
+  const last = lines.length - 1;
+  let end = last;
+  if (LIST_ITEM.test(lines[end]!) && lines[end]!.endsWith(":")) return lines[end]!.length <= LEAD_IN_CHARS ? { text: lines[end]!, goesOn: false } : null;
   while (end >= 0 && (!lines[end] || LIST_ITEM.test(lines[end]!))) if (lines[end--]!.endsWith(":")) return null;
-  let lead = lines[end] ?? "";
-  if (lead.length > 1 && lead.length <= LEAD_IN_CHARS && lead.endsWith(":")) {
+  let text = lines[end] ?? "";
+  if (text.length > 1 && text.length <= LEAD_IN_CHARS && text.endsWith(":")) {
+    const inList = listed || lines.slice(0, end).some((l) => LIST_ITEM.test(l));
+    if (inList && end < last) return null;
     for (let i = end - 1; i >= 0; i--) {
       const line = lines[i]!;
-      if (!line || ENDS_SENTENCE.test(line) || LIST_ITEM.test(line) || line.length + 1 + lead.length > LEAD_IN_CHARS) break;
-      lead = `${line}\n${lead}`;
+      if (!line || ENDS_SENTENCE.test(line) || LIST_ITEM.test(line) || line.length + 1 + text.length > LEAD_IN_CHARS) break;
+      text = `${line}\n${text}`;
     }
-    return lead;
+    return { text, goesOn: !inList };
   }
-  return carried && !LIST_ITEM.test(carried) && previous.content.split(/\n{2,}/).every((p) => LIST_ITEM.test(p)) ? carried : null;
+  const onlyList = lines.join("\n").split(/\n{2,}/).every((p) => LIST_ITEM.test(p));
+  return onlyList && !lines.some((l) => l.endsWith(":")) ? carried : null;
 }
 
 /**
@@ -317,8 +342,8 @@ export async function officialPassages(
     // Short or long by its whole text: a long page with many small sections is not given as a short one.
     const whole = doc.text.length <= OFFICIAL_LIMITS.wholePage;
     const chunks = chunkText(doc.text, title);
-    let lead: string | null = null;
-    const all = chunks.map((c, at) => ({ c, at, leadIn: (lead = leadInOf(chunks[at - 1], c, lead)), fit: fit(query, title, c.heading, c.content) }));
+    const leadIn = leadIns();
+    const all = chunks.map((c, at) => ({ c, at, leadIn: leadIn(c), fit: fit(query, title, c.heading, c.content) }));
     const kept = whole ? all : [...all].sort((a, b) => b.fit - a.fit || a.at - b.at).slice(0, OFFICIAL_LIMITS.compared).sort((a, b) => a.at - b.at);
     for (const { c, leadIn, fit: f } of kept) candidates.push({ url, title, doc, heading: c.heading, content: c.content, leadIn, fit: f, whole });
   });
