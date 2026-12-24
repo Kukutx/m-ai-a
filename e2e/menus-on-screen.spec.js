@@ -134,6 +134,20 @@ test("a menu closed by a press on the page, or by its scroll, gives its button t
     await page.evaluate(() => scrollTo(0, 0));
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
   }
+  // The page has the focus and its button is out of sight as the menu tells of its closing.
+  await opened();
+  await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const open = document.querySelector(".row-menu:popover-open");
+        open.addEventListener("toggle", () => requestAnimationFrame(done), { once: true });
+        open.hidePopover();
+        document.activeElement.blur();
+        scrollTo(0, 900);
+      }),
+  );
+  await expect(button).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(900);
 });
 
 test.describe("phone", () => {
