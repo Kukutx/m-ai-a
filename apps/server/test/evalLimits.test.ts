@@ -208,6 +208,59 @@ describe.skipIf(!DB)("evaluation limits (postgres)", () => {
     expect(await attempt("Tiene", async () => {})).toEqual({ status: "completed", lockOld: true, answered: ALL });
   });
 
+  it("leaves out a question deleted while it is asked, and ends with the total of those it answered", async () => {
+    let id = "";
+    const end = await attempt("Eliminata", async (runId) => {
+      id = runId;
+      const [c] = await sql<{ id: string; suite_id: string }[]>`SELECT c.id, c.suite_id FROM eval_cases c JOIN eval_runs r ON r.suite_id = c.suite_id WHERE r.id = ${runId} AND c.question = ${ALL[1]!}`;
+      await admin("DELETE", `/evals/${c!.suite_id}/cases/${c!.id}`, undefined, 204);
+      expect(await admin("GET", `/eval-runs/${runId}`, undefined, 200)).toMatchObject({ status: "running", total: 3, completed: 1 });
+    });
+    expect(end).toEqual({ status: "completed", lockOld: true, answered: [ALL[0], ALL[2]] });
+    expect(await admin("GET", `/eval-runs/${id}`, undefined, 200)).toMatchObject({ total: 2, completed: 2, passed: 2, score: 1, error: null });
+  });
+
+  it("asks nothing more once its test set is deleted", async () => {
+    const assistant = await admin("POST", "/assistants", { name: "Via con tutto", followUps: false, queryRewrite: false, guardrails: { moderation: false, promptInjection: false } }, 201);
+    const suite = await admin("POST", "/evals", { name: "Via con tutto", assistantId: assistant.id }, 201);
+    await admin("POST", `/evals/${suite.id}/cases`, { cases: ALL.map((question) => ({ question })) }, 201);
+    await sql`DELETE FROM jobs WHERE type = 'run_eval' AND status = 'queued'`;
+    await admin("POST", `/evals/${suite.id}/runs`, {}, 202);
+    const worker = new JobWorker(sql, s.log, { run_eval: (job) => runEvalJob({ sql, models: s.models, log: s.log, limits: { concurrency: 1, caseTimeoutMs: 5000 } }, job) });
+    const asked: string[] = [];
+    model.onQuestion = async (q) => {
+      asked.push(q);
+      if (q === ALL[1]) await admin("DELETE", `/evals/${suite.id}`, undefined, 204);
+    };
+    try {
+      expect(await worker.tick(["run_eval"])).toBe(true);
+    } finally {
+      model.onQuestion = null;
+    }
+    expect(asked).toEqual(ALL.slice(0, 2));
+  });
+
+  it("a completed run counts the questions still in its test set, wherever it is read", async () => {
+    let id = "";
+    await attempt("Riordino", async (runId) => void (id = runId));
+    const run = await admin("GET", `/eval-runs/${id}`, undefined, 200);
+    expect(run).toMatchObject({ status: "completed", total: 3, passed: 3 });
+    const read = async () => {
+      const { items } = await admin("GET", "/evals", undefined, 200);
+      const views = [
+        await admin("GET", `/eval-runs/${id}`, undefined, 200),
+        (await admin("GET", `/evals/${run.suiteId}/runs`, undefined, 200)).items[0],
+        (await admin("GET", `/evals/${run.suiteId}`, undefined, 200)).lastRun,
+        items.find((x: { id: string }) => x.id === run.suiteId).lastRun,
+      ];
+      return views.map((v) => [v.total, v.completed, v.passed, v.score]);
+    };
+    await admin("DELETE", `/evals/${run.suiteId}/cases/${run.results[0].caseId}`, undefined, 204);
+    expect(await read()).toEqual(Array(4).fill([2, 2, 2, 1]));
+    for (const r of run.results.slice(1)) await admin("DELETE", `/evals/${run.suiteId}/cases/${r.caseId}`, undefined, 204);
+    expect(await read()).toEqual(Array(4).fill([0, 0, 0, null]));
+  });
+
   it("stops when the run is cancelled, as before", async () => {
     expect(await attempt("Annullata", (runId) => sql`UPDATE eval_runs SET status = 'cancelled' WHERE id = ${runId}`)).toEqual({
       status: "cancelled",

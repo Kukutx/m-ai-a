@@ -24,6 +24,8 @@ export function SupportBanner() {
     queryKey: key("support-session"),
     queryFn: ({ signal }) => api<SupportSessionInfo>("/v1/admin/me/support-session", { signal }),
     staleTime: 60_000,
+    // More time is asked for in the provider's tab: the operator who comes back to this one reads the new end.
+    refetchOnWindowFocus: true,
   });
   const until = info.data ? new Date(info.data.expiresAt).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) : null;
   const leave = async () => {

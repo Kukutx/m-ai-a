@@ -22,6 +22,7 @@ import {
 import { LANGUAGES } from "../i18n/languages/index.js";
 import { defaultLanguage, translatesItself } from "../i18n/messages.js";
 import { ASSISTANT_FIELDS, holds, publicTextsOf, type PublicTexts } from "../i18n/versions.js";
+import { runTotal } from "../evals/evals.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "../insights/fewAtATime.js";
 import { refusedState, syncNotes } from "../knowledge/apiSyncState.js";
 import { analysisAliases } from "../insights/topics.js";
@@ -601,11 +602,11 @@ async function suitesOf(sql: Sql, tenantId: string): Promise<Map<string, SuiteRo
       r.status, r.total, r.passed, r.created_at AS run_at, r.run_alias, r.first_model
     FROM eval_suites s
     LEFT JOIN LATERAL (
-      SELECT x.status, x.total, x.created_at, x.first_model,
-        (SELECT count(*)::int FROM eval_results e WHERE e.run_id = x.id AND e.passed) AS passed,
-        (SELECT v.config->>'modelAlias' FROM assistant_versions v WHERE v.assistant_id = x.assistant_id AND v.version = x.assistant_version) AS run_alias
-      FROM eval_runs x WHERE x.suite_id = s.id AND x.assistant_id = s.assistant_id AND NOT x.pinned_version
-      ORDER BY x.created_at DESC LIMIT 1
+      SELECT r.status, ${runTotal(sql)} AS total, r.created_at, r.first_model,
+        (SELECT count(*)::int FROM eval_results e WHERE e.run_id = r.id AND e.passed) AS passed,
+        (SELECT v.config->>'modelAlias' FROM assistant_versions v WHERE v.assistant_id = r.assistant_id AND v.version = r.assistant_version) AS run_alias
+      FROM eval_runs r WHERE r.suite_id = s.id AND r.assistant_id = s.assistant_id AND NOT r.pinned_version
+      ORDER BY r.created_at DESC LIMIT 1
     ) r ON true
     WHERE s.tenant_id = ${tenantId}
     ORDER BY s.created_at, s.id`;
