@@ -11,8 +11,8 @@
 - **The new console (preview): on a phone the line of the provider's support access is short:** the customer's
   name, under it that this is support and until when, and the way out. A press shows the whole sentence, which screen
   readers always read. It took a fifth of the screen.
-- **The new console (preview): on a phone «Export» and «Test search» are icons beside the page's title,** no longer on a
-  row of their own; the page's main action keeps its words.
+- **The new console (preview): on a phone «Export» is an icon beside the page's title** and «Test search» one beside
+  «Add knowledge», no longer on rows of their own; the page's main action keeps its words.
 - **The new console (preview): on a phone the whole card of a conversation opens it,** not only its title.
 
 ### Fixes
@@ -36,8 +36,8 @@
 - **Nuova console (anteprima): l'avviso di una nuova versione è nella cornice** e non più in una riga in
   alto, che spostava la pagina: è in fondo al menu, sull'immagine dell'account quando il menu è ridotto alle icone, o
   nella barra del telefono. «Più tardi» lo rimanda fino alla versione successiva.
-- **Nuova console (anteprima): sul telefono si apre una conversazione toccando tutta la sua scheda,** e «Esporta» e
-  «Prova la ricerca» sono icone accanto al titolo.
+- **Nuova console (anteprima): sul telefono si apre una conversazione toccando tutta la sua scheda;** «Esporta» è
+  un'icona accanto al titolo e «Prova la ricerca» una accanto ad «Aggiungi una fonte».
 
 ### Correzioni
 

@@ -64,7 +64,7 @@ export function PageHeading({ title, description, actions, aside }: { title: str
       {actions || aside ? (
         <div className="flex max-w-full shrink-0 flex-wrap gap-2 max-sm:contents">
           {aside ? <div data-aside="" className="flex flex-wrap gap-2 empty:hidden max-sm:absolute max-sm:end-0 max-sm:top-0">{aside}</div> : null}
-          {actions ? <div className="flex max-w-full flex-wrap gap-2 empty:hidden">{actions}</div> : null}
+          {actions ? <div className="flex max-w-full flex-wrap items-center gap-2 empty:hidden">{actions}</div> : null}
         </div>
       ) : null}
     </div>

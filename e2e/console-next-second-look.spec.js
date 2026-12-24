@@ -216,6 +216,16 @@ test.describe("on a phone", () => {
       expect(beside).toEqual([true, true, true, true]);
     });
 
+  test("Knowledge: the title is not broken for an icon, and Test search is one beside Add knowledge", async ({ page }) => {
+    await open(page, "/console/knowledge", PHONE, 1.25);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("padding-inline-end", "0px");
+    const [search, add] = [page.getByRole("button", { name: "Test search" }), page.getByRole("button", { name: "Add knowledge" }).first()];
+    const [icon, main] = [await search.boundingBox(), await add.boundingBox()];
+    expect(Math.min(icon.width, icon.height)).toBeGreaterThanOrEqual(44);
+    expect(icon.width).toBeLessThanOrEqual(60);
+    expect(Math.abs(icon.y + icon.height / 2 - (main.y + main.height / 2))).toBeLessThanOrEqual(1);
+  });
+
   test("the whole card opens its conversation, the menu stays its own, and Export is an icon beside the title", async ({ page }) => {
     await open(page, "/console/conversations", PHONE, 1.25);
     const heading = page.getByRole("heading", { level: 1 });

@@ -84,15 +84,18 @@ export function KnowledgePage() {
       <PageHeading
         title={t("Knowledge")}
         description={t("What your assistants answer from: websites, files, APIs and the answers your team checked.")}
-        aside={assistants.data?.length && !support ? <HeadingAction icon={Search} name={t("Test search")} onClick={(e) => show({ kind: "search" }, e.currentTarget)} /> : null}
+        // Both in one row, on a phone too: an icon beside the title would break the title in two.
         actions={
-          rights.edit ? (
-            // Its words wrap where the screen is narrower than they are (a phone at 200 % text): never wider than the page.
-            <Button wrap className="max-w-full" onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
-              <Plus aria-hidden="true" />
-              {t("Add knowledge")}
-            </Button>
-          ) : null
+          <>
+            {assistants.data?.length && !support ? <HeadingAction icon={Search} name={t("Test search")} onClick={(e) => show({ kind: "search" }, e.currentTarget)} /> : null}
+            {rights.edit ? (
+              // Its words wrap where the screen is narrower than they are (a phone at 200 % text): never wider than the page.
+              <Button wrap className="max-w-full" onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
+                <Plus aria-hidden="true" />
+                {t("Add knowledge")}
+              </Button>
+            ) : null}
+          </>
         }
       />
       {sources.isPending ? (
