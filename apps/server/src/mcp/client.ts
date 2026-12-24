@@ -8,7 +8,7 @@
  */
 import type { McpRemoteTool } from "@m-ai-a/protocol";
 import { safeFetch } from "../knowledge/safeFetch.js";
-import { CHECK_LIMITS, isSupportedSchema, type TimeLeft } from "../lib/jsonSchema.js";
+import { CHECK_LIMITS, inTurn, isSupportedSchema, type TimeLeft } from "../lib/jsonSchema.js";
 import { cut, toolAnnotations, toolDigest, withoutHidden } from "./approval.js";
 import {
   encodeHeaderValue,
@@ -329,10 +329,11 @@ export function toRemoteTool(t: McpToolDef, left?: TimeLeft): McpRemoteTool {
  * The tools a refresh caches: the first tool of each name (another one with that name is dropped and the first is
  * marked `duplicate_name`), and none whose name is empty once invisible characters are removed.
  */
-export function cachedTools(list: McpToolDef[]): McpRemoteTool[] {
+export async function cachedTools(list: McpToolDef[]): Promise<McpRemoteTool[]> {
   const out = new Map<string, McpRemoteTool>();
   const left: TimeLeft = { ms: CHECK_LIMITS.toolList };
-  for (const t of list.map((x) => toRemoteTool(x, left))) {
+  for (const listed of list) {
+    const t = await inTurn(() => toRemoteTool(listed, left));
     const first = out.get(t.name);
     if (first) {
       if (!first.warnings?.includes("duplicate_name")) first.warnings = [...(first.warnings ?? []), "duplicate_name"];

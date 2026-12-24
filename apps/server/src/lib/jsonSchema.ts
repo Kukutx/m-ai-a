@@ -18,11 +18,11 @@ export const CHECK_LIMITS = {
    * the first answer after a start.
    */
   pageTools: 300,
-  /** All checks of one run's calls to its other tools, which an administrator chose. */
+  /** All checks of one run's calls to actions and MCP tools, which an administrator chose. */
   otherTools: 1000,
   /** The schemas of one list of tools from an MCP server, read when the list is. */
   toolList: 1000,
-  /** Checks that took longer than this, one after the other, let the thread do other work before the next. */
+  /** Checks that together took longer than this let the thread do other work before the next. */
   held: 50,
 } as const;
 
@@ -129,34 +129,57 @@ export function isSupportedSchema(schema: Record<string, unknown>, left?: TimeLe
   return checkInTime(schema, () => ({ ok: compileSchema(schema) !== null }), left)?.ok ?? false;
 }
 
+/** What checks held the thread, those of all runs together, since other work last had its turn. */
+let heldMs = 0;
+/** While other work has its turn: the checks that come meanwhile wait for it. */
+let othersTurn: Promise<void> | null = null;
+
+/**
+ * Runs `check` (a check above) when the thread is free for it. All runs share one thread: once checks have held it for
+ * CHECK_LIMITS.held, other work gets its turn before the next check, whichever run that is of. Rejects, with the check
+ * not made, when `signal` was aborted meanwhile.
+ */
+export async function inTurn<T>(check: () => T, signal?: AbortSignal): Promise<T> {
+  // More than one may have waited: the first to go on may have held the thread again.
+  while (othersTurn) await othersTurn;
+  signal?.throwIfAborted();
+  const started = performance.now();
+  try {
+    return check();
+  } finally {
+    heldMs += performance.now() - started;
+    if (heldMs > CHECK_LIMITS.held) {
+      heldMs = 0;
+      // Twice: the first may come before the timers and the network had their turn.
+      othersTurn = new Promise((done) =>
+        setImmediate(() =>
+          setImmediate(() => {
+            othersTurn = null;
+            done();
+          }),
+        ),
+      );
+    }
+  }
+}
+
 /** The checks of the arguments of one run's tool calls: the time they share, and one warning for all of them. */
 export class RunChecks {
   private readonly page: TimeLeft = { ms: CHECK_LIMITS.pageTools };
   private readonly other: TimeLeft = { ms: CHECK_LIMITS.otherTools };
   private warned = false;
-  private heldMs = 0;
 
   /** `onSlow`: called once, with the first tool a call to which could not be checked in time. */
   constructor(private readonly onSlow: (tool: string) => void) {}
 
-  /** As validateArguments. `fromPage`: the tool came with the question. */
-  async validate(tool: { name: string; parameters: Record<string, unknown>; fromPage: boolean }, input: unknown): Promise<string | null> {
-    const started = performance.now();
-    const said = validateArguments(
-      tool.parameters,
-      input,
-      () => {
-        if (!this.warned) this.onSlow(tool.name);
-        this.warned = true;
-      },
-      tool.fromPage ? this.page : this.other,
-    );
-    // Refused calls follow each other with nothing to wait for: other requests get their turn here.
-    this.heldMs += performance.now() - started;
-    if (this.heldMs > CHECK_LIMITS.held) {
-      this.heldMs = 0;
-      await new Promise((r) => setImmediate(r));
-    }
-    return said;
+  /** As validateArguments, in turn with the checks of other runs; `signal`: the run's. */
+  validate(tool: { name: string; parameters: Record<string, unknown>; kind: "builtin" | "action" | "client" | "mcp" }, input: unknown, signal?: AbortSignal): Promise<string | null> {
+    const slow = () => {
+      if (!this.warned) this.onSlow(tool.name);
+      this.warned = true;
+    };
+    // The schemas of built-in tools are ours: they take no time from the others, and are not refused for them.
+    const left = tool.kind === "builtin" ? undefined : tool.kind === "client" ? this.page : this.other;
+    return inTurn(() => validateArguments(tool.parameters, input, slow, left), signal);
   }
 }

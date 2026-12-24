@@ -1885,7 +1885,7 @@ export class RunExecutor {
   ): Promise<{ content: string; isError: boolean; declined?: boolean; outcome?: ToolOutcome }> {
     const tool = tools.get(call.name);
     if (!tool) return { content: `Unknown tool "${call.name}".`, isError: true };
-    const invalid = await effects.checks.validate({ name: call.name, parameters: tool.def.parameters, fromPage: tool.kind === "client" }, call.input);
+    const invalid = await effects.checks.validate({ name: call.name, parameters: tool.def.parameters, kind: tool.kind }, call.input, signal);
     if (invalid) return { content: `Invalid arguments: ${invalid}`, isError: true };
     // With masking on, a masked detail never reaches an action, MCP server or the page.
     const refusal = maskedArgumentRefusal(tool, call.input, placeholders);

@@ -3,6 +3,7 @@
  * the page. A call whose check runs out of time is refused and logged, and the answer goes on. Without a database, then
  * against Postgres (TEST_DATABASE_URL; its schema is dropped and recreated) with a scripted model.
  */
+import { readFile } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -15,7 +16,7 @@ import { createSql, type Sql } from "../src/db/pool.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { argumentIssues, isSupportedSchema, RunChecks, validateArguments } from "../src/lib/jsonSchema.js";
+import { argumentIssues, inTurn, isSupportedSchema, RunChecks, validateArguments } from "../src/lib/jsonSchema.js";
 import { createLogger } from "../src/lib/log.js";
 import { cachedTools, toRemoteTool } from "../src/mcp/client.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -144,13 +145,16 @@ describe("the schemas an administrator or an MCP server gives", () => {
     expect(isSupportedSchema({ type: "object", properties: { a: nested(2) } })).toBe(true);
   });
 
-  it("an MCP tool with such a schema is marked as not checked, and a list of them shares its time", () => {
+  it("an MCP tool with such a schema is marked as not checked, and a list of them shares its time", async () => {
     const tool = (name: string, depth: number) => ({ name, description: "d", inputSchema: { type: "object", properties: { a: nested(depth) } } });
     const started = performance.now();
     expect(toRemoteTool(tool("one", 17)).warnings).toEqual(["schema_unchecked"]);
     expect(performance.now() - started).toBeLessThan(SOON_MS);
     const listed = performance.now();
-    const list = cachedTools([tool("ordinary", 1), ...Array.from({ length: 16 }, (_, i) => tool(`long_${i}`, 17))]);
+    let others = false;
+    setImmediate(() => (others = true));
+    const list = await cachedTools([tool("ordinary", 1), ...Array.from({ length: 16 }, (_, i) => tool(`long_${i}`, 17))]);
+    expect(others, "other work had its turn between them").toBe(true);
     // Half a second each would be eight.
     expect(performance.now() - listed).toBeLessThan(5000);
     expect(list.map((t) => t.warnings)).toEqual([undefined, ...Array.from({ length: 16 }, () => ["schema_unchecked"])]);
@@ -158,26 +162,28 @@ describe("the schemas an administrator or an MCP server gives", () => {
 });
 
 describe("the checks of one answer's calls", () => {
-  const slowTool = (i: number, fromPage: boolean) => ({ name: `slow_${i}`, parameters: code(SLOW), fromPage });
-  const good = (fromPage: boolean) => ({ name: "good", parameters: code("^a+$"), fromPage });
+  type Kind = "builtin" | "action" | "client" | "mcp";
+  const slowTool = (i: number, kind: Kind) => ({ name: `slow_${i}`, parameters: code(SLOW), kind });
+  const good = (kind: Kind) => ({ name: "good", parameters: code("^a+$"), kind });
 
   it.each([
-    ["the page's tools", true, 2500],
-    ["the other tools", false, 5000],
-  ])("%s share a time: past it a call is refused at once, with one warning in all", async (_what, fromPage, withinMs) => {
+    ["the page's tools", "client", "mcp", 2500],
+    ["actions and MCP tools", "action", "client", 5000],
+  ] as const)("%s share a time: past it a call is refused at once, with one warning in all", async (_what, kind, others, withinMs) => {
     const warned: string[] = [];
     const checks = new RunChecks((tool) => warned.push(tool));
-    expect(await checks.validate(good(fromPage), { code: "aaa" })).toBeNull();
+    expect(await checks.validate(good(kind), { code: "aaa" })).toBeNull();
     const started = performance.now();
     // Sixteen tools, each with half a second of its own: eight seconds.
-    for (let i = 0; i < 16; i++) expect(await checks.validate(slowTool(i, fromPage), { code: LONG })).toContain(REFUSED);
+    for (let i = 0; i < 16; i++) expect(await checks.validate(slowTool(i, kind), { code: LONG })).toContain(REFUSED);
     expect(performance.now() - started).toBeLessThan(withinMs);
     expect(warned).toEqual(["slow_0"]);
-    expect(await checks.validate(good(fromPage), { code: "aaa" }), "nothing is left").toContain(REFUSED);
-    expect(await checks.validate(good(!fromPage), { code: "aaa" }), "the others have their own").toBeNull();
+    expect(await checks.validate(good(kind), { code: "aaa" }), "nothing is left").toContain(REFUSED);
+    expect(await checks.validate(good(others), { code: "aaa" }), "the others have their own").toBeNull();
+    expect(await checks.validate(good("builtin"), { code: "aaa" }), "built-in tools take none").toBeNull();
     expect(warned).toEqual(["slow_0"]);
     // The next answer starts with the whole time.
-    expect(await new RunChecks(() => {}).validate(good(fromPage), { code: "aaa" })).toBeNull();
+    expect(await new RunChecks(() => {}).validate(good(kind), { code: "aaa" })).toBeNull();
   });
 
   it("as many of the largest tools as a question holds leave time to spare", async () => {
@@ -192,7 +198,7 @@ describe("the checks of one answer's calls", () => {
     // A question holds 64 KB: four tools of about 14,000 characters, called five times each.
     const tools = Array.from({ length: 4 }, (_, t) => ({
       name: `form_${t}`,
-      fromPage: true,
+      kind: "client" as const,
       parameters: { type: "object", properties: Object.fromEntries(Array.from({ length: 140 }, (_, i) => [`field_${t}_${i}`, kinds[i % 4]![0]])), required: [`field_${t}_0`] },
     }));
     expect(JSON.stringify(tools[0]!.parameters).length).toBeGreaterThan(12_000);
@@ -202,23 +208,87 @@ describe("the checks of one answer's calls", () => {
     expect(warned).toEqual([]);
   });
 
-  it("other work gets its turn after a check that took long, and after many short ones", async () => {
+  /** Counts the turns other work gets while `f` runs. */
+  const turnsIn = async (f: (turns: () => number) => Promise<unknown>) => {
     let turns = 0;
     let next = setImmediate(function turn() {
       turns++;
       next = setImmediate(turn);
     });
     try {
-      const checks = new RunChecks(() => {});
-      await checks.validate(slowTool(0, false), { code: LONG });
-      expect(turns, "after a long one").toBeGreaterThan(0);
-      turns = 0;
-      const many = new RunChecks(() => {});
-      for (const end = performance.now() + 3000; !turns && performance.now() < end; ) await many.validate({ ...good(false), parameters: code("^a+$") }, { code: "aaa" });
-      expect(turns, "after many short ones").toBeGreaterThan(0);
+      await f(() => turns);
     } finally {
       clearImmediate(next);
     }
+  };
+
+  it("other work gets its turn after a check that took long and after many short ones, and nothing waits for it otherwise", async () => {
+    await turnsIn(async (turns) => {
+      const checks = new RunChecks(() => {});
+      await checks.validate(slowTool(0, "action"), { code: LONG });
+      await checks.validate(good("action"), { code: "aaa" });
+      const after = turns();
+      expect(after, "after a long one").toBeGreaterThan(0);
+      for (let i = 0; i < 100; i++) expect(await inTurn(() => i)).toBe(i);
+      expect(turns(), "nothing took long").toBe(after);
+      for (const end = performance.now() + 3000; turns() === after && performance.now() < end; ) await checks.validate({ ...good("builtin"), parameters: code("^a+$") }, { code: "aaa" });
+      expect(turns(), "after many short ones").toBeGreaterThan(after);
+    });
+  });
+
+  it("the other work includes timers, also when the first check follows something read", async () => {
+    let timer = false;
+    const checks = new RunChecks(() => {});
+    const second = await new Promise<boolean>((done, fail) =>
+      readFile(new URL(import.meta.url), () => {
+        setTimeout(() => (timer = true), 0);
+        void checks.validate(slowTool(0, "client"), { code: LONG });
+        checks.validate(good("action"), { code: "aaa" }).then(() => done(timer), fail);
+      }),
+    );
+    expect(second, "the timer came before the second check").toBe(true);
+  });
+
+  it("a timer is not kept waiting for longer than a check or two", async () => {
+    let longest = 0;
+    let last = performance.now();
+    const tick = () => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    };
+    const timer = setInterval(tick, 10);
+    try {
+      await Promise.all(
+        Array.from({ length: 10 }, async () => {
+          const checks = new RunChecks(() => {});
+          for (let i = 0; i < 16; i++) expect(await checks.validate(slowTool(i, "client"), { code: LONG })).toContain(REFUSED);
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 20));
+    } finally {
+      clearInterval(timer);
+    }
+    // Each answer takes its 0.3 seconds, three in all.
+    expect(longest).toBeLessThan(1500);
+  });
+
+  it("a check that fails holds up none after it, and a run stopped while it waits makes none", async () => {
+    const checks = new RunChecks(() => {});
+    const stop = new AbortController();
+    const failed = inTurn(() => {
+      for (const end = performance.now() + 100; performance.now() < end; );
+      throw new Error("no check");
+    });
+    let read = 0;
+    const { properties, ...rest } = code("^a+$");
+    const parameters = Object.defineProperty(rest as Record<string, unknown>, "properties", { enumerable: true, get: () => (read++, properties) });
+    const stopped = checks.validate({ ...good("action"), parameters }, { code: "aaa" }, stop.signal);
+    const next = checks.validate(good("action"), { code: "aaa" });
+    stop.abort(new Error("stopped"));
+    await expect(failed).rejects.toThrow("no check");
+    await expect(stopped).rejects.toThrow("stopped");
+    expect(read).toBe(0);
+    expect(await next).toBeNull();
   });
 });
 
