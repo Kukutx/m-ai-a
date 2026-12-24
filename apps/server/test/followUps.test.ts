@@ -20,7 +20,7 @@ import { ModelRegistry } from "../src/models/registry.js";
 import type { Reranker } from "../src/models/rerank.js";
 import type { ChatChunk, ChatModel, ChatRequest, EmbeddingModel, SourcePassage, TextTurn } from "../src/models/types.js";
 import { quotesQueryOf, turnPassages, withPreviousQuestion } from "../src/runs/assist.js";
-import { messages } from "../src/i18n/messages.js";
+import { EARLIER_NOTHING, LANGUAGES, messages } from "../src/i18n/messages.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -874,12 +874,23 @@ describe("short follow-ups (unit)", () => {
       { role: "user", content: "E la carbonara?" },
       { role: "assistant", content: nothing },
     ];
-    // Italian and Romanian, among others, have a wording of their own for a public administration; English has one text for both.
+    // Every language has a wording of its own for a public administration.
     expect(messages("it", "formal", "public").extractiveNothing).not.toBe(messages("it", "formal", "general").extractiveNothing);
     for (const language of ["it", "en", "ro"]) {
       for (const form of ["default", "formal"] as const) {
         expect(withPreviousQuestion("E quanto costa?", turns(messages(language, form, "public").extractiveNothing)), `${language} ${form}`).toBe(`${CARD} E quanto costa?`);
       }
+    }
+  });
+
+  it("leaves out a question answered with an earlier version's «nothing found» text, kept in a conversation begun before the upgrade", () => {
+    const CARD = "Quanto costa la carta d'identità elettronica?";
+    const now = new Set(LANGUAGES.flatMap((l) => (["general", "public"] as const).map((sector) => messages(l, undefined, sector).extractiveNothing)));
+    expect(EARLIER_NOTHING.length).toBeGreaterThan(0);
+    for (const nothing of EARLIER_NOTHING) {
+      expect(now.has(nothing), nothing).toBe(false);
+      const turns: TextTurn[] = [{ role: "user", content: CARD }, { role: "assistant", content: "Costa 22,21 euro." }, { role: "user", content: "E la carbonara?" }, { role: "assistant", content: nothing }];
+      expect(withPreviousQuestion("E quanto costa?", turns), nothing).toBe(`${CARD} E quanto costa?`);
     }
   });
 

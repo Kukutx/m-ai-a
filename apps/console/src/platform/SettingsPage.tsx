@@ -177,7 +177,7 @@ function VendorDialog({ view, onClose }: { view: VendorSettingsView; onClose: ()
   const countries = [...view.countries].map((c) => [c.code, country(c.code)] as const).sort((a, b) => a[1].localeCompare(b[1], lang));
   return (
     <>
-      <Dialog open onOpenChange={(o) => o || guard.leave(onClose)}>
+      <Dialog open onOpenChange={(o) => o || save.isPending || guard.leave(onClose)}>
         <DialogContent size="reader" className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{t("Edit the vendor details")}</DialogTitle>
@@ -245,7 +245,7 @@ function VendorDialog({ view, onClose }: { view: VendorSettingsView; onClose: ()
             ) : null}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => guard.leave(onClose)}>
+            <Button variant="outline" disabled={save.isPending} onClick={() => guard.leave(onClose)}>
               {t("Cancel")}
             </Button>
             <Button type="submit" form="vendor-form" disabled={!dirty || save.isPending}>

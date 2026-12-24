@@ -112,6 +112,25 @@ describe.skipIf(!DB)("the next page after its last row is gone (postgres)", () =
     expect(ids(await mine(`/conversations?limit=10&cursor=${elsewhere}`))).toEqual([5, 4, 3, 2, 1].map(c));
   });
 
+  it("a source's documents of one title come once each, also when some were read again from the source meanwhile", async () => {
+    const source = "src_same_title";
+    await sql`INSERT INTO knowledge_sources (id, tenant_id, name, type) VALUES (${source}, ${tenantId}, 'Same title', 'manual')`;
+    // Written in another order than their ids', with the table's statistics as a server at work has them.
+    for (let n = 9; n >= 1; n--) {
+      await sql`INSERT INTO documents (id, tenant_id, source_id, external_id, title, content_hash) VALUES (${`doc_${n}`}, ${tenantId}, ${source}, ${`${9 - n}`}, 'Notice', 'x')`;
+    }
+    await sql`ANALYZE documents`;
+    const read = async (offset: number) => {
+      const r = await app.request(`/v1/admin/sources/${source}/documents?limit=3&offset=${offset}`, { headers: { authorization: `Bearer ${adminKey}` } });
+      return ((await r.json()) as { id: string }[]).map((d) => d.id);
+    };
+    const first = await read(0);
+    await sql`UPDATE documents SET updated_at = now() WHERE id IN ${sql(first)}`;
+    const all = [...first, ...(await read(3)), ...(await read(6))];
+    expect([...new Set(all)]).toHaveLength(9);
+    expect(all).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `doc_${n}`));
+  });
+
   it("a conversation's messages, for the visitor and in the console", async () => {
     for (const read of [mine, admin]) {
       await sql`DELETE FROM messages`;

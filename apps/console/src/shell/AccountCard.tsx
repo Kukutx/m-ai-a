@@ -66,7 +66,7 @@ export function AccountCard({ name, role, state, place, icon, ...props }: Who & 
         <Avatar className="size-8">
           <AvatarFallback variant="soft">{icon ?? (name.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}</AvatarFallback>
         </Avatar>
-        {state ? <span className="absolute -right-px -bottom-px hidden size-2.5 rounded-pill bg-warning ring-2 ring-(--menu-ground) group-data-[collapsible=icon]:block" /> : null}
+        {state ? <span data-slot="state-dot" className="absolute -right-px -bottom-px hidden size-2.5 rounded-pill bg-warning ring-2 ring-(--menu-ground) group-data-[collapsible=icon]:block" /> : null}
       </span>
       <AccountText name={name} role={role} state={state} place={place} />
     </SidebarMenuButton>

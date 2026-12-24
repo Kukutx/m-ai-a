@@ -1603,6 +1603,8 @@ export class RunExecutor {
       // as markers and without markers that name no citation (message.completed replaces the streamed text).
       const cleaned = citedAnswer(text, cited ?? sources, !(refused || guardrail));
       text = cleaned.text;
+      // What the model wrote, before the server's own lines below: read for the "unanswered" rule.
+      const written = text;
       // A PDF's pages named in the answer's language («Pagina 4»).
       const citations = cleaned.citations.map((c) => ({ ...c, title: withPageNames(c.title, language) }));
       // A model's answer (not a refusal, quotes or an offer alone): the note it opened with, and under it the language
@@ -1647,6 +1649,7 @@ export class RunExecutor {
         searched: used.searched,
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
         courtesy: onlyCourtesy(visitor.question),
+        answer: builtin ? undefined : { text: written, citations, language },
       });
       answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
       // In list mode the model was told the listed language chosen for this run (runLanguage), whatever the question's.

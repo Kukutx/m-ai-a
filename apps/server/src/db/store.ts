@@ -1513,6 +1513,16 @@ const pageAt = (sql: Tx, time: string) => sql.unsafe(`(extract(epoch FROM ${time
 /** The cursor of the page that ended with `row`. */
 export const pageCursor = (row: { id: string; page_at?: string }): string => `${row.page_at}.${row.id}`;
 
+/** The same for a list ordered by a text, then by id: the cursor of the page that ended with `row`, `text` as the database orders it. */
+export const textCursor = (row: { id: string; text: string }): string => pageCursor({ id: row.id, page_at: Buffer.from(row.text).toString("base64url") });
+
+/** What a cursor of textCursor stands for; null for anything else. */
+export function textPlace(cursor: string): { text: string; id: string } | null {
+  const [, text, id] = /^([\w-]*)\.([\w-]+)$/.exec(cursor) ?? [];
+  if (text === undefined || !id) return null;
+  return { text: Buffer.from(text, "base64url").toString(), id };
+}
+
 /** SQL: the `(time, id)` a cursor stands for. One given before 1.0.59 is the row's id alone: `lookup` reads the row. */
 const cursorPlace = (sql: Tx, cursor: string, lookup: () => ReturnType<typeof siteScope>) => {
   const [, time, id] = PAGE_CURSOR.exec(cursor) ?? [];
@@ -2124,7 +2134,7 @@ export async function listDocuments(
            (SELECT count(*) FROM chunks c WHERE c.document_id = d.id) AS chunk_count
     FROM documents d WHERE d.tenant_id = ${tenantId} AND d.source_id = ${sourceId}
       ${externalId !== undefined ? sql`AND d.external_id = ${externalId}` : sql``}
-    ORDER BY d.title LIMIT ${limit} OFFSET ${offset}`;
+    ORDER BY d.title, d.id LIMIT ${limit} OFFSET ${offset}`;
   return rows.map((r) => ({
     id: r.id,
     sourceId: r.source_id,

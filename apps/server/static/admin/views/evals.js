@@ -540,10 +540,11 @@ function checkProblem(c) {
 }
 
 /** Why a case with no checks failed: it passes only when the assistant answered. */
-function notAnswered(r) {
+export function notAnswered(r) {
   if (r.outcome === "refuse") return tx("Not answered: it refused.");
   if (r.outcome === "handoff") return tx("Not answered: it handed over to a person.");
   if (!r.answer?.trim()) return tx("Not answered: no answer.");
+  if (r.citations.length) return tx("Not answered: it cites a page, but says that the sources do not have what was asked, a question without an answer as Insights count one.");
   return tx("Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.");
 }
 
