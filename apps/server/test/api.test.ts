@@ -240,6 +240,27 @@ describe.skipIf(!DB)("API (postgres)", () => {
     const msgs = await json(req("GET", `/v1/conversations/${conv.id}/messages`, { token }), 200);
     expect(msgs.items.at(-1).status).toBe("cancelled");
 
+    // Stopped by its key, for a client that never got the run's id. One it has not is not asked by that, nor is another's.
+    const stop = (idempotencyKey: string, t = token, c = conv.id) => req("POST", `/v1/conversations/${c}/runs/cancel`, { token: t, body: { idempotencyKey } });
+    const count = async () => (await json(req("GET", `/v1/conversations/${conv.id}/messages`, { token }), 200)).items.length;
+    const before = await count();
+    await json(stop("idem-stop-none"), 404);
+    expect(await count()).toBe(before);
+    const lost = await ask(token, conv.id, "tell me another long story", { idempotencyKey: "idem-stop-0001" });
+    const other = await session({ anonymousId: "cancel-other-abcdefghijklmnop" });
+    await json(stop("idem-stop-0001", other), 404);
+    const theirs = await json(req("POST", "/v1/conversations", { token: other, body: {} }), 201);
+    await json(stop("idem-stop-0001", other, theirs.id), 404);
+    // Nobody else's request stopped it: it is written to its end, and a stop after that changes nothing.
+    expect((await events(token, lost.run.id)).at(-1)!.type).toBe("run.completed");
+    expect((await json(stop("idem-stop-0001"), 202)).status).toBe("completed");
+    const mine = await ask(token, conv.id, "tell me one more long story", { idempotencyKey: "idem-stop-0002" });
+    expect((await json(stop("idem-stop-0002"), 202)).id).toBe(mine.run.id);
+    expect((await events(token, mine.run.id)).at(-1)!.type).toBe("run.cancelled");
+    // Again, once it ended.
+    expect((await json(stop("idem-stop-0002"), 202)).status).toBe("cancelled");
+    await json(stop("short"), 400);
+
     const full = await ask(token, conv.id, "short one");
     const fe = await events(token, full.run.id);
     expect(fe.at(-1)!.type).toBe("run.completed");
