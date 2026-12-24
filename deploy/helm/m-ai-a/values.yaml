@@ -34,7 +34,7 @@ secrets: {}
 env:
   LOG_LEVEL: info
   TRUST_PROXY: "true"
-  # The installation's language for visitors (en, it, zh, es, fr, de, ja, pt).
+  # The installation's language for visitors (en, it, zh, es, fr, de, ja, pt, sl, ro, sq, ar, uk).
   # DEFAULT_LANGUAGE: en
   # OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
   # Time limits on the database (ms; the defaults shown).

@@ -207,7 +207,13 @@ Struttura del repository:
 ```
 packages/protocol   wire schemas and types (zod), the single source of truth
 packages/widget     loader + chat UI, plain TypeScript, built with esbuild
+packages/react      React component and hook (@m-ai-a/react)
+packages/tokens     design tokens: the widget's and the consoles' colours, fonts
+packages/ui         components of the new console
 apps/server         API server, admin console (static/), migrations
+apps/console        new admin console (React, preview), served at /console/
+e2e                 browser tests of the consoles and the widget (Playwright)
+deploy              single server, Helm chart, Oracle Cloud, deploys over SSH
 ```
 
 ## Sicurezza
