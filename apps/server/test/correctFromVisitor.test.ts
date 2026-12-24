@@ -750,9 +750,9 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     const hook = await admin("POST", "/webhooks", { url: "https://siem.example/imports", events: ["audit.recorded"] }, 201);
     const source = (await admin("POST", "/sources", { name: "Imported answers", type: "answers" }, 201)).id;
     const items = [{ question: "Asked by Quintilia?", answer: "Write to Quintilia Prova." }, { question: "", answer: "Quintilia" }];
-    expect(await admin("POST", `/sources/${source}/answers/import`, { items })).toMatchObject({ created: 1, skipped: 1 });
+    expect(await admin("POST", `/sources/${source}/answers/import`, { items, firstLine: 2 })).toMatchObject({ created: 1, skipped: 1 });
     const rows = await sql`SELECT target_id, changes FROM audit_log WHERE action = 'answers.import'`;
-    expect(rows).toEqual([{ target_id: source, changes: { items: 2 } }]);
+    expect(rows).toEqual([{ target_id: source, changes: { items: 2, firstLine: 2 } }]);
     const sent = () => sql<{ body: string }[]>`SELECT payload->>'body' AS body FROM jobs WHERE payload->>'event' = 'audit.recorded' AND payload->>'body' LIKE '%answers.import%'`;
     await expect.poll(async () => (await sent()).length).toBeGreaterThan(0);
     expect(JSON.stringify(await sent())).not.toContain("Quintilia");

@@ -972,7 +972,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       }
       const { rows, errors } = checkImportRows(body.items, body.firstLine);
       // An exported source may hold answers written from conversations: which source and how many rows, no words.
-      c.set("auditChanges", { items: body.items.length });
+      c.set("auditChanges", auditBody({ ...body, items: body.items.length }));
       const r = rows.length ? await importAnswers(s.ingest, src, rows, actorName(c)) : { created: 0, updated: 0, unchanged: 0 };
       if (rows.length) await setSourceStatus(sql, tid(c), src.id, "succeeded");
       if (r.created || r.updated) await sourceChanged(sql, tid(c), src.id);
