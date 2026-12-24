@@ -1524,12 +1524,20 @@ export function modal(title, content, { wide = false, full = false, subtitle = n
 /** Fields a person can type in or change, as opposed to buttons and read-only text. */
 const EDITABLE = "input:not([type=hidden],[type=button],[type=submit],[type=reset],[type=image],[readonly],:disabled), textarea:not([readonly],:disabled), select:not(:disabled)";
 /**
- * Where a dialog starts (WAI-ARIA dialog pattern): its first field shown that can be changed, or else its title, so a
- * form is ready to type in and the rest is read from the top. The caller may move it on (confirmAction: Cancel).
+ * Where a dialog starts (WAI-ARIA dialog pattern), as in the new console (packages/ui open-focus.ts): its first field
+ * shown that can be changed, so a form is ready to type in; its title when it has none, when that field is further down
+ * than the dialog shows (what stands before it is read first: a tool's text before its approval), and, for a field to
+ * type in, on a touch screen, whose keyboard would cover the dialog before it is read. The caller may move it on
+ * (confirmAction: Cancel).
  */
 function focusStart(dlg) {
-  const first = [...dlg.querySelector(".dlg-body").querySelectorAll(EDITABLE)].find((el) => el.getClientRects().length > 0);
-  if (first) return first.focus();
+  const body = dlg.querySelector(".dlg-body");
+  const first = [...body.querySelectorAll(EDITABLE)].find((el) => el.getClientRects().length > 0);
+  if (first && !(first.matches(TYPED) && matchMedia("(pointer: coarse)").matches)) {
+    first.focus();
+    if (!body.scrollTop) return;
+    body.scrollTop = 0;
+  }
   const title = dlg.querySelector(".top h2");
   title.tabIndex = -1;
   title.focus();
@@ -1856,7 +1864,7 @@ document.addEventListener(
   true,
 );
 
-/** Text fields a dialog's form makes read-only while it saves; its other controls ignore clicks and keys then. */
+/** Fields to type in: a dialog's form makes them read-only while it saves (its other controls ignore clicks and keys then), and on a touch screen they raise the keyboard (focusStart). */
 const TYPED = 'textarea, input:is([type=text],[type=url],[type=email],[type=number],[type=search],[type=tel],[type=password],:not([type]))';
 /** What can change a form, besides typing: what readOnly() turns off, as it lets tabs, help and Copy work. */
 const CHANGES = 'input:not([type=hidden]), select, [contenteditable="true"], [contenteditable=""], button:not([type=submit]):not([role=tab]):not(.sf-peek):not(.sf-aside-close):not(.hint-more):not([data-reads])';
