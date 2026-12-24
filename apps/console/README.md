@@ -82,6 +82,12 @@ What the tests check:
 A page reads its address's parameters with `useSearch({ strict: false })`; `?days=` (the period of a page with
 figures) is checked by the route (`src/period.ts`).
 
+## When reading again fails
+
+What is on the screen stays, with what is being written in it: a page or a dialog says a query's error only when it has
+nothing to show (`isError && !data`, never `isError` alone), and a list with «Load more» says a refused page beside its
+button. The server's own 403 or 404 drops what was read (`queryCache`, `src/live/keep.ts`), so the error shows then too.
+
 ## Pages that keep up by themselves
 
 A page that shows what visitors do says so with `useKept` (`src/live/keep.ts`): how to read again what it shows, which
