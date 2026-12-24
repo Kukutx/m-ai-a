@@ -123,6 +123,48 @@ test("a message from the team leaves who reads further up where they are; a butt
   await taken;
 });
 
+test("a long conversation opened again is at its end at once, without running through all of it", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await addMessages(id, 48);
+  await page.reload();
+  // In every frame from the first with the conversation in it: how far its end is below the view.
+  await page.evaluate(() => {
+    window.below = [];
+    const frame = () => {
+      const body = [...document.querySelectorAll("*")].map((e) => e.shadowRoot?.querySelector(".ga-body")).find(Boolean);
+      if (body?.clientHeight && body.querySelectorAll(".ga-msg").length > 20) window.below.push(Math.round(body.scrollHeight - body.scrollTop - body.clientHeight));
+      if (window.below.length < 60) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await openChat(page, w.widget.id, { goto: false });
+  await expect(panel.getByText("Messaggio 48 della")).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => window.below.length)).toBe(60);
+  expect(Math.max(...(await page.evaluate(() => window.below)))).toBeLessThan(80);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+  test("a question of several lines is not cut by the corners of its box", async ({ page, request }) => {
+    w = await handoffWidget(request);
+    const { panel } = await openChat(page, w.widget.id);
+    /** How far the text's first corner is outside the box's round one. */
+    const outside = () =>
+      panel.locator(".ga-composer").evaluate((c) => {
+        const box = c.getBoundingClientRect();
+        const text = c.querySelector("textarea").getBoundingClientRect();
+        const r = Math.min(parseFloat(getComputedStyle(c).borderTopLeftRadius), box.height / 2);
+        const [x, y] = [r - (text.left - box.left), r - (text.top - box.top)];
+        return x > 0 && y > 0 ? Math.hypot(x, y) - r : 0;
+      });
+    expect(await outside()).toBeLessThanOrEqual(0);
+    await panel.getByRole("textbox").fill("Buongiorno, devo rinnovare la carta d'identità di mio figlio minorenne: quali documenti servono, chi deve essere presente e quanto costa?");
+    await expect.poll(() => panel.locator(".ga-composer").evaluate((c) => c.offsetHeight)).toBeGreaterThan(90);
+    expect(await outside()).toBeLessThanOrEqual(0);
+  });
+});
+
 // "none": as browsers without scroll anchoring.
 for (const anchor of ["auto", "none"]) test(`a long conversation can be read from its beginning after a reload, and what is in view stays there as earlier messages come (overflow-anchor: ${anchor})`, async ({ page, request }) => {
   w = await handoffWidget(request);
