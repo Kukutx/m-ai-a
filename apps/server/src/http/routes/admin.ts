@@ -28,9 +28,13 @@ import {
   AssistantVersionList,
   DocumentInput,
   KnowledgeDocument,
+  KnowledgeDocumentSaved,
   KnowledgeSource,
   KnowledgeSourceInput,
   KnowledgeSourcePatch,
+  KnowledgeSourceSaved,
+  SourceAddressCheck,
+  SourceAddressCheckInput,
   SourceSyncInput,
   FileUploadResult,
   ConversationSort,
@@ -69,6 +73,7 @@ import { answerLanguagesProblem } from "../../i18n/answerLanguages.js";
 import { addressLanguages, LANGUAGE_FILES, LANGUAGES } from "../../i18n/languages/index.js";
 import { getAttachmentData, attachmentResponse } from "../../attachments/attachments.js";
 import { conversationTraces } from "../../runs/trace.js";
+import { DOCUMENT_TEXT } from "./sourcePages.js";
 import {
   answerLanguagesOf,
   adminGetConversation,
@@ -113,11 +118,13 @@ import {
 } from "../../db/store.js";
 import { can, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSyncState.js";
+import { sourceOfTexts } from "../../knowledge/leftOut.js";
 import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
 import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
 import { correctedReplies, linkAnswer, replyCorrected } from "../../knowledge/answerLinks.js";
 import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
+import { checkAddress, CHECK_MAX_REQUESTS, CHECK_MS } from "../../knowledge/addressCheck.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
 import { HTML_LIMITS, HTML_LIMITS_TEXT, normalizeDate } from "../../knowledge/html.js";
 import { documentEvent } from "../../knowledge/eventDates.js";
@@ -155,6 +162,8 @@ const tid = (c: Context<AppEnv>) => c.get("tenantId");
  * TEST_MAX_REQUESTS requests to the site, so at most 200 a minute leave for sites from one organization's tests.
  */
 export const SOURCE_TESTS_PER_MINUTE = 20;
+/** Checks of an address per tenant per minute, counted apart: each sends up to CHECK_MAX_REQUESTS requests. */
+const ADDRESS_CHECKS_PER_MINUTE = 5;
 
 /** A wildcard on a public suffix (https://*.co.uk) would let anyone's site in: refused, line by line. */
 function refusePublicSuffix(origins: string[] | undefined): void {
@@ -655,7 +664,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "post", path: "/v1/admin/sources/{id}/sync", tag: A, summary: "Re-crawl a source now",
       description:
         "Without a body, or with one not sent as JSON, one that does not parse or one not a JSON object, an ordinary sync (nothing happens while one is queued or running). " +
-        "`api` and `sitemap` sources: `acceptShorterList` accepts, for this one sync, the list the last sync refused, by the `id` of the source's `shorterList` as it was read: " +
+        "`api`, `sitemap` and `website` (1.0.59) sources: `acceptShorterList` accepts, for this one sync, the list the last sync refused, by the `id` of the source's `shorterList` as it was read: " +
         "409 `changed` when the source refuses no list or another one by then, 409 `already_running` while a sync of the source is queued, running or waiting to be tried again.",
       auth: "admin", body: SourceSyncInput, bodyOptional: true, response: { status: 202, schema: KnowledgeSource },
     },
@@ -668,7 +677,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       let acceptShorterList: ShorterListAcceptance | undefined;
       if (accept) {
         if (!isListSource(src.type)) {
-          throw badRequest("only api and sitemap sources refuse a shorter list", [{ path: "acceptShorterList", message: "only api and sitemap sources refuse a shorter list", code: "custom" }]);
+          throw badRequest("only api, sitemap and website sources refuse a shorter list", [{ path: "acceptShorterList", message: "only api, sitemap and website sources refuse a shorter list", code: "custom" }]);
         }
         if (src.status === "queued" || src.status === "running") throw running();
         // The admin accepts the list they read (its id), and only while it is the one the last sync refused: a
@@ -701,8 +710,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   route(app, {
       method: "patch", path: "/v1/admin/sources/{id}", tag: A, summary: "Update a knowledge source",
-      description: `${REVISION_CHECK} Reads (syncs) and their results do not raise it.`,
-      auth: "admin", body: KnowledgeSourcePatch, response: { status: 200, schema: KnowledgeSource },
+      description:
+        `${REVISION_CHECK} Reads (syncs) and their results do not raise it. A new address or reading setting (\`url\`, \`maxPages\`, \`config\`, \`feed\`) has the source read again (1.0.59): ` +
+        "`reread` says whether at once or after the read running now, and is null when nothing a read uses changed. Until that read ends well, the documents stay as they are. " +
+        "Of a website whose new address leaves documents outside it, `outside` says how many: the read does not remove them by itself, but offers a list to accept (`shorterList`, with `outside`).",
+      auth: "admin", body: KnowledgeSourcePatch, response: { status: 200, schema: KnowledgeSourceSaved },
     },
     async (c, { body }) => {
       const saved = await updateSourceChecked(sql, writer(c), param(c, "id"), body);
@@ -711,7 +723,22 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       if (src.description && src.description !== before.description) await embedSourceDescriptions(s.ingest, { tenantId: tid(c), sourceId: src.id });
       // Who may read it, or its description, can change what answers suggested questions.
       await sourceChanged(sql, tid(c), src.id);
-      return c.json(toSource(src, s.secretsKey));
+      return c.json({ ...toSource(src, s.secretsKey), reread: saved.reread, outside: saved.outside });
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/sources/check-address", tag: A, summary: "Look at a site before adding it as a source",
+      description:
+        "What a sync of this website, sitemap (or llms.txt) or single page would meet: `problems`, with the codes of a failed sync (`robots_closed`, `needs_javascript`, `noindex`, " +
+        "`http_status`, `site_unreachable`, `private_network` and the others), empty when it can be read; how many pages were found (`more`: there may be others) and in which `sections`, " +
+        "to leave out with `leftOutFolders` when the source is created; how many robots.txt closes. For a website that leads to another site or folder, `landed` is the address to use. " +
+        `It reads as a sync does, by the same rules and to the same addresses only: at most ${CHECK_MAX_REQUESTS} requests, and it answers within ${CHECK_MS.all / 1000} s with what it knows by then. Nothing is saved. ` +
+        `Up to ${ADDRESS_CHECKS_PER_MINUTE} checks a minute per tenant, then 429 \`rate_limited\` with Retry-After.`,
+      auth: "admin", body: SourceAddressCheckInput, response: { status: 200, schema: SourceAddressCheck },
+    },
+    async (c, { body }) => {
+      await s.limiter.hit(`source-check:${tid(c)}`, ADDRESS_CHECKS_PER_MINUTE, 60);
+      return c.json(await checkAddress(body.type, body.url, { allowPrivate: s.ingest.allowPrivate }));
     });
 
   route(app, {
@@ -795,7 +822,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "post", path: "/v1/admin/sources/{id}/files", tag: A, summary: "Upload files to a manual source",
       description:
         "multipart/form-data with one or more `file` fields (PDF, DOCX, HTML, Markdown, plain text; up to 20 MB each, 25 files and 100 MB per request). " +
-        "Uploading a file with the same name replaces the earlier version.",
+        "Uploading a file with the same name replaces the earlier version; one left out of the answers stays out, and its entry says so (`leftOut`, 1.0.59): DELETE …/left-out uses it again.",
       auth: "admin", response: { status: 200, schema: FileUploadResult },
     },
     async (c) => {
@@ -833,7 +860,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
           }
           if (!doc.text.trim()) throw new DocumentWithoutTextError("no text found");
           const r = await upsertDocument(s.ingest, src, { externalId: `file:${name}`, title: doc.title, url: null, content: doc.text, published: doc.published, modified: doc.modified });
-          results.push({ name, documentId: r.id, title: doc.title, changed: r.changed, error: null, code: null });
+          results.push({ name, documentId: r.id, title: doc.title, changed: r.changed, leftOut: r.leftOut, error: null, code: null });
         } catch (err) {
           const code = documentProblem(err);
           if (!code) s.log.warn({ err, file: name }, "file ingest failed");
@@ -862,8 +889,9 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       description:
         "Push content from any system (CMS, ticketing, docs build) into a manual source. Same externalId replaces; unchanged content is a no-op (`changed: false`), " +
         "except the first push after an upgrade that splits documents into passages differently (1.0.46), which splits it again and answers `changed: true`. " +
-        "Crawled sources are rejected (the next sync would remove the document).",
-      auth: "admin", body: DocumentInput, response: { status: 200, schema: z.object({ id: z.string(), changed: z.boolean() }) },
+        "Crawled sources are rejected (the next sync would remove the document). `leftOut` (1.0.59) says when no answer uses the document: it was left out, or it is new and another source " +
+        "of the organization leaves out the page at its `url` (without `url` it is compared with none). DELETE …/left-out uses it again.",
+      auth: "admin", body: DocumentInput, response: { status: 200, schema: KnowledgeDocumentSaved },
     },
     async (c, { body }) => {
       const src = await getSource(sql, tid(c), param(c, "id"));
@@ -1202,7 +1230,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "get", path: "/v1/admin/conversations/{id}/runs", tag: A, summary: "Inspect how each answer was produced",
       description:
-        "One trace per answer (the latest 100): passages given to the model, tools called and how long they took, tokens, model deployment and, since 1.0.47, " +
+        "One trace per answer (the latest 100): passages given to the model (since 1.0.59 those the answer cites first, with their number in `cited`), tools called and how long they took, tokens, model deployment and, since 1.0.47, " +
         "that model in words as read now (`model`), assistant version, guardrail and errors, and a timeline of events.",
       auth: "admin", response: { status: 200, schema: RunTraceList },
     },
@@ -1210,7 +1238,12 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const conv = await adminGetConversation(sql, tid(c), param(c, "id"));
       if (!conv) throw notFound("conversation");
       const names = { models: s.models.forTenant(tid(c)), allowPrivate: s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS };
-      return c.json({ items: await conversationTraces(sql, tid(c), conv.id, names) });
+      const items = await conversationTraces(sql, tid(c), conv.id, names);
+      const actor = c.get("actor");
+      // The text of a document is read by its own route, with its own rules: here only who may open it is told where.
+      if (!can(actor, "config:read") || !(actor.allows?.("GET", DOCUMENT_TEXT) ?? true)) return c.json({ items });
+      const texts = await sourceOfTexts(sql, tid(c), items.flatMap((r) => r.sources.map((x) => x.documentId)), actor);
+      return c.json({ items: items.map((r) => ({ ...r, sources: r.sources.map((x) => (texts.has(x.documentId) ? { ...x, sourceId: texts.get(x.documentId)! } : x)) })) });
     });
 
   route(app, {

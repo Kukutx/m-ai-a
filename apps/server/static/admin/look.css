@@ -517,6 +517,15 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .ks-form>input{width:auto}
   .ks-form>input+input{flex:0 1 18rem}
 }
+/* Knowledge's sources (1.0.59): a read that ends by itself moves no column, whatever the state then says, and a row that is
+   being read stays as tall as it was (views/knowledge.js). */
+@media (min-width:761px){
+  .ks-list>tbody>tr{height:var(--row-was,auto)}
+  table.ks-list>*>tr>:nth-child(3){width:28%;min-width:12.5rem;white-space:normal}
+  .ks-list>*>tr>:nth-child(4){min-width:7.5rem}
+  .ks-list>*>tr>:nth-child(5){min-width:8.5rem}
+  @container (min-width:60rem){table.ks-list>thead>tr>th{white-space:nowrap}}
+}
 /* A help line's «?» right after its last word, not at the end of its longest line, and never alone on a line of its own
    (1.0.55): the text keeps the «?»'s room at its end (its gap and width), which goes to the next line with the last word,
    and the «?» moves back into that room, so it takes no width of its own on the line; centred on the text's middle, so

@@ -158,6 +158,8 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     const answers = await made("/sources", { type: "answers", name: "Verified answers" });
     given["GET /v1/admin/sources/{id}/answers"] = `/v1/admin/sources/${answers.id}/answers`;
     given["GET /v1/admin/sources/{id}/answers/export"] = `/v1/admin/sources/${answers.id}/answers/export`;
+    const [doc] = await sql<{ id: string; source_id: string }[]>`SELECT id, source_id FROM documents WHERE tenant_id = ${t.tenantId} ORDER BY id LIMIT 1`;
+    given["GET /v1/admin/sources/{id}/documents/{docId}"] = `/v1/admin/sources/${doc!.source_id}/documents/${doc!.id}`;
     const evalRun = await made(`/evals/${sites[0]!.suiteId}/runs`, {});
     given["GET /v1/admin/eval-runs/{id}"] = `/v1/admin/eval-runs/${evalRun.id}`;
     // A channel widget on the simulator (nothing leaves the test) and a person on it, older than the visitor's

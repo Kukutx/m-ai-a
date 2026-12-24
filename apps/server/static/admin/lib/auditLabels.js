@@ -18,6 +18,7 @@ export const RESOURCES = {
 };
 const VERBS = {
   create: tx("create"), update: tx("update"), delete: tx("delete"), upsert: tx("save"), test: tx("test"), sync: tx("sync"),
+  "leave-out": tx("leave out of the answers"), "put-back": tx("use again"), "leave-out-moved": tx("left out at its new address"), "leave-out-by-address": tx("left out as its address already was"),
   refresh: tx("refresh"), "rotate-secret": tx("rotate secret"), revoke: tx("revoke"), erase: tx("erase"), upload: tx("upload"),
   assign: tx("take over"), release: tx("hand back or resolve"), reply: tx("reply"), draft: tx("AI draft"), cancel: tx("cancel"),
   run: tx("run"), "restore-version": tx("restore version"), preview: tx("try"), export: tx("export"), "analyze-topics": tx("analyze topics"),

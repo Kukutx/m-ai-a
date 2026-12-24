@@ -6,6 +6,7 @@ import type { Sql } from "../db/pool.js";
 import { answersSent, finishMessage, getMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { indexedPage } from "../knowledge/pages.js";
+import { answersCitingLeftOut, LEFT_OUT_ANSWER } from "../knowledge/leftOut.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
 import { previousKeys } from "../lib/crypto.js";
 import { readSecret } from "../lib/storedSecrets.js";
@@ -1014,6 +1015,8 @@ export class RunExecutor {
         }
       }
       const before = callsBefore(question, historyRows);
+      // Earlier answers that cite a page left out of the answers since: the model does not get their words back.
+      const leftOut = await answersCitingLeftOut(sql, job.tenantId, a.source_ids, historyRows.filter((r) => r.role === "assistant" && !r.author_name).map((r) => r.id));
       // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as for the handoff button.
       const latest = [job.userMessage.content, ...historyRows.filter((r) => r.role === "user").slice(0, 2).map((r) => r.content)];
       // What the models see of what people wrote (the visitor, the team): masked when the assistant masks personal data.
@@ -1027,7 +1030,7 @@ export class RunExecutor {
             r.status !== "complete"
               ? interruptedNote(r.tool_calls ?? [])
               : (r.role === "assistant" && !r.author_name
-                  ? withSteps(withoutCitationMarks(withoutServerLines(withoutStepsLine(r.content, r.tool_calls ?? []))), writesNote(r.tool_calls ?? []))
+                  ? withSteps(leftOut.has(r.id) ? LEFT_OUT_ANSWER : withoutCitationMarks(withoutServerLines(withoutStepsLine(r.content, r.tool_calls ?? []))), writesNote(r.tool_calls ?? []))
                   : r.content) + attachedNote(r.attachments ?? []),
           author_name: r.author_name,
         })),
@@ -1312,6 +1315,7 @@ export class RunExecutor {
             assistantId: a.id,
             conversationId: job.conversationId,
             settings: official,
+            sourceIds: a.source_ids,
             alias: officialAlias,
             modelAlias: a.model_alias,
             sources,

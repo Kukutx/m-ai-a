@@ -331,31 +331,62 @@ Requests from a channel show the channel (for example **Telegram**) and, to thos
 | **Single page** | One page | As above |
 | **API (JSON)** | A list published by one of your systems (news, events, services, products): each item becomes a document | As above |
 | **Suggested questions (feed)** | A list of suggested questions published by one of your systems, such as a portal's most searched pages. Never searched: assistants show its items as suggested questions | As above (daily by default) |
-| **Manual / API push** | Files you upload (PDF, Word `.docx`, Markdown, HTML, text, CSV or JSON; up to 25 files and 100 MB at a time, 20 MB each, an HTML page or a Word file up to 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags) and documents your systems send | When you upload |
+| **Uploaded documents** | Files you upload (PDF, Word `.docx`, Markdown, HTML, text, CSV or JSON; up to 25 files and 100 MB at a time, 20 MB each, an HTML page or a Word file up to 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags) and documents your systems send | When you upload |
 | **Verified answers** | Questions with the answer your team wrote | When you save |
 
-The list shows **Source**, **Access** (who can read it), **Status** (**ready**, **queued**, **updating**, **up to date**, **updated in part** or **list to accept** in amber when the last sync kept what it could not read or a much shorter list waits for you (the line below says why, see [Sitemaps, llms.txt and large sites](#sitemaps-llmstxt-and-large-sites)), **update failed** with the last error), **Documents** and **Last update**, with **Documents** (or **Answers**), **Upload files**, **Edit**, **Sync** and **Delete**. At the bottom, **Test search**.
+The list shows **Source**, **Access** (who can read it), **Status** (**ready**, **queued**, **updating**, **up to date**, **updated in part**, **list to accept** or **to confirm** in amber when the last sync kept what it could not read, or when a much shorter list or a changed address waits for you (the line below says why, see [Sitemaps, llms.txt and large sites](#sitemaps-llmstxt-and-large-sites)), **update failed**, with the reason and what to do; the server's own words are under **Technical details**), **Documents** and **Last update**, with **Documents** (or **Answers**), **Upload files**, **Edit**, **Sync** and **Delete**. At the bottom, **Test search**.
 
 ### Add a website
 
 1. **Add knowledge**.
 2. **Name** (for example "Help pages") and **Type**: **Website (follow links)**.
 3. **URL**: the start page of the section to cover, for example `https://www.example.com/help/`. Only pages under that folder are read. Never put a key or token in it: the addresses of its pages are shown to visitors as sources.
+   **Check the site**, under the address, says before you add it what can be read (it takes up to a minute): how many pages it has, how many stay out because the site closes them to automatic programs (its `robots.txt` file) or because they show their content only with JavaScript, and whether they are more than **Max pages**. It also lists the site's largest folders: tick those the answers do not need, and it says how many pages are left to read. A folder that is not listed, such as one year of the news (`/news/2019/`), you type later under **Documents**. The check saves nothing, and you can skip it. It works the same for a **Sitemap** or a **Single page**; for a sitemap's address under another type, it says so and offers the right one.
 4. **Who can read it**: leave **Everyone** for content anyone may read.
 5. **Max pages** (200 by default) and **Keep in sync**: **Only when I click Sync**, **Every 6 hours**, **Daily** or **Weekly**. **Daily**, selected already, suits most sites.
-6. **Add**. Reading runs in the background; the page refreshes by itself until the status is **up to date**.
-7. Tick the new source in each assistant that should use it (**Assistants → Edit → Knowledge sources**). Only an **Owner** or **Admin** can do this: an **Editor** asks one of them.
+6. **Which assistant should use it?** A source changes the answers only once an assistant uses it: choose which. When there is one assistant only, it is chosen already. Only an **Owner** or **Admin** can do this: an **Editor** asks one of them.
+7. **Add**. A message says that the first read has started. Reading runs in the background; the page refreshes by itself until the status is **up to date**.
+
+While no assistant uses it, the row of the source says **No assistant uses it** in amber. **Choose the assistant** beside it puts that right; the same list is in **Assistants → Edit → Knowledge sources**.
+
+When you later correct the address or the number of pages with **Edit**, the source is read again by itself: “Saved. The source is being read again.” If it is being updated already, the new read starts at the end. Until then the answers use the pages read before, and these stay when the new address cannot be read. When the new address of a website leaves some documents outside, for example because it covers one folder only, the message says how many: they stay as they are, and after the read the status is **to confirm**. If the address is right, press **Delete 5 documents** (the button says how many): the question shows the old and the new address and the first titles, and at the end a message says how many were deleted. If it is wrong, correct it with **Edit**: nothing is lost. Changing only the name, the description or who can read it reads nothing again.
 
 ### Upload files
 
-1. **Add knowledge**, type **Manual / API push**, **Add**.
-2. On its row, **Upload files**, choose the files, **Upload**. Each file shows "saved", "unchanged" or an error.
-3. A file with the same name replaces the earlier version. Scanned PDFs must go through text recognition (OCR) first. Uploaded files exist only in the assistant's database: keep the originals.
+1. **Add knowledge**, type **Uploaded documents**, choose the assistant that should use it, **Add**. The upload opens by itself.
+2. Choose the files, **Upload**. Each file shows "saved", "unchanged" or an error. To add more later, **Upload files** on the row of the source.
+3. A file with the same name replaces the earlier version. When you had taken that document out of the answers with **Do not use**, the new file stays out too: the list marks it **saved, not used**, and **Use again**, beside it, puts it back. Scanned PDFs must go through text recognition (OCR) first. Uploaded files exist only in the assistant's database: keep the originals.
 
 ### Check what was read
 
-- **Documents** lists the documents of a source, with their link and date. For a manual source you can also paste a document under **Add or replace a document**.
+- **Documents** lists the documents of a source, with their address and date; they are searched by the words of the title or the address, in any order. For a manual source you can also paste a document under **Add or replace a document**.
+- **Read**, beside a document, shows the text the assistant answers from, without pictures, menus and layout, and the day it was read. What is missing there, the assistant does not know: when a page looks right on the site but is empty or incomplete here, its content probably appears only with JavaScript. **Open the original page** opens it on the site, to compare. The title of a document opens its text too.
+- **From a wrong answer to its text**: in **Conversations** and in the **Inbox**, **Details** beside an answer lists first the documents it cites (**Cited in the answer**), then those the search only found. **Read the text** opens each as the assistant has it, for those who may read that source; there you can choose **Do not use this document**. When the text has changed since the answer, it says so.
+- While a source is being read, its **Documents** say **Being read now…**; at the end, **Update the list** shows what is new.
 - **Test search** (bottom of the page): pick an assistant, type a question as a visitor would, optionally add access groups, and press **Search**. You see the passages the assistant would read. If the right page is not among them, the assistant cannot answer well: fix the source first.
+
+### See which documents are cited
+
+Under **Documents**, the column **Cited** says in how many answers to visitors the assistant cited each document, and when it last did. **Answers** chooses the period (last 30 days, 90 days or 12 months); the line over the list says in how many answers, out of how many, the source is cited; its “?” says from which day to which they were counted. On a phone **Show** and **Answers** are behind **Filters**, beside the search.
+
+- **Show: Cited, the most cited first** lists the pages your answers rest on: the first ones to keep right and up to date.
+- **Show: Never cited** lists those no answer of the period cited. They may be outdated pages to take out with **Do not use**, pages that were read badly (check with **Read**), or good pages nobody has asked about yet. A document added recently had less time: beside "never" is the day it was added.
+
+Only the assistant's finished answers to visitors count: not previews, tests or what operators write. An answer that cites the same document twice counts once. Deleted conversations no longer count: when your organization keeps them for 30 days, the period is 30 days. People who work only on some sites see the figures of those sites.
+
+### Do not use a page or a folder
+
+A source also reads pages that are of no use or that confuse: news of years ago, rules since replaced, test pages. Under **Documents** you can take them out of the answers.
+
+- **Do not use**, beside a document: the answers stop using it at once, also in conversations already open, in the widget's search and in the help center. It holds for good: after every sync, when the page's text changes, and when the page moves to another address of the same site with the same title and text. When the same page is in other sources you may change, it is taken out of those too, and the message says which. When you work on every site, it stays out of the sources added later too: their list says **The page at this address was already left out of the answers.** Another document of the same source with the same address changes with it. **Use again** puts it back for good as well.
+- An address that differs after the "?" is another page: when you take out `…/waste-tax`, its Italian version `…/waste-tax?lang=it` stays in use. If the answers do not need it, choose **Do not use** for that one too.
+- **Use again** puts it back in the answers, at once and with its latest text: a page not used **stays up to date, but is not used in the answers**.
+- **Do not use a folder** (website and sitemap sources) holds for every page under a path, such as `/news/2019/`: choose one of the site's folders or type its address. When no document is in the folder you typed, the message says so: check how it is written. Its pages leave the answers at once, are no longer read, and the next sync removes them from the list; they do not count against **Max pages**. Pages reached **only** from there are not found any more either: when you need one, add it as a source of type **Single page**. **Use again** puts the folder back, and a sync reads it at once.
+- A page you took out by itself stays out also when its folder is used again. While a folder is not used, its pages cannot be put back one by one: put back the folder.
+
+**Not using is not erasing.** The text of a page not used stays in the system and shows under **Documents**. When a page really has to go, for example because it holds personal data, have it taken off the site and then **delete** it under **Documents**. Answers already given stay in the visitors' conversations, but the assistant no longer goes back to them when they cited that page. A verified answer that links to the page stays in use: **Read** says how many there are. The **Audit log** says who took out or put back what.
+
+People who work only on some sites can take pages out only of the sources used by no assistant outside those sites. The roles **Agent**, **Analyst** and **Viewer** read the documents of the sources **Everyone** can read, not those of the others.
 
 ### Who can read it
 
@@ -382,6 +413,10 @@ When the list really is shorter now (for example data that must be removed by la
 
 A **Sitemap or llms.txt** source protects its pages the same way: when the file suddenly lists less than half of the pages it listed at its last complete sync (a site that sends a cut list looks the same), nothing is deleted, the status reads **list to accept**, the line under it says how many pages it lists now and how many before, and **Overview** shows it under **Health and forecast**. When the site really has fewer pages now, **Accept the shorter list** works as for an API source (above).
 
+A **website** keeps its pages too until someone confirms, when it suddenly has less than half of them or its start page no longer leads to any other: this happens while the site is under maintenance, or while it shows a notice such as “checking your browser”. Open the site: if it is back to normal, press **Sync**; if it really has fewer pages now, press **Accept the shorter list**. Pages the site itself says are gone, and the pages or folders you chose not to use, do not count.
+
+The same holds when you change the address of a website with **Edit** and some documents are outside it: the status is **to confirm**, and the line under it says how many they are. Press **Delete … documents** only if the new address is right. Until then the answers use the old and the new pages. Exactly the documents counted in the question are deleted, or none: none when by then the sync would delete other ones, or cannot read the whole site. Then the source asks again, with the new number.
+
 A sync that could not read all of a source deletes nothing either, except the pages it found taken off the site (they answered that they no longer exist, or now ask for a sign-in): those are deleted as in any sync, so a page withdrawn by law does not wait for a complete read. Then the line under **Status** first says how many such pages were deleted, and the reasons below say that nothing else was. The status reads **updated in part**, the line says why the read was partial and what to do, and **Overview** shows it under **Health and forecast**:
 
 - **The last sync stopped at the page limit (200) with more pages found**: the site has more pages than **Max pages**. Each sync reads the same pages (the closest to the start page first); the others are missing from answers, and pages taken off the site stay until a sync reads the whole site. Raise **Max pages** (**Edit**, up to 5000), or use the start page of a smaller section.
@@ -392,7 +427,7 @@ A sync that could not read all of a source deletes nothing either, except the pa
 - **The start page could not be read** (a website source; its address is shown below the line): nothing is deleted. Check the address with **Edit**; if the site moved the page, enter its new address.
 - **A page is too large to read whole: only its beginning is in the knowledge. The pages linked only from the rest of it were not reached, so nothing was removed.** (a website source; the address of the page, or of one of them, is shown below the line): a page holds more than a sync reads (8,388,608 characters of HTML, scripts, styles, comments and noscript aside, 100,000 elements or 200,000 texts between tags, far more than real pages: Google reads 2 MB), so only its beginning is in the knowledge and the pages below the rest are kept. If the rest is needed, ask whoever runs the site to split the page. For a sitemap or llms.txt source, or a website page that asks that its links not be followed, the line has only its first sentence, **A page is too large to read whole: only its beginning is in the knowledge.**, and pages taken off the list or no longer linked are deleted as usual.
 
-A website source also reads the site's `robots.txt` first, the file where a site says what may be read. While that file answers an error, the site's rules are unknown, so the sync reads no page, fails and changes nothing; it tries again on its own. When the site does not answer at all, the sync fails the same way and its error says **the site does not answer at …**, with the cause: check the address.
+A website source also reads the site's `robots.txt` first, the file where a site says what may be read. While that file answers an error, the site's rules are unknown, so the sync reads no page, fails and changes nothing; it tries again on its own. When the site does not answer at all, the sync fails the same way and the line under the **Status** says why: check the address. When that file asks automatic programs not to read the pages, the assistant follows it: it reads the start page at most, and says so; only whoever runs the site can allow it.
 
 An API source that lists more items than **Max items** says so the same way: **The last sync stopped at the item limit (200) with more items listed**. Raise **Max items**.
 
@@ -431,7 +466,7 @@ You can also **Filter**, **Edit** and **Delete** answers, and **Import CSV** / *
 **What not to do.**
 
 - **Delete** a source. **Cannot be undone**: all its documents go, and for a verified answers source all its answers. Uploaded files and verified answers exist only here: keep the originals, or **Export CSV** first.
-- **Delete** a document under **Documents** without thinking. An uploaded file cannot be recovered: upload it again. A page still on its site may come back at a later sync.
+- **Delete** a document under **Documents** without thinking. An uploaded file cannot be recovered: upload it again. A page still on its site comes back at a later sync: to keep it out of the answers, choose **Do not use**.
 - Put passwords or keys in a URL: use **Headers** in an API source.
 
 ## AI models
@@ -516,7 +551,7 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 ### Understand an answer
 
-**Details** next to an answer opens **Answer details**: total time, time to the first word, tokens, the model that answered, the assistant version, the passages the model read (**Knowledge used**), tools used and a timeline. If the passages were wrong, fix the knowledge; if they were right but the answer was wrong, write a verified answer or adjust the instructions.
+**Details** next to an answer opens **Answer details**: the passages the model read (**Sources**), the tools used, total time, time to the first word, tokens, the model that answered, the assistant version and a timeline. If the passages were wrong, fix the knowledge; if they were right but the answer was wrong, write a verified answer or adjust the instructions.
 
 ### Correct an answer
 

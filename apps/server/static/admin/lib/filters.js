@@ -98,17 +98,21 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
       return document.removeEventListener("keydown", outside);
     }
     if (!isOpen() || panel.closest(".pending")) return;
-    if (e.target.closest?.("dialog")) return;
+    // A press in another window than the panel's is not one beside the panel.
+    const own = panel.closest("dialog");
+    if ((e.target.closest?.("dialog") ?? null) !== own) return;
     if (e.type === "click" ? panel.contains(e.target) || button.contains(e.target) || (e.detail && pressedIn) : e.key !== "Escape" || e.defaultPrevented) return;
     const inside = panel.contains(document.activeElement);
     chosen = null;
     show(false);
     // Over the list (a phone), the tap that closes the panel opens nothing under the finger. The console's own menu, a page's
     // title line and the keyboard are left alone.
-    if (e.type === "click" && e.detail && matchMedia("(max-width:600px)").matches && panel.closest(".page")?.contains(e.target) && !e.target.closest(".page-head")) {
+    if (e.type === "click" && e.detail && matchMedia("(max-width:600px)").matches && (own ?? panel.closest(".page"))?.contains(e.target) && !e.target.closest(".page-head,dialog>.top")) {
       e.preventDefault();
       e.stopPropagation();
     }
+    // This Escape closes the panel, the next one its window.
+    if (own && e.type === "keydown") e.preventDefault();
     if (inside && e.type === "keydown") button.focus({ preventScroll: true });
   };
   setCount(count);
@@ -116,10 +120,11 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
   if (open !== isOpen()) show(open);
   const fields = () => [...panel.querySelectorAll("select,input")];
   // Tab past the panel closes it: left open, it would hide the rows that have the focus. Only the keyboard's own move: a
-  // choice that draws the page again, and a list or a date picker of the browser, take the focus to no other element.
+  // choice that draws the page again, and a list or a date picker of the browser, take the focus to no other element. A
+  // window that opens over the panel takes it too, and the panel stays.
   const leave = (e) => {
     const to = e.relatedTarget;
-    if (tabbed && to && isOpen() && !panel.contains(to) && to !== button && !to.closest("dialog")) {
+    if (tabbed && to && isOpen() && !panel.contains(to) && to !== button && to.closest("dialog") === panel.closest("dialog")) {
       chosen = null;
       show(false);
     }
