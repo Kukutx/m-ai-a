@@ -765,6 +765,7 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         asks: ask,
         "Anna takes it": (v) => takes(v, anna),
         "Bruno takes it": (v) => takes(v, bruno),
+        "Bruno takes it from Anna": (v) => admin("POST", `/conversations/${v.conv}/assign`, { force: true }, 200, (holder = bruno).token),
         "the team answers": (v) => admin("POST", `/conversations/${v.conv}/reply`, { content: "Ecco" }, 201, holder.token),
         "the visitor writes": (v) => says(v, "E il modulo?"),
         "the assistant answers": assistantAnswers,
@@ -788,6 +789,7 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       it.each<[string, (string | number)[], number | null]>([
         ["from the request, whatever the assistant says meanwhile", ["asks", 1, "the assistant answers", 1, "Anna takes it"], 2],
         ["after the team's answer, from the visitor's oldest message", [...writtenAgain, "the visitor writes", 1], 4],
+        ["taken by a colleague, who says hello: still from that message", [...writtenAgain, "Bruno takes it from Anna", 1], 4],
         ["moved to a group: still from that message", [...writtenAgain, "moved to a group", 1, "Bruno takes it"], 4],
         ["back in its queue by itself: still from that message", [...writtenAgain, "Anna may no longer answer", 1, "Bruno takes it"], 4],
         ["moved before anybody answered: still from the request", ["asks", 2, "Anna takes it", 1, "moved to a group", 1, "Bruno takes it"], 4],
