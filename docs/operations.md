@@ -760,6 +760,9 @@ later (what was written since the copy is lost):
 )
 ```
 
+From then on Docker Compose says at each start that the volume "already exists but was not created by Docker Compose":
+the copy back made it, and nothing is to be done.
+
 Once the new database has run for some days and has its own backups, remove the copy with
 `sudo docker volume rm <name>-old`.
 
