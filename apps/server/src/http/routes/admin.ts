@@ -148,6 +148,7 @@ import { publicSuffixWildcard } from "../../auth/origin.js";
 import { secretOriginChanged } from "../../lib/storedSecrets.js";
 import { assertChannelReady, connectionDeps, connectionsToUnregister, registerIfStale, unregisterAll } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
+import { examplesOf, withMark } from "../../examples/marks.js";
 import { teamsOf } from "../../inbox/teams.js";
 import { alertRecipients } from "../../inbox/alerts.js";
 
@@ -238,7 +239,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   }, async (c, { query }) => c.json(listTemplates(query.locale, await readSector(sql, tid(c)))));
 
   route(app, { method: "get", path: "/v1/admin/assistants", tag: A, summary: "List assistants", auth: "admin", response: { status: 200, schema: z.array(Assistant) } },
-    async (c) => c.json((await listAssistants(sql, tid(c))).map(toAssistant)));
+    async (c) => {
+      const { ids } = await examplesOf(sql, tid(c));
+      return c.json((await listAssistants(sql, tid(c))).map((a) => withMark(ids, a.id, toAssistant(a))));
+    });
 
   route(app, { method: "post", path: "/v1/admin/assistants", tag: A, summary: "Create an assistant", auth: "admin", body: AssistantInput, response: { status: 201, schema: Assistant } },
     async (c, { body }) => {
@@ -298,7 +302,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c) => {
       const a = await getAssistant(sql, tid(c), param(c, "id"));
       if (!a) throw notFound("assistant");
-      return c.json(toAssistant(a));
+      return c.json(withMark((await examplesOf(sql, tid(c))).ids, a.id, toAssistant(a)));
     });
 
   route(app, {
@@ -499,7 +503,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { query }) => {
       // People limited to some sites (1.0.51) see only those.
       const scope = c.get("actor").widgetScope;
-      return c.json((await listWidgets(sql, tid(c), query.kind)).filter((w) => !scope || scope.includes(w.id)).map((w) => toWidget(w, s.secretsKey)));
+      const { ids } = await examplesOf(sql, tid(c));
+      return c.json((await listWidgets(sql, tid(c), query.kind)).filter((w) => !scope || scope.includes(w.id)).map((w) => withMark(ids, w.id, toWidget(w, s.secretsKey))));
     });
 
   route(app, {
@@ -524,7 +529,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c) => {
       const w = await getWidget(sql, tid(c), param(c, "id"));
       if (!w) throw notFound("widget");
-      return c.json(toWidget(w, s.secretsKey));
+      return c.json(withMark((await examplesOf(sql, tid(c))).ids, w.id, toWidget(w, s.secretsKey)));
     });
 
   route(app, { method: "get", path: "/v1/admin/widgets/{id}/snippet", tag: A, summary: "Embed snippet for a widget", auth: "admin", response: { status: 200, schema: Snippet } },
@@ -627,7 +632,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   // ------------------------------------------------------------------ knowledge
   route(app, { method: "get", path: "/v1/admin/sources", tag: A, summary: "List knowledge sources", description: WHOLE_ADDRESS_NOTE, auth: "admin", response: { status: 200, schema: z.array(KnowledgeSource) } },
-    async (c) => c.json((await listSources(sql, tid(c))).map((r) => toSource(r, s.secretsKey, wholeAddress(c, r.type)))));
+    async (c) => {
+      const { ids } = await examplesOf(sql, tid(c));
+      return c.json((await listSources(sql, tid(c))).map((r) => withMark(ids, r.id, toSource(r, s.secretsKey, wholeAddress(c, r.type)))));
+    });
 
   route(app, {
       method: "post", path: "/v1/admin/sources", tag: A, summary: "Create a knowledge source",
@@ -649,7 +657,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c) => {
       const src = await getSource(sql, tid(c), param(c, "id"));
       if (!src) throw notFound("source");
-      return c.json(toSource(src, s.secretsKey, wholeAddress(c, src.type)));
+      return c.json(withMark((await examplesOf(sql, tid(c))).ids, src.id, toSource(src, s.secretsKey, wholeAddress(c, src.type))));
     });
 
   route(app, {

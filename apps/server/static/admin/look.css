@@ -375,20 +375,23 @@ td.row,.row-acts{--row-action-h:2.25rem}
 @media (hover:hover){a.kpi:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}}
 /* Figures inside a card (1.0.60): a line over each and no frame of its own, which would be a card in a card. */
 .card :is(.grid,.figures>.grid)>.card.stat{padding:var(--space-3) 0 0;border:0;border-top:1px solid var(--border);border-radius:0;background:none}
-/* Getting started as a checklist (1.0.60: flat lines): a circle for each step, ticked when done, its name and, in the same
-   line where there is room, what it is for. The mark says it; «done» and «to do» are read to screen readers. */
-.page[data-route^="#/overview"] .steps{list-style:none;padding:0;gap:0}
-.page[data-route^="#/overview"] .steps>li{position:relative;display:grid;grid-template-columns:20px minmax(0,max-content) minmax(0,1fr);column-gap:var(--space-3);align-items:center;padding:var(--space-2) 0}
-.page[data-route^="#/overview"] .steps>li+li{border-top:1px solid var(--border)}
+/* Getting started as a checklist (1.0.60: flat): a circle for each step, ticked when done, and its name. The mark says it;
+   «done» and «to do» are read to screen readers. */
+.page[data-route^="#/overview"] .steps{list-style:none;padding:0;gap:0 var(--space-6)}
+.page[data-route^="#/overview"] .steps>li{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr);gap:2px var(--space-3);align-items:center;padding:var(--space-2) 0}
 .page[data-route^="#/overview"] .steps>li::before{content:"";grid-column:1;grid-row:1;width:18px;height:18px;border-radius:50%;border:var(--control-border) solid var(--border-strong);box-sizing:border-box}
 .page[data-route^="#/overview"] .steps>li.done::before{border:0;background:var(--ok);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm5.3 7.7-6.5 7a1 1 0 0 1-1.5 0l-3-3.2 1.4-1.4 2.3 2.4 5.8-6.2z' fill='black'/%3E%3C/svg%3E") center/100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm5.3 7.7-6.5 7a1 1 0 0 1-1.5 0l-3-3.2 1.4-1.4 2.3 2.4 5.8-6.2z' fill='black'/%3E%3C/svg%3E") center/100% no-repeat}
 .page[data-route^="#/overview"] .steps>li>:is(a,strong){grid-column:2;grid-row:1;font-weight:600}
 .page[data-route^="#/overview"] .steps>li>a{color:var(--accent);text-decoration:none}
 .page[data-route^="#/overview"] .steps>li>a:is(:hover,:focus-visible){text-decoration:underline}
-.page[data-route^="#/overview"] .steps>li>div{grid-column:3;grid-row:1}
+.page[data-route^="#/overview"] .steps>li>div{grid-column:2;grid-row:2}
+/* One step at a time: what to do is said, and marked, for the next one only. */
+.page[data-route^="#/overview"] .steps>li:not(.done,.next)>div{display:none}
+.page[data-route^="#/overview"] .steps>li.next::before{border-color:var(--accent)}
 .page[data-route^="#/overview"] .steps>li.done{color:var(--muted)}
 .page[data-route^="#/overview"] .steps>li.done>strong{font-weight:400}
-@container (max-width:44rem){.page[data-route^="#/overview"] .steps>li{grid-template-columns:20px minmax(0,1fr);row-gap:2px}.page[data-route^="#/overview"] .steps>li>div{grid-column:2;grid-row:2}}
+/* Two by two in a card with room for it (a laptop); from 1600 px in the even rows of the wide layout, below. */
+@container (min-width:48rem){.page[data-route^="#/overview"] .steps{grid-template-columns:repeat(2,minmax(0,1fr))}.page[data-route^="#/overview"] .steps>li{align-content:start}}
 /* What needs a person: the count a small pill, the link quiet until pointed at. */
 .attention a{text-decoration:none;font-weight:500}
 .attention a:is(:hover,:focus-visible){text-decoration:underline}
@@ -524,6 +527,15 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
      under the actions' column too (a sticky cell paints over it). */
   td.row:last-child,table:has(td.row)>thead th:last-child{position:static}
   td.row:last-child::before,table:has(td.row)>thead th:last-child::before{content:none}
+  /* Overview's «Getting started»: its steps side by side in even rows, each at least 20rem (eight: 4 + 4 from
+     1920 px), instead of bands across the page with their text at the start. */
+  .page[data-route^="#/overview"] .steps{display:flex;flex-wrap:wrap;container:steps/inline-size}
+  .page[data-route^="#/overview"] .steps>li{flex:1 1 calc((100% - (var(--cols,1) - 1) * var(--space-2)) / var(--cols,1) - .05rem);min-width:0;align-content:start}
+  @container steps (min-width:40.5rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(-n+2){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(-n+4){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+6){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:2}}
+  @container steps (min-width:61rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(-n+3){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+3){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(-n+6){--cols:3}}
+  @container steps (min-width:81.5rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(-n+3){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+4){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:4}}
+  @container steps (min-width:102rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:5}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+4){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:4}}
+  @container steps (min-width:122.5rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:5}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:6}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+4){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:4}}
   /* A list's short columns (status, counts, dates) take their content's width and the first, the name, takes the rest;
      a column of longer text (data-wrap: sites, channels, sources) shares it: no empty gaps between columns (1.0.55). */
   table.fit>*>tr>:not(:first-child,:last-child){width:1%;white-space:nowrap}
@@ -536,7 +548,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .ks-form>input+input{flex:0 1 18rem}
 }
 /* Knowledge's sources (1.0.59): a read that ends by itself moves no column, whatever the state then says, and a row that is
-   being read stays as tall as it was (views/knowledge.js). */
+   being read stays as tall as it was (views/knowledge.js). The widths give way where there is no room: least ones
+   would make the list scroll sideways on a tablet. */
 @media (min-width:761px){
   .ks-list>tbody>tr{height:var(--row-was,auto)}
   /* A source's name and address take what the state leaves: an address is cut only where the table is narrow. */

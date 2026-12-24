@@ -6,6 +6,8 @@
  * the team on the right on the buttons' colour, each with its time under the text. An assistant's reply that can be
  * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it; one
  * corrected since says when, to everyone who reads the conversation, and links to that answer. An open request for a person links to the Inbox.
+ * It keeps up by itself (useLiveTranscript): what is written while it is open comes in under the rest; deleted, or of a
+ * site that is not the person's any more, nothing of it stays and the window says so.
  * The colleagues' notes stand among the messages by their time, to read: they are written in the Inbox.
  */
 import * as React from "react";
@@ -18,6 +20,7 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { PageLink, useClosedPage } from "../../links";
+import { notTheirs, standingOf, useSees } from "../../live/keep";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { AnswerText } from "../../shell/AnswerText";
@@ -29,6 +32,7 @@ import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
 import { useSeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
+import { useLiveTranscript } from "./useLiveTranscript";
 import { answerState, correction, handedOver, inboxTab, numberText, offeredPerson, questionBefore, visitorKind, waitState, withNotes } from "./conversationText";
 
 /**
@@ -40,9 +44,21 @@ export function tracesByMessage(items: readonly RunTrace[]): Map<string, RunTrac
   return new Map(items.filter((tr) => tr.answerMessageId || unanswered(tr)).map((tr) => [tr.answerMessageId ?? tr.questionMessageId, tr]));
 }
 
-export function Transcript({ conversation: c, sources, onClose }: { conversation: AdminConversation; sources: Sources; onClose: () => void }) {
+export function Transcript({
+  conversation,
+  sources,
+  onClose,
+  onChanged,
+}: {
+  conversation: AdminConversation;
+  sources: Sources;
+  onClose: () => void;
+  /** The conversation as it is now (its request, its last activity), read again while it is open. */
+  onChanged?: (c: AdminConversation) => void;
+}) {
   const { t, lang } = useI18n();
   const key = useQueryKey();
+  const [c, setNow] = React.useState(conversation);
   const id = encodeURIComponent(c.id);
   const messages = useQuery({
     queryKey: key("conversation", c.id, "messages"),
@@ -58,9 +74,27 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
     queryKey: key("conversation", c.id, "notes"),
     queryFn: ({ signal }) => api<ConversationNote[]>(`/v1/admin/conversations/${id}/notes`, { signal }).catch((err: Error) => (err.name === "AbortError" ? Promise.reject(err) : [])),
   });
+  const [gone, setGone] = React.useState(false);
+  const lost = gone || notTheirs(messages.error);
+  const list = useLiveTranscript({
+    id: c.id,
+    on: lost || messages.isFetching || runs.isPending || notes.isPending ? null : standingOf(messages),
+    askedAt: messages.data ? messages.dataUpdatedAt : messages.errorUpdatedAt,
+    gone: () => setGone(true),
+    data: messages.data,
+    changed: (now) => {
+      setNow(now);
+      onChanged?.(now);
+    },
+  });
   const traces = React.useMemo(() => tracesByMessage(runs.data?.items ?? []), [runs.data]);
   const [details, setDetails] = React.useState<RunTrace | null>(null);
   const { can } = useSession();
+  /** A correction being written stays when the conversation is deleted, not when its site is no longer theirs. */
+  const sees = useSees();
+  const [seen] = React.useState(sees);
+  /** Nothing is said of the conversation: it is gone, or the person's sites changed and nobody has said yet that it is still theirs. */
+  const unsaid = lost || (sees !== seen && !messages.data);
   const corrects = can("knowledge:write");
   const inboxClosed = useClosedPage("inbox");
   /** The reply being corrected, and what was saved for the others in this visit (each says so on its button). */
@@ -75,13 +109,13 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent size="reader" className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle dir="auto">{c.title ? <LongText>{maskedText(t, c.title)}</LongText> : t("Conversation")}</DialogTitle>
-          <DialogDescription>
-            <LongText>{[fromText(sources, c), visitor].filter(Boolean).join(" · ")}</LongText>
-            {wait ? <span className="block">{[numberText(t, c), `${t("Request for a person")}: ${wait}`].filter(Boolean).join(" · ")}</span> : null}
+          <DialogTitle dir="auto">{c.title && !unsaid ? <LongText>{maskedText(t, c.title)}</LongText> : t("Conversation")}</DialogTitle>
+          <DialogDescription role={lost ? "status" : undefined}>
+            <LongText>{lost ? t("This conversation is no longer here: it was deleted, or its site is not one of yours any more.") : unsaid ? "" : [fromText(sources, c), visitor].filter(Boolean).join(" · ")}</LongText>
+            {wait && !unsaid ? <span className="block">{[numberText(t, c), `${t("Request for a person")}: ${wait}`].filter(Boolean).join(" · ")}</span> : null}
           </DialogDescription>
           {/* An open request is handled in the Inbox: one step there, on this request. */}
-          {tab && !inboxClosed ? (
+          {tab && !inboxClosed && !unsaid ? (
             <p className="text-sm">
               <PageLink pageId="inbox" query={{ tab, c: c.id }} className="text-primary underline underline-offset-4">
                 {t("Open in the Inbox")}
@@ -89,18 +123,18 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
             </p>
           ) : null}
         </DialogHeader>
-        {messages.isPending || runs.isPending || notes.isPending ? (
+        {lost ? null : messages.isPending || runs.isPending || notes.isPending ? (
           <div className="flex flex-col gap-3" role="status" aria-label={t("Loading…")}>
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-16 w-3/4" />
             ))}
           </div>
-        ) : messages.isError ? (
+        ) : !messages.data ? (
           <ErrorNotice title={t("The conversation could not be loaded")} error={messages.error} retry={() => void messages.refetch()} />
         ) : messages.data.items.length === 0 && !notes.data?.length ? (
           <p className="text-muted-foreground">{t("This conversation has no messages.")}</p>
         ) : (
-          <ol className="flex min-w-0 flex-col gap-4" aria-label={t("Messages")}>
+          <ol ref={list} className="flex min-w-0 flex-col gap-4" aria-label={t("Messages")} aria-live="polite" aria-relevant="additions">
             {withNotes(messages.data.items, notes.data ?? []).map((m) => {
               if (!("role" in m)) return <NoteItem key={m.id} note={m} />;
               const i = messages.data.items.indexOf(m);
@@ -120,8 +154,8 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
             })}
           </ol>
         )}
-        {details ? <AnswerDetails trace={details} onClose={() => setDetails(null)} /> : null}
-        {correcting ? (
+        {details && !unsaid ? <AnswerDetails trace={details} onClose={() => setDetails(null)} /> : null}
+        {correcting && (!unsaid || sees === seen) ? (
           <VerifyAnswerDialog
             question={correcting.question}
             answer={correcting.answer}
@@ -152,7 +186,7 @@ function NoteItem({ note }: { note: ConversationNote }) {
     <li className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-dashed border-warning-line bg-warning-soft px-4 py-3 text-sm text-foreground">
       <Who className="text-warning">{`${t("Internal note")} · ${note.author.name}`}</Who>
       <p dir="auto" className="break-words whitespace-pre-wrap">
-        {maskedText(t, note.content)}
+        <LongText>{maskedText(t, note.content)}</LongText>
       </p>
       <p className="text-xs wrap-anywhere text-muted-foreground">
         {note.mentions.length ? <span dir="auto">{`${t("For {0}", note.mentions.map((x) => x.name).join(", "))} · `}</span> : null}

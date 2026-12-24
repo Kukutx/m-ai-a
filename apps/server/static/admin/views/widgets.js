@@ -1,6 +1,7 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
+import { exampleMark } from "../lib/example.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
 import { address, announce, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtDayTime, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask, fewNames } from "../lib/ui.js";
@@ -129,6 +130,7 @@ export async function widgets(main) {
                     { "data-label": tx("Name") },
                     // The name alone: the technical id is in Embed, where the site's code uses it.
                     h("strong", { dir: "auto", text: w.name }),
+                    exampleMark(w),
                     w.identitySecretUnreadable ? h("div", { class: "small bad", text: tx("Identity secret not readable: rotate it and give the new one to your site.") }) : null,
                     w.paused ? pausedLine(w) : null,
                   ),

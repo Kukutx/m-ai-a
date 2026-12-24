@@ -53,7 +53,7 @@ import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE 
 import { platformApiOn } from "../../platform/organization.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
-import { argumentIssues, isSupportedSchema, validateArguments } from "../../lib/jsonSchema.js";
+import { argumentIssues, inTurn, isSupportedSchema, issuesText } from "../../lib/jsonSchema.js";
 import { teamTimeZone } from "../../lib/orgTimeZone.js";
 import { pulledStream } from "../../lib/pulledStream.js";
 import { iso, isoOrNull } from "../../lib/time.js";
@@ -64,7 +64,7 @@ import { HANDOFF_TOOL, SEARCH_TOOL } from "../../runs/tools.js";
 import { SOURCE_PAGE_TOOL } from "../../runs/pageTools.js";
 import { callsForOthers } from "../../runs/outcome.js";
 import { createTopicReport, getTopicReport, listTopicReports, toTopicReport } from "../../insights/topics.js";
-import { databaseTimeZone, overview } from "../../insights/overview.js";
+import { databaseTimeZone, overview, periodBounds } from "../../insights/overview.js";
 import { nobodyAlerted, toldOfAlerts } from "../../inbox/alertsState.js";
 import { notesAbout } from "../../inbox/notes.js";
 import { capacity } from "../../insights/capacity.js";
@@ -117,6 +117,8 @@ const Days = z.object({ days: z.coerce.number().int().min(1).max(365).default(30
 const InsightsQuery = Days.extend({
   widgetId: z.string().max(64).optional().describe("Only conversations of this site (widget)."),
   assistantId: z.string().max(64).optional().describe("Only conversations of this assistant."),
+  tz: z.string().max(64).refine(isTimeZone, { message: TIME_ZONE_HINT, params: { reason: "time_zone" } }).optional()
+    .describe("Whole calendar days in this time zone, today so far included, as `GET /v1/admin/overview` counts them (1.0.59). Without it, the last `days` times 24 hours."),
 });
 const OverviewQuery = z.object({
   days: z.coerce.number().int().min(1).max(365).default(7),
@@ -153,9 +155,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   const A = "Admin";
 
   // ------------------------------------------------------------------- actions
-  const checkAction = (a: { name?: string; parameters?: Record<string, unknown> }) => {
+  const checkAction = async (a: { name?: string; parameters?: Record<string, unknown> }) => {
     if (a.name && RESERVED_TOOL_NAMES.has(a.name)) throw badRequest(`"${a.name}" is a built-in tool name`);
-    if (a.parameters && !isSupportedSchema(a.parameters)) throw badRequest("parameters is not a supported JSON Schema");
+    const { parameters } = a;
+    if (parameters && !(await inTurn(() => isSupportedSchema(parameters)))) throw badRequest("parameters is not a supported JSON Schema");
   };
 
   route(app, { method: "get", path: "/v1/admin/actions", tag: A, summary: "List actions (tools)", description: WHOLE_ADDRESS_NOTE, auth: "admin", response: { status: 200, schema: z.array(Action) } },
@@ -171,7 +174,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: ActionInput, response: { status: 201, schema: Action },
     },
     async (c, { body }) => {
-      checkAction(body);
+      await checkAction(body);
       try {
         return c.json(toAction(await createAction(sql, s.secretsKey, tid(c), body), s.secretsKey), 201);
       } catch (err) {
@@ -197,7 +200,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: ActionPatch, response: { status: 200, schema: Action },
     },
     async (c, { body }) => {
-      checkAction(body);
+      await checkAction(body);
       try {
         const a = await updateAction(sql, s.secretsKey, tid(c), param(c, "id"), Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
         if (!a) throw notFound("action");
@@ -223,11 +226,11 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const a = await getAction(sql, tid(c), param(c, "id"));
       if (!a) throw notFound("action");
       // Checked as a run checks a model's arguments, before anything is sent.
-      const invalid = validateArguments(a.parameters, body.arguments);
-      if (invalid) {
+      const issues = await inTurn(() => argumentIssues(a.parameters, body.arguments, () => s.log.warn({ tool: a.name }, "tool arguments not checked in time: the call was refused")));
+      if (issues) {
         // Each argument at fault, as a 400 names a field, and the names the parameters do not have: what to fill or take out.
-        const details = (argumentIssues(a.parameters, body.arguments) ?? []).map((i) => ({ ...issueDetail(i), ...(i.code === "unrecognized_keys" ? { keys: i.keys } : {}) }));
-        return c.json({ status: 0, isError: true, output: `Not called: the arguments do not match the action's parameters (${invalid}).`, durationMs: 0, code: "invalid_arguments" as const, details });
+        const details = issues.map((i) => ({ ...issueDetail(i), ...(i.code === "unrecognized_keys" ? { keys: i.keys } : {}) }));
+        return c.json({ status: 0, isError: true, output: `Not called: the arguments do not match the action's parameters (${issuesText(issues)}).`, durationMs: 0, code: "invalid_arguments" as const, details });
       }
       const r = await callAction(a, body.arguments, {
         key: s.secretsKey,
@@ -305,6 +308,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           body,
           timeoutMs: 10_000,
           maxBytes: 64 * 1024,
+          statusOnly: true,
           accept: "*/*",
           userAgent: "m-ai-a-webhooks/1.0",
           headers: {
@@ -824,6 +828,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "(today included) in time zone `tz` (an IANA name such as Europe/Rome; default UTC; 400 for a UTC offset), the same counts for the period before, " +
         "a daily series and what needs a person. " +
         "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay. " +
+        "What the installation made to try the product (`example` in the lists) is in none of these figures. " +
         "`attention.nobodyAlerted` (1.0.56), for those who manage people: a request for a person made now, within the operator hours, would be, with the console closed, " +
         "heard by nobody: no device of those who answer gets alerts, no enabled webhook takes `handoff.requested`, and no e-mail goes to the office or as a reminder (or the mail server does not work).",
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: Overview },
@@ -885,7 +890,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { query }) => {
       const tenantId = tid(c);
       const to = new Date();
-      const from = new Date(to.getTime() - query.days * 86400_000);
+      const from = query.tz ? (await periodBounds(sql, query.days, await checkedTimeZone(query.tz))).from : new Date(to.getTime() - query.days * 86400_000);
       const norm = sql`lower(regexp_replace(btrim(m.content), '\\s+', ' ', 'g'))`;
       const searchNorm = sql`lower(regexp_replace(btrim(x.query), '\\s+', ' ', 'g'))`;
       // One site or assistant, and never more than the person's sites: every count and list below goes through these.
@@ -911,7 +916,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
             (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS conversations,
             (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${countedRun(sql)}${ofConv(sql`r.conversation_id`)}) AS questions,
             (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}) AS unanswered,
-            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND handoff_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS handoffs,
+            -- Of the conversations counted above, as the overview counts them: a share of them, never more than all.
+            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND handoff_at IS NOT NULL${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS handoffs,
             (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'up'${ofConv(sql`conversation_id`)}) AS up,
             (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'down'${ofConv(sql`conversation_id`)}) AS down`,
         !quotes ? none : () => sql<{ question: string; count: string; last: Date }[]>`

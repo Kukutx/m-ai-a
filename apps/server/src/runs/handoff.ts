@@ -6,6 +6,7 @@ import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, identityClosu
 import type { ModelRegistry } from "../models/registry.js";
 import { tokensGone } from "../platform/tokenCeiling.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
+import { noteUse } from "../examples/marks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
 import { queueEscalation } from "../inbox/escalation.js";
 import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
@@ -381,6 +382,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     return { at: (row ?? conv).handoff_at, expires, notify: row ?? null, waiting, taken: false };
   });
   if (state === "none") return null;
+  // What a conversation that went to a person says of its widget outlives it (examples/marks.ts).
+  if (typeof state === "object" && state?.notify) await noteUse(sql, d.widgetId).catch((err: unknown) => deps.log.warn({ err }, "the use of an example could not be noted"));
   const { group, team, hours, status, outside } = d;
   const { assigned, from, stays } = d.to;
   const words = async (): Promise<CardWords> => ({ language: language.language, address: addressOf(p.assistant), sector: await cachedSector(sql, p.tenantId) });

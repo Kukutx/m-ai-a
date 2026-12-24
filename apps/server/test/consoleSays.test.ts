@@ -19,8 +19,8 @@ const sources = readdirSync(views).filter((f) => f.endsWith(".js")).map((f) => [
 
 describe("a question before something goes", () => {
   const verbs = "(?:Delete|Remove|Revoke|Erase|Rotate)";
-  /** Settings of the whole organization, one of each, with no name to give; and documents whose titles are listed under the question. */
-  const ONE_OF_ITS_KIND = ["Remove the name, logo, color and support contact set here?", "Remove single sign-on?", "Delete 1 document?"];
+  /** Settings of the whole organization, one of each, with no name to give; and the examples and documents that are listed under the question. */
+  const ONE_OF_ITS_KIND = ["Remove the name, logo, color and support contact set here?", "Remove single sign-on?", "Delete the examples?", "Delete 1 document?"];
   /** What goes is all in the question. */
   const WHOLE = ['Delete "{0}" and all its documents?', 'Delete "{0}" with its questions and runs?', 'Delete the question "{0}" from this test set?', 'Delete the answer to "{0}"?', "Delete the quick reply «{0}»?"];
 

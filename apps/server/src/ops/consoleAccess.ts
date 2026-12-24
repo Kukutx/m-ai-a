@@ -15,6 +15,7 @@
  */
 import type { Services } from "../http/env.js";
 import { recordAudit } from "../lib/audit.js";
+import { followInstallationLanguage } from "../lib/installation.js";
 import { LINK_SECONDS } from "../auth/limits.js";
 import { issueLink, linkFor } from "../auth/links.js";
 import { secondFactors } from "../auth/console.js";
@@ -64,6 +65,8 @@ export async function consoleAccess(argv: string[], io: AccessIO, s: Services): 
     USAGE.forEach((l) => io.print(l));
     return 1;
   }
+  // What it e-mails is in the language chosen in the console, as the server's own e-mails.
+  await followInstallationLanguage(s.sql, s.cfg.DEFAULT_LANGUAGE, s.log);
   const [tenant] = await s.sql<{ id: string; name: string; local_passwords: boolean }[]>`SELECT id, name, local_passwords FROM tenants WHERE id = ${tenantId}`;
   if (!tenant) {
     io.print(`No organization with the id ${tenantId}.`);

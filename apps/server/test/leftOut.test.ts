@@ -217,7 +217,7 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     Object.fromEntries((await sql<{ external_id: string; left_out: string | null }[]>`SELECT external_id, left_out FROM documents WHERE source_id = ${id} ORDER BY external_id`).map((d) => [d.external_id.replace(base, ""), d.left_out ?? "used"]));
   /** Paths of the documents with a passage somebody may read: what a search can return, whoever asks. */
   const open = async (id: string) =>
-    (await sql<{ external_id: string }[]>`SELECT DISTINCT d.external_id FROM documents d JOIN chunks c ON c.document_id = d.id WHERE d.source_id = ${id} AND c.access <> '{}' ORDER BY 1`).map((d) => d.external_id.replace(base, ""));
+    (await sql<{ external_id: string }[]>`SELECT DISTINCT d.external_id FROM documents d JOIN chunks c ON c.document_id = d.id WHERE d.source_id = ${id} AND c.access <> '{}'`).map((d) => d.external_id.replace(base, "")).sort();
   const leaveOut = (id: string, body: Record<string, unknown>, status?: number) => admin("POST", `/sources/${id}/left-out`, body, status);
   const putBack = (id: string, q: Record<string, string>, status?: number) => admin("DELETE", `/sources/${id}/left-out?${new URLSearchParams(q)}`, undefined, status);
   const at = (path: string) => `${base}${path}`;

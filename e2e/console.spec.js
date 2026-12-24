@@ -1055,7 +1055,7 @@ test("sets up an assistant and its widget in one step", async ({ page, context }
   await dialog.getByLabel(/^Address/).fill("");
   await dialog.getByLabel(/^Name/).fill("Quick setup e2e");
   await dialog.getByRole("button", { name: "Create" }).click();
-  await expect(dialog).toContainText("Assistant created. Before you publish it");
+  await expect(dialog).toContainText("Your assistant is created.");
   await expect(dialog.locator("pre")).toContainText("<script");
   const [demo] = await Promise.all([context.waitForEvent("page"), dialog.getByRole("link", { name: "Try it on a sample page" }).click()]);
   await expect(demo.getByRole("button", { name: "Virtual assistant" })).toBeVisible();
@@ -1994,7 +1994,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await row.getByRole("button", { name: "Embed", exact: true }).click();
     const dialog = page.locator("dialog[open]");
     const panel = dialog.locator("section.readiness");
-    await expect(panel).toContainText("Not ready");
+    await expect(panel).toContainText("Before publishing,");
     await expect(panel.locator('[data-check="allowed_websites"]')).toContainText("To do");
     await expect(panel.locator('[data-check="privacy_notice"]')).toContainText("Open Widgets");
     await expectAccessible(page, { include: "dialog[open]" });
@@ -2053,7 +2053,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await openCategory(page, "Texts for visitors");
     await page.locator('dialog[open] [name="disclaimer"]').fill("Replies from the front office.");
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
-    await expect(page.locator("dialog[open] section.readiness")).toContainText("Not ready");
+    await expect(page.locator("dialog[open] section.readiness")).toContainText("Before publishing,");
     await expect(page.locator('dialog[open] [data-check="ai_disclosure"]')).toContainText("To do");
   } finally {
     await page.request.delete(`/v1/admin/widgets/${widgetId}`, { headers: auth });

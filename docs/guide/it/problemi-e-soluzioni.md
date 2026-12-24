@@ -50,6 +50,7 @@ Che cosa vede il visitatore: «Ecco cosa ho trovato nelle fonti disponibili:» s
 | Causa probabile | Che cosa fare |
 | --- | --- |
 | Non è collegato nessun modello linguistico | **Modelli di IA → Collega un modello** |
+| L'organizzazione ha esaurito il limite giornaliero fissato dal fornitore (avviso «La tua organizzazione ha esaurito il limite di token di oggi») | Tutti i siti tornano alla normalità quando il conteggio riparte (alle 00:00 UTC). Se succede spesso, chiedi al fornitore un limite più alto |
 | Il widget ha esaurito il limite giornaliero di token (avviso «… ha esaurito il limite di token di oggi») | Tutto torna normale quando il conteggio riparte (alle 00:00 UTC; l'ora sul tuo orologio è nel «?» del campo). Se succede spesso, alza il **Limite giornaliero di token** in **Widget → Modifica** (o il valore predefinito in **Impostazioni**) |
 | Tutti i modelli sono andati in errore (chiave rifiutata, credito esaurito, fornitore non disponibile) | **Modelli di IA → Prova** su ogni modello; vedi più avanti |
 

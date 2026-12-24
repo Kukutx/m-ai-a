@@ -7,9 +7,11 @@ import { filterField, titleActions } from "../lib/filters.js";
 import { keepCurrent, livePart } from "../lib/live.js";
 import { pausedUntil } from "../lib/pause.js";
 import { route } from "../lib/nav.js";
+import { withZone } from "../lib/zone.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
+import { accountLeft, readSetup, setupCard } from "./setup.js";
 import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
@@ -21,8 +23,6 @@ const WHOLE_EVERY = 10 * 60_000;
 
 export async function overview(main) {
   const days = [7, 30, 90].includes(Number(hashParam("days"))) ? Number(hashParam("days")) : 7;
-  // The browser's IANA zone; the server refuses UTC offsets ("+02:00"), so anything else counts as UTC.
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The zone the page counts days in (the last one loaded): the export uses it too.
   let shownZone = "UTC";
   // What the page shows is asked for from here on.
@@ -37,24 +37,20 @@ export async function overview(main) {
       api("GET", `/capacity?days=${days}&tz=${encodeURIComponent(tz)}`).catch((err) => (err.status === 404 ? null : { error: err })),
     ]);
   };
-  // A zone the server does not know (an alias, a newer one): days in UTC, as before.
-  const unknownZone = (err) => err?.status === 400 && (err.details ?? []).some((d) => d.reason === "time_zone");
   // Whether anybody gets alerts waits for this computer, while it registers for them with a new sign-in; the page does not.
   const joining = registering();
-  const [ov, usage, models, cap] = zone && /^[A-Za-z]/.test(zone) && zone !== "UTC"
-    ? await load(zone).catch((err) => (unknownZone(err) ? load("UTC") : Promise.reject(err)))
-    : await load("UTC");
+  const [ov, usage, models, cap] = await withZone(load);
   const exportFrom = { from: ov.current.from, tz: shownZone };
   // A new installation asks its language and the organization's name first, once.
   const first = await firstRunCard();
-  const setup = allowed("config:read") ? await setupCard(models).catch(() => null) : null;
+  const setup = await readSetup().catch(() => null);
   // A newer version of the product (owners and admins; nothing when there is none or it cannot be read).
   const update = await updateCard().catch(() => null);
   // Widgets with a blocking readiness item open, and MCP servers in use with new or changed tools that wait for a person
   // (none listed when they cannot be read), asked for together.
   const [notReady, servers] = allowed("config:read")
     ? await Promise.all([
-        api("GET", `/readiness?tz=${encodeURIComponent(viewerZone())}`).then((r) => r.items.filter((w) => !w.ready), () => []),
+        api("GET", `/readiness?tz=${encodeURIComponent(viewerZone())}`).then((r) => r.items.filter((w) => !w.ready && !w.example), () => []),
         api("GET", "/mcp-servers").catch(() => []),
       ])
     : [[], []];
@@ -96,7 +92,7 @@ export async function overview(main) {
   const can = (perm) => allowed(perm);
   let shown = ov.attention;
   let unheard = !!shown.nobodyAlerted && !joining;
-  const attention = () => attentionCard({ ...shown, nobodyAlerted: unheard }, days, notReady, toApprove);
+  const attention = () => attentionCard({ ...shown, nobodyAlerted: unheard, noAccount: accountLeft(setup) }, days, notReady, toApprove);
   const needs = livePart(attention());
   const readFigures = (background = null) => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`, undefined, { background });
   /** Read again once this computer is registered, or could not be; and again while it still tries. */
@@ -146,7 +142,7 @@ export async function overview(main) {
     ...present(
       first,
       update,
-      setup,
+      setup && setupCard(setup),
       figures(...tiles),
       h("div", { class: "split" }, chart.el, needs.el),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
@@ -290,6 +286,7 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
         : item(a.downvoted, plural(a.downvoted, tx("answer rated not helpful"), tx("answers rated not helpful")))
       : null,
     a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
+    a.noAccount ? item("!", tx("Create your account"), "#/team", tx("Sign in with your own e-mail; the admin key stays for emergencies.")) : null,
     a.nobodyAlerted
       ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their device; or check the office e-mail in Operator hours."))
       : null,
@@ -456,6 +453,20 @@ function alertText(a, days) {
         meaning: tx("This alert starts above {0}. Visitors may think the chat is stuck.", seconds(p.thresholdMs)),
         action: tx("The usual cause is a busy or small model: choose a faster model, or ask whoever runs the server to add capacity."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
+      };
+    case "ceiling_used_up":
+      return {
+        title: tx("Your organization used up today's token limit"),
+        meaning: tx("Until {0} the answers of every site are quotes from your knowledge, not written answers.", when(p.resetsAt)),
+        action: tx("Your provider sets this limit: ask for a higher one if this happens often."),
+        link: null,
+      };
+    case "ceiling_runs_out_today":
+      return {
+        title: tx("At this pace, your organization reaches today's token limit at about {0}", clock(p.runsOutAt)),
+        meaning: tx("{0} of {1} tokens used so far today. From then until {2}, answers are quotes only.", num(p.used), num(p.ceiling), when(p.resetsAt)),
+        action: tx("Your provider sets this limit: ask for a higher one, or let your colleagues know that for the rest of the day answers will be quotes only."),
+        link: null,
       };
     case "budget_used_up":
       return {
@@ -635,6 +646,12 @@ function healthError(err) {
   );
 }
 
+/** The daily limits that are set, one shape for both: the provider's ceiling for the whole organization first, then each widget's budget. */
+const limitsOf = (cap) => [
+  ...(cap.ceiling ? [{ ...cap.ceiling, id: "", name: tx("For the whole organization"), whole: true }] : []),
+  ...cap.budgets.filter((b) => b.budget).map((b) => ({ ...b, id: b.widgetId, name: b.widgetName, limit: b.budget })),
+];
+
 function healthSection(cap, days) {
   const cur = cap.current;
   const stat = (k, v, ...detail) => h("div", { class: "card stat kpi" }, h("div", { class: "k", text: k }), h("div", { class: "v", text: String(v) }), h("div", { class: "figure-more" }, detail.filter(Boolean).map((d) => (d instanceof Node ? d : h("div", { class: "small muted", text: d })))));
@@ -650,15 +667,21 @@ function healthSection(cap, days) {
     most ? KIND[most]() : null,
     others.length ? h("ul", { class: "kinds small muted" }, others.map((k) => h("li", {}, h("span", { text: KIND[k]() }), h("b", { text: share(kinds[k], answered) })))) : null,
   );
-  const byBudget = cap.budgets.filter((b) => b.budget);
-  const top = byBudget[0];
+  // The one closest to its end: a widget's budget, or the ceiling the provider set for them all.
+  const limits = limitsOf(cap);
+  const top = limits.find((b) => b.whole && b.usedUp) ?? limits.reduce((a, b) => (!a || b.usedToday / b.limit > a.usedToday / a.limit ? b : a), null);
   const budgetCard = top
     ? stat(
         tx("Daily token budget"),
-        share(top.usedToday, top.budget),
-        tx("\"{0}\": {1} of {2} tokens today", top.widgetName, num(top.usedToday), num(top.budget)),
+        // Someone limited to some sites is told that the ceiling is used up, not its figures.
+        top.limit === null ? share(1, 1) : share(top.usedToday, top.limit),
+        top.limit === null
+          ? tx("For the whole organization")
+          : top.whole
+            ? tx("Whole organization: {0} of {1} tokens today", num(top.usedToday), num(top.limit))
+            : tx("\"{0}\": {1} of {2} tokens today", top.name, num(top.usedToday), num(top.limit)),
         top.usedUp ? tx("Used up: quotes only until {0}", when(top.resetsAt)) : top.runsOutAt ? tx("Runs out at about {0}", clock(top.runsOutAt)) : tx("Lasts the day at this pace"),
-        tx("Last 7 days: {0} of the budget on average", share(top.averageDaily, top.budget)),
+        top.limit === null ? null : tx("Last 7 days: {0} of the budget on average", share(top.averageDaily, top.limit)),
       )
     : stat(tx("Daily token budget"), "—", tx("No daily limit."));
   const st = cap.storage;
@@ -739,7 +762,8 @@ function healthDetails(cap) {
         ),
       )
     : null;
-  const limited = cap.budgets.filter((b) => b.budget);
+  const limited = limitsOf(cap);
+  const over = !!cap.ceiling?.usedUp;
   const budgets = limited.length
     ? h(
         "table",
@@ -751,11 +775,12 @@ function healthDetails(cap) {
           limited.map((b) =>
             h(
               "tr",
-              { "data-id": b.widgetId },
-              h("td", {}, h("strong", { text: b.widgetName })),
-              h("td", { "data-label": tx("Used today"), text: tx("{0} of {1} ({2})", num(b.usedToday), num(b.budget), share(b.usedToday, b.budget)) }),
-              h("td", { "data-label": tx("At this pace") }, b.usedUp ? h("span", { class: "bad", text: tx("Used up until {0}", when(b.resetsAt)) }) : b.runsOutAt ? tx("Runs out at about {0}", clock(b.runsOutAt)) : tx("Lasts the day")),
-              h("td", { "data-label": tx("Last 7 days, on average"), text: `${num(b.averageDaily)} (${share(b.averageDaily, b.budget)})` }),
+              { "data-id": b.id },
+              h("td", {}, h("strong", { text: b.name })),
+              h("td", { "data-label": tx("Used today"), text: b.limit === null ? "—" : tx("{0} of {1} ({2})", num(b.usedToday), num(b.limit), share(b.usedToday, b.limit)) }),
+              // Past the ceiling, a widget with tokens left answers with quotes too.
+              h("td", { "data-label": tx("At this pace") }, b.usedUp || over ? h("span", { class: "bad", text: b.usedUp ? tx("Used up until {0}", when(b.resetsAt)) : tx("Quotes only until {0}", when(b.resetsAt)) }) : b.runsOutAt ? tx("Runs out at about {0}", clock(b.runsOutAt)) : tx("Lasts the day")),
+              h("td", { "data-label": tx("Last 7 days, on average"), text: b.limit === null ? "—" : `${num(b.averageDaily)} (${share(b.averageDaily, b.limit)})` }),
             ),
           ),
         ),
@@ -845,53 +870,3 @@ const modelMark = (d) =>
     `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}`,
     d.available ? srOnly(`, ${tx("available")}`) : ` · ${tx("not configured")}`,
   );
-
-/** Getting started: what is still missing before visitors get good answers. Hidden once everything is done. */
-async function setupCard(models) {
-  const [sources, assistantsList, widgetsList, usage30] = await Promise.all([api("GET", "/sources"), api("GET", "/assistants"), api("GET", "/widgets"), api("GET", "/usage?days=30")]);
-  const realModel = models.some((m) => m.deployments.some((d) => d.available && d.model !== "extractive"));
-  const docs = sources.reduce((n, x) => n + (x.documentCount ?? 0), 0);
-  const local = (o) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || o === "*";
-  const liveWidget = widgetsList.some((w) => (w.allowedOrigins ?? []).some((o) => !local(o)));
-  const steps = [
-    [realModel, tx("Connect an AI model"), tx("Without a model the assistant answers only with quotes from your knowledge."), "models"],
-    [docs > 0, tx("Add your knowledge"), tx("A website (start page), a sitemap, files or documents pushed through the API."), "knowledge"],
-    [assistantsList.length > 0, tx("Set up an assistant"), tx("Greeting, suggested questions, tone and where to hand off when it cannot help."), "assistants"],
-    [liveWidget, tx("Allow your website"), tx("Add your site to a widget and paste the code into its pages."), "widgets"],
-    [usage30.runs > 0, tx("Get the first questions"), tx("Open your site and ask something, or use Try on the widget."), "widgets"],
-  ];
-  if (steps.every(([done]) => done)) return null;
-  // Once people use it (questions have come), what is left to set up is one line, which opens on the steps (1.0.60).
-  const inUse = usage30.runs > 0;
-  const before = document.querySelector(".page:not(.pending) .setup-card");
-  const title = h("h2", { text: tx("Getting started · {0} of {1} done", steps.filter(([d]) => d).length, steps.length) });
-  return h(
-    inUse ? "details" : "div",
-    { class: inUse ? "card fold setup-card" : "card setup-card", open: inUse && before?.open },
-    inUse ? h("summary", {}, title) : title,
-    (assistantsList.length && liveWidget) || !allowed("config:write")
-      ? null
-      : h(
-          "div",
-          { class: "row", style: "margin:4px 0 12px" },
-          // One Quick setup at a time, also on a double click during a slow read (see opener).
-          h("button", { class: "btn primary", type: "button", onclick: opener((e, signal) => quickStart(signal)), text: tx("Quick setup") }),
-          h("span", { class: "muted small", text: tx("Website, assistant and embed code in one step.") }),
-        ),
-    h(
-      "ol",
-      { class: "steps" },
-      steps.map(([done, title, hint, view]) =>
-        h(
-          "li",
-          { class: done ? "done" : "" },
-          // The mark says it to the eye.
-          srOnly(`${done ? tx("done") : tx("to do")} `),
-          view && !done ? h("a", { href: `#/${view}`, text: title }) : h("strong", { text: title }),
-          done ? null : h("div", { class: "muted small", text: hint }),
-        ),
-      ),
-    ),
-  );
-}
-

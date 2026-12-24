@@ -3,12 +3,12 @@
  * person. The same items as the classic console's overview (views/overview.js): getting started, five figures with
  * their change, conversations per day, what needs attention (one line per kind of problem, C18), the health report's
  * alerts and the model aliases; the figures of usage and health are on the Usage page. From GET /overview,
- * /capacity, /readiness, /mcp-servers, /models (and for getting started /sources, /assistants, /widgets, /usage).
+ * /capacity, /readiness, /mcp-servers, /models, /setup (getting started).
  */
 import * as React from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import type { CapacityAlert, CapacityReport, McpServer, ModelAliasInfo, Overview, WidgetReadiness } from "@m-ai-a/protocol";
+import type { CapacityAlert, CapacityReport, McpServer, ModelAliasInfo, Overview, SetupState, WidgetReadiness } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { ProgressRing, Sparkline, TrendChart, TrendLegend } from "@m-ai-a/ui/components/chart";
@@ -18,6 +18,8 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowDown, ArrowUp, CircleCheck, Minus } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { PageLink, type PageRef, useSupport } from "../../links";
+import { aiming, holdLine } from "../../live/hand";
+import { standingOf, useAgain, useKept, useLastShown, type Standing } from "../../live/keep";
 import type { Period } from "../../period";
 import { ReadinessList, useReadinessList } from "../../readiness/ReadinessList";
 import { api, ApiError } from "../../session/api";
@@ -34,7 +36,7 @@ import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
 import { alertText, theirsToDo } from "./alertText";
 import { attentionLines, channelsOnly, delta, helpful, helpfulDelta, helpfulText, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
-import { SetupCard, useSetup, type SetupFacts } from "./SetupCard";
+import { SetupCard, accountLeft, stepsLeft, useSetup } from "./SetupCard";
 import { TileGrid } from "../../shell/TileGrid";
 import { LongText } from "../../shell/LongText";
 
@@ -47,30 +49,29 @@ export function OverviewPage() {
   const days: Period = useSearch({ strict: false }).days ?? OVERVIEW_PERIOD;
   const navigate = useNavigate();
   const key = useQueryKey();
-  const { state, can } = useSession();
+  const { can } = useSession();
   const config = can("config:read");
-  const signedIn = state.status === "signed-in" && !state.expired;
 
   // Another period keeps the figures shown until its own arrive, so the page does not jump.
-  const overview = useQuery({
-    queryKey: key("overview", days),
-    queryFn: ({ signal }) => withZone((tz) => api<Overview>(`/v1/admin/overview?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
-    placeholderData: keepPreviousData,
-    // Who waits for a person changes by itself: read again each minute while in view, and when the tab is looked at again.
-    refetchInterval: signedIn && 60_000,
-    refetchOnWindowFocus: signedIn,
-  });
+  const lastShown = useLastShown();
+  const readOverview = (signal: AbortSignal) => withZone((tz) => api<Overview>(`/v1/admin/overview?days=${days}&tz=${encodeURIComponent(tz)}`, { signal }));
+  const overview = useQuery({ queryKey: key("overview", days), queryFn: ({ signal }) => readOverview(signal), placeholderData: lastShown });
+  useKeptFigures({ on: overview.isFetching ? null : standingOf(overview), days, askedAt: overview.data ? overview.dataUpdatedAt : overview.errorUpdatedAt, read: readOverview, data: overview.data });
+  const readCapacity = ({ signal }: { signal: AbortSignal }) => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`, { signal }));
   const capacity = useQuery({
     queryKey: key("capacity", days),
-    queryFn: ({ signal }) => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
-    placeholderData: keepPreviousData,
+    queryFn: readCapacity,
+    placeholderData: lastShown,
     // An older server has no health report (404): the page works without it.
     retry: (n, err) => !(err instanceof ApiError && err.status === 404) && n < 2,
   });
+  useAgain(capacity, ["capacity", days], readCapacity);
   // Widgets not ready and tools waiting for approval: none listed when they cannot be read.
   const readiness = useReadinessList(config);
-  const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: ({ signal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal }), enabled: config });
-  const setup = useSetup(config, overview.isSuccess);
+  const readMcp = ({ signal }: { signal: AbortSignal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal });
+  const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: readMcp, enabled: config });
+  useAgain(mcp, ["mcp-servers"], readMcp);
+  const setup = useSetup(overview.isSuccess);
   // What these three say puts a line in «Needs attention» or takes one off: its card would change height, and move what follows.
   const listing = useHeld(coming(readiness) || coming(mcp) || (coming(capacity) && Boolean(overview.data?.attention.failedSources.length)), overview.isSuccess);
   const updating = overview.isPlaceholderData || capacity.isPlaceholderData;
@@ -87,7 +88,7 @@ export function OverviewPage() {
         <Section title={t("Health and forecast")}>
           <Skeleton className="h-6 w-full max-w-prose" />
         </Section>
-      ) : capacity.isError ? (
+      ) : !capacity.data ? (
         capacity.error instanceof ApiError && capacity.error.status === 404 ? null : (
           <Section title={t("Health and forecast")}>
             <ErrorNotice title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
@@ -121,9 +122,9 @@ export function OverviewPage() {
         ) : (
           <Body
             overview={overview.data}
-            setup={setup.facts}
+            setup={setup.state}
             alerts={capacity.data?.alerts ?? null}
-            notReady={(readiness.data ?? []).filter((w) => !w.ready)}
+            notReady={(readiness.data ?? []).filter((w) => !w.ready && !w.example)}
             toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
             days={days}
             f={f}
@@ -132,6 +133,42 @@ export function OverviewPage() {
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * Who waits for a person changes by itself: the figures are read again as a request changes, each minute besides, and
+ * when the tab is looked at again (live/keep.ts). The other cards say what a person sets, and are read when the page opens.
+ */
+function useKeptFigures({ on, days, askedAt, read, data }: { on: Standing; days: Period; askedAt: number; read: (signal: AbortSignal) => Promise<Overview>; data: Overview | undefined }) {
+  const client = useQueryClient();
+  const key = useQueryKey();
+  /** Puts the line being read back where it was: a line more in «Needs attention» moves what is under it. */
+  const line = React.useRef<(() => void) | null>(null);
+  React.useLayoutEffect(() => {
+    line.current?.();
+    line.current = null;
+  }, [data]);
+  useKept(
+    on,
+    String(days),
+    {
+      read: async (_why, signal, still) => {
+        const next = await read(signal);
+        await still();
+        if (JSON.stringify(next) === JSON.stringify(client.getQueryData(key("overview", days)))) return false;
+        line.current = holdLine(null, document.querySelectorAll<HTMLElement>('#main [data-slot="card"], #main section'));
+        client.setQueryData(key("overview", days), next);
+        return false;
+      },
+      concerns: (event) => event.request !== false,
+      every: [60_000, 60_000],
+      gap: [10_000, 10_000],
+      // Nothing moves under a hand on its way to a link.
+      busy: aiming,
+      hand: aiming,
+    },
+    askedAt,
   );
 }
 
@@ -152,7 +189,7 @@ function Loading() {
 
 interface BodyProps {
   overview: Overview;
-  setup: SetupFacts | null;
+  setup: SetupState | undefined;
   alerts: CapacityAlert[] | null;
   notReady: WidgetReadiness[];
   toApprove: McpServer[];
@@ -193,7 +230,7 @@ function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f, more 
   const lines = attentionLines(
     { t, lang, pauseText: (p) => pauseText({ t, plural, lang }, p), channelOffText: (p) => channelOffText({ t, plural, lang }, p), day: (iso) => calendarDay(lang, iso) },
     f,
-    { attention: ov.attention, notReady, toApprove, alerts, can, days, support },
+    { attention: ov.attention, noAccount: accountLeft(setup), notReady, toApprove, alerts, can, days, support },
   );
   const trend = React.useRef<HTMLDivElement>(null);
   const attention = React.useRef<HTMLDivElement>(null);
@@ -201,8 +238,8 @@ function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f, more 
   // One gutter between the page's blocks, as between its tiles (app.css .tile-grid: 1rem), as Shopify's admin home.
   return (
     <div className="flex flex-col gap-4">
-      <Welcome overview={ov} lines={lines} f={f} />
-      <SetupCard facts={setup} />
+      <Welcome overview={ov} lines={lines} steps={stepsLeft(setup)} f={f} />
+      {setup ? <SetupCard state={setup} /> : null}
       <Figures overview={ov} days={days} f={f} />
       {/* The chart and what needs attention end on one line, with the rest of the page under them. When there is much to
           check, each card is as tall as its own content and the rest comes up under the chart, beside the long list: no
@@ -224,7 +261,7 @@ function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f, more 
  * The greeting, what needs a person now and the way to it, on one line: the page's own words, not a card. The period's
  * figures are right under it, and are not said here too.
  */
-function Welcome({ overview: ov, lines, f }: { overview: Overview; lines: AttentionLine[]; f: Formats }) {
+function Welcome({ overview: ov, lines, steps, f }: { overview: Overview; lines: AttentionLine[]; steps: boolean; f: Formats }) {
   const { t, lang } = useI18n();
   const { state, can } = useSession();
   // The first word of a person's name; an API key has no one to greet.
@@ -251,7 +288,10 @@ function Welcome({ overview: ov, lines, f }: { overview: Overview; lines: Attent
       ? isOne(lang, lines.length)
         ? t("One thing needs a look; it is listed below.")
         : t("{0} things need a look; they are listed below.", f.num(lines.length))
-      : t("Nothing needs a person right now.");
+      : // The first steps right below say what is to do.
+        steps
+        ? null
+        : t("Nothing needs a person right now.");
   return (
     // Its words are never wider than the page: with text at 200 % on a small phone one of them would make it scroll sideways.
     <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 wrap-anywhere">

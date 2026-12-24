@@ -34,6 +34,11 @@ per widget and day: no identifier of a visitor and nothing of what was asked. On
 widget, that day's totals are their use, so someone who knows from other records who it was can link the numbers
 to them.
 
+**Two notes about use outlive the conversations too**, so that a retention period or an erasure never turns a site in
+use back into an example: for each trial widget the installation made, the first day something was asked on it and
+whether visitors use it, and for each organization, that visitors use a site or a channel of its own. They hold no
+person, no number and nothing of what was asked.
+
 **Masking.** With *Mask personal data* on (per assistant, under *Behavior*; off by default), e-mail addresses
 (also with accented letters or other alphabets), Italian tax codes (*codice
 fiscale*, also with letters in place of digits), Italian VAT numbers
@@ -374,6 +379,7 @@ they are separate, the backup storage, and the messaging provider of each channe
 | --- | --- |
 | Conversations, messages, attachments, live events, notes among colleagues | The tenant's *retention days* (`PATCH /v1/admin/settings` `retentionDays`, or *Settings* in the console; owners only), else `DEFAULT_RETENTION_DAYS`; `0` keeps them. Counted from the last message |
 | Streamed pieces of an answer's text | 1 hour after the answer ended (the message keeps the full text; only how many pieces there were stays, for the run inspector). The answer's other events follow the conversation |
+| What a page tool returns, and the visitor's word on a confirmation card | Until the answer has used it: then only that there was one. When no answer used it (stopped, timed out), it is emptied by the hourly job after the answer ended |
 | Long-term memory | The same period, counted from the fact's last use |
 | Searches and topic reports | The same period |
 | Usage ledger | The same period, in whole UTC days (a day goes once it ended before the period); `0` keeps it. Kept when a conversation or a widget is deleted, deleted with its tenant |

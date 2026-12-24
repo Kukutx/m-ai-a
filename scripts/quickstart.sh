@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One-click self-host with Docker: creates .env (with a random SECRET_KEY), starts Postgres + server, seeds demo data (a getting-started assistant plus one example site per use case, shown at /demo).
-# Options go to the seed: ./scripts/quickstart.sh --no-demo-gallery leaves the example sites out (or SEED_DEMO_GALLERY=false in .env).
+# One-click self-host with Docker: creates .env (with a random SECRET_KEY), starts Postgres + server, sets up a trial assistant.
+# Options go to the seed: ./scripts/quickstart.sh --demo-gallery adds one example site per use case, shown at /demo (or SEED_DEMO_GALLERY=true in .env).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

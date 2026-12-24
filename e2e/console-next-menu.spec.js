@@ -2,7 +2,7 @@
 // same places; a landmark of its own whose lists have their group's name; names that wrap; a drawer that opens on the page
 // open now.
 import AxeBuilder from "@axe-core/playwright";
-import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
+import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, settled, test } from "./helpers.js";
 import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, watchBack } from "./menu-place.js";
 import { preview } from "./preview.js";
 
@@ -63,8 +63,7 @@ for (const frame of [true, false]) {
       async () => {
         await page.locator(`${APP.entries}[href="${href}"]`).click();
         await expect(page.locator(`${APP.entries}[href="${href}"]`)).toHaveAttribute("aria-current", "page");
-        await expect(page.locator("main h1")).toBeVisible();
-        await page.waitForLoadState("networkidle");
+        await settled(page, () => expect(page.locator("main h1")).toBeVisible());
       },
     ]);
     for (const [width, height] of [[1526, 780], [1366, 768], [2576, 1300]]) {

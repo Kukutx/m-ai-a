@@ -59,6 +59,7 @@ beforeEach(() => {
     overview: says(OVERVIEW),
     readiness: says({ items: [] }),
     "mcp-servers": says([]),
+    setup: says({ steps: [], inUse: true, quickSetup: false, examples: null }),
     models: says([{ alias: "standard", deployments: [] }]),
     sources: says([]),
     assistants: says([{ id: "a1", name: "Front desk" }]),
@@ -131,6 +132,22 @@ it("Overview: the figures and the model types stay while the health report is as
   expect(screen.getByRole("heading", { name: "Needs attention" })).toBeTruthy();
   expect(screen.getByText("Model types")).toBeTruthy();
   expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
+});
+
+it("Overview: the health report stays when it is read again and refused", async () => {
+  const { client } = open(<OverviewPage />, "overview");
+  await screen.findByRole("heading", { name: "Health and forecast" });
+  await waitFor(() => expect(client.getQueryState(["t1", "u1", "capacity", 7])).toMatchObject({ status: "success", fetchStatus: "idle" }));
+  const said = () => screen.getByRole("heading", { name: "Health and forecast" }).closest("section")!.textContent;
+  const before = said();
+  server.capacity = down;
+  // As when the network is back before the server.
+  await act(() => client.refetchQueries({ queryKey: ["t1", "u1", "capacity"] }));
+  expect(client.getQueryState(["t1", "u1", "capacity", 7])).toMatchObject({ status: "error" });
+  // The refusal is drawn only once the page hears of it.
+  await act(async () => await new Promise((r) => setTimeout(r, 30)));
+  expect(screen.queryByText("The health report could not be loaded.")).toBeNull();
+  expect(said()).toBe(before);
 });
 
 it("Overview: the health report and the model types stay while the figures are asked again", async () => {

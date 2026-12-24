@@ -2,7 +2,7 @@
 // figures (Shopify's admin home, Stripe's dashboard); Getting started's card is not mostly empty (on a wide page its
 // steps sit side by side in even rows); and one gutter separates the page's blocks, as its tiles. Both with steps to
 // do and with every step done (the card is then left out).
-import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, setupAs, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -29,28 +29,6 @@ async function openFromMenu(page, id) {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   });
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
-}
-
-/**
- * No Getting started card, as once every step is done: the card shows nothing until all its reads have answered, so one
- * read left unanswered gives the same page (the fresh test database has more steps to do than a real installation).
- */
-async function allDone(page) {
-  allowConsoleError(page, /usage\?days=30|Failed to load resource|Failed to fetch/);
-  await page.route(/\/v1\/admin\/usage\?days=30$/, (route) => route.abort());
-}
-
-/** Getting started as on a new installation, every step to do with its line of words, whatever this database holds. */
-async function nothingDone(page) {
-  await page.route(/\/v1\/admin\/(models|sources|assistants|widgets|usage\?days=30)$/, async (route) => {
-    const response = await route.fetch();
-    if (!response.ok()) return route.fulfill({ response });
-    const json = await response.json();
-    const what = /admin\/(\w+)/.exec(route.request().url())[1];
-    if (what === "models") for (const m of json) m.deployments = m.deployments.map((d) => ({ ...d, available: false }));
-    else if (what === "usage") json.runs = 0;
-    await route.fulfill({ response, json: what === "models" || what === "usage" ? json : [] });
-  });
 }
 
 /** What is wrong with the page's blocks: the greeting in a card, a card mostly empty, gutters that differ. */
@@ -108,28 +86,20 @@ for (const [width, height] of [
     test(`${width} px, ${done ? "every step done" : "steps to do"}: the greeting is page text, no card mostly empty, one gutter`, async ({ page }) => {
       test.setTimeout(120_000);
       await page.setViewportSize({ width, height });
-      await (done ? allDone : nothingDone)(page);
+      await setupAs(page, () => done, !done);
       await signIn(page);
       await openFromMenu(page, "overview");
       const steps = page.getByRole("heading", { name: /Getting started|Primi passi/ });
       if (done) await expect(steps).toHaveCount(0);
-      else await expect(steps).toHaveText(/0 (of|su) 5/);
+      else await expect(steps).toHaveText(/0 (of|su) 8/);
       await page.waitForTimeout(300);
       expect(await layout(page)).toEqual([]);
     });
   }
 }
 
-/** Getting started with a step done and the last one to do, whatever this database holds. */
-async function someDone(page) {
-  await page.route(/\/v1\/admin\/(models|usage\?days=30)$/, async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    if (Array.isArray(json)) json[0].deployments = [{ ...json[0].deployments[0], model: "example", available: true }];
-    else json.runs = 0;
-    await route.fulfill({ response, json });
-  });
-}
+/** Getting started with steps done, one of them with something left to do outside the console, and the last one to do. */
+const someDone = (page) => setupAs(page, (id) => id === "model" || id === "website");
 
 for (const [locale, words] of [
   ["it-IT", ["completato", "da fare"]],
@@ -137,33 +107,37 @@ for (const [locale, words] of [
 ]) {
   test.describe(`Getting started, ${locale}`, () => {
     test.use({ locale });
-    for (const [width, height, text, beside] of [
-      [1366, 768, 1, true],
-      [1093, 614, 1.25, true],
-      [768, 1024, 1, true],
-      [390, 844, 1.25, false],
+    for (const [width, height, text] of [
+      [1366, 768, 1],
+      [1093, 614, 1.25],
+      [768, 1024, 1],
+      [390, 844, 1.25],
     ]) {
-      test(`${width} px, text at ${text * 100} %: each step's state is ${beside ? "beside its title, the lists' distance away" : "above its title"}`, async ({ page }) => {
+      test(`${width} px, text at ${text * 100} %: each step's state is a circle beside its title, the lists' distance away`, async ({ page }) => {
         await page.setViewportSize({ width, height });
         if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
         await someDone(page);
         await signIn(page);
         await openFromMenu(page, "overview");
         const steps = page.locator("main .setup-steps > li");
-        await expect(steps).toHaveCount(5);
+        await expect(steps).toHaveCount(8);
         for (const word of words) await expect(steps.getByText(word, { exact: true }).first()).toBeVisible();
         const rows = await steps.evaluateAll((all) =>
           all.map((li) => {
-            const [state, title] = [li.querySelector("[data-slot=badge]"), li.querySelector("strong, a")].map((el) => el.getBoundingClientRect());
-            return { across: title.left - state.right, below: title.top - state.bottom, left: title.left, cut: li.scrollWidth - li.clientWidth };
+            const words = li.querySelector("strong, a");
+            const [said, state, title] = [li.querySelector(".sr-only"), li.querySelector("[aria-hidden] > svg"), words].map((el) => el.getBoundingClientRect());
+            const middle = (box) => box.top + box.height / 2;
+            return { across: title.left - state.right, off: Math.abs(title.top + parseFloat(getComputedStyle(words).lineHeight) / 2 - middle(state)), words: said.width, left: title.left, cut: li.scrollWidth - li.clientWidth };
           }),
         );
         const rem = 16 * text;
-        expect(new Set(rows.map((r) => Math.round(r.left))).size, "the titles start on one line").toBe(1);
+        // Two by two where the card has room for it.
+        expect(new Set(rows.map((r) => Math.round(r.left))).size, "the titles of a column start on one line").toBe(width === 1366 ? 2 : 1);
         expect(Math.max(...rows.map((r) => r.cut)), "nothing leaves its row").toBeLessThanOrEqual(0);
-        // The widest state is 0.75rem from the titles' column; the shorter ones leave a little more.
-        if (beside) expect(Math.min(...rows.map((r) => r.across))).toBeCloseTo(0.75 * rem, 0);
-        else expect(Math.min(...rows.map((r) => r.below)), "the title is under its state").toBeGreaterThanOrEqual(2);
+        for (const r of rows) expect(r.across).toBeCloseTo(0.75 * rem, 0);
+        // Its words are only read out, and it stands on the title's first line.
+        expect(Math.max(...rows.map((r) => r.words))).toBeLessThanOrEqual(1);
+        expect(Math.max(...rows.map((r) => r.off))).toBeLessThanOrEqual(2);
       });
     }
   });

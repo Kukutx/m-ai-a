@@ -60,6 +60,7 @@ const CONFIGURATION: readonly Entry[] = [
   "GET /playbooks",
   "GET /playbooks/{id}",
   "GET /readiness",
+  "GET /setup",
   "GET /sources",
   "GET /sources/{id}",
   "GET /sources/{id}/answers",

@@ -17,13 +17,26 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
 import { defaultLanguage, setDefaultLanguage } from "../src/i18n/messages.js";
-import { readInstallation, useInstallationLanguage } from "../src/lib/installation.js";
+import { followInstallationLanguage, readInstallation, useInstallationLanguage } from "../src/lib/installation.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
 const DB = process.env.TEST_DATABASE_URL;
+
+it("keeps the language in use when the database cannot be read, and says so", async () => {
+  const before = defaultLanguage();
+  const warned: unknown[] = [];
+  setDefaultLanguage("it");
+  try {
+    await followInstallationLanguage((() => Promise.reject(new Error("no database"))) as unknown as Sql, "en", { warn: (...args: unknown[]) => void warned.push(args[1]) } as never);
+    expect(defaultLanguage()).toBe("it");
+    expect(warned).toEqual(["the installation's language could not be read"]);
+  } finally {
+    setDefaultLanguage(before);
+  }
+});
 
 describe.skipIf(!DB)("the installation's language and first run (postgres)", () => {
   let sql: Sql;
@@ -154,6 +167,23 @@ describe.skipIf(!DB)("the installation's language and first run (postgres)", () 
     expect(await useInstallationLanguage(sql, "de")).toBe("de");
     expect(defaultLanguage()).toBe("de");
     await call("PUT", { language: "it", organization: "Ente di esempio" });
+  });
+
+  it("follows PLATFORM_API, and the platform token only while that is unset", async () => {
+    const TOKEN = { PLATFORM_ADMIN_TOKEN: "platform-token-0123456789abcdefghijklmnop" };
+    const settings: [string, Record<string, string>, boolean][] = [
+      ["on, no token", { PLATFORM_API: "on" }, false],
+      ["off, a token", { PLATFORM_API: "off", ...TOKEN }, true],
+      ["unset, a token", TOKEN, false],
+      ["unset, no token", {}, true],
+    ];
+    for (const [what, env, may] of settings) {
+      const on = services(env);
+      await useInstallationLanguage(sql, "en");
+      expect([what, (await call("GET", undefined, on)).body.editable]).toEqual([what, may]);
+      const r = await call("PUT", { language: "it", organization: "Ente di esempio" }, on);
+      expect([what, r.status, r.body.error?.details?.reason]).toEqual(may ? [what, 200, undefined] : [what, 403, "platform_operator"]);
+    }
   });
 
   it("is refused when the platform operator runs the server, or another organization shares it", async () => {

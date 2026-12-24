@@ -19,7 +19,7 @@ import { ShieldCheck, ShieldOff } from "lucide-react";
 import { ApiError, api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
-import { LoadError } from "../shell/ErrorNotice";
+import { ErrorNotice, LoadError } from "../shell/ErrorNotice";
 import { LongText } from "../shell/LongText";
 import { PlatformHeading } from "./PlatformHeading";
 import { GRANT_STATUSES, type GrantStatus } from "./search";
@@ -85,7 +85,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
         ))}
       </div>
     );
-  if (list.isError) {
+  if (list.isError && !list.data) {
     // Off on this installation (SUPPORT_ACCESS): the routes answer 404.
     if (list.error instanceof ApiError && list.error.status === 404)
       return (
@@ -171,6 +171,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
   return (
     <div className="flex flex-col gap-3">
       <DataTable label={t("Support access")} rows={rows} rowKey={(g) => g.id} columns={columns} titles />
+      {list.isFetchNextPageError ? <ErrorNotice error={list.error} retry={() => void list.fetchNextPage()} /> : null}
       {list.hasNextPage ? (
         <Button variant="outline" className="self-start" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
           {list.isFetchingNextPage ? <Spinner aria-hidden="true" /> : null}

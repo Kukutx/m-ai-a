@@ -1,4 +1,5 @@
 import { allowed, isOwner, me } from "../lib/auth.js";
+import { exampleMark } from "../lib/example.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { nameList } from "../lib/words.js";
 import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction, unmarkField, fewNames, shortWhen, writtenAs } from "../lib/ui.js";
@@ -118,7 +119,7 @@ export async function assistants(main) {
                 h(
                   "tr",
                   { "data-id": a.id },
-                  h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: a.name }), h("div", { class: "muted small", title: a.id, text: `v${a.version}` })),
+                  h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: a.name }), exampleMark(a), h("div", { class: "muted small", title: a.id, text: `v${a.version}` })),
                   h("td", { "data-label": tx("Model type") }, typeName(a.modelAlias)),
                   h("td", { "data-label": tx("Knowledge sources") }, a.sourceIds.length ? fewNames(a.sourceIds.map((id) => sources.find((s) => s.id === id)?.name ?? id)) : "—"),
                   h("td", { class: "tm-line", "data-label": tx("Mode"), text: a.groundedOnly ? tx("Sources only") : tx("Sources + general") }),

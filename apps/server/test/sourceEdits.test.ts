@@ -427,6 +427,35 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     expect(await get(id)).toMatchObject({ status: "succeeded", documentCount: 2 });
   });
 
+  it("holds for an API too, whether its read finds nothing new, something new or fails", async () => {
+    const config = { itemsPath: "items", fields: { id: "id", title: "title", body: "body" }, pagination: { type: "none" } };
+    site.answers = { "/api": items("one") };
+    const id = await create({ type: "api", url: `${base}/api`, config });
+    const reads: [from: string, to: string, meanwhile: Answer | null, shows: string][] = [
+      ["/api", "/api/new", null, "two"], // answers 304: nothing new
+      ["/api/new", "/api", items("three"), "one"],
+      ["/api", "/api/new", { status: 500 }, "two"],
+    ];
+    for (const [from, to, meanwhile, shows] of reads) {
+      await admin("POST", `/sources/${id}/sync`, undefined, 202);
+      const gate = hold(from);
+      const running = readNext();
+      await gate.reached;
+      expect(await save(id, { url: `${base}${to}` })).toMatchObject({ reread: "after_current" });
+      if (meanwhile) site.answers[from] = meanwhile;
+      site.answers[to] = items(shows);
+      const before = site.asked.length;
+      gate.release();
+      await running;
+      expect(await waiting(id), from).toEqual([true]);
+      // The first read learns from one answer that nothing is new.
+      if (!meanwhile) expect(site.asked.slice(before - 1)).toMatchObject([{ path: from, headers: { "if-none-match": expect.any(String) } }]);
+      expect(await readAll()).toBe(1);
+      expect(await get(id)).toMatchObject({ status: "succeeded", url: `${base}${to}` });
+      expect(await docs(id)).toEqual([shows]);
+    }
+  });
+
   it("holds for a list of suggested questions too, whether its read finds something new, nothing new or fails", async () => {
     const [first, second] = ["Where do I pay the waste tax?", "How do I renew my identity card?"];
     site.answers = { "/feed": questions(first), "/feed/new": questions(second) };

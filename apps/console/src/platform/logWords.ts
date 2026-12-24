@@ -143,6 +143,8 @@ const NAMED: Record<string, string | readonly [string, string]> = {
   "recoveries.cancel": msg("Recovery of access cancelled"),
   "help.asked": msg("Question asked in Help"),
   "examples.create": msg("Ready-made quick replies added"),
+  "examples.delete": msg("Installation's examples deleted"),
+  "examples.keep": msg("Installation's examples kept"),
   "greeting.upsert": [msg("Greeting when taking over"), msg("save")],
   "order.upsert": msg("Quick replies put in order"),
   "reminders.upsert": [msg("E-mail reminder"), msg("save")],

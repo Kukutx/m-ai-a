@@ -27,6 +27,12 @@ const EditRevision = {
   revision: Revision.optional(),
 };
 
+/**
+ * True on what the installation made by itself to try the product (the first setup, the example sites) while nobody
+ * changed it; left out of the first steps, of what is left to do and of the counts. Absent otherwise.
+ */
+const ExampleMark = { example: z.literal(true).optional() };
+
 /** Absolute http(s) URL. Other schemes (javascript:, data:, file:) are rejected everywhere. */
 export const HttpUrl = z
   .string()
@@ -894,6 +900,7 @@ export const MUNICIPAL_LAW_ARTICLES: readonly LawArticleRef[] = [
 
 export const Assistant = z.object({
   id: Id,
+  ...ExampleMark,
   name: z.string(),
   instructions: z.string(),
   modelAlias: z.string(),
@@ -1613,6 +1620,7 @@ export type WidgetTextVersion = z.infer<typeof WidgetTextVersion>;
 
 export const Widget = z.object({
   id: Id,
+  ...ExampleMark,
   assistantId: Id,
   name: z.string(),
   /**
@@ -2194,6 +2202,7 @@ export type SourceAddressCheck = z.infer<typeof SourceAddressCheck>;
 
 export const KnowledgeSource = z.object({
   id: Id,
+  ...ExampleMark,
   name: z.string(),
   type: SourceType,
   /** What the source holds, in the admin's words; null when not set. */
@@ -3648,7 +3657,7 @@ export const McpRemoteTool = z.object({
    * characters (Unicode category Cf, and since 1.0.46 the other default-ignorable code points such as variation
    * selectors) were removed from its texts, or (1.0.46) line and paragraph separators made line feeds; `duplicate_name`,
    * the server listed other tools with this name and only the first is kept; `schema_unchecked`, its input schema uses
-   * JSON Schema features this server cannot check, so arguments reach the server unchecked.
+   * JSON Schema features this server cannot check, so arguments reach the server unchecked, or could not be read in time.
    */
   warnings: z.array(z.enum(["hidden_characters", "duplicate_name", "schema_unchecked"])).optional(),
 });
@@ -4383,13 +4392,78 @@ export type InstallationView = z.infer<typeof InstallationView>;
 /**
  * Sets the installation's language and the organization's name; ends the first run. Texts the first setup (`seed`)
  * wrote in the language before and nobody changed since (the first assistant's, the demo widget's and the demo
- * source's names) are written again in the new one.
+ * source's names, that source's pages) are written again in the new one.
  */
 export const InstallationInput = z.strictObject({
   language: LanguageCode,
   organization: z.string().trim().min(1).max(120),
 });
 export type InstallationInput = z.infer<typeof InstallationInput>;
+
+/** The first steps of an organization, in the order they are shown. */
+export const SETUP_STEPS = ["account", "model", "knowledge", "assistant", "website", "privacy", "team", "questions"] as const;
+export type SetupStepId = (typeof SETUP_STEPS)[number];
+
+const ExampleItem = z.object({ kind: z.enum(["source", "assistant", "widget", "suite"]), id: Id, name: z.string() });
+
+/** The installation's examples as they would be removed now, for who may remove them. */
+export const SetupExamples = z.object({
+  /** What is below, as one mark: DELETE /v1/admin/examples refuses it when anything of it changed since. */
+  revision: z.string(),
+  /** What goes. */
+  remove: z.array(ExampleItem),
+  /** The conversations held on the widgets that go: they go with them. */
+  conversations: z.number().int(),
+  /** When the first of them began; null: there is none. */
+  since: Timestamp.nullable(),
+  /** The past runs of the test sets that go: they go with them. */
+  testRuns: z.number().int(),
+  /**
+   * Examples that stay, being in use: `person`, a widget a person is limited to; `confirmed`, one with a confirmed
+   * readiness item; `used`, tied to something that stays, `by` its name: for an assistant or a source what uses it, for a
+   * widget or a test set the assistant it uses.
+   */
+  stay: z.array(ExampleItem.extend({ reason: z.enum(["person", "confirmed", "used"]), by: z.string().optional() })),
+  /** False once the organization chose to keep them (POST /v1/admin/examples/keep). */
+  offered: z.boolean(),
+});
+export type SetupExamples = z.infer<typeof SetupExamples>;
+
+/** How far an organization's setup is, read from what is there; the installation's examples never count. */
+export const SetupState = z.object({
+  steps: z.array(
+    z.object({
+      id: z.enum(SETUP_STEPS),
+      done: z.boolean(),
+      /** The widget the step is about, when it is one: the first site without a privacy notice, or the first with `left`. */
+      widgetId: Id.optional(),
+      /** `website` and `privacy`: visitors write on a channel (Messaging) and there is no site; `widgetId` is then a channel's. */
+      channel: z.literal(true).optional(),
+      /** `team`, done although nobody was invited and nobody is told: no assistant of the organization's offers a person. */
+      notNeeded: z.literal(true).optional(),
+      /** `website`, done: how many blocking items its readiness check has open, before the code goes into the pages. */
+      left: z.number().int().optional(),
+    }),
+  ),
+  /**
+   * Visitors already write on a site or a channel of the organization's: the consoles no longer show the steps, and what
+   * is left of them is among what the Overview says to check.
+   */
+  inUse: z.boolean(),
+  /** Whether Quick setup is still worth offering: no assistant of the organization's own is on a site yet. */
+  quickSetup: z.boolean(),
+  /** null: none that could go, or this caller may not remove them (owners only). */
+  examples: SetupExamples.nullable(),
+});
+export type SetupState = z.infer<typeof SetupState>;
+
+export const RemoveExamplesQuery = z.object({
+  /** `examples.revision` as it was read (GET /v1/admin/setup): what the person was shown. */
+  revision: z.string().min(1).max(64),
+});
+export type RemoveExamplesQuery = z.infer<typeof RemoveExamplesQuery>;
+export const RemovedExamples = z.object({ removed: z.array(ExampleItem) });
+export type RemovedExamples = z.infer<typeof RemovedExamples>;
 
 const CountedQuestion = z.object({ question: z.string(), count: z.number().int(), lastAskedAt: Timestamp });
 /**
@@ -4554,6 +4628,8 @@ export type ModelKind = z.infer<typeof ModelKind>;
 
 /** Stable alert codes; the console turns code and params into plain words. Parameters per code: docs/operations.md. */
 export const CapacityAlertCode = z.enum([
+  "ceiling_used_up",
+  "ceiling_runs_out_today",
   "model_fallbacks",
   "failed_answers",
   "slow_first_token",
@@ -4665,6 +4741,22 @@ export const CapacityBudget = z.object({
 });
 export type CapacityBudget = z.infer<typeof CapacityBudget>;
 
+/** The provider's daily token ceiling for the whole organization, every site together (1.0.59). */
+export const CapacityCeiling = z.object({
+  /** Tokens per UTC day, and today's; null for a person limited to some sites: both count every site. */
+  limit: Count.nullable(),
+  usedToday: Count.nullable(),
+  /** Until `resetsAt` the answers of every site are quotes from the knowledge. */
+  usedUp: z.boolean(),
+  /** Next midnight UTC, when the count starts again. */
+  resetsAt: Timestamp,
+  /** At today's pace, when it is reached; null when it lasts until `resetsAt` or is used up. */
+  runsOutAt: Timestamp.nullable(),
+  /** Average tokens per day over the 7 complete UTC days before today; null as `limit`. */
+  averageDaily: z.number().nullable(),
+});
+export type CapacityCeiling = z.infer<typeof CapacityCeiling>;
+
 /** Health and forecast for the console's overview: what answered, how fast, budgets, storage, cost and alerts. */
 export const CapacityReport = z.object({
   current: CapacityPeriod,
@@ -4687,6 +4779,8 @@ export const CapacityReport = z.object({
   /** Deployments that answered, failed over or served helper calls in `current`, most answers first. */
   deployments: z.array(CapacityDeployment),
   budgets: z.array(CapacityBudget),
+  /** Null when the provider set none, and, for a person limited to some sites, until it is used up. */
+  ceiling: CapacityCeiling.nullable(),
   storage: z.object({
     attachmentBytes: Count,
     /** UPLOAD_STORAGE_PER_TENANT; null when there is no cap. */
@@ -4737,6 +4831,11 @@ export const QuestionTopic = z.object({
       action: z.enum(["write", "update"]),
       title: z.string(),
       outline: z.array(z.string()),
+      /**
+       * Written also from sources that only some visitors may read, or that only assistants on `private` read (1.0.59):
+       * the digest webhook leaves it out and says so (`suggestionWithheld`).
+       */
+      reserved: z.literal(true).optional(),
     })
     .nullable(),
   /** Has questions asked under `private`: the digest webhook gives only its counts (no name, examples or suggestion). */
@@ -5413,6 +5512,7 @@ export const EvalRun = z.object({
   /** True when the run was asked for that version explicitly (otherwise it used the current configuration). */
   pinnedVersion: z.boolean(),
   status: EvalRunStatus,
+  /** Questions of the run; once it is completed, those still in the suite, as `passed` and `score` (a deleted question takes its results along). */
   total: z.number().int(),
   completed: z.number().int(),
   passed: z.number().int(),
@@ -5481,6 +5581,7 @@ export type EvalRunDetail = z.infer<typeof EvalRunDetail>;
 
 export const EvalSuite = z.object({
   id: Id,
+  ...ExampleMark,
   name: z.string(),
   description: z.string(),
   assistantId: Id,
@@ -5795,6 +5896,7 @@ export type ReadinessItem = z.infer<typeof ReadinessItem>;
 
 export const WidgetReadiness = z.object({
   widgetId: Id,
+  ...ExampleMark,
   widgetName: z.string(),
   /** `website` or `channel`, which has a page of its own in the console (1.0.53; absent before: read it as `website`). */
   widgetKind: WidgetKind.optional(),

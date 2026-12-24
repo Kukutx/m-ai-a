@@ -44,7 +44,7 @@ The same server, widget and API serve very different sites; what changes is the 
 
 Templates only fill in instructions, texts, answer style, handoff, blocked topics and, where the use calls for it, masking of personal data and prompt-injection protection; you can change everything afterwards, or start blank for any other use.
 
-**Try them all:** a new installation's first setup adds seven fictional sites per language (English and Italian), one per template in each language, each with its own knowledge, assistant, widget theme and evaluation questions; `/demo` shows them and switches between them (`--no-demo-gallery` leaves them out; on an existing server, `docker compose exec server node dist/cli/seed.js --demo-gallery`, or `pnpm seed --demo-gallery` from source, adds them). Run their evaluation suites in the console to see how each use case scores with your model.
+**Try them all:** `docker compose exec server node dist/cli/seed.js --demo-gallery` (`pnpm seed --demo-gallery` from source, `./scripts/quickstart.sh --demo-gallery` with the quick start) adds seven fictional sites per language (English and Italian), one per template in each language, each with its own knowledge, assistant, widget theme and evaluation questions; `/demo` shows them and switches between them. The console marks them as examples and removes them in one go. Run their evaluation suites in the console to see how each use case scores with your model.
 
 > Status: 1.0. The `/v1` API only ever adds fields. See [CHANGELOG](CHANGELOG.md).
 
@@ -59,7 +59,7 @@ cd m-ai-a
 The script creates `.env` with a random `SECRET_KEY`, starts Postgres and the server, and prints:
 
 - an **admin key** for the console at `http://localhost:8787/admin/`
-- a **demo page** at `http://localhost:8787/demo?widget=wgt_…`, and the **demo gallery** at `http://localhost:8787/demo`, which switches between seven example sites per language (use `/demo?lang=it` for Italian or `/demo?lang=en` for English) (SaaS support, online store, developer docs, IT helpdesk, HR, public services, education)
+- a **demo page** at `http://localhost:8787/demo?widget=wgt_…`; with `--demo-gallery` also the **demo gallery** at `http://localhost:8787/demo`, which switches between seven example sites per language (use `/demo?lang=it` for Italian or `/demo?lang=en` for English) (SaaS support, online store, developer docs, IT helpdesk, HR, public services, education)
 - the **embed snippet** for your site
 
 It works without any API key (offline quoting mode). For full AI answers, connect a model in the console under *AI models* (a Claude or OpenAI key, or your own Ollama or vLLM server), or add `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OLLAMA_BASE_URL` to `.env` and run `docker compose up -d`.

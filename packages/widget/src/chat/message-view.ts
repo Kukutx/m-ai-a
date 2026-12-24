@@ -972,11 +972,10 @@ function confirmCard(d: MessageDeps, vm: ViewMessage): HTMLElement {
           : Array.isArray(v) && v.every((x) => !x || typeof x !== "object")
             ? v.map(shown).join(" · ")
             : JSON.stringify(v);
-  // Each argument by the title the tool's schema gives it, else by its name.
+  // Each argument by the title the tool's schema gives it, else by its name; all of them, and whole: it is what is sent.
   const labels = c.labels ?? {};
-  for (const [k, v] of Object.entries(c.input).slice(0, 10)) {
-    const text = shown(v);
-    dl.append(h("dt", { text: Object.prototype.hasOwnProperty.call(labels, k) ? labels[k]! : k }), h("dd", { text: text.length > 200 ? `${text.slice(0, 200)}…` : text }));
+  for (const [k, v] of Object.entries(c.input)) {
+    dl.append(h("dt", { text: Object.prototype.hasOwnProperty.call(labels, k) ? labels[k]! : k }), h("dd", { text: shown(v) }));
   }
   const allow = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.allow, disabled: c.busy });
   const deny = h("button", { class: "ga-btn", type: "button", text: t.deny, disabled: c.busy });

@@ -58,6 +58,7 @@ import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { sha256 } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
+import { versionFollowed } from "../examples/marks.js";
 import { eligible, nobodyInGroup } from "../inbox/eligible.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
@@ -1048,6 +1049,7 @@ export async function detachFromAssistants(sql: Tx, tenantId: string, field: Ass
     UPDATE assistants SET ${sql(field)} = array_remove(${sql(field)}, ${id}), version = version + 1, updated_at = now()
     WHERE tenant_id = ${tenantId} AND ${id} = ANY(${sql(field)})
     RETURNING *`;
+  if (field === "source_ids") await versionFollowed(sql, tenantId, rows);
   // In one order, as everywhere a transaction asks for checks of several assistants.
   for (const r of rows.sort((x, y) => (x.id < y.id ? -1 : 1))) {
     await recordVersion(sql, r, meta);

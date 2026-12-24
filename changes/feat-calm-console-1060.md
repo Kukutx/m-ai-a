@@ -11,8 +11,8 @@
 - **A knowledge source shows one state, the first that asks for someone, with what to do about it beside it.** The rest is
   under **Why**. Who can read it shows only when that is not everyone, with the group's name as written in the
   organization.
-- **Overview's first steps are plain lines, and one line once people use the chat.** With nothing to count yet a figure says
-  so, instead of «0 of 0».
+- **Overview's first steps are plain lines with a mark**, without a coloured state each. With nothing to count yet a figure
+  says so, instead of «0 of 0».
 - **A paused widget says so under its name**, with since when and by whom; what visitors see meanwhile is in the tip.
 - **In Settings, Save comes with the first change.** «No changes» no longer stands under every card.
 - **On a phone an opened row is a list of facts**, with its main action in words, and every page's title is at the same
@@ -33,6 +33,5 @@
   riga (**Carica file** per i documenti caricati). Anche il nome della fonte apre i suoi documenti.
 - **Una fonte della Base di conoscenza mostra un solo stato, con accanto che cosa fare.** Il resto è sotto **Perché**. Chi può
   leggerla compare solo quando non sono tutti.
-- **I primi passi della Panoramica diventano una sola riga** quando le persone usano già la chat.
 - **Nelle Impostazioni «Salva» compare con la prima modifica.**
 - **Sul telefono una riga aperta mostra i dati in elenco**, con l'azione principale scritta in parole.

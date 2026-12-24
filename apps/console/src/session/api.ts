@@ -248,8 +248,16 @@ export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
   const res = await request(path, opts, "application/json");
   // 202 answers carry what was started (a sync's source, an eval run): only 204 has no body.
   if (res.status === 204) return undefined as T;
-  return (await res.json().catch(() => null)) as T;
+  return (await res.json().catch((err: Error) => {
+    if (err.name === "AbortError") throw err;
+    // What was asked for did not come (a page in its place, an answer cut off): a failure like any other. What was sent may have been done.
+    if ((opts.method ?? "GET") === "GET") throw notAnAnswer(res.status);
+    return null;
+  })) as T;
 }
+
+/** The answer of a stream (Server-Sent Events), open: whoever asks reads it, and ends it with `signal`. */
+export const openStream = (path: string, opts: Pick<CallOptions, "signal" | "headers">): Promise<Response> => request(path, opts, "text/event-stream");
 
 /** Who is signed in: on this tab's session, or on another one (`session`). A page in the place of the answer is nobody. */
 export async function whoIs(session?: string): Promise<Me> {

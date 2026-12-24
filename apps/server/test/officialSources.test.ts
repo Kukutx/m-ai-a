@@ -1372,7 +1372,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
       { sql, models, log: createLogger("silent"), read: fakeReader({ [url]: page(url, html) }).read },
       {
         tenantId, assistantId, conversationId: null, settings: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"] },
-        alias: "standard", modelAlias: "standard", sources, signal: new AbortController().signal, language: "it",
+        alias: "standard", modelAlias: "standard", sources, sourceIds: [], signal: new AbortController().signal, language: "it",
       },
     );
     await search("rinnovo del contributo per le famiglie identità digitale");

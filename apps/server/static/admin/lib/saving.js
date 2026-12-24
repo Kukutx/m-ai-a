@@ -97,8 +97,10 @@ export function toast(text, options = {}) {
     document.addEventListener("visibilitychange", () => shown?.options.until === "seen" && later(TOAST_MS));
     // In the top layer (a popover), so it shows over an open dialog too.
     host = h("div", { class: "toast-host", popover: "manual" });
-    host.addEventListener("mouseenter", () => clearTimeout(hideTimer));
-    host.addEventListener("mouseleave", () => later(TOAST_MS));
+    // It stays while the pointer is moved onto it to read it. A message that comes up under a pointer at rest is not that:
+    // there the browser says that the pointer entered and moved, by nothing.
+    host.addEventListener("pointermove", (e) => (e.movementX || e.movementY) && clearTimeout(hideTimer));
+    host.addEventListener("pointerleave", () => later(TOAST_MS));
     host.addEventListener("focusin", (e) => {
       clearTimeout(hideTimer);
       if (!host.contains(e.relatedTarget)) cameFrom = e.relatedTarget;

@@ -102,9 +102,10 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
   const top = h("div", { class: "row sp-top" }, h("div", { class: "row filters sp-filters" }, filterField(tx("Search titles and addresses"), search, { short: true }), choices, panel.button), foldersBtn);
   // One line over the list (two on a phone), always there: the list under it moves for nothing that is said. The rest is behind its «?».
   const count = h("span", { "aria-live": "polite" });
+  const cites = h("span", { class: "sp-beside" });
   const beside = h("span", { class: "sp-beside" });
   const help = helpToggle("", { tag: "div", cls: "small muted sp-help" });
-  const line = h("p", { class: "small muted sp-line", tabindex: "-1" }, count, beside, help.button);
+  const line = h("p", { class: "small muted sp-line", tabindex: "-1" }, count, cites, beside, help.button);
   const failed = h("div", { hidden: true });
   const rows = h("tbody");
   const table = h("table", { class: "stacked fit" }, headRow(tx("Title"), tx("Cited"), tx("Updated"), ""), rows);
@@ -120,11 +121,14 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
     return !cited.keptDays && Date.parse(cited.from) >= second.getTime();
   };
 
-  /** Beside the count: that the source is being read, or that the list is older than that read; else how many answers cite it, but not beside what a search found. */
+  /** Beside the count: that the source is being read, or that the list is older than that read. */
   const besideCount = () => {
     if (reading) return tx("Being read now…");
-    if (older) return h("button", { class: "link-btn", type: "button", text: tx("Update the list"), onclick: safely(again) });
-    if (!pages || !cited || problem || filtered()) return null;
+    return older ? h("button", { class: "link-btn", type: "button", text: tx("Update the list"), onclick: safely(again) }) : null;
+  };
+  /** Else how many answers cite the source, but not beside what a search found: there it only keeps its room (admin.css). */
+  const citesText = () => {
+    if (!pages || !cited) return "";
     return cited.answers
       ? plural(cited.citing, tx("Source cited in 1 answer out of {0}", fmtNumber(cited.answers)), tx("Source cited in {0} answers out of {1}", fmtNumber(cited.citing), fmtNumber(cited.answers)))
       : tx("No answers to count");
@@ -133,6 +137,8 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
   const drawCounts = () => {
     count.textContent = problem || !pages ? "" : filtered() ? plural(total, tx("1 document found"), tx("{0} documents found", fmtNumber(total))) : [documents(pages), leftOut ? notUsed(leftOut) : null].filter(Boolean).join(" · ");
     beside.replaceChildren(...present(besideCount()));
+    cites.textContent = citesText();
+    cites.classList.toggle("sp-held", !!(reading || older || problem || filtered()));
     line.hidden = !pages && !reading && !older;
     help.button.hidden = !pages;
     const about = [

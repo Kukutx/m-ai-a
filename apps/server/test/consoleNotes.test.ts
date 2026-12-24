@@ -3,7 +3,10 @@
  * Console: a note among colleagues. What the server masked in it reads in words, as in a message, and the question before
  * it is deleted names it by its first words, on one line. Runs on happy-dom, in English.
  */
-import { beforeAll, beforeEach, expect, it } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+
+// Not loaded here: it imports the browser's own /widget modules.
+vi.mock("../static/admin/views/widgets.js", () => ({ widgets: () => {}, choice: () => null, disclosure: () => null, secretBox: () => null }));
 
 let noteCard: (id: string, note: Record<string, unknown>, changed: () => void) => HTMLElement;
 

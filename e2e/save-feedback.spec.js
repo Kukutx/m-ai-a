@@ -188,6 +188,36 @@ test("a message goes with its page, not with the page's filters; one with a butt
   expect(await after("#/settings", true)).toBe("Saved.");
 });
 
+test("a message that comes up under a pointer at rest goes by itself; one the pointer is moved onto stays until it leaves", async ({ page }) => {
+  await page.clock.install();
+  await fromSources(page);
+  await signIn(page);
+  const host = page.locator(".toast-host");
+  const say = async (text) => {
+    await page.evaluate(async (text) => (await import("/admin/lib/saving.js")).toast(text), text);
+    await expect(toast(page)).toHaveText(text);
+    await expect(host).toBeVisible();
+  };
+  // The pointer rests where the next one comes: it has just closed this one.
+  await say("Saved.");
+  await host.getByRole("button", { name: "Close" }).click();
+  await expect(host).toBeHidden();
+  await say("Deleted.");
+  await expect.poll(() => host.evaluate((el) => el.matches(":hover")), "it stands under the pointer").toBe(true);
+  await page.clock.fastForward(5_100);
+  await expect(host).toBeHidden();
+  // Moved onto it, to read it.
+  await page.mouse.move(5, 5);
+  await say("Sent.");
+  const box = await host.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+  await page.clock.fastForward(20_000);
+  await expect(host).toBeVisible();
+  await page.mouse.move(5, 5);
+  await page.clock.fastForward(5_100);
+  await expect(host).toBeHidden();
+});
+
 test("leaving a changed form offers Save: a refused save stays on the page with the reason, Save saves and leaves", async ({ page }) => {
   const before = await adminApi(page, "GET", "/settings");
   const ask = page.getByRole("dialog", { name: "Save your changes before leaving?" });
