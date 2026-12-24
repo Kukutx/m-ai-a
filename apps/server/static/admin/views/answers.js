@@ -575,6 +575,15 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             if (!again) made = !existing;
             savedAnswer = saved;
             savedNow = { saved, sourceId };
+            // The person gave something more after the check: the texts as saved take the place of those shown, also when
+            // a later step fails.
+            const moreHidden = !!conversationId && maskedIn(saved.question) + maskedIn(saved.answer) > maskedIn(merged) + maskedIn(answer);
+            if (moreHidden) {
+              checked = [saved.question, saved.answer];
+              [f.question.value, f.answer.value] = checked.map(maskedText);
+              showMark();
+              showChecks();
+            }
             for (const { a, box } of useIn) {
               if (box.checked && !a.sourceIds.includes(sourceId)) {
                 // Added on the server, so changes others made to the assistant meanwhile stay.
@@ -587,14 +596,6 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
               caseIn = evalPick.value;
             }
             unfinished = null;
-            // The person gave something more after the check: the texts as saved take the place of those shown.
-            const moreHidden = !!conversationId && maskedIn(saved.question) + maskedIn(saved.answer) > maskedIn(merged) + maskedIn(answer);
-            if (moreHidden) {
-              checked = [saved.question, saved.answer];
-              [f.question.value, f.answer.value] = checked.map(maskedText);
-              showMark();
-              showChecks();
-            }
             savedForm?.();
             const at = clock(new Date(saved.updatedAt));
             if (saved.origin?.linked === false) {

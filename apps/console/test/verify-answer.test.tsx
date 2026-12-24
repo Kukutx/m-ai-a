@@ -507,6 +507,18 @@ describe("an answer written from a conversation", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("shows the texts as saved also when a later step fails", async () => {
+    server((n) => (n > 1 ? { texts: ["When is the desk open?", "Call +39 000 000 0000."], masked: [] } as Check : {}), { failing: { cases: true } });
+    dialog();
+    fireEvent.change(await screen.findByLabelText("Answer"), { target: { value: "Call +39 000 000 0000." } });
+    fireEvent.change(await screen.findByLabelText("Also add to a test set"), { target: { value: "e1" } });
+    save();
+    expect(await screen.findByText(/^The answer is saved, but it is not yet added/)).toBeTruthy();
+    expect(await value("Answer")).toBe("Call [phone number hidden].");
+    expect(screen.getByText("Personal data: phone number hidden. It stays hidden when saved.")).toBeTruthy();
+    expect(leave()).toBe("Close");
+  });
+
   it("goes on saying what an answer saved is not yet, until a save finishes it", async () => {
     const LEFT = "The answer is saved, but it is not yet added to the test set Basics. Save again to finish.";
     const { failing } = server(undefined, { failing: { cases: true } });

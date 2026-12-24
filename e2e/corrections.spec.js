@@ -144,6 +144,7 @@ test("the line on what is hidden follows the texts: another source's answer, and
   const word = unique();
   const conv = await visitorConversation(word, seed().widgetId);
   const source = await admin(page, "POST", "/sources", { name: `Corrected ${word}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  const suite = await admin(page, "POST", "/evals", { name: `Cases ${word}`, assistantId: conv.assistantId });
   const asked = question(word).replace("luca.verdi@example.com", "[email]");
   try {
     await admin(page, "PUT", `/sources/${source.id}/answers`, { question: asked, answer: "Dalle 9 alle 12." });
@@ -158,11 +159,35 @@ test("the line on what is hidden follows the texts: another source's answer, and
     await dialog.getByLabel("Save in").selectOption("");
     await expect(answer).toHaveValue("Chiamiamo [phone number hidden].");
     await expect(hidden).toHaveText("Personal data: e-mail hidden and phone number hidden. It stays hidden when saved.");
+    // The same line is not written again, or it would be read out at every letter.
+    await hidden.evaluate((el) => {
+      window.written = 0;
+      new MutationObserver((changes) => (window.written += changes.length)).observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    await answer.fill("Chiamiamo presto [phone number hidden].");
+    await answer.pressSequentially(" ok");
+    expect(await page.evaluate(() => window.written)).toBe(0);
     await asks.fill("Quando apre?");
     await expect(hidden).toHaveText("Personal data: phone number hidden. It stays hidden when saved.");
     await answer.fill("Dalle 9.");
     await expect(hidden).toBeHidden();
+
+    // Hidden only by the save, and the test set refuses: the texts are shown as saved all the same.
+    await page.route("**/without-visitor-data", (route) =>
+      route.fulfill({ json: { texts: route.request().postDataJSON().texts, masked: [], partial: false, unchecked: [], everyDetail: false } }),
+    );
+    allowConsoleError(page, /status of 503/);
+    await page.route("**/v1/admin/evals/*/cases", (route) => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "unavailable" } } }));
+    await dialog.getByLabel("Save in").selectOption({ label: source.name });
+    await dialog.getByLabel("Also add to a test set").selectOption({ label: suite.name });
+    await answer.fill("Codice fiscale RSSMRA80A00H501U.");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog.locator(".form-answer .notice.warn")).toHaveText(`The answer is saved, but it is not yet added to the test set ${suite.name}. Save again to finish.`);
+    await expect(answer).toHaveValue("Codice fiscale [tax ID hidden].");
+    await expect(hidden).toHaveText("Personal data: tax ID hidden. It stays hidden when saved.");
+    await expect(dialog.locator(".form-actions .btn:not([type=submit])")).toHaveText("Close");
   } finally {
+    await admin(page, "DELETE", `/evals/${suite.id}`);
     await admin(page, "DELETE", `/sources/${source.id}`);
     await conv.remove();
   }

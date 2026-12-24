@@ -354,6 +354,16 @@ export function VerifyAnswerDialog({
       savedNow = true;
       earlier.current = { saved, made: again ? again.made : !existing };
       setKept({ question, answer });
+      // The visitor gave something more after the check: the texts as saved take the place of those shown, also when a
+      // later step fails.
+      const moreHidden = conversationId ? maskedIn(saved.question) + maskedIn(saved.answer) > maskedIn(merged) + maskedIn(text) : false;
+      if (moreHidden) {
+        const now = { question: maskedText(t, saved.question), answer: maskedText(t, saved.answer) };
+        checked.current = { question: saved.question, answer: saved.answer };
+        setQuestion(now.question);
+        setTyped(now.answer);
+        setKept(now);
+      }
       for (const a of assistants.data ?? []) {
         const now = added.current.get(a.id) ?? a.sourceIds;
         if (now.includes(target) || !wanted[a.id]) continue;
@@ -383,15 +393,6 @@ export function VerifyAnswerDialog({
       setUnfinished([]);
       setSaving(false);
       const said = { at: new Date(saved.updatedAt).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }), source };
-      // The visitor gave something more after the check: the texts as saved take the place of those shown.
-      const moreHidden = conversationId ? maskedIn(saved.question) + maskedIn(saved.answer) > maskedIn(merged) + maskedIn(text) : false;
-      if (moreHidden) {
-        const now = { question: maskedText(t, saved.question), answer: maskedText(t, saved.answer) };
-        checked.current = { question: saved.question, answer: saved.answer };
-        setQuestion(now.question);
-        setTyped(now.answer);
-        setKept(now);
-      }
       // Saved, but not linked to the reply or the gap: the window stays, and Save sends the same answer again, which
       // links it.
       if (saved.origin?.linked === false) return setAfter({ kind: "unmarked", ...said });
