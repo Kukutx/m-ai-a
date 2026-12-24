@@ -67,7 +67,7 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
   const done = (s: SetupState) => s.steps.filter((x) => x.done).map((x) => x.id);
   const list = async (path: string) => {
     const { body } = await a.admin("GET", path);
-    return (Array.isArray(body) ? body : body.items) as { id: string; name: string; example?: true }[];
+    return (Array.isArray(body) ? body : body.items) as { id: string; name: string; example?: true; assistantId?: string }[];
   };
   const gallery = () => installDemoGallery({ ...a.s.ingest }, a.tenant, { allowedOrigins: [HOST], secretKey: "test-secret-key-0123456789abcdefghijkl", dailyTokenBudget: 300_000 });
   const items = async () => (await examplesOf(a.sql, a.tenant)).items.map((x) => `${x.kind} ${x.name}`).sort();
@@ -1009,15 +1009,31 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       expect(await found()).toEqual(others);
       await a.sql`DELETE FROM usage_ledger`;
       expect(await found()).toEqual(recorded);
-      // Where conversations are deleted by days, its first ones may be gone: whether it was used cannot be told.
-      const kept = recorded.filter((x) => x.startsWith("suite "));
-      expect(await found(30)).toEqual(kept);
+      // Where conversations are deleted by days, its first ones may be gone: whether it was used cannot be told. The
+      // example sites speak for organizations that do not exist: nobody's visitors were there.
+      expect(sites).toHaveLength(15);
+      expect(await found(30)).toEqual(others);
       expect(await found(400)).toEqual(recorded);
       await a.sql`UPDATE tenants SET retention_days = 90 WHERE id = ${a.tenant}`;
-      expect(await found(400)).toEqual(kept);
+      expect(await found(400)).toEqual(others);
       await a.sql`UPDATE tenants SET retention_days = 0 WHERE id = ${a.tenant}`;
       expect(await found(30)).toEqual(recorded);
-      expect(sites).toHaveLength(15);
+      // One of them asked something on a later day still kept, one given a name of theirs, one answering on a widget of theirs.
+      const [asked, named, answers] = sites.slice(1, 4);
+      await ledger(asked!.id, day(3));
+      await a.sql`UPDATE widgets SET name = 'Il nostro sito', updated_at = updated_at + interval '1 hour' WHERE id = ${named!.id}`;
+      const { body: own } = await a.admin("POST", "/widgets", { assistantId: answers!.assistantId, name: "Sito", allowedOrigins: ["https://www.example.org"] });
+      await a.sql`UPDATE widgets SET created_at = created_at - ${year}, updated_at = updated_at - ${year} WHERE id = ${own.widget.id}`;
+      await found(30);
+      const { ids } = await examplesOf(a.sql, a.tenant);
+      const marked = async ({ id }: { id: string }) => {
+        const [w] = await a.sql<{ ids: string[] }[]>`SELECT ARRAY[w.id, a.id] || a.source_ids AS ids FROM widgets w JOIN assistants a ON a.id = w.assistant_id WHERE w.id = ${id}`;
+        return w!.ids.map((x) => ids.has(x));
+      };
+      expect(await marked(asked!)).toEqual([false, false, false]);
+      expect(await marked(named!)).toEqual([false, false, false]);
+      expect(await marked(answers!)).toEqual([true, false, false]);
+      expect(await marked(sites[5]!)).toEqual([true, true, true]);
     }, 180_000);
 
     it("a description somebody gave to the first source makes it theirs", async () => {

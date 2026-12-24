@@ -90,15 +90,16 @@ interface State {
   reads: string[];
   /** A widget strangers use, the assistant that answers there, a source it reads. */
   used: boolean;
-  /** A widget's first day of use of those still kept. */
+  /** A widget's first day of use of those still kept, where asked for. */
   day: string | null;
 }
 
 /**
  * Each item with its state now. Pausing a widget and running a suite change nothing of theirs; a widget's new identity
- * secret does, which its revision does not count, hence the time of its last save.
+ * secret does, which its revision does not count, hence the time of its last save. `day` reads every conversation of a
+ * widget: not for a list a person opens.
  */
-const stateSql = (sql: Tx, tenantId: string, ids: string[]) => sql<State[]>`
+const stateSql = (sql: Tx, tenantId: string, ids: string[], { day = false } = {}) => sql<State[]>`
   SELECT 'source' AS kind, s.id, s.name, s.revision::text AS at,
     (SELECT count(*) || ' ' || CASE WHEN count(*) > ${MOST_PAGES} THEN 'more' ELSE md5(coalesce(string_agg(d.external_id || ' ' || d.content_hash, ',' ORDER BY d.external_id COLLATE "C"), '')) END
      FROM (SELECT external_id, content_hash FROM documents WHERE source_id = s.id LIMIT ${MOST_PAGES + 1}) d) AS docs,
@@ -111,7 +112,7 @@ const stateSql = (sql: Tx, tenantId: string, ids: string[]) => sql<State[]>`
     EXISTS (SELECT 1 FROM widgets w WHERE w.tenant_id = a.tenant_id AND w.assistant_id = a.id AND ${inUse(sql)}), NULL
   FROM assistants a WHERE a.tenant_id = ${tenantId} AND a.id = ANY(${ids})
   UNION ALL
-  SELECT 'widget', w.id, w.name, w.revision::text || ' ' || extract(epoch FROM w.updated_at)::text, NULL, '{}'::text[], ${inUse(sql)}, (SELECT min(x.day) FROM (${daysOfUse(sql)}) x)
+  SELECT 'widget', w.id, w.name, w.revision::text || ' ' || extract(epoch FROM w.updated_at)::text, NULL, '{}'::text[], ${inUse(sql)}, ${day ? sql`(SELECT min(x.day) FROM (${daysOfUse(sql)}) x)` : sql`NULL`}
   FROM widgets w WHERE w.tenant_id = ${tenantId} AND w.id = ANY(${ids})
   UNION ALL
   SELECT 'suite', e.id, e.name, extract(epoch FROM e.updated_at)::text || ' '
@@ -201,7 +202,7 @@ export async function noteUse(sql: Sql, widgetId?: string): Promise<void> {
   const stored = await read(sql);
   const open = Object.keys(stored?.items ?? {}).filter((id) => stored!.used[id] !== true);
   if (!stored?.tenantId || !open.length || (widgetId && !open.includes(widgetId))) return;
-  const now = await stateSql(sql, stored.tenantId, open);
+  const now = await stateSql(sql, stored.tenantId, open, { day: true });
   const theirs = Object.fromEntries(now.filter((x) => x.used).map((x) => [x.id, true]));
   const days = Object.fromEntries(now.filter((x) => !x.used && x.day && !stored.used[x.id]).map((x) => [x.id, x.day]));
   if (!Object.keys({ ...theirs, ...days }).length) return;

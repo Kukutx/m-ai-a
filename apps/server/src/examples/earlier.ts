@@ -32,24 +32,25 @@ export async function markEarlierExamples(sql: Sql, defaultDays = 0): Promise<vo
   await sql.begin("isolation level repeatable read", async (tx) => {
     const [tenant] = await tx<{ id: string }[]>`SELECT id FROM tenants WHERE kind = 'customer' ORDER BY created_at, id LIMIT 1`;
     if (!tenant || (await examplesRecorded(tx))) return;
-    const found = [...(await firstSetup(tx, tenant.id)), ...(await exampleSites(tx, tenant.id))];
-    const used = await perhapsUsed(tx, tenant.id, defaultDays);
-    await markExamples(tx, tenant.id, found.filter((id) => !used.has(id)));
+    const sites = await exampleSites(tx, tenant.id);
+    const used = await perhapsUsed(tx, tenant.id, defaultDays, sites);
+    await markExamples(tx, tenant.id, [...(await firstSetup(tx, tenant.id)), ...sites].filter((id) => !used.has(id)));
   });
 }
 
 /**
  * The widgets strangers may have used, with the assistant that answers there and the sources it reads: something was asked
  * on a later day than the one the widget was made on, or a conversation went to a person; and those older than the days
- * conversations are kept, as what showed it may be gone.
+ * conversations are kept, as what showed it may be gone. Not the example sites (`sites`) for their age alone: as the
+ * installer left them they speak for organizations that do not exist, so what was asked there and is gone were tries.
  */
-async function perhapsUsed(tx: Tx, tenantId: string, defaultDays: number): Promise<ReadonlySet<string>> {
+async function perhapsUsed(tx: Tx, tenantId: string, defaultDays: number, sites: string[]): Promise<ReadonlySet<string>> {
   const rows = await tx<{ ids: string[] }[]>`
     SELECT ARRAY[w.id, a.id] || a.source_ids AS ids
     FROM widgets w JOIN tenants t ON t.id = w.tenant_id JOIN assistants a ON a.id = w.assistant_id
     WHERE w.tenant_id = ${tenantId} AND (${inUse(tx)}
       OR EXISTS (SELECT 1 FROM (${daysOfUse(tx)}) x WHERE x.day > to_char(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))
-      OR (coalesce(t.retention_days, ${defaultDays}) > 0 AND w.created_at < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays}))))`;
+      OR (NOT w.id = ANY(${sites}::text[]) AND coalesce(t.retention_days, ${defaultDays}) > 0 AND w.created_at < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays}))))`;
   return new Set(rows.flatMap((r) => r.ids));
 }
 
