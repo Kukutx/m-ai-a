@@ -89,6 +89,50 @@ for (const [width, height] of [
   });
 }
 
+test("a menu closed by a press on the page, or by its scroll, gives its button the focus and moves nothing: the words selected stay selected, the page where it was taken", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await signIn(page);
+  await go(page, "conversations");
+  await page.evaluate(() => {
+    const words = document.createElement("p");
+    words.id = "words";
+    words.textContent = "Some words to select";
+    words.style.cssText = "position:fixed;left:400px;bottom:20px;margin:0";
+    const tall = document.createElement("div");
+    tall.style.height = "3000px";
+    document.querySelector("main").append(words, tall);
+  });
+  const [button, menu] = [page.getByRole("button", { name: "Export", exact: true }), page.locator(".row-menu:popover-open")];
+  const opened = async () => {
+    await button.click();
+    await expect(menu).toBeVisible();
+  };
+  await opened();
+  const { x, y, width, height } = await page.locator("#words").evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().toJSON();
+  });
+  await page.mouse.move(x + 1, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width + 20, y + height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
+  expect(await page.evaluate(() => getSelection().toString())).toBe("Some words to select");
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  for (const scroll of [() => page.mouse.wheel(0, 900), () => page.evaluate(() => scrollTo(0, 900))]) {
+    await opened();
+    await page.mouse.move(900, 600);
+    await scroll();
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(900);
+    await page.evaluate(() => scrollTo(0, 0));
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  }
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

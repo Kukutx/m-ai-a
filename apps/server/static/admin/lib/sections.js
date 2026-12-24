@@ -167,8 +167,9 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
   }
   const el = h("div", { class: `sf${aside ? " with-aside" : ""}` }, side, main, drawer);
 
-  // On a phone the list opens from the button in a panel over the form (a popover: a tap elsewhere or Escape closes it
-  // and the focus goes back to the button), as the Inbox's views. A choice in it closes it. The same limit as admin.css.
+  // On a phone the list opens from the button in a panel over the form (a popover: Escape closes it with the focus back on
+  // the button, a tap elsewhere with the focus where it was made: in the form). A choice in it closes it. The same limit as
+  // admin.css.
   const phone = matchMedia("(max-width:760px)");
   const placeList = () => {
     const at = document.activeElement;
