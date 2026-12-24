@@ -207,6 +207,13 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
+    // Just beside its edge, on each side, it is still the menu.
+    const beside = await menu.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      return [[x, r.top - 1], [x, r.bottom + 1], [r.left - 1, y], [r.right + 1, y]].map(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+    });
+    expect(beside).toEqual([true, true, true, true]);
     // The card's corner, far from its title.
     const box = await card(page).boundingBox();
     await card(page).click({ position: { x: box.width - 12, y: box.height - 8 } });
@@ -342,7 +349,7 @@ for (const size of [LAPTOP, { width: 1280, height: 800 }])
     await expect(page.locator('[data-slot="sidebar-container"]').locator("[data-slot=update-button], [data-update]")).toHaveCount(0);
     await expect(page.getByRole("status").filter({ hasText: "An updated version of the console is available." })).toHaveCount(1);
     expect(await account(page).evaluate((el) => el.textContent)).toBe(`${name} ·\u00a0New version`);
-    await expect(account(page)).toHaveAccessibleName(/· New version$/);
+    await expect(account(page)).toHaveAccessibleName(/·\sNew version$/);
     await account(page).hover();
     await expect(page.getByRole("tooltip")).toContainText(/New version$/);
     expect((await new AxeBuilder({ page }).include('[data-slot="sidebar-footer"]').analyze()).violations).toEqual([]);
@@ -438,7 +445,7 @@ test("away and a newer version show on the folded account's picture together, on
   // At the picture's upper end corner.
   expect(mark.y).toBeLessThan(picture.y);
   expect(mark.x + mark.width).toBeGreaterThan(picture.x + picture.width);
-  await expect(account(page)).toHaveAccessibleName(/Away.*· New version$/);
+  await expect(account(page)).toHaveAccessibleName(/Away.*·\sNew version$/);
 });
 
 test("a newer version's row gives way to the icon in a window that gets lower, and comes back with the room", async ({ page }) => {

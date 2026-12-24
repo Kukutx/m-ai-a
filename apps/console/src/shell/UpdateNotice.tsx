@@ -246,7 +246,10 @@ export function UpdateItem() {
       >
         <RefreshCw className="text-primary" aria-hidden="true" />
         {there}
-        <span className="ms-auto text-muted-foreground">{t("Reload")}</span>
+        {/* The name has it, after the sentence. */}
+        <span aria-hidden="true" className="ms-auto text-muted-foreground">
+          {t("Reload")}
+        </span>
       </DropdownMenuItem>
     </>
   );
