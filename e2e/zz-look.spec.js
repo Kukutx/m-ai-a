@@ -1,6 +1,6 @@
 // The Help panel of the classic console looked at by eye, as five people who never read the guide. Not a test: every step is tried and told.
 import AxeBuilder from "@axe-core/playwright";
-import { expect, openCategoryIn, signInAs, test } from "./helpers.js";
+import { expect, signInAs, test } from "./helpers.js";
 import { add, api, clock, fill, film, FRAME, log, made, names, NO_FRAME, readable, said, shot, watch } from "./zz-look-kit.js";
 
 test.describe.configure({ mode: "default" });
@@ -44,6 +44,11 @@ const win = (page) => page.evaluate(() => {
   return { dialog: R(d), steps: st ? { box: R(st), open: st.open, scrolls: tx ? tx.scrollHeight - tx.clientHeight : null, says: st.innerText.replace(/\n+/g, " | ") } : null, field: R(f), fieldSeen: seen(f), last: `${foot?.innerText} ${R(foot)}`, lastSeen: seen(foot), body: (() => { const b = d.querySelector(".dlg-body"); return b ? { box: R(b), scrolls: b.scrollHeight - b.clientHeight } : null; })() };
 });
 const WINDOWS = [["modifica", "widgets", "Come cambio i colori della chat?", "Modifica"], ["invita", "team", "Come aggiungo un collega?", "Invita"], ["fonte", "knowledge", "Come aggiungo un sito web?", "Aggiungi una fonte"], ["assistente", "assistants", "Come cambio il tono dell'assistente?", "Modifica"], ["ufficio", "teams", "Come creo un ufficio?", "Nuovo ufficio"], ["incorpora", "widgets", "Come metto la chat sul sito?", "Incorpora"]];
+
+async function openCategoryIn(dialog, name) {
+  await showCategories(dialog);
+  await dialog.locator(".sf-nav").getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+}
 
 for (const [size, o] of [["1366", { w: 1366, h: 768 }], ["390", { w: 390, h: 844, dsf: 2, font: 20, touch: true }], ["360", { w: 360, h: 640, dsf: 2, font: 20, touch: true }]]) test(`colour to the end, ${size}`, async ({ browser, baseURL, request }) => {
   await frame(request, false); const page = await desk(browser, baseURL, o); const dlg = page.locator("dialog[open]");
