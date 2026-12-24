@@ -65,8 +65,8 @@ headers() {
   local where=$1 base=$2 status=$3 accept answer header
   for accept in "$PERSON" application/json; do
     answer=$(curl -sS -m 60 -i -H "Accept: $accept" "$base/x" | tr -d '\r') || true
-    for header in "HTTP/1.1 $status" 'Cache-Control: no-store' 'X-Robots-Tag: noindex' 'Access-Control-Allow-Origin: *'; do
-      [ "$accept" = "$PERSON" ] && [ "${header%%:*}" = Access-Control-Allow-Origin ] && continue
+    for header in "HTTP/1.1 $status" 'Cache-Control: no-store' 'X-Robots-Tag: noindex' 'Access-Control-Allow-Origin: *' 'Access-Control-Expose-Headers: Retry-After'; do
+      [ "$accept" = "$PERSON" ] && [ "${header#Access-Control-}" != "$header" ] && continue
       if grep -qiF "$header" <<<"$answer"; then echo "ok: $where off, ${accept%%,*}: $header"; else echo "::error::$where off, ${accept%%,*}: no $header"; echo 1 >> "$work/failed"; fi
     done
   done
