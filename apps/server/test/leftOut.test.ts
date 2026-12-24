@@ -1138,6 +1138,14 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     const visible = await later();
     expect(await states(visible), "by support").toEqual(["used"]);
     await drops({ seen, ...visible });
+    // While no other source has the page, leaving it out again makes the mark itself reach further.
+    const only = await create("Sola", "url", "/a");
+    await give(museo, only);
+    await call(museum, "POST", `/sources/${only}/left-out`, { externalId: at("/a") });
+    await call(every, "POST", `/sources/${only}/left-out`, { externalId: at("/a") });
+    const next = await later();
+    expect(await states(next), "left out again by who works everywhere").toEqual(all(next));
+    await drops({ only, ...next });
   });
 
   it("keeps a page used again in use, whatever other sources leave out, until somebody leaves it out anew", async () => {
