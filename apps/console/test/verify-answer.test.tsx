@@ -44,6 +44,9 @@ function show(ui: React.ReactNode) {
   );
 }
 
+/** What the button beside Save says: the window's own × is always «Close». */
+const leave = () => screen.getAllByRole("button", { name: /^(Close|Cancel)$/ }).find((b) => b.dataset["variant"] === "outline")!.textContent;
+
 const ANSWERS = "/v1/admin/sources/src_1/answers";
 const stored = (revision: number, question: string) => ({ id: "ans_1", sourceId: "src_1", question, answer: "Mornings.", revision, documentId: "doc_1" });
 
@@ -283,6 +286,30 @@ describe("what an answer is written for", () => {
     expect(cases).toHaveLength(1);
   });
 
+  it("offers to close what is saved, also when saving it again fails, and to cancel what was typed since", async () => {
+    server([{ linked: false }]);
+    const served = api.getMockImplementation()!;
+    let tries = 0;
+    api.mockImplementation(async (path: string, opts: { method?: string } = {}) => {
+      if (opts.method === "PUT" && ++tries > 1) throw new ApiError(503, "unavailable", "unavailable", {}, "unavailable");
+      return served(path, opts);
+    });
+    show(<VerifyAnswerDialog question={QUESTION} answer="From nine." assistantId="a1" origin={{ messageId: "m1" }} onClose={noop} />);
+    const answer = await screen.findByLabelText("Answer");
+    expect(leave()).toBe("Cancel");
+    save();
+    await screen.findByText(/could not be marked as written for this question/);
+    expect(leave()).toBe("Close");
+    fireEvent.change(answer, { target: { value: "From ten." } });
+    expect(leave()).toBe("Cancel");
+    fireEvent.change(answer, { target: { value: "From nine." } });
+    expect(leave()).toBe("Close");
+    save();
+    await waitFor(() => expect(tries).toBe(2));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(leave()).toBe("Close");
+  });
+
   it("tells a role that cannot see the assistants when the reply's does not read the answer, before it closes", async () => {
     can.mockImplementation((perm) => perm !== "config:write");
     server([{ linked: true, corrected: false }]);
@@ -474,6 +501,8 @@ describe("an answer written from a conversation", () => {
     save();
     expect(await screen.findByText(/^Verified answer saved at .+ with more personal data hidden: these are the texts as saved\.$/)).toBeTruthy();
     expect(await value("Answer")).toBe("Call [phone number hidden].");
+    // No check had found it: named all the same.
+    expect(screen.getByText("Personal data: phone number hidden. It stays hidden when saved.")).toBeTruthy();
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -496,6 +525,7 @@ describe("an answer written from a conversation", () => {
     save();
     expect(await screen.findByText(new RegExp(NOT_SAVED))).toBeTruthy();
     expect(screen.getByText(LEFT)).toBeTruthy();
+    expect(leave()).toBe("Cancel");
     fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Mornings." } });
     fireEvent.click(screen.getAllByRole("button", { name: "Close" }).find((b) => b.dataset["variant"] === "outline")!);
     await waitFor(() => expect(onClose).toHaveBeenCalled());

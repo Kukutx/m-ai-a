@@ -56,6 +56,7 @@ const FORM = "verify";
 const NEW = "";
 /** The server's marker of each kind of personal data, which maskedText puts in words. */
 const MARKER: Record<PiiKind, string> = { email: "[email]", taxId: "[tax id]", iban: "[iban]", vat: "[vat]", card: "[card]", phone: "[phone]" };
+const KINDS = Object.keys(MARKER) as PiiKind[];
 /** What of a conversation could not be checked for personal data. */
 const NOT_CHECKED = {
   long: msg("part of the conversation, which is too long"),
@@ -166,8 +167,8 @@ export function VerifyAnswerDialog({
   const filled = shown?.answer ?? start.answer;
   const [typed, setTyped] = React.useState<string | null>(null);
   const answer = typed ?? filled;
-  /** The kinds hidden in the texts as they are now: a detail hidden earlier may have been taken out since. */
-  const hidden = [...new Set(checks.flatMap((c) => c.masked))].filter((k) => `${question}\n${answer}`.includes(maskedText(t, MARKER[k])));
+  /** The kinds hidden in the texts as they are now, whichever check or save hid them: a detail hidden earlier may have been taken out since. */
+  const hidden = conversationId ? KINDS.filter((k) => `${question}\n${answer}`.includes(maskedText(t, MARKER[k]))) : [];
   /**
    * The answers whose text this window showed, or that the person agreed to replace, each with the revision it had then:
    * a save goes over no other, and one saved since by someone else is refused (409 `changed`).
@@ -633,7 +634,7 @@ export function VerifyAnswerDialog({
           ) : (
             <DialogFooter>
               <Button variant="outline" disabled={saving} onClick={() => guard.leave(close)}>
-                {after || unfinished.length ? t("Close") : t("Cancel")}
+                {kept && !dirty ? t("Close") : t("Cancel")}
               </Button>
               <Button type="submit" form="verify-form" disabled={saving || loading || sources.isError || opened.isError}>
                 {saving ? <Spinner aria-hidden="true" /> : null}

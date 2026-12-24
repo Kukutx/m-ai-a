@@ -55,6 +55,14 @@ for (const [name, size] of [["a laptop", { width: 1366, height: 900 }], ["a phon
       await page.route("**/v1/admin/evals/*/cases", (route) => (refused ? route.fallback() : ((refused = true), route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "unavailable" } } }))));
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText(`The answer is saved, but it is not yet added to the test set ${suite.name}. Save again to finish.`)).toBeInViewport();
+      // Saved: nothing to cancel, until something is changed again.
+      const cancel = dialog.getByRole("button", { name: "Cancel" });
+      await expect(cancel).toHaveCount(0);
+      const kept = await answer.inputValue();
+      await answer.fill("Dalle 9 alle 12.");
+      await expect(cancel).toBeVisible();
+      await answer.fill(kept);
+      await expect(cancel).toHaveCount(0);
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog).toBeHidden();
 
@@ -69,6 +77,35 @@ for (const [name, size] of [["a laptop", { width: 1366, height: 900 }], ["a phon
       await conv.remove();
     }
   });
+
+test("the line on what is hidden follows the texts, and names what only the save hid", async ({ page }) => {
+  const word = unique();
+  const conv = await visitorConversation(word, seed(preview.state).widgetId, preview.database);
+  const source = await admin(page, "POST", "/sources", { name: `Corrected ${word}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  try {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    const dialog = await correct(page, word);
+    const answer = dialog.getByRole("textbox", { name: "Answer" });
+    await dialog.getByRole("combobox", { name: "Save in" }).selectOption(source.id);
+    await dialog.getByRole("textbox", { name: "Question" }).fill(`Quando apre l'anagrafe ${word}?`);
+    await expect(dialog.getByText("Personal data: e-mail hidden. It stays hidden when saved.")).toBeVisible();
+    await answer.fill("Dalle 9 alle 12.");
+    await expect(dialog.getByText(/^Personal data:/)).toHaveCount(0);
+    // As if the visitor gave it between the check and the save.
+    await page.route("**/without-visitor-data", (route) =>
+      route.fulfill({ json: { texts: route.request().postDataJSON().texts, masked: [], partial: false, unchecked: [], everyDetail: false } }),
+    );
+    await answer.fill("Codice fiscale RSSMRA80A00H501U.");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog.getByText(/with more personal data hidden: these are the texts as saved\.$/)).toBeVisible();
+    await expect(answer).toHaveValue("Codice fiscale [tax ID hidden].");
+    await expect(dialog.getByText("Personal data: tax ID hidden. It stays hidden when saved.")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+  } finally {
+    await admin(page, "DELETE", `/sources/${source.id}`);
+    await conv.remove();
+  }
+});
 
 test("a conversation too long, with a picture and an action's result, says what was not checked", async ({ page }) => {
   const word = unique();

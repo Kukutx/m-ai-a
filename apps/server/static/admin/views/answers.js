@@ -428,6 +428,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     shown = findIn(lists.get(pick.value) ?? [], f.question.value) ?? null;
     if (shown && !seen.has(shown.id)) seen.set(shown.id, { revision: shown.revision });
     if (f.answer.value === filled) f.answer.value = filled = shown?.answer ?? answer;
+    showChecks();
   });
   const syncUse = () => {
     for (const { a, box, reason, hint } of useIn) {
@@ -449,16 +450,20 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   const uncheckedLine = h("div");
   /** The answer whose question lines a stopped save put in the field with those typed, joined once; `asked`: the first of these, as shown there. */
   let joined = null;
-  const showChecks = (stopped = false) => {
-    // What the texts hold now: a detail hidden earlier may have been taken out since.
+  /** A save stopped to show what it would hide. */
+  let stopped = false;
+  const showChecks = () => {
+    // What the texts hold now, whichever check or save hid it: a detail hidden earlier may have been taken out since.
     const texts = `${f.question.value}\n${f.answer.value}`;
-    const kinds = [...new Set(checks.flatMap((c) => c.masked))].filter((k) => texts.includes(maskedText(MARKER[k])));
-    hiddenLine.textContent = [
+    const kinds = Object.keys(MARKER).filter((k) => texts.includes(maskedText(MARKER[k])));
+    const line = [
       kinds.length ? tx("Personal data: {0}. It stays hidden when saved.", listed(kinds.map((k) => maskedText(MARKER[k]).slice(1, -1)))) : "",
       checks.at(-1)?.everyDetail ? tx("Too many to compare: check what is hidden and the numbers left.") : "",
       stopped ? tx("Not saved yet: check the texts, then save.") : "",
     ].filter(Boolean).join(LANG.startsWith("zh") ? "" : " ");
-    hiddenLine.hidden = !hiddenLine.textContent;
+    // Written only when it changes: it is read out.
+    if (hiddenLine.textContent !== line) hiddenLine.textContent = line;
+    hiddenLine.hidden = !line;
     const left = [
       checks.some((c) => c.partial) ? tx("part of the conversation, which is too long") : "",
       checks.some((c) => c.unchecked.includes("images")) ? tx("the pictures sent") : "",
@@ -468,6 +473,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     uncheckedLine.hidden = !left.length;
   };
   showChecks();
+  for (const text of [f.question, f.answer]) text.addEventListener("input", showChecks);
   /** Saved, but a later step failed: the answer, until a save finishes it; closed as it is, the page still learns of it. */
   let unfinished = null;
   /** What is not done yet of an answer saved, in words. */
@@ -533,12 +539,14 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
                 [f.question.value, f.answer.value] = now.texts.map(maskedText);
                 showMark();
                 msg.replaceChildren(...notDone(unfinished));
-                showChecks(true);
+                stopped = true;
+                showChecks();
                 hiddenLine.focus();
                 hiddenLine.scrollIntoView({ block: "center" });
                 return;
               }
             }
+            stopped = false;
             showChecks();
             if (!pick.value) {
               // Selected at once, so trying again after a later step failed reuses it.
@@ -621,6 +629,8 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
           } catch (err) {
             const left = notDone(savedNow ?? unfinished);
             if (left.length) unfinished = savedNow ?? unfinished;
+            // The answer is saved: only what is changed from now on is not.
+            if (savedNow) savedForm?.();
             msg.replaceChildren(
               ...left,
               errorNotice(err, dlg.querySelector("form")),
