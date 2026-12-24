@@ -867,6 +867,20 @@ describe("forms", () => {
     expect(main(form(500))).toBe(words(500));
   });
 
+  it("reads a page of little text inside one form, when nobody fills the form in or sends it", () => {
+    const notice = `<h1>Avviso</h1><p>Lo sportello resta chiuso il 24 dicembre. Riapre il 7 gennaio alle 9.</p>`;
+    const text = "# Avviso\n\nLo sportello resta chiuso il 24 dicembre. Riapre il 7 gennaio alle 9.";
+    const page = (rest: string, main = false) => {
+      const form = `<form method="post" action="./pagina"><input type="hidden" name="stato" value="c3RhdG8"><header>Comune di Esempio <input name="q"><button>Cerca</button></header>${notice}${rest}</form>`;
+      return read(`<!doctype html><html><body>${main ? `<main>${form}</main>` : form}</body></html>`);
+    };
+    for (const main of [false, true]) expect(page("", main)).toBe(text);
+    // A search box, a sign-in or a rating in a form of its own is not the page's; a button that prints sends nothing.
+    for (const rest of [`<form action="/accedi"><label>Nome</label><input name="u"><button>Entra</button></form>`, `<div role="form"><input type="radio" name="voto">Utile</div>`, `<button type="button">Stampa</button><input type="reset" value="Annulla">`]) expect(page(rest), rest).toBe(text);
+    // One field to fill in, or a button that sends it, and the form is a control.
+    for (const rest of [`<input name="u">`, `<div role="textbox"></div>`, `<button>Invia</button>`, `<button type="submit">Invia</button>`, `<input type="submit" value="Invia">`, `<input type="image" alt="Invia">`]) expect(page(rest), rest).toBe("");
+  });
+
   it("leaves out a form the page marks as a search, whatever it holds", () => {
     expect(read(inOneForm(tari, { open: `<form role="search" id="pagina">` }))).toBe("Vai al contenuto");
   });
