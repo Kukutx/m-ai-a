@@ -27,11 +27,12 @@ describe.skipIf(!DB)("the hourly rounds (postgres)", () => {
     await sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind) VALUES ('cnv_r', ${tenantId}, 'ast_r', 'wgt_r', 'anon', 'anonymous')`;
     await sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status) VALUES ('msg_r', ${tenantId}, 'cnv_r', 'user', 'Hi', 'complete')`;
     /** A run that ended two hours ago with one piece of streamed text and an answer it left. */
-    const ended = async (id: string) => {
-      await sql`INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, finished_at) VALUES (${id}, ${tenantId}, 'cnv_r', 'wgt_r', 'msg_r', 'cancelled', 'standard', 1, now() - interval '2 hours')`;
-      await sql`INSERT INTO run_events (run_id, seq, type, data) VALUES (${id}, 1, 'message.delta', '{}')`;
-      await sql`INSERT INTO run_inputs (run_id, call_id, data) VALUES (${id}, 'call_1', '{"output":"x"}')`;
-    };
+    const ended = (id: string) =>
+      sql.begin(async (tx) => {
+        await tx`INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, finished_at) VALUES (${id}, ${tenantId}, 'cnv_r', 'wgt_r', 'msg_r', 'cancelled', 'standard', 1, now() - interval '2 hours')`;
+        await tx`INSERT INTO run_events (run_id, seq, type, data) VALUES (${id}, 1, 'message.delta', '{}')`;
+        await tx`INSERT INTO run_inputs (run_id, call_id, data) VALUES (${id}, 'call_1', '{"output":"x"}')`;
+      });
     const left = async (id: string) => (await sql<{ answer: unknown; pieces: number }[]>`SELECT (SELECT data FROM run_inputs WHERE run_id = ${id}) AS answer, (SELECT count(*)::int FROM run_events WHERE run_id = ${id}) AS pieces`)[0]!;
     await ended("run_first");
 
