@@ -203,8 +203,9 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
       : t("Nothing needs a person right now.");
   return (
     <div className="flex flex-col items-start gap-3">
-      <div className="flex flex-col gap-1.5">
-        <h2 className="font-heading text-2xl font-bold text-heading">{greeting}</h2>
+      {/* Its words are never wider than the page: with text at 200 % on a small phone one of them would make it scroll sideways. */}
+      <div className="flex min-w-0 flex-col gap-1.5 wrap-anywhere">
+        <h2 className="font-heading text-2xl font-bold text-heading narrow-bar:text-xl">{greeting}</h2>
         <p className="max-w-prose text-foreground">{sentences(lang, period, share, now)}</p>
       </div>
       {waiting ? (

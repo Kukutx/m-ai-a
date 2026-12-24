@@ -84,7 +84,8 @@
 }
 
 /* narrow-bar: a screen too narrow for the provider's bar with its logo (a phone with text at 200 %): the words beside it
-   would be cut. In rem, which a media query reads at the person's text size. PlatformLayout.tsx. */
+   would be cut, and the Overview's greeting is a step smaller. In rem, which a media query reads at the person's text size.
+   PlatformLayout.tsx, OverviewPage.tsx. */
 @custom-variant narrow-bar (@media (width < 14.5rem));
 
 /* icon-by-title: a phone wide enough for a page's title and an icon beside it. Narrower (a phone with text at 150 %) the

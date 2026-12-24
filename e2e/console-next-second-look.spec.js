@@ -196,6 +196,12 @@ test.describe("on a phone", () => {
           return { one: Math.abs(support.getBoundingClientRect().top - ends.getBoundingClientRect().top) < 2, seen: at >= el.getBoundingClientRect().left || getComputedStyle(el).overflowX === "visible" };
         });
         expect(dot.seen).toBe(dot.one);
+        // And nothing under the line makes the page scroll sideways: what does is named.
+        expect(await page.evaluate(() => {
+          const wide = document.documentElement.clientWidth;
+          if (document.documentElement.scrollWidth <= wide) return [];
+          return [...document.querySelectorAll("main *")].filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > wide + 0.5).map((el) => `${el.tagName} ${el.textContent.slice(0, 40)}`);
+        })).toEqual([]);
       });
 
   test("a newer version: an icon in the bar, a panel with the two choices, and nothing already there moves", async ({ page }) => {
