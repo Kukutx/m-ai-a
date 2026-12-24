@@ -183,7 +183,7 @@ it("says one value where people look for it: a figure with its name, else the da
   expect(said(unread!)).toBe("Site");
   // Beside a state that says what the moment is of («Up to date 20 Jan»), without the column's name; the whole moment, with it, among the values (data-bare).
   const bare = await draw(["Name", "Status", "Updated", ""], tr(td("Name", ui.h("strong", { text: "Site" })), td("Status", badge("ok", "up to date")), ui.h("td", { "data-label": "Updated", "data-bare": "" }, ui.shortWhen(PAST)), actions(button("Edit"))));
-  const kept = bare.querySelector("tbody tr")!;
+  const kept = bare.querySelector<HTMLTableRowElement>("tbody tr")!;
   expect(said(kept)).toBe(`Site up to date ${kept.querySelector(".when-short")!.textContent}`);
   expect(closed(kept)).toContain("Updated");
 
