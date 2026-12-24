@@ -34,14 +34,10 @@ const tell = async (page, q, ms) => { log(`   «${q}» ${ms} ms -> ${await said(
 // The rail icons, where each stands.
 const icons = (page) => page.evaluate(() => [...document.querySelectorAll(".side .nav-item .icon")].filter((x) => x.checkVisibility()).map((x) => Math.round(x.getBoundingClientRect().y)));
 const at = (page, q) => page.evaluate((s) => { const el = [...document.querySelectorAll(s)].find((x) => x.checkVisibility()); const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, scroll: scrollY, inner: innerHeight }; }, q);
-/** The cure looked at: the windows keep to the page's room while Help is open. */
-const beside = (page) => page.evaluate(() => { const x = Math.round(document.querySelector("#help-panel").getBoundingClientRect().right); const s = document.createElement("style"); s.id = "mock"; s.textContent = `dialog[open]{left:${x}px;max-width:calc(100vw - ${x + 32}px)}dialog::backdrop{left:${x}px}`; document.head.append(s); return x; });
-const lift = (page) => page.evaluate(() => document.getElementById("mock")?.remove());
-
 test("a press where the button is, with a real mouse", async ({ browser, baseURL, request }) => {
   for (const framed of [true, false]) {
     await frame(request, framed); const page = await desk(browser, baseURL, { w: 1526, h: 790, dsf: 1.25 }); const f = framed ? "-cornice" : "";
-    for (const view of ["settings", "knowledge", "inbox"]) {
+    for (const view of ["inbox"]) {
       await go(page, view); const b = await at(page, ".side .help-open"); log("  ", view, framed ? "with the frame" : "", "the button", b, "whole in the window:", b.y + b.h <= b.inner);
       const [x, y] = [b.x + 45, Math.min(b.y + b.h / 2, b.inner - 3)]; await page.mouse.move(x, y); const seen = await watch(page); await page.mouse.click(x, y); await page.waitForTimeout(700); await seen(); log("   scrolled by", (await at(page, ".help-panel")).scroll - b.scroll); await shot(page, `m-${view}${f}-1`);
       const under = await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y)?.closest("button,a,textarea,[role=separator],.help-panel,.side"); return e ? `${e.tagName} ${e.getAttribute("aria-label") ?? e.textContent.trim().slice(0, 30)}` : "nothing"; }, [x, y]);
@@ -53,16 +49,6 @@ test("a press where the button is, with a real mouse", async ({ browser, baseURL
     }
     await page.context().close();
   }
-});
-
-for (const [size, o] of [["1526", { w: 1526, h: 790, dsf: 1.25 }], ["1366", { w: 1366, h: 768 }], ["1024", { w: 1024, h: 768 }]]) test(`windows beside the panel, looked at, ${size}`, async ({ browser, baseURL, request }) => {
-  await frame(request, false); const page = await desk(browser, baseURL, o);
-  for (const [n, view, q, press] of [["modifica", "widgets", "Come cambio i colori della chat?", "Modifica"], ["invita", "team", "Come aggiungo un collega?", "Invita"], ["fonte", "knowledge", "Come aggiungo un sito web?", "Aggiungi una fonte"]]) {
-    await go(page, view); await openHelp(page); await ask(page, q);
-    await tryIt(press, async () => { await page.locator("section.page:not(.pending)").getByRole("button", { name: press, exact: true }).first().click(); await page.waitForTimeout(1000); if (n === "modifica") { await page.locator("dialog[open]").getByText("Aspetto", { exact: true }).first().click(); await page.waitForTimeout(500); } await shot(page, `w-${size}-${n}-ora`); log("  ", press, "from", await beside(page)); await page.waitForTimeout(500); await shot(page, `w-${size}-${n}-accanto`); log("   ", await readable(page)); await lift(page); });
-    await page.keyboard.press("Escape"); await page.waitForTimeout(500);
-  }
-  await page.context().close();
 });
 
 test("the icons that stay where they are, looked at", async ({ browser, baseURL, request }) => {

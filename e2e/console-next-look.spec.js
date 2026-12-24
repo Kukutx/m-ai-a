@@ -22,8 +22,5 @@ const tryIt = async (what, fn) => { try { return await fn(); } catch (e) { log("
 for (const [size, o] of [["1526", { w: 1526, h: 790, dsf: 1.25 }], ["1366", { w: 1366, h: 768 }]]) test(`opening and closing, every frame, ${size}`, async ({ browser }) => {
   const page = await desk(browser, o); await go(page, "knowledge"); await page.mouse.move(700, 600);
   for (const k of ["apre", "chiude"]) { const stop = await film(page, `n-${size}-${k}`); const seen = await watch(page); await page.waitForTimeout(60); if (k === "apre") await button(page).click(); else await page.locator("#help-panel").getByRole("button", { name: "Chiudi" }).click(); await page.waitForTimeout(700); log("  ", k); await seen(); await stop(); }
-  await openHelp(page); await ask(page, "come aggiungo un sito web");
-  await tryIt("window", async () => { await page.locator("main").getByRole("button", { name: /Aggiungi/ }).first().click(); await page.waitForTimeout(900); await shot(page, `w-nuova-${size}-ora`);
-    log("  ", await page.evaluate(() => { const x = Math.round(document.querySelector("#help-panel").getBoundingClientRect().right); const d = document.querySelector("[role=dialog]"); const over = [...document.querySelectorAll("body *")].filter((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return s.position === "fixed" && r.width >= innerWidth - 1 && r.height >= innerHeight - 1 && !e.contains(d) && !e.querySelector("#help-panel"); }); for (const e of over) e.style.left = `${x}px`; d.style.left = `${Math.round((innerWidth + x) / 2)}px`; return { x, over: over.length, dialog: JSON.stringify(d.getBoundingClientRect()) }; })); await page.waitForTimeout(400); await shot(page, `w-nuova-${size}-accanto`); });
   await page.context().close();
 });
