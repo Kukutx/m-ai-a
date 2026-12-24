@@ -227,10 +227,14 @@ describe.skipIf(!DB)("passkeys (postgres)", () => {
     // Both answers are checked against the stored 0, then wait to save it: the one with 1 first.
     let release!: () => void;
     const released = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
     const holder = t.sql.begin(async (tx) => {
       await tx`SELECT 1 FROM console_passkeys WHERE user_id = ${u.id} FOR UPDATE`;
+      locked();
       await released;
     });
+    await isLocked;
     const one = t.auth("/auth/passkey", { pending: a.pending, response: ra }, { ip: ip() });
     let second!: ReturnType<typeof t.auth>;
     try {

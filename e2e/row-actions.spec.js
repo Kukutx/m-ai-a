@@ -82,6 +82,14 @@ async function withLongRows(page, run) {
     const suite = await add("/evals", { name: `Rows ${tag}`, assistantId: assistant.id });
     await admin(page, "POST", `/evals/${suite.id}/cases`, { cases: [{ question: QUESTION }, { question: "When is it open?" }] });
     const at = "2026-12-20T08:00:00Z";
+    // People as they are after some weeks: with both ways of the second step and a last sign-in, or with a day to set it up by.
+    await page.route("**/v1/admin/users", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      const people = (await response.json()).map((u) => (u.email.startsWith("rows-") ? { ...u, password: true, lastLoginAt: at, secondFactors: ["totp", "passkey"], alertsOn: false } : u));
+      const late = { ...people.find((u) => u.email.startsWith("rows-")), id: "00000000-0000-4000-8000-0000000000aa", email: "due@municipality.example.com", role: "admin", secondFactors: [], secondFactorDueAt: at };
+      await route.fulfill({ response, json: [...people, late] });
+    });
     const insights = await admin(page, "GET", "/insights?days=7");
     await page.route("**/v1/admin/insights?*", (route) => route.fulfill({ json: { ...insights, knowledgeGaps: [{ question: QUESTION, count: 1234, gapKey: "gap-1", lastAskedAt: at, assistantIds: [] }], topQuestions: [{ question: QUESTION, count: 9 }], downvoted: [{ messageId: "m-1", question: QUESTION, answer: QUESTION, comment: QUESTION, createdAt: at, assistantId: null, corrected: null }] } }));
     const model = (n, name, id, aliases) => ({ id: `00000000-0000-4000-8000-00000000000${n}`, name, provider: "openai-compatible", preset: null, model: id, baseUrl: "https://models.region.example.org/v1", aliases, enabled: true, hasApiKey: true, apiKeyHint: "a1b2", vision: true, inputPricePerMillion: 0.4, outputPricePerMillion: 1.6, createdAt: at });

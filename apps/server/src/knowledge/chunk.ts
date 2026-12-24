@@ -102,7 +102,7 @@ export function chunkText(text: string, title: string): Chunk[] {
   const intro: string[] = [];
   const heads: Heading[] = [];
   for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
-    const h = /^(#{1,6})\s+(.*)$/.exec(line.trim());
+    const h = /^(#{1,6})\s+(?!\s)(.*)$/.exec(line.trim());
     if (h) {
       const text = h[2]!.trim();
       const short = shortHeading(text);
