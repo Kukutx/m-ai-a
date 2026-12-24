@@ -9,9 +9,9 @@ overrides:
   minimatch@11: ^11.0.10
 
 patchedDependencies:
-  node-html-parser@9.0.22:
-    hash: e802fa1235b3ced56e835bfda7bddc770b3a33b76bf509c9a347d5f5073931d5
-    path: patches/node-html-parser@9.0.22.patch
+  node-html-parser@9.0.23:
+    hash: 96aaabb9c6d1d34d48d6e7eb5f73b129662ae7cf4b35eb5611f2b3fb9fe9ef98
+    path: patches/node-html-parser@9.0.23.patch
 
 importers:
 
@@ -148,8 +148,8 @@ importers:
         specifier: 1.13.1
         version: 1.13.1
       node-html-parser:
-        specifier: ^9.0.22
-        version: 9.0.22(patch_hash=e802fa1235b3ced56e835bfda7bddc770b3a33b76bf509c9a347d5f5073931d5)
+        specifier: ^9.0.23
+        version: 9.0.23(patch_hash=96aaabb9c6d1d34d48d6e7eb5f73b129662ae7cf4b35eb5611f2b3fb9fe9ef98)
       nodemailer:
         specifier: ^11.1.0
         version: 11.1.0
@@ -2593,8 +2593,8 @@ packages:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
-  node-html-parser@9.0.22:
-    resolution: {integrity: sha512-R7HD3fEyVwkK7bTGYVEZSJF6XhTOvshPDSenuDVv7wDqXlnGxddVsyT3KkWFneKuTX0n2jnru3Hq01xEDbEPXA==}
+  node-html-parser@9.0.23:
+    resolution: {integrity: sha512-5t+g1EGzbto02ToRw0L7F1dqHunnGrhO5hoYFf8lJpPbvUApD2YhWCsX2VzEWz5GikEgFBQ0PvpLBcTnfC8F/g==}
 
   node-releases@2.0.69:
     resolution: {integrity: sha512-d5F42lBs2joQkGNrIMVwWvM9wfSqvU/a3Lg+1GJMbNhflgOE6riYjwjkfCyNzNpvblWPeLIUn5Z78Rx6mAGXBg==}
@@ -5233,7 +5233,7 @@ snapshots:
       fetch-blob: 3.2.0
       formdata-polyfill: 4.0.10
 
-  node-html-parser@9.0.22(patch_hash=e802fa1235b3ced56e835bfda7bddc770b3a33b76bf509c9a347d5f5073931d5):
+  node-html-parser@9.0.23(patch_hash=96aaabb9c6d1d34d48d6e7eb5f73b129662ae7cf4b35eb5611f2b3fb9fe9ef98):
     dependencies:
       css-select: 7.0.0
       entities: 8.1.0

@@ -83,7 +83,7 @@ describe("page reader", () => {
 
   it("closes only up to the matching element, as a browser does, so <main> keeps what follows", () => {
     // node-html-parser, once `</div>` has closed the open <span> and its <div>, goes on closing up to the outermost
-    // <div>, <section> and <main> with it: «dopo» fell out of <main> (patches/node-html-parser@9.0.22.patch).
+    // <div>, <section> and <main> with it: «dopo» fell out of <main> (patches/node-html-parser@9.0.23.patch).
     const { text } = extractPage(`<div class="a"><main><h1>Pagina</h1><section><div class="b"><span>x</div><p>dopo</p></section></main></div><p>fuori</p>`, `${site}/p`);
     expect(text).toContain("dopo");
     expect(text).not.toContain("fuori");
@@ -127,7 +127,7 @@ describe("page reader", () => {
   });
 
   it("lays out the elements left open as the parser always did, in the same order", () => {
-    // That page is read from the parser's default layout; patches/node-html-parser@9.0.22.patch builds it in one pass.
+    // That page is read from the parser's default layout; patches/node-html-parser@9.0.23.patch builds it in one pass.
     const flat = { blockTextElements: { script: false, style: false, noscript: false, pre: true } };
     for (const [html, laidOut] of [
       ["<font>a<font>b<font>c<font>d", "<font>a</font>b<font>c</font>d"],
