@@ -30,6 +30,8 @@ export interface SetupStep {
   done: boolean;
   title: string;
   hint: string;
+  /** What the hint is in the provider's support access, where it differs: the customer's own people do it, or it is done elsewhere. */
+  support?: "theirs" | { hint: string };
   pageId: string;
 }
 
@@ -51,9 +53,16 @@ export function setupSteps({ models, sources, assistants, widgets, usage30 }: Se
       done: liveWidget,
       title: msg("Allow your website"),
       hint: msg("Add your site to a widget and paste the code into its pages."),
+      support: "theirs",
       pageId: "widgets",
     },
-    { done: usage30.runs > 0, title: msg("Get the first questions"), hint: msg("Open your site and ask something, or use Try on the widget."), pageId: "widgets" },
+    {
+      done: usage30.runs > 0,
+      title: msg("Get the first questions"),
+      hint: msg("Open your site and ask something, or try the widget in the classic console."),
+      support: { hint: msg("Open the customer's site and ask something.") },
+      pageId: "widgets",
+    },
   ];
   return { steps, quick: !(assistants.length > 0 && liveWidget) };
 }
@@ -144,6 +153,11 @@ export function SetupCard({ facts }: { facts: SetupFacts | null }) {
  */
 function Steps({ steps }: { steps: SetupStep[] }) {
   const { t } = useI18n();
+  const support = useSupport();
+  const hint = (s: SetupStep) => {
+    if (!support || !s.support) return t(s.hint);
+    return s.support === "theirs" ? t("For the customer's own people: {0}", t(s.hint)) : t(s.support.hint);
+  };
   const ref = useRef<HTMLOListElement>(null);
   useTiles(ref, 1, 16);
   return (
@@ -164,7 +178,7 @@ function Steps({ steps }: { steps: SetupStep[] }) {
                 </PageLink>
               )}
             </strong>
-            {s.done ? null : <p className="text-sm break-words text-muted-foreground">{whole(t(s.hint))}</p>}
+            {s.done ? null : <p className="text-sm break-words text-muted-foreground">{whole(hint(s))}</p>}
           </div>
         </li>
       ))}

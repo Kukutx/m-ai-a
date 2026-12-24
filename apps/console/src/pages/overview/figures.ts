@@ -100,6 +100,8 @@ export interface AttentionInput {
   alerts: CapacityAlert[] | null;
   can: (perm: string) => boolean;
   days: number;
+  /** The provider's support access: what is done on a page it does not open is said as the customer's own people's. */
+  support?: boolean;
 }
 
 /** Names in a line: up to three, then how many more. */
@@ -116,7 +118,8 @@ type Pause = { at: string; by: string | null; mode: string };
 
 export function attentionLines(w: Words & { pauseText: (p: Pause) => string; channelOffText: (p: Pause) => string; day: (iso: string) => string }, f: Formats, input: AttentionInput): AttentionLine[] {
   const { t, lang } = w;
-  const { attention: a, notReady, toApprove, alerts, can, days } = input;
+  const { attention: a, notReady, toApprove, alerts, can, days, support } = input;
+  const theirs = (text: string) => (support ? t("For the customer's own people: {0}", text) : text);
   const reads = can("conversations:read");
   const lines: AttentionLine[] = [];
   const one = (n: number) => isOne(lang, n);
@@ -169,7 +172,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
       count: "!",
       text: t("With the console closed, nobody gets alerts of new requests"),
       link: { pageId: "team" },
-      detail: t("Those who answer can turn them on from their device; or check the office e-mail in Operator hours."),
+      detail: theirs(t("Those who answer can turn them on from their device; or check the office e-mail in Operator hours.")),
     });
 
   // A source the health report explains (what it means, what to do) is not listed twice on the page.
@@ -189,7 +192,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
       count: a.failedMcpServers.length,
       text: t("MCP server not reachable: {0}", names(w, a.failedMcpServers.map((s) => s.name))),
       link: { pageId: "mcp" },
-      detail: a.failedMcpServers.length === 1 ? mcpProblem(t, a.failedMcpServers[0]!.code) : null,
+      detail: a.failedMcpServers.length === 1 ? theirs(mcpProblem(t, a.failedMcpServers[0]!.code)) : null,
       technical: a.failedMcpServers.length === 1 ? a.failedMcpServers[0]!.error : null,
     });
   // New or changed tools are off until an Owner or Admin approves them as listed now.
@@ -218,7 +221,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
             : t("AI model available until {1}: {0}", first.name, w.day(first.availableUntil))
           : t("AI models near or past their end date: {0}", names(w, expiring.map((m) => m.name))),
       link: { pageId: "models" },
-      detail: t("Connect the next model before that date, then run the quality tests."),
+      detail: theirs(t("Connect the next model before that date, then run the quality tests.")),
     });
   }
   // Paused widgets answer nobody until someone resumes them. A channel is paused while it is off: it has a page of its

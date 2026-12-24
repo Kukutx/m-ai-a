@@ -18,7 +18,7 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowDown, ArrowUp, CircleCheck, Minus } from "lucide-react";
 import { formats, type Formats } from "../../format";
-import { PageLink, type PageRef } from "../../links";
+import { PageLink, type PageRef, useSupport } from "../../links";
 import type { Period } from "../../period";
 import { ReadinessList, useReadinessList } from "../../readiness/ReadinessList";
 import { api, ApiError } from "../../session/api";
@@ -31,7 +31,7 @@ import { DataTable } from "../../shell/DataTable";
 import { calendarDay, channelOffText, isOne, modelTypeName, pauseText, sentences } from "../../words";
 import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
-import { alertText } from "./alertText";
+import { alertText, theirsToDo } from "./alertText";
 import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
 import { SetupCard, useSetup, type SetupFacts } from "./SetupCard";
 import { TileGrid } from "../../shell/TileGrid";
@@ -138,10 +138,11 @@ interface BodyProps {
 function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f }: BodyProps) {
   const { t, plural, lang } = useI18n();
   const { can } = useSession();
+  const support = useSupport();
   const lines = attentionLines(
     { t, lang, pauseText: (p) => pauseText({ t, plural, lang }, p), channelOffText: (p) => channelOffText({ t, plural, lang }, p), day: (iso) => calendarDay(lang, iso) },
     f,
-    { attention: ov.attention, notReady, toApprove, alerts, can, days },
+    { attention: ov.attention, notReady, toApprove, alerts, can, days, support },
   );
   // One gutter between the page's blocks, as between its tiles (app.css .tile-grid: 1rem), as Shopify's admin home.
   return (
@@ -455,6 +456,14 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
 function NotReady(props: { widgets: WidgetReadiness[]; open: boolean; onOpenChange: (open: boolean) => void; returnFocus: () => void }) {
   const { widgets, open, onOpenChange, returnFocus } = props;
   const { t } = useI18n();
+  const support = useSupport();
+  const said = channelsOnly(widgets)
+    ? support
+      ? msg("What each channel still needs before people use it. The customer's own people see to it.")
+      : msg("What each channel still needs before people use it. Confirm here what a person decides; the rest is fixed on its page.")
+    : support
+      ? msg("What each widget still needs before visitors use it. The customer's own people see to it.")
+      : msg("What each widget still needs before visitors use it. Confirm here what a person decides; the rest is fixed on its page.");
   // The lists are read again after a confirmation: a widget that became ready stays shown until the window closes.
   const live = useReadinessList(open).data;
   return (
@@ -470,9 +479,7 @@ function NotReady(props: { widgets: WidgetReadiness[]; open: boolean; onOpenChan
         <DialogHeader>
           <DialogTitle>{channelsOnly(widgets) ? t("Channels not ready") : t("Widgets not ready")}</DialogTitle>
           <DialogDescription>
-            {channelsOnly(widgets)
-              ? t("What each channel still needs before people use it. Confirm here what a person decides; the rest is fixed on its page.")
-              : t("What each widget still needs before visitors use it. Confirm here what a person decides; the rest is fixed on its page.")}
+            {t(said)}
           </DialogDescription>
         </DialogHeader>
         {/* The window itself scrolls, so the lists run to its edge under the header that stays in view (no box that
@@ -504,6 +511,7 @@ const SEVERITY: Record<CapacityAlert["severity"], ["attention" | "warning", stri
 function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f: Formats }) {
   const { t, plural, lang } = useI18n();
   const { can } = useSession();
+  const support = useSupport();
   return (
     <Section
       title={t("Health and forecast")}
@@ -523,6 +531,7 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
           {alerts.map((a, i) => {
             const w = alertText({ t, plural, lang }, f, a, days);
             const [tone, label] = SEVERITY[a.severity];
+            const theirs = support && theirsToDo(a.code, w.link);
             return (
               <li key={`${a.code}-${a.target?.id ?? i}`}>
                 <Card size="sm">
@@ -539,8 +548,8 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
                       {w.meaning ? <p dir="auto">{w.meaning}</p> : null}
                       <TechnicalDetails text={w.technical} />
                       <p className="text-muted-foreground">
-                        {t("What to do: {0}", w.action)}
-                        {w.link && can(w.link.perm) ? (
+                        {theirs ? t("For the customer's own people: {0}", w.action) : t("What to do: {0}", w.action)}
+                        {w.link && !theirs && can(w.link.perm) ? (
                           <>
                             {" "}
                             <PageLink pageId={w.link.pageId} className="font-medium text-primary underline-offset-4 hover:underline">

@@ -287,7 +287,8 @@ const headersUnreadable = (s: KnowledgeSource) => Boolean((s.config ?? s.feed)?.
 
 function HeadersUnreadable() {
   const { t } = useI18n();
-  return <span className="text-sm text-destructive">{t("Headers not readable: enter them again.")}</span>;
+  const words = t("Headers not readable: enter them again.");
+  return <span className="text-sm text-destructive">{useSupport() ? t("For the customer's own people: {0}", words) : words}</span>;
 }
 
 function DocumentCount({ source: s }: { source: KnowledgeSource }) {

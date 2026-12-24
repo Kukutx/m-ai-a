@@ -22,8 +22,10 @@
   signs. What the visitor wrote stays as typed, and markup stays text.
 - **The new console (preview): inside a customer's console the provider's operator is offered only what support access
   opens.** «Settings», «My account», Help, the exports, the test search, the quick setup, the confirmations of the
-  readiness check and the starts the server refuses are not offered, no sentence sends to a page that stays closed, and
-  whoever comes by an address reads why the page is closed, instead of being told to check the connection.
+  readiness check and the starts the server refuses are not offered, and no link leads to a page that stays closed. What is
+  done on such a page is said as the customer's own people's («For the customer's own people: …»), and whoever comes by an
+  address reads why the page is closed, instead of being told to check the connection.
+- **The new console (preview): the first steps no longer name «Try»,** which is only in the classic console: they say so.
 - **The new console (preview): both «Clear filters» of the conversations take off every filter and the search.**
 - **The new console (preview): the platform log says every action in words.** Some read as codes, such as «auth.login».
 - **The new console (preview): on a phone the focus ring of the menu's button no longer lies on the logo.**
