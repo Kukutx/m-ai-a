@@ -58,8 +58,6 @@
 
 ### Fixes
 
-- **Knowledge: on a wide screen (from 1600 px) the reason a source was read only in part wraps in its column.** Before, a
-  long one pushed the number of documents, the last update and the actions of every source out of sight.
 - **Knowledge: `robots.txt` is read as the standard says** (RFC 9309): a group counts only when it names this crawler
   whole, not the start of its name, and a file over 512 KiB is followed up to there instead of being taken as missing.
 - **Knowledge: a source whose address or reading settings are changed is read again by itself**, once, also when it is
@@ -105,8 +103,6 @@
 
 ### Correzioni
 
-- **Base di conoscenza:** su uno schermo largo, quando la riga di una fonte spiega a lungo che cosa non si è riuscito a
-  leggere, il numero dei documenti e i pulsanti restano in vista.
 - **Base di conoscenza:** quando si corregge l'indirizzo di una fonte, o quante pagine leggere, la rilettura parte da
   sola, anche se in quel momento ne è in corso un'altra (parte appena quella finisce). Fino ad allora le risposte
   continuano a usare le pagine lette prima.

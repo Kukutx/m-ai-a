@@ -358,8 +358,11 @@ test("a file used again keeps its row as tall: the next press is on no other fil
       for (const [name, width, height] of [["hours.txt", 1526, 900], ["library.txt", 390, 844]]) {
         await page.setViewportSize({ width, height });
         const row = dialog.locator("tbody tr", { hasText: name });
+        const next = () => row.evaluate((el) => Math.round(el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().top));
+        const before = await next();
         const point = await pressAt(page, row.getByRole("button", { name: `Use again «${name}»` }));
         await expect(row.getByText("The answers use it again.")).toBeFocused();
+        expect(await next(), `the next file at ${width}`).toBe(before);
         expect([null, name], `under the pointer at ${width}`).toContain(await rowUnder(page, point));
       }
       await expect(dialog.getByRole("button", { name: /^Use again/ })).toHaveCount(1);
@@ -512,6 +515,10 @@ test("a folder left out or used again keeps its row: the next press is on the sa
 test("a document used again keeps its row while the list shows only those not used", async ({ page, request }) => {
   test.setTimeout(90_000);
   const site = { ...PAGES };
+  // Left out elsewhere before the site is read: its row says why, on two lines of a phone.
+  const { id: elsewhere } = await (await request.post("/v1/admin/sources", { headers: headers(), data: { name: `Office B ${Date.now().toString(36)}`, type: "manual" } })).json();
+  await request.put(`/v1/admin/sources/${elsewhere}/documents`, { headers: headers(), data: { externalId: "b", title: "Office B", url: at("/town/offices/b"), content: words } });
+  await request.post(`/v1/admin/sources/${elsewhere}/left-out`, { headers: headers(), data: { externalId: "b" } });
   await withSite(
     request,
     async (source, now) => {
@@ -524,35 +531,37 @@ test("a document used again keeps its row while the list shows only those not us
       await signIn(page);
       const dialog = await openDocuments(page, source);
       await dialog.getByLabel("Show", { exact: true }).selectOption({ label: "Not used" });
-      await expect(dialog.getByRole("row")).toHaveCount(6);
+      await expect(dialog.getByRole("row")).toHaveCount(7);
       const rowNamed = (title) => dialog.locator("tbody tr", { hasText: title });
-      for (const [width, height, gone] of [[1526, 900, "Older notice"], [390, 844, "Old notice"]]) {
+      for (const [width, height, ...titles] of [[390, 844, "News one", "Office A", "Office B", "Old notice"], [1526, 900, "News one", "Office A", "Older notice"]]) {
         await page.setViewportSize({ width, height });
-        for (const title of ["News one", "Office A", gone]) {
+        for (const title of titles) {
+          const gone = title.startsWith("Old");
           const row = rowNamed(title);
           if (width < 761 && !(await row.getByRole("button", { name: /^Use again/ }).isVisible())) await row.locator("button.row-head").click();
           const point = await pressAt(page, row.getByRole("button", { name: /^Use again/ }));
-          if (title === gone) {
+          if (gone) {
             await expect(row.getByText("No longer at its source. If it comes back, the answers use it.").filter({ visible: true })).toHaveCount(1);
             await expect(row.getByRole("button", { name: /^(Use again|Do not use)/ })).toHaveCount(0);
           } else {
             await expect(row.getByText("in use", { exact: true }).filter({ visible: true })).toHaveCount(1);
             await expect(row.getByRole("button", { name: /^Do not use/ })).toBeFocused();
           }
-          await expect(dialog.locator("tbody tr")).toHaveCount(5);
+          await expect(dialog.locator("tbody tr")).toHaveCount(6);
           expect([null, title], `under the pointer at ${width}`).toContain(await rowUnder(page, point));
-          if (title !== gone) await row.getByRole("button", { name: /^Do not use/ }).click();
+          if (!gone) await row.getByRole("button", { name: /^Do not use/ }).click();
           await expect(row.getByText("in use", { exact: true })).toHaveCount(0);
         }
       }
       // Asked for again, the list is in order.
       await page.setViewportSize({ width: 1526, height: 900 });
       await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("town");
-      await expect(dialog.locator("tbody tr")).toHaveCount(3);
-      expect(await now()).toMatchObject({ leftOutPages: 3 });
+      await expect(dialog.locator("tbody tr")).toHaveCount(4);
+      expect(await now()).toMatchObject({ leftOutPages: 4 });
     },
     { url: at("/town/") },
   );
+  await request.delete(`/v1/admin/sources/${elsewhere}`, { headers: headers() });
   Object.assign(PAGES, site);
 });
 
