@@ -71,7 +71,8 @@ export interface AppEnv {
      * Set on a request with the cookie only: uses this request's proof of confirming again for `action`, or refuses it
      * (403 confirm_required). Without `tx` it returns a function that gives the proof back if the request fails.
      * Routes call it as `c.get("confirm")?.(...)`: requests in Authorization are never asked, except an operator's on
-     * /v1/platform (a current authenticator code in PLATFORM_CODE_HEADER).
+     * /v1/platform (a current authenticator code in PLATFORM_CODE_HEADER). That code is never checked while `tx` is open:
+     * with one, ConfirmFirst ends it, and route() checks the code and runs the handler again.
      */
     confirm: (action: ConfirmAction, tx?: Sql | TransactionSql<{}>) => Promise<(() => Promise<void>) | null>;
     /**

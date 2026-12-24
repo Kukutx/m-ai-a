@@ -30,6 +30,7 @@ import { keyActor, personActor } from "../auth/permissions.js";
 import { namedSessionFor } from "../platform/hooks.js";
 import { platformRoleOf } from "../platform/organization.js";
 import { isJsonType } from "./define.js";
+import { confirmRequired } from "./confirmFirst.js";
 import type { AppEnv, Services } from "./env.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -167,7 +168,7 @@ export function sessionInfo(cfg: Pick<Config, "CONSOLE_IDLE_MINUTES">, s: Cookie
  * /v1/admin with the cookie and without Authorization: the three checks, then the caller as Authorization would set
  * it (a person, or a key acting as owner). Every answer gets no-store.
  */
-export async function cookieAdminAuth(c: Context<AppEnv>, s: Services, token: string, next: () => Promise<void>, account: (userId: string) => Promise<AccountRow | null>): Promise<void> {
+export async function cookieAdminAuth(c: Context<AppEnv>, s: Services, token: string, next: () => Promise<void>, account: (userId: string, tx?: Tx) => Promise<AccountRow | null>): Promise<void> {
   noStore(c);
   fromConsolePage(c, publicOrigin(s.cfg));
   const session = await findCookieSession(s.sql, token, s.cfg.CONSOLE_IDLE_MINUTES);
@@ -205,10 +206,6 @@ export async function cookieAdminAuth(c: Context<AppEnv>, s: Services, token: st
   noStoreOnResponse(c);
 }
 
-/** Refused until confirmed again: names the action and the proofs this session can give. */
-export const confirmRequired = (action: ConfirmAction, methods: ConfirmProof[]) =>
-  forbidden("confirm this action again: with a code from your authenticator app, your password, or the key", { reason: "confirm_required", action, methods });
-
 /**
  * The digest of this request's body as a proof names it: its JSON parsed (no JSON body: null). route() refuses a marked
  * call on a cookie session whose body is in another type (415), so this is the body the route reads.
@@ -234,14 +231,15 @@ export type GiveBack = () => Promise<void>;
 /**
  * On a session in the cookie: uses the proof for this exact request (session, method, path with query, body), or
  * refuses it with `confirm_required`. Sessions in Authorization are never asked. Once per request (a route that checks
- * before and again under a lock uses one proof). `tx`: the transaction that decides, so a change rolled back keeps it;
- * without one, the caller gets a function that gives the proof back if the request fails.
+ * before and again under a lock uses one proof). `tx`: the transaction that decides, so a change rolled back keeps it,
+ * and everything read here is read on it; without one, the caller gets a function that gives the proof back if the
+ * request fails.
  */
 export async function requireConfirmation(
   c: Context<AppEnv>,
   s: Services,
   action: ConfirmAction,
-  account: (userId: string) => Promise<AccountRow | null>,
+  account: (userId: string, tx?: Tx) => Promise<AccountRow | null>,
   tx?: Tx,
 ): Promise<GiveBack | null> {
   const session = c.get("cookieSession");
@@ -250,7 +248,7 @@ export async function requireConfirmation(
   const target = proofTarget(c.req.method, url.pathname + url.search);
   const digest = await requestBodyDigest(c);
   const expires = await takeProof(tx ?? s.sql, session.tokenHash, target.method, target.path, digest);
-  if (!expires) throw confirmRequired(action, confirmWith(session, session.userId ? await account(session.userId) : null));
+  if (!expires) throw confirmRequired(action, confirmWith(session, session.userId ? await account(session.userId, tx) : null));
   c.set("confirmed", true);
   if (tx) return null;
   return async () => {

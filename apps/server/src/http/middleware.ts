@@ -294,7 +294,7 @@ export function adminAuth(s: Services): MiddlewareHandler<AppEnv> {
     // which is handled exactly as before whatever cookie comes with it.
     if (newConsoleOn(s.cfg) && c.req.header("authorization") === undefined) {
       const cookie = sessionCookie(c, s.cfg);
-      if (cookie !== null) return cookieAdminAuth(c, s, cookie, next, (id) => signIns(s).account(id));
+      if (cookie !== null) return cookieAdminAuth(c, s, cookie, next, (id, tx) => signIns(s).account(id, tx));
     }
     const token = bearer(c);
     if (token && hasKeyPrefix(token, CONSOLE_SESSION_PREFIX)) {

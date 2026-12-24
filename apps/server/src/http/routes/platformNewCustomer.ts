@@ -9,7 +9,7 @@ import { OwnerInvitationInput, OwnerInvitationSent, TenantCreateInput, TenantCre
 import { LINK_SECONDS } from "../../auth/limits.js";
 import { linkFor } from "../../auth/links.js";
 import { mailLanguage, mailText } from "../../auth/mailTexts.js";
-import { conflictBecause, forbidden, notFound } from "../../lib/errors.js";
+import { ApiError, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
 import { trySend } from "../../lib/mail.js";
 import { readVendor } from "../../lib/vendor.js";
 import { recordPlatformLog } from "../../platform/log.js";
@@ -17,10 +17,20 @@ import { operatorName } from "../../platform/operators.js";
 import { createWithOwner, inviteAgain, madeByRequest, recordInvitationMail, requestHash, type InviteAgainRefusal, type Invited } from "../../platform/ownerInvitation.js";
 import { firstAdminKey, getTenant, insertTenant, nameInUse, setManagement, toTenant } from "../../platform/tenants.js";
 import { recordManagementSet } from "../../support/grants.js";
+import { confirmedFirst } from "../confirmFirst.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
+type InTx = import("postgres").TransactionSql<{}>;
+
+type MadeEarlier = Exclude<Awaited<ReturnType<typeof madeByRequest>>, "other" | null>;
+/** What a request for a new customer came to: the customer an earlier one made, or this one's with its key or its invitation. */
+type Made = { earlier: MadeEarlier } | { earlier: null; id: string; key: string | null; invited: Invited | null };
+
 const T = "Platform: tenants";
+
+/** The code was right, but another call used it. */
+const codeWasUsed = (refusal: unknown) => refusal instanceof ApiError && (refusal.details as { cause?: unknown } | undefined)?.cause === "code_used";
 
 /** Who made the link, as console_password_links keeps it; the logs name the operator. */
 const ISSUED_BY = "platform:owner-invitation";
@@ -69,13 +79,15 @@ export function platformNewCustomerRoutes(app: Hono<AppEnv>, s: Services): void 
       }
       const customer = body.owner ? { ...body, owner: { ...body.owner, language: body.owner.language ?? mailLanguage() } } : null;
       const request = customer && body.requestKey ? { key: `${op.kind}:${op.id ?? ""}:${body.requestKey}`, hash: requestHash(customer) } : null;
-      const made = await sql.begin(async (tx) => {
-        if (request) {
-          // Before the code is asked for: a request sent twice carries the same one, which works once.
-          const earlier = await madeByRequest(tx, request.key, request.hash);
-          if (earlier === "other") throw conflictBecause("this requestKey already made another tenant: use a new one", "request_key_used");
-          if (earlier) return { earlier };
-        }
+      const madeEarlier = async (tx: InTx): Promise<MadeEarlier | null> => {
+        const earlier = request && (await madeByRequest(tx, request.key, request.hash));
+        if (earlier === "other") throw conflictBecause("this requestKey already made another tenant: use a new one", "request_key_used");
+        return earlier;
+      };
+      const create = async (): Promise<Made> => (await sql.begin(async (tx): Promise<Made> => {
+        // Before the code is asked for: a request sent twice carries the same one, which works once.
+        const earlier = await madeEarlier(tx);
+        if (earlier) return { earlier };
         await c.get("confirm")?.("platform.key", tx);
         if (body.externalId) {
           const [dup] = await tx`SELECT id FROM tenants WHERE external_id = ${body.externalId}`;
@@ -97,7 +109,17 @@ export function platformNewCustomerRoutes(app: Hono<AppEnv>, s: Services): void 
           await recordManagementSet(tx, tenant.id, setBy);
           await recordPlatformLog(tx, c, { action: "tenant.management", status: 201, tenantId: tenant.id, changes: { management: "managed", before: "status_only", setBy, ended: [] } });
         }
-        return { id: tenant.id, key, invited };
+        return { earlier: null, id: tenant.id, key, invited };
+      })) as Made;
+      // Sent twice at once, the second finds the code used by the first, which may still be saving the customer.
+      const made = await confirmedFirst(c, create, async (refusal) => {
+        if (!request || !codeWasUsed(refusal)) return null;
+        for (const ms of [0, 100, 200, 400, 800]) {
+          await new Promise((r) => setTimeout(r, ms));
+          const earlier = (await sql.begin(madeEarlier)) as MadeEarlier | null;
+          if (earlier) return { earlier };
+        }
+        return null;
       });
       const id = made.earlier ? made.earlier.tenantId : made.id;
       const tenant = toTenant((await getTenant(sql, id))!);

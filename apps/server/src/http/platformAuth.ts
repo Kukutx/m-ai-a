@@ -25,7 +25,8 @@ import { ApiError, forbidden, unauthorized } from "../lib/errors.js";
 import { platformKeyActor, PLATFORM_KEY_PREFIX } from "../platform/keys.js";
 import { PLATFORM_TOKEN_NAME } from "../platform/log.js";
 import { platformApiOn, platformOrganizationId } from "../platform/organization.js";
-import { confirmRequired, fromConsolePage, noStore, noStoreOnResponse, publicOrigin, requireConfirmation, sessionCookie, sessionEnded, sessionInfo } from "./consoleSession.js";
+import { fromConsolePage, noStore, noStoreOnResponse, publicOrigin, requireConfirmation, sessionCookie, sessionEnded, sessionInfo } from "./consoleSession.js";
+import { ConfirmFirst, confirmRequired } from "./confirmFirst.js";
 import type { AppEnv, Services } from "./env.js";
 import { bearer } from "./middleware.js";
 import { secondFactorService } from "./routes/secondFactor.js";
@@ -33,6 +34,8 @@ import { signIns } from "./routes/signIn.js";
 
 /** Calls per minute for one caller (operator, key or the token), and failed credentials per address. */
 export const PLATFORM_LIMITS = { perCaller: { limit: 600, seconds: 60 }, failures: { limit: 30, seconds: 15 * 60 } } as const;
+
+type Tx = Parameters<NonNullable<AppEnv["Variables"]["confirm"]>>[1];
 
 interface OperatorFacts {
   platform_role: PlatformRole | null;
@@ -65,11 +68,16 @@ async function operatorOf(s: Services, user: { id: string; email: string; tenant
   };
 }
 
-/** A marked call takes a current code of the operator's authenticator app in the header (always in Authorization; on the cookie, when it is sent). */
+/**
+ * A marked call takes a current code of the operator's authenticator app in the header (always in Authorization; on the
+ * cookie, when it is sent). A code is used up, and a wrong one counted, whatever becomes of the call: so it is checked
+ * on connections of its own, never while the call's transaction holds one (ConfirmFirst).
+ */
 function codeConfirmation(c: Context<AppEnv>, s: Services, operatorId: string): AppEnv["Variables"]["confirm"] {
-  return async (action) => {
+  return async (action, tx) => {
     if (c.get("confirmed")) return null;
     const code = c.req.header(PLATFORM_CODE_HEADER)?.trim();
+    if (tx) throw code ? new ConfirmFirst(action, ["totp"]) : confirmRequired(action, ["totp"]);
     const account = await signIns(s).account(operatorId);
     if (!account) throw sessionEnded();
     if (!code) throw confirmRequired(action, ["totp"]);
@@ -107,7 +115,7 @@ export function platformAuth(s: Services): MiddlewareHandler<AppEnv> {
         // A customer's session (a person's or an admin key's) is refused as such first, and told nothing about itself.
         if (!session.userId || !session.email) throw notOperator();
         const op = await operatorOf(s, { id: session.userId, email: session.email, tenant_id: session.tenantId }, { kind: "cookie", tokenHash: session.tokenHash });
-        const account = (id: string) => signIns(s).account(id);
+        const account = (id: string, tx?: Tx) => signIns(s).account(id, tx);
         if (c.req.header(CONSOLE_SESSION_HEADER) !== session.publicId) {
           const info = sessionInfo(s.cfg, session, await account(session.userId));
           throw new ApiError(ErrorCode.Conflict, "this browser is signed in to another session now", { reason: "session_changed", session: info });

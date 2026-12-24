@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ErrorCode, isStorableText, PROTOCOL_VERSION, STORABLE_TEXT_HINT, type ConfirmAction, type OwnerAction, type PlatformPermission } from "@m-ai-a/protocol";
 import { can, requireOwner, requirePlatform, routePermission } from "../auth/permissions.js";
 import { ApiError, badRequest, forbidden, unauthorized } from "../lib/errors.js";
+import { confirmedFirst } from "./confirmFirst.js";
 import type { AppEnv } from "./env.js";
 
 /**
@@ -19,7 +20,9 @@ export type Auth = "none" | "session" | "admin" | "platform";
  * - `always`: every call; route() takes the proof for this exact request before the handler, and gives it back if the
  *   call fails.
  * - `on-change`: only when the request gives or widens access (a raised role, passwords turned on or off); the handler
- *   decides under its lock and takes the proof in its transaction (`c.get("confirm")?.(action, tx)`).
+ *   decides under its lock and takes the proof in its transaction (`c.get("confirm")?.(action, tx)`). An operator's code
+ *   is checked outside it: the handler then runs twice (confirmedFirst), so before it asks it writes only in that
+ *   transaction.
  * - `in-body`: the route's own step-up (a code or the password in the body), stricter on a cookie session.
  */
 export interface ConfirmMark {
@@ -147,7 +150,7 @@ export function route<B extends z.ZodType | undefined = undefined, Q extends z.Z
     const input = { body, query } as Input<B, Q>;
     // A call marked `always`, on a session in the cookie: this request's proof, given back if the call fails.
     const giveBack = spec.confirm?.when === "always" ? await c.get("confirm")?.(spec.confirm.action) : null;
-    if (!giveBack) return sandboxed(await handler(c, input));
+    if (!giveBack) return sandboxed(await (spec.confirm?.when === "on-change" ? confirmedFirst(c, async () => handler(c, input)) : handler(c, input)));
     let res: Response;
     try {
       res = await handler(c, input);
