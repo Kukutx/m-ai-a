@@ -13,6 +13,7 @@ import { issueLink } from "../auth/links.js";
 import type { Sql } from "../db/pool.js";
 import { sha256Hex } from "../lib/crypto.js";
 import { iso, isoOrNull } from "../lib/time.js";
+import { endRecoveriesOf, type RecoveryRow } from "./recovery.js";
 import { cameIn, insertTenant, invitationOpen, type TenantRow } from "./tenants.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -108,16 +109,23 @@ export async function createWithOwner(tx: InTx, p: NewCustomer, issuedBy: string
 
 export type InviteAgainRefusal = "not_found" | "no_invitation" | "suspended" | "passwords_off" | "in_use" | "email_taken";
 
+/** What a new link changed besides: the address before a correction, and the recoveries that ended with it. */
+export interface Corrected {
+  was: string | null;
+  ended: RecoveryRow[];
+}
+
 /**
- * A new link for an owner who has not come in yet, at the same address or a corrected one (`was`: the address before);
- * the older link ends with it. In its transaction: `confirm` once the call is known to be allowed, `onInvited` (the logs).
+ * A new link for an owner who has not come in yet, at the same address or a corrected one; the older link ends with it,
+ * and with a correction whatever was started for the older address (`by`: who corrected it).
+ * In its transaction: `confirm` once the call is known to be allowed, `onInvited` (the logs).
  */
 export async function inviteAgain(
   sql: Sql,
   tenantId: string,
   p: { email?: string | undefined; name?: string | null | undefined; language?: InvitationLanguage | undefined },
   issuedBy: string,
-  steps: { confirm: (tx: InTx) => Promise<void>; onInvited: (tx: InTx, r: Invited & { was: string | null }) => Promise<unknown> },
+  steps: { by: string; confirm: (tx: InTx) => Promise<void>; onInvited: (tx: InTx, r: Invited & Corrected) => Promise<unknown> },
 ): Promise<Invited | InviteAgainRefusal> {
   const r = await sql.begin(async (tx) => {
     const [t] = await tx<(TenantRow & { local_passwords: boolean })[]>`SELECT * FROM tenants WHERE id = ${tenantId} AND kind = 'customer' FOR NO KEY UPDATE`;
@@ -142,13 +150,14 @@ export async function inviteAgain(
     if (corrected || p.name !== undefined) {
       await tx`UPDATE console_users SET email = ${email}, name = ${p.name !== undefined ? p.name : open.name}, updated_at = now() WHERE tenant_id = ${tenantId} AND id = ${open.user_id}`;
     }
+    const ended = corrected ? await endRecoveriesOf(tx, tenantId, open.user_id, steps.by) : [];
     const language = p.language ?? open.language;
     const link = await issueLink(tx, open.user_id, "invite", issuedBy);
     await tx`
       UPDATE tenant_owner_invitations SET language = ${language}, expires_at = ${link.expiresAt}, mail_sent_at = NULL, mail_failed_at = NULL
       WHERE tenant_id = ${tenantId}`;
     const done = { tenant: t, user: { id: open.user_id, email }, language, link };
-    await steps.onInvited(tx, { ...done, was: corrected ? open.email : null });
+    await steps.onInvited(tx, { ...done, was: corrected ? open.email : null, ended });
     return done;
   });
   return r as Invited | InviteAgainRefusal;

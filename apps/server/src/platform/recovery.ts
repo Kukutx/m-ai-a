@@ -164,6 +164,16 @@ export async function cancelRecovery(
   return r as RecoveryRow | "not_found" | "not_open";
 }
 
+/**
+ * A person's address was corrected: their open recoveries, started for the older one, end in the same transaction (the
+ * caller logs each). One to the right address is started again.
+ */
+export async function endRecoveriesOf(tx: Tx, tenantId: string, userId: string, by: string): Promise<RecoveryRow[]> {
+  return tx<RecoveryRow[]>`
+    UPDATE tenant_recoveries SET cancelled_by = ${by.slice(0, 200)}, cancelled_at = now()
+    WHERE tenant_id = ${tenantId} AND user_id = ${userId} AND sent_at IS NULL AND cancelled_at IS NULL RETURNING *`;
+}
+
 /** An organization's recoveries, newest first. */
 export async function listRecoveries(sql: Sql | Tx, tenantId: string, limit = 20): Promise<RecoveryRow[]> {
   return sql<RecoveryRow[]>`SELECT * FROM tenant_recoveries WHERE tenant_id = ${tenantId} ORDER BY requested_at DESC, id DESC LIMIT ${limit}`;
@@ -184,20 +194,22 @@ export async function dueRecoveries(sql: Sql, limit = 20): Promise<{ id: string 
 
 export type SendOutcome =
   | { sent: true; row: RecoveryRow; token: string; expiresAt: Date; organisation: string }
-  | { sent: false; why: "gone" | "not_due" | "passwords_off" | "person_gone" | "user_disabled" | "address_taken" };
+  | { sent: false; why: "gone" | "not_due" | "passwords_off" | "person_gone" | "user_disabled" | "address_taken" | "address_changed" };
 
 /**
  * Makes the link of a due recovery, marked sent in the same transaction: for an owner on record, a link for that
  * account; for a new address, a new owner account with its link. The caller e-mails it after the commit (and calls
  * `unsend` when that fails, so the next round tries again). An invitation's 72 hours, whatever the account had: the
- * person was told when the link comes, and a reset link's 30 minutes would often be gone before it is read.
+ * person was told when the link comes, and a reset link's 30 minutes would often be gone before it is read. It goes only
+ * to the address the person has now: one corrected meanwhile ends the recovery (`address_changed`).
  */
 export async function makeRecoveryLink(sql: Sql, id: string, onSent?: (tx: Tx, r: RecoveryRow) => Promise<unknown>): Promise<SendOutcome> {
   return sql.begin(async (tx) => {
+    // The organization's row first, as where a recovery is started and an address corrected.
+    const [t] = await tx<{ name: string; status: string; local_passwords: boolean }[]>`
+      SELECT name, status, local_passwords FROM tenants WHERE id = (SELECT tenant_id FROM tenant_recoveries WHERE id = ${id}) FOR UPDATE`;
     const [row] = await tx<RecoveryRow[]>`SELECT * FROM tenant_recoveries WHERE id = ${id} FOR UPDATE`;
     if (!row || row.sent_at || row.cancelled_at) return { sent: false as const, why: "gone" as const };
-    const [t] = await tx<{ name: string; status: string; local_passwords: boolean }[]>`
-      SELECT name, status, local_passwords FROM tenants WHERE id = ${row.tenant_id} FOR UPDATE`;
     if (!t || !row.send_after || row.send_after.getTime() > Date.now() || t.status !== "active") return { sent: false as const, why: "not_due" as const };
     if (!t.local_passwords) return { sent: false as const, why: "passwords_off" as const };
     let userId = row.user_id;
@@ -207,10 +219,11 @@ export async function makeRecoveryLink(sql: Sql, id: string, onSent?: (tx: Tx, r
       if (!made) return { sent: false as const, why: "address_taken" as const };
       userId = made.id;
     } else {
-      const [p] = await tx<{ role: string; disabled: boolean }[]>`
-        SELECT role, disabled FROM console_users WHERE id = ${row.user_id ?? ""} AND tenant_id = ${row.tenant_id} FOR NO KEY UPDATE`;
+      const [p] = await tx<{ email: string; role: string; disabled: boolean }[]>`
+        SELECT email, role, disabled FROM console_users WHERE id = ${row.user_id ?? ""} AND tenant_id = ${row.tenant_id} FOR NO KEY UPDATE`;
       if (!p || p.role !== "owner") return { sent: false as const, why: "person_gone" as const };
       if (p.disabled) return { sent: false as const, why: "user_disabled" as const };
+      if (p.email.toLowerCase() !== row.email.toLowerCase()) return { sent: false as const, why: "address_changed" as const };
     }
     const link = await issueLink(tx, userId!, "invite", `platform:recovery:${row.id}`);
     const [done] = await tx<RecoveryRow[]>`UPDATE tenant_recoveries SET sent_at = now(), user_id = ${userId} WHERE id = ${id} RETURNING *`;

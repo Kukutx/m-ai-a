@@ -9,9 +9,11 @@ import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
 import { newTotpSecret } from "../src/auth/totp.js";
+import { backgroundIdle } from "../src/lib/background.js";
 import { encrypt } from "../src/lib/crypto.js";
 import { createPlatformKey } from "../src/platform/keys.js";
 import { createOperator } from "../src/platform/operators.js";
+import { sendDueRecoveries } from "../src/platform/lifecycleJobs.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
 import { createApp } from "../src/http/app.js";
 import { createServices } from "../src/services.js";
@@ -81,6 +83,16 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
         (SELECT count(*)::int FROM tenant_owner_invitations) AS invitations, (SELECT count(*)::int FROM audit_log) AS entries, (SELECT count(*)::int FROM admin_keys) AS keys`;
     return { ...r };
   };
+  /** A recovery of access for an owner of record, due at once. */
+  const recovery = async (id: string, email: string) => {
+    const r = await platform(ops.token, "POST", `/tenants/${id}/recoveries`, { email, reason: "Nobody came in", ticket: "T-1" }, await code(ops));
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    // The owners' notice that it started has left.
+    await backgroundIdle();
+    await t.sql`UPDATE tenant_recoveries SET send_after = now() - interval '1 minute' WHERE id = ${r.body.id}`;
+    return r.body.id as string;
+  };
+  const recoveryRow = async (id: string) => (await t.sql<{ sent: boolean; by: string | null }[]>`SELECT sent_at IS NOT NULL AS sent, cancelled_by AS by FROM tenant_recoveries WHERE id = ${id}`)[0]!;
   const setPassword = (token: string, password = PASSWORD) => t.auth("/auth/password-link", { token, password });
   const linkWorks = async (token: string) => (await t.auth("/auth/password-link/check", { token })).status === 200;
 
@@ -362,6 +374,55 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     const op = await again(id, { email: ops.email });
     expect([op.status, reasonOf(op)]).toEqual([409, "address_is_operator"]);
     expect(await linkWorks(tokenIn(t.mail.to(right)[0]!.text))).toBe(true);
+  });
+
+  it("a correction of the address ends what was started for the old one, in the same transaction and in both logs", async () => {
+    const body = wanted();
+    const id = (await create(body)).body.tenant.id;
+    const first = await recovery(id, body.owner.email);
+    // Sent again to the same address: nothing changes for it.
+    expect((await again(id)).status).toBe(200);
+    expect(await recoveryRow(first)).toEqual({ sent: false, by: null });
+
+    const right = address();
+    // Both or neither: without the entry of what ended, the address stays too.
+    await t.sql.unsafe(`
+      CREATE FUNCTION refuse_entry() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.action = 'tenant.recovery-cancel' THEN RAISE EXCEPTION 'no entry today'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER refuse_entry BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION refuse_entry();`);
+    try {
+      expect((await again(id, { email: right })).status).toBe(500);
+    } finally {
+      await t.sql.unsafe("DROP TRIGGER refuse_entry ON audit_log; DROP FUNCTION refuse_entry();");
+    }
+    expect((await page(id)).ownerInvitation.email).toBe(body.owner.email);
+    expect(await recoveryRow(first)).toEqual({ sent: false, by: null });
+
+    t.mail.sent = [];
+    expect((await again(id, { email: right })).status).toBe(200);
+    expect(await recoveryRow(first)).toEqual({ sent: false, by: ops.email });
+    const entries = await logs(id, "tenant.recovery-cancel");
+    expect([entries.customer.length, entries.platform.length]).toEqual([1, 1]);
+    expect(entries.platform[0]).toMatchObject({ actor_id: ops.id, changes: { by: ops.email, why: "address_changed" } });
+    const token = tokenIn(t.mail.to(right)[0]!.text);
+    expect(await sendDueRecoveries(t.s)).toBe(0);
+    expect(t.mail.to(body.owner.email)).toHaveLength(0);
+    expect(await linkWorks(token)).toBe(true);
+    // One for the right address can be started, and goes there.
+    await recovery(id, right);
+    expect(await sendDueRecoveries(t.s)).toBe(1);
+    expect(t.mail.sent.map((m) => m.to).filter((to) => to !== right)).toEqual([]);
+  });
+
+  it("a recovery due for an address that is no longer the person's ends without an e-mail", async () => {
+    const body = wanted();
+    const id = (await create(body)).body.tenant.id;
+    const due = await recovery(id, body.owner.email);
+    await t.sql`UPDATE console_users SET email = ${address()} WHERE tenant_id = ${id}`;
+    t.mail.sent = [];
+    expect(await sendDueRecoveries(t.s)).toBe(0);
+    expect(t.mail.sent).toHaveLength(0);
+    expect(await recoveryRow(due)).toEqual({ sent: false, by: "system: address_changed" });
   });
 
   it("needs a code and the right to create customers to invite again", async () => {

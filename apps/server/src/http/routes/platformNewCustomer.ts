@@ -20,6 +20,7 @@ import { recordManagementSet } from "../../support/grants.js";
 import { confirmedFirst } from "../confirmFirst.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { acting } from "./platformLifecycle.js";
 
 type InTx = import("postgres").TransactionSql<{}>;
 
@@ -138,7 +139,7 @@ export function platformNewCustomerRoutes(app: Hono<AppEnv>, s: Services): void 
       summary: "Invite a tenant's first owner again",
       description:
         "1.0.59. While the first owner of a tenant made with `owner` has not come in: a new link (72 hours) to the same address or, with `email`, to the " +
-        "right one; the older link stops working at once. E-mailed when the server can send e-mail; `url` only when it was not e-mailed. `409`: `no_invitation` " +
+        "right one; the older link stops working at once, and with a corrected address an open recovery of access for the older one ends. E-mailed when the server can send e-mail; `url` only when it was not e-mailed. `409`: `no_invitation` " +
         "once it was taken up (or for a tenant made with a key), `organization_in_use` once anybody else can enter (a person, an admin key), from when access " +
         "is recovered with `POST /v1/platform/tenants/{id}/recoveries`; `email_taken`, `address_is_operator`, `tenant_suspended`, `passwords_off`. In the " +
         "platform log and the tenant's audit log.",
@@ -146,12 +147,21 @@ export function platformNewCustomerRoutes(app: Hono<AppEnv>, s: Services): void 
     },
     async (c, { body }) => {
       const r = await inviteAgain(sql, param(c, "id"), body, ISSUED_BY, {
+        by: acting(c).name,
         confirm: async (tx) => void (await c.get("confirm")?.("platform.key", tx)),
-        onInvited: (tx, done) =>
-          recordPlatformLog(tx, c, {
+        onInvited: async (tx, done) => {
+          await recordPlatformLog(tx, c, {
             action: "tenant.owner-invite", status: 200, tenantId: done.tenant.id, target: { type: "user", id: done.user.id },
             changes: { email: done.user.email, language: done.language, ...(done.was ? { was: done.was } : {}) },
-          }),
+          });
+          // What a correction ended is its own entry, as when somebody cancels it.
+          for (const ended of done.ended) {
+            await recordPlatformLog(tx, c, {
+              action: "tenant.recovery-cancel", status: 200, tenantId: done.tenant.id, target: { type: "recovery", id: ended.id },
+              changes: { by: ended.cancelled_by, why: "address_changed" },
+            });
+          }
+        },
       });
       if (typeof r === "string") throw REFUSALS[r]();
       return c.json(await deliver(r, r.tenant.management === "managed"));

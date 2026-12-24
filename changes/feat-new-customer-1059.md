@@ -10,7 +10,8 @@
 - **New customer in the provider's console.** The organisation's name and kind, its first owner, how it is looked after:
   the owner gets an invitation by e-mail, in the language chosen, and no admin key is made or shown. The customer's page
   says whether the invitation was accepted, expired or not sent, and sends it again or to the right address; the older link
-  stops at once. Without e-mail on the server, the link is shown once to hand over.
+  stops at once. A correction of the address ends what was started for the old one. Without e-mail on the server, the link
+  is shown once to hand over.
 - **`POST /v1/platform/tenants` with `owner`.** Invites the first owner instead of answering an admin key; with
   `requestKey`, a request sent twice makes one customer. Also `sector` and `management`, for both ways.
   `POST /v1/platform/tenants/{id}/owner-invitation` invites again. Without `owner` everything works as before; the answer
