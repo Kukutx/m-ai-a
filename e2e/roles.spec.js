@@ -57,7 +57,7 @@ test("read-only roles see no stray \"null\" on any page or in the verified answe
       await expect(page.getByRole("main"), view).not.toContainText(strayNull, { useInnerText: true });
     }
     await openPage(page, "knowledge");
-    await page.getByRole("row").filter({ has: page.getByText("Answers e2e", { exact: true }) }).getByRole("button", { name: "Answers" }).click();
+    await page.getByRole("row").filter({ has: page.getByText("Answers e2e", { exact: true }) }).getByRole("button", { name: "Answers e2e", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Verified answers: Answers e2e" });
     await expect(dialog.getByRole("button", { name: "Export CSV" })).toBeVisible();
     await expect(dialog).not.toContainText(strayNull, { useInnerText: true });
@@ -80,7 +80,7 @@ test("an admin is not offered the owner-only controls, and an owner is", async (
   await openPage(page, "settings");
   const retention = page.locator('input[name="retentionDays"]');
   await expect(retention).toHaveAttribute("readonly", "");
-  await expect(page.locator("label", { has: retention })).toContainText("Only an Owner can change how long conversations are kept.");
+  await expect(page.locator("label", { has: retention })).toContainText("ask an Owner to set a retention period.");
   await openPage(page, "team");
   await page.locator("section.page:not(.pending)").getByRole("button", { name: "Invite", exact: true }).click();
   const invite = page.getByRole("dialog", { name: "Invite" });

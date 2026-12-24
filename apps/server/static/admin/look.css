@@ -572,7 +572,9 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
    One set of rules for every page, list and window: one frame around a text, never two. */
 @media (max-width:760px){
   /* The bar above names the menu, and the title says the page: its group above it was a third line before the first word. */
-  .page-head{min-height:0;padding-block:0;row-gap:var(--space-3);margin-bottom:var(--space-4)}
+  .page-head{min-height:0;padding-block:0;row-gap:var(--space-1);margin-bottom:var(--space-3)}
+  /* As tall with a finger's button on the title's line as without one: every page's title at one place. */
+  .page-head>div:first-child{display:flex;flex-direction:column;justify-content:center;min-height:44px}
   main{padding-top:var(--main-pad-top)}
   .page.pending{top:var(--main-pad-top)}
   .card{--pin-out:var(--box-pad);padding-block:var(--space-4)}

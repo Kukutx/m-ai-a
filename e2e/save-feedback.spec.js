@@ -448,14 +448,14 @@ test.describe("in a short window", () => {
     const forms = shown(page).locator("form:has(.save-bar.sticky)");
     const heights = await forms.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
     const longest = forms.nth(heights.indexOf(Math.max(...heights)));
-    expect(Math.max(...heights)).toBeGreaterThan(600);
+    // With the page's head, which stays in view, more than the window.
+    expect(Math.max(...heights)).toBeGreaterThan(530);
     await longest.evaluate((el) => el.scrollIntoView({ block: "start" }));
     const bar = longest.locator(".save-bar.sticky");
-    // With nothing changed it rests at its form's end, over no field (1.0.56).
     const places = () => longest.evaluate((el) => [el.querySelector(".save-bar.sticky").getBoundingClientRect().bottom, el.getBoundingClientRect().bottom].map(Math.round));
-    const [restBottom, endBottom] = await places();
-    expect(Math.abs(restBottom - endBottom)).toBeLessThanOrEqual(2);
-    expect(endBottom).toBeGreaterThan(600);
+    // With nothing changed there is no Save, over no field (1.0.60), and the form goes on below the window.
+    await expect(bar.locator('button[type="submit"]')).toBeHidden();
+    expect((await places())[1]).toBeGreaterThan(600);
     // A field at the window's very bottom: the bar that comes up with its first change does not cover it.
     const field = longest.locator("input:not([type=file], [type=color], [type=checkbox], [type=radio]):not(:disabled):not([readonly])").filter({ visible: true }).last();
     await field.evaluate((el) => (el.focus({ preventScroll: true }), scrollBy({ top: el.getBoundingClientRect().bottom - innerHeight + 2, behavior: "instant" })));

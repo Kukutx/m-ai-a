@@ -1019,7 +1019,7 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 @media (max-width:760px){
   /* --box-pad: the side room of a page, a card and a window on a phone. A larger browser text does not widen it (1.0.57):
      the words need that width more. */
-  :root{--box-pad:min(var(--space-4),16px);--main-pad-top:var(--space-4);--main-pad-x:var(--box-pad)}
+  :root{--box-pad:min(var(--space-4),16px);--main-pad-top:var(--space-2);--main-pad-x:var(--box-pad)}
   .page-head{margin-bottom:var(--space-4)}
   h1{font-size:1.25rem}
   .card{padding:var(--space-4)}
@@ -1077,6 +1077,8 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   table.cv-list>tbody>tr>td:nth-child(2){min-width:min(17rem,22cqi)}
   /* A heading on two lines makes the head taller than the rows need. */
   @container (min-width:50rem){table.cv-list>thead>tr>th{white-space:nowrap}}
+  /* A row is as tall with a state on its title's line as without one. */
+  .cv-title>.badge{margin-block:-1px}
 }
 @media (max-width:760px){
   table.stacked.cv-list>tbody>tr:not([hidden]){position:relative;display:grid;grid-template-columns:minmax(0,max-content) max-content max-content minmax(0,1fr);align-items:baseline;padding:10px 0}

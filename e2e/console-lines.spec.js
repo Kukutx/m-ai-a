@@ -1,5 +1,5 @@
 // The console's small lines (1.0.56): the values of a table's row stand on one line, whatever they are (text, code, a pill,
-// a choice); every table starts and ends at the same place in its card; two pills never touch; and the focus ring is for
+// a choice); every table goes from edge to edge of its card, its first words where the card's own begin (1.0.60); two pills never touch; and the focus ring is for
 // who moves with the keys, never left on the last thing clicked by a key that moves nothing (Shift, a screenshot's keys);
 // in a Windows contrast theme, which drops shadows, fields and rows show it too.
 import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
@@ -30,7 +30,7 @@ async function fill(request) {
   };
 }
 
-/** What is off in the tables shown: values of a row not on one line, tables not as wide as their card, pills that touch. */
+/** What is off in the tables shown: values of a row not on one line, tables whose words do not start with their card's, pills that touch. */
 const wrong = (page) =>
   page.evaluate(() => {
     const out = [];
@@ -55,8 +55,11 @@ const wrong = (page) =>
       const style = getComputedStyle(card);
       const inner = card.getBoundingClientRect();
       const box = table.getBoundingClientRect();
-      const start = box.left - inner.left - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth);
-      if (table.parentElement === card && Math.abs(start) > 1) out.push(`a table starts ${start.toFixed(1)} px off its card's text`);
+      const edge = box.left - inner.left - parseFloat(style.borderLeftWidth);
+      const head = table.tHead?.rows[0]?.cells[0];
+      const start = head && shown(head) ? parseFloat(getComputedStyle(head).paddingLeft) - parseFloat(style.paddingLeft) : 0;
+      if (table.parentElement === card && Math.abs(edge) > 1) out.push(`a table starts ${edge.toFixed(1)} px off its card's edge`);
+      if (table.parentElement === card && Math.abs(edge + start) > 1) out.push(`a table's words start ${(edge + start).toFixed(1)} px off its card's`);
       for (const tr of table.tBodies[0]?.rows ?? []) {
         // The actions are buttons: their own test measures them (row-actions-line.spec.js).
         const values = [...tr.cells].filter((cell) => !cell.matches(".row")).map(line).filter(Boolean);
@@ -375,7 +378,12 @@ test("in a window the first line, the choices and the boxes under them stand on 
     const seen = {};
     for (const [view, name] of [["webhooks", "New webhook"], ["assistants", "Quick setup"], ["widgets", "Embed"], ["team", "Invite"], ["inbox", "Unanswered after"], ["team", /^Sites of Lines/]]) {
       await openPage(page, view);
-      await page.locator("section.page:not(.pending)").getByRole("button", { name }).first().click();
+      const main = page.locator("section.page:not(.pending)");
+      // «Embed» is a word in its row's menu.
+      if (name === "Embed") {
+        await main.getByRole("button", { name: /^More actions for / }).first().click();
+        await page.getByRole("menuitem", { name }).click();
+      } else await main.getByRole("button", { name }).first().click();
       await expect(dlg).toHaveCount(1);
       seen[name] = await first();
       if (view !== "team" || name === "Invite") await dlg.getByRole("button", { name: "Close" }).click();
@@ -498,7 +506,7 @@ test("conversations: a filter moves neither the list nor the export, and in a na
   const main = page.locator("section.page:not(.pending)");
   await openPage(page, "conversations");
   await expect(main.getByRole("combobox")).toHaveCount(3);
-  const places = () => main.evaluate((el) => [".card", ".cv-export"].map((css) => el.querySelector(css).getBoundingClientRect()).flatMap((r) => [Math.round(r.left), Math.round(r.top)]));
+  const places = () => main.evaluate((el) => [".card", ".head-word"].map((css) => el.querySelector(css).getBoundingClientRect()).flatMap((r) => [Math.round(r.left), Math.round(r.top)]));
   for (const width of [1526, 1920, 1366]) {
     await page.setViewportSize({ width, height: 790 });
     const period = main.getByRole("combobox", { name: "Ultima attività" });
