@@ -1539,6 +1539,7 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
 @media (max-width:640px){
   .toast-host{inset:auto var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--space-3);width:auto;max-width:none}
   body:has(dialog[open]) .toast-host{bottom:calc(5rem + env(safe-area-inset-bottom))}
+  body:has(dialog[open] .sp>:not([hidden]) form>.row.end) .toast-host{bottom:calc(6rem + env(safe-area-inset-bottom))}
 }
 @media (pointer:coarse){.toast-close,.toast-action{min-width:44px;min-height:44px}}
 /* A larger text on a small phone: the action goes under the words, which would have the width of one of them beside it. */
