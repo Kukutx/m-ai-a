@@ -422,7 +422,11 @@ const MARKER = /\[\d+(?:\s*[,–-]\s*\d+)*\]/gu;
 
 /** The most of a sentence that is read, in characters: one that never ends must not cost more with its length. */
 const READ = 600;
-/** The first sentence that says something, and the one after it: after a title line, a greeting or an apology on its own, and the question said again («The fee? …»). */
+/**
+ * The first sentence that says something, and the one after it: after a title line, a greeting or an apology that says no
+ * more than that («Mi dispiace per il disagio.», not «Mi dispiace, non ho trovato gli orari.»), and the question said again
+ * («The fee? …»).
+ */
 function openingOf(text: string, language: string): [opening: string, next: string] {
   const lines = text.normalize("NFC").replace(MARKER, "¤").replace(/[’ʼ]/g, "'").replace(QUOTED, "…").split(/\n+/).map((l) => l.trim()).filter(Boolean);
   while (lines.length > 1 && TITLE.test(lines[0]!)) lines.shift();
@@ -430,7 +434,7 @@ function openingOf(text: string, language: string): [opening: string, next: stri
     const at = [0, ...sentenceEnds(line, language).filter((e) => e < line.length), line.length];
     return at.slice(1).map((e, i) => line.slice(at[i]!, e).replace(/[*_`]+/g, "").replace(/\s+/g, " ").trim().toLowerCase());
   }).filter(Boolean);
-  const first = sentences.findIndex((s, i) => i >= 2 || s.includes("¤") || s.length > 80 || !(COURTESY.test(s) || ASKS.test(s)));
+  const first = sentences.findIndex((s, i) => i >= 2 || s.includes("¤") || s.length > 80 || !((COURTESY.test(s) && !LACKS[language]!.test(s)) || ASKS.test(s)));
   const from = first < 0 ? sentences.length - 1 : first;
   return [(sentences[from] ?? "").slice(0, READ), (sentences[from + 1] ?? "").slice(0, READ)];
 }

@@ -575,6 +575,9 @@ Compose by hand, SSH deploy and Oracle Cloud) or [Helm](../deploy/helm/m-ai-a/RE
 Going back from 1.0.56 to 1.0.55, a notification to the operators that was
 waiting for its next attempt reaches the devices already told a second time:
 1.0.55 does not read whom it told.
+Going back from 1.0.59 to 1.0.58, reload the console's pages left open: the lists
+they were reading do not go on («Load more» adds nothing), as 1.0.58 does not know
+the marks of 1.0.59's.
 
 ### The database image
 

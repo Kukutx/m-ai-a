@@ -74,7 +74,8 @@ export class ExtractiveChat implements ChatModel {
     // Stream in small pieces so the client experience matches real models.
     const tokens = text.match(/\S+\s*|\s+/g) ?? [text];
     for (const t of tokens) {
-      if (req.signal.aborted) return;
+      // Stopped: no answer that is whole, as with the other models.
+      req.signal.throwIfAborted();
       yield { type: "text", text: t };
     }
     yield { type: "usage", inputTokens: 0, outputTokens: 0 };

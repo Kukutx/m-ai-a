@@ -20,6 +20,12 @@
 - Console: Overview's health, usage and first steps are read again every ten minutes also when it was opened from the menu,
   whose button keeps the focus; the figures and the chart already were.
 - Console: signing out in the new console closes the classic console's other tabs at once; it took them up to half a minute.
+- Insights: an answer whose first sentence is an apology that says it («Sorry, I couldn't find the opening hours. You can
+  contact …») is a question without an answer too. An apology before the sentence that said it was read over, and with it
+  what it said when both were one sentence.
+- Insights, searches without results: the same words with more spaces count as one search, and words that differ by an «s»
+  («cassa», «casa») as two.
+- An answer in quotes only that the visitor stops is kept as stopped, not as a whole answer.
 - English guide: three fields of the widget are called as on the page («From the side», «From the bottom», «Show the hint after»).
 
 ## Per i clienti
@@ -35,5 +41,6 @@
 - Nella Panoramica, cambiando il periodo, la parte «Consumi e prestazioni» resta aperta con le scelte fatte.
 - Con la tastiera, il pannello dei filtri si chiude quando si passa oltre.
 - Sul telefono i server MCP mostrano il nome intero, e gli orari con testo grande sono più ordinati.
+- Nelle Analisi anche una risposta come «Mi dispiace, non ho trovato gli orari. Può contattare l'ufficio…» conta tra le domande senza risposta.
 - La Panoramica lasciata aperta aggiorna da sola anche lo stato del servizio, i consumi e i primi passi.
 - Uscendo dalla nuova console si chiudono subito anche le altre schede della console aperte nello stesso browser.

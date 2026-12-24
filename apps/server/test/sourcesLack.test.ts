@@ -39,6 +39,9 @@ const LACKING: Record<string, readonly string[]> = {
     "Non ho l'elenco dei documenti richiesti.",
     "Non so dirle quanto costa il duplicato [1].",
     "Il costo del duplicato non è specificato [1].",
+    // An apology that says it, and then whom to ask with a citation.
+    "Mi dispiace, non ho trovato gli orari della piscina. Può contattare l'ufficio sport [1].",
+    "Purtroppo le fonti non indicano il costo. L'ufficio risponde il lunedì [1].",
   ],
   en: [
     "I couldn't find the opening hours of the registry office in the sources. The page [1] gives its address.",
@@ -53,10 +56,12 @@ const LACKING: Record<string, readonly string[]> = {
     "I was not able to find a deadline in the sources [1].",
     "I don't have the restart date.",
     "I don't know how much it costs [1].",
+    "Sorry, I couldn't find the opening hours. You can contact the sports office [1].",
   ],
   de: [
     "Die Quellen enthalten dazu keine Angaben [1].",
     "Leider habe ich keine Informationen zu den Öffnungszeiten gefunden [1].",
+    "Leider habe ich keine Informationen zu den Öffnungszeiten gefunden. Das Sportamt hilft Ihnen weiter [1].",
     "In den verfügbaren Quellen wird nicht angegeben, was der Antrag kostet [1].",
     "Die Seite [1] beschreibt den Dienst, nennt aber keine Kosten.",
     "Es gibt keine Angaben zur Frist [1].",
