@@ -1690,9 +1690,10 @@ export const TEAM_ANSWER = `(m.role = 'assistant' AND m.author_name IS NOT NULL 
 /**
  * SQL: since when the visitor of conversation `table` has waited for an answer while a person handles it; null: nothing waits.
  * The earlier of
- * - the request (`q.asked`), until the team answers it or, once somebody joined, handed it back or the wait ran out, the
- *   assistant does. A move and a return to the queue write handoff_asked_at anew: the wait goes on as it was then
- *   (WAIT_KEPT). One closed asks nothing any more (`q.closed`: a person joined again later, unasked).
+ * - the request (`q.asked`), until the team answers it. A move and a return to the queue write handoff_asked_at anew: the
+ *   wait goes on as it was then (WAIT_KEPT). One closed asks nothing any more, nor one handed back or whose wait ran out
+ *   once the assistant answered the visitor afterwards: whoever joins then starts afresh. Until when, `q.closed`, is
+ *   written as somebody joins (takeOver), so an answer of the assistant's that crosses it ends nothing.
  * - the visitor's oldest message after the last answer of anybody (`l`), since the request or the close.
  */
 const waitsSince = (table: string) => `
@@ -1700,7 +1701,6 @@ const waitsSince = (table: string) => `
     SELECT LEAST(
       CASE WHEN q.asked IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ${table}.id AND m.created_at >= q.asked AND ${TEAM_ANSWER})
-        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ${table}.id AND m.created_at > ${table}.handoff_wait_ended_at AND m.role = 'assistant' AND m.author_name IS NULL AND m.status = 'complete')
       THEN CASE WHEN q.moved = q.asked THEN q.waited ELSE q.asked END END,
       (SELECT min(m.created_at) FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'user' AND m.created_at > GREATEST(CASE WHEN q.asked IS NOT NULL THEN ${table}.handoff_at END, q.closed, l.at)))
     FROM (SELECT k.closed, k.moved, k.waited, CASE WHEN k.asked > k.closed THEN k.asked END AS asked
