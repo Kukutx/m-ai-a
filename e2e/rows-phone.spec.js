@@ -102,12 +102,15 @@ test("an open row shows no column's name without its value: what a cell says on 
   await signIn(page);
   await goTo(page, "knowledge");
   const rows = shown(page).locator("table.ks-list>tbody>tr");
-  // The last update is under the status in a narrow table, and has a column of its own on a phone.
+  // The last update is under the status in a narrow table, and in the row's head on a phone.
   await expect(rows.locator(".ks-when").first()).toBeHidden();
   for (const head of await rows.locator("button.row-head").all()) await head.click();
   const seen = await rows.locator("td[data-label]:not(.row-name)").evaluateAll((cells) => cells.filter((td) => td.dataset.label && td.checkVisibility()).map((td) => [td.dataset.label, td.innerText.trim()]));
-  expect(seen.filter(([label]) => label === "Last update").length).toBeGreaterThan(0);
+  expect(seen.filter(([label]) => label === "Documents").length).toBeGreaterThan(0);
   expect(seen.filter(([, value]) => !value)).toEqual([]);
+  // There, and not a second time in what the row opens.
+  await expect(rows.locator(".row-head-facts").filter({ hasText: /Last update: [\d/]/ }).first()).toBeVisible();
+  expect(seen.filter(([label]) => label === "Last update")).toEqual([]);
 });
 
 test("an open row stays open when the page draws itself again, and the focus stays on it and goes back to its button after a dialog", async ({ page, request }) => {

@@ -157,10 +157,11 @@ function glance(row, cells, nameCell, name, kinds) {
     add(figure, `${figure.label}: ${short ?? textOf(figure.cell)}`, "row-head-fact");
     if (!short) said.add(figure.cell);
   } else if (time) {
-    // A date stays among the row's values too, whole and with its label; «3 steps» says it all.
+    // A date stays among the row's values too, whole and with its label; «3 steps» says it all, and so does a day or an hour
+    // in a list that needs no more (data-once).
     const own = time.label === tx("When");
     const when = shortDate(textOf(time.cell), own);
-    const all = /^\d+ \p{L}{3}/u.test(when);
+    const all = "once" in time.cell.dataset || /^\d+ \p{L}{3}/u.test(when);
     add(time, own || all ? when : `${time.label}: ${when}`, "row-head-fact");
     if (all) once(time.cell, time.cell);
   }

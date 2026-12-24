@@ -1216,6 +1216,7 @@ test("a read that ends by itself moves neither the columns of the sources nor th
             const response = await route.fetch();
             const list = await response.json();
             const says = { type: "website", url, shorterList: { id: "list-7", items: 40, lastComplete: 47, held: true, listedBy: "website", toRemove: 7, outside: 7, oldUrl: "https://www.servizi.example.com/", titles: ["Avviso"] } };
+            for (const s of list) s.lastIngestedAt = null; // the first date of the list comes with the end of this read
             Object.assign(list.find((s) => s.id === one.id), says, ended ? { status: "succeeded", lastIngestedAt: new Date().toISOString(), leftOutPages: 1234 } : { status: "running", lastIngestedAt: null });
             await route.fulfill({ response, json: list });
           });

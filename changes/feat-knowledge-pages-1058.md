@@ -62,7 +62,7 @@
   `outside` in the answer of `PATCH /v1/admin/sources/{id}`; `outside` and `oldUrl` in `shorterList`; `acceptedRemoved`
   on a source.
 - **Knowledge: the list of sources stays still when a read ends**: its columns keep their width, the row under the
-  pointer its place, and the message that the source is being read goes.
+  pointer its place, and the message that the source is being read goes. On a phone, a source says its last update once.
 - **Conversations: *Answer details* starts with the sources**, then the tools; times, tokens and model come after. It takes
   the place of the window it is opened from, as the documents do, and gives it back when it closes.
 - **Knowledge: after adding a source for uploaded documents, the upload opens by itself.** The list calls that type
