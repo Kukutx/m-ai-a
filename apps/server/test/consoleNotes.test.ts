@@ -5,8 +5,8 @@
  */
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-// Who is signed in, without the rest of the console behind it.
-vi.mock("../static/admin/lib/auth.js", () => ({ me: { id: "u1", type: "user" }, allowed: () => true }));
+// Not loaded here: it imports the browser's own /widget modules.
+vi.mock("../static/admin/views/widgets.js", () => ({ widgets: () => {}, choice: () => null, disclosure: () => null, secretBox: () => null }));
 
 let noteCard: (id: string, note: Record<string, unknown>, changed: () => void) => HTMLElement;
 
