@@ -34,7 +34,7 @@ describe("forms", () => {
     const many = (n: number, x: object) => Array.from({ length: n }, () => x);
     expect(Form.safeParse({ ...form, fields: many(FORM_LIMITS.fields, f) }).success).toBe(true);
     expect(Form.safeParse({ ...form, fields: many(FORM_LIMITS.fields + 1, f) }).success).toBe(false);
-    for (const more of [{ label: "a".repeat(81) }, { label: "" }, { help: "a".repeat(301) }, { options: many(101, { value: "a", label: "a" }) }]) expect(Field.safeParse({ ...f, ...more }).success, Object.keys(more).join()).toBe(false);
+    for (const more of [{ label: "a".repeat(81) }, { label: "" }, { help: "a".repeat(301) }, { options: many(101, { value: "a", label: "a" }) }, { options: [{ value: "a", label: "a", help: "a".repeat(301) }] }]) expect(Field.safeParse({ ...f, ...more }).success, Object.keys(more).join()).toBe(false);
     expect(Form.safeParse({ ...form, v: 2 }).success).toBe(false);
   });
 });

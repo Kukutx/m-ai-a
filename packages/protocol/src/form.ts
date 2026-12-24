@@ -12,7 +12,7 @@ export const FORM_LIMITS = {
   fields: 30,
   options: 100,
   alternatives: 4,
-  /** Characters of a label, a group's name, a unit, an option. */
+  /** Characters of a label, a group's name, a unit, an option. `help`: a field's, or an option's. */
   label: 80,
   help: 300,
   quote: 200,
@@ -70,7 +70,7 @@ export const Field = z
     readOnly: z.literal(true).optional(),
     /** May be folded away when it is also `checked` and unchanged. */
     minor: z.literal(true).optional(),
-    options: z.array(z.object({ value: z.string(), label })).max(FORM_LIMITS.options).optional(),
+    options: z.array(z.object({ value: z.string(), label, help: z.string().max(FORM_LIMITS.help).optional() })).max(FORM_LIMITS.options).optional(),
     check: z
       .object({
         min: z.number().optional(),

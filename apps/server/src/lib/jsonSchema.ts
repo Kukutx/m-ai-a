@@ -40,6 +40,64 @@ const spentMs: () => number =
       }
     : () => performance.now();
 
+/** What limits a value. */
+const LIMITS = [
+  "type", "enum", "const", "anyOf", "oneOf", "allOf", "properties", "required", "additionalProperties", "patternProperties", "propertyNames", "minProperties", "maxProperties",
+  "items", "prefixItems", "minItems", "maxItems", "uniqueItems", "contains", "minContains", "maxContains", "minLength", "maxLength", "pattern", "format",
+  "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+];
+/** Where a schema holds others: one, a list of them, or some by name. */
+const INSIDE = ["items", "prefixItems", "additionalItems", "additionalProperties", "contains", "propertyNames", "contentSchema", "allOf", "anyOf", "oneOf"];
+const INSIDE_BY_NAME = ["properties", "patternProperties", "$defs", "definitions"];
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => !!v && typeof v === "object" && !Array.isArray(v);
+/** Every schema inside `root` that has a reference and limits beside it, each once. */
+function limitedRefs(root: Json): Json[] {
+  const found: Json[] = [];
+  const seen = new Set<unknown>([root]);
+  for (const s of seen) {
+    if (!isObject(s)) continue;
+    if (typeof s.$ref === "string" && LIMITS.some((k) => s[k] !== undefined)) found.push(s);
+    for (const k of INSIDE) for (const x of [s[k]].flat()) seen.add(x);
+    for (const k of INSIDE_BY_NAME) if (isObject(s[k])) for (const x of Object.values(s[k])) seen.add(x);
+  }
+  return found;
+}
+/**
+ * The schema with what stands beside a `$ref` as a limit of its own (`allOf`), as JSON Schema has it since 2019-09: zod
+ * reads the reference and passes over the rest. The same schema when there is none, or by the drafts where a reference
+ * stands alone.
+ */
+export function limitsBesideRefs(root: Json): Json {
+  if (/draft-0[3-7]\//.test(typeof root.$schema === "string" ? root.$schema : "") || !limitedRefs(root).length) return root;
+  const typeOf = (s: unknown): unknown => {
+    for (let i = 0; i < 32 && isObject(s); i++) {
+      if (s.type !== undefined || typeof s.$ref !== "string") return s.type;
+      const [, map, name] = s.$ref.split("/").map((x) => x.replaceAll("~1", "/").replaceAll("~0", "~"));
+      const names = map && Object.hasOwn(root, map) ? root[map] : undefined;
+      s = isObject(names) && name && Object.hasOwn(names, name) ? names[name] : undefined;
+    }
+    return undefined;
+  };
+  const copy = JSON.parse(JSON.stringify(root)) as Json;
+  for (const s of limitedRefs(copy)) {
+    const type = typeOf({ $ref: s.$ref });
+    const beside = LIMITS.filter((k) => s[k] !== undefined);
+    // The reference's own type, said again.
+    if (beside.length === 1 && s.type !== undefined && JSON.stringify(s.type) === JSON.stringify(type)) continue;
+    // Limits are read by their type: without one here, it is the reference's.
+    const limits: Json = type !== undefined && s.type === undefined ? { type } : {};
+    for (const k of beside) {
+      limits[k] = s[k];
+      delete s[k];
+    }
+    s.allOf = [{ $ref: s.$ref }, limits];
+    delete s.$ref;
+  }
+  return copy;
+}
+
 const cache = new WeakMap<object, z.ZodType | null>();
 
 /** Compile a JSON Schema into a validator; null when the schema uses unsupported features. */
@@ -48,7 +106,7 @@ function compileSchema(schema: Record<string, unknown>): z.ZodType | null {
   let v: z.ZodType | null = null;
   try {
     // A registry of its own: zod's global one keeps every schema with an `id` for as long as the server runs.
-    v = z.fromJSONSchema(schema as never, { registry: z.registry() });
+    v = z.fromJSONSchema(limitsBesideRefs(schema) as never, { registry: z.registry() });
   } catch {
     v = null;
   }
@@ -121,10 +179,11 @@ export function argumentIssues(schema: Record<string, unknown>, input: unknown, 
         const checked = compileSchema(schema)?.safeParse(input);
         // The list of problems is made when it is first read: here, within the limit.
         return { issues: !checked || checked.success ? null : checked.error.issues.slice(0, most) };
-      } catch (err) {
-        // Out of stack: the schema leads back to itself without reading any more of the value.
-        if ((err as Error).name === "RangeError") return { issues: refused("cannot be checked against") };
-        throw err;
+      } catch {
+        // Out of stack, when the schema leads back to itself without reading any more of the value; two parts of it that
+        // hold together and put different values where one is left out; a value of it that cannot be named in a message.
+        // Anyone may have written the schema: none ends the run.
+        return { issues: refused("cannot be checked against") };
       }
     },
     left,

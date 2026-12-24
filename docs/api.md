@@ -65,7 +65,7 @@ They are different pages when the path's letter case, the query (its order too),
 
 A client will say what it can draw when it asks (`accepts: { form: 1 }` with the question); its confirmations may then carry `form`, with `input` and `labels` empty. The server never sends a form of a later version than the client named. This server reads `accepts` and does nothing with it; an older one ignores it.
 
-**What the person sees is what is sent.** Every value that will leave has a field; an argument the tool's schema does not declare is dropped. Each field has a `state`: `checked` (the person's own words, a record its author cannot write, or fixed in the tool's definition), `read` (any other value: to verify), `conflict` (two sources differ, the person chooses), `missing` (the person writes it). A value without a state is one to verify. A `sensitive` field never carries its value, the present one, a source or a note.
+**What the person sees is what is sent.** Every value that will leave has a field; an argument the tool's schema does not declare is dropped, and the model is told its name. Each field has a `state`: `checked` (the person's own words, a record its author cannot write, or fixed in a definition written in the console or approved by an administrator), `read` (any other value: to verify), `conflict` (two sources differ, the person chooses), `missing` (the person writes it). A value without a state is one to verify. A `sensitive` field never carries its value, the present one, a source or a note.
 
 The fields come from the tool's JSON Schema:
 
@@ -73,20 +73,25 @@ The fields come from the tool's JSON Schema:
 |---|---|
 | `string`; `format` `date`, `date-time`, `email`, `uri`, `phone` | `text`, `date`, `datetime`, `email`, `url`, `phone`; `long` with `maxLength` over 200, with `x-long: true`, or for a proposed text one line cannot hold. A `datetime` carries the organisation's `zone` |
 | `number`, `integer`, `boolean` | `number`, `yesno` |
-| `enum`, `oneOf` with `const` and `title`; an array of them | `choice`; `choices` |
+| `enum`, `oneOf` with `const`, `title` and `description`; an array of them | `choice`; `choices`. Each option has a `label` and may have a `help`. Two options that would read the same: the value is shown whole, read only |
 | an object, one level | its fields, with its title as `group` |
 | a type with `null`, a `$ref` to the schema's own `$defs` | the field of the type |
-| `title`, `description`, `default` | `label`, `help`, `value` (to verify). A description over 300 characters is left out, never cut |
-| `const` | a value that cannot be changed, `checked` |
+| `title`, `description` | `label`, `help`. A description over 300 characters is left out, never cut |
+| `default` | `value` (to verify). A tool may put its own value back where one is left out, so such a field is `required` once shown, unless it takes `null`: emptied, it is then sent as `null`. A default that cannot be shown is told in a `note` |
+| `const` | a value that cannot be changed, of the type its `format` gives; `checked`, or `read` for a tool a page brings |
 | `writeOnly: true` | `sensitive` |
-| `x-unit`, `x-group`, `x-minor` | `unit`, `group`, `minor` (may be folded away when checked). `x-minor` is refused on a sensitive field, an address, a link and a number with a unit |
+| `x-unit`, `x-group`, `x-minor` | `unit`, `group`, `minor` (may be folded away when checked). `x-minor` counts only in a definition written in the console, and is refused on a fixed value, a sensitive field, an address, a link and a number with a unit |
 | `x-read` (on the schema), `x-previous` (on a field) | the tool whose answer holds the present values, and where in it (a JSON pointer): `previous` |
-| any other list, a deeper object, a name let in by `additionalProperties` | shown whole, read only |
+| any other list, a deeper object | shown whole, read only |
+| a name let in by `additionalProperties` | shown whole, read only, in a `group` of its own for what the tool does not declare |
+| limits beside a `$ref` | hold together with those of the definition it names; the value is shown whole, read only |
 | `pattern` | checked by the server only |
-| `if`, `not`, `dependentRequired` and the like, a `$ref` to another document; `allOf`, `anyOf`, `oneOf` or `patternProperties` on the arguments themselves | no form: the confirmation without fields. Refused with a sensitive field in the schema |
-| `format: password`, a name or title that asks for a password, a key or a payment card; a name `__proto__`, `prototype` or `constructor`, or with characters nobody sees | refused |
+| `if`, `not`, `dependentRequired` and the like, a `$ref` to another document; `allOf`, `anyOf`, `oneOf` or `patternProperties` on the arguments themselves; `anyOf` with `oneOf` in one place; limits without a `type` | no form: the confirmation without fields. Refused with a sensitive field in the schema |
+| `format: password`, a name, title or group that asks for a password, a key or a payment card (in a definition not written in the console, a description too); a name `__proto__`, `prototype` or `constructor`, or with characters nobody sees; two fields that would read the same | refused |
 
-Values are held to the same rules when they arrive, whoever wrote them: a key or a payment card number is refused, and invisible and text-direction characters are taken out before the value is shown, with a `note` that says so.
+Values are held to the same rules when they arrive, whoever wrote them: a key or a payment card number is refused, and invisible and text-direction characters, and runs of more than three spaces inside a line, are taken out before the value is shown, with a `note` that says so. Pictographs and check marks are taken out of the words of a definition not written in the console.
+
+An optional object is shown with all its fields or not at all: one nobody proposed is not started by a default inside it.
 
 Limits: 30 fields, 100 options, 4 alternatives; 80 characters for a label, 200 for a quote, 2,000 for a text and 10,000 for a long one; 32 KB for the form, 64 KB for the answer. A schema past them has no form.
 
