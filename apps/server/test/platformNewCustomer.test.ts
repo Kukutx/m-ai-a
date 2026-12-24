@@ -459,6 +459,34 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     expect(await recoveryRow(due)).toEqual({ sent: false, by: "system: address_changed" });
   });
 
+  it("a recovery cancelled while it is being sent stays cancelled, and nothing is sent", async () => {
+    const body = wanted();
+    const id = (await create(body)).body.tenant.id;
+    const due = await recovery(id, body.owner.email);
+    t.mail.sent = [];
+    // The cancellation has the recovery and waits before its entry in the log: the sending starts in between.
+    await t.sql.unsafe(`
+      CREATE FUNCTION hold_entry() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.action = 'tenant.recovery-cancel' THEN PERFORM pg_advisory_xact_lock(1059); END IF; RETURN NEW; END $$;
+      CREATE TRIGGER hold_entry BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION hold_entry();`);
+    try {
+      const { cancelling, sending } = await t.sql.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(1059)`;
+        const cancelling = platform(ops.token, "POST", `/recoveries/${due}/cancel`, {}, await code(ops));
+        await lockWaiters(t.sql, 1);
+        const sending = sendDueRecoveries(t.s).catch((err: Error) => err.message);
+        await lockWaiters(t.sql, 2);
+        return { cancelling: [cancelling], sending: [sending] };
+      });
+      expect((await cancelling[0]!).status).toBe(200);
+      expect(await sending[0]).toBe(0);
+    } finally {
+      await t.sql.unsafe("DROP TRIGGER hold_entry ON audit_log; DROP FUNCTION hold_entry();");
+    }
+    expect(await recoveryRow(due)).toEqual({ sent: false, by: ops.email });
+    expect(t.mail.to(body.owner.email).filter((m) => /set-password/.test(m.text))).toEqual([]);
+  });
+
   it("knows an e-mail on its way from one that never left, and a server that sends none from both", async () => {
     const seen = async (id: string) => (({ sentAt, sending, sendFailed }) => ({ sentAt: sentAt !== null, sending, sendFailed }))((await page(id)).ownerInvitation);
     t.mail.holding = true;

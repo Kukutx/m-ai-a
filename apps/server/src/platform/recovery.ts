@@ -205,9 +205,10 @@ export type SendOutcome =
  */
 export async function makeRecoveryLink(sql: Sql, id: string, onSent?: (tx: Tx, r: RecoveryRow) => Promise<unknown>): Promise<SendOutcome> {
   return sql.begin(async (tx) => {
-    // The organization's row first, as where a recovery is started and an address corrected.
+    // The organization's row first, as where a recovery is started and an address corrected. Not FOR UPDATE: whoever
+    // cancels has the recovery's row and then writes the log entries, which refer to the organization.
     const [t] = await tx<{ name: string; status: string; local_passwords: boolean }[]>`
-      SELECT name, status, local_passwords FROM tenants WHERE id = (SELECT tenant_id FROM tenant_recoveries WHERE id = ${id}) FOR UPDATE`;
+      SELECT name, status, local_passwords FROM tenants WHERE id = (SELECT tenant_id FROM tenant_recoveries WHERE id = ${id}) FOR NO KEY UPDATE`;
     const [row] = await tx<RecoveryRow[]>`SELECT * FROM tenant_recoveries WHERE id = ${id} FOR UPDATE`;
     if (!row || row.sent_at || row.cancelled_at) return { sent: false as const, why: "gone" as const };
     if (!t || !row.send_after || row.send_after.getTime() > Date.now() || t.status !== "active") return { sent: false as const, why: "not_due" as const };
