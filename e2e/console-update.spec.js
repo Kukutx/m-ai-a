@@ -431,6 +431,72 @@ for (const [room, height] of [
     await expect(badge(page)).toHaveCount(0);
   });
 
+/** The menu's parts on every frame from now on, with what the menu and the offer are then. */
+const watch = (page) =>
+  page.evaluate(() => {
+    const seen = (window.seen = []);
+    const parts = { menu: ".side", last: ".side .nav-group:last-child .nav-item:last-child", help: ".side .help-open", fold: ".side .side-fold", card: ".side .account>.who" };
+    const look = () => {
+      if (window.seen !== seen) return;
+      const at = Object.entries(parts).map(([part, q]) => [part, document.querySelector(q).getBoundingClientRect()]);
+      // («Help» gives the blank after its word to the icon.)
+      const places = at.flatMap(([part, r]) => [[`${part} left`, r.left], [`${part} top`, r.top], [`${part} height`, r.height], ...(part === "help" ? [] : [[`${part} width`, r.width]])]);
+      seen.push({ at: performance.now(), moves: document.querySelector(".layout").hasAttribute("data-resize"), places: Object.fromEntries(places) });
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+/** How far each part went after the menu came to rest, until 300 ms after `offer` was in sight; those that stayed left out. */
+const wentAfterRest = async (page, offer) => {
+  await page.waitForFunction(() => window.seen.some((f) => f.moves) && !window.seen.at(-1).moves);
+  await away(page);
+  await expect(offer).toBeVisible();
+  const then = await page.evaluate(() => performance.now());
+  await page.waitForFunction((t) => window.seen.at(-1).at > t + 300, then);
+  return page.evaluate(() => {
+    const rest = window.seen.slice(window.seen.findLastIndex((f) => f.moves) + 1);
+    window.seen = null;
+    const far = Object.keys(rest[0].places).map((k) => [k, Math.max(...rest.map((f) => Math.abs(f.places[k] - rest[0].places[k])))]);
+    return Object.fromEntries(far.filter(([, by]) => by > 1));
+  });
+};
+const OPENS = {
+  "by its button": (page) => page.getByRole("button", { name: "Expand the menu" }).click(),
+  "by its edge, pulled": async (page) => {
+    await page.mouse.move((await page.locator(".side-col").boundingBox()).width - 1, 330);
+    await page.mouse.down();
+    await page.mouse.move(247, 330, { steps: 8 });
+    await page.mouse.up();
+  },
+  "with Enter on its edge": (page) => page.getByRole("separator", { name: "Menu width" }).press("Enter"),
+};
+for (const [width, height, form] of [
+  [1366, 1000, "row"],
+  [1526, 790, null],
+  [1280, 720, "icon"],
+])
+  for (const [how, open] of Object.entries(OPENS))
+    test(`a newer version came while the menu was folded: opened ${how} at ${width} x ${height}, nothing but the offer comes once the menu is at rest`, async ({ page }) => {
+      const server = await upgradable(page);
+      await page.setViewportSize({ width, height });
+      await signIn(page);
+      await expect(page.locator(".loading")).toHaveCount(0);
+      await turn(page, "Collapse the menu");
+      await away(page);
+      server.version = "99.0.0";
+      await server.later();
+      await expect(badge(page)).toBeVisible();
+      // The second time it was there before the menu was folded.
+      for (const time of ["first", "second"]) {
+        await watch(page);
+        await open(page);
+        expect(await wentAfterRest(page, inTheFoot(page)), `${time} time`).toEqual({});
+        if (form) await expect(page.locator(".help-entry")).toHaveAttribute("data-update", form);
+        await turn(page, "Collapse the menu");
+        await away(page);
+      }
+    });
+
 test("in a contrast theme the badge stands out from the picture, with a ring of the ground around it", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
   const server = await upgradable(page);
