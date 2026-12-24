@@ -1327,6 +1327,7 @@ test("a click on a notification leaves a reply to that very request alone; with 
   // once signed in.
   await reply.fill("");
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await expect(again).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Escape");
@@ -1373,10 +1374,11 @@ test("Sign in again closed with Esc stays closed while the person writes and the
     }).observe(document.body, { childList: true, subtree: true });
   });
 
-  // The sign-in ends: the Inbox's own refresh asks to sign in again, once. After Esc it does not come back by itself,
-  // through the list's refreshes (8 s) and the open request's (2.5 s without its stream), whatever the person clicks and
-  // types meanwhile.
+  // The sign-in ends: the first request refused as the person comes back to the window asks to sign in again, once. After Esc
+  // it does not come back by itself, through what the open request reads (every 2.5 s without its stream), whatever the
+  // person clicks and types meanwhile.
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await expect(again).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Escape");

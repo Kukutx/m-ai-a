@@ -1,7 +1,7 @@
 // The conversation logic without a DOM (Node environment): a scripted client and a recording view.
 import type { Conversation, ConversationEvent, Message, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatController, THINKING_SAID_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
+import { ChatController, SLOW_MS, THINKING_SAID_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
 import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS, TAB_ASK_MS } from "../src/chat/human.js";
 import { ApiError, type Client } from "../src/client.js";
 import { STRINGS, type Strings } from "../src/i18n/index.js";
@@ -157,7 +157,9 @@ function setup(o: Setup = {}) {
     removed: vi.fn(),
     changed: vi.fn(),
     showChat: vi.fn(),
+    atEnd: vi.fn(() => true),
     inChat: vi.fn(() => true),
+    place: vi.fn(() => 0),
     refreshHistory: vi.fn(),
     busy: vi.fn(),
     follow: vi.fn(),
@@ -733,7 +735,7 @@ describe("stopping", () => {
     await s.chat.stop();
     created.resolve({ run: { id: "run_1", conversationId: "conv_1", status: "running", createdAt: NOW }, userMessage: msg({ id: "msg_u", role: "user", content: "Q" }) });
     await asking;
-    expect(s.client.cancelRun).toHaveBeenCalledWith("run_1");
+    await vi.waitFor(() => expect(s.client.cancelRun).toHaveBeenCalledWith("run_1"));
     expect(s.client.streamRun).not.toHaveBeenCalled();
     expect(s.chat.messages[1]).toMatchObject({ status: "cancelled", phase: null });
     expect(s.chat.running).toBeNull();
@@ -1105,6 +1107,51 @@ describe("page tools and approvals", () => {
     expect(s.view.announce).toHaveBeenLastCalledWith(T.declined);
   });
 
+  /** The first step is approved, its answer on its way, and the stream already has that step's end and the second one asking. */
+  async function twoSteps(refusal?: ApiError) {
+    const ask = (callId: string, title: string) => ev("tool.input_required", { callId, name: callId, title, kind: "confirmation", input: {}, timeoutMs: 60000 });
+    const s = setup({ hold: true, events: [ask("c1", "Send the email")] });
+    const asking = s.chat.send("Write to the office, then book");
+    await vi.waitFor(() => expect(s.chat.messages[1]?.confirm).toBeTruthy());
+    const vm = s.chat.messages[1]!;
+    const answer = deferred<undefined>();
+    s.client.toolResult.mockImplementationOnce(async () => {
+      await answer.promise;
+      if (refusal) throw refusal;
+      return undefined;
+    });
+    const deciding = s.chat.decide(vm, true);
+    s.stream.push(ev("tool.completed", { callId: "c1", name: "c1", isError: false }));
+    s.stream.push(ask("c2", "Book the visit"));
+    return { s, vm, answer, deciding, asking };
+  }
+
+  it("the second step asks before the first approval is answered: its card stays, and can be answered (1.0.58)", async () => {
+    const { s, vm, answer, deciding, asking } = await twoSteps();
+    answer.resolve(undefined);
+    await deciding;
+    expect(vm.confirm).toMatchObject({ callId: "c2", title: "Book the visit", busy: false });
+    expect(vm.tools.map((x) => x.state)).toEqual(["done", "waiting"]);
+    expect(s.view.announce).toHaveBeenLastCalledWith(`${T.approvalNeeded} Book the visit`);
+    await s.chat.decide(vm, true);
+    expect(s.client.toolResult).toHaveBeenLastCalledWith("run_1", { callId: "c2", approved: true });
+    expect(vm.confirm).toBeNull();
+    s.stream.end();
+    await asking;
+  });
+
+  it("the first approval fails while the second step asks: its card stays; a refusal is said, no answer is not (1.0.58)", async () => {
+    for (const [err, said] of [[new ApiError(409, "conflict", "too late"), 1], [new ApiError(0, "timeout", "no answer in time"), 0]] as const) {
+      const { s, vm, answer, deciding, asking } = await twoSteps(err);
+      answer.resolve(undefined);
+      await deciding;
+      expect(vm.confirm).toMatchObject({ callId: "c2", busy: false });
+      expect(s.view.banner).toHaveBeenCalledTimes(said);
+      s.stream.end();
+      await asking;
+    }
+  });
+
   it("a step ends done, failed or, where the server could not tell, unknown (1.0.56)", async () => {
     const ends = [{ isError: false }, { isError: true }, { isError: true, outcome: "unknown" }, { isError: false, outcome: "unknown" }];
     const s = setup({
@@ -1217,7 +1264,7 @@ describe("loading and leaving a conversation", () => {
     await vi.waitFor(() => expect(s.chat.running?.runId).toBe("run_1"));
     first.resolve({ run: { id: "run_old", conversationId: "conv_old", status: "running", createdAt: NOW }, userMessage: msg({ id: "msg_old", role: "user", content: "Q1" }) });
     await asking;
-    expect(s.client.cancelRun).toHaveBeenCalledWith("run_old");
+    await vi.waitFor(() => expect(s.client.cancelRun).toHaveBeenCalledWith("run_old"));
     expect(s.chat.running?.runId).toBe("run_1");
     expect(s.chat.conversationId).toBe("conv_1");
     expect(s.chat.messages.map((m) => m.content)).toEqual(["Q2", ""]);
@@ -1305,7 +1352,7 @@ describe("a person on the team", () => {
   it("the visitor asks for a person", async () => {
     const s = setup();
     await s.chat.human.request();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined, expect.any(Function));
     expect(s.chat.messages).toMatchObject([{ role: "notice", handoff: { message: "A person will answer here.", url: null } }]);
     expect(events(s, "handoff")).toEqual([{ conversationId: "conv_1", trigger: "visitor", message: "A person will answer here.", url: null }]);
     expect(s.chat.human.pending).toBe(true);
@@ -1322,7 +1369,7 @@ describe("a person on the team", () => {
     created.resolve(conv());
     await Promise.all([asking, sending]);
     expect(s.client.createConversation).toHaveBeenCalledOnce();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined, expect.any(Function));
     expect(s.client.createRun.mock.calls[0]![0]).toBe("conv_1");
     expect(s.chat.conversationId).toBe("conv_1");
   });
@@ -1347,7 +1394,7 @@ describe("a person on the team", () => {
     await expect(s.chat.human.request()).rejects.toThrow();
     await s.chat.human.request();
     expect(s.client.createConversation).toHaveBeenCalledTimes(2);
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined, expect.any(Function));
   });
 
   it("a person joins, answers, and hands the conversation back", async () => {
@@ -1377,6 +1424,25 @@ describe("a person on the team", () => {
     expect(s.chat.human.mode).toBe("assistant");
     // Its text once the settings are read again (a pause since the chat opened changes it).
     await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.backToAssistant }));
+  });
+
+  it("two messages alike on their way: the echo of the second, taken for the first, goes to the second once that is answered (1.0.58)", async () => {
+    const s = setup();
+    await s.chat.human.request();
+    s.conversation.push(cev("conversation.updated", { conversation: conv({ mode: "human", agentName: "Maria" }) }));
+    const sent = [deferred<Message>(), deferred<Message>()];
+    for (const d of sent) s.client.sendMessage.mockReturnValueOnce(d.promise);
+    const sending = sent.map(() => s.chat.send("ok"));
+    await vi.waitFor(() => expect(s.client.sendMessage).toHaveBeenCalledTimes(2));
+    const ids = () => s.chat.messages.filter((m) => m.role === "user").map((m) => m.id);
+    s.conversation.push(cev("message.created", { message: msg({ id: "msg_second", role: "user", content: "ok" }) }));
+    expect(ids()).toEqual(["msg_second", null]);
+    sent[1]!.resolve(msg({ id: "msg_second", role: "user", content: "ok" }));
+    await sending[1];
+    expect(ids()).toEqual([null, "msg_second"]);
+    sent[0]!.resolve(msg({ id: "msg_first", role: "user", content: "ok" }));
+    await sending[0];
+    expect(ids()).toEqual(["msg_first", "msg_second"]);
   });
 
   it("the request is closed before anyone wrote: no longer waiting, and the visitor is told", async () => {
@@ -1797,8 +1863,8 @@ describe("an answer still being written when the conversation loads (e.g. after 
 
   it("an answer not started yet (still queued): the conversation's active run is followed from its first event", async () => {
     const s = setup({ hold: true });
-    s.client.listMessages.mockResolvedValueOnce({ items: [question], nextCursor: null });
-    s.client.getConversation.mockResolvedValueOnce(conv({ activeRunId: "run_7" }));
+    s.client.listMessages.mockResolvedValue({ items: [question], nextCursor: null });
+    s.client.getConversation.mockResolvedValue(conv({ activeRunId: "run_7" }));
     await s.chat.load("conv_1");
     expect(s.client.streamRun.mock.calls[0]![0]).toBe("run_7");
     await vi.waitFor(() => expect(s.chat.messages[1]).toMatchObject({ id: "msg_a", content: TEXT, status: "complete" }));
@@ -1817,7 +1883,7 @@ describe("an answer still being written when the conversation loads (e.g. after 
 
   it("a complete answer whose run still sends its follow-up questions: nothing to follow", async () => {
     const s = setup();
-    s.client.listMessages.mockResolvedValueOnce({ items: [question, written], nextCursor: null });
+    s.client.listMessages.mockResolvedValue({ items: [question, written], nextCursor: null });
     s.client.getConversation.mockResolvedValueOnce(conv({ activeRunId: "run_1" }));
     await s.chat.load("conv_1");
     expect(s.client.streamRun).not.toHaveBeenCalled();
@@ -2607,7 +2673,7 @@ describe("page tools belong to the page that asked (other tabs, reloads)", () =>
     });
     try {
       const s = tab(() => "A");
-      expect(listening).toBe(2);
+      expect(listening).toBe(3);
       s.chat.destroy();
       expect(listening).toBe(0);
     } finally {
@@ -3105,8 +3171,8 @@ describe("while the answer is prepared (1.0.55)", () => {
       expect(s.view.announce).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(200);
       expect(s.view.announce.mock.calls).toEqual([[T.thinking]]);
-      // Once only: the answer's own announcement follows when it is complete.
-      await vi.advanceTimersByTimeAsync(10 * THINKING_SAID_MS);
+      // Once only, until SLOW_MS says that it is still waited for (1.0.58): the answer's own announcement follows when it is complete.
+      await vi.advanceTimersByTimeAsync(SLOW_MS - THINKING_SAID_MS - 200);
       expect(s.view.announce).toHaveBeenCalledOnce();
       for (const e of ANSWER.slice(1)) s.stream.push(e);
       s.stream.end();

@@ -33,6 +33,7 @@ import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../../shell/form";
+import { LongText } from "../../shell/LongText";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
 import { dateTime, maskedText, sentences, shortTime } from "../../words";
@@ -46,29 +47,11 @@ export interface ConversationPage {
 
 type Loaded = InfiniteData<ConversationPage, string | null>;
 
-/**
- * A list without a deleted conversation. The server reads the next page on from its cursor, the last conversation of
- * the page before, which must still exist: a page that ended on the deleted one goes on from the last conversation
- * still above it. With none left above it, the cursor stays, and the list is read again (forgetConversation).
- */
-export function withoutConversation(data: Loaded, id: string): Loaded {
-  let above: string | null = null;
-  const pages = data.pages.map((p) => {
-    const items = p.items.filter((c) => c.id !== id);
-    above = items.at(-1)?.id ?? above;
-    return p.nextCursor === id && above !== null ? { ...p, items, nextCursor: above } : { ...p, items };
-  });
-  const pageParams = data.pageParams.map((at, i) => (i > 0 && at === id ? pages[i - 1]!.nextCursor : at));
-  return { pages, pageParams };
-}
-
-/**
- * A deleted conversation leaves every list kept (each filter's) at once, without reading every page again; a list
- * that could only go on from it is read again.
- */
+/** A deleted conversation leaves every list kept (each filter's) at once, without reading them again: Load more goes on from where each page ended. */
 export function forgetConversation(client: QueryClient, key: (...parts: readonly unknown[]) => readonly unknown[], id: string): void {
-  client.setQueriesData<Loaded>({ queryKey: key("conversations") }, (data) => (data?.pages ? withoutConversation(data, id) : data));
-  void client.invalidateQueries({ queryKey: key("conversations"), predicate: (q) => Boolean((q.state.data as Loaded | undefined)?.pages?.some((p) => p.nextCursor === id)) });
+  client.setQueriesData<Loaded>({ queryKey: key("conversations") }, (data) =>
+    data?.pages ? { ...data, pages: data.pages.map((p) => ({ ...p, items: p.items.filter((c) => c.id !== id) })) } : data,
+  );
 }
 
 /** The filters the server applies, by the API's names for them. */
@@ -111,6 +94,12 @@ export function ConversationsPage() {
     void navigate({ to: "/$pageId", params: { pageId: "conversations" }, search: (prev: PageSearch) => cleanSearch({ ...prev, ...change }), replace });
 
   const loaded = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
+  // Every conversation loaded was deleted while there are more: the next ones are read at once.
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, isPlaceholderData, fetchNextPage } = list;
+  const goesOn = !loaded.length && hasNextPage;
+  React.useEffect(() => {
+    if (goesOn && !isFetchingNextPage && !isFetchNextPageError && !isPlaceholderData) void fetchNextPage();
+  }, [goesOn, isFetchingNextPage, isFetchNextPageError, isPlaceholderData, fetchNextPage]);
   const since = activitySince(days);
   const shown = since ? loaded.filter((c) => Date.parse(c.updatedAt) >= since) : loaded;
   const filtered = Boolean(filters.site || filters.assistant || filters.q);
@@ -134,7 +123,7 @@ export function ConversationsPage() {
                   with how a request for a person stands; a line cut ends where the room does, not at its last whole
                   word, so titles that start alike differ as far as they can. */}
               <span dir="auto" className="line-clamp-2 wrap-anywhere @max-lg/rows:line-clamp-1 @max-lg/rows:break-all">
-                {c.title ? maskedText(t, c.title) : t("(untitled)")}
+                {c.title ? <LongText>{maskedText(t, c.title)}</LongText> : t("(untitled)")}
               </span>
             </Button>
             <RequestBadge conversation={c} className="@max-lg/rows:hidden" />
@@ -249,7 +238,7 @@ export function ConversationsPage() {
           </div>
         </FilterBar>
 
-        {list.isPending ? (
+        {list.isPending || (goesOn && !isFetchNextPageError) ? (
           <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-14 w-full" />
@@ -261,7 +250,7 @@ export function ConversationsPage() {
           <>
             {shown.length ? (
               <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} fill />
-            ) : (
+            ) : goesOn ? null : (
               <Empty variant="outline">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
@@ -380,7 +369,7 @@ function DeleteDialog({ conversation, onClose, onDeleted }: { conversation: Admi
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Delete this conversation permanently?")}</DialogTitle>
-          <DialogDescription dir="auto">{conversation.title ? maskedText(t, conversation.title) : t("(untitled)")}</DialogDescription>
+          <DialogDescription dir="auto">{conversation.title ? <LongText>{maskedText(t, conversation.title)}</LongText> : t("(untitled)")}</DialogDescription>
         </DialogHeader>
         {failed ? (
           <div ref={intoView}>

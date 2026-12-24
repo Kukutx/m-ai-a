@@ -6,6 +6,12 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base } from "@playwright/test";
 import { preview } from "./preview.js";
 
+/** The text of the page as it is printed, or saved as a PDF. */
+export async function printed(page) {
+  const { extractText, getDocumentProxy } = await import(pathToFileURL(createRequire(join(import.meta.dirname, "..", "apps", "server", "package.json")).resolve("unpdf")).href);
+  return (await extractText(await getDocumentProxy(new Uint8Array(await page.pdf())), { mergePages: true })).text;
+}
+
 /** What e2e/start-server.mjs seeded: the admin key and the demo widget (of the preview server with "preview"). */
 export const seed = (state) => JSON.parse(readFileSync(join(import.meta.dirname, state ? `.seed-${state}.json` : ".seed.json"), "utf8"));
 const adminKey = () => seed().adminKey;
@@ -78,6 +84,9 @@ export function allowConsoleError(page, pattern) {
 const clearPageLoadLimits = (database) =>
   withTestDatabase((sql) => sql`DELETE FROM rate_limits WHERE key LIKE 'auth:methods:%' OR key LIKE 'auth:console-probe:%'`, database);
 const filesStarted = new Set();
+let current;
+/** The page of the test under way. */
+export const testPage = () => current;
 
 export const test = base.extend({
   page: async ({ page }, use, testInfo) => {
@@ -92,6 +101,7 @@ export const test = base.extend({
     // below are tried in them, which is no error of the page.
     const framed = (msg) => /^Blocked script execution in '[^']*\/admin\/preview-picture\?/.test(msg.text());
     page.on("console", (msg) => msg.type() === "error" && !framed(msg) && errors.push(`console: ${msg.text()} ${msg.location().url}`));
+    current = page;
     await use(page);
     const expected = expectedErrors.get(page) ?? [];
     expect(errors.filter((e) => !expected.some((re) => re.test(e))), "script errors in the console").toEqual([]);
@@ -208,6 +218,33 @@ export async function openPage(page, view) {
   await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", new RegExp(`^#/${view}(?:[/?]|$)`));
   await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
   await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+}
+
+/**
+ * The Inbox on screen has read its list and its numbers again, as when a person comes back to the window (lib/live.js; what
+ * was read a moment ago is not read again): for what a test writes straight to the database, which no event tells of.
+ * Not for a sign-in that ended: whichever request is refused first, the Inbox asks nothing after it.
+ */
+export async function readAgain(page) {
+  // A reading already on its way may have its rows from before: the numbers that count follow a list asked for from now on.
+  let list = false;
+  let numbers = null;
+  const asked = (r) => {
+    const { pathname, searchParams } = new URL(r.url());
+    if (pathname.endsWith("/v1/admin/conversations")) list ||= searchParams.get("limit") !== "200";
+    else if (list && pathname.endsWith("/v1/admin/conversations/counts")) numbers ??= r;
+  };
+  page.on("request", asked);
+  let done = false;
+  const read = page.waitForResponse((r) => r.request() === numbers, { timeout: 20_000 }).then(() => (done = true));
+  try {
+    while (!done) {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await Promise.race([read, page.waitForTimeout(500)]);
+    }
+  } finally {
+    page.off("request", asked);
+  }
 }
 
 /** Every page in the menu, as the signed-in key sees it. */

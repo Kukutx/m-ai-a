@@ -19,6 +19,8 @@ export const ACROSS = /* css */ `
 @media (max-height:480px){
   .ga-header,:host([data-ga-header=solid]) .ga-header{min-height:44px;padding-block:3px}
   .ga-avatar,.ga-welcome-img{display:none}
+  .ga-title-box{min-height:0}
+  .ga-by{justify-content:flex-start}
   .ga-body{padding-top:10px}
   .ga-footer{padding-top:6px}
   .ga-notes-btn{display:grid}
@@ -37,13 +39,14 @@ export const ACROSS = /* css */ `
    Keep the full-screen query in sync with FULLSCREEN in app.ts. */
 @media (max-height:600px){.ga-notes-btn{display:grid}.ga-disclaimer:not(.ga-notes-open){display:none}}
 @media (max-width:640px),(max-height:500px){
-  ${F}{height:100dvh;transition-property:opacity,transform}
-  ${F} .ga-input{max-height:max(calc(1.5em + 12px),min(150px,calc(var(--ga-vv-height,100vh) - 160px)))}
+  ${F}{transition-property:opacity,transform}
+  @supports (height:1dvh){${F}{height:var(--ga-vh)}}
+  ${F} .ga-input{max-height:max(calc(1.5em + 12px),min(150px,calc(var(--ga-vv-height,var(--ga-vh)) - 160px)))}
   ${F} .ga-footer{flex:0 1 auto;min-height:var(--ga-footer-min,0px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:var(--ga-row,0px)}
   ${F} .ga-composer{position:sticky;bottom:0;z-index:1}
-  .ga-panel.ga-vv:not(.ga-inline){top:var(--ga-vv-top,0px);bottom:auto;height:var(--ga-vv-height,100dvh)}
+  .ga-panel.ga-vv:not(.ga-inline){top:var(--ga-vv-top,0px);bottom:auto;height:var(--ga-vv-height,var(--ga-vh))}
   /* Short of room: one line of what is being written at least, at any text size. */
-  ${S} .ga-input{max-height:max(calc(1.5em + 12px),calc(var(--ga-vv-height,100vh) - 180px))}
+  ${S} .ga-input{max-height:max(calc(1.5em + 12px),calc(var(--ga-vv-height,var(--ga-vh)) - 180px))}
   @supports selector(:has(a)){${F}:has(.ga-composer:focus-within) .ga-notes-btn{display:grid}
     ${F}:has(.ga-composer:focus-within) .ga-disclaimer:not(.ga-notes-open){display:none}
     ${F} .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
@@ -73,6 +76,9 @@ ${S} .ga-wait .ga-link-btn{min-height:28px}
 @media (max-height:480px){
   ${S} .ga-title-text{flex-flow:wrap;align-items:baseline;gap:0 10px;max-height:calc(var(--ga-fs-title) * 1.25);overflow:hidden}
   ${S} .ga-title h2{-webkit-line-clamp:1}
+  ${S} .ga-by h2{-webkit-line-clamp:2}
+  ${S} .ga-asked{justify-content:flex-start}
+  ${S} .ga-asked>:not(.ga-sr){width:auto}
   ${S} .ga-composer{padding-block:2px}
   ${S} .ga-wait .ga-link-btn{padding-block:0}
 }

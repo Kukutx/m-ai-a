@@ -13,9 +13,9 @@ export const INSTITUTIONAL = /* css */ `
    together (on touch screens side by side, panel.ts), so the name has the room for two lines ("Assistente del Comune di
    …" whole in the 400px panel); on a phone (390px with text at 125% is 312px) also a smaller ring and the name a size
    smaller. */
-${P} .ga-header{gap:2px;padding-block:10px;padding-inline:16px 6px;min-height:64px}
+${P} .ga-header{gap:2px;--ga-hg:2px;padding-block:10px;padding-inline:16px 6px;min-height:64px}
 ${P} .ga-title{margin-inline-end:4px}
-@media (any-pointer:coarse){${P} .ga-header{gap:0}}
+@media (any-pointer:coarse){${P} .ga-header{gap:0;--ga-hg:0px}}
 @media (max-width:400px){
   ${P} .ga-header{padding-inline-start:12px}
   ${P} .ga-title{gap:8px}
@@ -27,7 +27,8 @@ ${P} .ga-avatar.ga-avatar-img{padding:0;background:transparent;box-shadow:inset 
 ${P} .ga-avatar.ga-avatar-own{width:40px;height:40px;border-radius:0;box-shadow:none}
 ${P} .ga-avatar-own .ga-look-img{--ga-mark-colour:var(--ga-header-fg)}
 
-/* start screen: no fade, the picture above the greeting, rows */
+/* start screen: no fade, the picture above the greeting, rows; the questions at the end side, but from the start where
+   their row scrolls sideways (safe: what overflows at the start could not be scrolled to) */
 ${P} .ga-body>.ga-welcome:first-child::before{content:none}
 ${P} .ga-welcome{gap:14px;padding:14px 4px 8px}
 ${P} .ga-welcome h2{margin:0 0 2px}
@@ -49,7 +50,7 @@ ${P} .ga-msg-notice+.ga-welcome{padding-top:4px}
 ${P} .ga-start.ga-started{padding:0}
 ${P} .ga-start .ga-greet h2{margin:0}
 ${P} .ga-start .ga-section{margin-top:0}
-${P} .ga-start .ga-suggestions{justify-content:flex-end;gap:6px}
+${P} .ga-start .ga-suggestions{justify-content:safe flex-end;gap:6px}
 ${P} .ga-greet.ga-with-icon~.ga-suggestions{margin-inline-start:0}
 ${P} .ga-start .ga-suggestion,${P} .ga-followup{min-height:auto;font-weight:400;background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;box-shadow:none}
 @media (hover:hover){${P} .ga-start .ga-suggestion:hover,${P} .ga-followup:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent))}}

@@ -6,9 +6,9 @@ export default {
   englishName: "German",
   address: { default: "formal", informal: { takeoverGreeting: "Hallo, ich bin {operator}. Wie kann ich dir helfen?" } },
   messages: {
-    extractiveIntro: "Das habe ich in der Dokumentation gefunden:",
+    extractiveIntro: "Das habe ich in den verfügbaren Quellen gefunden:",
     extractiveNothing:
-      "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Eine andere Formulierung der Frage oder das Support-Team kann weiterhelfen.",
+      "In den Quellen, die ich einsehen kann, habe ich zu diesem Thema nichts gefunden. Eine andere Formulierung der Frage oder eine direkte Anfrage bei der Organisation kann weiterhelfen.",
     refusal: "Entschuldigung, bei dieser Anfrage kann ich nicht helfen.",
     failed: {
       model_error: "Der KI-Dienst ist vorübergehend nicht erreichbar. Bitte versuchen Sie es gleich noch einmal.",
@@ -33,8 +33,8 @@ export default {
     draftNoVisitor: "Der Besucher hat noch nichts geschrieben.",
     draftNothingNew: "Der Besucher hat seit der letzten Antwort des Teams nichts geschrieben.",
     draftFailed: "Das Modell hat keinen Entwurf geliefert. Versuchen Sie es erneut oder prüfen Sie das Modell unter KI-Modelle.",
-    teamName: "Support-Team",
-    searchStep: "Suche in der Wissensdatenbank",
+    teamName: "Ansprechperson",
+    searchStep: "Suche in den Informationen der Website",
     pageStep: "Seite wird gelesen",
     handoffStep: "Team wird kontaktiert",
     playbookStep: "Anleitung wird gelesen",
@@ -144,8 +144,10 @@ export default {
       leaveRequestSent: "Vielen Dank: Ein Mitarbeiter antwortet Ihnen hier so bald wie möglich.",
     },
   },
-  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  // For a public administration (ServerLanguage.publicSector).
   publicSector: {
+    extractiveNothing:
+      "In den Quellen, die ich einsehen kann, habe ich zu diesem Thema nichts gefunden. Eine andere Formulierung der Frage oder die zuständige Stelle kann weiterhelfen.",
     handoffLine: "Die Anfrage geht an die Mitarbeiter des Büros.",
     channelQueued: "Eine Person aus dem Büro antwortet Ihnen hier in diesem Chat, so bald wie möglich. Sie können die App schließen: Die Antwort kommt hierher.",
   },

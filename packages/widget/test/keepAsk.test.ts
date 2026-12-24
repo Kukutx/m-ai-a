@@ -124,7 +124,7 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
           closedIds[(body as { anonymousId: string }).anonymousId] ??= "conv_1";
           return json({ error: { code: "conflict", message: "asked", details: { reason: "request_waiting" } } }, 409);
         }
-        if (fail) return json({ error: { code: "internal_error", message: "no" } }, fail);
+        if (fail) return json({ error: { code: fail === 404 ? "not_found" : "internal_error", message: "no" } }, fail);
         const { anonymousId, conversationId } = body as { anonymousId: string; conversationId: string };
         if (conversationId !== "conv_1") return json({ error: { code: "not_found", message: "no" } }, 404);
         if (!endedIds.includes(anonymousId)) endedIds.push(anonymousId);
@@ -1028,7 +1028,8 @@ describe("the question at the first close whether to keep the conversation (keep
         const heard: unknown[] = [];
         handoffFails = true;
         const there = new BroadcastChannel("m-ai-a:wgt_1:tabs");
-        there.onmessage = (e: MessageEvent) => void heard.push(e.data);
+        // The question asked first is told too (`n`).
+        there.onmessage = (e: MessageEvent<{ n?: string }>) => void (e.data.n || heard.push(e.data));
         let answer!: () => void;
         handoffGate = new Promise<void>((r) => (answer = r));
         const w = mount();
@@ -1413,6 +1414,165 @@ describe("the way back to the conversation an open left for a new one (theme.res
     expect(w.$(".ga-banner")!.textContent).toContain(IT.conversationGone);
     expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
     expect(w.$(".ga-previous")).toBeNull();
+  });
+});
+
+describe("the way back from the visitor's own New conversation to one with a person asked for (1.0.58)", () => {
+  const PREVIOUS = "m-ai-a:wgt_1:previous";
+  const OFF = { feedback: true, sources: true, history: false };
+  const WAITS = { handoffRequestedAt: OLD, handoffWaitingSince: OLD, handoffExpiresAt: null, mode: "assistant" };
+  const ANSWERS = { handoffRequestedAt: OLD, handoffWaitingSince: null, mode: "human", agentName: "Laura" };
+  const settled = (w: W) => !w.$(".ga-body")!.hasAttribute("aria-busy") && w.$(".ga-welcome");
+  const wayBack = (w: W) => w.$<HTMLButtonElement>(".ga-previous");
+  const LOCAL = "m-ai-a:wgt_1:";
+  /** conv_1 on screen; its requests to the server. */
+  const talking = async (features: Json, conv: Json, theme: Json = {}) => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    for (const s of [window.localStorage, window.sessionStorage]) {
+      s.setItem(`${LOCAL}anon`, "a".repeat(24));
+      s.setItem(`${LOCAL}conversation`, "conv_1");
+    }
+    const sent = server(features, conv, theme);
+    const w = mount();
+    w.handle.open();
+    await until(() => w.$(".ga-msg-assistant"));
+    return { w, sent };
+  };
+  const next = async (features: Json, conv: Json) => {
+    server(features, conv);
+    const w = mount();
+    w.handle.open();
+    await until(() => settled(w));
+    return w;
+  };
+
+  for (const [what, conv] of [["waited for", WAITS], ["answering", ANSWERS]] as const)
+    for (const history of [false, true])
+      it(`a person ${what}, History ${history ? "on" : "off"}: leads back, also after a second New conversation and a reload, until it is open`, async () => {
+        const features = { ...OFF, history };
+        const { w } = await talking(features, conv);
+        menuItem(w, IT.newChat).click();
+        expect(w.$(".ga-msg-assistant")).toBeNull();
+        expect(wayBack(w)?.textContent).toBe(IT.resumePrevious);
+        menuItem(w, IT.newChat).click();
+        expect(wayBack(w)).not.toBeNull();
+        w.handle.close();
+        w.handle.destroy();
+        const again = await next(features, conv);
+        wayBack(again)!.click();
+        await until(() => again.$(".ga-msg-assistant"));
+        expect(wayBack(again)).toBeNull();
+        expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
+        expect(window.localStorage.getItem(`${LOCAL}conversation`)).toBe("conv_1");
+      });
+
+  it("no person asked for, or the request ended: none, with History on and off", async () => {
+    for (const history of [false, true])
+      for (const conv of [{}, { handoffRequestedAt: OLD, handoffWaitingSince: null, handoffEnded: "resolved", handoffEndedAt: OLD, mode: "assistant" }]) {
+        const { w } = await talking({ ...OFF, history }, conv);
+        menuItem(w, IT.newChat).click();
+        await until(() => settled(w));
+        expect(wayBack(w)).toBeNull();
+        expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
+        w.handle.destroy();
+      }
+  });
+
+  it("an open that starts anew by itself with History off leaves none, as before", async () => {
+    window.localStorage.setItem(`${LOCAL}anon`, "a".repeat(24));
+    window.localStorage.setItem(`${LOCAL}conversation`, "conv_1");
+    server(OFF, {}, { resumeConversation: "new" });
+    const w = mount();
+    w.handle.open();
+    await until(() => settled(w));
+    expect(wayBack(w)).toBeNull();
+  });
+
+  it("Delete conversation leaves none", async () => {
+    const { w } = await talking(OFF, WAITS);
+    deleteChat(w);
+    await until(() => settled(w));
+    expect(wayBack(w)).toBeNull();
+    expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
+  });
+
+  it("the question whether to keep it, at New conversation: No leaves none, Yes does", async () => {
+    for (const [choose, leads] of [[no, false], [yes, true]] as const) {
+      closedIds = {};
+      const { w } = await talking({ ...ASK, history: false }, WAITS);
+      menuItem(w, IT.newChat).click();
+      await until(() => card(w));
+      choose(w).click();
+      await until(() => settled(w));
+      expect(!!wayBack(w)).toBe(leads);
+      expect(!!window.sessionStorage.getItem(PREVIOUS)).toBe(leads);
+      w.handle.destroy();
+    }
+  });
+
+  it("a request for a person still on its way: leads back to where the person will answer", async () => {
+    configExtra = { handoff: { enabled: true, url: null, label: null } };
+    let answer!: () => void;
+    handoffGate = new Promise<void>((r) => (answer = r));
+    const { w, sent } = await talking(OFF, {});
+    w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+    await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+    menuItem(w, IT.newChat).click();
+    expect(wayBack(w)).not.toBeNull();
+    answer();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(wayBack(w)).not.toBeNull();
+    expect(w.$(".ga-msg")).toBeNull();
+  });
+
+  it("New chat at the question whether to continue leads back too", async () => {
+    const { w } = await talking(OFF, WAITS);
+    w.handle.close();
+    w.handle.destroy();
+    window.sessionStorage.removeItem(`${LOCAL}open`);
+    server(OFF, WAITS, { resumeConversation: "ask" });
+    const asked = mount();
+    asked.handle.open();
+    await until(() => asked.$(".ga-resume .ga-btn:not(.ga-btn-primary)"));
+    asked.$<HTMLButtonElement>(".ga-resume .ga-btn:not(.ga-btn-primary)")!.click();
+    await until(() => settled(asked));
+    expect(wayBack(asked)).not.toBeNull();
+  });
+
+  it("another visitor in this browser never sees it, and it goes once something else is asked", async () => {
+    const { w } = await talking(OFF, WAITS);
+    menuItem(w, IT.newChat).click();
+    expect(wayBack(w)).not.toBeNull();
+    window.localStorage.setItem(`${LOCAL}who`, "u0000");
+    window.dispatchEvent(new StorageEvent("storage", { key: `${LOCAL}who` }));
+    expect(wayBack(w)).toBeNull();
+    w.handle.destroy();
+
+    const other = (await talking(OFF, WAITS)).w;
+    menuItem(other, IT.newChat).click();
+    other.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => window.localStorage.getItem(`${LOCAL}conversation`));
+    expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
+  });
+
+  it("not read for now (no network): still there to try again; gone on the server: gone here", async () => {
+    const { w } = await talking(OFF, WAITS);
+    menuItem(w, IT.newChat).click();
+    const real = fetch;
+    let status = 500;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => (/conv_1\/messages/.test(url) && status ? json({ error: { code: status === 404 ? "not_found" : "internal_error", message: "no" } }, status) : real(url, init))));
+    wayBack(w)!.click();
+    await until(() => w.$(".ga-banner"));
+    expect(wayBack(w)).not.toBeNull();
+    status = 0;
+    wayBack(w)!.click();
+    await until(() => w.$(".ga-msg-assistant"));
+    menuItem(w, IT.newChat).click();
+    status = 404;
+    wayBack(w)!.click();
+    await until(() => !wayBack(w));
+    expect(window.sessionStorage.getItem(PREVIOUS)).toBeNull();
   });
 });
 

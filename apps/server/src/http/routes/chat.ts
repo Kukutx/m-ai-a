@@ -22,6 +22,7 @@ import {
   PrivacyAckRequest,
   PrivacyAckResult,
   Run,
+  StopRunRequest,
   ToolResultRequest,
   isTerminalEvent,
   KEEP_DAYS_DEFAULT,
@@ -37,6 +38,7 @@ import {
   getOwnedConversation,
   listMessages,
   listOwnedConversations,
+  pageCursor,
   notClosedAway,
   revokeIdentity,
   setFeedback,
@@ -324,7 +326,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const items = rows.slice(0, query.limit);
       const body: ConversationList = {
         items: items.map(toConversation),
-        nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null,
+        nextCursor: rows.length > query.limit ? pageCursor(items.at(-1)!) : null,
       };
       return c.json(body);
     },
@@ -368,7 +370,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const active = await sql<{ id: string }[]>`
         SELECT id FROM runs WHERE tenant_id = ${conv.tenant_id} AND conversation_id = ${conv.id} AND status IN ('queued', 'running')`;
       for (const r of active) s.executor.cancelLocal(r.id);
-      if (!(await deleteOwnedConversation(sql, owner(c), conv.id))) throw notFound("conversation");
+      const deleted = await deleteOwnedConversation(sql, owner(c), conv.id);
+      if (!deleted) throw notFound("conversation");
+      await s.bus.conversationsGone([deleted]);
       return c.body(null, 204);
     },
   );
@@ -447,7 +451,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       // rows are oldest-first; an extra row means there is an older page.
       const hasMore = rows.length > query.limit;
       const items = hasMore ? rows.slice(1) : rows;
-      const body: MessageList = { items: items.map(toMessage), nextCursor: hasMore ? (items[0]?.id ?? null) : null };
+      const body: MessageList = { items: items.map(toMessage), nextCursor: hasMore ? pageCursor(items[0]!) : null };
       return c.json(body);
     },
   );
@@ -590,8 +594,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const conv = await ownedConversationOr404(c, param(c, "id"));
 
       if (body.idempotencyKey) {
-        const existing = await findIdempotentRun(conv.id, body.idempotencyKey);
-        if (existing) return c.json(existing, 202);
+        const existing = await runOfKey(conv.id, body.idempotencyKey);
+        if (existing) return c.json(await runResponse(existing), 202);
       }
       // A paused widget answers nothing: no acknowledgement to ask for first. A cached pause is confirmed on the database
       // (resumed on another instance: taken at once); the question is checked on the database again below.
@@ -657,9 +661,21 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
     },
   );
 
-  async function findIdempotentRun(conversationId: string, key: string): Promise<CreateRunResponse | null> {
+  /** The run a conversation has for a question's key. */
+  async function runOfKey(conversationId: string, key: string): Promise<RunRow | undefined> {
     const rows = await sql<RunRow[]>`SELECT * FROM runs WHERE conversation_id = ${conversationId} AND idempotency_key = ${key}`;
-    return rows[0] ? runResponse(rows[0]) : null;
+    return rows[0];
+  }
+
+  /** Stops a run in progress; one that ended stays as it is. */
+  async function stopRun(c: Context<AppEnv>, run: RunRow): Promise<Run> {
+    if (run.status === "queued" || run.status === "running") {
+      // Local executor aborts now; an executor on another instance sees the status on its next heartbeat.
+      if (!s.executor.cancelLocal(run.id)) {
+        await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${run.id} AND status IN ('queued', 'running')`;
+      }
+    }
+    return toRun(await ownedRunOr404(c, run.id));
   }
 
   async function runResponse(run: RunRow): Promise<CreateRunResponse> {
@@ -692,14 +708,29 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
     },
     async (c) => {
       const run = await ownedRunOr404(c, param(c, "id"));
-      if (run.status === "queued" || run.status === "running") {
-        // Local executor aborts now; an executor on another instance sees the status on its next heartbeat.
-        if (!s.executor.cancelLocal(run.id)) {
-          await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${run.id} AND status IN ('queued', 'running')`;
-        }
-      }
-      const fresh = await ownedRunOr404(c, run.id);
-      return c.json(toRun(fresh), 202);
+      return c.json(await stopRun(c, run), 202);
+    },
+  );
+
+  route(
+    app,
+    {
+      method: "post",
+      path: "/v1/conversations/{id}/runs/cancel",
+      tag: "Chat",
+      summary: "Stop generating, by the question's key",
+      description:
+        "As POST /v1/runs/{id}/cancel, for a question whose answer never reached the client: it names the `idempotencyKey` it was " +
+        "sent with. 404 when the conversation has no question with that key; none is asked by this request.",
+      auth: "session",
+      body: StopRunRequest,
+      response: { status: 202, schema: Run },
+    },
+    async (c, { body }) => {
+      const conv = await ownedConversationOr404(c, param(c, "id"));
+      const run = await runOfKey(conv.id, body.idempotencyKey);
+      if (!run) throw notFound("run");
+      return c.json(await stopRun(c, run), 202);
     },
   );
 

@@ -3,7 +3,7 @@
  * leaves elements open, the address of its links, no empty headings, no ARIA chrome, every named character reference.
  */
 import { describe, expect, it } from "vitest";
-import { type Node, parse } from "node-html-parser";
+import { HTMLElement, type Node, parse } from "node-html-parser";
 import { ApiSourceConfig } from "@m-ai-a/protocol";
 import { chunkText } from "../src/knowledge/chunk.js";
 import { renderItem } from "../src/knowledge/connectors/jsonApi.js";
@@ -82,8 +82,8 @@ describe("page reader", () => {
   });
 
   it("closes only up to the matching element, as a browser does, so <main> keeps what follows", () => {
-    // node-html-parser 9.0.7, once `</div>` had closed the open <span> and its <div>, went on closing up to the
-    // outermost <div>, <section> and <main> with it: «dopo» fell out of <main> (patches/node-html-parser@9.0.7.patch).
+    // node-html-parser, once `</div>` has closed the open <span> and its <div>, goes on closing up to the outermost
+    // <div>, <section> and <main> with it: «dopo» fell out of <main> (patches/node-html-parser@9.0.22.patch).
     const { text } = extractPage(`<div class="a"><main><h1>Pagina</h1><section><div class="b"><span>x</div><p>dopo</p></section></main></div><p>fuori</p>`, `${site}/p`);
     expect(text).toContain("dopo");
     expect(text).not.toContain("fuori");
@@ -127,7 +127,7 @@ describe("page reader", () => {
   });
 
   it("lays out the elements left open as the parser always did, in the same order", () => {
-    // That page is read from the parser's default layout; patches/node-html-parser@9.0.7.patch builds it in one pass.
+    // That page is read from the parser's default layout; patches/node-html-parser@9.0.22.patch builds it in one pass.
     const flat = { blockTextElements: { script: false, style: false, noscript: false, pre: true } };
     for (const [html, laidOut] of [
       ["<font>a<font>b<font>c<font>d", "<font>a</font>b<font>c</font>d"],
@@ -624,9 +624,53 @@ describe("stray end tags", () => {
     for (const [body, head] of beforeMain) expect(read(body, head), head + body).toBe(whole);
   });
 
+  it("reads what is inside a title, a text area or a frame as text, a comment never closed there too", () => {
+    const page = (before: string, title = "Pagina") => extractPage(`<html><head><title>${title}</title></head><body>${before}<main><h1>Orari</h1><p>9-12</p></main></body></html>`, `${site}/p`);
+    const orari = "# Orari\n\n9-12";
+    for (const before of ["<form><textarea><!-- scrivi qui</textarea></form>", "<iframe><!-- x</iframe>", "<noembed><!-- x</noembed>", "<textarea><pre></textarea>"]) expect(page(before).text, before).toBe(orari);
+    expect(page("", "Orari <!-- 2026")).toMatchObject({ title: "Orari <!-- 2026", text: orari });
+    // Character references are decoded there.
+    expect(page("", "Caff&egrave; &amp; T&#232;").title).toBe("Caffè & Tè");
+    // Tags written there are no words of the page, but one written with "&lt;" is text.
+    const code = `<textarea><iframe src="/mappa" title="Mappa"></iframe><!-- codice --> Copia &lt;b&gt; il <b>codice</b> &amp; incolla</textarea>`;
+    expect(extractPage(`<p>Codice: ${code}</p>`, `${site}/p`).text).toBe("Codice: Copia <b> il codice & incolla");
+    expect(page("", "<b>Orari</b> estivi<br><!-- 2026 -->").title).toBe("Orari estivi");
+    // A page of frames has its text and its links in <noframes>.
+    const frames = extractPage(`<frameset><frame src="/menu"><noframes><p>Vai al <a href="/menu">menu</a></p></noframes></frameset>`, `${site}/p`);
+    expect(frames).toMatchObject({ text: `Vai al [menu](${site}/menu)`, links: [`${site}/menu`] });
+  });
+
+  it("reads on after such an element whose own tag ends with a slash", () => {
+    const icon = extractPage(`<body><svg><title/><path d="M0 0"/></svg><title>Pagina</title><main><p>Testo</p></main></body>`, `${site}/p`);
+    expect(icon.text).toBe("Testo");
+    // A browser shows nothing after this <iframe>: here the text is not lost.
+    expect(extractPage(`<p>a</p><iframe src="/mappa" /><p>b</p>`, `${site}/p`).text).toBe("a\n\nb");
+    expect(extractPage(`<p>a <textarea/> b</p><p>c</p>`, `${site}/p`).text).toBe("a b\n\nc");
+  });
+
+  it("parts the text at a </p> that ends no paragraph, but not the cells of a row nor the text of a link", () => {
+    const text = (html: string) => extractPage(html, `${site}/p`).text;
+    expect(text("<div>a<ul><li>b</ul>c</p>d</div>")).toBe("a\n\n- b\n\nc\n\nd");
+    const row = "<table><tr><td>Lunedì</td><td>9-12</td></tr></table>";
+    expect(text("<table><tr><td>Lunedì</p></td><td>9-12</p>\n</td></tr></table>")).toBe(text(row));
+    expect(text(row)).toBe("| Lunedì | 9-12");
+    expect(text("<table><tr><td>Via Roma</p>Piano 1</p></p></td><td>9-12</td></tr></table>")).toBe("| Via Roma\n\nPiano 1 | 9-12");
+    expect(text(`<div>Vedi <a href="/orari">gli orari</p></a></div>`)).toBe(`Vedi [gli orari](${site}/orari)`);
+    expect(text(`<div><a href="/orari">Orari</p>e sedi</a></div>`)).toBe(`[Orari e sedi](${site}/orari)`);
+    // A paragraph with text is a block there, as before.
+    expect(text(`<a href="/orari"><p>Orari</p></a>`)).toBe(`Orari\n\n[Orari](${site}/orari)`);
+  });
+
+  it("finds the page's index though a </p> that ends no paragraph follows each of its links", () => {
+    const sections = ["Primo tema", "Secondo tema", "Terzo tema"].map((name, i) => `<h2 id="s${i}">${name}</h2><p>Testo ${i}.</p>`).join("");
+    const index = ["Primo tema", "Secondo tema", "Terzo tema"].map((name, i) => `<p><a href="#s${i}">${name}</a></p></p>`).join("");
+    const text = (before: string) => extractPage(`<main><h1>Guida</h1>${before}${sections}</main>`, `${site}/p`).text;
+    expect(text(index)).toBe(text(""));
+  });
+
   it("builds the tree a browser builds: every other end tag closes its element as before", () => {
     // The reader's options (BROWSER_LIKE in html.ts).
-    const browserLike = { blockTextElements: { script: false, style: false, noscript: false, pre: true }, closeAllByClosing: true, parseNoneClosedTags: true };
+    const browserLike = { blockTextElements: { script: false, style: false, noscript: false, iframe: false, noembed: false, pre: true, title: true, textarea: true, xmp: true }, closeAllByClosing: true, parseNoneClosedTags: true };
     for (const html of [
       `<html><head><title>T</title></head><body><main><table><tbody><tr><td>a</td></tr></tbody><tfoot><tr><td>b</td></tr></tfoot></table></main></body></html>`,
       `<html><head><meta charset="utf-8"></head><body><card-body hidden><p>a</p></card-body><p>b</p></body></html>`,
@@ -841,8 +885,9 @@ describe("very large pages", () => {
     expect(cutHtml("x</b>".repeat(5), { chars: 99, elements: 9, texts: 3 })).toEqual({ html: "x</b>x</b>x</b>", cut: true });
     expect(cutHtml("x<!---->".repeat(5), { chars: 99, elements: 9, texts: 3 })).toEqual({ html: "x<!---->x<!---->x<!---->", cut: true });
     expect(cutHtml("<![CDATA[x]]>".repeat(5), { chars: 99, elements: 9, texts: 3 })).toEqual({ html: "<![CDATA[x]]>".repeat(3), cut: true });
-    // "<!--->" is no comment to the parser: one text with what is around it.
-    expect(cutHtml("x<!--->y", { chars: 99, elements: 9, texts: 1 })).toEqual({ html: "x<!--->y", cut: false });
+    // "<!-->", "<!--->" and "<!--x--!>" are whole comments, and one never closed holds the rest of the page.
+    for (const comment of ["<!-->", "<!--->", "<!--x--!>"]) expect(cutHtml(`x${comment}y`, { chars: 99, elements: 9, texts: 1 })).toEqual({ html: `x${comment}`, cut: true });
+    expect(cutHtml("x<!--y</b>z<p>w", { chars: 99, elements: 0, texts: 1 }).cut).toBe(false);
   });
 
   it("counts neither scripts, styles nor comments, never cuts inside one, and counts what looks like one but is not", () => {
@@ -855,30 +900,70 @@ describe("very large pages", () => {
     const commented = cutHtml(`${kept}<p>${"y".repeat(40)}</p>`, { chars: 45, elements: 9, texts: 9 });
     expect(commented).toEqual({ html: `${kept}<p>yy`, cut: true });
     expect(extractPage(commented.html, `${site}/p`).text).toBe("x\n\nxxxx\n\nyy");
-    // A script ends at its end tag as written: "</script >" ends none, and an unclosed script holds the rest.
-    expect(cutHtml(`<script>x</script ><p>a<p>b<p>c<p>d<p>e<p>f`, limits).cut).toBe(false);
+    // A script ends at its end tag, up to the next ">": "</scripts>" ends none, and an unclosed script holds the rest.
+    for (const end of ["</script >", "</script\n>", "</script/>", '</SCRIPT x="y">']) expect(cutHtml(`<script>x${end}<p>a<p>b<p>c<p>d<p>e<p>f`, limits).cut).toBe(true);
+    expect(cutHtml(`<script>x</scripts><p>a<p>b<p>c<p>d<p>e<p>f`, limits).cut).toBe(false);
+    // So does a <plaintext>, which nothing ends.
+    expect(cutHtml(`<plaintext>x</plaintext><p>a<p>b<p>c<p>d<p>e<p>f`, limits).cut).toBe(false);
     // Tags in a comment, in an attribute's value or in capitals are counted as the parser reads them.
     for (const page of [`<!-- <script> --><p>a<p>b<p>c<p>d<p>e<p>f`, `<a title="<script>">x</a><p>a<p>b<p>c<p>d<p>e`, `<SCRIPT>x</script><p>a<p>b<p>c<p>d<p>e<p>f`]) {
       expect(cutHtml(page, limits).cut).toBe(true);
     }
     expect(cutHtml(`<P>x<SCRIPT>${"<p>x".repeat(20)}</SCRIPT><p>a<p>b`, limits).cut).toBe(false);
-    // Without capitals after "<" the end tag is the one written so; noscript holds no tags either.
+    // Its end tag counts in any case; noscript holds no tags either.
     expect(cutHtml("<sCRIPT>x</sCRIPT><p>a<p>b<p>c<p>d", { chars: 999, elements: 3, texts: 99 })).toEqual({ html: "<sCRIPT>x</sCRIPT><p>a<p>b", cut: true });
     expect(cutHtml(`<noscript>${"<p>x".repeat(20)}</noscript><p>a`, limits).cut).toBe(false);
-    // A beginning with no capital tags is read as written, where only "</script>" ends a script: it is measured so.
     const mixed = "<script>x</sCRIPT><style>y</script><p>1<p>2<p>3<p>4</style><p>5<B>";
-    expect(cutHtml(mixed, { chars: 999, elements: 3, texts: 99 })).toEqual({ html: "<script>x</sCRIPT><style>y</script><p>1<p>2", cut: true });
-    // With capital tags the parser lowercases A to Z only: "İ", longer lowercased, moves no end tag.
+    expect(cutHtml(mixed, { chars: 999, elements: 3, texts: 99 })).toEqual({ html: "<script>x</sCRIPT><style>y</script><p>1<p>2<p>3<p>4</style><p>5", cut: true });
+    // The parser compares A to Z only: "İ", longer lowercased, moves no end tag.
     expect(cutHtml("<P>İİİ<script>x</script><p>a<p>b<p>c<p>d<p>e", limits)).toEqual({ html: "<P>İİİ<script>x</script><p>a<p>b<p>c", cut: true });
     // The text of a <pre> is one text, its tags none.
     expect(cutHtml(`<pre>${"<b>x</b>".repeat(5)}</pre><p>a`, limits)).toEqual({ html: `<pre>${"<b>x</b>".repeat(5)}</pre><p>a`, cut: false });
     expect(cutHtml(`<pre>${"x".repeat(200)}</pre>`, limits)).toEqual({ html: `<pre>${"x".repeat(95)}`, cut: true });
     expect(cutHtml(`<PRE>${"x".repeat(200)}</PRE>`, limits)).toEqual({ html: `<PRE>${"x".repeat(95)}`, cut: true });
-    // A <pre> of spaces alone makes no text, closed or not; any other is one.
+    // A <pre> of spaces alone is a text too, closed or not; an empty one is none.
     const three = { chars: 99, elements: 9, texts: 2 };
-    expect(cutHtml("<pre> </pre>x</b>x</b>", three).cut).toBe(false);
-    expect(cutHtml("x</b>x</b><pre>  ", three).cut).toBe(false);
+    expect(cutHtml("<pre> </pre>x</b>x</b>", three)).toEqual({ html: "<pre> </pre>x</b>", cut: true });
+    expect(cutHtml("x</b>x</b><pre>  ", three)).toEqual({ html: "x</b>x</b><pre>", cut: true });
+    expect(cutHtml("<pre></pre>x</b>x</b>", three).cut).toBe(false);
     expect(cutHtml("x</b>x</b><pre>y</pre>", three)).toEqual({ html: "x</b>x</b><pre>", cut: true });
+    // So is what a title, a text area or an <xmp> holds; an <iframe>'s is dropped, and not counted.
+    for (const name of ["title", "textarea", "xmp", "TITLE"]) {
+      const whole = `<${name}>${"<b>x</b>".repeat(5)}<!-- </${name}>`;
+      expect(cutHtml(`${whole}<p>a`, { chars: 999, elements: 2, texts: 2 }).cut, name).toBe(false);
+      expect(cutHtml(`${whole}y</b>z`, { chars: 999, elements: 9, texts: 2 }), name).toEqual({ html: `${whole}y</b>`, cut: true });
+      expect(cutHtml(`<${name}>${"x".repeat(200)}`, { chars: 100, elements: 9, texts: 9 }).cut, name).toBe(true);
+    }
+    expect(cutHtml(`<iframe>${"<b>x</b>".repeat(50)}<!-- </iframe>y`, { chars: 100, elements: 1, texts: 1 }).cut).toBe(false);
+    // One whose own tag ends with a slash holds nothing: what follows is counted.
+    for (const tag of ["<title/>", '<iframe src="/x" />', "<textarea/>"]) expect(cutHtml(`${tag}<b>x</b><b>y`, { chars: 99, elements: 2, texts: 9 }), tag).toEqual({ html: `${tag}<b>x</b>`, cut: true });
+  });
+
+  it("counts the empty paragraph a </p> that ends none makes", () => {
+    const limits = { chars: 999, elements: 3, texts: 99 };
+    expect(cutHtml("x</p>".repeat(3), limits).cut).toBe(false);
+    expect(cutHtml("x</p>".repeat(5), limits)).toEqual({ html: "x</p>x</p>x</p>x", cut: true });
+    expect(cutHtml("<i></i></P>".repeat(3), limits)).toEqual({ html: "<i></i></P><i></i>", cut: true });
+    // Those of paragraphs are not, nor is one right after an empty paragraph.
+    expect(cutHtml("<p>x</p>".repeat(3), limits).cut).toBe(false);
+    expect(cutHtml("<p>x</p></p></p></p><p>y</p>", limits).cut).toBe(false);
+    expect(cutHtml("<p>x</p></p><p>y</p>z</p>", limits)).toEqual({ html: "<p>x</p></p><p>y</p>z", cut: true });
+  });
+
+  it("never builds more than twice the elements of its limit", () => {
+    const elements = 1000;
+    for (const page of ["x</p>", "<i></i></p>", "<i></i></p>x</p>", "<p><i></p>x</p>", "<p>x<p>x</p>x</p>", "<p>x"]) {
+      const { html, cut } = cutHtml(page.repeat(3000) + "x</p>".repeat(3000), { chars: Infinity, elements, texts: Infinity });
+      expect(cut, page).toBe(true);
+      const root = parse(html, { blockTextElements: { script: false }, closeAllByClosing: true, parseNoneClosedTags: true });
+      let built = 0;
+      for (const open = [root]; open.length; ) {
+        const inside = open.pop()!.childNodes.filter((n) => n instanceof HTMLElement);
+        built += inside.length;
+        open.push(...inside);
+      }
+      expect(built, page).toBeLessThanOrEqual(2 * elements);
+    }
   });
 
   it("reads the beginning of a page with too many elements or characters, and says so", async () => {
@@ -906,10 +991,18 @@ describe("very large pages", () => {
     expect(doc.truncated).toBeUndefined();
     expect(doc).toMatchObject({ canonical: `${site}/prezzi`, noindex: true, published: "2026-03-01" });
     expect(doc.text).toContain("Ultima riga");
-    // Comments never closed are text, measured in time.
+    // Comments never closed are measured in time.
     const t = cpu();
     expect(cutHtml(`<p>x${"<!--x".repeat(400_000)}`).cut).toBe(false);
     expect(cpuMs(t)).toBeLessThan(500);
+  });
+
+  it("a short page and a long one are cut quickly", () => {
+    for (const n of [20, 1_000_000]) {
+      const t = cpu();
+      expect(cutHtml(`<A${"\t".repeat(n)}`).cut).toBe(false);
+      expect(cpuMs(t)).toBeLessThan(600);
+    }
   });
 
   it("reads in time end tags that close no open element, and comments or CDATA sections never closed", async () => {

@@ -127,13 +127,17 @@ describe.skipIf(!DB)("sign-in resets of owners and admins (postgres)", () => {
       const viewer = await secured("viewer");
       let release!: () => void;
       const released = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => (locked = r));
       // A promotion holding the person's row, as PATCH /users does.
       const promotion = t.sql.begin(async (tx) => {
         await tx`SELECT 1 FROM console_users WHERE id = ${viewer.id} FOR UPDATE`;
+        locked();
         await released;
         await tx`UPDATE console_users SET role = 'admin' WHERE id = ${viewer.id}`;
         await tx`DELETE FROM console_password_links WHERE user_id = ${viewer.id}`;
       });
+      await isLocked;
       const r = action === "link" ? link(admin.token, viewer.id) : reset(admin.token, viewer.id);
       try {
         await lockWaiters(t.sql, 1);

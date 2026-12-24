@@ -342,16 +342,18 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     expect(back.length).toBe(3);
     expect(back[2]!.payload.teamId).toBe(teams.tributi);
     expect(back[2]!.payload.since).not.toBe(back[0]!.payload.since);
-    // The group closed since (today is a closed day, it opens at midnight UTC): nothing.
-    const today = new Date().toISOString().slice(0, 10);
+    // The group closed since: nothing. Today and tomorrow are closed days, as shortly before midnight the reminder is due tomorrow.
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const [today, tomorrow] = [day(0), day(1)];
+    const closedOn = (date: string) => ({ date, yearly: false, ranges: [], note: null });
     const allDay = [{ from: "00:00", to: "23:59" }];
     const week = { mon: allDay, tue: allDay, wed: allDay, thu: allDay, fri: allDay, sat: allDay, sun: allDay };
-    await sql`UPDATE teams SET hours = ${sql.json({ timeZone: "UTC", weekly: week, exceptions: [{ date: today, yearly: false, ranges: [], note: null }] })} WHERE id = ${teams.tributi}`;
+    await sql`UPDATE teams SET hours = ${sql.json({ timeZone: "UTC", weekly: week, exceptions: [closedOn(today), closedOn(tomorrow)] })} WHERE id = ${teams.tributi}`;
     expect(await runDue()).toEqual([]);
     // A request that comes while it is closed is due the reminder time after it opens.
     const late = await waiting(teams.anagrafe);
     await admin("POST", `/conversations/${late.conv}/transfer`, { teamId: teams.tributi });
-    const opens = (Date.parse(`${today}T00:00:00Z`) + 86_400_000 - Date.now()) / 1000;
+    const opens = (Date.parse(`${tomorrow}T00:00:00Z`) + 86_400_000 - Date.now()) / 1000;
     const [, due] = await escalations(late.conv);
     expect(due!.payload.teamId).toBe(teams.tributi);
     expect(due!.due_in).toBeGreaterThan(opens + 14 * 60);

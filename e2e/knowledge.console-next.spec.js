@@ -462,8 +462,8 @@ test.describe("Knowledge, computer", () => {
       await expectScreenOk(page);
       await dialog.getByRole("button", { name: "Accept and sync" }).click();
       await expect(dialog.getByRole("heading", { name: "A sync is already under way" })).toBeVisible();
-      // The dialog's own Close (before the corner cross) takes the focus.
-      await expect(dialog.getByRole("button", { name: "Close" }).first()).toBeFocused();
+      // The dialog's own Close (after the cross on the title's line) takes the focus.
+      await expect(dialog.getByRole("button", { name: "Close" }).last()).toBeFocused();
     } finally {
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await admin(request, "DELETE", `/sources/${s.id}`);
@@ -498,15 +498,35 @@ test.describe("Knowledge, computer", () => {
     expect((await admin(request, "GET", "/sources")).some((x) => x.id === s.id)).toBe(false);
   });
 
-  test("a source's two actions stand side by side at every width of the table", async ({ page }) => {
-    await openKnowledge(page);
-    for (const width of [1366, 1526, 1920]) {
-      await page.setViewportSize({ width, height: 900 });
-      const rows = await page.locator("main tbody [data-slot=row-actions]").evaluateAll((all) => all.map((el) => [...el.querySelectorAll("button")].map((b) => b.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))));
-      const two = rows.filter((tops) => tops.length > 1);
-      expect(two.length, `${width} px`).toBeGreaterThan(1);
-      for (const tops of two) expect(new Set(tops).size, `${width} px: ${JSON.stringify(rows)}`).toBe(1);
+  test("a source's two actions stand side by side at every width of the table", async ({ page, request }) => {
+    // Its own sources, one with a name that takes all the room the table gives it.
+    const names = ["E2E two actions", "E2E two actions: regulations, resolutions and forms of the municipal offices open to the public"];
+    const made = [];
+    try {
+      for (const name of names) made.push(await admin(request, "POST", "/sources", { name, type: "answers", url: null, access: ["public"], maxPages: 1 }));
+      await openKnowledge(page);
+      for (const width of [1366, 1526, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const name of names) {
+          const row = page.getByRole("row").filter({ has: page.getByText(name, { exact: true }) });
+          const actions = row.locator("[data-slot=row-actions]").getByRole("button");
+          await expect(actions, `${width} px, «${name}»`).toHaveCount(2);
+          const tops = await actions.evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)));
+          expect(new Set(tops).size, `${width} px, «${name}»: tops ${tops.join(", ")}`).toBe(1);
+        }
+      }
+    } finally {
+      for (const s of made) await admin(request, "DELETE", `/sources/${s.id}`);
     }
+  });
+
+  test("a window opened with the keyboard starts on its title, which is no control and draws no outline", async ({ page }) => {
+    await openKnowledge(page);
+    await page.getByRole("button", { name: "Documents: Getting started (demo)", exact: true }).press("Enter");
+    const title = page.getByRole("dialog", { name: "Getting started (demo)", exact: true }).getByRole("heading", { name: "Getting started (demo)", exact: true });
+    await expect(title).toBeFocused();
+    // After the keyboard the browser would draw its own here; after a finger or the pointer it draws none anyway.
+    expect(await title.evaluate((el) => [el.matches(":focus-visible"), getComputedStyle(el).outlineStyle])).toEqual([true, "none"]);
   });
 
   test("the keyboard walk: header actions, then each row's action and menu, in order", async ({ page }) => {
@@ -669,10 +689,8 @@ test.describe("Knowledge, phone", () => {
       await others.tap();
       await page.getByRole("menuitem", { name: "Answers" }).tap();
       const dialog = page.getByRole("dialog", { name: s.name, exact: true });
-      // It opens on its title, which is no control: the focus is there and no outline shows.
-      const title = dialog.getByRole("heading", { name: s.name, exact: true });
-      await expect(title).toBeFocused();
-      expect(await title.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+      // It opens on its title.
+      await expect(dialog.getByRole("heading", { name: s.name, exact: true })).toBeFocused();
       const actions = dialog.locator('[data-slot="row-actions"]').getByRole("button");
       const more = dialog.getByRole("button", { name: "More actions for When is the e2e office open?" });
       await expect(more).toBeVisible();
@@ -700,13 +718,14 @@ test.describe("Knowledge, phone", () => {
 
   // A refusal is said under the window's fields; on a phone those run past the pinned footer, and a press that seemed
   // to do nothing left its reason out of sight. Each window's reason, measured inside the part of the window in view.
-  for (const height of [844, 500])
-    test(`390 x ${height}, text at 125 %: why a save, a delete, an upload, an import or an acceptance failed is in sight`, async ({ page, request }) => {
+  // At 100 % too, where a finger's buttons are taller than a mouse's: on a low screen, where the small windows scroll.
+  for (const [height, text] of [[844, 1.25], [500, 1.25], [500, 1]])
+    test(`390 x ${height}, text at ${text * 100} %: why a save, a delete, an upload, an import or an acceptance failed is in sight`, async ({ page, request }) => {
       test.setTimeout(180_000);
       await page.setViewportSize({ width: 390, height });
-      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
       allowConsoleError(page, /status of 503/);
-      const s = await admin(request, "POST", "/sources", { name: `E2E reasons ${height}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+      const s = await admin(request, "POST", "/sources", { name: `E2E reasons ${height} ${text}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
       await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "When is the e2e office open?", answer: "From nine to five." });
       const down = (method) => (route) =>
         route.request().method() === method ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "The database is not reachable." } } }) : route.fallback();
