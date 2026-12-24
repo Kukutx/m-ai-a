@@ -297,11 +297,15 @@ test("that a newer console is there takes no room from the Inbox; on a phone an 
         const line = Object.assign(document.createElement("div"), { className: "notice", textContent: "Una riga sopra la richiesta." });
         document.querySelector(at).before(line);
         scrollTo(0, 0);
-        const gap = document.querySelector("section.page:not(.pending) .ib-pane").getBoundingClientRect().top - line.getBoundingClientRect().bottom;
+        const pane = document.querySelector("section.page:not(.pending) .ib-pane");
+        const gap = Math.round(pane.getBoundingClientRect().top - line.getBoundingClientRect().bottom);
+        const edge = getComputedStyle(pane).borderTopWidth;
         line.remove();
-        return Math.round(gap);
+        return { gap, edge };
       }, at);
-      expect(apart, `under a line before ${at}`).toBeGreaterThanOrEqual(0);
+      // Its own upper edge again, as nothing else parts the two.
+      expect(apart.edge, `under a line before ${at}`).toBe("1px");
+      expect(apart.gap, `under a line before ${at}`).toBeGreaterThanOrEqual(0);
     }
   }
 });
