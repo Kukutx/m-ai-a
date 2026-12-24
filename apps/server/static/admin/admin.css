@@ -116,6 +116,7 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 select{text-overflow:ellipsis;max-width:100%}
 .account-menu select{font-size:.8125rem;padding:5px 8px;min-width:0}
 /* The buttons' icons start where the menu's other lines do; their ground on hover is 8 px wider on each side. */
+.account-menu .btn:focus-visible{outline-offset:-2px}
 .account-menu .btn{justify-content:flex-start;margin-inline:-11px;padding:6px 8px;font-size:.8125rem;white-space:normal;text-align:start}
 .account-menu .support{border-top:1px solid var(--border);padding:8px 0 0;font-size:.75rem}
 main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x) var(--space-10)}
@@ -1548,6 +1549,8 @@ tbody tr td{transition:background-color .1s}
   .btn.icon-btn,.mobilebar .btn{min-width:44px;justify-content:center}
   /* In a phone's bar the icons stay where 32 px put them: the rest reaches into the gaps, and ends where the next begins. */
   .mobilebar .btn{margin-inline:-6px}
+  /* The ring within the bar: its top would go out of the window. */
+  .mobilebar .btn:focus-visible{outline-offset:-2px}
   .mobilebar .update-open{margin-inline-end:-2px}
   .row-menu-item{min-height:44px}
   input[type=checkbox],input[type=radio]{width:20px;height:20px}

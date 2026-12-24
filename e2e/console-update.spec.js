@@ -502,8 +502,9 @@ for (const [width, height, form] of [
       }
     });
 
-test("with larger text the badge covers no more of the account's picture, which does not grow", async ({ page }) => {
+test("with larger text the badge and the dot of «Away» cover no more of the account's picture, which does not grow, and × stays over the fold button", async ({ page }) => {
   const server = await upgradable(page);
+  await page.route("**/v1/admin/me/presence", (route) => route.fulfill({ json: AWAY }));
   await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 24, fixed: 16 } });
   await page.setViewportSize({ width: 1526, height: 1000 });
   await signInAs(page, "admin");
@@ -514,6 +515,14 @@ test("with larger text the badge covers no more of the account's picture, which 
   const [at, picture] = [await badge(page).boundingBox(), await page.locator(".side .avatar").boundingBox()];
   expect(at.width).toBeLessThanOrEqual(picture.width / 2 + 0.5);
   expect(at.height).toBeLessThanOrEqual(picture.height / 2 + 0.5);
+  const dot = await page.locator(".side .avatar").evaluate((el) => (({ width, height }) => [width, height])(getComputedStyle(el, "::after")));
+  expect(dot).toEqual(["10px", "10px"]);
+  await page.setViewportSize({ width: 1526, height: 1400 });
+  await turn(page, "Expand the menu");
+  await away(page);
+  await expect(page.locator(".update-row")).toBeVisible();
+  const [later, fold] = await Promise.all([".update-later", ".side-fold"].map((q) => page.locator(`.side ${q}`).boundingBox()));
+  expect(Math.abs(later.x + later.width / 2 - fold.x - fold.width / 2)).toBeLessThanOrEqual(0.5);
 });
 
 test("in a contrast theme the badge stands out from the picture, with a ring of the ground around it", async ({ page }) => {

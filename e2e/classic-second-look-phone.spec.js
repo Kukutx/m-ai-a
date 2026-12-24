@@ -214,6 +214,12 @@ for (const width of [360, 390])
     expect(Math.abs(buttons[0].icon - 28)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(buttons[2].icon - (width - 28))).toBeLessThanOrEqual(0.5);
     expect((await page.locator(".mobilebar .brand").boundingBox()).x).toBeGreaterThanOrEqual(buttons[0].right);
+    // With the keyboard, each one's ring is whole within the window.
+    await page.keyboard.press("Tab");
+    for (const button of await page.locator(".mobilebar button").all()) {
+      await button.focus();
+      expect(await button.evaluate((el) => (({ outlineStyle, outlineWidth, outlineOffset }) => outlineStyle === "solid" && el.getBoundingClientRect().top - parseFloat(outlineWidth) - parseFloat(outlineOffset) >= -0.5)(getComputedStyle(el)))).toBe(true);
+    }
     await icon.tap();
     const panel = page.locator(".update-panel");
     await expect(panel).toBeVisible();

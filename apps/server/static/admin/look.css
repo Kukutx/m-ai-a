@@ -100,7 +100,7 @@
   .help-entry[data-update="row"]>.update-row{display:flex;align-items:center;flex:1 0 100%}
   .update-row>.update-now{flex:1;width:auto;min-width:0;color:var(--accent)}
   .update-row>.update-now>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .update-now .icon,.help-entry>.update-open .icon{width:1.125rem;height:1.125rem;color:inherit}
+  :is(.update-now,.update-later) .icon,.help-entry>.update-open .icon{width:1.125rem;height:1.125rem;color:inherit}
   .help-entry>.update-open{color:var(--accent)}
   .update-row>.update-later{flex:none;padding:4px 7px}
   .help-entry[data-update="icon"]>.nav-item.update-open{display:flex;flex:none}
@@ -166,7 +166,7 @@
   [data-side="rail"] .side .account>.who:hover>.avatar,[data-side="rail"] .side .account[open]>.who>.avatar{box-shadow:0 0 0 5px var(--menu-hover)}
   /* Away, on the picture: the word is in the name beside it. */
   [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar{position:relative}
-  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{content:"";position:absolute;inset:auto -1px -1px auto;width:.625rem;height:.625rem;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
+  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{content:"";position:absolute;inset:auto -1px -1px auto;width:min(.625rem,10px);height:min(.625rem,10px);border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
   [data-side="rail"] .side .account-menu{left:calc(100% + var(--space-1));bottom:var(--space-2)}
   [data-side="rail"] .side .account-who{display:grid}
 }
