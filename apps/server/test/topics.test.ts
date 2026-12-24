@@ -40,11 +40,11 @@ describe("topics (unit)", () => {
     expect(t).toMatchObject({ questions: 5, conversations: 2, unanswered: 2, downvoted: 1, handoffs: 1, problemRate: 0.8, examples: ["refund?", "money back"] });
   });
 
-  it("lets a source's text go as far as the assistants that read it, and one nobody reads stays in", () => {
+  it("lets a source's text go as far as the strictest assistant that reads it, and one nobody reads stays in", () => {
     const models = { dataLimit: (alias: string) => (alias === "private" ? ("network" as const) : ("external" as const)) };
     const inside = { source_ids: ["staff", "both"], model_alias: "private" };
     const outside = { source_ids: ["site", "both"], model_alias: "standard" };
-    expect(Object.fromEntries(sourceLimits(models, ["site", "staff", "both", "new"], [inside, outside]))).toEqual({ site: "external", staff: "network", both: "external", new: "network" });
+    expect(Object.fromEntries(sourceLimits(models, ["site", "staff", "both", "new"], [inside, outside]))).toEqual({ site: "external", staff: "network", both: "network", new: "network" });
     expect(Object.fromEntries(sourceLimits(models, ["site", "new"], [outside]))).toEqual({ site: "external", new: "network" });
     expect(Object.fromEntries(sourceLimits(models, ["new"], []))).toEqual({ new: "network" });
   });
@@ -500,7 +500,7 @@ describe.skipIf(!DB)("topics (postgres)", () => {
       }
     });
 
-    it("holds nothing of a source that only an assistant on private reads, when an outside model writes it", async () => {
+    it("holds nothing of a source that an assistant on private reads, when an outside model writes it", async () => {
       const inside = await source("Personnel files", ["public"], "Password register", "# Password register\n\nI forgot my password: the register is in cabinet 7731.");
       // A second passage about it: one alone has no order to give, and the reranker is not asked.
       const archive = await source("Personnel archive", ["public"], "Password archive", "# Password archive\n\nI forgot my password of the archive: the key is in cabinet 7731.");
@@ -519,13 +519,18 @@ describe.skipIf(!DB)("topics (postgres)", () => {
         const here = await analyzed();
         expect(here.console.relatedDocuments!.map((d) => d.title)).toContain("Password register");
         expect(here.prompt).not.toMatch(/7731|Personnel|register/);
-        // Read also by an assistant that answers with outside models: its text goes there already.
+        // Read also by an assistant that answers with outside models: the strictest of the two decides.
         await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [...own, inside, archive] }, 200);
         m.reranker = reranker;
         const both = await analyzed();
-        expect(both.prompt).toContain("7731");
+        expect(both.prompt).not.toMatch(/7731|Personnel|register/);
+        expect(seen.join("\n")).not.toContain("7731");
+        // Read by no assistant on private any more: its text goes to the outside models.
+        await admin("PATCH", `/assistants/${a.id}`, { modelAlias: "standard" }, 200);
+        const outside = await analyzed();
+        expect(outside.prompt).toContain("7731");
         expect(seen.join("\n")).toContain("7731");
-        expect(both.webhook.suggestion).toMatchObject({ title: "How refunds work" });
+        expect(outside.webhook.suggestion).toMatchObject({ title: "How refunds work" });
       } finally {
         m.reranker = null;
         await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: own }, 200);

@@ -10,13 +10,13 @@
 ### Fixes
 
 - **Insights' weekly summary leaves out what is written from reserved sources.** A suggested article written from sources
-  that only some visitors may read, or that only assistants on `private` or none read, stays in the console: the
+  that only some visitors may read, or that an assistant on `private` or no assistant reads, stays in the console: the
   `insights.digest` webhook gives `suggestion: null` and `suggestionWithheld: true`
   ([webhooks](docs/tools.md#webhooks)). The other suggestions do not name those sources, and a source reserved while the
   analysis runs counts as such.
 - **Topic analysis gives a model only the sources it may read.** With assistants on `private` beside others, the model
-  that suggests an article and an outside reranker no longer get the text, name or description of a source that only
-  the assistants on `private` read, or that no assistant uses ([models](docs/configuration.md)).
+  that suggests an article and an outside reranker no longer get the text, name or description of a source that an
+  assistant on `private` reads, or that no assistant uses ([models](docs/configuration.md)).
 - **The confirmation card in the chat shows everything that is sent**: every value, and the whole of a long text. It
   showed the first ten, each up to 200 characters. A long title of a value no longer leaves the value a narrow strip.
 - **Webhooks: a 2xx is a delivery, whatever the answer holds.** One longer than 64 KB, or left open, counted as a failure,

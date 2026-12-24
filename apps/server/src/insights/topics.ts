@@ -12,7 +12,7 @@ import { enqueueJob, held, type JobRow } from "../knowledge/jobs.js";
 import { newId } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import type { ModelRegistry } from "../models/registry.js";
-import { atMost, mostPrivate, PRIVACY_CLASSES, type PrivacyClass } from "../models/location.js";
+import { mostPrivate, PRIVACY_CLASSES, type PrivacyClass } from "../models/location.js";
 import { forModel } from "../runs/visitorText.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { countedRun, unansweredRun } from "./unanswered.js";
@@ -313,9 +313,10 @@ const isOther = (t: QuestionTopic) => /^other$/i.test(t.name);
 const urgency = (t: QuestionTopic) => t.problemRate * t.questions;
 
 /**
- * How far each source's text may go in an analysis: as far as the assistants that read it send it already, the least
- * strict of them (ModelRegistry.dataLimit). One that no assistant reads (being written, taken off its assistants) goes
- * to no visitor and no model yet: it stays in, as a question whose assistant is gone.
+ * How far each source's text may go in an analysis: as far as the strictest of the assistants that read it
+ * (ModelRegistry.dataLimit), as one of them may be on a private model for this very source. One that no assistant reads
+ * (being written, taken off its assistants) goes to no visitor and no model yet: it stays in, as a question whose
+ * assistant is gone.
  */
 export function sourceLimits(
   models: Pick<ModelRegistry, "dataLimit">,
@@ -326,7 +327,7 @@ export function sourceLimits(
   return new Map(
     sourceIds.map((id) => {
       const own = readers.filter((x) => x.sources.has(id)).map((x) => x.limit);
-      return [id, own.length ? own.reduce((a, b) => (atMost(a, b) ? b : a)) : "network"];
+      return [id, own.length ? own.reduce(mostPrivate) : "network"];
     }),
   );
 }
@@ -462,7 +463,7 @@ export async function analyzeTopicsJob(deps: TopicDeps, job: JobRow): Promise<vo
       .slice(0, MAX_TOPICS);
 
     // Closest existing documents for every topic; a suggested article for the ones that go worst.
-    /** The sources as they are now, how far the text of each may go, and the open ones: for every visitor, sent out already by an assistant that reads them. */
+    /** The sources as they are now, how far the text of each may go, and the open ones: for every visitor, read by no assistant that keeps its data in. */
     const readSources = async (db: Tx) => {
       const sources = await db<{ id: string; access: string[]; name: string; description: string | null; type: string }[]>`
         SELECT id, access, name, description, type FROM knowledge_sources WHERE tenant_id = ${r.tenant_id}
