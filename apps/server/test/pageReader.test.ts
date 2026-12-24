@@ -912,6 +912,14 @@ describe("very large pages", () => {
     expect(cpuMs(t)).toBeLessThan(500);
   });
 
+  it("a short page and a long one are cut quickly", () => {
+    for (const n of [20, 1_000_000]) {
+      const t = cpu();
+      expect(cutHtml(`<A${"\t".repeat(n)}`).cut).toBe(false);
+      expect(cpuMs(t)).toBeLessThan(600);
+    }
+  });
+
   it("reads in time end tags that close no open element, and comments or CDATA sections never closed", async () => {
     const read = (body: string) => extractDocument(Buffer.from(`<html><body><main><p>Inizio della pagina.</p>${body}</main></body></html>`), { contentType: "text/html", name: "p.html" });
     for (const body of [`${"<b>".repeat(50_000)}${"</x>".repeat(10_000)}`, `${"<b>".repeat(50_000)}${"</body>".repeat(20_000)}`, `<p>x${"<!--x".repeat(100_000)}`, `<p>x${"<![CDATA[x".repeat(100_000)}`]) {
