@@ -684,6 +684,150 @@ describe("stray end tags", () => {
 });
 
 /**
+ * A page as some systems write every page: inside one `<form>`, with the state of the page in hidden fields, a search
+ * box, the menu, the content, a feedback block and a rating block not marked as a form. Only the link to the content
+ * is outside it.
+ */
+const inOneForm = (content: string, o: { after?: string; open?: string; close?: string } = {}) => `<!doctype html><html lang="it"><head><title>Comune di Esempio</title></head><body>
+<a href="#contenuto">Vai al contenuto</a>
+${o.open ?? `<form method="post" action="./pagina" id="pagina">`}
+<div class="stato"><input type="hidden" name="__STATO" value="c3RhdG8gZGVsbGEgcGFnaW5h"><input type="hidden" name="__CONVALIDA" value="a1b2c3"></div>
+<div class="testata"><a href="/">Comune di Esempio</a>
+  <div class="cerca"><label for="q">Cerca nel sito</label><input type="text" id="q" name="q"><button type="submit">Cerca</button><textarea name="ultima">tassa rifiuti</textarea></div>
+  <select name="lingua">Lingua <option value="it" selected>Italiano</option><option value="de">Deutsch</option></select></div>
+<ul class="menu"><li><a href="/amministrazione">Amministrazione</a></li><li><a href="/servizi">Servizi</a></li></ul>
+<div id="contenuto">${content}</div>
+<div class="valutazione" role="form"><h2>Quanto sono chiare le informazioni su questa pagina?</h2><button type="button">Valuta</button></div>
+<div class="voto"><h2>Hai trovato utile questa pagina?</h2>
+  <fieldset><legend>Valuta da 1 a 5 stelle la pagina</legend><input type="radio" name="stelle" id="s1" value="1"><label for="s1">1 stella</label><input type="radio" name="stelle" id="s5" value="5"><label for="s5">5 stelle</label></fieldset>
+  <fieldset><legend>Vuoi aggiungere altri dettagli?</legend><textarea name="dettagli">Inserire massimo 200 caratteri</textarea></fieldset></div>
+${o.close ?? "</form>"}${o.after ?? ""}
+</body></html>`;
+
+const tari = `<h1>Tassa sui rifiuti</h1><p>La tassa sui rifiuti si paga in due rate, con il modello inviato a casa o online.</p><h2>Scadenze</h2><p>La prima rata scade il 16 giugno, la seconda il 2 dicembre.</p>`;
+const menu = `[Comune di Esempio](${site}/)\n\n- [Amministrazione](${site}/amministrazione)\n- [Servizi](${site}/servizi)`;
+
+describe("forms", () => {
+  const read = (html: string) => extractPage(html, `${site}/pagina`).text;
+  const tariText = "# Tassa sui rifiuti\n\nLa tassa sui rifiuti si paga in due rate, con il modello inviato a casa o online.\n\n## Scadenze\n\nLa prima rata scade il 16 giugno, la seconda il 2 dicembre.";
+  // The rating block's question, written without a form of its own, is read; its fieldsets are not.
+  const rating = "\n\n## Hai trovato utile questa pagina?";
+  const home = `<h2>Notizie</h2><p>Dal 1° marzo l'ufficio anagrafe riceve su appuntamento.</p><h2>Eventi</h2><p>Sabato 14 giugno, festa d'estate in piazza Grande.</p>`;
+  const homeText = "## Notizie\n\nDal 1° marzo l'ufficio anagrafe riceve su appuntamento.\n\n## Eventi\n\nSabato 14 giugno, festa d'estate in piazza Grande.";
+
+  it("reads a page inside one form, without its fields and the controls in it", () => {
+    expect(read(inOneForm(tari))).toBe(`Vai al contenuto\n\n${menu}\n\n${tariText}${rating}`);
+    // A home page has no <h1>: the form holds nearly all of its text.
+    expect(read(inOneForm(home))).toBe(`Vai al contenuto\n\n${menu}\n\n${homeText}${rating}`);
+    // A block that ARIA marks as a form is judged the same way.
+    expect(read(inOneForm(home, { open: `<div class="pagina" role="form">`, close: "</div>" }))).toBe(`Vai al contenuto\n\n${menu}\n\n${homeText}${rating}`);
+  });
+
+  it("leaves what works as a field out of a layout form, by tag and by ARIA role, and keeps the rest", () => {
+    const fields = `<p>Risultati: <output name="n">3 servizi trovati</output></p><meter value="2" max="5">2 su 5</meter><progress value="30" max="100">30 per cento</progress>
+<input list="servizi" name="s"><datalist id="servizi">suggerimenti<option value="Anagrafe"></option></datalist>
+<div contenteditable="true">Scrivi qui il messaggio</div><p contenteditable="false">Testo fisso.</p>
+<div role="textbox">Casella di testo</div><div role="searchbox">Cerca un servizio</div><div role="combobox">Scegli un ufficio</div>
+<ul role="listbox"><li role="option">Anagrafe</li><li role="option">Tributi</li></ul><div role="spinbutton">1</div>`;
+    // A fieldset that holds no field is content; a field outside the forms is not a form's.
+    const orari = `<fieldset class="orari"><legend>Orari</legend><p>Lunedì e giovedì dalle 9 alle 12.</p></fieldset>`;
+    expect(read(inOneForm(`${tari}${fields}${orari}`, { after: `<div class="fine"><button type="button">Torna su</button></div>` }))).toBe(
+      `Vai al contenuto\n\n${menu}\n\n${tariText}\n\nRisultati:\n\nTesto fisso.\n\n Orari\n\nLunedì e giovedì dalle 9 alle 12.${rating}\n\nTorna su`,
+    );
+  });
+
+  it("keeps, in a layout form, a section's title written as a button and a fieldset around content", () => {
+    // An accordion: the button in the heading is the section's title. A button beside a heading is a control.
+    const costs = `<h2><button type="button" aria-expanded="false">Costi</button></h2><div><p>Il servizio è gratuito per i residenti.</p><button type="button">Stampa</button></div>`;
+    expect(read(inOneForm(`${tari}${costs}`))).toBe(`Vai al contenuto\n\n${menu}\n\n${tariText}\n\n## Costi\n\nIl servizio è gratuito per i residenti.${rating}`);
+    // The state of the page in hidden inputs is no field that makes the block around it one.
+    for (const type of ["hidden", "HIDDEN"]) {
+      const block = `<fieldset><input type="${type}" name="stato" value="c3RhdG8"><p>Lunedì e giovedì dalle 9 alle 12.</p></fieldset>`;
+      expect(read(inOneForm(`${tari}${block}`)), type).toBe(`Vai al contenuto\n\n${menu}\n\n${tariText}\n\nLunedì e giovedì dalle 9 alle 12.${rating}`);
+    }
+  });
+
+  it("reads a page inside one form whatever the case of its tags, and one whose form is never closed", () => {
+    const html = inOneForm(tari);
+    const text = `Vai al contenuto\n\n${menu}\n\n${tariText}${rating}`;
+    expect(read(html.replace(/<(\/?)(form|input|select|option|textarea|fieldset|label|button)\b/g, (_, end: string, name: string) => `<${end}${name.toUpperCase()}`))).toBe(text);
+    expect(read(inOneForm(tari, { close: "" }))).toBe(text);
+  });
+
+  it("reads a form that holds the content's first heading and half of its text, though the rest is outside it", () => {
+    const after = `<div class="piede"><h1>Comune di Esempio</h1><p>${"Ufficio tributi, via Roma 1, aperto dal lunedì al venerdì dalle 9 alle 12. ".repeat(2)}</p></div>`;
+    const afterText = `\n\n# Comune di Esempio\n\n${"Ufficio tributi, via Roma 1, aperto dal lunedì al venerdì dalle 9 alle 12. ".repeat(2).trim()}`;
+    expect(read(inOneForm(tari, { after }))).toBe(`Vai al contenuto\n\n${menu}\n\n${tariText}${rating}${afterText}`);
+    // The first <h1> outside chrome: a header's own is not the content's.
+    const open = `<header><h1>Comune di Esempio</h1></header><form method="post" action="./pagina" id="pagina">`;
+    expect(read(inOneForm(tari, { after, open }))).toBe(`Vai al contenuto\n\n${menu}\n\n${tariText}${rating}${afterText}`);
+  });
+
+  it("leaves out a form around the first <h1> that holds little else, or an <h1> of its own below the content's", () => {
+    // A search box with the site's name, in a top bar not marked as a header.
+    const bar = `<!doctype html><html><body><div class="barra"><form action="/cerca"><h1>Comune di Esempio</h1><label for="q">Cerca</label><input id="q" name="q"><button>Cerca</button></form></div>
+<div class="contenuto">${home}</div></body></html>`;
+    expect(read(bar)).toBe(homeText);
+    // A contact form with its own <h1>, holding most of the text but not nearly all.
+    const contact = `<!doctype html><html><body><h1>Contatti</h1><p>Scrivi all'ufficio.</p><form action="/scrivi" method="post"><h1>Modulo di contatto</h1><p>${"Compila tutti i campi obbligatori del modulo. ".repeat(3)}</p><label for="m">Messaggio</label><textarea id="m" name="m"></textarea><button>Invia</button></form></body></html>`;
+    expect(read(contact)).toBe("# Contatti\n\nScrivi all'ufficio.");
+  });
+
+  it("reads the main landmark inside a form, alone and without its fields; and a form inside the main landmark that holds its content", () => {
+    const fields = `<label for="d">Dimensioni pagina:</label><select id="d"><option>10</option><option>20</option></select><button type="submit">Vai</button>`;
+    expect(read(inOneForm(`<main>${tari}${fields}</main><p>Comune di Esempio, via Roma 1.</p>`))).toBe(tariText);
+    const inMain = `<header><a href="/">Comune di Esempio</a></header><div class="colonne" role="main"><form method="post" action="./pagina"><input type="hidden" name="__STATO" value="x">
+      <h2>Notizie</h2><p>Dal 1° marzo l'ufficio anagrafe riceve su appuntamento.</p><button type="submit">Altre notizie</button></form></div>`;
+    expect(read(inMain)).toBe("## Notizie\n\nDal 1° marzo l'ufficio anagrafe riceve su appuntamento.");
+  });
+
+  it("reads a form around the main landmark when a stray end tag closed that early", () => {
+    // The body is read (see closedEarly); the form holds neither the <h1> nor most of its text, but the landmark.
+    const intro = `<div class="intro"><h1>Ufficio tributi</h1><p>${"L'ufficio gestisce le imposte e le tasse comunali e risponde ai contribuenti. ".repeat(4)}</p></div>`;
+    expect(read(`<!doctype html><html><body>${intro}<form id="pagina"><div class="wrap"><main><h2>Orari</h2></div><p>Lunedì e giovedì dalle 9 alle 12.</p></main></form></body></html>`)).toBe(
+      `# Ufficio tributi\n\n${"L'ufficio gestisce le imposte e le tasse comunali e risponde ai contribuenti. ".repeat(4).trim()}\n\n## Orari\n\nLunedì e giovedì dalle 9 alle 12.`,
+    );
+  });
+
+  it("reads the body, not one card, when the page's only <article> is a card inside the form", () => {
+    const content = `${tari}<article class="card"><h3>Avviso</h3><p>Sportello chiuso il 24 dicembre.</p></article>`;
+    expect(read(inOneForm(content))).toBe(`Vai al contenuto\n\n${menu}\n\n${tariText}\n\n### Avviso\n\nSportello chiuso il 24 dicembre.${rating}`);
+  });
+
+  it("measures the page's only <article> against the text outside the forms it leaves out", () => {
+    const page = `<!doctype html><html><body><div class="testo"><p>Comune di Esempio, servizi online.</p></div>
+<article><h1>Avviso</h1><p>Lo sportello resta chiuso il 24 dicembre.</p></article>
+<form action="/iscriviti" method="post"><h2>Iscriviti alla newsletter</h2><p>${"Ricevi ogni settimana le notizie del Comune e gli avvisi sui servizi. ".repeat(4)}</p><input name="e"><button>Iscriviti</button></form></body></html>`;
+    expect(read(page)).toBe("# Avviso\n\nLo sportello resta chiuso il 24 dicembre.");
+  });
+
+  it("leaves out a form the page marks as a search, whatever it holds", () => {
+    expect(read(inOneForm(tari, { open: `<form role="search" id="pagina">` }))).toBe("Vai al contenuto");
+  });
+
+  it("reads pages with a search, sign-in, contact or feedback form as before: without them", () => {
+    const page = `<!doctype html><html><body><header><a href="/">Comune di Esempio</a><form role="search" action="/cerca"><input name="q"><button>Cerca</button></form></header>
+<main><div class="accesso"><form action="/accedi" method="post"><h2>Area riservata</h2><label for="u">Nome utente</label><input id="u" name="u"><label for="p">Password</label><input id="p" type="password" name="p"><button>Accedi</button><p>Password dimenticata?</p></form></div>
+<h1>Ufficio anagrafe</h1><p>L'ufficio rilascia carte d'identità e certificati di residenza.</p>
+<form action="/servizi" method="get" class="filtro"><label for="f">Filtra i servizi</label><input id="f" name="f"><button>Filtra</button></form>
+<h2>Orari</h2><p>Lunedì e mercoledì dalle 8:30 alle 12:30.</p>
+<form action="/contatti" method="post"><h3>Scrivi all'ufficio</h3><p>Rispondiamo entro tre giorni lavorativi.</p><label for="m">Messaggio</label><textarea id="m" name="m"></textarea><button>Invia</button></form>
+<div class="valutazione" role="form"><h2>Quanto sono chiare le informazioni su questa pagina?</h2><fieldset><legend>Valuta da 1 a 5 stelle</legend><input type="radio" name="v" value="1"></fieldset></div>
+</main><footer>Comune di Esempio, via Roma 1</footer></body></html>`;
+    expect(extractPage(page, `${site}/uffici/anagrafe`).text).toBe(
+      "# Ufficio anagrafe\n\nL'ufficio rilascia carte d'identità e certificati di residenza.\n\n## Orari\n\nLunedì e mercoledì dalle 8:30 alle 12:30.",
+    );
+    // A page that is a contact form under its heading and introduction: the form holds most of the text, not all.
+    const contact = `<!doctype html><html><body><main><h1>Segnala un disservizio</h1><p>Con questo modulo segnali un guasto o un disservizio al Comune.</p>
+<form action="/segnalazioni" method="post"><h3>Luogo</h3><p>Indica l'indirizzo o usa la tua posizione attuale.</p><label for="a">Indirizzo</label><input id="a" name="a">
+<h3>Richiedente</h3><label for="n">Nome e cognome</label><input id="n" name="n"><label for="e">Email</label><input id="e" name="e">
+<h3>Dettagli</h3><label for="c">Categoria</label><select id="c" name="c"><option>Strade</option><option>Rifiuti</option><option>Verde pubblico</option></select>
+<p>I dati sono trattati secondo l'informativa sulla privacy del Comune e conservati per il tempo necessario alla risposta.</p><button>Invia la segnalazione</button></form></main></body></html>`;
+    expect(extractPage(contact, `${site}/segnalazioni`).text).toBe("# Segnala un disservizio\n\nCon questo modulo segnali un guasto o un disservizio al Comune.");
+  });
+});
+
+/**
  * Reading runs on the server's event loop, so a page or sitemap that takes long holds every chat on the instance.
  * Each bound is about four times the test's own time on an idle machine or more, so that a busy one passes, and below
  * the time of the code it guards; the time is the CPU time spent reading (`cpuMs`).
@@ -754,6 +898,20 @@ describe("reading time", () => {
       expect(ms(() => (text = extractPage(page(`${item.repeat(50000)}<p>Testo.</p>`), `${site}/p`).text))).toBeLessThan(2000);
       expect(text).toBe("Testo.");
     }
+  });
+
+  it("reads a page with many forms, forms inside forms, and a deep chain in a form it leaves out", () => {
+    let text = "";
+    expect(ms(() => (text = extractPage(page(`<h1>t</h1>${repeat(25000, (i) => `<form><label>l</label>${i}</form>`)}<p>Testo.</p>`), `${site}/p`).text))).toBeLessThan(2000);
+    expect(text).toBe("# t\n\nTesto.");
+    // Each form inside another holds the same text: all are measured in the same pass.
+    const nested = page(`${"<form>".repeat(2000)}${repeat(50000, () => "<p>x</p>")}${"</form>".repeat(2000)}`);
+    expect(ms(() => (text = extractPage(nested, `${site}/p`).text))).toBeLessThan(2000);
+    expect(text).toBe(Array.from({ length: 50000 }, () => "x").join("\n\n"));
+    // The form's text is measured, to judge it, in one pass without recursion, and its fields' blocks are found so too.
+    const deep = `<!doctype html><html><head>${head}</head><body><main><p>Testo.</p><form>${"<div>".repeat(30000)}${"<label>x</label><input>".repeat(25000)}${"</div>".repeat(30000)}</form></main></body></html>`;
+    expect(ms(() => (text = extractPage(deep, `${site}/p`).text))).toBeLessThan(2000);
+    expect(text).toBe("Testo.");
   });
 
   it("drops hidden elements deep in the page", () => {

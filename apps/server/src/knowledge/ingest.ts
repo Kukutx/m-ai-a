@@ -1424,7 +1424,7 @@ function isPrivateRefusal(err: unknown): boolean {
  * heading's level is written below it (1.0.55). Only a page whose text changes is cut and embedded again: the others
  * keep their passages and vectors (their content hash is the same).
  */
-export const PAGE_READER_VERSION = 8;
+export const PAGE_READER_VERSION = 9;
 /** Pages with more links than this are always fetched in full, so a 304 never replays a cut list. */
 const MAX_REPLAY_LINKS = 2000;
 
