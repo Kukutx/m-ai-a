@@ -449,7 +449,7 @@
   "send again": "nuovo invio",
   "suspend": "sospensione",
   "reactivate": "riattivazione",
-  "move to another group": "sposta in un altro gruppo",
+  "pass to a group or a colleague": "passaggio a un gruppo o a un collega",
   "request": "richiesta",
   "deny": "rifiuto",
   "end": "fine",
@@ -490,6 +490,7 @@
   "Quick replies put in order": "Risposte rapide riordinate",
   "E-mail reminder": "Promemoria via e-mail",
   "Entries by the provider's management allowed again": "Ingressi della gestione del fornitore consentiti di nuovo",
+  "internal note": "nota interna",
   "reply by e-mail": "risposta per e-mail",
   "Other change": "Altra modifica"
 }

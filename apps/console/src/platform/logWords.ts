@@ -96,7 +96,7 @@ const VERBS: Record<string, string> = {
   retry: msg("send again"),
   suspend: msg("suspend"),
   reactivate: msg("reactivate"),
-  transfer: msg("move to another group"),
+  transfer: msg("pass to a group or a colleague"),
   request: msg("request"),
   deny: msg("deny"),
   end: msg("end"),
@@ -148,6 +148,8 @@ const NAMED: Record<string, string | readonly [string, string]> = {
   "test.create": [msg("AI model"), msg("test")],
   "test-api.create": [msg("Knowledge source"), msg("test")],
   "support.management-allow": msg("Entries by the provider's management allowed again"),
+  "conversations.notes": [msg("Conversation"), msg("internal note")],
+  "notes.delete": [msg("Internal note"), msg("delete")],
   "conversations.reply-email": [msg("Conversation"), msg("reply by e-mail")],
 };
 
