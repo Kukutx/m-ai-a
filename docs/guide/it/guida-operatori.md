@@ -127,6 +127,7 @@ Se il visitatore ha chiuso la pagina, potrebbe vedere la tua risposta la volta s
 - **Non promettere** ciò che non puoi garantire (date, esiti, rimborsi).
 - **Verifica i dati** prima di inviare, soprattutto nelle bozze dell'IA.
 - **Se l'assistente ha sbagliato**, dillo con chiarezza e fornisci l'informazione corretta. Poi avvisa un redattore, o usa **Correggi questa risposta** se il tuo ruolo lo prevede, perché non si ripeta.
+- **Se la tua risposta serve anche ad altri**, usa **Usa come risposta verificata** sotto il tuo messaggio, se il tuo ruolo lo prevede, o segnalala a un redattore: la prossima persona la riceve subito dall'assistente. Prima di salvare togli i nomi e ciò che riguarda solo quella persona.
 - **Chiudi bene**: un breve riepilogo, i passi successivi e «Posso esserle utile in altro modo?». Poi **Segna come risolta**.
 - **Una persona per conversazione.** Non scrivere in una conversazione gestita da un collega.
 - **A fine turno** non lasciare nulla in **Assegnate a me**: segna come risolte le richieste concluse e restituisci all'assistente quelle che un collega deve proseguire.

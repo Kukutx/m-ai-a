@@ -75,6 +75,8 @@ const MASKED = () => ({
   card: tx("[card number hidden]"),
   phone: tx("[phone number hidden]"),
 });
+/** The words a text shows where data was masked, as maskedText writes them. */
+export const maskedWords = (text) => Object.values(MASKED()).filter((words) => String(text ?? "").includes(words));
 /** A stored text with its masked-data markers ("[email]", "[tax id]"…) in words. */
 export function maskedText(text) {
   const words = MASKED();

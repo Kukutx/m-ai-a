@@ -144,6 +144,9 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     await sql`INSERT INTO attachments (id, tenant_id, conversation_id, message_id, media_type, name, size, data)
               VALUES ('att_gets_0001', ${t.tenantId}, ${conv.id}, ${m!.id}, 'image/png', 'screen.png', ${png.length}, ${png})`;
     await sql`UPDATE messages SET attachments = ${sql.json([{ id: "att_gets_0001", mediaType: "image/png", name: "screen.png", size: png.length }])} WHERE id = ${m!.id}`;
+    // A colleague's reply, which a verified answer can start from.
+    await sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, author_name) VALUES ('msg_gets_team', ${t.tenantId}, ${conv.id}, 'assistant', 'At the desk.', 'complete', 'Anna')`;
+    given["GET /v1/admin/conversations/{id}/messages/{messageId}/answer"] = `/v1/admin/conversations/${conv.id}/messages/msg_gets_team/answer`;
     const made = async (path: string, body: unknown) => {
       const r = await t.call(token, "POST", path, body);
       if (r.status >= 300) throw new Error(`POST ${path}: ${r.status} ${JSON.stringify(r.body)}`);

@@ -3921,5 +3921,12 @@
 "The one before": "Quella precedente",
 "Open this window with «?»": "Apri questa finestra con «?»",
 "Switched off, it stays in Help.": "Se lo spegni, la trovi sempre in Aiuto.",
-"Your choices, in this browser.": "Scelte tue, in questo browser."
+"Your choices, in this browser.": "Scelte tue, in questo browser.",
+"Use as verified answer": "Usa come risposta verificata",
+"Check this reply and save it as a verified answer: the assistant will give it to the next person who asks.": "Controlla questa risposta e salvala come risposta verificata: l'assistente la darà alla prossima persona che lo chiede.",
+"A colleague wrote this to one person: take out names and whatever concerns only them. The assistant will give it to anyone who asks.": "Un collega l'ha scritta a una persona sola: togli i nomi e ciò che riguarda solo lei. L'assistente la darà a chiunque faccia la domanda.",
+"Phone numbers, e-mail addresses and the like are hidden: write back only the office's.": "Telefoni, e-mail e simili sono nascosti: riscrivi solo quelli dell'ufficio.",
+"This question already has a verified answer: it is the one below.": "Questa domanda ha già una risposta verificata: è quella qui sotto.",
+"Use the colleague's reply": "Usa la risposta del collega",
+"The answer still says “{0}”: write what everyone may read, or take it out.": "Nella risposta c'è ancora «{0}»: scrivi ciò che tutti possono leggere, oppure toglilo."
 }

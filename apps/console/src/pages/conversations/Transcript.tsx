@@ -4,12 +4,13 @@
  * (AnswerDetails). The look is the designer's conversation (her "Richieste" screen): the visitor on the left on the
  * card surface, the assistant on the left on its tinted well with its label and Details above the text, a person of
  * the team on the right on the buttons' colour, each with its time under the text. An assistant's reply that can be
- * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it; one
+ * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it, and a
+ * colleague's "Use as verified answer" (reusable), read from the server with what it can recognize masked; one
  * corrected since says when, to everyone who reads the conversation, and links to that answer. An open request for a person links to the Inbox.
  */
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
-import type { AdminConversation, AdminMessageList, AnswerWritten, Message, RunTrace } from "@m-ai-a/protocol";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import type { AdminConversation, AdminMessageList, AnswerWritten, Message, ReplyAsAnswer, RunTrace } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
@@ -27,7 +28,7 @@ import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
 import { useSeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
-import { answerState, correction, handedOver, inboxTab, offeredPerson, questionBefore, visitorKind, waitState } from "./conversationText";
+import { answerState, correction, handedOver, inboxTab, offeredPerson, questionBefore, reusable, visitorKind, waitState } from "./conversationText";
 
 /**
  * Traces of a conversation's answers, by answer message id; also each run that ended without an answer (stopped, by
@@ -56,7 +57,11 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
   const { can } = useSession();
   const corrects = can("knowledge:write");
   /** The reply being corrected, and what was saved for the others in this visit (each says so on its button). */
-  const [correcting, setCorrecting] = React.useState<{ id: string; question: string; answer: string } | null>(null);
+  const [correcting, setCorrecting] = React.useState<{ id: string; question: string; answer: string; colleague?: { hidden: boolean } } | null>(null);
+  const reuse = useMutation({
+    mutationFn: (messageId: string) => api<ReplyAsAnswer>(`/v1/admin/conversations/${id}/messages/${encodeURIComponent(messageId)}/answer`),
+    onSuccess: (r, messageId) => setCorrecting({ id: messageId, question: maskedText(t, r.question), answer: maskedText(t, r.answer), colleague: { hidden: r.hidden } }),
+  });
   const [saved, setSaved] = React.useState<ReadonlyMap<string, SavedHere>>(new Map());
   const corrected = new Map(messages.data?.corrections?.map((x) => [x.messageId, x]));
   const tab = inboxTab(c);
@@ -95,6 +100,8 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
           <ol className="flex min-w-0 flex-col gap-4" aria-label={t("Messages")}>
             {messages.data.items.map((m, i) => {
               const fix = corrects ? correction(t, messages.data.items, i, traces.get(m.id)) : null;
+              const question = questionBefore(t, messages.data.items, i);
+              const open = fix ? () => setCorrecting({ id: m.id, ...fix }) : corrects && reusable(m) ? () => reuse.mutate(m.id) : null;
               return (
                 <MessageItem
                   key={m.id}
@@ -103,13 +110,14 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
                   conversationId={c.id}
                   onDetails={setDetails}
                   corrected={corrected.get(m.id)}
-                  question={questionBefore(t, messages.data.items, i)}
-                  correct={fix && { question: fix.question, saved: saved.get(m.id), open: () => setCorrecting({ id: m.id, ...fix }) }}
+                  question={question}
+                  correct={open && { question, saved: saved.get(m.id), open }}
                 />
               );
             })}
           </ol>
         )}
+        {reuse.isError ? <ErrorNotice error={reuse.error} /> : null}
         {details ? <AnswerDetails trace={details} onClose={() => setDetails(null)} /> : null}
         {correcting ? (
           <VerifyAnswerDialog
@@ -117,6 +125,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
             answer={correcting.answer}
             assistantId={c.assistantId}
             origin={{ messageId: correcting.id }}
+            colleague={correcting.colleague}
             fromVisitor
             onSaved={(written, { inUse }) => setSaved((was) => new Map(was).set(correcting.id, { written, inUse: inUse === true }))}
             onClose={() => setCorrecting(null)}
@@ -138,7 +147,7 @@ interface SavedHere {
   inUse: boolean;
 }
 
-/** "Correct this answer" on a reply: the question it starts from (for the button's name), and what was saved for it. */
+/** "Correct this answer" on a reply, or "Use as verified answer" on a colleague's: the question it starts from (for the button's name), and what was saved for it. */
 interface Correct {
   question: string;
   saved: SavedHere | undefined;
@@ -169,11 +178,14 @@ function MessageItem({
   const assistant = m.role !== "user" && !m.author;
   // A message's state; on a visitor's message, its question's run's when that ended without an answer.
   const state = m.status !== "complete" ? m.status : m.role === "user" && trace ? trace.status : null;
-  const savedWords = correct?.saved?.inUse ? t("Corrected on {0}", dateTime(lang, correct.saved.written.at)) : t("Saved as a verified answer");
+  // A colleague's reply was not corrected: an answer was taken from it.
+  const writtenOn = (at: string) => (team ? t("Answer written on {0}", dateTime(lang, at)) : t("Corrected on {0}", dateTime(lang, at)));
+  const act = team ? t("Use as verified answer") : t("Correct this answer");
+  const savedWords = correct?.saved?.inUse ? writtenOn(correct.saved.written.at) : t("Saved as a verified answer");
   const see = useSeeAnswer(correct?.saved?.written ?? corrected, question, "text-xs");
   const actions: RowMenuAction[] = [
     ...(trace ? [{ id: "details", action: "details" as const, name: t("Details"), onSelect: () => onDetails(trace) }] : []),
-    ...(correct && !correct.saved && !corrected ? [{ id: "correct", action: "edit" as const, name: t("Correct this answer"), onSelect: correct.open }] : []),
+    ...(correct && !correct.saved && !corrected ? [{ id: "correct", action: "edit" as const, name: act, onSelect: correct.open }] : []),
     ...see.menu,
   ];
   const who = m.role === "user" ? t("Visitor") : m.author ? m.author.name : t("Assistant");
@@ -191,14 +203,14 @@ function MessageItem({
             {savedWords}
           </WrittenMark>
         ) : corrected ? (
-          <WrittenMark className="text-xs">{t("Corrected on {0}", dateTime(lang, corrected.at))}</WrittenMark>
+          <WrittenMark className="text-xs">{writtenOn(corrected.at)}</WrittenMark>
         ) : null}
         {see.rest}
       </div>
       {/* As tall as the line of names and badges they stand on. */}
       <RowActions className="-my-1.5 shrink-0 flex-nowrap empty:hidden pointer-coarse:-mt-1.5 pointer-coarse:-mb-1">
         {trace ? <RowAction action="details" name={t("Details")} onClick={() => onDetails(trace)} /> : null}
-        {correct && !correct.saved && !corrected ? <RowAction action="edit" name={t("Correct this answer")} aria-label={actionName(t("Correct this answer"), correct.question)} onClick={correct.open} /> : null}
+        {correct && !correct.saved && !corrected ? <RowAction action="edit" name={act} aria-label={actionName(act, correct.question)} onClick={correct.open} /> : null}
         {see.icon}
         <RowMenu touchOnly label={question ? t("More actions for {0}", shortQuestion(question)) : undefined} actions={actions} />
       </RowActions>

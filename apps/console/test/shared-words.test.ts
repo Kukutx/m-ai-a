@@ -8,7 +8,7 @@ import { listWords, partialRead } from "../src/knowledge/syncWords";
 import { hasInterface, languageName } from "../src/languages/installation";
 import { ApiError } from "../src/session/api";
 import { changedMeanwhile, errorWords } from "../src/shell/ErrorNotice";
-import { COMMON_WORDS, elapsed, isOne, maskedText, sentences } from "../src/words";
+import { COMMON_WORDS, elapsed, isOne, maskedText, maskedWords, sentences } from "../src/words";
 
 const en = (text: string, ...args: unknown[]) => format(text, args);
 const it_ = makeT("it", CATALOGS);
@@ -98,6 +98,9 @@ describe("shared words", () => {
     expect(maskedText(en, "Write to [email] or call [phone]")).toBe("Write to [e-mail hidden] or call [phone number hidden]");
     expect(maskedText(it_, "[tax id]")).toBe(CATALOGS.it!["[tax ID hidden]"]);
     expect(maskedText(en, null)).toBe("");
+    // The words that stand for hidden data, found again in a text about to be saved for everyone.
+    expect(maskedWords(it_, maskedText(it_, "Chiami il [phone]"))).toBe("[numero di telefono oscurato]");
+    expect(maskedWords(it_, "Chiami lo 06 1234")).toBeUndefined();
   });
 
   it("picks the singular by each language's rules, and joins sentences", () => {

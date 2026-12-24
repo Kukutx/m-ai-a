@@ -6,6 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
+import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
@@ -140,6 +141,64 @@ describe.skipIf(!DB)("verified answers written for a gap or a reply (postgres)",
     // Only a hash of the question is kept.
     const kept = await sql`SELECT question_key FROM verified_answer_links WHERE answer_id = ${saved.id}`;
     expect(kept.map((r) => r.question_key)).not.toContain("Who signs the zqxj wvut permit?");
+  });
+
+  describe("a colleague's reply as a verified answer (1.0.60)", () => {
+    /** A conversation with these messages, a second apart: the visitor's, the assistant's («ai:») and a colleague's («team:»). */
+    const talk = async (...lines: string[]) => {
+      const conv = await ask("How do I qqwx zzpt?");
+      const made: string[] = [];
+      for (const [i, line] of lines.entries()) {
+        const [, who, content] = /^(ai|team|):?(.*)$/s.exec(line.replace(/^(?!ai:|team:)/, ":"))!;
+        const mid = `msg_reuse_${conv.slice(-8)}_${i}`;
+        await sql`INSERT INTO messages ${sql({ id: mid, tenant_id: tenantId, conversation_id: conv, role: who ? "assistant" : "user", content: content!, status: "complete", author_name: who === "team" ? "Anna" : null, created_at: new Date(Date.now() + (i + 1) * 1000) })}`;
+        made.push(mid);
+      }
+      return { conv, made };
+    };
+    const reuse = (conv: string, mid: string, status = 200, token = adminKey) => json(req("GET", `/v1/admin/conversations/${conv}/messages/${mid}/answer`, { token }), status);
+
+    it("gives the question it answers, not the request for a person before it, and hides what can be recognized", async () => {
+      const { conv, made } = await talk("Where do I hand in the yyrt form? Write to me at mario.rossi@example.com", "ai:I do not know.", "I would like to talk to an operator", "team:Hello, at counter 4. I will call you on +39 333 123 4567.");
+      expect(await reuse(conv, made[3]!)).toEqual({ question: "Where do I hand in the yyrt form? Write to me at [email]", answer: "Hello, at counter 4. I will call you on [phone].", hidden: true });
+      const plain = await talk("Is the yyrt form free?", "team:Yes, it is free.");
+      expect(await reuse(plain.conv, plain.made[1]!)).toEqual({ question: "Is the yyrt form free?", answer: "Yes, it is free.", hidden: false });
+    });
+
+    it("only for a colleague's reply of that conversation, and for who may change the knowledge", async () => {
+      const { conv, made } = await talk("Is there a fee for vvkk?", "ai:No.", "team:Yes, 5 euros.");
+      await reuse(conv, made[0]!, 404);
+      await reuse(conv, made[1]!, 404);
+      await reuse((await talk("x")).conv, made[2]!, 404);
+      const operator = await admin("POST", "/users", { email: "operator@example.com", name: "Operator", role: "agent" }, 201);
+      const { token } = await redeemLoginCode(sql, await createLoginCode(sql, operator.id), 1, { ip: null, userAgent: "test" });
+      await json(req("GET", `/v1/admin/conversations/${conv}/messages`, { token }), 200);
+      await reuse(conv, made[2]!, 403, token);
+    });
+
+    it("marks that reply, and no other, once its answer is saved; the request for a person counts as no question", async () => {
+      const { conv, made } = await talk("When does the ppmm desk close?", "ai:I do not know.", "I would like to talk to an operator", "team:At noon.", "Thank you", "team:You are welcome.");
+      const saved = await answer(ids.a, "When does the ppmm desk close at the town hall?", { fromVisitor: true, origin: { messageId: made[3]! } });
+      const page = await admin("GET", `/conversations/${conv}/messages`, undefined, 200);
+      const marked = page.corrections.map((x: { messageId: string }) => x.messageId);
+      // The assistant's reply to the same question counts as answered too, as for a correction.
+      expect(marked).toContain(made[3]);
+      expect(marked).toContain(made[1]);
+      expect(marked).not.toContain(made[5]);
+      const keys = (await sql`SELECT question_key FROM verified_answer_links WHERE answer_id = ${saved.id}`).map((r) => r.question_key);
+      expect(keys).toEqual([questionHash("When does the ppmm desk close?")]);
+    });
+
+    it("has no question when the person only asked for someone", async () => {
+      const conv = (await talk()).conv;
+      await sql`DELETE FROM messages WHERE conversation_id = ${conv}`;
+      const at = (n: number) => new Date(Date.now() + n * 1000);
+      await sql`INSERT INTO messages ${sql([
+        { id: `msg_only_${conv.slice(-8)}`, tenant_id: tenantId, conversation_id: conv, role: "user", content: "I would like to talk to an operator", status: "complete", author_name: null, created_at: at(1) },
+        { id: `msg_team_${conv.slice(-8)}`, tenant_id: tenantId, conversation_id: conv, role: "assistant", content: "Tell me.", status: "complete", author_name: "Anna", created_at: at(2) },
+      ])}`;
+      expect((await reuse(conv, `msg_team_${conv.slice(-8)}`)).question).toBe("");
+    });
   });
 
   it("finds an answer saved before the links by its question, in any case and spacing, and on any of its lines", async () => {

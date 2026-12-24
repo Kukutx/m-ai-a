@@ -41,6 +41,9 @@ export const shortQuestion = (question: string): string => (question.length > 80
  */
 export const actionName = (label: string, question: string): string => (question ? `${label}: ${shortQuestion(question)}` : label);
 
+/** The first words that stand for masked data in a text, as maskedText writes them; undefined: none. */
+export const maskedWords = (t: I18n["t"], text: string): string | undefined => Object.values(MASKED).map((w) => t(w)).find((w) => text.includes(w));
+
 /** A stored text with its masked-data markers ("[email]", "[tax id]"…) in words. */
 export function maskedText(t: I18n["t"], text: string | null | undefined): string {
   return String(text ?? "").replace(/\[(email|tax id|iban|vat|card|phone)\]/g, (_, kind: string) => t(MASKED[kind]!));

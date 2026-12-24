@@ -41,6 +41,7 @@ import {
   ModelAliasInfo,
   PauseWidgetInput,
   RestoreVersionInput,
+  ReplyAsAnswer,
   RunTraceList,
   TemplateQuery,
   UsageSummary,
@@ -115,7 +116,7 @@ import { can, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permission
 import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSyncState.js";
 import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
 import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
-import { correctedReplies, linkAnswer, replyCorrected } from "../../knowledge/answerLinks.js";
+import { askedBefore, correctedReplies, linkAnswer, replyCorrected } from "../../knowledge/answerLinks.js";
 import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
@@ -124,9 +125,9 @@ import { documentEvent } from "../../knowledge/eventDates.js";
 import { encrypt } from "../../lib/crypto.js";
 import { csvFile } from "../../lib/csv.js";
 import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS, testLimits } from "../../knowledge/connectors/jsonApi.js";
-import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
+import { ApiError, badRequest, conflictBecause, forbidden, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
-import { redactPii } from "../../lib/pii.js";
+import { hasPiiPlaceholder, redactPii } from "../../lib/pii.js";
 import { inSiteConversations, inSites } from "../../lib/siteFilter.js";
 import { usageSince, utcDaysStart } from "../../lib/usageLedger.js";
 import { MAX_SUGGESTIONS, suggestionKey, textHash } from "../../suggestions/choose.js";
@@ -1168,9 +1169,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const rows = await listMessages(sql, tid(c), conv.id, query.limit + 1, query.cursor ?? null);
       const hasMore = rows.length > query.limit;
       const items = hasMore ? rows.slice(1) : rows;
-      // Replies a verified answer was saved for since (1.0.55), with the question before each (the extra row read helps).
+      // Replies a verified answer was saved for since (1.0.55), with the question before each (the extra row read helps). A
+      // colleague's counts only when an answer was taken from it (1.0.60).
       const replies = items.flatMap((m) => {
-        if (m.role !== "assistant" || m.author_name) return [];
+        if (m.role !== "assistant") return [];
+        if (m.author_name) return [{ id: m.id, question: null, createdAt: m.created_at, assistantId: conv.assistant_id }];
         const at = rows.indexOf(m);
         const asked = rows.slice(0, at).reverse().find((x) => x.role === "user");
         return [{ id: m.id, question: asked?.content ?? null, createdAt: m.created_at, assistantId: conv.assistant_id }];
@@ -1185,6 +1188,24 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       }));
       // Only when there are some: a page with none reads as the visitor's does.
       return c.json({ items: list, nextCursor: hasMore ? pageCursor(items[0]!) : null, ...(corrections.length ? { corrections } : {}) } satisfies AdminMessageList);
+    });
+
+  route(app, {
+      method: "get", path: "/v1/admin/conversations/{id}/messages/{messageId}/answer", tag: A, summary: "A colleague's reply as a verified answer to check",
+      description:
+        "1.0.60. The reply a person on the team wrote, and the question before it, as a starting point for a verified answer: a person checks both and saves them " +
+        "with `PUT /v1/admin/sources/{id}/answers` (`fromVisitor`, `origin.messageId`). Nothing is saved here. Personal data that can be recognized (e-mail addresses, " +
+        "tax codes, IBAN, VAT, card and phone numbers) is masked in both; names are not. Needs `knowledge:write` too; 404 for a message no colleague wrote.",
+      auth: "admin", response: { status: 200, schema: ReplyAsAnswer },
+    },
+    async (c) => {
+      if (!can(c.get("actor"), "knowledge:write")) throw forbidden();
+      const [m] = await sql<{ id: string; content: string }[]>`
+        SELECT id, content FROM messages
+        WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} AND id = ${param(c, "messageId")} AND role = 'assistant' AND author_name IS NOT NULL AND status = 'complete'`;
+      if (!m) throw notFound("message");
+      const answer = redactPii(m.content);
+      return c.json({ question: redactPii((await askedBefore(sql, tid(c), m.id)) ?? ""), answer, hidden: hasPiiPlaceholder(answer) } satisfies ReplyAsAnswer);
     });
 
   route(app, {

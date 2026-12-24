@@ -2394,7 +2394,7 @@ export const VerifiedAnswerInput = z.object({
   ...EditRevision,
   /**
    * What the answer is written for (1.0.55), so Insights and the conversation can say it was done: `messageId`, the
-   * assistant reply it corrects (and so the question before it); `gapKey`, the `gapKey` of a knowledge gap of Insights.
+   * assistant reply it corrects (and so the question before it) or, since 1.0.60, the colleague's reply it is taken from; `gapKey`, the `gapKey` of a knowledge gap of Insights.
    * Kept as a link to the answer; an id of another organisation or an unknown key links nothing. Not part of the answer.
    */
   origin: z.object({ messageId: Id.optional(), gapKey: z.string().regex(/^[0-9a-f]{1,64}$/).optional() }).optional(),
@@ -2416,6 +2416,14 @@ export type VerifiedAnswerSaved = z.infer<typeof VerifiedAnswerSaved>;
  */
 export const AnswerWritten = z.object({ sourceId: Id, answerId: Id, at: Timestamp });
 export type AnswerWritten = z.infer<typeof AnswerWritten>;
+
+/**
+ * A colleague's reply as a starting point for a verified answer (1.0.60), for a person to check before it is saved: the
+ * person's question before it ("" when they only asked for someone) and the reply, both masked as a saved visitor's
+ * question is. `hidden`: something in the reply is masked.
+ */
+export const ReplyAsAnswer = z.object({ question: z.string(), answer: z.string(), hidden: z.boolean() });
+export type ReplyAsAnswer = z.infer<typeof ReplyAsAnswer>;
 
 /**
  * Bulk import (e.g. from a spreadsheet), saved whole or not at all. A row whose first question line

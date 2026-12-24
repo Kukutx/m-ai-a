@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import type { AnswerWritten } from "@m-ai-a/protocol";
 import { redactPii } from "../lib/pii.js";
+import { onlyAsksForPerson } from "../runs/personRequest.js";
 import { iso } from "../lib/time.js";
 import type { Sql } from "../db/pool.js";
 import { answerKey } from "./answers.js";
@@ -35,6 +36,18 @@ export function questionHash(question: string): string | null {
   return k ? createHash("sha256").update(k).digest("hex").slice(0, 32) : null;
 }
 
+/** A person's messages looked through, before a colleague's reply, for what it answers. */
+const ASKED_WITHIN = 20;
+
+/** What a colleague's reply answers: the person's latest message before it that does more than ask for a person; null: none. */
+export async function askedBefore(sql: Sql, tenantId: string, messageId: string): Promise<string | null> {
+  const rows = await sql<{ content: string }[]>`
+    SELECT q.content FROM messages m JOIN messages q ON q.tenant_id = m.tenant_id AND q.conversation_id = m.conversation_id AND q.role = 'user'
+      AND (q.created_at, q.id) < (m.created_at, m.id)
+    WHERE m.tenant_id = ${tenantId} AND m.id = ${messageId} ORDER BY q.created_at DESC, q.id DESC LIMIT ${ASKED_WITHIN}`;
+  return rows.find((r) => r.content.trim() && !onlyAsksForPerson(r.content))?.content ?? null;
+}
+
 /**
  * Links a saved answer to what it was written for: the reply `messageId` (an assistant message of this organisation; the
  * question before it is linked too), and a gap's key. Unknown ids link nothing. Saving again links nothing twice; the
@@ -44,14 +57,16 @@ export async function linkAnswer(sql: Sql, tenantId: string, answerId: string, o
   const keys = new Set<string>();
   let messageId: string | null = null;
   if (origin.messageId) {
-    const [m] = await sql<{ id: string; question: string | null }[]>`
-      SELECT m.id,
+    const [m] = await sql<{ id: string; author_name: string | null; question: string | null }[]>`
+      SELECT m.id, m.author_name,
         (SELECT q.content FROM messages q WHERE q.tenant_id = m.tenant_id AND q.conversation_id = m.conversation_id AND q.role = 'user'
            AND (q.created_at, q.id) < (m.created_at, m.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question
       FROM messages m WHERE m.tenant_id = ${tenantId} AND m.id = ${origin.messageId} AND m.role = 'assistant'`;
     if (m) {
       messageId = m.id;
-      const k = m.question ? questionHash(m.question) : null;
+      // Nearest before a colleague's reply is often only «I would like to talk to someone»: that is not what it answers.
+      const question = m.author_name ? await askedBefore(sql, tenantId, m.id) : m.question;
+      const k = question ? questionHash(question) : null;
       if (k) keys.add(k);
     }
   }
@@ -79,14 +94,15 @@ export async function linkAnswer(sql: Sql, tenantId: string, answerId: string, o
  * right after a correction is saved, when it cannot tell which assistants read the answer. False for an unknown reply.
  */
 export async function replyCorrected(sql: Sql, tenantId: string, messageId: string): Promise<boolean> {
-  const [m] = await sql<{ id: string; created_at: Date; assistant_id: string; question: string | null }[]>`
-    SELECT m.id, m.created_at, cv.assistant_id,
+  const [m] = await sql<{ id: string; created_at: Date; assistant_id: string; author_name: string | null; question: string | null }[]>`
+    SELECT m.id, m.created_at, m.author_name, cv.assistant_id,
       (SELECT q.content FROM messages q WHERE q.tenant_id = m.tenant_id AND q.conversation_id = m.conversation_id AND q.role = 'user'
          AND (q.created_at, q.id) < (m.created_at, m.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question
     FROM messages m JOIN conversations cv ON cv.id = m.conversation_id AND cv.tenant_id = m.tenant_id
     WHERE m.tenant_id = ${tenantId} AND m.id = ${messageId} AND m.role = 'assistant'`;
   if (!m) return false;
-  return (await correctedReplies(sql, tenantId, [{ id: m.id, question: m.question, createdAt: m.created_at, assistantId: m.assistant_id }])).length > 0;
+  // A colleague's reply only by an answer taken from it, not by one to the same question.
+  return (await correctedReplies(sql, tenantId, [{ id: m.id, question: m.author_name ? null : m.question, createdAt: m.created_at, assistantId: m.assistant_id }])).length > 0;
 }
 
 interface Found {
