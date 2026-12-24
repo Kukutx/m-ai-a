@@ -17,6 +17,8 @@ const keys: (string | undefined)[] = [];
 let accepted: string | null = null;
 /** The next openings: a stream that stays open, where the test writes (`open`), or no network (`down`). */
 let net: "closes" | "open" | "down" = "closes";
+/** The next openings are answered with this status: by the server (with its error code), or by a page in its place (a proxy's). */
+let refusal: { status: number; by: "server" | "page" } | null = null;
 /** The mark of the role and the sites the server sees this person with (X-Stream-Rights); null: an older server. */
 let rights: string | null = null;
 const streams: { write: (text: string) => void; end: () => void; closed: boolean }[] = [];
@@ -48,7 +50,12 @@ beforeAll(async () => {
   g.fetch = async (_url: string, init: { headers?: Record<string, string> } = {}) => {
     asked.push(init.headers?.["last-event-id"] ?? null);
     keys.push(init.headers?.authorization);
-    if (accepted && init.headers?.authorization !== `Bearer ${accepted}`) return { ok: false, status: 401, body: null };
+    if (accepted && init.headers?.authorization !== `Bearer ${accepted}`) return Response.json({ error: { code: "unauthorized", message: "" } }, { status: 401 });
+    if (refusal) {
+      return refusal.by === "server"
+        ? Response.json({ error: { code: "refused", message: "" } }, { status: refusal.status })
+        : new Response("<h1>Try again later</h1>", { status: refusal.status, headers: { "content-type": "text/html" } });
+    }
     if (net === "down") throw new TypeError("Failed to fetch");
     if (net === "open") {
       const stream = { write: (_text: string) => {}, end: () => {}, closed: false };
@@ -175,6 +182,7 @@ describe("the console's stream reader", () => {
       vi.useRealTimers();
       net = "closes";
       rights = null;
+      refusal = null;
       (document as unknown as { visibilityState: string }).visibilityState = "visible";
     });
     const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -193,6 +201,43 @@ describe("the console's stream reader", () => {
       expect(f.live()).toBe(first.length > 0);
       return { f, told };
     };
+
+    it("goes on when a page stands in the server's place for a while, whatever its status", async () => {
+      for (const status of [401, 403, 404]) {
+        const { f } = await start();
+        const refused: number[] = [];
+        f.stop();
+        const own = (followed = follow.followEvents("/conversations/events", { onRefused: (s: number) => refused.push(s) }));
+        await pass(10);
+        refusal = { status, by: "page" };
+        const n = streams.length;
+        streams[n - 1]!.end();
+        await pass(10_000);
+        expect(own.live()).toBe(false);
+        refusal = null;
+        await pass(30_000);
+        expect(refused, `${status}`).toEqual([]);
+        expect(streams.length, `${status}`).toBeGreaterThan(n);
+        expect(own.live(), `${status}`).toBe(true);
+        own.stop();
+        vi.useRealTimers();
+      }
+    });
+
+    it("ends at once when the server itself refuses it", async () => {
+      for (const status of [403, 404]) {
+        vi.useFakeTimers();
+        asked.length = 0;
+        refusal = { status, by: "server" };
+        const refused: number[] = [];
+        const own = (followed = follow.followEvents("/conversations/events", { onRefused: (s: number) => refused.push(s) }));
+        await pass(60_000);
+        expect(refused).toEqual([status]);
+        expect(asked).toHaveLength(1);
+        own.stop();
+        vi.useRealTimers();
+      }
+    });
 
     it("goes on for the same role and sites; with others anything may have changed, however the last one ended", async () => {
       rights = "a";
