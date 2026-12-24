@@ -119,13 +119,16 @@
    tokens' (packages/tokens/src/float.ts).
    float-tooltip: a few words, gone in a moment: the page shows through them, blurred and evened out, in colours that read
    whatever lies behind; solid too where the browser cannot blur and where the person asks for less transparency, more
-   contrast or their own colours. */
+   contrast or their own colours. It gives float-surface its ground and its blur by name: which of the two rules comes
+   last in the built styles is not ours to say. */
 @utility float-surface {
   @apply border shadow-lg;
   --muted-foreground: var(--popover-muted);
   --destructive: var(--popover-destructive);
   border-color: color-mix(in srgb, var(--input) var(--float-edge), transparent);
-  background-color: var(--popover);
+  background-color: var(--float-ground, var(--popover));
+  -webkit-backdrop-filter: var(--float-blur, none);
+  backdrop-filter: var(--float-blur, none);
   color: var(--popover-foreground);
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
     border-color: var(--input);
@@ -135,14 +138,12 @@
 @utility float-tooltip {
   position: relative;
   @supports ((backdrop-filter: blur(0)) or (-webkit-backdrop-filter: blur(0))) {
-    background-color: color-mix(in srgb, var(--popover) var(--float-tooltip), transparent);
-    -webkit-backdrop-filter: var(--float-filter);
-    backdrop-filter: var(--float-filter);
+    --float-ground: color-mix(in srgb, var(--popover) var(--float-tooltip), transparent);
+    --float-blur: var(--float-filter);
   }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-    background-color: var(--popover);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    --float-ground: var(--popover);
+    --float-blur: none;
   }
   &::before {
     content: "";

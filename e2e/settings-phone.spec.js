@@ -117,18 +117,23 @@ test("a card with changes not saved stays open with its save bar in view, and sa
   await expect(state).toHaveText("Delete conversations after (days): 120");
 });
 
-test("Save keeps its place whether or not something changed, and each tick box's hint stands right under it", async ({ page }) => {
+test("Save comes with the first change and keeps its place when it is taken back, and each tick box's hint stands right under it", async ({ page }) => {
   const end = async (el) => { const b = await el.boundingBox(); return Math.round(b.x + b.width); };
-  // The look has a second button, which takes a line of its own.
-  for (const [name, change] of [["set-brand", (form) => form.getByRole("textbox").first().fill("Example desk")], ["set-data", (form) => form.locator('input[name="dailyTokenBudget"]').fill("50000")]]) {
+  // The look has a second button, which takes a line of its own and is always there.
+  for (const [name, field, value] of [["set-brand", (form) => form.getByRole("textbox").first(), "Example desk"], ["set-data", (form) => form.locator('input[name="dailyTokenBudget"]'), "50000"]]) {
     await head(page, name).click();
     const form = card(page, name).locator("form");
     const save = form.locator('.save-bar button[type="submit"]');
     const edge = await end(form);
-    expect(Math.abs((await end(save)) - edge), name).toBeLessThanOrEqual(1);
-    await change(form);
+    await expect(save, name).toBeHidden();
+    const before = await field(form).inputValue();
+    await field(form).fill(value);
     await expect(form.locator('.save-status[data-state="unsaved"]')).toBeVisible();
     expect(Math.abs((await end(save)) - edge), `${name}, changed`).toBeLessThanOrEqual(1);
+    await field(form).fill(before);
+    await expect(save, name).toHaveText("No changes");
+    expect(Math.abs((await end(save)) - edge), `${name}, as before`).toBeLessThanOrEqual(1);
+    await field(form).fill(value);
   }
   const form = card(page, "set-data").locator("form");
   const gaps = await form.locator(".fm-check:has(> .check-hint)").evaluateAll((els) =>
