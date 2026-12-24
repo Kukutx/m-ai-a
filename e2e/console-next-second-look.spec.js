@@ -157,6 +157,7 @@ test.describe("on a phone", () => {
     const target = await icon.boundingBox();
     expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
     expect(target.x + target.width).toBeLessThanOrEqual(before.help.x + 1);
+    await dotOffTheArrows(icon);
     expect(await noSideScroll(page)).toBe(true);
 
     await icon.click();
@@ -290,6 +291,7 @@ for (const [name, size, text, form] of [
     await server.later();
     await expect(notice).toHaveCount(1);
     if (form) await expect(row).toHaveCount(form === "row" ? 1 : 0);
+    await dotOffTheArrows(notice);
     // The menu's foot is in this window, and the notice with it; in a lower one, where it comes to when scrolled.
     if (form === "row") await expect(notice).toBeInViewport({ ratio: 1 });
     expect([await items(page), await heading.boundingBox()]).toEqual(before);
@@ -314,6 +316,24 @@ async function namedAsSeen(page, control) {
   const { violations, passes } = await new AxeBuilder({ page }).withRules(["label-content-name-mismatch"]).include(control).analyze();
   expect(violations.flatMap((v) => v.nodes.map((n) => n.html))).toEqual([]);
   expect(passes.flatMap((v) => v.nodes)).toHaveLength(1);
+}
+
+/** The new version's dot stands clear of the icon's lines, which stay whole (as the classic console's dotOffTheArrows). */
+async function dotOffTheArrows(control) {
+  const at = await control.evaluate((el) => {
+    const r = el.querySelector("[data-slot=update-dot]").getBoundingClientRect();
+    const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+    const clear = [...el.querySelectorAll("svg path")].map((path) => {
+      const m = path.getScreenCTM();
+      const points = Array.from({ length: 201 }, (_, i) => path.getPointAtLength((path.getTotalLength() * i) / 200).matrixTransform(m));
+      return Math.min(...points.map((p) => Math.hypot(p.x - x, p.y - y))) - (parseFloat(getComputedStyle(path).strokeWidth) * m.a) / 2 - r.width / 2;
+    });
+    const ring = getComputedStyle(el.querySelector("[data-slot=update-dot]")).boxShadow;
+    return { wide: Math.round(r.width), clear: Math.min(...clear), ring: /[1-9]\d*px/.test(ring) };
+  });
+  expect(at.wide).toBe(6);
+  expect(at.ring).toBe(false);
+  expect(at.clear, JSON.stringify(at)).toBeGreaterThanOrEqual(1);
 }
 
 /** The menu folded, the pointer off it. */
@@ -454,6 +474,29 @@ test("away and a newer version show on the folded account's picture together, on
   expect(mark.y).toBeLessThan(picture.y);
   expect(mark.x + mark.width).toBeGreaterThan(picture.x + picture.width);
   await expect(account(page)).toHaveAccessibleName(/Away.*·\sNew version$/);
+  // Under the pointer the button has a tint: the rings of both marks have it too, no paler bite in it.
+  const colours = () =>
+    account(page).evaluate((el) => {
+      const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const seen = (...all) => {
+        for (const c of all) {
+          pen.fillStyle = c;
+          pen.fillRect(0, 0, 1, 1);
+        }
+        return [...pen.getImageData(0, 0, 1, 1).data];
+      };
+      const ground = document.createElement("i");
+      ground.style.backgroundColor = "var(--menu-ground)";
+      el.after(ground);
+      const menu = getComputedStyle(ground).backgroundColor;
+      ground.remove();
+      const ring = (mark) => seen("#fff", getComputedStyle(mark).boxShadow.match(/(?:rgba?|color|oklch|oklab)\([^)]*\)(?= 0px 0px 0px 2px)/)[0]);
+      return { menu: seen("#fff", menu), tile: seen("#fff", menu, getComputedStyle(el).backgroundColor), badge: ring(el.querySelector("[data-slot=update-badge]")), away: ring(el.querySelector(".bg-warning")) };
+    });
+  await expect.poll(async () => { const c = await colours(); return [c.tile, c.badge, c.away].map(String); }).toEqual(Array(3).fill(String((await colours()).menu)));
+  await account(page).hover();
+  await expect.poll(async () => String((await colours()).tile)).not.toBe(String((await colours()).menu));
+  await expect.poll(async () => { const c = await colours(); return Math.max(...[...c.badge, ...c.away].map((v, i) => Math.abs(v - c.tile[i % 4]))); }).toBeLessThanOrEqual(1);
 });
 
 test("a newer version's row gives way to the icon in a window that gets lower, and comes back with the room", async ({ page }) => {

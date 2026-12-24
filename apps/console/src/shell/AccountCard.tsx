@@ -66,15 +66,19 @@ export function AccountDetails({ name, email }: { name: string; email?: string |
 export function AccountCard({ name, role, state, place, notice, icon, ...props }: Who & { icon?: React.ReactNode } & Omit<React.ComponentProps<typeof SidebarMenuButton>, "name" | "role">) {
   return (
     <SidebarMenuButton size="lg" variant="card" tooltip={[name, [role, state].filter(Boolean).join(DOT), place, notice].filter(Boolean).join("\n")} {...props}>
-      <span className="relative shrink-0" aria-hidden="true">
+      {/* Folded, the button has a tint under the pointer and while its menu is open: the marks' rings have it too. */}
+      <span
+        className="relative shrink-0 [--mark-ground:var(--menu-ground)] group-hover/card:[--mark-ground:color-mix(in_srgb,var(--foreground)_6%,var(--menu-ground))] group-data-[state=open]/card:[--mark-ground:color-mix(in_srgb,var(--foreground)_6%,var(--menu-ground))]"
+        aria-hidden="true"
+      >
         <Avatar className="size-8">
           <AvatarFallback variant="soft">{icon ?? (name.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}</AvatarFallback>
         </Avatar>
-        {state ? <span className="absolute -right-px -bottom-px hidden size-2.5 rounded-pill bg-warning ring-2 ring-(--menu-ground) group-data-[collapsible=icon]:block" /> : null}
+        {state ? <span className="absolute -right-px -bottom-px hidden size-2.5 rounded-pill bg-warning ring-2 ring-(--mark-ground) group-data-[collapsible=icon]:block" /> : null}
         {notice ? (
           <span
             data-slot="update-badge"
-            className="absolute -end-1 -top-1 hidden size-4 items-center justify-center rounded-pill bg-primary text-primary-foreground ring-2 ring-(--menu-ground) group-data-[collapsible=icon]:flex forced-colors:bg-[CanvasText] forced-colors:text-[Canvas] forced-colors:ring-[Canvas] forced-colors:forced-color-adjust-none motion-safe:animate-in motion-safe:fade-in-0"
+            className="absolute -end-1 -top-1 hidden size-4 items-center justify-center rounded-pill bg-primary text-primary-foreground ring-2 ring-(--mark-ground) group-data-[collapsible=icon]:flex forced-colors:bg-[CanvasText] forced-colors:text-[Canvas] forced-colors:ring-[Canvas] forced-colors:forced-color-adjust-none motion-safe:animate-in motion-safe:fade-in-0"
           >
             <RefreshCw className="size-2.5" strokeWidth={2.5} />
           </span>

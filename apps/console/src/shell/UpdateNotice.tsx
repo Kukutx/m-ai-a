@@ -51,10 +51,13 @@ function useFocusToPage(own: React.RefObject<HTMLElement | null>) {
   }, [own]);
 }
 
-/** The icon, and a dot at its corner; the button they are in is `relative`. */
+/**
+ * The icon, and a dot off its corner; what they are in is `relative`. The dot is small, without a ring and clear of the
+ * arrows, which stay whole; it is all border, so it is as large at any text size.
+ */
 const ICON = (
   <>
-    <span aria-hidden="true" className="absolute start-1/2 top-1/2 ms-1 -mt-2.5 size-2 rounded-pill bg-primary ring-2 ring-card" />
+    <span aria-hidden="true" data-slot="update-dot" className="absolute start-1/2 top-1/2 ms-2.75 -mt-2.5 size-0 -translate-1/2 rounded-pill border-3 border-primary rtl:translate-x-1/2 forced-colors:border-[CanvasText] forced-colors:forced-color-adjust-none" />
     <RefreshCw aria-hidden="true" className="size-4.5" />
   </>
 );
@@ -284,9 +287,7 @@ function UpdateRow() {
         <SidebarMenuItem className="min-w-0 grow">
           {/* Its name starts with the words in sight (WCAG 2.5.3) and goes on with the whole sentence. */}
           <SidebarMenuButton type="button" aria-label={`${t("New version")}. ${sentence}`} tooltip={{ children: sentence, hidden: false }} onClick={reload}>
-            <span className="text-primary">
-              <RefreshCw aria-hidden="true" className="size-4.5" />
-            </span>
+            <span className="relative text-primary">{ICON}</span>
             <span className="text-primary">{t("New version")}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
