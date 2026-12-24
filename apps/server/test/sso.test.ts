@@ -14,7 +14,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { sha256 } from "../src/lib/crypto.js";
+import { deriveKey, sha256 } from "../src/lib/crypto.js";
 import { randomToken } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";

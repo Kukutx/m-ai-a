@@ -68,6 +68,7 @@ describe.skipIf(!hasBash)("upgrade.sh: installs made before 1.0.45", () => {
     expect(r.calls).toContain("compose pull -q server");
     expect(r.err).toContain("the image for 1.0.54 could not be pulled");
     expect(r.status).toBe(1);
-    expect(r.env).toBe(env);
+    // Its version line as it was; the command the console shows (1.0.55) is written on the way.
+    expect(r.env.replace(/^UPDATE_COMMAND='.*'\n/m, "")).toBe(env);
   });
 });
