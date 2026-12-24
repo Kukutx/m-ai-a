@@ -37,13 +37,16 @@ export function installationCard(view, { firstRun = false } = {}) {
     );
   }
   const ro = !view.editable;
+  // The first run proposes the language the person reads the console in, unless the server's is one the console has not;
+  // and no name: the first setup's says nothing of the organization, and as it is it would stay.
+  const proposed = firstRun && view.language in LANGS && view.languages.some((l) => l.code === LANG) ? LANG : view.language;
   const language = h(
     "select",
     // Not "language": the sign-in page card of the same Settings page has a control of that name.
     { name: "installationLanguage", required: true, disabled: ro },
-    view.languages.map((l) => h("option", { value: l.code, lang: l.code, text: l.name, selected: l.code === view.language })),
+    view.languages.map((l) => h("option", { value: l.code, lang: l.code, text: l.name, selected: l.code === proposed })),
   );
-  const organization = h("input", { name: "organization", value: view.organization, maxlength: 120, required: true, readonly: ro, autocomplete: "organization", placeholder: tx("e.g. Example S.r.l.") });
+  const organization = h("input", { name: "organization", value: firstRun ? "" : view.organization, maxlength: 120, required: true, readonly: ro, autocomplete: "organization", placeholder: tx("e.g. Example S.r.l.") });
   const msg = h("div");
   const form = h(
     "form",
