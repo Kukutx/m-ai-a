@@ -24,7 +24,8 @@
 - **A conversation whose creation got no answer can be kept on the device.** «Try again» made a second one under the same
   visitor id, and keeping either was refused (`other_conversations`): the first one is looked for before.
 - **A conversation opened from History while a new one is still being made stays.** On a slow server the new one took its
-  place out of sight, and the next question went there, not into the conversation on screen.
+  place out of sight, and the next question went there, not into the conversation on screen. A request for a person made
+  just before asks nobody, and the chat says so.
 - **A request for a person cancelled while the server was slow to answer it stays cancelled.** The late answer said again that
   the team was asked, and the chat waited.
 - **Two tabs open side by side show each other's questions.** The tab that asks tells the others of the same browser, which
