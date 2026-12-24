@@ -138,12 +138,12 @@ describe.skipIf(!DB)("sources that say why a site gives nothing", () => {
     const id = await source("website", `${S}/`);
     // Read once while the site was open: its pages stay while robots.txt closes them now.
     await sql`INSERT INTO documents (id, tenant_id, source_id, external_id, title, url, content_hash) VALUES ('doc_old1', ${tenantId}, ${id}, ${`${S}/news`}, 'News', ${`${S}/news`}, 'x')`;
-    expect(await sync(id)).toMatchObject({ status: "succeeded", syncNotes: [{ code: "robots_closed", params: { count: 2, url: `${S}/robots.txt` } }], shorterList: null });
+    expect(await sync(id)).toMatchObject({ status: "succeeded", syncNotes: [{ code: "robots_closed", params: { count: 2, url: `${S}/robots.txt`, reader: "m-ai-a" } }], shorterList: null });
     expect(await docs(id)).toEqual([`${S}/`, `${S}/news`]);
 
     // A start page with no text of its own (its links are pictures): nothing was read, and the sync says why.
     web.set(`${S}/`, { html: `<!doctype html><html><head><title>x</title></head><body><a href="/news"><img src="/news.png" alt=""></a> <a href="/services"><img src="/services.png" alt=""></a></body></html>` });
-    expect(await sync(await source("website", `${S}/`))).toMatchObject({ status: "failed", syncError: { code: "robots_closed", params: { url: `${S}/robots.txt` } } });
+    expect(await sync(await source("website", `${S}/`))).toMatchObject({ status: "failed", syncError: { code: "robots_closed", params: { url: `${S}/robots.txt`, reader: "m-ai-a" } } });
 
     // A site that closes only part of itself is read as usual, without the note.
     web.set(`${S}/robots.txt`, { html: "User-agent: *\nDisallow: /services\n" });
@@ -201,7 +201,7 @@ describe.skipIf(!DB)("sources that say why a site gives nothing", () => {
     web.set(`${S}/js/`, { html: scriptShell() });
     web.set(`${S}/hidden/`, { html: page("Hidden", ["/hidden/a"], NOINDEX) });
     web.set(`${S}/sitemap.xml`, { html: "<urlset></urlset>", type: "application/xml" });
-    expect(await problems("website", `${S}/closed/`)).toEqual([{ code: "robots_closed", params: { url: `${S}/robots.txt` } }]);
+    expect(await problems("website", `${S}/closed/`)).toEqual([{ code: "robots_closed", params: { url: `${S}/robots.txt`, reader: "m-ai-a" } }]);
     // A single page is the address typed in: robots.txt is not asked, as a sync does not.
     expect(await check("url", `${S}/closed/`)).toMatchObject({ problems: [], pages: 1 });
     expect(await problems("website", `${S}/js/`)).toEqual([{ code: "needs_javascript", params: { url: `${S}/js/` } }]);

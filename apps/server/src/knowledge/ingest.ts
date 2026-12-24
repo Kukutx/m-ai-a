@@ -12,7 +12,7 @@ import { newId } from "../lib/ids.js";
 import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
 import { extractDocument, readLlmsTxt, UnsupportedDocumentError } from "./extract.js";
-import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, pauses, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, RobotsUnreachable, robotsAllows } from "./crawl.js";
+import { crawl, CRAWLER_AGENT, crawlScope, fetchRobots, inScope, normalizeUrl, pauses, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
 import { blockedBy, conditionalHeaders, safeFetch, type SafeFetchOptions } from "./safeFetch.js";
@@ -932,7 +932,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let noindexPages = 0;
     let scriptUrl: string | null = null;
     /** website: the robots.txt that closes to this crawler every page found from the start page and the site's sitemaps, and how many. */
-    let closedByRobots: { count: number; url: string } | null = null;
+    let closedByRobots: { count: number; url: string; reader: string } | null = null;
     /**
      * Why pages failed, by kind (a code and its status or reason; "?" when it cannot be told), with the first of
      * each: a sync that read no page says the one cause when all failed alike (SourceSyncError).
@@ -1285,7 +1285,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       // robots.txt closes every page the site leads to: only the start page was read (the address typed in, as a single
       // page is), and what the others hold now is unknown.
       if (!robotsOpen && (robotsClosed.size || !robotsAllows(robots, scope.prefix))) {
-        closedByRobots = { count: robotsClosed.size, url: `${scope.origin}/robots.txt` };
+        closedByRobots = { count: robotsClosed.size, url: `${scope.origin}/robots.txt`, reader: CRAWLER_AGENT };
         if (seen.size && robotsClosed.size) readPart(`the ${closedByRobots.count} page(s) the start page leads to: the site's robots.txt (${closedByRobots.url}) closes them to this crawler`, { code: "robots_closed", params: closedByRobots });
       }
       // The pages found are the website's list: a start page that answers with a notice («checking your browser», under
@@ -1348,7 +1348,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (!failures) {
         // Every page answered and none gave text: why, when the site or its pages say it.
         if (closedByRobots)
-          throw new SyncFailure(`the site's robots.txt (${closedByRobots.url}) closes to this crawler every page the start page leads to, and the start page has no text to keep, so nothing was read`, { code: "robots_closed", params: { url: closedByRobots.url } });
+          throw new SyncFailure(`the site's robots.txt (${closedByRobots.url}) closes to this crawler every page the start page leads to, and the start page has no text to keep, so nothing was read`, { code: "robots_closed", params: { url: closedByRobots.url, reader: CRAWLER_AGENT } });
         if (scriptUrl) throw new SyncFailure(`the pages read show their content only with JavaScript, which a sync does not run, so no text was found (${scriptUrl})`, { code: "needs_javascript", params: { url: scriptUrl } });
         if (noindexPages) throw new SyncFailure(`${noindexPages} page(s) read ask not to be indexed (noindex) and no other has text to keep, so nothing was read`, { code: "noindex", params: { pages: noindexPages } });
       }

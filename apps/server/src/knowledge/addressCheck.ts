@@ -6,7 +6,7 @@
  */
 import { SOURCE_MAX_PAGES, type SourceAddressCheck, type SourceSyncError } from "@m-ai-a/protocol";
 import { isLlmsTxt } from "./apiSyncState.js";
-import { crawl, crawlScope, fetchRobots, inScope, landedScope, normalizeUrl, pauses, RobotsUnreachable, robotsAllows, SiteUnreachable, type Robots } from "./crawl.js";
+import { crawl, CRAWLER_AGENT, crawlScope, fetchRobots, inScope, landedScope, normalizeUrl, pauses, RobotsUnreachable, robotsAllows, SiteUnreachable, type Robots } from "./crawl.js";
 import { extractDocument, readLlmsTxt, UnsupportedDocumentError } from "./extract.js";
 import { collectSitemapUrls, CRAWL_ACCEPT } from "./ingest.js";
 import { holdsStart } from "./leftOut.js";
@@ -185,7 +185,7 @@ export async function checkAddress(type: "website" | "url" | "sitemap", url: str
     result.closed = closed.size;
     result.sections = sectionsOfSite([...found]).filter((f) => !holdsStart(f.folder, { type, url: start }));
     // The start page is read as the address typed in; a site that closes everything else gives no more than that.
-    const problem = found.size === 1 && (closed.size || !robotsAllows(robots, scope.prefix)) ? ({ code: "robots_closed", params: { url: `${scope.origin}/robots.txt` } } as const) : nothing();
+    const problem = found.size === 1 && (closed.size || !robotsAllows(robots, scope.prefix)) ? ({ code: "robots_closed", params: { url: `${scope.origin}/robots.txt`, reader: CRAWLER_AGENT } } as const) : nothing();
     if (problem) result.problems.push(problem);
   };
 
