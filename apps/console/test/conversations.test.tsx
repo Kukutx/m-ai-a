@@ -6,15 +6,15 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AdminConversation, Message, RunTrace } from "@m-ai-a/protocol";
+import type { AdminConversation, ConversationNote, Message, RunTrace } from "@m-ai-a/protocol";
 import { I18nProvider, makeT } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { blob, isPicture } from "../src/session/api";
 import { Attachments } from "../src/pages/conversations/Attachments";
 import { tracesByMessage } from "../src/pages/conversations/Transcript";
-import { forgetConversation, withoutConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
+import { forgetConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
 import { formats } from "../src/format";
-import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, answerState, attachmentName, correction, exportDays, handedOver, inboxTab, loadedText, offeredPerson, requestState, visitorKind, waitState } from "../src/pages/conversations/conversationText";
+import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, answerState, attachmentName, correction, exportDays, handedOver, inboxTab, loadedText, numberText, offeredPerson, requestState, visitorKind, waitState, withNotes } from "../src/pages/conversations/conversationText";
 import { actionName } from "../src/words";
 
 const t = (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i: string) => String(a[Number(i)]));
@@ -199,6 +199,17 @@ describe("conversations in words", () => {
     expect(attachmentName({ name: null, mediaType: "image/png" })).toBe("");
   });
 
+  it("puts the colleagues' notes among the messages by their time, and says a request's number", () => {
+    const at = (minute: number) => new Date(Date.UTC(2026, 11, 23, 10, minute)).toISOString();
+    const message = (id: string, minute: number) => ({ id, role: "user", createdAt: at(minute) }) as Message;
+    const note = (id: string, minute: number) => ({ id, createdAt: at(minute) }) as ConversationNote;
+    const ids = (messages: Message[], notes: ConversationNote[]) => withNotes(messages, notes).map((x) => x.id);
+    expect(ids([message("m1", 1), message("m2", 5)], [note("n0", 0), note("n1", 2), note("n2", 3), note("n3", 9)])).toEqual(["n0", "m1", "n1", "n2", "m2", "n3"]);
+    expect(ids([], [note("n1", 2)])).toEqual(["n1"]);
+    expect(numberText(t, { requestNumber: 1280 })).toBe("#1280");
+    expect(numberText(t, { requestNumber: null })).toBeNull();
+  });
+
   it("counts the last activity from midnight for Today, else whole days back", () => {
     const now = new Date(2026, 11, 16, 15, 0);
     expect(activitySince(0, now)).toBe(0);
@@ -297,49 +308,25 @@ describe("Correct this answer on a reply (views/answers.js correctButton)", () =
 
 describe("a deleted conversation", () => {
   const row = (id: string) => ({ id }) as AdminConversation;
-  /** Pages of conversations by id, each page's cursor its last one (as the server answers), the last page's none. */
-  const loaded = (...pages: string[][]) => ({
-    pages: pages.map((ids, i): ConversationPage => ({ items: ids.map(row), nextCursor: i < pages.length - 1 || ids.length === 3 ? ids.at(-1)! : null })),
-    pageParams: [null, ...pages.slice(0, -1).map((ids) => ids.at(-1)!)],
-  });
-  const ids = (d: { pages: ConversationPage[] }) => d.pages.map((p) => p.items.map((c) => c.id));
+  const page = (ids: string[], nextCursor: string | null): ConversationPage => ({ items: ids.map(row), nextCursor });
+  type Kept = { pages: ConversationPage[]; pageParams: (string | null)[] };
+  const ids = (d: Kept) => d.pages.map((p) => p.items.map((c) => c.id));
 
-  it("leaves the list, and a page that ended on it goes on from the last one still above it", () => {
-    // One page of three loaded, its cursor the third: Load more must go on from the second.
-    const one = withoutConversation(loaded(["a", "b", "c"]), "c");
-    expect(ids(one)).toEqual([["a", "b"]]);
-    expect(one.pages[0]!.nextCursor).toBe("b");
-    // Two pages loaded: the first's cursor, and the second page's parameter with it, move up.
-    const two = withoutConversation(loaded(["a", "b", "c"], ["d", "e"]), "c");
-    expect(ids(two)).toEqual([["a", "b"], ["d", "e"]]);
-    expect(two.pages[0]!.nextCursor).toBe("b");
-    expect(two.pageParams).toEqual([null, "b"]);
-    // A page left empty: the cursor comes from the page before.
-    const empty = withoutConversation({ pages: [{ items: [row("a")], nextCursor: "a" }, { items: [row("b")], nextCursor: "b" }, { items: [row("c")], nextCursor: null }], pageParams: [null, "a", "b"] }, "b");
-    expect(empty.pages[1]!.nextCursor).toBe("a");
-    expect(empty.pageParams).toEqual([null, "a", "a"]);
-    // Another row: the cursors stay.
-    expect(withoutConversation(loaded(["a", "b", "c"]), "b").pages[0]!.nextCursor).toBe("c");
-    // Nothing left above the cursor: it stays, for the list to be read again.
-    expect(withoutConversation({ pages: [{ items: [row("a")], nextCursor: "a" }], pageParams: [null] }, "a")).toEqual({ pages: [{ items: [], nextCursor: "a" }], pageParams: [null] });
-  });
-
-  it("leaves every filter's list kept, and has a list read again when it cannot go on without it", () => {
+  it("leaves every filter's list kept, whose next page goes on from where it ended, and nothing is read again", () => {
     const client = new QueryClient();
     const all = ["t", "me", "conversations", { site: "", assistant: "", q: "" }];
-    const searched = ["t", "me", "conversations", { site: "", assistant: "", q: "visitor" }];
     const alone = ["t", "me", "conversations", { site: "w2", assistant: "", q: "" }];
     const other = ["t", "me", "conversation", "b", "messages"];
-    client.setQueryData(all, loaded(["a", "b", "c"]));
-    client.setQueryData(searched, loaded(["b"]));
-    client.setQueryData(alone, { pages: [{ items: [row("b")], nextCursor: "b" }], pageParams: [null] });
+    client.setQueryData(all, { pages: [page(["a", "b"], "2.b"), page(["c"], "1.c")], pageParams: [null, "2.b"] });
+    client.setQueryData(alone, { pages: [page(["b"], "2.b")], pageParams: [null] });
     client.setQueryData(other, [{ id: "m1" }]);
     forgetConversation(client, (...parts) => ["t", "me", ...parts], "b");
-    expect(ids(client.getQueryData(all)!)).toEqual([["a", "c"]]);
-    expect(ids(client.getQueryData(searched)!)).toEqual([[]]);
-    expect(client.getQueryState(all)!.isInvalidated).toBe(false);
-    expect(client.getQueryState(searched)!.isInvalidated).toBe(false);
-    expect(client.getQueryState(alone)!.isInvalidated).toBe(true);
+    const kept = client.getQueryData<Kept>(all)!;
+    expect(ids(kept)).toEqual([["a"], ["c"]]);
+    expect(kept.pages.map((p) => p.nextCursor)).toEqual(["2.b", "1.c"]);
+    expect(kept.pageParams).toEqual([null, "2.b"]);
+    expect(client.getQueryData<Kept>(alone)!).toEqual({ pages: [page([], "2.b")], pageParams: [null] });
+    for (const list of [all, alone]) expect(client.getQueryState(list)!.isInvalidated).toBe(false);
     expect(client.getQueryData(other)).toEqual([{ id: "m1" }]);
   });
 });

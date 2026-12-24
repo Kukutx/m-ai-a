@@ -330,7 +330,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect(ids(await list("", people.tributi.token)).sort()).toEqual([conv, plain.conv].sort());
       const counts = await admin("GET", "/conversations/counts?team=mine", undefined, 200, people.tributi.token);
       expect(counts.waiting).toBe(1);
-      await admin("POST", `/conversations/${plain.conv}/close`, {}, 200).catch(() => undefined);
+      await admin("POST", `/conversations/${plain.conv}/release`, { resolve: true }, 200);
     } finally {
       await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
       await removeTeams();
@@ -609,7 +609,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     try {
       const { token, conv } = await waiting("main", anagrafe.id);
       await admin("POST", `/conversations/${conv}/assign`, {}, 200, people.anagrafe.token);
-      await admin("POST", `/conversations/${conv}/reply`, { content: "Buongiorno, la ascolto." }, 200, people.anagrafe.token).catch(() => undefined);
+      await admin("POST", `/conversations/${conv}/reply`, { content: "Buongiorno, la ascolto." }, 201, people.anagrafe.token);
       const moved = await admin("POST", `/conversations/${conv}/transfer`, { teamId: tributi.id, note: "Per la TARI" }, 200, people.anagrafe.token);
       expect(moved).toMatchObject({ mode: "assistant", team: { id: tributi.id, name: "Tributi" } });
       expect(moved.assignee ?? null).toBeNull();
@@ -676,6 +676,33 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect(moves.map((e: { team: { id: string } }) => e.team.id)).toEqual([anagrafe.id]);
       // From where it is now: moved.
       await admin("POST", `/conversations/${conv}/transfer`, { teamId: sociale.id, fromTeamId: anagrafe.id }, 200, people.anagrafe.token);
+    } finally {
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("a page read before a move neither closes nor hands back the request, waiting or taken; read again, it does", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
+    try {
+      for (const taken of [false, true]) {
+        const { conv } = await waiting("main", tributi.id);
+        if (taken) await admin("POST", `/conversations/${conv}/assign`, {}, 200, people.tributi.token);
+        const seen = (await admin("GET", `/conversations/${conv}`, undefined, 200, people.tributi.token)).assignment;
+        // A colleague moves it meanwhile, with a note for the other group.
+        const moved = await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, note: "Certificato" }, 200);
+        expect(moved.assignment, `taken: ${taken}`).not.toBe(seen);
+        for (const resolve of [true, false]) {
+          const stale = await admin("POST", `/conversations/${conv}/release`, { resolve, ifAssignment: seen }, 409, people.tributi.token);
+          expect(stale.error.details, `taken: ${taken}, resolve: ${resolve}`).toMatchObject({ reason: "request_changed" });
+        }
+        // Still waiting, in the group it was moved to.
+        expect(ids(await admin("GET", `/conversations?handoff=waiting&team=${anagrafe.id}`, undefined, 200)), `taken: ${taken}`).toEqual([conv]);
+        const now = (await admin("GET", `/conversations/${conv}`, undefined, 200, people.anagrafe.token)).assignment;
+        expect(now).toBe(moved.assignment);
+        expect((await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifAssignment: now }, 200, people.anagrafe.token)).handoffResolvedAt).toBeTruthy();
+      }
     } finally {
       await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
       await removeTeams();
@@ -1470,7 +1497,10 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       const { token, conv } = await visitor("main", "Quanto costa la TARI?");
       expect((await handoff(token, conv, {})).team).toEqual({ id: tributi.id, name: "Tributi" });
       const asked = (await sql<{ handoff_at: Date }[]>`SELECT handoff_at FROM conversations WHERE id = ${conv}`)[0]!.handoff_at;
+      const seen = (await admin("GET", `/conversations/${conv}`, undefined, 200, people.tributi.token)).assignment;
       const moved = await handoff(token, conv, { teamId: anagrafe.id });
+      // Closed from a page of the first group, read before: refused, as after a move by a person.
+      expect((await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifAssignment: seen }, 409, people.tributi.token)).error.details).toMatchObject({ reason: "request_changed" });
       expect(moved).toMatchObject({ team: { id: anagrafe.id, name: "Anagrafe" }, message: "La richiesta è stata passata a: Anagrafe. La risposta arriverà qui appena possibile.", change: { teams: [{ id: tributi.id, name: "Tributi" }] } });
       expect(await teamOf(conv)).toBe(anagrafe.id);
       expect(await alertRecipients(sql, await row(conv))).toEqual([people.anagrafe.id]);

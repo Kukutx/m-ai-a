@@ -23,7 +23,7 @@ import {
 } from "../knowledge/stopwords.js";
 import { sameWord } from "../knowledge/relevance.js";
 import { cjkPairs, foldLanguage, queryParts, queryTokens, searchTokens, stripAccents, termMatches } from "../knowledge/tokenize.js";
-import { LANGUAGES, languageName, messages, type Language } from "../i18n/messages.js";
+import { EARLIER_NOTHING, LANGUAGES, languageName, messages, type Language } from "../i18n/messages.js";
 
 /**
  * Alias for a helper call (query rewrite, safety check, follow-ups, summaries, judging): `helper`
@@ -117,12 +117,13 @@ function earlierQuestions(history: TextTurn[]): string | null {
 }
 
 let nothingTexts: Set<string> | null = null;
-/** Whether an answer is the «nothing found» text of an answer that only quotes, in any language, form of address and sector's wording. */
+/** Whether an answer is the «nothing found» text of an answer that only quotes, in any language, form of address and sector's wording, today's or an earlier one. */
 function unanswered(turn: TextTurn | undefined): boolean {
   if (turn?.role !== "assistant") return false;
-  nothingTexts ??= new Set(
-    LANGUAGES.flatMap((l) => (["default", "formal", "informal"] as const).flatMap((form) => (["general", "public"] as const).map((sector) => messages(l, form, sector).extractiveNothing.trim()))),
-  );
+  nothingTexts ??= new Set([
+    ...LANGUAGES.flatMap((l) => (["default", "formal", "informal"] as const).flatMap((form) => (["general", "public"] as const).map((sector) => messages(l, form, sector).extractiveNothing.trim()))),
+    ...EARLIER_NOTHING,
+  ]);
   return nothingTexts.has(turn.content.trim());
 }
 
@@ -891,12 +892,12 @@ export async function suggestFollowUps(
 /** A short summary of a conversation for human agents (handoff), in the conversation's language. */
 export async function summarizeForHandoff(
   models: ModelRegistry,
-  p: { alias: string; transcript: { role: string; content: string }[]; reason: string | null; language: Language; beforeFailover?: () => Promise<void> },
+  p: { alias: string; transcript: { role: string; content: string; author_name?: string | null }[]; reason: string | null; language: Language; beforeFailover?: () => Promise<void> },
 ): Promise<string | null> {
   if (!p.transcript.length) return null;
   const text = p.transcript
     .slice(-20)
-    .map((t) => `${t.role === "user" ? "Visitor" : "Assistant"}: ${clip(t.content.replace(/\s+/g, " "), 800)}`)
+    .map((t) => `${t.role === "user" ? "Visitor" : t.author_name ? "Team" : "Assistant"}: ${clip(t.content.replace(/\s+/g, " "), 800)}`)
     .join("\n");
   return models.complete(p.alias, {
     system:

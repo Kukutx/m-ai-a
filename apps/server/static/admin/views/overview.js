@@ -1,9 +1,12 @@
 import { registering } from "../lib/alerts.js";
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, rowAction, showError, technicalDetails, typeName, viewerZone, helpLine } from "../lib/ui.js";
+import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, rowAction, showError, srOnly, technicalDetails, typeName, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
 import { besideTitle, filterField } from "../lib/filters.js";
+import { keepCurrent, livePart } from "../lib/live.js";
+import { pausedUntil } from "../lib/pause.js";
+import { route } from "../lib/nav.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
@@ -11,7 +14,11 @@ import { accountLeft, readSetup, setupCard } from "./setup.js";
 import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
+import { fewRatings, helpfulShare } from "../lib/words.js";
 import { connectProblem } from "./mcp.js";
+
+/** How often the whole page is drawn again while it stays open. */
+const WHOLE_EVERY = 10 * 60_000;
 
 export async function overview(main) {
   const days = [7, 30, 90].includes(Number(hashParam("days"))) ? Number(hashParam("days")) : 7;
@@ -19,6 +26,8 @@ export async function overview(main) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The zone the page counts days in (the last one loaded): the export uses it too.
   let shownZone = "UTC";
+  // What the page shows is asked for from here on.
+  const from = Date.now();
   const load = (tz) => {
     shownZone = tz;
     return Promise.all([
@@ -51,7 +60,6 @@ export async function overview(main) {
       ])
     : [[], []];
   const toApprove = servers.filter((x) => x.enabled && x.pendingTools > 0);
-  const { current: cur, previous: prev } = ov;
   const rate = (n, d) => (d ? n / d : null);
   const pct = (r) => (r === null ? "—" : new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 }).format(r));
   /** Change against the previous period: relative for counts, in points for rates. `better` is +1, -1 or 0 (neutral). */
@@ -74,6 +82,9 @@ export async function overview(main) {
     const tone = !d || !better ? "" : d * better > 0 ? " up" : " down";
     return h("div", { class: `delta${tone}` }, h("span", { class: "arrow", "aria-hidden": "true", text: d > 0 ? "▲" : d < 0 ? "▼" : "●" }), " ", tx("{0} vs previous {1} days", label, days));
   };
+  // Out of a few ratings, now or then: no better and no worse, and it says why.
+  const ratingsDelta = (cur, prev) =>
+    [cur, prev].some(fewRatings) ? h("div", { class: "delta muted", text: tx("too few ratings to compare") }) : delta(helpfulShare(cur), helpfulShare(prev), { points: true, better: 1 });
   const kpi = (title, value, detail, change, href) =>
     h(
       href ? "a" : "div",
@@ -83,24 +94,50 @@ export async function overview(main) {
       h("div", { class: "small muted", text: detail }),
       change,
     );
-  const sat = (p) => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
   const can = (perm) => allowed(perm);
-  const attention = (nobodyAlerted) => attentionCard({ ...ov.attention, nobodyAlerted, noAccount: accountLeft(setup) }, days, notReady, toApprove);
-  let unheard = !!ov.attention.nobodyAlerted && !joining;
-  let needs = attention(unheard);
+  let shown = ov.attention;
+  let unheard = !!shown.nobodyAlerted && !joining;
+  const attention = () => attentionCard({ ...shown, nobodyAlerted: unheard, noAccount: accountLeft(setup) }, days, notReady, toApprove);
+  const needs = livePart(attention());
+  const readFigures = (background = null) => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`, undefined, { background });
   /** Read again once this computer is registered, or could not be; and again while it still tries. */
   const readAlerted = async () => {
     const still = registering();
-    const now = await api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`).catch(() => null);
-    if (!now || !needs.isConnected) return;
-    if (!!now.attention.nobodyAlerted !== unheard) {
-      const before = needs;
-      needs = attention((unheard = !unheard));
-      before.replaceWith(needs);
-    }
+    const now = await readFigures().catch(() => null);
+    if (!now || !needs.el.isConnected) return;
+    shown = now.attention;
+    unheard = !!shown.nobodyAlerted;
+    needs.put(attention());
     if (unheard) void still?.then(readAlerted);
   };
   if (ov.attention.nobodyAlerted) void joining?.then(readAlerted);
+  const tilesOf = ({ current: cur, previous: prev }) => [
+    kpi(tx("Conversations"), fmtNumber(cur.conversations), plural(cur.questions, tx("{0} question", fmtNumber(cur.questions)), tx("{0} questions", fmtNumber(cur.questions))), delta(cur.conversations, prev.conversations), can("conversations:read") ? "#/conversations" : null),
+    kpi(
+      tx("Resolved by the assistant"),
+      pct(rate(cur.resolved, cur.engaged)),
+      plural(cur.engaged, tx("{0} of 1 conversation with an answer", fmtNumber(cur.resolved)), tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged))),
+      delta(rate(cur.resolved, cur.engaged), rate(prev.resolved, prev.engaged), { points: true, better: 1 }),
+      `#/insights?days=${days}`,
+    ),
+    kpi(
+      tx("Handed to a person"),
+      fmtNumber(cur.handoffs),
+      tx("{0} of conversations", pct(rate(cur.handoffs, cur.conversations))),
+      delta(rate(cur.handoffs, cur.conversations), rate(prev.handoffs, prev.conversations), { points: true, better: -1 }),
+      can("conversations:read") ? "#/inbox" : null,
+    ),
+    kpi(
+      tx("Questions without an answer"),
+      pct(rate(cur.unanswered, cur.questions)),
+      plural(cur.questions, tx("{0} of 1 question without an answer", fmtNumber(cur.unanswered)), tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions))),
+      delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
+      `#/insights?days=${days}`,
+    ),
+    kpi(tx("Helpful ratings"), helpfulText(cur, pct), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), ratingsDelta(cur, prev), `#/insights?days=${days}`),
+  ];
+  const tiles = tilesOf(ov);
+  const chart = livePart(dailyChart(ov.daily), { hold: true });
   const wholeExport = (props) => exportButton(tx("Download the figures of these {0} days as a spreadsheet (CSV), one row per day: conversations, questions, tokens and estimated cost.", days), () => ({ ...exportFrom, bucket: "day", by: "organisation" }), props);
   // On a phone at the end of the title's line, as an icon, as in Conversations: alone it took a row of its own.
   besideTitle(main, wholeExport({ glyph: "download" }));
@@ -115,42 +152,50 @@ export async function overview(main) {
       ),
       update,
       setup && setupCard(setup),
-      figures(
-        kpi(tx("Conversations"), fmtNumber(cur.conversations), plural(cur.questions, tx("{0} question", fmtNumber(cur.questions)), tx("{0} questions", fmtNumber(cur.questions))), delta(cur.conversations, prev.conversations), can("conversations:read") ? "#/conversations" : null),
-        kpi(
-          tx("Resolved by the assistant"),
-          pct(rate(cur.resolved, cur.engaged)),
-          plural(cur.engaged, tx("{0} of 1 conversation with an answer", fmtNumber(cur.resolved)), tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged))),
-          delta(rate(cur.resolved, cur.engaged), rate(prev.resolved, prev.engaged), { points: true, better: 1 }),
-          `#/insights?days=${days}`,
-        ),
-        kpi(
-          tx("Handed to a person"),
-          fmtNumber(cur.handoffs),
-          tx("{0} of conversations", pct(rate(cur.handoffs, cur.conversations))),
-          delta(rate(cur.handoffs, cur.conversations), rate(prev.handoffs, prev.conversations), { points: true, better: -1 }),
-          can("conversations:read") ? "#/inbox" : null,
-        ),
-        kpi(
-          tx("Questions without an answer"),
-          pct(rate(cur.unanswered, cur.questions)),
-          plural(cur.questions, tx("{0} of 1 question without an answer", fmtNumber(cur.unanswered)), tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions))),
-          delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
-          `#/insights?days=${days}`,
-        ),
-        kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
-      ),
-      h("div", { class: "split" }, dailyChart(ov.daily), needs),
+      figures(...tiles),
+      h("div", { class: "split" }, chart.el, needs.el),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
       usageDetails(usage, models, days, exportFrom),
     ),
   );
+  // Its figures, the chart and what needs attention follow what happens (1.0.58), each in its place; the rest of the page
+  // (health, usage, what is still to set up) is drawn again now and then, when nobody is at it.
+  let drawn = from;
+  const drawWhole = () => {
+    // The menu's button one came by keeps the focus, and the page takes it from a phone's menu: nobody is at them, once that
+    // menu is closed.
+    const at = document.activeElement;
+    const rests = at === document.body || at?.matches("main, .nav [aria-current=page]");
+    const inUse = !rests || document.body.classList.contains("nav-open") || main.querySelector("details[open]") || getSelection()?.toString();
+    // Not while the server refuses: the page stays as it is.
+    if (inUse || pausedUntil() || Date.now() - drawn < WHOLE_EVERY) return;
+    drawn = Date.now();
+    void route();
+  };
+  const readAgain = async ({ current, signal }) => {
+    const now = await readFigures({ signal });
+    if (!current()) return false;
+    tilesOf(now).forEach((next, i) => next.isEqualNode(tiles[i]) || tiles[i].replaceChildren(...next.childNodes));
+    chart.put(dailyChart(now.daily));
+    shown = now.attention;
+    unheard = !!shown.nobodyAlerted && !registering();
+    needs.put(attention());
+  };
+  keepCurrent(main, readAgain, { from, every: () => [60_000, 60_000], gap: 10_000, redraw: drawWhole });
   // A link from the new console's Getting started (#/overview?open=quick-setup) opens Quick setup at once, once, as
   // the assistants' links open an assistant.
   if (hashParam("open") === "quick-setup") {
     history.replaceState(null, "", days === 7 ? "#/overview" : `#/overview?days=${days}`);
     if (allowed("config:write")) opener((e, signal) => quickStart(signal))();
   }
+}
+
+/** The ratings as a figure, the same here and in Insights: a share (written by `pct`), "3 of 4" for a few, a dash for none. */
+export function helpfulText(p, pct) {
+  const share = helpfulShare(p);
+  if (share !== null) return pct(share);
+  const rated = p.feedbackUp + p.feedbackDown;
+  return rated ? tx("{0} of {1}", fmtNumber(p.feedbackUp), fmtNumber(rated)) : "—";
 }
 
 /** Figures side by side, their numbers on one line whatever the length of their names (admin.css .figures). */
@@ -736,19 +781,22 @@ function healthDetails(cap) {
 /** Technical numbers, folded away: tokens, speed and which models answer, and the usage export with its choices. */
 function usageDetails(usage, models, days, exportFrom) {
   const stat = (k, v) => h("div", { class: "card stat" }, h("div", { class: "v", text: String(v) }), h("div", { class: "k", text: k }));
+  // Another number of days draws the page again: this part stays open, with the choices made in it.
+  const before = document.querySelector(".page:not(.pending) .usage-part");
+  const chosen = (name, first) => before?.querySelector(`[name=${name}]`).value ?? first;
   const bucket = h(
     "select",
     { name: "bucket" },
-    [["hour", tx("One row per hour")], ["day", tx("One row per day")], ["month", tx("One row per month")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === "day" })),
+    [["hour", tx("One row per hour")], ["day", tx("One row per day")], ["month", tx("One row per month")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === chosen("bucket", "day") })),
   );
   const by = h(
     "select",
     { name: "by" },
-    [["organisation", tx("For the whole organization")], ["assistant", tx("Per assistant")], ["widget", tx("Per widget")], ["connection", tx("Per AI model")]].map(([v, t]) => h("option", { value: v, text: t })),
+    [["organisation", tx("For the whole organization")], ["assistant", tx("Per assistant")], ["widget", tx("Per widget")], ["connection", tx("Per AI model")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === chosen("by", "organisation") })),
   );
   return h(
     "details",
-    { class: "card fold" },
+    { class: "card fold usage-part", open: before?.open },
     h("summary", {}, h("h2", { text: tx("Usage and performance") })),
     h("p", { class: "muted small", text: tx("Last {0} days", days) }),
     h(
@@ -772,7 +820,7 @@ function usageDetails(usage, models, days, exportFrom) {
     h("p", { class: "muted small", text: tx("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.") }),
     h(
       "table",
-      { class: "stacked" },
+      { class: "stacked model-types" },
       headRow(tx("Type"), tx("Models (in the order they take over)")),
       h(
         "tbody",
@@ -782,7 +830,7 @@ function usageDetails(usage, models, days, exportFrom) {
             "tr",
             { "data-id": m.alias },
             h("td", {}, aliasName(m.alias)),
-            h("td", { "data-label": tx("Models (in the order they take over)") }, m.deployments.flatMap((d) => [h("span", { class: `badge as-is ${d.available ? "ok" : ""}`, title: d.available ? tx("available") : tx("not configured"), text: `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}` }), " "])),
+            h("td", { "data-label": tx("Models (in the order they take over)") }, m.deployments.flatMap((d) => [modelMark(d), " "])),
           ),
         ),
       ),
@@ -792,3 +840,12 @@ function usageDetails(usage, models, days, exportFrom) {
 
 /** A model of an alias in words: the quotes-only mode by its meaning, one connected here by its model, others by name and model. */
 const deploymentName = (d) => (d.model === "extractive" ? tx("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
+
+/** A model in its type's row; one that is skipped says why in words, not only by its colour. */
+const modelMark = (d) =>
+  h(
+    "span",
+    { class: `badge as-is${d.available ? " ok" : ""}`, title: d.available ? tx("available") : null },
+    `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}`,
+    d.available ? srOnly(`, ${tx("available")}`) : ` · ${tx("not configured")}`,
+  );

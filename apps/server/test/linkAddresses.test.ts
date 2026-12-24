@@ -108,7 +108,10 @@ describe("answers that only quote passages", () => {
     // 420 characters are quoted. "x ".repeat(180) is 360: the limit falls inside the address;
     // "x ".repeat(165) is 330: the link ends exactly at the limit, with or without a comma after it.
     for (const [before, after] of [["x ".repeat(180), " "], ["x ".repeat(165), " "], ["x ".repeat(165), ", "]]) {
-      expect(await quote(`${before}${oneWord}${after}${filler(30)}`)).toContain(`${oneWord} …`);
+      expect(await quote(`${before}${oneWord}${after}${filler(60)}`)).toContain(`${oneWord} …`);
+      // With its end near, the passage is quoted whole, and nothing says that it was cut.
+      const whole = `${before}${oneWord}${after}${filler(30)}`;
+      expect((await quote(whole)).endsWith(`\n${whole}`)).toBe(true);
     }
     // 414: the limit falls inside its text, so the half word goes and nothing of the link stays.
     const text = await quote(`${"x ".repeat(207)}${oneWord} ${filler(30)}`);

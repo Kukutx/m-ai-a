@@ -188,8 +188,8 @@ describe("console: an offer of a person and the wait (1.0.47)", () => {
     expect(waitState({ mode: "assistant", handoffEnded: "cancelled", handoffWaitedSeconds: 20 })).toBe("Cancelled by the person · waited less than a minute");
     // A person joined: who handles it (1.0.55), then how long the visitor waited for them; a wait that ended before 1.0.47
     // is not known.
-    expect(waitState({ mode: "human", waitingSince: null, handoffEnded: null, handoffWaitedSeconds: 75, assignee: { id: "u1", name: "Anna" } })).toBe("handled by Anna · waited 1 min");
-    expect(waitState({ mode: "human", waitingSince: null, handoffEnded: null, handoffWaitedSeconds: 75 })).toBe("handled by someone on the team · waited 1 min");
+    expect(waitState({ mode: "human", waitingSince: null, handoffEnded: null, handoffWaitedSeconds: 75, assignee: { id: "u1", name: "Anna" } })).toBe("handled by Anna · taken over after 1 min");
+    expect(waitState({ mode: "human", waitingSince: null, handoffEnded: null, handoffWaitedSeconds: 75 })).toBe("handled by someone on the team · taken over after 1 min");
     // Resolved (1.0.55): it says so, with when where known.
     expect(waitState({ mode: "assistant", handoffEnded: "resolved", handoffWaitedSeconds: null })).toBe("Resolved request");
     expect(waitState({ mode: "assistant", handoffEnded: "resolved", handoffResolvedAt: at(-60_000), handoffWaitedSeconds: 75 })).toMatch(/^Resolved: \S.* · waited 1 min$/);

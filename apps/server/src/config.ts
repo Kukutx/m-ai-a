@@ -299,6 +299,11 @@ const EnvSchema = z.object({
   EVAL_CASE_TIMEOUT_MS: EvalEnv.shape.EVAL_CASE_TIMEOUT_MS,
   /** Pause between the requests of one api source sync (ms). */
   API_SOURCE_PAGE_DELAY_MS: z.coerce.number().int().min(0).max(60_000).default(250),
+  /**
+   * How long a connection nobody uses stays open (ms). Longer than the reverse proxy in front keeps its own (Caddy 2
+   * minutes, ingress-nginx 60 seconds): one that sends a request on a connection the server is closing answers 502.
+   */
+  KEEP_ALIVE_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(130_000),
   /** On SIGTERM, answers in progress get this long to finish before they are stopped (ms). */
   SHUTDOWN_GRACE_MS: z.coerce.number().int().min(0).max(600_000).default(25_000),
   SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(7 * 86400).default(12 * 3600),
@@ -597,6 +602,9 @@ export const isLocalAddress = (address: string): boolean => {
   const host = new URL(address).hostname;
   return LOCAL_HOSTS.has(host) || host.endsWith(".localhost");
 };
+
+/** Whether an address is https, however it is written (`HTTPS://…` too). */
+export const isHttps = (address: string): boolean => new URL(address).protocol === "https:";
 
 /**
  * Startup check of settings that parse but cannot work as meant. Errors: the server would run

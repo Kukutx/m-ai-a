@@ -27,7 +27,7 @@ Both use Streamable HTTP. The current protocol revision (2026-07-28, stateless) 
 | Tool | |
 |---|---|
 | `search_knowledge` | Hybrid search. `{ query, limit?, sourceIds? }` → at most `limit` (default 8) passages with title, URL and `documentId` (also as `structuredContent`): the query's own first and, in the places they leave free, those that only the [search glossary](knowledge.md#search) finds (1.0.55). |
-| `ask` | A grounded answer with numbered citations from one of your assistants (same instructions, sources and model). `{ question, assistantId? }` |
+| `ask` | A grounded answer with numbered citations from one of your assistants (same instructions, sources and model). `{ question, assistantId? }`. `structuredContent.mode` (1.0.59) says when the answer only quotes the sources, as a chat message's `mode` does: `quotes_budget` (the organization reached its [daily token ceiling](provider-console.md#a-customers-lifecycle)) or `quotes_fallback` (no language model could answer); the text then opens with the notice the chat shows. |
 | `get_document` | Full text of a document. `{ documentId }` |
 | `list_sources` | Knowledge sources the key can read. |
 
@@ -37,7 +37,7 @@ Protocol behaviour:
 - 2026-07-28 requests carry `_meta["io.modelcontextprotocol/protocolVersion"]` and must send matching `MCP-Protocol-Version`, `Mcp-Method` and (for `tools/call`) `Mcp-Name` headers; mismatches get `400` with error `-32020`, unknown versions `-32022` with the supported list, unknown methods `404`/`-32601`. Results include `resultType`, and `tools/list` includes `ttlMs`/`cacheScope`.
 - Older clients call `initialize` first; the server answers with the newest older revision it shares with the client.
 - Requests with an `Origin` header other than this server's own origin are rejected (`403`), which protects against DNS rebinding from browsers.
-- Limits: 120 tool calls per minute and 500 `ask` calls per day per key, each over the last minute or 24 hours as they slide (see [rates slide](configuration.md#limits)). Calls are counted in `/metrics` as `ga_mcp_tool_calls_total`.
+- Limits: 120 tool calls per minute and 500 `ask` calls per day per key, each over the last minute or 24 hours as they slide (see [rates slide](configuration.md#limits)). Calls are counted in `/metrics` as `ga_mcp_tool_calls_total`. Past the organization's daily token ceiling, `ask` answers with quotes and calls no language model until midnight UTC (1.0.59), as the chat does. The tokens `ask` itself uses do not count towards the ceiling: only the answers of the organization's sites do.
 
 Authentication uses the API key as a bearer token. OAuth 2.1 with protected-resource metadata is not implemented yet; clients that only support OAuth can't connect.
 
@@ -59,7 +59,7 @@ Console → *MCP servers* → *Connect MCP server*, or `POST /v1/admin/mcp-serve
 
 Then tick the server in the assistant's settings (`mcpServerIds`), and have a person approve its tools (below): until then the assistant uses none of them.
 
-- The tool list is fetched when you connect, refreshed every 6 hours in the background, and on demand (*Refresh*, `POST /v1/admin/mcp-servers/{id}/refresh`). Connection errors are shown on the server.
+- The tool list is fetched when you connect, refreshed every 6 hours in the background (every 10 minutes after a check that failed or found no tools, while the assistant is in use), and on demand (*Refresh*, `POST /v1/admin/mcp-servers/{id}/refresh`). Connection errors are shown on the server.
 - The model sees each approved tool as `<name>__<tool>` (for example `helpdesk__create_ticket`), with the description and JSON Schema that were approved. Before the call, arguments are checked against that schema as far as this server can read it: a schema using a feature it cannot check (an external `$ref`, `if`/`then`, `not`, …) is not checked at all, and the tool is marked (`warnings: schema_unchecked`, shown in the console). Properties the schema does not list pass unless it sets `additionalProperties: false`.
 - `confirm` (default on) asks the visitor before calls; each approved tool has its own setting too, and a call asks when both do. The server's `readOnlyHint` is not trusted: a tool runs without asking only when a person approved it that way.
 - `allowedTools` limits which tools are exposed (empty: every tool the server lists, once approved); `requireUser` hides the server from anonymous visitors.
