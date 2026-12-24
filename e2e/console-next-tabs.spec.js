@@ -138,8 +138,11 @@ test.describe("a sign-in the person leaves while its last answer is on its way",
     const answer = await answerOnItsWay(page, "/auth/setup/totp/confirm");
     await page.getByRole("button", { name: "Confirm", exact: true }).click();
     await answer.answered;
+    // The form is on screen some milliseconds before the browser has stopped the request: the answer comes after that.
+    const stopped = page.waitForEvent("requestfailed", (r) => new URL(r.url()).pathname === "/auth/setup/totp/confirm");
     await page.getByRole("button", { name: "Back to sign-in" }).click();
     await expect(signInField(page)).toBeVisible();
+    await stopped;
     await answer.arrive();
     await page.waitForTimeout(500);
     await expect(page.getByRole("list", { name: "Recovery codes" })).toHaveCount(0);
