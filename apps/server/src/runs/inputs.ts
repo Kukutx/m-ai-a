@@ -5,7 +5,8 @@ import { newId } from "../lib/ids.js";
 /**
  * Questions a run puts to the widget (tool.input_required: confirm an action, or run a page tool) and their answers.
  * An answer applies to the call it was given for: the call's id in the run, the tool, the exact arguments shown and
- * the tool's version. It is accepted once, until the question expires, and the run takes it once.
+ * the tool's version. It is accepted once, until the question expires, and the run takes it once. What it said is kept
+ * only until then: the row stays with empty data (`{}`), which says that there was an answer.
  */
 
 /** What an answer is bound to, besides the call's id. */
@@ -87,13 +88,17 @@ export async function answerQuestion(sql: Sql, runId: string, callId: string, da
   return r.answered ? "answered" : "closed";
 }
 
-/** Takes the answer to a question, once, if it was given for this very call; null otherwise. */
+/** Takes the answer to a question, once, if it was given for this very call; null otherwise. The row keeps none of it. */
 export async function takeAnswer(sql: Sql, runId: string, callId: string, b: CallBinding): Promise<Record<string, unknown> | null> {
   const rows = await sql<{ data: Record<string, unknown> }[]>`
-    UPDATE run_inputs SET taken_at = now()
-    WHERE run_id = ${runId} AND call_id = ${callId} AND data IS NOT NULL AND taken_at IS NULL
-      AND tool_name = ${b.name} AND args_digest = ${b.argsDigest} AND tool_version = ${b.version}
-    RETURNING data`;
+    WITH answer AS (
+      SELECT run_id, call_id, data FROM run_inputs
+      WHERE run_id = ${runId} AND call_id = ${callId} AND data IS NOT NULL AND taken_at IS NULL
+        AND tool_name = ${b.name} AND args_digest = ${b.argsDigest} AND tool_version = ${b.version}
+      FOR UPDATE)
+    UPDATE run_inputs i SET taken_at = now(), data = '{}' FROM answer a
+    WHERE i.run_id = a.run_id AND i.call_id = a.call_id
+    RETURNING a.data`;
   return rows[0]?.data ?? null;
 }
 

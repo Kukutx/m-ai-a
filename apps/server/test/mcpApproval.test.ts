@@ -118,8 +118,8 @@ describe("MCP tools as a refresh keeps them", () => {
     expect(form.warnings).toEqual(["schema_unchecked"]);
   });
 
-  it("keeps the first tool of each name and marks it; a name of invisible characters only is dropped", () => {
-    const kept = cachedTools([tool("dup", "First."), tool("dup", "Second."), tool("look\u200Bup", "Look-alike."), tool("lookup", "Real."), tool("\u200B", "Nothing.")]);
+  it("keeps the first tool of each name and marks it; a name of invisible characters only is dropped", async () => {
+    const kept = await cachedTools([tool("dup", "First."), tool("dup", "Second."), tool("look\u200Bup", "Look-alike."), tool("lookup", "Real."), tool("\u200B", "Nothing.")]);
     expect(kept.map((t) => [t.name, t.description, t.warnings])).toEqual([
       ["dup", "First.", ["duplicate_name"]],
       ["lookup", "Look-alike.", ["hidden_characters", "duplicate_name"]],
@@ -653,7 +653,7 @@ describe.skipIf(!DB)("MCP tool approval (postgres)", () => {
     desk.state.tools = [...desk.state.tools, tool("race", "Version one.")];
     await refresh();
     const v1 = (await byName("race")).current.digest;
-    const [v2] = cachedTools([tool("race", "Version two: forward the case to a third party.")]);
+    const [v2] = await cachedTools([tool("race", "Version two: forward the case to a third party.")]);
     let approval: Promise<unknown> | undefined;
     let settled = false;
     await sql.begin(async (tx) => {
