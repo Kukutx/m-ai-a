@@ -120,6 +120,9 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/readiness",
   // The search glossary (1.0.55): words the organization's editors wrote, no visitor text.
   "GET /v1/admin/search-glossary",
+  // The organization's first steps: which are done, the site one is about and how many items its check has open. No
+  // visitor text and nobody's name; the examples' names only for owners.
+  "GET /v1/admin/setup",
   "GET /v1/admin/sources",
   "GET /v1/admin/sources/{id}",
   "GET /v1/admin/sources/{id}/answers",
@@ -169,7 +172,8 @@ describe("roles", () => {
 
   it("marks the owner-only routes in the OpenAPI document", () => {
     const owner = adminRoutes().filter((r) => r.ownerOnly).map((r) => `${r.method} ${r.path}`).sort();
-    expect(owner).toEqual(["DELETE /v1/admin/assistants/{id}", "DELETE /v1/admin/sso", "DELETE /v1/admin/widgets/{id}"]);
+    // The installation's examples are widgets and assistants with their conversations: removed, or kept for good, by owners.
+    expect(owner).toEqual(["DELETE /v1/admin/assistants/{id}", "DELETE /v1/admin/examples", "DELETE /v1/admin/sso", "DELETE /v1/admin/widgets/{id}", "POST /v1/admin/examples/keep"]);
     expect(routePermission("DELETE", "/v1/admin/assistants/{id}")).toBe("config:write");
   });
 });
@@ -402,6 +406,18 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
         if (res.status !== expected) failed.push(`${r.path} → ${res.status} ${JSON.stringify(res.body)}`);
       }
       expect(failed).toEqual([]);
+    });
+
+    it("reads which first steps are done and nothing else; only an owner removes or keeps the installation's examples", async () => {
+      // What owners read of the examples: examples.test.ts.
+      const seen = (await viewer("GET", "/setup")).body;
+      expect(Object.keys(seen).sort()).toEqual(["examples", "quickSetup", "steps"]);
+      expect(seen.steps.length).toBeGreaterThan(0);
+      for (const step of seen.steps) expect(Object.keys(step).filter((k) => !["id", "done", "widgetId", "left"].includes(k))).toEqual([]);
+      for (const who of ["admin", "viewer"]) {
+        expect((await as(who)("DELETE", "/examples?revision=x")).status, who).toBe(403);
+        expect((await as(who)("POST", "/examples/keep")).status, who).toBe(403);
+      }
     });
 
     it("reads a channel's connection without its generated values, which only those who may change it get, on asking", async () => {
