@@ -3,6 +3,7 @@ import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
 import { address, announce, api, rowMenu, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask, rowAction, srOnly } from "../lib/ui.js";
+import { titleActions } from "../lib/filters.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, row } from "../lib/form.js";
@@ -87,7 +88,7 @@ export async function mcpServers(main) {
   const tools = (x) => opener((e, signal) => mcpTools(x, signal), forms);
   main.append(
     h("p", { class: "muted", text: tx("Programs that already offer an MCP connection, for example to book an appointment.") }),
-    write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => mcpForm(null), text: tx("Connect MCP server") })) : "",
+    write ? titleActions(main, h("button", { class: "btn primary", type: "button", onclick: () => mcpForm(null), text: tx("Connect MCP server") })) : "",
     h(
       "div",
       { class: "card" },

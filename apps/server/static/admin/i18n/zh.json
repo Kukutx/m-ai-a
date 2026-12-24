@@ -1682,7 +1682,6 @@
 "Server enabled": "启用此服务器",
 "available": "可用",
 "Playbook enabled": "启用此操作手册",
-"Conversations are kept forever: set a retention period.": "对话会永久保留：请设置保留期。",
 "you": "你",
 "name@company.com": "name@example.com",
 "company.com, subsidiary.com": "example.com, example.org",
@@ -4206,5 +4205,8 @@
 "The request was resolved meanwhile.": "这个请求刚刚已被标为已解决。",
 "The request is waiting again: nobody is in charge of it.": "这个请求又在等待中：目前无人负责。",
 "To assistant": "交还助手",
-"taken over after {0}": "{0}后接手"
+"taken over after {0}": "{0}后接手",
+"No conversation with an answer yet.": "还没有得到回答的对话。",
+"No ratings in this period.": "这段时间没有评价。",
+"Conversations are kept forever: set a period. 90–180 days is recommended.": "对话会永久保留：请设置期限，建议 90–180 天。"
 }

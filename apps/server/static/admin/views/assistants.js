@@ -1,7 +1,8 @@
 import { allowed, isOwner, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { nameList } from "../lib/words.js";
-import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction, unmarkField, fewNames } from "../lib/ui.js";
+import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction, unmarkField, fewNames, shortWhen } from "../lib/ui.js";
+import { titleActions } from "../lib/filters.js";
 import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { zoneSelect } from "../lib/timezones.js";
@@ -96,11 +97,10 @@ export async function assistants(main) {
   };
   main.append(
     canWrite
-      ? h(
-          "div",
-          { class: "row", style: "margin-bottom:12px" },
-          h("button", { class: "btn primary", type: "button", onclick: opener((e, signal) => edit(null, signal), forms), text: tx("New assistant") }),
+      ? titleActions(
+          main,
           h("button", { class: "btn", type: "button", onclick: opener((e, signal) => quickStart(signal), forms), text: tx("Quick setup") }),
+          h("button", { class: "btn primary", type: "button", onclick: opener((e, signal) => edit(null, signal), forms), text: tx("New assistant") }),
         )
       : "",
     h(
@@ -122,7 +122,7 @@ export async function assistants(main) {
                   h("td", { "data-label": tx("Model type") }, typeName(a.modelAlias)),
                   h("td", { "data-label": tx("Knowledge sources") }, a.sourceIds.length ? fewNames(a.sourceIds.map((id) => sources.find((s) => s.id === id)?.name ?? id)) : "—"),
                   h("td", { class: "tm-line", "data-label": tx("Mode"), text: a.groundedOnly ? tx("Sources only") : tx("Sources + general") }),
-                  h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(a.updatedAt) }),
+                  h("td", { class: "small", "data-label": tx("Updated") }, shortWhen(a.updatedAt)),
                   assistantActions(a),
                 ),
               ),

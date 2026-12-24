@@ -54,7 +54,7 @@ const STYLE = `
 @media (prefers-color-scheme:dark){:root{--page:#0e1718;--card:#152122;--line:#263a3b;--text:#d5e3e3;--head:#f0f7f7;--link:#54a5aa}}
 body{margin:0;background:var(--bg,var(--page));color:var(--fg,var(--text));font:1rem/1.6 var(--font-text,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}
 main{max-width:32rem;margin:0 auto;padding:4rem 1rem 2rem}
-.card{background:var(--panel,var(--card));border:1px solid var(--border,var(--line));border-radius:var(--radius-base,.625rem);padding:1.5rem}
+.card{background:var(--panel,var(--card));border:1px solid var(--border,var(--line));border-radius:var(--radius-base,.5rem);padding:1.5rem}
 h1{font-family:var(--font-heading,inherit);color:var(--ink,var(--head));font-size:1.5rem;line-height:1.25;margin:0 0 .75rem}
 p{margin:0}
 p+p{margin-top:1rem}

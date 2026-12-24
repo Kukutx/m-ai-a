@@ -1,7 +1,8 @@
 // ------------------------------------------------------------------ evaluations
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, helpLine, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, helpLine, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction, shortWhen } from "../lib/ui.js";
+import { titleActions } from "../lib/filters.js";
 import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { advanced, field, narrow, row } from "../lib/form.js";
@@ -26,7 +27,7 @@ export async function evals(main) {
   const canWrite = allowed("config:write");
   main.append(
     h("p", { class: "muted", text: tx("Test questions with the expected answer: run them after each change.") }),
-    canWrite ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", text: tx("New test set"), onclick: () => suiteForm(null, assistantsList) })) : "",
+    canWrite ? titleActions(main, h("button", { class: "btn primary", type: "button", text: tx("New test set"), onclick: () => suiteForm(null, assistantsList) })) : "",
     h(
       "div",
       { class: "card" },
@@ -46,7 +47,7 @@ export async function evals(main) {
                   h("td", {}, h("strong", { dir: "auto", text: x.name }), x.description ? h("div", { class: "small muted", dir: "auto", text: x.description }) : null),
                   h("td", { class: "small", dir: "auto", "data-label": tx("Assistant"), text: names.get(x.assistantId) ?? x.assistantId }),
                   h("td", { "data-label": tx("Questions"), text: fmtNumber(x.caseCount) }),
-                  h("td", { "data-label": tx("Last run") }, x.lastRun ? runBadge(x.lastRun) : h("span", { class: "muted small", text: tx("never") }), x.lastRun ? h("div", { class: "small muted", text: fmtDate(x.lastRun.createdAt) }) : null),
+                  h("td", { "data-label": tx("Last run") }, x.lastRun ? runBadge(x.lastRun) : h("span", { class: "muted small", text: tx("never") }), x.lastRun ? h("div", { class: "small muted" }, shortWhen(x.lastRun.createdAt)) : null),
                   h("td", { "data-label": tx("Score"), text: pctOf(x.lastRun?.score) }),
                   h("td", { class: "row" }, rowAction("open", tx("Open"), { onclick: () => (location.hash = `#/evals/${x.id}`) })),
                 ),

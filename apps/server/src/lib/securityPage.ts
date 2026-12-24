@@ -192,7 +192,7 @@ const LANGUAGE_NAMES: Record<PageLanguage, string> = { it: "Italiano", en: "Engl
 const STYLE = `
 body{margin:0;background:var(--bg,#f3f6f6);color:var(--fg,#2b3f42);font:1rem/1.6 var(--font-text,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}
 main{max-width:44rem;margin:0 auto;padding:2rem 1.25rem 3rem}
-.card{background:var(--panel,#fff);border:1px solid var(--border,#dde8e8);border-radius:var(--radius-base,.625rem);padding:1.5rem 1.5rem .75rem}
+.card{background:var(--panel,#fff);border:1px solid var(--border,#dde8e8);border-radius:var(--radius-base,.5rem);padding:1.5rem 1.5rem .75rem}
 h1,h2{font-family:var(--font-heading,inherit);color:var(--ink,#12302f);line-height:1.25}
 h1{font-size:1.75rem;margin:0 0 1rem}
 h2{font-size:1.2rem;margin:1.75rem 0 .5rem}

@@ -4,6 +4,7 @@ import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
 import { address, announce, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask, fewNames } from "../lib/ui.js";
+import { titleActions } from "../lib/filters.js";
 import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
 import { clock, leaveToast, toast, toastText } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences, widgetFixPlace } from "../lib/readiness.js";
@@ -41,16 +42,17 @@ export async function widgets(main) {
   // From the pause dialog of a widget without a notice for every visitor: its form, on the Notice field.
   const addTexts = (w) => opener(async (e, signal) => (await edit(w, signal))?.showNotice(), forms)();
   /**
-   * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first, in one order in every
-   * list (GitHub's and Linear's rows): the main action first (Edit, or View for who may only read), then the frequent
-   * harmless ones (Embed, and Pause or Resume, looked for in a hurry), as icons (ui.js rowAction), then «⋯» with the test
-   * page and, after a line, what breaks what a site uses and asks first (Rotate secret, Delete), in words. A paused widget
-   * also says so under its name.
+   * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first: the one of every day as an
+   * icon (Edit, or View for who may only read), the others behind «⋯» in words (1.0.60): Embed, Pause, the test page and,
+   * after a line, what breaks what a site uses and asks first (Rotate secret, Delete). A paused widget says so under its
+   * name, with Resume beside it.
    */
   const widgetActions = (w) => {
     const label = tx("More actions for {0}", w.name);
-    const embed = opener((e, signal) => showSnippet(w, signal), forms);
-    const pause = canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null;
+    const open = opener((e, signal) => showSnippet(w, signal), forms);
+    const embed = { glyph: "code", label: tx("Embed"), run: (more) => open({ currentTarget: more }) };
+    const toggle = canWrite && !w.paused ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null;
+    const pause = toggle && { glyph: "pause", label: tx("Pause"), run: () => toggle.click() };
     // In the widget's language, else the console's: the test page itself is in English.
     const tryIt = { glyph: "external", label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") };
     const risky = [
@@ -87,16 +89,14 @@ export async function widgets(main) {
       "td",
       { class: "row keep-line" },
       rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(w, signal), forms) }),
-      rowAction("code", tx("Embed"), { onclick: embed }),
-      pause,
-      rowMenu(label, [tryIt, ...risky]),
+      rowMenu(label, [embed, tryIt, pause, ...risky]),
     );
   };
-  // A paused widget, under its name: the mark and what visitors see; Resume is in the row's actions.
+  // A paused widget, under its name: the mark, Resume beside it, and what visitors see.
   const pausedLine = (w) =>
-    h("div", { class: "small" }, h("span", { class: "badge warn", text: tx("Paused") }), " ", h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) }));
+    h("div", { class: "small" }, h("span", { class: "badge warn", text: tx("Paused") }), " ", canWrite ? [pauseButton(w, () => backToToggle(w.id), () => addTexts(w), "text-act"), " "] : null, h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) }));
   main.append(
-    canWrite ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", disabled: !assistantsList.length, onclick: opener((e, signal) => edit(null, signal), forms), text: tx("New widget") })) : "",
+    canWrite ? titleActions(main, h("button", { class: "btn primary", disabled: !assistantsList.length, onclick: opener((e, signal) => edit(null, signal), forms), text: tx("New widget") })) : "",
     h(
       "div",
       { class: "card" },
@@ -145,36 +145,36 @@ export async function widgets(main) {
 
 /**
  * After Pause or Resume in the list the page shows again (its row reads otherwise, so the page cannot tell it is the
- * same): the focus goes to that widget's Resume or Pause, unless the person moved it meanwhile.
+ * same): the focus goes to that widget's Resume, or to the «⋯» that holds Pause, unless the person moved it meanwhile.
  */
 async function backToToggle(id) {
   await route();
   const at = document.activeElement;
   if (at && at !== document.body && at.id !== "page-title") return;
-  document.querySelector(`section.page:not(.pending) tr[data-widget="${CSS.escape(id)}"] [data-focus-key="pause"]`)?.focus();
+  document.querySelector(`section.page:not(.pending) tr[data-widget="${CSS.escape(id)}"] :is([data-focus-key="pause"],.row-more)`)?.focus();
 }
 
 /**
  * Pause or Resume (config:write), each asked first; acts at once, apart from the widget's form (the API keeps the pause
  * out of PATCH). `done(widget)`: the widget as it is after the change. `addTexts()`: opens where its notice is written,
  * after "Pause and add a notice" in the pause dialog of a widget whose main texts have none (it pauses first). `inForm`:
- * in the widget's form, where Resume points to its fields rather than to Edit and the button always shows its word.
+ * in the widget's form, where Resume points to its fields rather than to Edit; in the list, the button's class.
  */
 function pauseButton(w, done, addTexts = null, inForm = false) {
-  const button = (glyph, text, props) => (inForm ? h("button", { class: "btn", type: "button", ...props, text }) : rowAction(glyph, text, props));
+  const button = (text, props) => h("button", { class: inForm === true ? "btn" : `btn ${inForm || ""}`.trim(), type: "button", ...props, text });
   if (w.paused) {
-    return button("power", tx("Resume"), {
+    return button(tx("Resume"), {
       // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).
       "data-focus-key": "pause",
       onclick: safely(async () => {
         const question = ask(tx("Resume \"{0}\"? Visitors can ask the assistant again at once; pages show the chat again within a minute."), w.name);
         // A notice stays once resumed (see noticeAfterResume): shown under the question, so a "closed" notice is not forgotten.
-        if (!(await confirmAction(question, tx("Resume"), { danger: false, details: noticeAfterResume(w, inForm) }))) return;
+        if (!(await confirmAction(question, tx("Resume"), { danger: false, details: noticeAfterResume(w, inForm === true) }))) return;
         done(await api("POST", `/widgets/${w.id}/resume`));
       }),
     });
   }
-  return button("pause", tx("Pause"), {
+  return button(tx("Pause"), {
     "data-focus-key": "pause",
     onclick: safely(async () => {
       // Read again first, as the widget is now: its notice and links (changed meanwhile, what visitors would read), and

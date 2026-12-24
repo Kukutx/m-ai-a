@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { address, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions, rowAction } from "../lib/ui.js";
+import { titleActions } from "../lib/filters.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field } from "../lib/form.js";
@@ -54,7 +55,7 @@ export async function webhooks(main) {
   const write = allowed("config:write");
   main.append(
     helpLine(tx("They tell another program what happens here, for example so that it opens a ticket."), tx("Signed per the Standard Webhooks specification; failed deliveries are retried for about 4 hours."), "muted"),
-    write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => webhookForm(null), text: tx("New webhook") })) : "",
+    write ? titleActions(main, h("button", { class: "btn primary", type: "button", onclick: () => webhookForm(null), text: tx("New webhook") })) : "",
     h(
       "div",
       { class: "card" },

@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask, rowAction } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask, rowAction, shortWhen } from "../lib/ui.js";
 import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
 import { filterField } from "../lib/filters.js";
@@ -96,7 +96,7 @@ export async function answersDialog(s, { answerId = null } = {}) {
             more.length ? h("div", { class: "small muted", dir: "auto", text: tx("Also asked as: {0}", more.join(" · ")) }) : null,
             h("div", { class: "small clamp", dir: "auto", title: plain.get(a).slice(0, 1000), text: plain.get(a) }),
           ),
-          h("td", { class: "small muted", "data-label": tx("Updated"), text: `${fmtDate(a.updatedAt)}${a.updatedBy ? ` · ${a.updatedBy}` : ""}` }),
+          h("td", { class: "small muted", "data-label": tx("Updated") }, shortWhen(a.updatedAt), a.updatedBy ? ` · ${a.updatedBy}` : null),
           h(
             "td",
             { class: "row" },

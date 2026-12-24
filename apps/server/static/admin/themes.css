@@ -8,15 +8,15 @@
   --font-text:"Poppins",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans","PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif;
   --font-heading:"Outfit","Poppins",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans","PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif;
   --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  --radius-base:0.625rem;
+  --radius-base:0.5rem;
   --radius-pill:9999rem;
   --control-border:1.5px;
   --tracking-label:0.13em;
   --gradient-angle:120deg;
   --gradient-via:55%;
-  --shadow-2xs:0 1px rgb(18 48 47 / 0.04);
-  --shadow-xs:0 1px 2px 0 rgb(18 48 47 / 0.05);
-  --shadow-sm:0 1px 2px 0 rgb(18 48 47 / 0.04);
+  --shadow-2xs:0 0 #0000;
+  --shadow-xs:0 0 #0000;
+  --shadow-sm:0 0 #0000;
   --shadow-md:0 1px 3px 0 rgb(18 48 47 / 0.14);
   --shadow-lg:0 8px 20px 0 rgb(4 60 66 / 0.14);
   --shadow-xl:0 30px 60px 0 rgb(4 60 66 / 0.12), 0 4px 14px 0 rgb(4 60 66 / 0.06);
@@ -87,7 +87,7 @@
   --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
   --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
   --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
-  --shadow-primary:0 6px 14px color-mix(in srgb, var(--accent) 22%, transparent);
+  --shadow-primary:0 0 #0000;
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
@@ -149,7 +149,7 @@
   --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
   --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
   --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
-  --shadow-primary:0 6px 14px color-mix(in srgb, var(--accent) 22%, transparent);
+  --shadow-primary:0 0 #0000;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   color-scheme:dark;
@@ -211,7 +211,7 @@
   --menu-ground:color-mix(in srgb, var(--accent) 3%, var(--side));
   --menu-hover:color-mix(in srgb, var(--fg) 6%, transparent);
   --menu-chosen:color-mix(in srgb, var(--accent) 12%, transparent);
-  --shadow-primary:0 6px 14px color-mix(in srgb, var(--accent) 22%, transparent);
+  --shadow-primary:0 0 #0000;
 }}
 /* The theme "institutional". */
 :root:where([data-console-theme="institutional"]){
@@ -225,9 +225,9 @@
   --tracking-label:0.06em;
   --gradient-angle:180deg;
   --gradient-via:50%;
-  --shadow-2xs:0 1px rgb(0 0 0 / 0.05);
-  --shadow-xs:0 1px 2px 0 rgb(0 0 0 / 0.05);
-  --shadow-sm:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-2xs:0 0 #0000;
+  --shadow-xs:0 0 #0000;
+  --shadow-sm:0 0 #0000;
   --shadow-md:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   --shadow-lg:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   --shadow-xl:0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);

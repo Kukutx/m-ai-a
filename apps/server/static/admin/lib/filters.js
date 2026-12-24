@@ -160,10 +160,16 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
   };
 }
 
-/** On a phone, `el` at the end of the page's title line (admin.css .head-acts): what a row under it has no room for. */
-export function besideTitle(main, el) {
+/**
+ * What a page is for, at the end of its title's line (1.0.60, admin.css .head-acts): the period, «Export», the main button
+ * last. The content begins right under the title, and every page has them at one place. On a phone they go to a line of
+ * their own where they do not fit. Gives "" for the place in the page where a row of them stood.
+ */
+export function titleActions(main, ...els) {
   const head = main.closest(".page")?.querySelector(".page-head");
   // A page may draw itself again under the same title.
   head?.querySelector(".head-acts")?.remove();
-  if (el) head?.append(h("div", { class: "head-acts" }, el));
+  const list = els.flat().filter(Boolean);
+  if (list.length) head?.append(h("div", { class: "head-acts" }, list));
+  return "";
 }

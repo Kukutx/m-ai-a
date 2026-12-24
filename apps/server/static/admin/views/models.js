@@ -3,6 +3,7 @@
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, unmarkField, viewerZone, helpLine, typeName, formActions, ask, rowAction } from "../lib/ui.js";
+import { titleActions } from "../lib/filters.js";
 import { advanced, check, field, follow, note, row, setHint, unit } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { allowed } from "../lib/auth.js";
@@ -115,7 +116,7 @@ export async function models(main) {
   const first = firstModels(aliases);
   main.append(
     h("p", { class: "muted", text: tx("The models that write the answers. If one does not answer, the next one takes over.") }),
-    write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => modelForm(null, names, markings, first, list.map((c) => c.name)), text: tx("Connect a model") })) : "",
+    write ? titleActions(main, h("button", { class: "btn primary", type: "button", onclick: () => modelForm(null, names, markings, first, list.map((c) => c.name)), text: tx("Connect a model") })) : "",
     h(
       "div",
       { class: "card" },

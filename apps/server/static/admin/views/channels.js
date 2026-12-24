@@ -6,6 +6,7 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, unmarkField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { titleActions } from "../lib/filters.js";
 import { route } from "../lib/nav.js";
 import { advanced as advancedFold, check, field, narrow, row as fieldRow, setHint } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
@@ -420,7 +421,7 @@ export async function channels(main) {
   main.append(
     ...[
       helpLine(tx("The assistant on messaging services."), tx("People write to your bot or number and the assistant answers there; requests for a person reach the Inbox. A new channel is off until you switch it on."), "muted"),
-      write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", disabled: !assistants.length, onclick: opener((e, signal) => newChannel(assistants, adapters.items, signal), forms), text: tx("New channel") })) : null,
+      write ? titleActions(main, h("button", { class: "btn primary", disabled: !assistants.length, onclick: opener((e, signal) => newChannel(assistants, adapters.items, signal), forms), text: tx("New channel") })) : null,
       h(
         "div",
         { class: "card" },

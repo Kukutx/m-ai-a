@@ -22,6 +22,12 @@ dl.readout dd{margin:0;overflow-wrap:anywhere}
 .hint{overflow-wrap:break-word}
 .hint .addr wbr{display:inline}
 
+/* A page's field is as wide as what goes in it (1.0.60), not as its card: a number, one of a list, a line of text. A dialog
+   is as narrow as its fields already. */
+main .fm-field>:is(input[type=number],input[type=date],input[type=time]){max-width:16rem}
+main .fm-field>select{width:auto;min-width:min(100%,12rem);max-width:min(100%,28rem);justify-self:start}
+main .fm-field>:is(input:not([type]),input:is([type=text],[type=email],[type=url],[type=search],[type=tel],[type=password])){max-width:40rem}
+
 /* Fields side by side. auto-fit makes as many columns as fit and drops the ones no field uses, so a hidden field
    leaves no empty cell (its neighbour spans the row). Each field takes the rows of the grid as its own (subgrid):
    labels, controls and hints line up across the row even when a label wraps. The fields' own bottom margin, taken
@@ -166,7 +172,9 @@ fieldset{min-width:0}
 .save-status[data-state=unsaved]::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--warn)}
 .save-status[data-state=saved]{color:var(--ok)}
 .save-status[data-state=saved]::before{content:"";flex:none;width:14px;height:14px;background:currentColor;-webkit-mask:var(--save-check) center/contain no-repeat;mask:var(--save-check) center/contain no-repeat}
-.btn.save-idle,.btn.save-idle:hover{background:var(--panel);color:var(--muted);border-color:var(--border);box-shadow:none;font-weight:500;cursor:default}
+/* «No changes» is a state, not something to press (1.0.60): words, without a button's frame. */
+.btn.save-idle,.btn.save-idle:hover{background:none;color:var(--muted);border-color:transparent;box-shadow:none;font-weight:400;padding-inline:0;cursor:default}
+main .save-bar.at-rest:has(.save-idle):not(:has(.notice)){display:none}
 .save-bar{display:grid;gap:var(--space-2);margin-top:var(--space-4)}
 .save-bar>div:empty{display:none}
 .save-bar:not(.sticky){padding-top:var(--space-3);border-top:1px solid var(--border)}

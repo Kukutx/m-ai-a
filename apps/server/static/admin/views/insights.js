@@ -4,14 +4,14 @@ import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
 import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
-import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions, rowAction, headRow, periodPick } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions, rowAction, headRow, periodPick, shortWhen } from "../lib/ui.js";
 import { field, row } from "../lib/form.js";
 import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
 import { helpfulText } from "./overview.js";
 import { cardColumns } from "../lib/columns.js";
-import { besideTitle, filterAddress, filterPanel } from "../lib/filters.js";
+import { titleActions, filterAddress, filterPanel } from "../lib/filters.js";
 import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 export async function insights(main) {
@@ -30,7 +30,7 @@ export async function insights(main) {
   const rate = (r) => (r === null || r === undefined ? "—" : percent.format(r));
   const pct = (n, d) => (d ? percent.format(n / d) : "—");
   /** A visitor's question in a table: up to three lines, all of it on hover and for screen readers; whole on a phone (admin.css); `at`: when, under it. */
-  const question = (text, at) => h("td", {}, h("div", { class: "clamp", dir: "auto", title: text.slice(0, 1000), text }), at ? h("div", { class: "small muted", text: fmtDate(at) }) : null);
+  const question = (text, at) => h("td", {}, h("div", { class: "clamp", dir: "auto", title: text.slice(0, 1000), text }), at ? h("div", { class: "small muted" }, shortWhen(at)) : null);
   /** A button that opens a dialog after loading: pressed once, failures shown. */
   const act = (glyph, label, open) => rowAction(glyph, label, { onclick: safely(open) });
   const list = (title, hint, rows, empty, head = null) =>
@@ -50,7 +50,7 @@ export async function insights(main) {
     f.site || f.assistant ? h("button", { class: "btn ghost panel-clear", type: "button", text: tx("Clear filters"), onclick: () => (filtersControl.cleared(), go({ site: "", assistant: "" })) }) : null,
   );
   const filtersControl = filterPanel(filtersBox, { page: "insights", count: [f.site, f.assistant].filter(Boolean).length });
-  if (selects.length) besideTitle(main, filtersControl.button);
+  if (selects.length) titleActions(main, filtersControl.button);
   main.append(...present(
     h(
       "div",
@@ -139,7 +139,7 @@ function quoteLists(ins, { list, question, act }) {
             h("strong", { class: "clamp", dir: "auto", title: d.question ? maskedText(d.question).slice(0, 1000) : undefined, text: d.question ? maskedText(d.question) : tx("(question not found)") }),
             h("div", { class: "small muted clamp", dir: "auto", text: plainAnswer(maskedText(d.answer)) }),
             d.comment ? h("div", { class: "small clamp", dir: "auto", title: d.comment.slice(0, 1000), text: `“${d.comment}”` }) : null,
-            h("div", { class: "small muted", text: fmtDate(d.createdAt) }),
+            h("div", { class: "small muted" }, shortWhen(d.createdAt)),
           ),
           // Corrected since (1.0.55): said, with the answer to open; else the button, which gives way to that mark once saved.
           d.corrected

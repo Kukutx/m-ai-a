@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask, rowAction } from "../lib/ui.js";
+import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask, rowAction, shortWhen } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
@@ -54,23 +54,25 @@ export async function settings(main) {
   // The retention period decides when conversations are deleted: only an Owner changes it.
   const owner = isOwner();
   const retention = h("input", { type: "number", name: "retentionDays", min: 1, max: 3650, step: 1, value: st.retentionDays ?? "", readonly: !owner, placeholder: defaults.retentionDays ? tx("Server default: {0}", days(defaults.retentionDays)) : tx("Keep forever"), "data-placeholder": "default" });
-  // Shown while nothing is ever deleted: personal data should not be kept longer than needed.
-  const retentionWarning = h("p", {
+  // While nothing is ever deleted, the line under the field says that, and what to do about it, in the place of its advice
+  // (1.0.60: three texts said it): personal data should not be kept longer than needed.
+  const retentionWarning = h("span", {
     id: "retention-warning",
     class: "notice warn small",
-    style: "margin-block:0",
     text: owner
-      ? tx("Conversations are kept forever: set a retention period.")
+      ? tx("Conversations are kept forever: set a period. 90–180 days is recommended.")
       : tx("Conversations are never deleted. Personal data should not be kept longer than needed (GDPR): ask an Owner to set a retention period."),
   });
+  // What an empty field means is in its placeholder (the server's default, or forever).
+  const retentionField = field(
+    tx("Delete conversations after (days)"),
+    retention,
+    retentionWarning,
+    owner ? tx("Deletion is permanent. Personal data should not be kept longer than needed (GDPR).") : null,
+  );
   const checkRetention = () => {
     const forever = !(Number(retention.value) > 0) && !defaults.retentionDays;
-    retentionWarning.hidden = !forever;
-    // The warning joins the field's hint in its description while it shows.
-    const ids = (retention.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id && id !== retentionWarning.id);
-    if (forever) ids.push(retentionWarning.id);
-    if (ids.length) retention.setAttribute("aria-describedby", ids.join(" "));
-    else retention.removeAttribute("aria-describedby");
+    setHint(retentionField, forever ? retentionWarning : owner ? tx("90–180 recommended.") : tx("Only an Owner can change how long conversations are kept."));
   };
   retention.addEventListener("input", checkRetention);
   checkRetention();
@@ -137,13 +139,7 @@ export async function settings(main) {
         }),
     },
     row(
-      // What an empty field means is in its placeholder (the server's default, or forever).
-      field(
-        tx("Delete conversations after (days)"),
-        retention,
-        owner ? tx("90–180 recommended.") : tx("Only an Owner can change how long conversations are kept."),
-        owner ? tx("Deletion is permanent. Personal data should not be kept longer than needed (GDPR).") : null,
-      ),
+      retentionField,
       tellAnswers(
         field(
           tx("Daily token budget per widget"),
@@ -157,7 +153,6 @@ export async function settings(main) {
         tx("For each widget without its own limit."),
       ),
     ),
-    retentionWarning,
     digestCheck,
     check(
       mailReply,
@@ -254,7 +249,7 @@ function keysCard(keys) {
         k.scopes.map((x) => h("span", { class: "badge", text: SCOPES()[x] ?? x })),
         k.scopes.includes("mcp") ? h("div", { class: "small muted", text: tx("access: {0}", k.access.map(accessLabel).join(", ")) }) : null,
       ),
-      h("td", { class: "small", "data-label": tx("Last used"), text: k.lastUsedAt ? fmtDate(k.lastUsedAt) : tx("never") }),
+      h("td", { class: "small", "data-label": tx("Last used") }, k.lastUsedAt ? shortWhen(k.lastUsedAt) : tx("never")),
       ownerOnly(k.scopes)
         ? h("td", { class: "small muted", text: tx("Only an Owner can change this key.") })
         : h(
@@ -277,7 +272,7 @@ function keysCard(keys) {
     );
   draw(keys);
   const add = h("button", { class: "btn primary", type: "button", text: tx("New key"), onclick: () => newKeyDialog(reload) });
-  return h("div", { class: "card set-keys" }, h("h2", { text: tx("API keys") }), h("div", { class: "row", style: "margin-bottom:12px" }, add), h("table", { class: "stacked" }, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
+  return h("div", { class: "card set-keys" }, h("div", { class: "card-head" }, h("h2", { text: tx("API keys") }), add), h("table", { class: "stacked" }, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
 }
 
 /** A new API key, in a dialog: its form, then its secret, shown once, until the dialog is closed. */

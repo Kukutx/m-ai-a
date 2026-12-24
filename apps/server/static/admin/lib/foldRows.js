@@ -160,8 +160,10 @@ function glance(row, cells, nameCell, name, kinds) {
     // A date stays among the row's values too, whole and with its label; «3 steps» says it all, and so does a day or an hour
     // in a list that needs no more (data-once).
     const own = time.label === tx("When");
-    const when = shortDate(textOf(time.cell), own);
-    const all = "once" in time.cell.dataset || /^\d+ \p{L}{3}/u.test(when);
+    // A moment written short (ui.js shortWhen) says its few characters here, and stays whole among the row's values.
+    const short = time.cell.querySelector("time.when>.when-short")?.textContent;
+    const when = short ?? shortDate(textOf(time.cell), own);
+    const all = "once" in time.cell.dataset || (!short && /^\d+ \p{L}{3}/u.test(when));
     add(time, own || all ? when : `${time.label}: ${when}`, "row-head-fact");
     if (all) once(time.cell, time.cell);
   }

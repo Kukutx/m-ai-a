@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, explainPattern, fmtDuration, fmtNumber, guardUnsaved, h, headRow, markField, unmarkField, modal, notCalledText, argumentProblems, opener, parseJson, readItem, readOnly, savedMeanwhile, showError, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { titleActions } from "../lib/filters.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, follow } from "../lib/form.js";
@@ -51,7 +52,7 @@ export async function playbooks(main) {
   }, forms);
   main.append(
     helpLine(tx("Steps the assistant follows for one kind of request."), tx("The assistant sees each playbook's name and description, reads the steps when a request matches and follows them. Attach playbooks to assistants in their settings."), "muted"),
-    canWrite ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", onclick: () => playbookForm(null, new Set(items.map((x) => x.name))), text: tx("New playbook") })) : "",
+    canWrite ? titleActions(main, h("button", { class: "btn primary", onclick: () => playbookForm(null, new Set(items.map((x) => x.name))), text: tx("New playbook") })) : "",
     h(
       "div",
       { class: "card" },

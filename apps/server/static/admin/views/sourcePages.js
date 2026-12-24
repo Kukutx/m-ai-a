@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ a source's documents: read, left out of the answers, used again
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { address, api, ApiError, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, helpToggle, icon, markField, modal, present, rowMenu, safely, signedInHere, srOnly, viewerZone } from "../lib/ui.js";
+import { address, api, ApiError, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, helpToggle, icon, markField, modal, present, rowMenu, safely, signedInHere, srOnly, viewerZone, shortWhen } from "../lib/ui.js";
 import { filterField, filterPanel } from "../lib/filters.js";
 import { field, row } from "../lib/form.js";
 import { loadMarkdown, pageNodes } from "../lib/markdown.js";
@@ -220,7 +220,7 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
         // Its title opens the text, as «Read» does for whoever uses the keyboard; on a phone it opens the row.
         h("td", { dir: "auto" }, h("strong", { class: `sp-title${p.id ? " sp-opens" : ""}`, text: p.title, onclick: p.id ? (e) => e.currentTarget.closest(".row-head") || safely(() => openText(p, draw))({}) : null }), p.url ? h("div", { class: "small muted sp-addr" }, p.id ? h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, address(pathOf(p.url))) : address(pathOf(p.url))) : null, stateOf(p)),
         h("td", { class: "small", "data-label": tx("Cited"), "data-short": timesCited(p) }, ...citedOf(p)),
-        h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(p.updatedAt) }),
+        h("td", { class: "small", "data-label": tx("Updated") }, shortWhen(p.updatedAt)),
         h("td", { class: "row keep-line" }, ...present(p.id ? h("button", { class: "btn small", type: "button", "data-read": "", onclick: safely(() => openText(p, draw)) }, tx("Read"), srOnly(` «${p.title}»`)) : null, use, gone, del ? rowMenu(tx("More actions for {0}", p.title), [del]) : null)),
       );
       if (!held) return;

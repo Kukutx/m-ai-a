@@ -55,6 +55,12 @@ export function fmtShortWhen(s) {
   if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(LANG, { day: "numeric", month: "short" });
   return d.toLocaleDateString(LANG, { year: "numeric", month: "numeric", day: "numeric" });
 }
+/**
+ * A moment in a list (1.0.60): in few characters, whole under the pointer, for screen readers and in a phone's opened row
+ * (admin.css .when). The one way a column of dates is written; the activity log and a transcript keep the whole date.
+ */
+export const shortWhen = (s) =>
+  s ? h("time", { class: "when", datetime: new Date(s).toISOString(), title: fmtDate(s) }, h("span", { class: "when-short", "aria-hidden": "true", text: fmtShortWhen(s) }), h("span", { class: "when-full", text: fmtDate(s) })) : "—";
 /** The browser's IANA time zone for the server's day counts (`tz`); UTC when it has none or gives an offset. */
 export const viewerZone = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -2193,6 +2199,8 @@ export function keepClear(bar) {
     const area = areaOf(bar);
     const bars = [...area.querySelectorAll("[data-keep-clear]")].filter((b) => areaOf(b) === area);
     const tallest = Math.max(...bars.map((b) => b.getBoundingClientRect().height));
+    // Not shown yet (form.js .at-rest): the styles' own value holds until it comes up.
+    if (!tallest) return;
     area.style.setProperty("--sticky-foot-h", `${Math.ceil(tallest)}px`);
   }).observe(bar);
   return bar;

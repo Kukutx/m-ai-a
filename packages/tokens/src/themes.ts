@@ -140,7 +140,7 @@ export interface ConsoleTheme {
   text: Readonly<Record<TextStep, { size: string; leading: string }>>;
   /** Letter spacing of small upper-case labels (menu sections, the line above a page title, table headings). */
   trackingLabel: string;
-  /** Depth: cards (sm), a raised choice (md), floating panels (lg). The main button's shadow follows the gradient. */
+  /** Depth: what rests on the page (2xs, xs, sm), a raised choice (md), floating panels (lg). */
   shadow: Readonly<Record<ShadowStep, string>>;
 }
 
@@ -155,6 +155,9 @@ const maiaGradient: Gradient = {
   // Her console's gradient, #0B6F7A → #0E8F86 → #22B27F: white on its end is 2.71:1, so it is decoration only.
   decor: [stepBetween(MAIA_ACCENT, "#0b6f7a"), stepBetween(MAIA_ACCENT, "#0e8f86"), stepBetween(MAIA_ACCENT, "#22b27f")],
 };
+
+/** No shadow, written as an empty one: "none" would void the focus and error rings Tailwind lists with it. */
+const FLAT = "0 0 #0000";
 
 export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
   "m-ai-a": {
@@ -252,7 +255,7 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
       "chart-3": "#ff7a6e",
       "chart-grid": "#22393a",
     },
-    radius: "0.625rem",
+    radius: "0.5rem",
     radiusPill: "9999rem",
     spacing: "0.25rem",
     controlBorder: "1.5px",
@@ -269,12 +272,12 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
       "4xl": { size: "2.5rem", leading: "2.75rem" },
     },
     trackingLabel: "0.13em",
-    // Her soft shadows, tinted with her darkest teal: cards 0 1px 2px at 4 %, a chosen segment 0 1px 3px at 14 %,
-    // floating panels 0 8px 20px at 14 %.
+    // What rests on the page (cards, fields, buttons) has an edge and no shadow; what is raised or floats has her soft
+    // ones, tinted with her darkest teal: a chosen segment 0 1px 3px at 14 %, floating panels 0 8px 20px at 14 %.
     shadow: {
-      "2xs": "0 1px rgb(18 48 47 / 0.04)",
-      xs: "0 1px 2px 0 rgb(18 48 47 / 0.05)",
-      sm: "0 1px 2px 0 rgb(18 48 47 / 0.04)",
+      "2xs": FLAT,
+      xs: FLAT,
+      sm: FLAT,
       md: "0 1px 3px 0 rgb(18 48 47 / 0.14)",
       lg: "0 8px 20px 0 rgb(4 60 66 / 0.14)",
       // Her sign-in card on the page.
@@ -391,11 +394,11 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
       "4xl": { size: "2.25rem", leading: "2.5rem" },
     },
     trackingLabel: "0.06em",
-    // Tailwind's neutral shadows.
+    // Flat at rest, as the other theme; Tailwind's neutral shadows for what is raised or floats.
     shadow: {
-      "2xs": "0 1px rgb(0 0 0 / 0.05)",
-      xs: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
-      sm: "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+      "2xs": FLAT,
+      xs: FLAT,
+      sm: FLAT,
       md: "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
       lg: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
       xl: "0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)",
@@ -589,9 +592,8 @@ export function themeShape(name: ThemeName): Record<string, string> {
     // designer's page for an organisation, as the classic console's).
     "glow-fill":
       "radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%)",
-    // The designer's coloured shadow under main buttons (0 6px 14px, the primary at 22 %); none on a flat theme.
-    // Flat: an empty shadow, not "none", which would void the focus and error rings Tailwind lists with it.
-    "button-shadow": g ? "0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent)" : "0 0 #0000",
+    // Main buttons are told by their fill: they rest on the page as the others do.
+    "button-shadow": FLAT,
   };
   for (const [k, v] of Object.entries(t.shadow)) out[`elevation-${k}`] = v;
   for (const [k, v] of Object.entries(t.text)) {

@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { address, api, present, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { titleActions } from "../lib/filters.js";
 import { clock, toast } from "../lib/saving.js";
 import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { advanced, check, field, lead, narrow, row } from "../lib/form.js";
@@ -35,7 +36,7 @@ export async function actions(main) {
   }, forms);
   main.append(
     helpLine(tx("What the assistant can look up or do in another program, for example the status of an application."), tx("Requests are signed (GA-Signature) with the widget's identity secret."), "muted"),
-    write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => actionForm(null), text: tx("New action") })) : "",
+    write ? titleActions(main, h("button", { class: "btn primary", type: "button", onclick: () => actionForm(null), text: tx("New action") })) : "",
     h(
       "div",
       { class: "card" },

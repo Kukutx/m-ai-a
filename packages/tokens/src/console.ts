@@ -23,7 +23,7 @@ const theme = THEMES[DEFAULT_THEME];
  * Components never write one of these values themselves (apps/console/test/catalog.test.ts).
  */
 export const consoleShape = {
-  /** The base corner radius; rounded-xs, -sm, -md, -lg, -xl are 0.4, 0.6, 0.8, 1 and 1.4 times it (0: all square). */
+  /** The base corner radius; rounded-xs, -sm, -md, -lg, -xl, -2xl are 0.5, 0.625, 0.75, 1, 1.5 and 2 times it (0: all square). */
   radius: theme.radius,
   /** The ends of badges and avatars (rounded-pill): round by default; "0rem" or a radius makes them square. */
   radiusPill: theme.radiusPill,

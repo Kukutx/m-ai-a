@@ -3,10 +3,10 @@
    (scripts/classicTheme.ts): the default theme, and the others under html[data-console-theme]. Rules here use
    those variables only, never a colour, font family or px text size of their own (consoleTheme.test.ts). */
 :root{
-  /* Corners in proportion to the theme's base radius (as the tokens' rounded-sm, -lg, -xl): cards, controls, small
-     marks, large panels. */
-  --radius:calc(var(--radius-base) * 1.4);--radius-control:var(--radius-base);
-  --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
+  /* Corners in proportion to the theme's base radius (as the tokens' rounded-xl, -lg, -md, -2xl): cards, controls, small
+     controls and marks, windows and large panels. */
+  --radius:calc(var(--radius-base) * 1.5);--radius-control:var(--radius-base);
+  --radius-small:calc(var(--radius-base) * .75);--radius-large:calc(var(--radius-base) * 2);
   --shadow:var(--shadow-sm);
   /* The side menu beside the page (1.0.57, lib/side.js): --side-usual, as it always was, 248 px and with text larger than
      125 % a little more, so its words stay whole; and as much wider or narrower as it was pulled in this browser
@@ -23,8 +23,8 @@
   --control-height:2.125rem;
   --space-1:var(--spacing);--space-2:calc(var(--spacing) * 2);--space-3:calc(var(--spacing) * 3);--space-4:calc(var(--spacing) * 4);
   --space-5:calc(var(--spacing) * 5);--space-6:calc(var(--spacing) * 6);--space-8:calc(var(--spacing) * 8);--space-10:calc(var(--spacing) * 10);
-  /* The main column's padding; the Inbox's height counts its top (28 px, 24 below 1100 px). */
-  --main-pad-top:calc(var(--spacing) * 7);--main-pad-x:var(--space-8);
+  /* The main column's padding; the Inbox's height counts its top (look.css --ib-top). */
+  --main-pad-top:var(--space-5);--main-pad-x:var(--space-8);
 }
 /* Registered as lengths, so lib/side.js reads them worked out, in pixels. */
 @property --side-usual{syntax:"<length>";inherits:true;initial-value:248px}
@@ -114,7 +114,7 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .account-menu label{font-size:.75rem;color:var(--muted)}
 /* A value longer than its list ends in «…» before the arrow. */
 select{text-overflow:ellipsis;max-width:100%}
-.account-menu select{font-size:.8125rem;padding:5px 8px;min-width:0}
+.account-menu select{font-size:.8125rem;padding:5px 26px 5px 8px;min-width:0}
 /* The buttons' icons start where the menu's other lines do; their ground on hover is 8 px wider on each side. */
 .account-menu .btn:focus-visible{outline-offset:-2px}
 .account-menu .btn{justify-content:flex-start;margin-inline:-11px;padding:6px 8px;font-size:.8125rem;white-space:normal;text-align:start}
@@ -182,7 +182,7 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 @container tiles (min-width:68.75rem){.grid:has(>:nth-child(2):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(3):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(4):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(5):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(6):last-child)>*:nth-child(n+1){--cols:6}.grid:has(>:nth-child(7):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(7):last-child)>*:nth-child(-n+4){--cols:4}.grid:has(>:nth-child(8):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(-n+5){--cols:5}.grid:has(>:nth-child(10):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(-n+6){--cols:6}.grid:has(>:nth-child(12):last-child)>*:nth-child(n+1){--cols:6}}
 @container tiles (min-width:80.375rem){.grid:has(>:nth-child(2):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(3):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(4):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(5):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(6):last-child)>*:nth-child(n+1){--cols:6}.grid:has(>:nth-child(7):last-child)>*:nth-child(n+1){--cols:7}.grid:has(>:nth-child(8):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(-n+5){--cols:5}.grid:has(>:nth-child(10):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(-n+6){--cols:6}.grid:has(>:nth-child(12):last-child)>*:nth-child(n+1){--cols:6}}
 @container tiles (min-width:92rem){.grid:has(>:nth-child(2):last-child)>*:nth-child(n+1){--cols:2}.grid:has(>:nth-child(3):last-child)>*:nth-child(n+1){--cols:3}.grid:has(>:nth-child(4):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(5):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(6):last-child)>*:nth-child(n+1){--cols:6}.grid:has(>:nth-child(7):last-child)>*:nth-child(n+1){--cols:7}.grid:has(>:nth-child(8):last-child)>*:nth-child(n+1){--cols:8}.grid:has(>:nth-child(9):last-child)>*:nth-child(n+1){--cols:4}.grid:has(>:nth-child(9):last-child)>*:nth-child(-n+5){--cols:5}.grid:has(>:nth-child(10):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(n+1){--cols:5}.grid:has(>:nth-child(11):last-child)>*:nth-child(-n+6){--cols:6}.grid:has(>:nth-child(12):last-child)>*:nth-child(n+1){--cols:6}}
-/* Under three to a row (a phone, a narrow card): a figure with an icon and lines of detail (.kpi, Panoramica's) keeps
+/* Under three to a row (a phone, a narrow card): a figure with lines of detail (.kpi, Panoramica's) keeps
    the whole row, where its words fit at a large text size; the two-up plain figures take less padding and a value that
    shrinks with the tile, so no word breaks inside (Stripe's and Shopify's phone dashboards). Same specificity as the
    generated rules, after them. */
@@ -260,7 +260,6 @@ td:is(.small,.mono),td>.small.clamp:first-child{line-height:calc(var(--text-sm) 
 td{overflow-wrap:anywhere}
 td.small,td.row,td code,td .badge{overflow-wrap:normal}
 th{font-size:var(--text-2xs);color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:var(--tracking-label);white-space:nowrap}
-thead th{border-bottom-color:var(--border-strong)}
 /* Only where a pointer hovers: on a touch screen a tap would leave the row, a tile or a request marked (1.0.54). */
 @media (hover:hover){tbody tr:hover td{background:color-mix(in srgb,var(--hover) 60%,transparent)}}
 tr:last-child>:is(td,tbody th){border-bottom:0}
@@ -294,8 +293,16 @@ label .hint.bad,fieldset.field .hint.bad,.brand-form .hint.bad{color:var(--dange
 .hint .visitor-words:not(:empty){display:block;margin-top:2px;color:var(--warn)}
 /* One height for a row's controls (1.0.54): a field or a list is as tall as a button beside it (a search box and its
    filters, a colour and its code); a text area keeps its room. Touch screens: at the end. */
+/* A list's arrow (1.0.60): the console's own chevron, as far from the edge as the text is from the other one; two lines drawn
+   in the theme's colour. A contrast theme keeps the browser's. */
+:where(select:not([multiple],[size])){--chevron:var(--muted)}
+@media not (forced-colors:active){
+  select:not([multiple]):not([size]){appearance:none;-webkit-appearance:none;background-repeat:no-repeat;background-size:5px 5px;background-position:right 14px top calc(50% + 1px),right 10px top calc(50% + 1px);
+    background-image:linear-gradient(45deg,transparent calc(50% - .8px),var(--chevron) calc(50% - .8px) calc(50% + .8px),transparent calc(50% + .8px)),linear-gradient(-45deg,transparent calc(50% - .8px),var(--chevron) calc(50% - .8px) calc(50% + .8px),transparent calc(50% + .8px))}
+}
 input,textarea,select{font:inherit;color:var(--fg);background:var(--field);border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);padding:5px 10px;width:100%;transition:border-color .12s,box-shadow .12s}
 :where(input:not([type=checkbox],[type=radio],[type=range]),select,.btn:not(.small,.icon-btn,.cell-btn,.row-act)){min-height:var(--control-height)}
+select:where(:not([multiple],[size])){padding-inline-end:26px}
 /* A placeholder is an example, not a value: the regular weight in the theme's placeholder colour (AA on the field, light
    and dark), while a typed value keeps the label's weight; Chrome's own grey failed AA. */
 input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1;font-weight:400}
@@ -331,7 +338,7 @@ label.check.parts > code{overflow-wrap:anywhere}
 .status-line{margin-top:var(--space-xs,.375rem)}
 .status-line>div+div{margin-top:var(--space-xs,.375rem)}
 .status-line>.badge+div{margin-top:4px}
-.badge{display:inline-block;padding:1px 8px;border-radius:var(--radius-pill);font-size:.75rem;font-weight:500;background:var(--code);color:var(--muted);white-space:nowrap}
+.badge{display:inline-block;padding:1px 8px;border-radius:var(--radius-small);font-size:.75rem;font-weight:500;background:var(--code);color:var(--muted);white-space:nowrap}
 /* Two in a row never touch; a box that spaces its parts itself (a flex row) does so without this. */
 :is(td,li,p,h1,h2,h3,.chain-name)>.badge:has(+.badge){margin-inline-end:6px}
 /* Nor when the second goes to the next line: each keeps 4 px under it, which a row of a table takes from its own space. */
@@ -349,7 +356,7 @@ td>strong:has(+.badge){margin-inline-end:2px}
 .badge::first-letter{text-transform:uppercase}
 .badge.as-is::first-letter{text-transform:none}
 /* A model with what it does and its state (Overview, «Model types»): a long one takes two lines in a narrow card. */
-table.model-types td .badge{white-space:normal;max-width:100%;overflow-wrap:anywhere;border-radius:min(var(--radius-pill),calc(.7em + 2px))}
+table.model-types td .badge{white-space:normal;max-width:100%;overflow-wrap:anywhere}
 .notice{padding:10px var(--space-3);border-radius:var(--radius-control);background:var(--code);margin-bottom:var(--space-3);overflow-wrap:anywhere}
 /* A link in a notice takes the notice's own text colour, underlined, so it reads on every tint. */
 .notice a{color:inherit}
@@ -492,7 +499,7 @@ tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(-
     table:has(td.row) :is(td:first-child,td.mono,td .mono){overflow-wrap:anywhere}
   }
   /* Narrower still: tags wrap too. */
-  @container (max-width:102ch){table:has(td.row) td .badge{white-space:normal;word-break:keep-all;border-radius:var(--radius-control);margin-block:0 2px}}
+  @container (max-width:102ch){table:has(td.row) td .badge{white-space:normal;word-break:keep-all;margin-block:0 2px}}
 }
 /* Shown at the start of the scroll, gone at its end. */
 @keyframes hidden-under{from{opacity:1}to{opacity:0}}
@@ -515,6 +522,7 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
    conversation's detail. */
 /* «Clear filters» keeps its place while there is nothing to clear, so the list does not move when a filter is chosen. */
 .cv-clear.idle{visibility:hidden}
+.cv-foot:not(:has(>button:not([hidden]),>:not(button):not(:empty))){display:none}
 .cv-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3)}
 .cv-foot>[aria-live]:not(:empty){padding-block:var(--space-2)}
 /* New conversations while one reads further down: a way to them, over the list, which does not move (as the Inbox's .ib-newpill). */
@@ -531,8 +539,6 @@ table.cv-list>tbody>tr.cv-fresh{animation:cv-fresh 4s ease-out}
 @media (max-width:600px){
   .cv-filters>.btn{width:100%;min-width:0;max-width:none!important}
   .cv-clear.idle,.cv-clear-x{display:none}
-  .cv-toolbar>.cv-gap,.cv-export{display:none!important}
-  .cv-id{display:none}
 }
 /* The activity log: who did it and what was changed may be a long address, which breaks in its column instead of pushing
    the last one under the actions. */
@@ -986,7 +992,7 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 .health-details h3{font-size:.84375rem;font-weight:620;margin:14px 0 6px}
 
 /* ---------------------------------------------------------------- narrow screens: the menu becomes a drawer */
-@media (max-width:1100px){:root{--main-pad-top:var(--space-6);--main-pad-x:var(--space-6)}}
+@media (max-width:1100px){:root{--main-pad-x:var(--space-6)}}
 @media (max-width:900px){
   .split{grid-template-columns:minmax(0,1fr)}
   .layout{grid-template-columns:minmax(0,1fr)}
@@ -1052,12 +1058,20 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
    (cut short when long), the number of messages and the last activity in few characters. Under the title, who wrote: the
    person on a channel, else signed in or anonymous (the long id only on wider screens). */
 table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
-.cv-count-words,.cv-when-short{display:none}
+.cv-count-words{display:none}
+/* A moment in a list (ui.js shortWhen): its few characters, the whole date under the pointer and for screen readers; a
+   phone's opened row, which has no pointer, says it whole. */
+.when{white-space:nowrap}
+.when-full{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 /* As tall with a state beside the title as without one, so the rows are one height. */
 .cv-title{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin-bottom:2px}
 .cv-title>*{min-width:0}
 @media (min-width:761px){
   .cv-title{min-height:calc(1.05rem + 4px)}
+  /* A row of two lines at most (1.0.60): the title, and the channel over its assistant, each cut at the column's end. */
+  .cv-list .cv-title .clamp{-webkit-line-clamp:2}
+  .cv-from{display:grid;min-width:0;max-width:16rem}
+  .cv-from>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* A long title leaves the channel's name its room. */
   table.cv-list>tbody>tr>td:nth-child(2){min-width:min(11rem,18cqi)}
 }
@@ -1079,12 +1093,15 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   table.stacked.cv-list>tbody>tr>td.row>*{margin:0}
   table.stacked.cv-list>tbody>tr>td:is(:nth-child(2),:nth-child(3),:nth-child(4)){grid-row:2;margin-top:2px;white-space:nowrap;font-size:var(--text-xs);color:var(--muted)}
   table.stacked.cv-list>tbody>tr>td:nth-child(2){min-width:0;overflow:hidden}
-  table.stacked.cv-list>tbody>tr>td:nth-child(2) .clamp{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cv-from{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cv-from>.muted::before{content:" · "}
   table.stacked.cv-list>tbody>tr>td[data-label]:not([data-label=""])::before{content:none}
   table.stacked.cv-list>tbody>tr>td[data-label]:is(:nth-child(3),:nth-child(4))::before{content:"·";display:inline;margin:0 6px;font:inherit;color:inherit;text-transform:none;letter-spacing:0}
   table.stacked.cv-list>tbody>tr>td:nth-child(2):empty+td::before{content:none}
-  table.stacked.cv-list :is(.cv-count,.cv-when){display:none}
-  table.stacked.cv-list :is(.cv-count-words,.cv-when-short){display:inline}
+  table.stacked.cv-list .cv-count{display:none}
+  table.stacked.cv-list .cv-count-words{display:inline}
+  table.stacked:not(.cv-list) .when-short{display:none}
+  table.stacked:not(.cv-list) .when-full{position:static;width:auto;height:auto;clip-path:none}
   /* Large text: the channel on a line of its own, else the count and the date leave it none. */
   @container (max-width:12.5rem){
     table.stacked.cv-list>tbody>tr:not([hidden]){grid-template-columns:max-content minmax(0,1fr)}
@@ -1854,7 +1871,7 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
 /* «Filters» (lib/filters.js filterPanel): on a wide screen the panel is part of its row; on a phone it opens over the list,
    which does not move, from a button drawn as the Inbox's, beside the search or at the end of the title's line. */
 .filter-panel{display:contents}
-.filters-btn,.head-acts{display:none}
+.filters-btn,.head-icon{display:none}
 /* «Clear filters» of a panel: a wide screen has no panel, its filters stand in the row. */
 @media screen and (min-width:601px){.panel-clear{display:none}}
 @media screen and (max-width:600px){
@@ -1869,13 +1886,16 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   .btn.filters-btn.on{color:var(--active-fg);background:var(--fill-active)}
   .filters-btn::after{content:"";flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
   .filters-btn[aria-expanded="true"]::after{transform:translateY(1px) rotate(-135deg)}
-  /* As tall as a finger, the title's line as it was. */
-  .page-head>.head-acts{display:flex;flex:none;align-items:center;margin-block:-8px;margin-inline:auto 0}
-  .head-acts .row-act{--row-action-h:44px;margin-inline-end:-12px}
+  /* On the title's line an icon as tall as a finger, which leaves the line as it was; the period under it. */
+  .page-head>.head-acts:has(>.period){display:contents}
+  .head-acts>.head-icon{display:block;order:1}
+  .head-acts>.period{order:2;margin-inline-end:calc(100% - 20em)}
+  .head-acts .row-act{--row-action-h:44px;margin-block:-8px;margin-inline-end:-12px}
+  .head-acts>.filters-btn{margin-block:-8px}
   .head-acts .row-act[aria-busy="true"]{opacity:.4}
   /* Right under the title: its row begins where the title's line ends. */
   .source-filters>.filter-panel.open{top:12px}
-  .beside-title{display:none}
+  .head-word{display:none}
 }
 /* Text at twice its size on a phone: a short placeholder is cut too, and its words stand over the field. */
 @media screen and (max-width:16em){

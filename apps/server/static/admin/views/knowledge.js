@@ -1,6 +1,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, srOnly, whenShown } from "../lib/ui.js";
+import { titleActions } from "../lib/filters.js";
 import { cardColumns } from "../lib/columns.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
 import { clock, dropToast, toast, toastText } from "../lib/saving.js";
@@ -107,7 +108,7 @@ export async function knowledge(main) {
   // page above them: only these two cards go in columns.
   const tools = h("div", {}, ...present(list.length ? await searchTester() : null, await glossaryCard()));
   main.append(...present(
-    canEdit() ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: opener(async (_, signal) => { const assistants = await assistantsToAsk(); if (!signal.aborted) sourceForm(() => route(), assistants); }, forms), text: tx("Add knowledge") })) : null,
+    canEdit() ? titleActions(main, h("button", { class: "btn primary", type: "button", onclick: opener(async (_, signal) => { const assistants = await assistantsToAsk(); if (!signal.aborted) sourceForm(() => route(), assistants); }, forms), text: tx("Add knowledge") })) : null,
     h(
       "div",
       { class: "card" },

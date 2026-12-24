@@ -1,13 +1,13 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, numberText, plural, tx } from "../lib/i18n.js";
-import { address as addressOf, announce, api, ask, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDateTwoLines, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError, ApiError, opener, srOnly } from "../lib/ui.js";
+import { address as addressOf, announce, api, ask, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError, ApiError, opener, srOnly, shortWhen } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { holderName, isMine, noteCard, notesOf, readsNotes } from "./inboxNotes.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { sourcePagesDialog } from "./sourcePages.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
-import { besideTitle, filterAddress, filterField, filterPanel, onTyped } from "../lib/filters.js";
+import { titleActions, filterAddress, filterField, filterPanel, onTyped } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
@@ -178,14 +178,17 @@ export async function conversations(main) {
         // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
         c.channel
           ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
-          : h("div", { class: "small muted ellipsis cv-who", title: c.subjectId, dir: "ltr" }, SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind, h("span", { class: "cv-id" }, " · ", h("span", { class: "mono", text: c.subjectId }))),
+          : // Who it was, only when that tells one row from another: «anonymous» and an inner id were on every line. The id
+            // is in the conversation, and under the pointer here.
+            c.subjectKind === "anonymous"
+            ? null
+            : h("div", { class: "small muted ellipsis cv-who", title: c.subjectId, dir: "ltr" }, SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind),
       ),
-      // The channel's name in two lines at most, whole on hover (a narrow column would stack it word by word).
-      h("td", { "data-label": tx("Channel") }, fromText(src, c) ? channelLine(c.widgetId, fromText(src, c)) : null),
+      // The channel's name on one line and the assistant's, quieter, under it; whole under the pointer.
+      h("td", { "data-label": tx("Channel") }, fromText(src, c) ? channelLine(c, src) : null),
       // The count alone under its column's name; in a phone's one line under the title, with its word.
       h("td", { "data-label": tx("Messages") }, h("span", { class: "cv-count", text: fmtNumber(c.messageCount) }), h("span", { class: "cv-count-words", text: plural(c.messageCount, tx("{0} message", fmtNumber(c.messageCount)), tx("{0} messages", fmtNumber(c.messageCount))) })),
-      // The date may leave its time to the next line, only in a narrow card (look.css).
-      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDateTwoLines(c.updatedAt) }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
+      h("td", { class: "small", "data-label": tx("Last activity") }, shortWhen(c.updatedAt)),
       h(
         "td",
         { class: "row" },
@@ -406,16 +409,10 @@ export async function conversations(main) {
   await load();
   const toolbar = h(
     "div",
-    { class: "row toolbar filters cv-toolbar none", style: "margin-bottom:12px" },
+    { class: "row toolbar filters cv-toolbar none" },
     filterField(tx("Search titles and people"), search, { short: true }),
     filtersControl.button,
     filtersBox,
-    canExport
-      ? [
-          h("span", { class: "cv-gap", style: "flex:1" }),
-          h("span", { class: "cv-export" }, exportMenu()),
-        ]
-      : null,
   );
   // With no conversation at all a phone shows no search, filters or export (look.css): decided with the answer in hand, and
   // again when the first one comes in by itself (comeIn). Once there, they stay.
@@ -423,7 +420,7 @@ export async function conversations(main) {
     if (!toolbar.classList.contains("none") || (!loaded.length && !f.query && !period.value)) return;
     toolbar.classList.remove("none");
     if (!canExport) return;
-    besideTitle(main, exportMenu({ glyph: "download" }));
+    titleActions(main, h("span", { class: "head-word" }, exportMenu()), h("span", { class: "head-icon" }, exportMenu({ glyph: "download" })));
   };
   main.append(
     toolbar,
@@ -797,11 +794,17 @@ async function exportCsv() {
 }
 
 /**
- * A conversation's channel: its dot, then its name on up to two lines. The dot runs in the text, so it sits at the first
- * line when the name wraps (as in the Inbox), not halfway down the two.
+ * A conversation's channel: its dot and its name, then the assistant's name under it, one line each. On a phone the two
+ * run on in the row's one line (admin.css .cv-from).
  */
-function channelLine(widgetId, text) {
-  const dot = siteDot(widgetId);
+function channelLine(c, src) {
+  const [channel, assistant] = [src.siteName.get(c.widgetId), src.assistantName.get(c.assistantId)];
+  const dot = siteDot(c.widgetId);
   Object.assign(dot.style, { display: "inline-block", marginInlineEnd: "6px", verticalAlign: ".05em" });
-  return h("span", { class: "small clamp", style: "-webkit-line-clamp:2;min-width:0;overflow-wrap:anywhere", dir: "auto", title: text }, dot, text);
+  return h(
+    "span",
+    { class: "small cv-from", title: fromText(src, c) },
+    h("span", { dir: "auto" }, dot, channel ?? assistant),
+    channel && assistant ? h("span", { class: "muted", dir: "auto", text: assistant }) : null,
+  );
 }

@@ -3,7 +3,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, rowAction, showError, srOnly, technicalDetails, typeName, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
-import { besideTitle, filterField } from "../lib/filters.js";
+import { filterField, titleActions } from "../lib/filters.js";
 import { keepCurrent, livePart } from "../lib/live.js";
 import { pausedUntil } from "../lib/pause.js";
 import { route } from "../lib/nav.js";
@@ -110,45 +110,41 @@ export async function overview(main) {
     if (unheard) void still?.then(readAlerted);
   };
   if (ov.attention.nobodyAlerted) void joining?.then(readAlerted);
+  /** A figure's line, or that there is nothing to count: «0 of 0» said neither. */
+  const counted = (n, line, none) => (n ? line : none);
   const tilesOf = ({ current: cur, previous: prev }) => [
     kpi(tx("Conversations"), fmtNumber(cur.conversations), plural(cur.questions, tx("{0} question", fmtNumber(cur.questions)), tx("{0} questions", fmtNumber(cur.questions))), delta(cur.conversations, prev.conversations), can("conversations:read") ? "#/conversations" : null),
     kpi(
       tx("Resolved by the assistant"),
       pct(rate(cur.resolved, cur.engaged)),
-      plural(cur.engaged, tx("{0} of 1 conversation with an answer", fmtNumber(cur.resolved)), tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged))),
+      counted(cur.engaged, plural(cur.engaged, tx("{0} of 1 conversation with an answer", fmtNumber(cur.resolved)), tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged))), tx("No conversation with an answer yet.")),
       delta(rate(cur.resolved, cur.engaged), rate(prev.resolved, prev.engaged), { points: true, better: 1 }),
       `#/insights?days=${days}`,
     ),
     kpi(
       tx("Handed to a person"),
       fmtNumber(cur.handoffs),
-      tx("{0} of conversations", pct(rate(cur.handoffs, cur.conversations))),
+      counted(cur.conversations, tx("{0} of conversations", pct(rate(cur.handoffs, cur.conversations))), tx("No conversations in this period yet.")),
       delta(rate(cur.handoffs, cur.conversations), rate(prev.handoffs, prev.conversations), { points: true, better: -1 }),
       can("conversations:read") ? "#/inbox" : null,
     ),
     kpi(
       tx("Questions without an answer"),
       pct(rate(cur.unanswered, cur.questions)),
-      plural(cur.questions, tx("{0} of 1 question without an answer", fmtNumber(cur.unanswered)), tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions))),
+      counted(cur.questions, plural(cur.questions, tx("{0} of 1 question without an answer", fmtNumber(cur.unanswered)), tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions))), tx("No questions in this period.")),
       delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
       `#/insights?days=${days}`,
     ),
-    kpi(tx("Helpful ratings"), helpfulText(cur, pct), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), ratingsDelta(cur, prev), `#/insights?days=${days}`),
+    kpi(tx("Helpful ratings"), helpfulText(cur, pct), counted(cur.feedbackUp + cur.feedbackDown, tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), tx("No ratings in this period.")), ratingsDelta(cur, prev), `#/insights?days=${days}`),
   ];
   const tiles = tilesOf(ov);
   const chart = livePart(dailyChart(ov.daily), { hold: true });
   const wholeExport = (props) => exportButton(tx("Download the figures of these {0} days as a spreadsheet (CSV), one row per day: conversations, questions, tokens and estimated cost.", days), () => ({ ...exportFrom, bucket: "day", by: "organisation" }), props);
-  // On a phone at the end of the title's line, as an icon, as in Conversations: alone it took a row of its own.
-  besideTitle(main, wholeExport({ glyph: "download" }));
+  // At the end of the title's line, on a phone the export as an icon, as in Conversations.
+  titleActions(main, periodPick(days, (d) => (location.hash = `#/overview?days=${d}`)).el, h("span", { class: "head-word" }, wholeExport()), h("span", { class: "head-icon" }, wholeExport({ glyph: "download" })));
   main.append(
     ...present(
       first,
-      h(
-        "div",
-        { class: "row", style: "margin-bottom:12px" },
-        periodPick(days, (d) => (location.hash = `#/overview?days=${d}`)).el,
-        wholeExport({ cls: "beside-title" }),
-      ),
       update,
       setup,
       figures(...tiles),
@@ -201,13 +197,13 @@ export function helpfulText(p, pct) {
 const figures = (...tiles) => h("div", { class: "figures" }, h("div", { class: "grid" }, ...tiles));
 
 /** The usage export (GET /usage/export) as a CSV download, in the separator spreadsheets expect in the console's language; `glyph`: as an icon. */
-function exportButton(title, query, { glyph = null, cls = "" } = {}) {
+function exportButton(title, query, { glyph = null } = {}) {
   const onclick = (e) =>
     busy(e.currentTarget, () => {
       const q = new URLSearchParams({ format: "csv", ...(csvSeparator() === ";" ? { separator: "semicolon" } : {}), ...query() });
       return downloadFile(`/usage/export?${q}`, "usage.csv").catch(showError);
     });
-  return glyph ? rowAction(glyph, tx("Export"), { class: "ghost", onclick }) : h("button", { class: `btn ${cls}`.trim(), type: "button", text: tx("Export"), title, onclick });
+  return glyph ? rowAction(glyph, tx("Export"), { class: "ghost", onclick }) : h("button", { class: "btn", type: "button", text: tx("Export"), title, onclick });
 }
 
 /** Conversations per day; hover or focus a day for its resolved and handed-off counts. */

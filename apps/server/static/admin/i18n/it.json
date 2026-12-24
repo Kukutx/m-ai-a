@@ -1682,7 +1682,6 @@
 "Server enabled": "Server attivo",
 "available": "disponibile",
 "Playbook enabled": "Procedura attiva",
-"Conversations are kept forever: set a retention period.": "Le conversazioni restano per sempre: imposta un periodo di conservazione.",
 "you": "sei tu",
 "name@company.com": "nome.cognome@example.com",
 "company.com, subsidiary.com": "example.com, example.org",
@@ -4206,5 +4205,8 @@
 "The request was resolved meanwhile.": "Nel frattempo la richiesta è stata risolta.",
 "The request is waiting again: nobody is in charge of it.": "La richiesta è di nuovo in attesa: non è in carico a nessuno.",
 "To assistant": "All'assistente",
-"taken over after {0}": "presa dopo {0}"
+"taken over after {0}": "presa dopo {0}",
+"No conversation with an answer yet.": "Ancora nessuna conversazione con risposta.",
+"No ratings in this period.": "Nessuna valutazione in questo periodo.",
+"Conversations are kept forever: set a period. 90–180 days is recommended.": "Le conversazioni restano per sempre: imposta un periodo. Consigliati 90–180 giorni."
 }
