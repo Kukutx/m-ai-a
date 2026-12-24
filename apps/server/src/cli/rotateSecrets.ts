@@ -6,6 +6,7 @@
 import { parseArgs } from "node:util";
 import { loadConfigOrExit } from "../config.js";
 import { createSql } from "../db/pool.js";
+import { debugLevel, exitOnDatabaseProblem, refuseBefore1045 } from "../db/startup.js";
 import { deriveKey, keyring } from "../lib/crypto.js";
 import { erasuresKept } from "../channels/erasure.js";
 import { previousKeyAdvice, rotateSecrets } from "../ops/rotateSecrets.js";
@@ -39,6 +40,8 @@ const key = keyring(
   cfg.SECRET_KEY_PREVIOUS.map((k) => deriveKey(k, "widget-secret-encryption")),
 );
 try {
+  // A database of before 1.0.45 is refused as the server does, before anything is read or changed.
+  await refuseBefore1045(sql).catch((err: unknown) => exitOnDatabaseProblem(err, debugLevel(cfg.LOG_LEVEL)));
   const report = await rotateSecrets(sql, key, { dryRun });
   for (const r of report) {
     // Operator alerts (1.0.55): a value no key reads is not an error (the computer registers again on its own).
@@ -47,7 +50,7 @@ try {
   }
   const unreadable = report.reduce((n, r) => n + (r.remade ? 0 : r.unreadable), 0);
   if (unreadable) {
-    console.error("Some values could not be decrypted: add the key that wrote them to SECRET_KEY_PREVIOUS and run again.");
+    console.error("Some values could not be decrypted: add the key that wrote them to SECRET_KEY_PREVIOUS and run again. Those last saved before 1.0.45 are read by 1.0.58 and earlier only: go back to 1.0.58 and run this there.");
     process.exitCode = 2;
   } else if (!dryRun) {
     console.log(`Done. Every stored secret now uses SECRET_KEY. ${previousKeyAdvice(await erasuresKept(sql))}`);

@@ -279,7 +279,7 @@ export async function refuseBefore1045(sql: Sql): Promise<void> {
     FROM schema_migrations`;
   if (!row?.applied || row.newer) return;
   throw new DatabaseStartupError(
-    "This database was last used by version 1.0.44 or older, which this version cannot upgrade: its stored secrets (model keys, webhook, widget and single sign-on secrets) are under a key this version no longer reads. Upgrade to 1.0.58 first (any version from 1.0.45 to 1.0.58 does it), keep it running for 10 minutes so that it moves them, then upgrade to this version. Nothing was changed.",
+    "This database was last used by version 1.0.44 or older, which this version cannot upgrade: its stored secrets (model keys, webhook, widget and single sign-on secrets) are under a key this version no longer reads. Upgrade to 1.0.58 first (any version from 1.0.45 to 1.0.58 does it), run rotate-secrets there (node dist/cli/rotateSecrets.js), check that its --dry-run counts 0 to re-encrypt, then upgrade to this version. Nothing was changed.",
     `latest migration applied: ${row.latest}`,
   );
 }

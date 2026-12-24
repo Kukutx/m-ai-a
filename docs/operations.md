@@ -500,6 +500,12 @@ files and pushed documents exist only in the database.
 
 ### Restored under another key
 
+After an upgrade from 1.0.58 or an earlier version, first ask whether the secret was
+last saved before 1.0.45. If so, do not enter it again and do not rotate it (rotating a
+widget's identity secret stops every site's backend that signs with it): nothing was
+overwritten. Go back to 1.0.58, run `node dist/cli/rotateSecrets.js` there, check that
+its `--dry-run` counts 0 to re-encrypt, and upgrade again: every secret is read.
+
 A database restored on a server with another `SECRET_KEY` still works, but
 the secrets saved under the old key cannot be read. Each one counts as
 missing until someone enters it again; nothing else is lost:
@@ -539,9 +545,11 @@ is edited. If the old key is still available, set it as
 
 Within 1.x, upgrades are drop-in: the `/v1` API and the widget stay backward
 compatible, and migrations only add (columns with defaults, new tables,
-indexes). The usual procedure:
+indexes). What a version asks for before it is installed is in its changelog
+under *Before you upgrade*: 1.0.59 does, as it no longer reads the names, keys and
+secrets of before 1.0.45. The usual procedure:
 
-1. Read the [changelog](../CHANGELOG.md).
+1. Read the [changelog](../CHANGELOG.md), from the version you run to the new one.
 2. Back up (or check that point-in-time recovery is current).
 3. Roll out the new image. The first instance to start applies migrations
    under an advisory lock; the others wait for it. Old instances keep serving
@@ -573,9 +581,26 @@ of them in one transaction.
 Rolling back the image is safe after an additive migration; the database is
 not rolled back. Versions before 1.0.45 are outside this: their stored secrets use
 another key. A server refuses to start on a database last migrated by 1.0.44 or older,
-before changing anything, and says to upgrade through 1.0.58 first (any version from
-1.0.45 to 1.0.58, left running for 10 minutes, moves those secrets); `upgrade.sh`
+before changing anything, and says to upgrade through 1.0.58 first; `upgrade.sh`
 refuses to go back below 1.0.45.
+
+### From 1.0.58 or an earlier version
+
+Versions up to 1.0.58 still read the secrets saved before 1.0.45, later ones do not.
+From whatever version you come, on 1.0.58 (or the version from 1.0.45 on that you run),
+once no older server runs beside it:
+
+```bash
+node dist/cli/rotateSecrets.js             # the stored secrets to the key of today
+node dist/cli/rotateSecrets.js --dry-run   # every line must say "0 to re-encrypt"
+```
+
+Such a server also moves them by itself 10 minutes after it starts, but not in every
+case: not those saved under a former `SECRET_KEY`, and none while another program is
+connected to the database under the driver's default name. So count them, however
+long it has run. `upgrade.sh` of the [single-server kit](../deploy/single-server/README.md#from-1058-or-an-earlier-version)
+does so itself from 1.0.59 on, and stops while any is left. Upgraded all the same, the server
+names each one it cannot read at start, and nothing is lost: [what to do](#restored-under-another-key).
 
 ### Servers set up before 1.0.45
 
@@ -585,15 +610,18 @@ image under the old name. Since 1.0.59 the Deploy and Operations workflows ask o
 and releases are published only as `ghcr.io/kukutx/m-ai-a`, so such a server takes no new version until it is moved.
 Moving it takes an administrator's SSH access to it:
 
-1. Run the `install.sh` of 1.0.58 there once, with `VERSION=1.0.58` (from a checkout of the tag `v1.0.58`, or with
-   `RAW` pointing at that tag's `deploy/single-server`). It moves the install to `/opt/m-ai-a`, writes
-   `POSTGRES_DB` and `M_AI_A_VERSION` into `.env` and adds the `m-ai-a` deploy-gate actions.
+1. Take it through 1.0.58 with the commands of the [single-server kit](../deploy/single-server/README.md#installed-before-1045):
+   the `install.sh` of 1.0.58 (from its tag, with the other files of its kit), which moves the install to `/opt/m-ai-a`,
+   writes `POSTGRES_DB` and `M_AI_A_VERSION` into `.env` and adds the `m-ai-a` deploy-gate actions, but keeps the version;
+   then `sudo ./upgrade.sh 1.0.58`, whose last line says that version; then `rotateSecrets.js`, and its `--dry-run`,
+   where every line says «0 to re-encrypt».
 2. List `m-ai-a m-ai-a-status m-ai-a-backup` in the deploy key's `command=` line in
    `/home/deploy/.ssh/authorized_keys`.
 3. On Oracle Cloud with off-site backups, before running the `install.sh` of 1.0.59 or later there: run
    [`offsite-backup.sh`](../deploy/oracle-cloud/offsite-backup.sh) of this version again, with `NAME` and `BUCKET`
    set to the VM's and the bucket's names. It writes `m_ai_a_backup_url`, the only key `backup.sh` of 1.0.59 reads;
-   without it the daily backups stay on the VM.
+   without it the daily backups stay on the VM. The copies already in the bucket are deleted at the same age as the new
+   ones, whatever their names begin with.
 4. Make a new admin key in the console (**Settings → API keys**) and use it from then on: the keys made before 1.0.45,
    the one in `first-run.txt` included, are refused since 1.0.59, which names those still saved in its log at each start.
    Without another way in, `sudo docker compose exec server node dist/cli/seed.js --new-admin-key` makes one.

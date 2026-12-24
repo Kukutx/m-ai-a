@@ -71,7 +71,7 @@ mkdir -p "$DIR" && cd "$DIR"
 if [ -f .env ] && ! grep -q '^POSTGRES_DB=' .env; then
   project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -1 | tr -d "\"' ")
   if docker volume inspect "${project:-$(project_of "$DIR")}_db-data" >/dev/null 2>&1; then
-    echo "This install was made before 1.0.45: upgrade it to 1.0.58 first with the install.sh of 1.0.58 (VERSION=1.0.58), keep it running for 10 minutes, then run this again. Nothing was changed in $DIR."
+    echo "This install was made before 1.0.45: it goes through 1.0.58 first (the install.sh of 1.0.58, ./upgrade.sh 1.0.58, then rotate-secrets), then run this again. The commands: https://github.com/Kukutx/m-ai-a/blob/main/deploy/single-server/README.md#installed-before-1045. Nothing was changed in $DIR."
     exit 1
   fi
 fi
@@ -102,6 +102,11 @@ if [ -z "${DOMAIN:-}" ]; then
 fi
 setenv DOMAIN "$DOMAIN"
 setenv M_AI_A_VERSION "$VERSION"
+# Writes the version the server runs into .env, in place of "latest".
+pinversion() { local id v; id=$(docker compose ps -q server 2>/dev/null | head -1 || true); v=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$id" 2>/dev/null || true); if [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then sed -i -E "s/^M_AI_A_VERSION=.*/M_AI_A_VERSION=$v/" .env; fi; }
+# Run again on an install that says "latest", this script keeps the version that runs: upgrade.sh moves it, which first
+# looks whether the new version reads its stored secrets.
+if ! grep -qE '^M_AI_A_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' .env; then pinversion; fi
 setenv SECRET_KEY "$(rand 48)"
 setenv POSTGRES_PASSWORD "$(rand 32)"
 # The command the console shows with a newer version (1.0.55), {version} replaced by it: this folder's absolute path,
@@ -149,7 +154,6 @@ for _ in $(seq 1 60); do
 done
 # The version the server runs, as a number in .env from now on (VERSION=latest included): the nightly update goes only
 # forward from it, and a later `docker compose up` stays on it.
-pinversion() { local id v; id=$(docker compose ps -q server 2>/dev/null | head -1 || true); v=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$id" 2>/dev/null || true); if [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then sed -i -E "s/^M_AI_A_VERSION=.*/M_AI_A_VERSION=$v/" .env; fi; }
 grep -qE '^M_AI_A_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' .env || pinversion
 
 say "First-run setup"
