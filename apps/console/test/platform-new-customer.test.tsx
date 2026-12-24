@@ -380,6 +380,8 @@ describe("a customer whose first owner has not come in", () => {
     await screen.findByText("Waiting for the first owner");
     api.mockRejectedValue(new ApiError(0, "unreachable", undefined, undefined, "no answer"));
     await comeBack();
+    // The refusal has reached the page.
+    await act(() => new Promise((done) => setTimeout(done, 50)));
     expect(screen.getByText("Waiting for the first owner")).toBeTruthy();
     expect(screen.queryByText("The customer could not be loaded")).toBeNull();
     api.mockRejectedValue(new ApiError(404, "not_found", undefined, undefined, "no such customer"));
