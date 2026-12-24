@@ -186,8 +186,8 @@ const FORM = "form,[role=form]";
  * `<input>` is none: it holds no text of the page, and a `<fieldset>` around it and content is content.
  */
 const CONTROLS = [
-  "input:not([type=hidden i]),select,textarea,button,output,meter,progress,datalist,[contenteditable]:not([contenteditable=false])",
-  ...["textbox", "searchbox", "combobox", "listbox", "spinbutton"].map((r) => `[role=${r}]`),
+  "input:not([type=hidden i]),select,textarea,button,output,meter,progress,datalist,option,[contenteditable]:not([contenteditable=false])",
+  ...["textbox", "searchbox", "combobox", "listbox", "option", "radio", "checkbox", "switch", "slider", "spinbutton"].map((r) => `[role=${r}]`),
 ].join(",");
 
 /**

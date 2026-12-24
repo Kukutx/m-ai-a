@@ -746,7 +746,8 @@ describe("forms", () => {
 <input list="servizi" name="s"><datalist id="servizi">suggerimenti<option value="Anagrafe"></option></datalist>
 <div contenteditable="true">Scrivi qui il messaggio</div><p contenteditable="false">Testo fisso.</p>
 <div role="textbox">Casella di testo</div><div role="searchbox">Cerca un servizio</div><div role="combobox">Scegli un ufficio</div>
-<ul role="listbox"><li role="option">Anagrafe</li><li role="option">Tributi</li></ul><div role="spinbutton">1</div>`;
+<ul role="listbox"><li role="option">Anagrafe</li><li role="option">Tributi</li></ul><div role="spinbutton">1</div>
+<option>Strade</option><div role="option">Rifiuti</div><div role="radio" aria-checked="true">Residente</div><div role="checkbox">Accetto</div><div role="switch">Avvisi attivi</div><div role="slider">Raggio 5 km</div>`;
     // A fieldset that holds no field is content; a field outside the forms is not a form's.
     const orari = `<fieldset class="orari"><legend>Orari</legend><p>Lunedì e giovedì dalle 9 alle 12.</p></fieldset>`;
     expect(read(inOneForm(`${tari}${fields}${orari}`, { after: `<div class="fine"><button type="button">Torna su</button></div>` }))).toBe(
@@ -761,7 +762,7 @@ describe("forms", () => {
     for (const title of [`<h2><button type="button">Costi</button></h2>`, `<h2><span><b><button>Costi</button></b></span></h2>`, `<button type="button"><h2>Costi</h2></button>`]) expect(costs(title), title).toBe(withCosts("## Costi\n\n"));
     for (const state of [`role="tab"`, `aria-expanded="false"`, `aria-controls="costi"`, `role="button" aria-expanded="true"`]) expect(costs(`<div class="testa"><button type="button" ${state}>Costi</button></div>`), state).toBe(withCosts("Costi\n\n"));
     // Not one that sends the form, nor a list written by hand, whose button shows the choice made.
-    for (const control of [`type="submit" aria-controls="esito"`, `type="SUBMIT" aria-expanded="false"`, `aria-haspopup="listbox" aria-expanded="false"`, `aria-haspopup="true" aria-controls="voci"`, `role="combobox" aria-expanded="false"`]) {
+    for (const control of [`type="submit" aria-controls="esito"`, `type="SUBMIT" aria-expanded="false"`, `aria-haspopup="listbox" aria-expanded="false"`, `aria-haspopup="true" aria-controls="voci"`, `role="combobox" aria-expanded="false"`, `role="switch" aria-controls="costi"`]) {
       expect(costs(`<div class="testa"><button ${control}>Residente</button></div>`), control).toBe(withCosts(""));
     }
     expect(costs(`<h2>Costi <button type="submit">Cerca</button></h2>`)).toBe(withCosts("## Costi\n\n"));
