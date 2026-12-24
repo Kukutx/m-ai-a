@@ -469,7 +469,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
         <ListCard
           key="gaps"
           title={t("Knowledge gaps")}
-          hint={t("Questions without an answer: nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these docs improves answers the most.")}
+          hint={t("Questions without an answer: nothing was found, nothing could be cited, or the answer itself says that the sources do not have it. Write or fix these documents: it is what improves answers the most.")}
           empty={still ?? (answered.length ? t("Every gap of this period has an answer.") : t("No gaps in this period."))}
           foot={
             <>

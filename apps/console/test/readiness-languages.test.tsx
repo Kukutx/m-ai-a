@@ -54,7 +54,7 @@ describe("readiness in words", () => {
   it("words a channel's items as the classic console does", () => {
     const item = (reason: string | null, params: Record<string, unknown>, state: ReadinessItem["state"] = "todo") => ({ id: "channel", reason, params, state });
     expect(describeItem(en, installation, item("not_registered", { provider: "telegram" }))).toBe(
-      "Telegram does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.",
+      "Telegram does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Messaging, check the connection, then switch the channel off and on again.",
     );
     expect(describeItem(it_, installation, item("missing_fields", { fields: ["botToken", "customField"] }))).toBe("Campi del canale ancora da compilare: Token del bot, customField.");
     expect(describeItem(it_, installation, item(null, { provider: "simulator" }, "ok"))).toBe("Collegato a Simulatore e acceso.");
@@ -161,6 +161,18 @@ describe("readiness list", () => {
     expect(open.getAttribute("target")).toBe(opensHere(fix) ? null : "_blank");
     expect(within(items[1]!).getByText("Done")).toBeTruthy();
     expect(within(items[1]!).queryByRole("button")).toBeNull();
+  });
+
+  it("names the server's setting folded under «Technical details», never in the sentence", async () => {
+    show(<ReadinessList readiness={readiness([{ id: "security_contact", severity: "advice", manual: false, reason: "not_https", fingerprint: null }, { id: "retention", manual: false, reason: "forever", fingerprint: null }])} />);
+    const [contact, other] = await screen.findAllByRole("listitem");
+    const details = contact!.querySelector("details")!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("PUBLIC_BASE_URL");
+    details.remove();
+    expect(contact!.textContent).toMatch(/not https/);
+    expect(contact!.textContent).not.toMatch(/PUBLIC_BASE_URL/);
+    expect(other!.querySelector("details")).toBeNull();
   });
 
   it("lists what is for later in a group of its own, after the things to do, and never counts it", async () => {

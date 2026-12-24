@@ -186,21 +186,30 @@ organisation if it works with any accent; the contrast test runs every pair with
   A design may change how focus looks, as long as it stays at 3:1 against what is around it.
 - **A Windows contrast theme** drops fills and the brand's colours too. What a fill says is said there with the theme's
   own colours and a shape: what is on, pressed, chosen or open is filled with `Highlight`, a switch shows its knob, a
-  button that is not plain text has a border, as have a tooltip and the box of a chart's day, a bar is a frame filled
-  as far as its share goes, and a chart's second line is dashed, with its mark in the legend
-  (`packages/ui/src/styles.css`, same test). A new control whose state is only a fill or a colour needs the same.
-- **What floats over the page** (a tooltip, a menu) is light: the panel's colour with the page showing through a little,
-  blurred and evened out, a thin edge and the theme's large shadow, the same in the classic console (`float-surface` in
-  `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind
+  button that is not plain text has a border, as have a menu, a tooltip and the box of a chart's day, a bar is a frame
+  filled as far as its share goes, a share's ring a thin circle that is thick that far, and a chart's second line is
+  dashed, with its mark in the legend, while the grid is faint and solid (`packages/ui/src/styles.css`, same test). A
+  new control whose state is only a fill or a colour needs the same. The browser leaves the colours of an SVG drawing
+  alone: they are the console's own light or dark, which may be the opposite of the contrast theme's, so a drawing that
+  says something takes the theme's (`CanvasText`, `Canvas`), and every icon the colour of the words beside it, whatever colour
+  a component or a page gives it. A state is in a word or a shape as well as in a colour.
+- **A trend's marks** (`SeriesMark` in `chart.tsx`, the same in the legend and in a day's box) say which series of the chart
+  a name or a figure is, by its shape as well as its colour, printed too: a filled block for the area, a line as thick as
+  the chart's for the line. A figure the chart does not draw has none, only the room of one: all start on one line. A
+  mark stands with the first line of its name, and the legend has the card's whole width under the title
+  (`e2e/console-next-trend.spec.js`).
+- **What floats over the page** (a tooltip, a menu, the box of a chart's day) is light: the panel's colour with the page
+  showing through a little, blurred and evened out, a thin edge and the theme's large shadow, the same in the classic
+  console (`float-surface` in `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind
   it, by the tokens' test and on the screen (`e2e/console-next-float.spec.js`). It is solid where the browser cannot
   blur and where the person asks for less transparency, more contrast or a contrast theme.
 - **A finger's 44 px** (`targetTouch` in the tokens; `pointer: coarse` only, nothing changes with a mouse; the same at
   every text size, a finger does not grow with it, and never less than the control itself; on the sign-in pages it grows
   as on the classic ones): a button with
   words, a field, a menu's entry, a tab and a row of choice are that tall (the sign-in's «Later» only answers over that
-  much: it is drawn as tall as the classic console's); an icon keeps its look and answers over
-  44 × 44 px round its middle (`touch-icon`), so its neighbours leave it that room, and so does what folds a part away
-  and stands alone («Advanced settings»); a tick box, a radio or a switch answers over
+  much: it is drawn as tall as the classic console's); an icon, and the button inside a field («Show»), keep their look and
+  answer over 44 × 44 px round their middle (`touch-icon`), so their neighbours leave them that room, and so does what folds
+  a part away and stands alone («Advanced settings»); a tick box, a radio or a switch answers over
   its whole row (`touch-option` on the row that holds it and its label). `e2e/console-next-touch.spec.js` counts the
   pixels of each control and sees that no two areas meet.
 - **Light, dark and the system's choice,** chosen by each person.
@@ -397,9 +406,12 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   folded, and how wide it is, stay in the browser's storage (`packages/ui/src/lib/menu-width.ts`), one choice for both
   consoles.
 - `sidebar.tsx`: the menu's edge (`SidebarEdge`, in place of `SidebarRail`) is pulled, or moved with the arrow keys, from
-  12.5 to 20rem; well under the smallest it folds to a rail of icons, as `SidebarFold`, the button beside Help, does
+  13.125 to 20rem; well under the smallest it folds to a rail of icons, as `SidebarFold`, the button beside Help, does
   without any pulling. On the rail the rows keep their height and their name (for screen readers, and in a tooltip beside
-  the icon), a group's name is a line, a counter stands at its icon's corner. As the classic console's (`lib/side.js`).
+  the icon), a group's name is a line, a counter stands at its icon's corner. From one form to the other Help and the
+  account's card go straight to their new places (`packages/ui/src/lib/menu-foot.ts`); beside a page that has moved the
+  menu keeps its foot where it is in the window and its top goes (`moving-menu.ts`); and the second press of a double
+  click goes nowhere (`only-once.ts`). As the classic console's (`lib/side.js`, `lib/menu.js`).
 - `sidebar.tsx`: its widths are tokens; the phone drawer is at most 85 % of the screen wide
   (`min(var(--sidebar-width-mobile), 85vw)`), so it can be closed by tapping beside it at 130 % text on a 320 px
   phone.

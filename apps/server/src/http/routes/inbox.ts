@@ -11,7 +11,6 @@
  * Visitors never see an API key's label (see operatorName).
  */
 import type { Context, Hono } from "hono";
-import { streamSSE } from "hono/streaming";
 import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest, TeamEvent, TransferInput, type Conversation, type ConversationEvent } from "@m-ai-a/protocol";
 import { z } from "zod";
 import { can, type Actor } from "../../auth/permissions.js";
@@ -31,6 +30,7 @@ import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/error
 import { streamIds } from "../../lib/streamIds.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { eventStream } from "../eventStream.js";
 import { streamAccess, writeGate } from "../streamAccess.js";
 
 const COUNT = "(SELECT count(*) FROM messages m WHERE m.conversation_id = conversations.id) AS message_count, " +
@@ -205,7 +205,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         const late = lateEvents();
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
-        return streamSSE(c, async (stream) => {
+        return eventStream(c, FOLLOW_MAX_MS, async (stream) => {
           let wake: (() => void) | null = null;
           let dirty = false;
           const unsubscribe = s.bus.onConversation(conv.id, () => {
@@ -304,7 +304,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           WHERE m.conversation_id = ${conv.id} AND m.role = 'assistant'
             AND (a.author_id = ${actor.id} OR (a.message_id IS NULL AND m.author_name = ${name})) LIMIT 1`).length > 0;
         const row = await takeOver(tx, actor, conv, name, body.force);
-        // A new person on the conversation says hello as themselves (never under the team's name: "I'm Support team"
+        // A new person on the conversation says hello as themselves (never under the team's name: "I'm Operator"
         // says nothing); taking it over again changes nothing for the visitor. A person on a channel reads the channel's
         // own line instead, which goes out only with a reply when their reply window is closed: no second hello.
         const text = fresh && own && !known && !threadOfSubject(conv.subject_id) ? await greetingFor(tx, row, name) : null;

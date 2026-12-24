@@ -29,8 +29,8 @@
 /* What a finger presses answers over --target-touch or more (44 px at 100 % text), and never where a neighbour does
    (e2e touch check). A control with words, a field, a row and a segment are that tall on a touch screen (min-h).
    touch-target: a button also answers just outside its box, by half of gap-1: the smallest gap between two controls.
-   touch-icon, with it: a small one without words keeps its look and answers over the whole size, centred on it, so its
-   neighbours keep that much room. Both need a positioned box (relative) and look the same. */
+   touch-icon, with it: a small one, an icon or the button inside a field, keeps its look and answers over the whole size,
+   centred on it, so its neighbours keep that much room. Both need a positioned box (relative) and look the same. */
 @utility touch-target {
   @media (pointer: coarse) {
     &::after {
@@ -162,7 +162,9 @@
 /* menu-column: the side menu's column, as tall as the page (sidebar.tsx). In it the menu is at least as tall as the window
    with the frame's band in sight (--cf-top, frame.css), or as the column, and its foot is never higher than the window's
    bottom. One taller than the window (data-moves) is never lower than with its top at the window's either, and goes from
-   one edge to the other with the page. --menu-h its height, --menu-at where it rests in the column: lib/moving-menu.ts.
+   one edge to the other with the page. --menu-h its height, --menu-at where it rests in the column; as it folds, opens or
+   gets another width (data-turns), --menu-top is where its top is in the window, however the browser moves the page:
+   lib/moving-menu.ts.
    The place kept above it adds nothing to the column's height, so to the page's. As the classic console's .side-col
    (look.css). */
 @utility menu-column {
@@ -181,6 +183,10 @@
   }
   &[data-moves] > [data-sidebar="sidebar"] {
     bottom: calc(100svh - var(--menu-h));
+  }
+  &[data-turns] > [data-sidebar="sidebar"] {
+    top: var(--menu-top);
+    bottom: calc(100svh - var(--menu-top) - var(--menu-h));
   }
 }
 
@@ -251,7 +257,9 @@
       background: ButtonBorder;
     }
     &:is(:hover, :has(:focus-visible))::before,
-    [data-pulling] &::before {
+    &:is(:hover, :has(:focus-visible)) > [role="separator"]::before,
+    [data-pulling] &::before,
+    [data-pulling] & > [role="separator"]::before {
       background: Highlight;
     }
   }
@@ -290,6 +298,15 @@
     /* An address or a file's name longer than its line goes on under it: never past the edge of a card or of the page.
        Every other word stays whole (wrap-anywhere also lets a box be narrower than its words: only where asked for). */
     overflow-wrap: break-word;
+  }
+  /* The browser leaves a drawing's colours alone in a Windows contrast theme: the console's own light or dark ones, which
+     may be the opposite of the theme's. An icon takes the colour of the words it stands beside, in a menu, a list or a
+     button, and a chart's drawing that of its card's words. Important, and here: a layer's important rule wins over those
+     of the layers after it and over every rule outside, so no component's or page's colour for them is left. */
+  @media (forced-colors: active) {
+    svg {
+      color: inherit !important;
+    }
   }
 }
 
@@ -401,6 +418,7 @@
     }
   }
   :is([data-slot="toggle"], [data-slot="toggle-group-item"])[data-state="on"],
+  [data-slot="input-group-button"][aria-pressed="true"],
   [data-slot="tabs-trigger"][data-state="active"],
   [data-sidebar][data-active="true"] {
     /* Without this the browser paints the words on a plate of its own, over the fill. */
@@ -424,10 +442,32 @@
   [data-slot="radio-group-indicator"] svg {
     fill: currentColor;
   }
-  /* A trend's two series are told apart by their colours only: there the second line is dashed, and so is its mark in
-     the legend. */
-  [data-slot="trend-chart"] svg {
-    color: CanvasText;
+  /* The dot before a status label's words is a fill, and so are the one on a person's picture and the line between a
+     menu's groups. */
+  [data-slot="badge"] > span[aria-hidden="true"]:empty,
+  [data-slot="state-dot"],
+  [data-slot="dropdown-menu-separator"],
+  [data-slot="separator"],
+  [data-sidebar="separator"] {
+    background-color: CanvasText;
+  }
+  /* A chart's words are drawn too, and so is the ground inside its hollow points. */
+  :is([data-slot="trend-chart"], [data-slot="sparkline"]) {
+    text {
+      fill: currentColor;
+    }
+    .fill-card {
+      fill: Canvas;
+    }
+  }
+  /* A trend's two lines are told apart by their colours: there the second is dashed, and so is its mark in the legend and
+     in a day's box. Nothing else is: the grid is faint, and it and the marked day's line are solid. */
+  [data-slot="trend-chart"] line {
+    stroke: CanvasText;
+    stroke-dasharray: none;
+  }
+  .stroke-chart-grid {
+    stroke-opacity: 0.25;
   }
   .stroke-chart-1,
   .stroke-chart-2 {
@@ -436,12 +476,26 @@
   path.stroke-chart-2 {
     stroke-dasharray: 6 7;
   }
+  /* The dots of a period of one day: the second is hollow, its edge as thick as a point's (1 px without a width). */
+  .fill-chart-1 {
+    fill: CanvasText;
+  }
+  .fill-chart-2 {
+    fill: Canvas;
+    stroke: CanvasText;
+    stroke-width: 2;
+  }
   .bg-chart-1 {
     background-color: CanvasText;
   }
   .bg-chart-2 {
     forced-color-adjust: none;
     background: linear-gradient(90deg, CanvasText 37.5%, transparent 0 62.5%, CanvasText 0);
+  }
+  /* A share's ring is a thin circle, thick as far as the share goes. */
+  .stroke-track {
+    stroke: CanvasText;
+    stroke-width: 2;
   }
   /* A bar is an empty frame, solid as far as its share goes. */
   .bg-track:has(> .w-\(--bar\)) {
@@ -450,19 +504,13 @@
   .w-\(--bar\) {
     background-color: CanvasText;
   }
-  /* A tooltip and the box of a chart's day lie over the page: an edge sets them off. The tooltip's arrow is a square on
-     its corner: only the half that points out shows, with its own edge. */
+  /* A menu, a tooltip and the box of a chart's day lie over the page: an edge sets them off, and their ground is the
+     page's own, solid, whatever their surface is elsewhere: what is under them never shows through their words. */
+  [data-slot^="dropdown-menu-"][data-slot$="-content"],
   [data-slot="tooltip-content"],
-  [data-slot="trend-chart"] div[aria-hidden="true"] {
+  [data-slot="trend-tip"] {
     border: var(--control-border) solid CanvasText;
-  }
-  [data-slot="tooltip-content"] > span > svg {
-    border: solid CanvasText;
-    border-width: 0 var(--control-border) var(--control-border) 0;
-    border-radius: 0;
-    background: Canvas;
-    fill: Canvas;
-    clip-path: polygon(100% 15%, 100% 100%, 15% 100%);
+    background-color: Canvas;
   }
 }
 /* Inside menus and lists that clip their overflow (a contrast theme outlines the side menu's entries too, and an item

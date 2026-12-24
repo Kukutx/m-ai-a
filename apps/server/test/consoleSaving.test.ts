@@ -6,7 +6,7 @@
  * while a save runs stays unsaved, and leaving during a save waits for it and sends nothing twice. Runs on happy-dom, in
  * English.
  */
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 let ui: any;
 let saving: any;
@@ -676,6 +676,102 @@ describe("toast", () => {
     expect(close.getAttribute("aria-label")).toBe("Close");
     close.click();
     expect(saving.toastText()).toBe("");
+  });
+
+  describe("one that says how something went, which the person no longer waited for", () => {
+    const press = (what: string) => (document.querySelector(what) as HTMLButtonElement).click();
+    /** The page in front, or behind another tab. */
+    const inFront = (yes: boolean) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => !yes });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    beforeEach(() => {
+      // Nothing left of the test before.
+      if (saving.toastText()) press(".toast-close");
+      expect(saving.toastText()).toBe("");
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(document, "hidden");
+      vi.useRealTimers();
+    });
+
+    it("«closed»: stays until it is closed, also with the page left or a form changed; another message only borrows its place", () => {
+      saving.toast("2 of 3 files read", { until: "closed" });
+      vi.advanceTimersByTime(60_000);
+      saving.leaveToast();
+      for (const event of ["mouseenter", "mouseleave", "focusout"]) document.querySelector(".toast-host")!.dispatchEvent(new Event(event));
+      vi.advanceTimersByTime(60_000);
+      expect(saving.toastText()).toBe("2 of 3 files read");
+      saving.toast("Saved");
+      expect(saving.toastText()).toBe("Saved");
+      vi.advanceTimersByTime(5_000);
+      expect(saving.toastText()).toBe("2 of 3 files read");
+      press(".toast-close");
+      expect(saving.toastText()).toBe("");
+    });
+
+    it("«closed»: two of them are both read, the last one first", () => {
+      saving.toast("First upload", { until: "closed" });
+      saving.toast("Second upload", { until: "closed" });
+      expect(saving.toastText()).toBe("Second upload");
+      press(".toast-close");
+      expect(saving.toastText()).toBe("First upload");
+      press(".toast-close");
+      expect(saving.toastText()).toBe("");
+    });
+
+    it("«closed»: never keeps an alert waiting, whichever came first", () => {
+      const gone: string[] = [];
+      saving.toast("2 of 3 files read", { until: "closed" });
+      saving.toast("A new request", { onGone: () => gone.push("first") });
+      expect(saving.toastText()).toBe("A new request");
+      vi.advanceTimersByTime(5_000);
+      expect([saving.toastText(), gone]).toEqual(["2 of 3 files read", ["first"]]);
+      press(".toast-close");
+      saving.toast("Another request", { onGone: () => gone.push("second") });
+      saving.toast("Upload failed", { until: "closed" });
+      expect(saving.toastText()).toBe("Another request");
+      vi.advanceTimersByTime(5_000);
+      expect([saving.toastText(), gone]).toEqual(["Upload failed", ["first", "second"]]);
+      press(".toast-close");
+      // An alert that waits already behind another message goes before it too.
+      saving.toast("Saved");
+      saving.toast("A third request", { onGone: () => gone.push("third") });
+      saving.toast("Upload failed", { until: "closed" });
+      vi.advanceTimersByTime(5_000);
+      expect(saving.toastText()).toBe("A third request");
+      vi.advanceTimersByTime(5_000);
+      expect([saving.toastText(), gone.length]).toEqual(["Upload failed", 3]);
+      press(".toast-close");
+      expect(saving.toastText()).toBe("");
+    });
+
+    it("goes with the person: nothing of it is left for who signs in next", async () => {
+      const { forgetKept } = await import("../static/admin/lib/session.js");
+      saving.toast("First upload", { until: "closed" });
+      saving.toast("Second upload", { until: "closed" });
+      forgetKept();
+      expect(saving.toastText()).toBe("");
+      saving.toast("Saved");
+      vi.advanceTimersByTime(5_000);
+      expect(saving.toastText()).toBe("");
+    });
+
+    it("«seen»: its time starts with the page in front, and starts again when the page comes back", () => {
+      inFront(false);
+      saving.toast("3 of 3 files read", { until: "seen" });
+      vi.advanceTimersByTime(60_000);
+      expect(saving.toastText()).toBe("3 of 3 files read");
+      inFront(true);
+      vi.advanceTimersByTime(3_000);
+      inFront(false);
+      vi.advanceTimersByTime(60_000);
+      expect(saving.toastText()).toBe("3 of 3 files read");
+      inFront(true);
+      vi.advanceTimersByTime(5_000);
+      expect(saving.toastText()).toBe("");
+    });
   });
 
   it("a warning is marked as one", () => {

@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
+import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, KNOWLEDGE_UPLOAD_MAX_BYTES, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
 import { statementStopped } from "../db/pool.js";
 import { auditTrail } from "../lib/audit.js";
 import { metrics } from "../lib/metrics.js";
@@ -12,6 +12,7 @@ import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
 import type { AppEnv, Services } from "./env.js";
 import { signedInBodyLimit } from "./bodyLimits.js";
+import { headRequests } from "./headRequests.js";
 import { adminAuth, DATABASE_BUSY_RETRY_SECONDS, databaseRoom, publicCors, requestContext, sessionAuth, visitorNoStore, WidgetCache } from "./middleware.js";
 import { siteScope } from "./siteScope.js";
 import { adminRoutes } from "./routes/admin.js";
@@ -258,13 +259,15 @@ export function createApp(s: Services): Hono<AppEnv> {
   }
   // A visitor's sessions and conversations: no answer is stored on the way, errors before authentication included.
   for (const p of ["/v1/sessions/*", ...VISITOR_SESSION_PATHS]) app.use(p, visitorNoStore());
+  app.use("*", headRequests());
   // Bound request bodies before anything parses them. The routes behind sign-in with large limits (the admin API, a
   // visitor's attachments) read no byte of a body before the caller is signed in (signedInBodyLimit): a body that
   // declares more than its route takes is refused from its header, and one sent without a length is read only after
   // sign-in, within the same limit.
   // File uploads get a larger limit; everything else in the admin API stays small.
   const adminLimit = signedInBodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
-  const uploadLimit = signedInBodyLimit({ maxSize: 100 * 1024 * 1024, onError: tooLarge });
+  // With the form's few bytes around the files.
+  const uploadLimit = signedInBodyLimit({ maxSize: KNOWLEDGE_UPLOAD_MAX_BYTES + 64 * 1024, onError: tooLarge });
   // A file of verified answers: its own limit, with the form's few bytes around it, refused with the file's code.
   const answersFileLimit = signedInBodyLimit({
     maxSize: ANSWERS_FILE_MAX_BYTES + 64 * 1024,

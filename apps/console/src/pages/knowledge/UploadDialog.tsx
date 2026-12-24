@@ -4,7 +4,7 @@
  */
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { FileUploadResult, KnowledgeSource } from "@m-ai-a/protocol";
+import { KNOWLEDGE_FILE_MAX_BYTES, KNOWLEDGE_UPLOAD_MAX_BYTES, KNOWLEDGE_UPLOAD_MAX_FILES, type FileUploadResult, type KnowledgeSource } from "@m-ai-a/protocol";
 import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
@@ -19,7 +19,7 @@ import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../../shell/form";
 import { LongText } from "../../shell/LongText";
 import { isOne } from "../../words";
-import { uploadProblem } from "./sourceWords";
+import { filesProblem, uploadProblem } from "./sourceWords";
 
 const ACCEPT = ".pdf,.docx,.md,.markdown,.txt,.html,.htm,.csv,.json";
 
@@ -29,7 +29,7 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
   const queryClient = useQueryClient();
   const bytes = formats(lang).bytes;
   const [files, setFiles] = React.useState<File[]>([]);
-  /** Upload pressed with no file chosen (counted): said on the field, which then takes focus (GOV.UK: no disabled button). */
+  /** Upload pressed with no file chosen, or with files it does not send (counted): said on the field, which then takes focus (GOV.UK: no disabled button). */
   const [missing, setMissing] = React.useState(0);
   React.useEffect(() => {
     if (missing) document.getElementById("upload-files")?.focus();
@@ -47,6 +47,8 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
     onClose();
   };
   const n = files.length;
+  /** Too many or too large: said as soon as they are chosen, before anything is sent. */
+  const wrong = filesProblem(t, files, bytes);
 
   return (
     <Dialog open onOpenChange={(o) => o || upload.isPending || finish()}>
@@ -64,14 +66,14 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
           onSubmit={(e) => {
             e.preventDefault();
             if (upload.isPending) return;
-            if (!n) {
+            if (!n || wrong) {
               setMissing((m) => m + 1);
               return;
             }
             upload.mutate(files);
           }}
         >
-          <FormField id="upload-files" label={t("Files")} error={missing ? t("Choose one or more files.") : undefined} hint={t("PDF, Word, Markdown, HTML, text, CSV or JSON, up to 20 MB each.")} more={t("Word files as .docx. A scanned PDF needs text recognition (OCR) first.")}>
+          <FormField id="upload-files" label={t("Files")} error={wrong ?? (missing ? t("Choose one or more files.") : undefined)} hint={t("PDF, Word, Markdown, HTML, text, CSV or JSON: at most {0} files and {1} at a time, up to {2} each.", KNOWLEDGE_UPLOAD_MAX_FILES, bytes(KNOWLEDGE_UPLOAD_MAX_BYTES), bytes(KNOWLEDGE_FILE_MAX_BYTES))} more={t("Word files as .docx. A scanned PDF needs text recognition (OCR) first.")}>
             {(p) => (
               <Input
                 {...p}

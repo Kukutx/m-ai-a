@@ -29,6 +29,7 @@ import { ErrorNotice, LoadError } from "../shell/ErrorNotice";
 import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
 import { LongText } from "../shell/LongText";
+import { useUnsavedGuard } from "../shell/unsaved";
 import { CodeInput, showProblem, useCodeCall } from "./codeStep";
 import { type Customer, SUSPENSION_REASON, StatusBadge } from "./health";
 import { usePlatformCan } from "./platformSession";
@@ -232,6 +233,7 @@ function StepFrame({
   pending,
   destructive,
   confirms,
+  typed = false,
   children,
   onSubmit,
 }: {
@@ -245,12 +247,16 @@ function StepFrame({
   destructive?: boolean;
   /** Asks a yes, with a code at most: a card in the middle of a phone, where a form takes the whole screen. */
   confirms?: boolean;
+  /** Holds something the person typed (a reason, a ticket): every way out but the step itself asks first. */
+  typed?: boolean;
   children: React.ReactNode;
   onSubmit: () => void;
 }) {
   const { t } = useI18n();
+  const guard = useUnsavedGuard(typed);
+  // While it is being sent the window stays: closed, the step would be made all the same, and nobody told how it went.
   return (
-    <Dialog open onOpenChange={(o) => o || onClose()}>
+    <Dialog open onOpenChange={(o) => o || pending || guard.leave(onClose)}>
       <DialogContent size={confirms ? "default" : "reader"} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
@@ -269,7 +275,7 @@ function StepFrame({
           {children}
         </form>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" disabled={pending} onClick={() => guard.leave(onClose)}>
             {t("Cancel")}
           </Button>
           <Button wrap type="submit" form={id} variant={destructive ? "destructive" : "default"} disabled={!ready || pending}>
@@ -278,6 +284,7 @@ function StepFrame({
           </Button>
         </DialogFooter>
       </DialogContent>
+      {guard.prompt}
     </Dialog>
   );
 }
@@ -321,6 +328,7 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
       description={t("Its sites stop answering at once, answers in progress end, its people cannot sign in and its keys stop working. Its data is kept, and you can reactivate it at any time.")}
       onClose={onClose}
       submit={t("Suspend")}
+      typed={text.trim() !== ""}
       ready={save.complete}
       pending={save.isPending}
       onSubmit={() => save.submit()}
@@ -381,6 +389,7 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
       description={t("The customer and everything it owns are deleted for good after at least 7 days. Until then you can cancel it, and the customer stays suspended. Its owners are told by e-mail.")}
       onClose={onClose}
       submit={t("Schedule deletion")}
+      typed={reason.trim() !== ""}
       ready={ready}
       pending={save.isPending}
       destructive
@@ -463,6 +472,7 @@ export function CeilingDialog({ customer: c, onClose }: { customer: Customer; on
       submit={t("Save")}
       ready={ready}
       pending={save.isPending}
+      typed={limited && value !== "" && tokens !== c.dailyTokenCeiling}
       onSubmit={() => save.mutate()}
     >
       <RadioGroup value={limited ? "on" : "off"} onValueChange={(v) => setLimited(v === "on")} aria-label={t("Daily ceiling for the whole organisation")}>
@@ -609,6 +619,7 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
       description={t("The link goes by e-mail only, never to you. Every owner is told at once and can cancel it until it is sent.")}
       onClose={onClose}
       submit={t("Start the recovery")}
+      typed={[email, reason, ticket, written].some((v) => v.trim() !== "")}
       ready={ready}
       pending={save.isPending}
       onSubmit={() => save.submit()}

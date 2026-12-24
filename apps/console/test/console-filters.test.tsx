@@ -48,6 +48,35 @@ function show(ui: React.ReactNode, path: string, lang: Lang = "en") {
   );
 }
 
+describe("Conversations: every one loaded was deleted, with more to load", () => {
+  const next = (answer: () => Promise<unknown>) =>
+    api.mockImplementation((path: unknown) => {
+      if (path === "/v1/admin/widgets" || path === "/v1/admin/assistants") return Promise.resolve([]);
+      if (typeof path !== "string" || !path.startsWith("/v1/admin/conversations")) return Promise.resolve({});
+      // The pages kept once their rows left (forgetConversation) are as this first one.
+      return path.includes("cursor=") ? answer() : Promise.resolve({ items: [], nextCursor: "2.conv_b" });
+    });
+  const asked = () => api.mock.calls.filter(([path]) => String(path).includes("cursor=")).map(([path]) => new URLSearchParams(String(path).split("?")[1]).get("cursor"));
+
+  it("reads the next page at once", async () => {
+    next(() => Promise.resolve({ items: [{ id: "conv_c", title: "Opening hours", widgetId: "w1", subjectId: "anon:x", subjectKind: "anonymous", messageCount: 2, mode: "assistant", handoffRequestedAt: null, handoffEnded: null, updatedAt: "2026-12-01T10:00:00Z" }], nextCursor: null }));
+    show(<ConversationsPage />, "/console/conversations");
+    expect(await screen.findAllByText("Opening hours")).not.toHaveLength(0);
+    expect(asked()).toEqual(["2.conv_b"]);
+    expect(screen.queryByText("No conversations yet.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("says when it cannot, asks no more by itself, and does not say there are none", async () => {
+    next(() => Promise.reject(new Error("down")));
+    show(<ConversationsPage />, "/console/conversations");
+    await screen.findByRole("button", { name: "Load more" });
+    await act(() => new Promise((ok) => setTimeout(ok, 50)));
+    expect(asked()).toHaveLength(1);
+    expect(screen.queryByText("No conversations yet.")).toBeNull();
+  });
+});
+
 describe("Conversations: the folded filters", () => {
   beforeEach(() => {
     api.mockImplementation((path: unknown) => {
@@ -267,17 +296,18 @@ describe("readiness: the confirmation's title", () => {
   });
 });
 
-describe("readiness: the titles and the model's alias", () => {
+describe("readiness: the titles and the model type", () => {
   const words = { t: (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i) => String(a[Number(i)])), plural: () => "", lang: "en" } as never;
   it("names each check so it reads right beside «To do» and «Done»", () => {
     expect(CHECK_TITLES.model).toBe("AI model");
     expect(CHECK_TITLES.quality_tests).toBe("Quality tests");
     expect(CHECK_TITLES.security_contact).toBe("Security contact");
   });
-  it("names the alias only when it is not the one every assistant starts with", () => {
+  it("names the type only when it is not the one every assistant starts with, by the name people see", () => {
     const quotes = (alias: string) => describeItem(words, null, { id: "model", reason: "quotes_only", state: "todo", params: { alias } });
     expect(quotes("standard")).toMatch(/^No AI model answers: /);
-    expect(quotes("support")).toMatch(/^No AI model answers the alias "support": /);
+    expect(quotes("support")).toMatch(/^No AI model answers for the type "support": /);
+    expect(quotes("fast")).toMatch(/^No AI model answers for the type "Fast": /);
   });
 });
 

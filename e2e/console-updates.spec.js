@@ -109,7 +109,7 @@ test("Settings, Updates: the nightly update is off, says what it needs, and keep
   await card.getByRole("button", { name: "Salva" }).click();
   await expect(card.getByRole("status").filter({ hasText: /^Salvato alle / })).toBeVisible();
   // No update script has asked this test server: nothing would be updated, and the card says so.
-  await expect(card).toContainText("Lo script di aggiornamento del server non ha ancora chiesto nulla");
+  await expect(card).toContainText("L'aggiornamento automatico non è ancora attivo sul server");
   await page.reload();
   await expect(card.getByRole("checkbox", { name: "Aggiorna automaticamente di notte" })).toBeChecked();
   await expect(card.locator("select[name=nightFrom]")).toHaveValue("01:00");

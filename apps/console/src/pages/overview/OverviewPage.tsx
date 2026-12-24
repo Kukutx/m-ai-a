@@ -28,7 +28,7 @@ import { PageHeading } from "../../shell/PageHeading";
 import { PeriodRow } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
 import { DataTable } from "../../shell/DataTable";
-import { calendarDay, channelOffText, isOne, pauseText, sentences } from "../../words";
+import { calendarDay, channelOffText, isOne, modelTypeName, pauseText, sentences } from "../../words";
 import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
 import { alertText } from "./alertText";
@@ -46,14 +46,18 @@ export function OverviewPage() {
   const days: Period = useSearch({ strict: false }).days ?? OVERVIEW_PERIOD;
   const navigate = useNavigate();
   const key = useQueryKey();
-  const { can } = useSession();
+  const { state, can } = useSession();
   const config = can("config:read");
+  const signedIn = state.status === "signed-in" && !state.expired;
 
   // Another period keeps the figures shown until its own arrive, so the page does not jump.
   const overview = useQuery({
     queryKey: key("overview", days),
     queryFn: ({ signal }) => withZone((tz) => api<Overview>(`/v1/admin/overview?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
     placeholderData: keepPreviousData,
+    // Who waits for a person changes by itself: read again each minute while in view, and when the tab is looked at again.
+    refetchInterval: signedIn && 60_000,
+    refetchOnWindowFocus: signedIn,
   });
   const capacity = useQuery({
     queryKey: key("capacity", days),
@@ -74,7 +78,7 @@ export function OverviewPage() {
       <div className="flex flex-col gap-8">
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />
 
-        {overview.isError ? (
+        {overview.isError && !overview.data ? (
           <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
         ) : overview.isPending || setup.waiting ? (
           <Loading />
@@ -339,7 +343,7 @@ function Trend({ daily, f }: { daily: Overview["daily"]; f: Formats }) {
           {t("Conversations per day")}
         </CardTitle>
         {/* Under the name where they have no room side by side. */}
-        <CardAction className="@max-3xs/card-header:col-span-full @max-3xs/card-header:row-span-1 @max-3xs/card-header:row-start-auto @max-3xs/card-header:justify-self-start">
+        <CardAction className="row-span-1 @max-3xs/card-header:col-span-full @max-3xs/card-header:row-start-auto @max-3xs/card-header:justify-self-start">
           <Badge variant="neutral">{t("Last {0} days", daily.length)}</Badge>
         </CardAction>
         {total ? <TrendLegend series={series} className="@max-3xs/card-header:col-span-full" /> : null}
@@ -591,7 +595,7 @@ function ModelAliases() {
               head: t("Type"),
               cell: (m) => (
                 <span>
-                  <code className="font-mono text-sm">{m.alias}</code>
+                  {ALIASES[m.alias] ? <span className="font-medium">{modelTypeName(t, m.alias)}</span> : <code className="font-mono text-sm">{m.alias}</code>}
                   {ALIASES[m.alias] ? <span className="text-sm text-muted-foreground"> {t(ALIASES[m.alias]!)}</span> : null}
                 </span>
               ),
@@ -602,10 +606,10 @@ function ModelAliases() {
               cell: (m) => (
                 <span className="flex flex-wrap gap-1.5">
                   {m.deployments.map((d) => (
-                    <Badge key={d.id} variant={d.available ? "success" : "neutral"} title={d.available ? t("available") : t("not configured")}>
+                    <Badge wrap key={d.id} variant={d.available ? "success" : "neutral"} title={d.available ? t("available") : undefined}>
                       {name(d)}
                       {d.vision ? t(" · sees images") : ""}
-                      <span className="sr-only">{d.available ? `, ${t("available")}` : `, ${t("not configured")}`}</span>
+                      {d.available ? <span className="sr-only">{`, ${t("available")}`}</span> : ` · ${t("not configured")}`}
                     </Badge>
                   ))}
                 </span>

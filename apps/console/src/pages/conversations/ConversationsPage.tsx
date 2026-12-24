@@ -48,29 +48,11 @@ export interface ConversationPage {
 
 type Loaded = InfiniteData<ConversationPage, string | null>;
 
-/**
- * A list without a deleted conversation. The server reads the next page on from its cursor, the last conversation of
- * the page before, which must still exist: a page that ended on the deleted one goes on from the last conversation
- * still above it. With none left above it, the cursor stays, and the list is read again (forgetConversation).
- */
-export function withoutConversation(data: Loaded, id: string): Loaded {
-  let above: string | null = null;
-  const pages = data.pages.map((p) => {
-    const items = p.items.filter((c) => c.id !== id);
-    above = items.at(-1)?.id ?? above;
-    return p.nextCursor === id && above !== null ? { ...p, items, nextCursor: above } : { ...p, items };
-  });
-  const pageParams = data.pageParams.map((at, i) => (i > 0 && at === id ? pages[i - 1]!.nextCursor : at));
-  return { pages, pageParams };
-}
-
-/**
- * A deleted conversation leaves every list kept (each filter's) at once, without reading every page again; a list
- * that could only go on from it is read again.
- */
+/** A deleted conversation leaves every list kept (each filter's) at once, without reading them again: Load more goes on from where each page ended. */
 export function forgetConversation(client: QueryClient, key: (...parts: readonly unknown[]) => readonly unknown[], id: string): void {
-  client.setQueriesData<Loaded>({ queryKey: key("conversations") }, (data) => (data?.pages ? withoutConversation(data, id) : data));
-  void client.invalidateQueries({ queryKey: key("conversations"), predicate: (q) => Boolean((q.state.data as Loaded | undefined)?.pages?.some((p) => p.nextCursor === id)) });
+  client.setQueriesData<Loaded>({ queryKey: key("conversations") }, (data) =>
+    data?.pages ? { ...data, pages: data.pages.map((p) => ({ ...p, items: p.items.filter((c) => c.id !== id) })) } : data,
+  );
 }
 
 /** The filters the server applies, by the API's names for them. */
@@ -114,6 +96,12 @@ export function ConversationsPage() {
     void navigate({ to: "/$pageId", params: { pageId: "conversations" }, search: (prev: PageSearch) => cleanSearch({ ...prev, ...change }), replace });
 
   const loaded = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
+  // Every conversation loaded was deleted while there are more: the next ones are read at once.
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, isPlaceholderData, fetchNextPage } = list;
+  const goesOn = !loaded.length && hasNextPage;
+  React.useEffect(() => {
+    if (goesOn && !isFetchingNextPage && !isFetchNextPageError && !isPlaceholderData) void fetchNextPage();
+  }, [goesOn, isFetchingNextPage, isFetchNextPageError, isPlaceholderData, fetchNextPage]);
   /** Every filter and the search, as the panel's button and the line's both say. */
   const clear = () => {
     setDays(0);
@@ -259,7 +247,7 @@ export function ConversationsPage() {
           )}
         </FilterBar>
 
-        {list.isPending ? (
+        {list.isPending || (goesOn && !isFetchNextPageError) ? (
           <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-14 w-full" />
@@ -271,7 +259,7 @@ export function ConversationsPage() {
           <>
             {shown.length ? (
               <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} fill />
-            ) : (
+            ) : goesOn ? null : (
               <Empty variant="outline">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
