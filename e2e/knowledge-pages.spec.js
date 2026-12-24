@@ -848,6 +848,18 @@ for (const [what, start, question, cites] of [
         // The first button leads to the page the answer cites.
         await details.getByRole("button", { name: /^Read the text/ }).first().click();
         await expect(page.getByRole("heading", { name: citations[0].title, level: 3 })).toBeFocused();
+        if (cites.length > 1) return;
+        // A question left without an answer: what was found, with nothing said of an answer.
+        await page.route("**/v1/admin/conversations/*/runs", async (route) => {
+          const response = await route.fetch();
+          const { items } = await response.json();
+          await route.fulfill({ response, json: { items: items.map((t) => ({ ...t, status: "failed", answerMessageId: null, sources: t.sources.map((x) => ({ ...x, cited: undefined })) })) } });
+        });
+        await page.reload();
+        await page.getByRole("button", { name: asked }).first().click();
+        await page.locator("dialog[open]").last().getByRole("button", { name: "Details" }).click();
+        await expect(details.getByRole("button", { name: /^Read the text/ }).first()).toBeVisible();
+        await expect(details.getByRole("heading", { name: /answer$/, level: 4 })).toHaveCount(0);
       },
       { url: at(start) },
     );
