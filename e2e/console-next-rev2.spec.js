@@ -1,0 +1,42 @@
+// Throw-away: "Sign in again" as somebody else with Help open (new console).
+import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
+import { preview } from "./preview.js";
+import { APP } from "./menu-place.js";
+const origin = `http://localhost:${preview.port}`;
+const owner = () => ({ authorization: `Bearer ${seed(preview.state).adminKey}` });
+test.beforeEach(() => clearSignInLimits(preview.database));
+test("sign in again as somebody else", async ({ page, request }) => {
+  allowConsoleError(page, /status of 401/);
+  const made = async (name) => {
+    const r = await request.post(`${origin}/v1/admin/keys`, { headers: owner(), data: { name } });
+    expect(r.status()).toBe(201);
+    return r.json();
+  };
+  const a = await made("Rev A");
+  const b = await made("Rev B");
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
+  await page.goto(`${origin}/console/overview`);
+  const f = await nextKeyField(page);
+  await f.fill(a.key);
+  await f.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.locator(APP.side).getByRole("button", { name: "Aiuto", exact: true }).click();
+  const q = page.locator("#help-panel").getByLabel("La tua domanda");
+  await q.fill("zqxsegreto come aggiungo un collega");
+  await q.press("Enter");
+  await expect(page.locator("#help-panel [data-turn]")).toHaveCount(1);
+  await page.waitForTimeout(500);
+  await page.route("**/help/ask", (r) => r.fulfill({ status: 401, json: { error: { code: "unauthenticated", message: "Sign in again." } } }), { times: 1 });
+  await q.fill("zqxsegreto seconda");
+  await q.press("Enter");
+  const dlg = page.getByRole("dialog", { name: "Accedi di nuovo" });
+  await expect(dlg).toBeVisible();
+  const field = dlg.locator("input").first();
+  await field.fill(b.key);
+  await field.press("Enter");
+  await expect(dlg).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  const there = (await page.content()).includes("zqxsegreto");
+  console.log("REV2 new: somebody else, text there:", there, "panel", await page.locator("#help-panel").count(), "turns", await page.locator("#help-panel [data-turn]").count());
+  expect(there).toBe(false);
+});
