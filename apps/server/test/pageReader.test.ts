@@ -118,6 +118,21 @@ describe("page reader", () => {
     expect(text).not.toContain("Fuori");
   });
 
+  it("writes a list item's paragraph on the item's line, and a lone dash elsewhere as it is", () => {
+    const { text } = extractPage(
+      `<main><h1>Domanda</h1><p>La domanda deve essere:</p><ul><li><p>presentata per ogni periodo;</p></li><li>
+        <div><p>rinnovata ogni anno;</p><p>con la ricevuta.</p></div></li><li>voce semplice</li></ul>
+        <dl><dt>Costo</dt><dd>-</dd></dl><p>Gratuito per tutti.</p></main>`,
+      `${site}/p`,
+    );
+    expect(text).toContain("La domanda deve essere:\n\n- presentata per ogni periodo;\n\n- rinnovata ogni anno;\n\ncon la ricevuta.\n\n- voce semplice");
+    expect(text).toContain("Costo\n\n-\n\nGratuito per tutti.");
+    // A paragraph after an item's own text, or after a dash the page writes, is on a line of its own as before.
+    const after = (html: string) => extractPage(html, `${site}/p`).text;
+    expect(after("<ul><li>voce<p>con una nota</p></li></ul>")).toBe("- voce\n\ncon una nota");
+    expect(after("<div>-<p>Nessun costo.</p></div>")).toBe("-\n\nNessun costo.");
+  });
+
   it("reads a page whose thousands of unclosed elements nest too deep, as the parser lays it out flat", () => {
     const lines = Array.from({ length: 5000 }, (_, i) => `<font face="Arial">riga ${i}<br>`).join("");
     const { text } = extractPage(`<html><body><main><h1>Albo</h1>${lines}</main></body></html>`, `${site}/albo`);

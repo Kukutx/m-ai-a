@@ -13,6 +13,8 @@
   Forms were left out as controls, so such a page gave no text, or only a line. A form that holds the page's content is
   now read without its fields: what people type or pick, lists, buttons, their labels and rating blocks. A search box, a
   sign-in, a contact or a feedback form is left out whole as before, also inside such a page.
+- **A list item whose text is written as a paragraph keeps its dash.** It was read as a dash alone on a line, with the
+  text below it. It is now read on the item's line, as any other item.
 
 ## Per i clienti
 
@@ -28,3 +30,5 @@
 - **Si leggono anche le pagine racchiuse in un unico modulo.** Alcuni siti mettono l'intera pagina dentro un modulo, e
   l'assistente non ne ricavava alcun testo. Ora ne legge il contenuto, senza i campi e senza quello che vi è scritto. La
   ricerca, l'accesso e i moduli di contatto o di valutazione restano esclusi, come prima.
+- **Le voci degli elenchi restano al loro posto.** Una voce scritta come paragrafo non viene più separata dal suo
+  trattino.

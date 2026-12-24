@@ -752,6 +752,8 @@ function asLink(text: string, target: LinkTarget): string {
 
 /** An empty paragraph (a stray `</p>` makes one) is no block. */
 const BLOCK_INSIDE = "p:not(:empty),div,section,article,ul,ol,li,table,tr,blockquote,dl,dt,dd,figure,main,pre,h1,h2,h3,h4,h5,h6";
+/** What a list item starts with. */
+const ITEM_MARK = "\n- ";
 /** Text of a block link (a card) that names it when it has no heading. */
 const LINK_LABEL_MAX = 100;
 
@@ -804,9 +806,10 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
     out.push(text ? `${/^\s/.test(raw) ? " " : ""}${asLink(text, target)}${/\s$/.test(raw) ? " " : ""}` : /\s/.test(raw) ? " " : "");
     return 0;
   }
-  if (tag === "li") out.push("\n- ");
+  if (tag === "li") out.push(ITEM_MARK);
   const block = /^(p|div|section|article|ul|ol|table|tr|blockquote|dl|dt|dd|figure|main)$/.test(tag);
-  if (block) out.push("\n\n");
+  // An item's text in a paragraph (<li><p>) stays on the item's line: a mark alone on a line is no list item.
+  if (block && !((tag === "p" || tag === "div") && out.afterItemMark())) out.push("\n\n");
   const cell = tag === "td" || tag === "th";
   if (cell) out.push(" | ");
   const start = out.pieces.length;
@@ -1904,6 +1907,15 @@ class Written {
 
   push(s: string): void {
     this.pieces.push(s);
+  }
+
+  /** Whether a list item's mark was written last, with nothing but spaces after it (a few pieces back at most). */
+  afterItemMark(): boolean {
+    for (let i = this.pieces.length - 1; i >= Math.max(0, this.pieces.length - 4); i--) {
+      if (this.pieces[i] === ITEM_MARK) return true;
+      if (this.pieces[i]!.trim()) return false;
+    }
+    return false;
   }
 
   /** A heading's text: `\n\n## Title\n\n`. */
