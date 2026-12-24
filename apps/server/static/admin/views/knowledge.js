@@ -1507,13 +1507,14 @@ function uploadProblem(r) {
   }
 }
 
-/** The result of a file read whose document was left out of the answers earlier: that they do not use it, and the way back. */
-function leftOutFile(s, r) {
+/** The result of a file read whose document was left out of the answers earlier: that they do not use it, and the way back (`used`: taken). */
+function leftOutFile(s, r, used) {
   const box = h("div", { "aria-live": "polite" });
   const use = safely(async () => {
     await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ documentId: r.documentId })}`);
     box.replaceChildren(h("span", { class: "badge ok", text: tx("saved") }), h("div", { class: "small", tabindex: "-1", text: tx("The answers use it again.") }));
     box.lastChild.focus();
+    used();
   });
   box.append(
     h("span", { class: "badge warn", text: tx("saved, not used") }),
@@ -1543,12 +1544,18 @@ function uploadDialog(s) {
             const read = results.filter((r) => !r.error).length;
             const left = results.length - read;
             // Read, but left out of the answers earlier: said, or «read» would seem to be enough.
-            const unused = results.filter((r) => r.leftOut).length;
-            msg.replaceChildren(
-              !left && unused
+            let unused = results.filter((r) => r.leftOut).length;
+            const allRead = () =>
+              unused
                 ? notice(plural(unused, tx("The answers do not use 1 of the files read: the list above says which."), tx("The answers do not use {0} of the files read: the list above says which.", fmtNumber(unused))), true)
-                : !left
-                ? notice(plural(read, tx("1 file read."), tx("{0} files read.", read)))
+                : notice(plural(read, tx("1 file read."), tx("{0} files read.", read)));
+            const used = () => {
+              unused--;
+              if (!left) msg.replaceChildren(allRead());
+            };
+            msg.replaceChildren(
+              !left
+                ? allRead()
                 : notice(
                     !read
                       ? tx("No file was read: the list above says why.")
@@ -1578,7 +1585,7 @@ function uploadDialog(s) {
                         r.error
                           ? h("div", { class: "bad" }, uploadProblem(r) ?? tx("This file could not be added."), uploadProblem(r) && !r.pageLimits ? null : technicalDetails(r.error))
                           : r.leftOut
-                            ? leftOutFile(s, r)
+                            ? leftOutFile(s, r, used)
                             : h("span", { class: "badge ok", text: r.changed ? tx("saved") : tx("unchanged") }),
                       ),
                       h("td", { class: "small muted", dir: "auto", "data-label": r.title ? tx("Title") : "", text: r.title ?? "" }),

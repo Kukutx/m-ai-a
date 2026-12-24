@@ -278,7 +278,8 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
     site.pages = linked(1);
     expect(await sync(second)).toMatchObject({ status: "succeeded", documentCount: 2, shorterList: null });
 
-    // Of the pages in use a site may still lose too many.
+    // Of the pages in use a site may still lose too many. (The marks of the second site would hold here too.)
+    await admin("DELETE", `/sources/${second}`, undefined, 204);
     site.pages = linked(5);
     const third = await create("Third site");
     await admin("POST", `/sources/${third}/left-out`, { documentId: (await pages(third)).find((x) => x.url.endsWith("/p5"))!.id });
