@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
+import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDateTwoLines, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -138,7 +138,7 @@ export async function conversations(main) {
       // The count alone under its column's name; in a phone's one line under the title, with its word.
       h("td", { "data-label": tx("Messages") }, h("span", { class: "cv-count", text: fmtNumber(c.messageCount) }), h("span", { class: "cv-count-words", text: plural(c.messageCount, tx("{0} message", fmtNumber(c.messageCount)), tx("{0} messages", fmtNumber(c.messageCount))) })),
       // The date may leave its time to the next line, only in a narrow card (look.css).
-      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDate(c.updatedAt).replace("\u00a0", " ") }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
+      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDateTwoLines(c.updatedAt) }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
       h(
         "td",
         { class: "row" },

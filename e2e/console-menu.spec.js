@@ -125,6 +125,8 @@ test("the Inbox's entry is as tall with a number as without, and says «99+» at
     return found;
   });
   expect(over, "text sizes (px) at which the number lies over the name").toEqual([]);
+  // A request of the page still on its way would end in the next test.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 for (const frame of [true, false]) {
@@ -208,6 +210,8 @@ test("with text of 200 % the menu, its icons and the number grow with it: no wor
     expect(seen.mark, label).toBeCloseTo(Math.max(36, 1.8 * px), 1);
     for (const part of ["icon", "number"]) expect(seen[part], `${part}, ${label}`).toBeCloseTo(1.125 * px, 1);
   }
+  // A request of the page still on its way would end in the next test.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test.describe("on a phone", () => {

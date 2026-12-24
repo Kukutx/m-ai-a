@@ -1201,8 +1201,8 @@ export async function inbox(main) {
   const pane = h("section", { class: "ib-pane", "aria-label": tx("Conversation") });
   const box = h("div", { class: `ib${openId ? " has-open" : ""}` }, rail, listPane, pane);
   // A narrower window has no room for a column of views (1.0.56): the list's title is a button with the view's name and
-  // number that opens them in a panel over the page (a popover: a click elsewhere or Escape closes it and the focus goes
-  // back to the button). A choice in it closes it at once; the switch stays under the finger. The same limit as inbox.css.
+  // number that opens them in a panel over the page (a popover: a click elsewhere closes it, and so does Escape, with the
+  // focus back on the button). A choice in it closes it at once; the switch stays under the finger. The same limit as inbox.css.
   const inPanel = matchMedia("(width<1280px),(width<75em)");
   const viewsButton = h("button", { class: "ib-views-btn", type: "button", title: tx("Inbox views"), "aria-expanded": "false" }, h("span", { class: "ib-views-name", text: view.heading ?? view.label }));
   const placeViews = () => {
