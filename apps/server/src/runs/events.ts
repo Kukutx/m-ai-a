@@ -43,8 +43,8 @@ export type SendRunEvent = <T extends RunEventType>(type: T, data: RunEventData<
 
 /**
  * A run event as it reaches a subscriber. `event` is null when it did not fit in the
- * notification (Postgres caps payloads at 8000 bytes), came from an older instance, or
- * notifications may have been missed; the subscriber then reads the table.
+ * notification (Postgres caps payloads at 8000 bytes), or notifications may have been
+ * missed; the subscriber then reads the table.
  */
 export interface RunAnnouncement {
   runId: string;
@@ -267,16 +267,14 @@ export class RunEventBus {
   }
 
   private received(payload: string): void {
-    // Instances before 1.0.41 send the bare run id.
-    if (!payload.startsWith("{")) return this.deliver({ runId: payload, seq: null, event: null });
-    let m: { i?: unknown; r?: unknown; s?: unknown; e?: unknown };
+    let m: { i?: unknown; r?: unknown; s?: unknown; e?: unknown } | null;
     try {
       m = JSON.parse(payload) as typeof m;
     } catch {
       return;
     }
     // This instance's own events were delivered when they were appended.
-    if (m.i === this.instanceId || typeof m.r !== "string") return;
+    if (typeof m?.r !== "string" || m.i === this.instanceId) return;
     this.deliver({ runId: m.r, seq: typeof m.s === "number" ? m.s : null, event: m.e && typeof m.e === "object" ? (m.e as RunEvent) : null });
   }
 

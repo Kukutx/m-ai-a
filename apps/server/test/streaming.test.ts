@@ -653,10 +653,11 @@ describe.skipIf(!DB)("streaming (postgres)", () => {
       expect(got.a.map((x) => [x.seq, x.event?.type])).toEqual([[1, "run.started"], [2, "message.delta"]]);
       expect(got.b.map((x) => [x.seq, x.event?.type ?? null])).toEqual([[1, "run.started"], [2, null]]);
       expect(got.b[0]!.event).toEqual((await B.s.bus.since(runId, 0))[0]);
-      // Older instances notify with the bare run id: a cue to read the table.
-      await A.sql`SELECT pg_notify('ga_run_events', ${runId})`;
-      await sleep(200);
-      expect(got.b.at(-1)).toEqual({ runId, seq: null, event: null });
+      // Anything else on the channel is no announcement: the one after it still arrives.
+      for (const other of [runId, "null", "{", JSON.stringify({ i: "another", r: 1 })]) await A.sql`SELECT pg_notify('ga_run_events', ${other})`;
+      await A.sql`SELECT pg_notify('ga_run_events', ${JSON.stringify({ i: "another", r: runId, s: 7, e: null })})`;
+      await sleep(300);
+      expect(got.b.slice(2)).toEqual([{ runId, seq: 7, event: null }]);
       // Another writer appends after the last event.
       expect(await B.s.bus.appendNext(runId, "run.failed", { code: "executor_lost", message: "x" })).toBe(3);
     } finally {
