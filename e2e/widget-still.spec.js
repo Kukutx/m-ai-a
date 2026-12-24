@@ -386,16 +386,20 @@ for (const [where, width, size] of [["a phone", 320, 16], ["a phone with text at
     const value = "Il lampione davanti alla scuola è spento da una settimana e la strada è buia. ".repeat(13).slice(0, 1000);
     await page.evaluate(([value]) => {
       window.say("message.started", { messageId: "msg_scripted" });
-      const labels = { text: "Descrizione dettagliata del problema da segnalare all'ufficio", where: "Via" };
-      window.say("tool.input_required", { callId: "c1", name: "report", title: "Nuova segnalazione", kind: "confirmation", input: { text: value, where: "Via Roma" }, labels, timeoutMs: 60_000 });
+      const labels = { text: "Descrizione dettagliata del problema da segnalare all'ufficio", papers: "Documentazione", where: "Via" };
+      window.say("tool.input_required", { callId: "c1", name: "report", title: "Nuova segnalazione", kind: "confirmation", input: { text: value, identificativo_della_segnalazione_precedente_collegata: "12", papers: "Una foto", where: "Via Roma" }, labels, timeoutMs: 60_000 });
     }, [value]);
     const card = panel.locator(".ga-confirm");
     await expect(card.locator("dd").first()).toHaveText(value.trim());
-    const [list, title, words] = await Promise.all([card.locator("dl"), card.locator("dt").first(), card.locator("dd").first()].map((l) => l.boundingBox()));
+    const [list, title, words, long, papers] = await Promise.all([card.locator("dl"), card.locator("dt").first(), card.locator("dd").first(), card.locator("dt").nth(1), card.locator("dt").nth(2)].map((l) => l.boundingBox()));
     expect(words.width).toBeGreaterThan(list.width / 2);
     // The title is read whole, beside its value and inside the card.
     expect(title.x + title.width).toBeLessThanOrEqual(words.x);
     expect(await card.evaluate((c) => c.scrollWidth - c.clientWidth)).toBeLessThanOrEqual(0);
+    // A title of one very long word goes on under itself, and an ordinary word is not cut.
+    expect(long.height).toBeGreaterThan(papers.height);
+    expect(long.x + long.width).toBeLessThanOrEqual(words.x);
+    if (size === 16) expect(papers.height).toBeLessThan(2 * size);
     // A short title keeps its words on one line.
     expect((await card.locator("dt").last().boundingBox()).height).toBeLessThan(2 * size);
   });

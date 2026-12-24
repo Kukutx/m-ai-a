@@ -216,7 +216,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-confirm p{margin:0 0 4px;font-size:var(--ga-fs-xs);color:var(--ga-muted)}
 .ga-confirm b{display:block;margin-bottom:6px}
 .ga-confirm b+p{margin-bottom:8px;font-size:var(--ga-fs-sm);color:inherit}
-.ga-confirm dl{margin:0 0 10px;display:grid;grid-template-columns:fit-content(40%) 1fr;gap:2px 10px;font-size:var(--ga-fs-sm)}
+.ga-confirm dl{margin:0 0 10px;display:grid;grid-template-columns:fit-content(45%) 1fr;gap:2px 10px;font-size:var(--ga-fs-sm)}
 .ga-confirm dt{color:var(--ga-muted);overflow-wrap:anywhere}
 .ga-confirm dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
 .ga-confirm-row{display:flex;gap:8px}

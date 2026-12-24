@@ -463,27 +463,28 @@ export async function analyzeTopicsJob(deps: TopicDeps, job: JobRow): Promise<vo
       .slice(0, MAX_TOPICS);
 
     // Closest existing documents for every topic; a suggested article for the ones that go worst.
-    /** The sources as they are now, how far the text of each may go, and the open ones: for every visitor, read by no assistant that keeps its data in. */
+    /** The sources as they are now, with what may leave them. */
     const readSources = async (db: Tx) => {
       const sources = await db<{ id: string; access: string[]; name: string; description: string | null; type: string }[]>`
         SELECT id, access, name, description, type FROM knowledge_sources WHERE tenant_id = ${r.tenant_id}
           ${r.assistant_id ? db`AND id = ANY(SELECT unnest(source_ids) FROM assistants WHERE id = ${r.assistant_id})` : db``}
         ORDER BY lower(name), id`;
       const readers = await db<{ source_ids: string[]; model_alias: string }[]>`SELECT source_ids, model_alias FROM assistants WHERE tenant_id = ${r.tenant_id}`;
+      /** How far the text of each may go. */
       const limits = sourceLimits(deps.models, sources.map((x) => x.id), readers);
-      return { sources, limits, open: new Set(sources.filter((x) => x.access.includes("public") && limits.get(x.id) === "external").map((x) => x.id)) };
+      /** For every visitor, and read by no assistant that keeps its data in. */
+      const open = new Set(sources.filter((x) => x.access.includes("public") && limits.get(x.id) === "external").map((x) => x.id));
+      // The reranker reads the passages found: the sources whose text it may not get are not searched.
+      const sourceIds = sources.map((x) => x.id).filter((id) => !search.reranker || !!search.searchWithin(limits.get(id)!).reranker);
+      const access = [...new Set(["public", ...sources.flatMap((x) => x.access)])];
+      // The sources the model that suggests may get.
+      const known = new Map(sources.filter((x) => deps.models.canCarry(aux, limits.get(x.id)!)).map((x) => [x.id, x]));
+      // What the organisation answers about: a topic outside it gets no article (suggested questions are not knowledge).
+      // What is written from a source that is not open stays in the console, its name and description too: they are told
+      // only for a suggestion that is kept there anyway, as one of its passages is from such a source.
+      const described = [...known.values()].filter((x) => x.type !== "suggestions");
+      return { limits, open, sourceIds, access, known, inScope: { open: described.filter((x) => open.has(x.id)), all: described } };
     };
-    const { sources, limits, open } = await readSources(sql);
-    // The reranker reads the passages found: the sources whose text it may not get are not searched.
-    const sourceIds = sources.map((x) => x.id).filter((id) => !search.reranker || !!search.searchWithin(limits.get(id)!).reranker);
-    const access = [...new Set(["public", ...sources.flatMap((x) => x.access)])];
-    // The sources the model that suggests may get.
-    const known = new Map(sources.filter((x) => deps.models.canCarry(aux, limits.get(x.id)!)).map((x) => [x.id, x]));
-    // What the organisation answers about: a topic outside it gets no article (suggested questions are not knowledge).
-    // What is written from a source that is not open stays in the console, its name and description too: they are told
-    // only for a suggestion that is kept there anyway, as one of its passages is from such a source.
-    const described = [...known.values()].filter((x) => x.type !== "suggestions");
-    const inScope = { open: described.filter((x) => open.has(x.id)), all: described };
     /** What each suggestion for the webhook was written from: its passages' sources and those its scope names. */
     const writtenFrom = new Map<QuestionTopic, string[]>();
     let suggested = 0;
@@ -491,6 +492,8 @@ export async function analyzeTopicsJob(deps: TopicDeps, job: JobRow): Promise<vo
     let asked = 0;
     for (const t of topics) {
       if (isOther(t) || !t.examples.length) continue;
+      // Read again for each topic, as the models take minutes: a source reserved meanwhile goes to them no more.
+      const { limits, open, sourceIds, access, known, inScope } = await readSources(sql);
       // The closest passages for the three most frequent questions, best first.
       const passages: Awaited<ReturnType<typeof retrieve>> = [];
       if (sourceIds.length) {
@@ -527,9 +530,11 @@ export async function analyzeTopicsJob(deps: TopicDeps, job: JobRow): Promise<vo
     // The digest is queued in the transaction of the write that completed the report: once, and not lost when queuing
     // fails (the report is then left to the next attempt).
     await sql.begin(async (tx) => {
-      // The models take minutes: a source reserved or deleted meanwhile keeps what was written from it in the console.
-      const now = writtenFrom.size ? (await readSources(tx)).open : open;
-      for (const [t, ids] of writtenFrom) if (ids.some((id) => !now.has(id))) t.suggestion!.reserved = true;
+      // A source reserved or deleted meanwhile keeps what was written from it in the console.
+      if (writtenFrom.size) {
+        const { open } = await readSources(tx);
+        for (const [t, ids] of writtenFrom) if (ids.some((id) => !open.has(id))) t.suggestion!.reserved = true;
+      }
       const [done] = await tx<ReportRow[]>`
         UPDATE topic_reports SET status = 'completed', method = ${method}, question_count = ${collected.questions.length},
           topics = ${tx.json(topics as never)}, summary = ${tx.json(summary as never)}, completed_at = now(), error = NULL

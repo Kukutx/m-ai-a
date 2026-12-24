@@ -500,6 +500,33 @@ describe.skipIf(!DB)("topics (postgres)", () => {
       }
     });
 
+    it("holds nothing of a source reserved while another topic's suggestion is written", async () => {
+      const src = await source("Accounts register", ["public"], "Forgotten password", "# Forgotten password\n\nI forgot my password, refund, Batman: placeholder.");
+      const a = await admin("POST", "/assistants", { name: "Inside", modelAlias: "private", followUps: false, queryRewrite: false, sourceIds: [] }, 201);
+      await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [...own, src] }, 200);
+      let at = -1;
+      try {
+        model.whileSuggesting = async () => {
+          model.whileSuggesting = null;
+          at = model.prompts.length;
+          await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: own }, 200);
+          await admin("PATCH", `/assistants/${a.id}`, { sourceIds: [src] }, 200);
+          await admin("PUT", `/sources/${src}/documents`, { title: "Forgotten password", content: "# Forgotten password\n\nI forgot my password, refund, Batman: cabinet 5519." }, 200);
+        };
+        await analyzed();
+        // The suggestion being written had it, those after it do not.
+        expect(model.prompts.slice(0, at).join("\n")).toContain("Accounts register");
+        const later = model.prompts.slice(at);
+        expect(later.length).toBeGreaterThan(0);
+        expect(later.join("\n")).not.toMatch(/5519|Accounts register/);
+      } finally {
+        model.whileSuggesting = null;
+        await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: own }, 200);
+        await admin("DELETE", `/assistants/${a.id}`, undefined, 204);
+        await admin("DELETE", `/sources/${src}`, undefined, 204);
+      }
+    });
+
     it("holds nothing of a source that an assistant on private reads, when an outside model writes it", async () => {
       const inside = await source("Personnel files", ["public"], "Password register", "# Password register\n\nI forgot my password: the register is in cabinet 7731.");
       // A second passage about it: one alone has no order to give, and the reranker is not asked.

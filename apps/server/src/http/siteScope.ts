@@ -2,7 +2,7 @@
  * People limited to some sites (1.0.51, `console_users.widget_scope`): every admin route that reads or changes one
  * conversation, or one site, answers 404 for a conversation or a site outside the scope, as if it did not exist; erasing a visitor and their
  * memories (`/subjects`, across every site) and the topic analyses (`/insights/topics`, of every site's questions, or of
- * an assistant's on all its sites) are refused. Lists, counts and exports filter by the scope themselves, and
+ * an assistant's on all its sites) and the provider's daily token ceiling (`/usage/ceiling`) are refused. Lists, counts and exports filter by the scope themselves, and
  * the lists quoting visitors (insights) withhold the quotes (`canReadQuotes`).
  */
 import type { MiddlewareHandler } from "hono";
