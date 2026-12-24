@@ -303,6 +303,18 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       await choose("it");
       expect((await a.sql<{ title: string }[]>`SELECT title FROM documents ORDER BY title`).map((x) => x.title)).toEqual([...demoDocs("en").filter((d) => d.slug !== "models").map((d) => d.title), "Orari"].sort());
     }, 60_000);
+
+    it("without waiting on the first screen for an embedding model that does not answer: its vectors come later", async () => {
+      a = await installed({ env: { DEFAULT_LANGUAGE: "en" } });
+      const stuck = (signal?: AbortSignal) => new Promise<number[][]>((_, refuse) => signal?.addEventListener("abort", () => refuse(signal.reason)));
+      a.s.ingest.embeddings = { id: "fake", model: "stuck", embed: (_texts, signal) => stuck(signal) };
+      const from = Date.now();
+      expect((await a.admin("PUT", "/settings/installation", { language: "it", organization: "Ente di esempio" })).status).toBe(200);
+      expect(Date.now() - from).toBeLessThan(15_000);
+      expect(await offered()).toEqual(expected("it"));
+      // Left to the backfill, which takes the passages of no model.
+      expect(await a.sql`SELECT DISTINCT embedding_model AS model FROM chunks`).toEqual([{ model: null }]);
+    }, 60_000);
   });
 
   it("removes what was shown, with its conversations and past test runs, and nothing else", async () => {

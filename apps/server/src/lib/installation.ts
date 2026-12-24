@@ -113,14 +113,21 @@ async function seedTextsIn(tx: Tx, tenantId: string, from: Language, to: Languag
 
 type Page = { doc: Parameters<typeof upsertDocument>[2]; ready: Awaited<ReturnType<typeof prepareDocument>> };
 
+/** How long the first screen waits for an embedding model: the pages it leaves without vectors get them from the backfill. */
+const VECTORS_MS = 4_000;
+
 /** The first setup's pages in a language, with their vectors. */
-const seedPages = (deps: IngestDeps, to: Language): Promise<Page[]> =>
-  Promise.all(
+function seedPages(deps: IngestDeps, to: Language): Promise<Page[]> {
+  const model = deps.embeddings;
+  const late = AbortSignal.timeout(VECTORS_MS);
+  const embeddings = model && { id: model.id, model: model.model, embed: (texts: string[]) => model.embed(texts, late) };
+  return Promise.all(
     demoDocs(to).map(async (d) => {
       const doc = { externalId: d.slug, title: d.title, url: null, content: d.content };
-      return { doc, ready: await prepareDocument(deps, doc) };
+      return { doc, ready: await prepareDocument({ log: deps.log, embeddings }, doc) };
     }),
   );
+}
 
 /**
  * The first setup's source, while it is an example (nobody wrote in it), gets its pages in `to`, so the questions its
