@@ -725,6 +725,18 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     const replies = await correctedReplies(sql, tenantId, [{ id: msg, question: ASKED, createdAt: new Date(0), assistantId }]);
     expect(replies.map((r) => r.answerId)).not.toContain(alone.id);
 
+    // A link that failed is said; saving again links it.
+    await sql`ALTER TABLE verified_answer_links RENAME TO verified_answer_links_away`;
+    let left: { id: string; origin?: unknown };
+    try {
+      left = await write({ question: "Its link failed", conversationId: conv });
+    } finally {
+      await sql`ALTER TABLE verified_answer_links_away RENAME TO verified_answer_links`;
+    }
+    expect(left.origin).toEqual({ linked: false });
+    expect((await write({ id: left.id, question: "Its link failed", conversationId: conv })).origin).toBeUndefined();
+    expect(await linksOf(left.id)).toEqual([{ message: asked!.id, question: false }]);
+
     // The reply it corrects stands for its conversation; one of another conversation does not.
     const named = await write({ question: "Named by its reply too", conversationId: conv, origin: { messageId: msg } });
     expect(await linksOf(named.id)).toEqual([{ message: msg, question: true }]);
@@ -745,6 +757,23 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     await expect.poll(async () => (await sent()).length).toBeGreaterThan(0);
     expect(JSON.stringify(await sent())).not.toContain("Quintilia");
     await admin("DELETE", `/webhooks/${hook.webhook?.id ?? hook.id}`, undefined, 204);
+  });
+
+  it("records nothing of an import that is refused or fails half-way", async () => {
+    const source = (await admin("POST", "/sources", { name: "Imports that fail", type: "answers" }, 201)).id;
+    const pairs = [{ question: "Asked by Quintilia again?", answer: "Quintilia Prova" }, { question: "Quintilia stops?", answer: "Quintilia Prova" }];
+    await admin("POST", `/sources/${source}/answers/import`, { items: [...pairs, { question: "Quintilia\u0000", answer: "x" }] }, 400);
+    await sql.unsafe(`CREATE FUNCTION stop_import() RETURNS trigger AS $$ BEGIN IF NEW.question = 'Quintilia stops?' THEN RAISE EXCEPTION 'stopped'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER stop_import BEFORE INSERT ON verified_answers FOR EACH ROW EXECUTE FUNCTION stop_import();`);
+    try {
+      await admin("POST", `/sources/${source}/answers/import`, { items: pairs }, 500);
+    } finally {
+      await sql.unsafe("DROP TRIGGER stop_import ON verified_answers; DROP FUNCTION stop_import();");
+    }
+    expect(await admin("GET", `/sources/${source}/answers`)).toEqual([]);
+    expect(await sql`SELECT 1 FROM audit_log WHERE target_id = ${source} AND action = 'answers.import'`).toHaveLength(0);
+    const [{ said }] = await sql<{ said: string }[]>`SELECT coalesce(string_agg(changes::text, ' '), '') AS said FROM audit_log`;
+    expect(said).not.toContain("Quintilia");
   });
 
   it("sends the texts as saved to the webhooks that follow the audit log", async () => {

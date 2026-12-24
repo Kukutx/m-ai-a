@@ -2412,7 +2412,7 @@ export type VerifiedAnswerInput = z.infer<typeof VerifiedAnswerInput>;
  * A verified answer as a save returns it. `origin` (1.0.55), with an `origin` sent: `linked`, whether the answer was
  * linked to it (false: the answer is saved, the link is not; saving it again with the same `origin` tries again);
  * `corrected`, for a `messageId`, whether that reply counts as corrected now, as the conversation will say (its
- * assistant reads the answer's source).
+ * assistant reads the answer's source). With `conversationId` alone it is there only as `linked: false`.
  */
 export const VerifiedAnswerSaved = VerifiedAnswer.extend({ origin: z.object({ linked: z.boolean(), corrected: z.boolean().optional() }).optional() });
 export type VerifiedAnswerSaved = z.infer<typeof VerifiedAnswerSaved>;

@@ -946,7 +946,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         () => true,
         (err) => (s.log.warn({ err }, "linking a verified answer failed"), false),
       );
-      if (!origin) return c.json(r.answer);
+      if (!origin) return c.json((linked ? r.answer : { ...r.answer, origin: { linked } }) satisfies VerifiedAnswerSaved);
       // Whether the reply now counts as corrected; the answer and its link are stored already, so a failure here leaves
       // it unsaid (the console reads it again) rather than reporting a save that went through as failed.
       const corrected = !origin.messageId
