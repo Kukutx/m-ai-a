@@ -78,6 +78,9 @@
   the answer of `PATCH /v1/admin/sources/{id}`.
 - **Knowledge: a sync asked for just as another one of the same source ends** runs a few seconds later. Before, with more
   than one server, it could end without reading anything and leave the source *queued*.
+- **Knowledge: a source is deleted at the first try also while it is being read.** The delete waits for the page being
+  written, then takes the whole source. Before, now and then it answered that the server was busy (`503`), and a second
+  try was needed.
 
 ## Per i clienti
 
@@ -126,3 +129,4 @@
 - **Base di conoscenza:** quando si corregge l'indirizzo di una fonte, o quante pagine leggere, la rilettura parte da
   sola, anche se in quel momento ne è in corso un'altra (parte appena quella finisce). Fino ad allora le risposte
   continuano a usare le pagine lette prima.
+- **Base di conoscenza:** una fonte si elimina al primo tentativo anche mentre si sta aggiornando.
