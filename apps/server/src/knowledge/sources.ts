@@ -115,16 +115,20 @@ export async function updateSourceChecked(
     const saved = await updateSource(tx, w.tenantId, id, checkedPatch(w, before, body));
     if (!saved) return null;
     if (isPushedSource(saved.type) || readSettings(saved) === readSettings(before)) return { before, source: saved, reread: null, outside: 0 };
-    const outside = saved.type === "website" && saved.url !== before.url ? await leftOutside(tx, saved) : 0;
+    const outside = saved.type === "website" && saved.url !== before.url ? await leftOutside(tx, saved, before.url) : 0;
     const reread = await queueReread(tx, saved);
     return { before, source: (await getSource(tx, w.tenantId, id)) ?? saved, reread, outside };
   });
 }
 
 /** Counts a website's documents outside the address just saved, and has the syncs ask before they remove them (ApiSyncState.outside). */
-async function leftOutside(tx: Tx, source: SourceRow): Promise<number> {
+async function leftOutside(tx: Tx, source: SourceRow, oldUrl: string | null): Promise<number> {
   const outside = outsideStart(await heldPages(tx, source.id), source.url!).length;
-  if (outside) await tx`UPDATE knowledge_sources SET sync_state = coalesce(sync_state, '{}'::jsonb) || '{"outside": true}'::jsonb WHERE id = ${source.id}`;
+  // Corrected once more before anybody confirmed: the documents are still those of the first address, unless it is that one again.
+  if (outside)
+    await tx`
+      UPDATE knowledge_sources SET sync_state = jsonb_build_object('oldUrl', ${oldUrl}::text) || CASE WHEN sync_state ? 'outside' AND sync_state->>'oldUrl' <> url THEN sync_state ELSE coalesce(sync_state, '{}'::jsonb) - 'oldUrl' END || '{"outside": true}'::jsonb
+      WHERE id = ${source.id}`;
   return outside;
 }
 

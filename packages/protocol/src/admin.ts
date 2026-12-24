@@ -2030,6 +2030,8 @@ export const ShorterList = z.object({
   titles: z.array(z.string()),
   /** `website`: how many of them are outside the start address, which a person changed; left out when none is (1.0.59). */
   outside: z.number().int().optional(),
+  /** With `outside`: the address they were read under. */
+  oldUrl: z.string().optional(),
   /**
    * What lists them: an API (`api`), a sitemap (`sitemap`), an llms.txt index (`llms_txt`) or, from 1.0.59, a website's own
    * pages (`website`); clients word the list with it.
@@ -2206,6 +2208,8 @@ export const KnowledgeSource = z.object({
   feed: SuggestionFeedSettings.nullable().optional(),
   /** `api`, `sitemap` and `website` (1.0.59) sources: the list the last sync refused, which can be accepted; null otherwise. Left out before 1.0.45. */
   shorterList: ShorterList.nullable().optional(),
+  /** The documents the last sync removed because somebody accepted its shorter list; null when nobody did (1.0.59). */
+  acceptedRemoved: z.number().int().nullable().optional(),
   /**
    * Crawled sources: why their last sync read them only in part (nothing was removed); empty when it read them in
    * full, while a sync is queued or running, after a failed sync, and once the address or page limit changes. Left
@@ -2658,6 +2662,8 @@ export const LeftOutResult = z.discriminatedUnion("kind", [
     folder: z.string().nullable(),
     /** Other sources with the same page, among those the caller may change: it was left out, or put back, there too. */
     alsoIn: z.array(z.object({ id: Id, name: z.string() })),
+    /** The other documents of this source (their `externalId`) that are the same page, its address written in another way: changed with it. */
+    alsoHere: z.array(z.string()),
   }),
   z.object({
     kind: z.literal("folder"),
@@ -5487,7 +5493,18 @@ export const RunTrace = z.object({
   usage: z.object({ inputTokens: z.number().int(), outputTokens: z.number().int() }),
   retrievalQuery: z.string().nullable(),
   /** Passages given to the model (after extra searches, the final set). */
-  sources: z.array(z.object({ index: z.number().int(), documentId: z.string(), title: z.string(), url: z.string().nullable(), snippet: z.string() })),
+  sources: z.array(z.object({
+    index: z.number().int(),
+    documentId: z.string(),
+    title: z.string(),
+    url: z.string().nullable(),
+    snippet: z.string(),
+    /**
+     * The knowledge source whose document it is, for who may read its text there (1.0.59: `GET
+     * /v1/admin/sources/{id}/documents/{docId}`); null when the document is gone since. Absent otherwise.
+     */
+    sourceId: z.string().nullable().optional(),
+  })),
   tools: z.array(z.object({
     callId: z.string(),
     name: z.string(),

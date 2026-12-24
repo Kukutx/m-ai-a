@@ -18,6 +18,7 @@ import type {
   HandoffContactLeft,
   KnowledgeDocument,
   KnowledgeSource,
+  ShorterList,
   SourceSyncError,
   Message,
   LawSources as LawSourcesValue,
@@ -60,7 +61,7 @@ import { newId } from "../lib/ids.js";
 import { eligible, nobodyInGroup } from "../inbox/eligible.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
-import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
+import { acceptedRemoved, refusedList, syncNotes } from "../knowledge/apiSyncState.js";
 import { storedSyncError, syncErrorKey } from "../knowledge/syncErrorView.js";
 import { checkedFields, forgetChecks, requestSuggestionCheck, resultFields } from "../suggestions/queue.js";
 import { liftStatementLimit, type Sql } from "./pool.js";
@@ -692,6 +693,9 @@ export const toMessage = (r: MessageRow): Message => ({
   createdAt: iso(r.created_at),
 });
 
+/** A refused list with the addresses as this caller may see them. */
+const shownList = (list: ShorterList | null, whole: boolean): ShorterList | null => (list?.oldUrl ? { ...list, oldUrl: shownAddress(list.oldUrl, whole) } : list);
+
 /** `key` reads an api source's stored headers, to say when they cannot be read. */
 /** `whole`: whether the caller may see the whole address (see sourceAddressWhole); otherwise only its origin. */
 export const toSource = (r: SourceRow, key: Buffer, whole = true): KnowledgeSource => ({
@@ -709,7 +713,8 @@ export const toSource = (r: SourceRow, key: Buffer, whole = true): KnowledgeSour
   syncIntervalHours: r.sync_interval_hours,
   config: r.type === "api" && r.config ? { ...r.config, headersUnreadable: isUnreadable(key, r.secret_headers_enc) } : null,
   feed: r.type === "suggestions" && r.config ? { ...feedSettingsOf(r)!, headersUnreadable: isUnreadable(key, r.secret_headers_enc) } : null,
-  shorterList: refusedList(r),
+  shorterList: shownList(refusedList(r), whole),
+  acceptedRemoved: acceptedRemoved(r),
   syncNotes: syncNotes(r),
   leftOutFolders: r.left_out_folders ?? [],
   leftOutPages: Number(r.left_out_count ?? 0),

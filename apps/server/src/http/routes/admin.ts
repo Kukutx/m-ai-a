@@ -72,6 +72,7 @@ import { answerLanguagesProblem } from "../../i18n/answerLanguages.js";
 import { addressLanguages, LANGUAGE_FILES, LANGUAGES } from "../../i18n/languages/index.js";
 import { getAttachmentData, attachmentResponse } from "../../attachments/attachments.js";
 import { conversationTraces } from "../../runs/trace.js";
+import { DOCUMENT_TEXT } from "./sourcePages.js";
 import {
   answerLanguagesOf,
   adminGetConversation,
@@ -115,6 +116,7 @@ import {
 } from "../../db/store.js";
 import { can, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSyncState.js";
+import { sourceOfTexts } from "../../knowledge/leftOut.js";
 import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
 import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
 import { correctedReplies, linkAnswer, replyCorrected } from "../../knowledge/answerLinks.js";
@@ -1221,7 +1223,12 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const conv = await adminGetConversation(sql, tid(c), param(c, "id"));
       if (!conv) throw notFound("conversation");
       const names = { models: s.models.forTenant(tid(c)), allowPrivate: s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS };
-      return c.json({ items: await conversationTraces(sql, tid(c), conv.id, names) });
+      const items = await conversationTraces(sql, tid(c), conv.id, names);
+      const actor = c.get("actor");
+      // The text of a document is read by its own route, with its own rules: here only who may open it is told where.
+      if (!can(actor, "config:read") || !(actor.allows?.("GET", DOCUMENT_TEXT) ?? true)) return c.json({ items });
+      const texts = await sourceOfTexts(sql, tid(c), items.flatMap((r) => r.sources.map((x) => x.documentId)), actor);
+      return c.json({ items: items.map((r) => ({ ...r, sources: r.sources.map((x) => (texts.has(x.documentId) ? { ...x, sourceId: texts.get(x.documentId)! } : x)) })) });
     });
 
   route(app, {

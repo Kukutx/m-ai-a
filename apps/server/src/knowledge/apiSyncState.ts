@@ -37,6 +37,10 @@ export interface ApiSyncState {
    * sources.ts). They are removed only once somebody accepts the list, or found again; until then this stays.
    */
   outside?: boolean;
+  /** With `outside`: the address those documents were read under. */
+  oldUrl?: string;
+  /** The last sync applied a list somebody accepted: the documents it removed. */
+  acceptedRemoved?: number;
 }
 
 /** Sources that read a list (an API's items, a sitemap's or llms.txt's pages, the pages a website leads to): the shorter-list guard protects them. */
@@ -123,6 +127,7 @@ export function syncNotes(source: Pick<SourceRow, "status" | "url" | "config" | 
 /** What the source shows of the list the last sync refused (see refusedState). */
 export function refusedList(source: Pick<SourceRow, "id" | "type" | "url" | "config" | "max_pages" | "left_out_folders" | "sync_state">): ShorterList | null {
   const refused = refusedState(source);
+  const { oldUrl } = (source.sync_state as ApiSyncState | null | undefined) ?? {};
   return (
     refused && {
       id: shorterListId(source.id, refused),
@@ -131,8 +136,14 @@ export function refusedList(source: Pick<SourceRow, "id" | "type" | "url" | "con
       held: refused.held,
       toRemove: refused.toRemove,
       titles: refused.titles,
-      ...(refused.outside ? { outside: refused.outside } : {}),
+      ...(refused.outside ? { outside: refused.outside, ...(typeof oldUrl === "string" && oldUrl !== source.url ? { oldUrl } : {}) } : {}),
       listedBy: listedBy(source)!,
     }
   );
+}
+
+/** How many documents the last sync removed because somebody accepted its shorter list; null when nobody did, and until it ends. */
+export function acceptedRemoved(source: Pick<SourceRow, "status" | "sync_state">): number | null {
+  const n = (source.sync_state as ApiSyncState | null | undefined)?.acceptedRemoved;
+  return source.status === "succeeded" && isCount(n) ? n! : null;
 }

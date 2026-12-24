@@ -224,6 +224,9 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
   /** A document sent by a program: what the answer says. */
   const push = (id: string, externalId: string, title: string, url?: string) =>
     admin("PUT", `/sources/${id}/documents`, { externalId, title, content: `${title}: un testo mandato da un programma.`, ...(url ? { url } : {}) });
+  /** An API read as a list of items. */
+  const API = { itemsPath: "items", fields: { id: "id", title: "title", body: "body", url: "url" }, pagination: { type: "none" } };
+  const item = (id: string, title: string, url: string, text = `${title}, con un testo sufficiente per essere conservato.`) => ({ id, title, body: text, url: at(url) });
   /** Waits until this many of the test's connections wait for a lock. */
   const waitingForLocks = async (n: number) => {
     for (let i = 0; i < 1000; i++) {
@@ -589,12 +592,23 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     await sync(id);
     expect(await state(id)).toEqual({ "/tari/": "page", "/tari/index.html": "page", "/Tari": "page", "/TARI": "used", "/tari?lang=en": "used", "/tari/rate": "used", "/b": "used" });
     expect(await open(id)).toEqual(["/TARI", "/b", "/tari/rate", "/tari?lang=en"].sort());
+    // One of them used again, or left out again: every document of the source that is this page.
+    const here = (r: { alsoHere: string[] }) => r.alsoHere.map((x) => x.replace(base, "")).sort();
+    expect(here(await putBack(id, { externalId: at("/tari/") }))).toEqual(["/Tari", "/tari/index.html"]);
+    expect(Object.values(await state(id))).toEqual(Array(7).fill("used"));
+    await sync(id);
+    expect(Object.values(await state(id)), "after a sync").toEqual(Array(7).fill("used"));
+    expect(here(await leaveOut(id, { externalId: at("/Tari") }))).toEqual(["/tari/", "/tari/index.html"]);
+    expect(await open(id)).toEqual(["/TARI", "/b", "/tari/rate", "/tari?lang=en"].sort());
+    expect(here(await leaveOut(id, { externalId: at("/Tari") })), "nothing changed").toEqual([]);
     await drop(id);
 
     // One click takes them all out in the other sources, and one more puts them back.
     site.sitemap = ["/tari", "/b"];
     const one = await create("Uno", "sitemap", "/sm.xml");
-    const sent: Record<string, [path: string, title: string]> = { Barra: ["/tari/", "Tari"], File: ["/tari/index.html", "Tari"], Lingua: ["/tari?lang=en", "Tari"], Maiuscola: ["/Tari", "Tari"], Tabella: ["/TARI", "Tabella dei rifiuti"] };
+    const sent: Record<string, [path: string, title: string]> = { Barra: ["/tari/", "Tari"], File: ["/tari/index.html", "Tari"], Lingua: ["/tari?lang=en", "Tari"], Maiuscola: ["/Tari", "Tari"], Tabella: ["/TARI", "Tabella dei rifiuti"],
+      // As an API or a person may give it: tracking, a part of the page, a letter written by its code, two slashes, an empty query.
+      Campagna: ["/tari?utm_source=lettera&fbclid=1", "Tari"], Parte: ["/tari#rate", "Tari"], Codice: ["/%74ari", "Tari"], Doppia: ["/tari//", "Tari"], Vuota: ["/tari/?", "Tari"] };
     const others: string[] = [];
     for (const [name, [path, title]] of Object.entries(sent)) {
       others.push(await create(name, "manual", ""));
@@ -602,11 +616,94 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     }
     const names = (r: { alsoIn: { name: string }[] }) => r.alsoIn.map((x) => x.name);
     const used = async () => (await Promise.all(others.map(open))).map((o) => o.length);
-    expect(names(await leaveOut(one, { externalId: at("/tari") }))).toEqual(["Barra", "File", "Maiuscola"]);
-    expect(await used()).toEqual([0, 0, 1, 0, 1]);
-    expect(names(await putBack(one, { externalId: at("/tari") }))).toEqual(["Barra", "File", "Maiuscola"]);
-    expect(await used()).toEqual([1, 1, 1, 1, 1]);
+    const same = ["Barra", "Campagna", "Codice", "Doppia", "File", "Maiuscola", "Parte", "Vuota"];
+    expect(names(await leaveOut(one, { externalId: at("/tari") }))).toEqual(same);
+    expect(await used()).toEqual([0, 0, 1, 0, 1, 0, 0, 0, 0, 0]);
+    expect(names(await putBack(one, { externalId: at("/tari") }))).toEqual(same);
+    expect(await used()).toEqual(Array(10).fill(1));
     for (const x of [one, ...others]) await drop(x);
+
+    // The home page has no name of its own.
+    site.pages["/"] = page("Home", "La pagina iniziale.");
+    const home = await create("Inizio", "url", "/");
+    const [file, bare, inner] = [await create("Col nome", "manual", ""), await create("Senza barra", "manual", ""), await create("Interna", "manual", "")];
+    await push(file, "d1", "Home", at("/index.php"));
+    await push(bare, "d1", "Home", base);
+    await push(inner, "d1", "Home", at("/home"));
+    expect(names(await leaveOut(home, { externalId: at("/") }))).toEqual(["Col nome", "Senza barra"]);
+    expect(await open(inner)).toEqual(["d1"]);
+    for (const x of [home, file, bare, inner]) await drop(x);
+  });
+
+  it("takes an address written in another way for the same page only under the same title", async () => {
+    site.pages = { "/faq": page("Domande frequenti", "Tutte le domande."), "/faq/": page("Scrivi una domanda", "Il modulo per scrivere una domanda."), "/faq/index.html": page("Domande frequenti", "Tutte le domande, un'altra copia.") };
+    const before = await create("Modulo prima", "url", "/faq/");
+    site.sitemap = ["/faq", "/faq/"];
+    const id = await create("Sito", "sitemap", "/sm.xml");
+    expect(await leaveOut(id, { externalId: at("/faq") })).toMatchObject({ alsoIn: [], alsoHere: [] });
+    const later = await create("Modulo dopo", "url", "/faq/");
+    const copy = await create("Copia dopo", "url", "/faq/index.html");
+    // In its own source too, for a page read there for the first time.
+    const small = await create("Una pagina", "sitemap", "/sm.xml", { maxPages: 1 });
+    expect(await state(small)).toEqual({ "/faq": "page" });
+    await admin("PATCH", `/sources/${small}`, { maxPages: 10 });
+    await runJobs();
+    expect([await state(before), await state(id), await state(later), await state(copy), await state(small)]).toEqual([
+      { "/faq/": "used" },
+      { "/faq": "page", "/faq/": "used" },
+      { "/faq/": "used" },
+      { "/faq/index.html": "page" },
+      { "/faq": "page", "/faq/": "used" },
+    ]);
+    for (const x of [before, id, later, copy, small]) await drop(x);
+  });
+
+  it("looks again at a document stored already when it gets the address of a page left out", async () => {
+    site.pages = { "/a": page("Avvisi", "Avvisi vecchi.") };
+    const web = await create("Pagina", "url", "/a");
+    await leaveOut(web, { externalId: at("/a") });
+    const sent = await create("Mandati", "manual", "");
+    expect((await push(sent, "d1", "Avvisi", at("/bozza"))).leftOut).toBe(null);
+    expect((await push(sent, "d1", "Avvisi", at("/a/"))).leftOut).toBe("page");
+    // Without an address before; and one that is another document at that address.
+    await push(sent, "d2", "Avvisi");
+    expect((await push(sent, "d2", "Avvisi", at("/a"))).leftOut).toBe("page");
+    await push(sent, "d3", "Avviso del giorno", at("/oggi"));
+    expect((await push(sent, "d3", "Avviso del giorno", at("/a"))).leftOut).toBe(null);
+    site.json = { "/api/avvisi": { items: [item("1", "Avvisi", "/bozza")] } };
+    const api = await create("Api", "api", "/api/avvisi", { config: API });
+    expect(await state(api)).toEqual({ 1: "used" });
+    site.json["/api/avvisi"] = { items: [item("1", "Avvisi", "/a")] };
+    await sync(api);
+    expect(await state(api)).toEqual({ 1: "page" });
+    expect((await admin("GET", `/sources/${api}/pages`)).items).toMatchObject([{ leftOut: "page", byAddress: true }]);
+    // Used again on purpose, it stays in use when it goes away from that address and comes back.
+    await putBack(api, { externalId: "1" });
+    for (const path of ["/bozza", "/a"]) {
+      site.json["/api/avvisi"] = { items: [item("1", "Avvisi", path)] };
+      await sync(api);
+      expect(await state(api), path).toEqual({ 1: "used" });
+    }
+    for (const x of [web, sent, api]) await drop(x);
+  });
+
+  it("follows what is left out within one organization only", async () => {
+    site.pages = { "/a": page("Avvisi", "Avvisi vecchi.") };
+    const theirs = async (method: string, path: string, body?: unknown, status?: number) => call(otherKey, method, path, body, status);
+    const before = (await theirs("POST", "/sources", { name: "Loro prima", type: "url", url: at("/a") }, 201)).id as string;
+    await runJobs();
+    const mine = await create("Pagina", "url", "/a");
+    expect((await leaveOut(mine, { externalId: at("/a") })).alsoIn).toEqual([]);
+    const later = (await theirs("POST", "/sources", { name: "Loro dopo", type: "url", url: at("/a") }, 201)).id as string;
+    await runJobs();
+    expect([await state(before), await state(later)]).toEqual([{ "/a": "used" }, { "/a": "used" }]);
+    expect(await state(await create("Mia dopo", "url", "/a"))).toEqual({ "/a": "page" });
+    // Theirs, left out by them, changes nothing here.
+    await putBack(mine, { externalId: at("/a") });
+    await theirs("POST", `/sources/${before}/left-out`, { externalId: at("/a") });
+    expect(await state(mine)).toEqual({ "/a": "used" });
+    for (const id of [before, later]) await theirs("DELETE", `/sources/${id}`, undefined, 204);
+    for (const s of (await admin("GET", "/sources")) as { id: string; name: string }[]) if (["Pagina", "Mia dopo"].includes(s.name)) await drop(s.id);
   });
 
   it("does not take the mark to the page a removed one is sent to, nor to a copy that was already there", async () => {
@@ -908,10 +1005,6 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     for (const id of [first, map, web, one, sent]) await drop(id);
   });
 
-  /** An API read as a list of items. */
-  const API = { itemsPath: "items", fields: { id: "id", title: "title", body: "body", url: "url" }, pagination: { type: "none" } };
-  const item = (id: string, title: string, url: string, text = `${title}, con un testo sufficiente per essere conservato.`) => ({ id, title, body: text, url: at(url) });
-
   it("goes by the title too where an API or a person gives many documents the address of one page", async () => {
     site.pages = { "/eventi": page("Eventi", "Tutti gli eventi del comune.") };
     const web = await create("Pagina", "url", "/eventi");
@@ -946,7 +1039,7 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
       await change(web, { externalId: at("/eventi") });
       expect((await state(all))[3]).toBe(is);
     }
-    // Between pages of sites the address says enough, whatever the title is now.
+    // Between pages of sites the address says enough where it is written alike, whatever the title is now.
     site.pages["/eventi"] = page("Eventi del 2025", "Tutti gli eventi del comune.");
     const again = await create("Pagina di nuovo", "url", "/eventi");
     expect(await state(again)).toEqual({ "/eventi": "page" });
@@ -1244,6 +1337,32 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     expect(JSON.stringify(model.requests.at(-1))).not.toMatch(/120 euro|77 euro/);
     await admin("DELETE", `/assistants/${a.id}`, undefined, 204);
     await drop(src);
+  });
+
+  it("says in an answer's details where the text of each document is, to who may read it there", async () => {
+    site.pages = { "/tari": page("Tari", "La tassa comunale sui rifiuti per una famiglia di quattro persone costa 120 euro all'anno."), "/turni": page("Turni", "I turni del personale.") };
+    const [src, staff, answers] = [await create("Sito", "url", "/tari"), await create("Personale", "url", "/turni", { access: ["users"] }), await create("Risposte", "answers", "")];
+    await admin("PUT", `/sources/${answers}/answers`, { question: "Dove si paga?", answer: "In banca." });
+    const a = await admin("POST", "/assistants", { name: "Comune", modelAlias: "standard", sourceIds: [src], followUps: false, queryRewrite: false }, 201);
+    const w = await widget("Portale", a.id);
+    const visitor = ((await (await app.request("/v1/sessions", { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify({ widgetId: w, anonymousId: "details-abcdefghijklmnop" }) })).json()) as { token: string }).token;
+    const conv = (await call(visitor, "POST", "/v1/conversations", {}, 201)).id as string;
+    const { run } = await call(visitor, "POST", `/v1/conversations/${conv}/runs`, { content: "Quanto costa la tassa comunale sui rifiuti per una famiglia di quattro persone?" }, 202);
+    for (let i = 0; i < 300 && ["queued", "running"].includes((await call(visitor, "GET", `/v1/runs/${run.id}`)).status); i++) await sleep(20);
+    const used = async (who: string) => ((await call(who, "GET", `/conversations/${conv}/runs`)).items[0].sources as { documentId: string; sourceId?: string | null }[]).map((x) => ("sourceId" in x ? x.sourceId : "none"));
+    expect(await used(adminKey)).toEqual([src]);
+    // With a document of the staff's source, an answer of the team, an article of law and a document gone since.
+    const doc = async (id: string) => (await admin("GET", `/sources/${id}/documents`))[0].id as string;
+    const ids = [await doc(src), await doc(staff), await doc(answers), "law:https://leggi.example/art-1", "doc_goneSinceThen"];
+    await sql`UPDATE run_events SET data = ${sql.json({ sources: ids.map((documentId, i) => ({ index: i + 1, documentId, title: `Documento ${i}`, url: null, snippet: "…" })) } as never)} WHERE run_id = ${run.id} AND type = 'retrieval.completed'`;
+    expect(await used(adminKey)).toEqual([src, staff, "none", "none", null]);
+    const editor = await session("dettagli@comune.example", "editor", [w]);
+    expect(await used(editor), "limited to a site whose assistant does not use the staff's source").toEqual([src, "none", "none", "none", null]);
+    // What it says is what the text's own route gives.
+    await call(editor, "GET", `/sources/${src}/documents/${ids[0]}`);
+    await call(editor, "GET", `/sources/${staff}/documents/${ids[1]}`, undefined, 404);
+    await admin("DELETE", `/assistants/${a.id}`, undefined, 204);
+    for (const id of [src, staff, answers]) await drop(id);
   });
 
   it("is not read from the official websites either, by its address, its folder or a redirect to it", async () => {

@@ -22,7 +22,7 @@ import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shown
 import { toSearchText, withoutLinkTargets } from "./tokenize.js";
 import { pageErrorOf, SyncFailure, syncErrorOf } from "./syncErrors.js";
 import { MIN_PAGE_TEXT } from "./pageSignals.js";
-import { dropFolderDocuments, followMark, holdForSync, inFolder, leftOutNow, type LeftOutBy, marksInTurn, pageFingerprint, putBackMeanwhile, refreshMark, refreshUsedAgain, settleSource } from "./leftOut.js";
+import { dropFolderDocuments, followMark, holdForSync, inFolder, leftOutNow, type LeftOutBy, marksInTurn, pageAddress, pageFingerprint, putBackMeanwhile, refreshMark, refreshUsedAgain, settleSource } from "./leftOut.js";
 import { heldPages, type MayLose, pagesToLose } from "./startAddress.js";
 
 export interface IngestDeps {
@@ -212,7 +212,7 @@ export async function upsertDocument(
   within?: import("postgres").TransactionSql<{}>,
   /** Chunks and vectors computed beforehand (prepareDocument), used when they match the content. */
   prepared?: PreparedDocument,
-  /** The address a crawl asked for, for a page stored for the first time that may be one left out (followMark). */
+  /** The address a crawl asked for, for a page stored for the first time that may be one of its source left out (followMark). */
   visited?: string,
 ): Promise<{ id: string; changed: boolean; hash: string; vectorDim?: number | null; leftOut: LeftOutBy | null }> {
   const sql: Tx = within ?? deps.sql;
@@ -225,8 +225,8 @@ export async function upsertDocument(
   // Dates are not part of the hash: a date-only change updates the row without re-chunking or re-embedding.
   const hash = documentHash(doc);
   const model = deps.embeddings?.model ?? null;
-  const existing = await sql<{ id: string; content_hash: string; left_out: LeftOutBy | null; stale: boolean }[]>`
-    SELECT id, content_hash, left_out,
+  const existing = await sql<{ id: string; url: string | null; content_hash: string; left_out: LeftOutBy | null; stale: boolean }[]>`
+    SELECT id, url, content_hash, left_out,
       -- With an embedding model, chunks embedded by another model (or none) must be embedded again.
       (${model}::text IS NOT NULL AND EXISTS (
         SELECT 1 FROM chunks c WHERE c.document_id = documents.id AND c.embedding_model IS DISTINCT FROM ${model}::text)) AS stale
@@ -263,8 +263,9 @@ export async function upsertDocument(
   return inTx(async (tx) => {
     await fence?.(tx);
     // Not in a caller's transaction, which holds rows already: verified answers, whose address is a page they link to.
-    const first = !existing[0] && !within && (visited !== undefined || doc.url !== null);
-    if (first) await marksInTurn(tx, source.tenant_id, false);
+    const first = !existing[0];
+    const asked = !within && (first ? visited !== undefined || doc.url !== null : pageAddress(doc.url) !== null && pageAddress(doc.url) !== pageAddress(existing[0]!.url));
+    if (asked) await marksInTurn(tx, source.tenant_id, false);
     // The source's current access: it may have changed since the caller read the source.
     // FOR SHARE makes a concurrent access change wait for this write, then update these chunks too.
     const [current] = await tx<{ id: string; tenant_id: string; type: string; access: string[]; left_out_folders: string[] }[]>`
@@ -275,8 +276,8 @@ export async function upsertDocument(
     if (current && leftOut !== "folder") {
       const page = { title: doc.title, url: doc.url, fingerprint: pageFingerprint({ title: doc.title, eventStart, eventEnd }, chunks) };
       if (leftOut) await refreshMark(tx, source.id, doc.externalId, page);
-      else if (!first) await refreshUsedAgain(tx, source.id, doc.externalId, page);
-      else if (await followMark(tx, current, { externalId: doc.externalId, ...page }, visited)) leftOut = "page";
+      else if (!asked) await refreshUsedAgain(tx, source.id, doc.externalId, page);
+      else if (await followMark(tx, current, { externalId: doc.externalId, ...page }, first ? visited : undefined)) leftOut = "page";
     }
     const access = leftOut ? [] : (current?.access ?? source.access);
     let id = existing[0]?.id;
@@ -1404,15 +1405,16 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       // Why this read was partial, while the source keeps the settings it read with.
       const partial = partialNotes.length ? { scope: apiScopeKey(source), notes: partialNotes } : null;
       // Documents outside a corrected address wait for a confirmation until a read with that address removed what is gone.
-      const corrected = await addressCorrected(tx, source, prune);
+      const waits = await addressCorrected(tx, source, prune);
+      const accepted = run && mine && outcome?.applied && prune ? { acceptedRemoved: removed } : {};
       if (listed) {
         // The item count of a sync that removed what was gone is the next syncs' measure; other syncs keep the one there was.
         const previous = apiState?.goodItems !== undefined ? { goodItems: apiState.goodItems, scope: apiState.scope } : null;
         const good = prune ? { goodItems: listed.items, scope: apiScopeKey(source) } : previous;
         const refused = refusal ? { ...refusal, ...(await removable(tx, sourceId, keep)) } : null;
         // Validators for the next sync only after a complete, clean read whose documents are all stored.
-        await saveApiState(tx, sourceId, apiKey && apiPages && prune && !failures ? { key: apiKey, pages: apiPages } : null, good, refused, partial, corrected);
-      } else await saveApiState(tx, sourceId, null, null, null, partial, corrected);
+        await saveApiState(tx, sourceId, apiKey && apiPages && prune && !failures ? { key: apiKey, pages: apiPages } : null, good, refused, partial, { ...waits, ...accepted });
+      } else await saveApiState(tx, sourceId, null, null, null, partial, waits);
       if (run && mine && outcome) await auditAcceptance(tx, tenantId, sourceId, run.accept, { ...outcome, applied: outcome.applied && prune }, removed);
       // api sources count their failed items among the notes; crawled pages that failed come first.
       const note = (source.type === "api" ? notes : [...(failures ? [`${failures} page(s) failed`] : []), ...notes]).join("; ").slice(0, 1000) || null;
@@ -1723,10 +1725,12 @@ async function documentsDigest(sql: Tx, sourceId: string): Promise<string> {
   return row?.digest ?? "";
 }
 
-/** Whether documents of the source still wait outside a corrected address (ApiSyncState.outside) after a read that `removed` what was gone. */
-async function addressCorrected(tx: Tx, source: Pick<SourceRow, "id" | "url">, removed: boolean): Promise<boolean> {
-  const [now] = await tx<{ url: string | null; outside: boolean }[]>`SELECT url, coalesce(sync_state ? 'outside', false) AS outside FROM knowledge_sources WHERE id = ${source.id}`;
-  return !!now?.outside && !(removed && now.url === source.url);
+/** What says that documents of the source wait outside a corrected address (ApiSyncState.outside), when some still do after a read that `removed` what was gone. */
+async function addressCorrected(tx: Tx, source: Pick<SourceRow, "id" | "url">, removed: boolean): Promise<Pick<ApiSyncState, "outside" | "oldUrl">> {
+  const [now] = await tx<{ url: string | null; outside: boolean; old_url: string | null }[]>`
+    SELECT url, coalesce(sync_state ? 'outside', false) AS outside, sync_state->>'oldUrl' AS old_url FROM knowledge_sources WHERE id = ${source.id}`;
+  if (!now?.outside || (removed && now.url === source.url)) return {};
+  return { outside: true, ...(now.old_url === null ? {} : { oldUrl: now.old_url }) };
 }
 
 /** What a sync that succeeded leaves for the next ones (see ApiSyncState): replaces the whole state. */
@@ -1737,7 +1741,7 @@ async function saveApiState(
   good: { goodItems: number; scope: string | undefined } | null,
   refused: ApiSyncState["refused"] | null,
   partial: ApiSyncState["partial"] | null = null,
-  outside = false,
+  more: Pick<ApiSyncState, "outside" | "oldUrl" | "acceptedRemoved"> = {},
 ): Promise<void> {
   // Without validators from the API there is nothing to ask next time.
   const useful = validators?.pages.some((p) => p.etag || p.lastModified);
@@ -1746,7 +1750,7 @@ async function saveApiState(
     ...(good ? { goodItems: good.goodItems, ...(good.scope ? { scope: good.scope } : {}) } : {}),
     ...(refused ? { refused } : {}),
     ...(partial ? { partial } : {}),
-    ...(outside ? { outside } : {}),
+    ...more,
   };
   await tx`UPDATE knowledge_sources SET sync_state = ${Object.keys(saved).length ? tx.json(saved as never) : null} WHERE id = ${sourceId}`;
 }

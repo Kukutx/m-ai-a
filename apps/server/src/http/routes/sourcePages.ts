@@ -60,6 +60,8 @@ const REFUSED: Record<FolderRefusal["problem"], string> = {
 };
 
 const LEFT_OUT = "/v1/admin/sources/{id}/left-out";
+/** The text of one document; the details of an answer ask whether the caller may open it. */
+export const DOCUMENT_TEXT = "/v1/admin/sources/{id}/documents/{docId}";
 
 export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql } = s;
@@ -89,9 +91,9 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
   /** Records and answers a page left out or put back; what the suggested questions rest on is checked again. */
   const pageChanged = async (c: Context<AppEnv>, src: SourceRow, r: PageLeftOut) => {
     const also = r.alsoIn.map((x) => x.id);
-    c.set("auditChanges", { title: r.title.slice(0, 200), page: shown(r.externalId), ...(also.length ? { alsoIn: also } : {}), ...(r.changed ? {} : { unchanged: true }) });
+    c.set("auditChanges", { title: r.title.slice(0, 200), page: shown(r.externalId), ...(also.length ? { alsoIn: also } : {}), ...(r.alsoHere.length ? { alsoHere: r.alsoHere.map(shown) } : {}), ...(r.changed ? {} : { unchanged: true }) });
     if (r.changed) for (const id of [src.id, ...also]) await sourceChanged(sql, tid(c), id);
-    return c.json({ kind: "page" as const, externalId: r.externalId, title: r.title, leftOut: r.leftOut, folder: r.folder, alsoIn: r.alsoIn });
+    return c.json({ kind: "page" as const, externalId: r.externalId, title: r.title, leftOut: r.leftOut, folder: r.folder, alsoIn: r.alsoIn, alsoHere: r.alsoHere });
   };
 
   route(app, {
@@ -112,7 +114,7 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "get", path: "/v1/admin/sources/{id}/documents/{docId}", tag: A, summary: "Read what the assistant has read of a page",
+      method: "get", path: DOCUMENT_TEXT, tag: A, summary: "Read what the assistant has read of a page",
       description:
         "The page's text as stored, by section, in plain text: links keep their words, nothing of the page's HTML is there. 404 as for the list of pages.",
       auth: "admin", response: { status: 200, schema: KnowledgeDocumentText },

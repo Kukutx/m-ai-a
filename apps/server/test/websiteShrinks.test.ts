@@ -298,7 +298,7 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
     };
     const narrowed = await save("/office/");
     expect(narrowed.saved).toMatchObject({ reread: "queued", outside: 7 });
-    expect(narrowed.now).toMatchObject({ status: "succeeded", documentCount: 9, shorterList: { items: 2, lastComplete: 9, held: true, toRemove: 7, outside: 7, listedBy: "website" } });
+    expect(narrowed.now).toMatchObject({ status: "succeeded", documentCount: 9, shorterList: { items: 2, lastComplete: 9, held: true, toRemove: 7, outside: 7, oldUrl: `${base}/`, listedBy: "website" }, acceptedRemoved: null });
     expect(narrowed.now.lastError).toBe("7 of the 9 documents the source holds are outside its new address, so nothing was removed (if the new address is right, accept the shorter list)");
     // The next reads ask the same, and Overview says so; a read in part forgets nothing.
     expect((await sync(id)).shorterList).toEqual(narrowed.now.shorterList);
@@ -313,14 +313,29 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
 
     // Corrected back: nothing is outside, and nothing was lost meanwhile.
     expect(await save("/")).toMatchObject({ saved: { outside: 0 }, now: { status: "succeeded", documentCount: 9, shorterList: null, lastError: null } });
-    // The address was right: once somebody confirms, those pages go, and the next reads ask nothing.
+    // The address was right: once somebody confirms, those pages go, and the next reads ask nothing. How many went is said until then.
     const again = await save("/office/");
-    expect(await accept(id, again.now.shorterList)).toMatchObject({ status: "succeeded", documentCount: 2, shorterList: null });
+    expect(await accept(id, again.now.shorterList)).toMatchObject({ status: "succeeded", documentCount: 2, shorterList: null, acceptedRemoved: 7 });
     expect(await docs(id)).toEqual(["/office/", "/office/p1"]);
-    expect(await sync(id)).toMatchObject({ status: "succeeded", documentCount: 2, shorterList: null, lastError: null });
+    expect(await sync(id)).toMatchObject({ status: "succeeded", documentCount: 2, shorterList: null, lastError: null, acceptedRemoved: null });
     expect(await sql`SELECT coalesce(sync_state ? 'outside', false) AS waits FROM knowledge_sources WHERE id = ${id}`).toEqual([{ waits: false }]);
     // A wider address leaves nothing outside.
     expect(await save("/")).toMatchObject({ saved: { outside: 0 }, now: { documentCount: 9, shorterList: null } });
+  });
+
+  it("says from which address the documents outside the new one are, also when it is corrected again", async () => {
+    site.pages = { ...linked(3, "/a/"), ...linked(2, "/b/"), ...linked(1, "/c/") };
+    const id = await create("Site", "/a/");
+    const save = async (path: string) => {
+      await admin("PATCH", `/sources/${id}`, { url: `${base}${path}` });
+      await runJobs();
+      const { shorterList } = await admin("GET", `/sources/${id}`);
+      return shorterList && [shorterList.outside, shorterList.oldUrl.replace(base, "")];
+    };
+    expect(await save("/b/")).toEqual([4, "/a/"]);
+    // The first address, while its documents wait; then back to it, where those read meanwhile are outside.
+    expect(await save("/c/")).toEqual([7, "/a/"]);
+    expect(await save("/a/")).toEqual([5, "/c/"]);
   });
 
   it("asks also when the new address has more pages than the old one, and does not count what is left out", async () => {
