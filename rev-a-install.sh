@@ -38,3 +38,8 @@ printf 'SEED_DEMO_GALLERY=true\n' > $W/keys.env
 one keysfile new KEYS_FILE=$W/keys.env
 one wrong new SEED_DEMO_GALLERY=si
 one wrongagain kept
+# After it the setup is there: again, and with the file emptied by who put the key away.
+one rightagain kept
+: > $W/dir/first-run.txt
+one emptied kept
+sed -E 's/ga_[a-z]+_[^ ]+/<key>/g' $W/dir/first-run.txt | sed 's/^/   file: /'
