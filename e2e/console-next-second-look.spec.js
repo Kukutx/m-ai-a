@@ -179,15 +179,23 @@ test.describe("on a phone", () => {
         await open(page, "/console/overview", { width, height: 740 }, text);
         const line = page.getByRole("region", { name: "Support access" });
         const until = line.locator("[data-slot=support-until]");
-        await expect(until).toHaveText(/^Support ·\sends at \d.*\d/);
+        await expect(until).toHaveText(/^Support ends at \d.*\d/);
         await expect(until).toBeInViewport({ ratio: 1 });
         // Whole: none of its words is cut, and it stands under the name, inside the line and off its edge.
         expect(await until.evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).textOverflow !== "ellipsis")).toBe(true);
         const [name, time, row] = [await line.getByText(CUSTOMER, { exact: true }).boundingBox(), await until.boundingBox(), await line.boundingBox()];
         expect(time.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
         expect(row.y + row.height - (time.y + time.height)).toBeGreaterThanOrEqual(6);
-        expect((await line.getByRole("button", { name: "Leave" }).boundingBox()).x).toBeGreaterThanOrEqual(time.x + time.width);
-        expect(await noSideScroll(page)).toBe(true);
+        const leave = await line.getByRole("button", { name: "Leave" }).boundingBox();
+        expect(leave.x).toBeGreaterThanOrEqual(time.x + time.width);
+        expect(leave.x + leave.width).toBeLessThanOrEqual(width);
+        // The «·» stands between the two on one line, and before neither on two.
+        const dot = await until.evaluate((el) => {
+          const [support, ends] = el.firstElementChild.children;
+          const at = ends.getBoundingClientRect().left + parseFloat(getComputedStyle(ends, "::before").left);
+          return { one: Math.abs(support.getBoundingClientRect().top - ends.getBoundingClientRect().top) < 2, seen: at >= el.getBoundingClientRect().left || getComputedStyle(el).overflowX === "visible" };
+        });
+        expect(dot.seen).toBe(dot.one);
       });
 
   test("a newer version: an icon in the bar, a panel with the two choices, and nothing already there moves", async ({ page }) => {

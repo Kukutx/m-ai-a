@@ -30,23 +30,17 @@ export function SupportBanner() {
     await signOut();
     window.close();
   };
-  const words = (
-    <>
-      <span className="font-semibold">
-        {info.data?.tenantName ? t("Support access to {0}", info.data.tenantName) : t("Support access")}
-      </span>
-      {info.data ? (
-        <>
-          {DOT}
-          {t("You act as {0} for {1}, until {2}. Every page you open and every change is in the customer's audit log.", info.data.operator.name, info.data.provider ?? t("the provider"), until ?? "")}
-        </>
-      ) : null}
-    </>
-  );
+  const whose = <span className="font-semibold">{info.data?.tenantName ? t("Support access to {0}", info.data.tenantName) : t("Support access")}</span>;
+  const who = info.data
+    ? t("You act as {0} for {1}, until {2}. Every page you open and every change is in the customer's audit log.", info.data.operator.name, info.data.provider ?? t("the provider"), until ?? "")
+    : null;
   return (
     <div role="region" aria-label={t("Support access")} className="flex items-center gap-x-1 border-b bg-warning-soft px-3 text-sm sm:px-6 md:gap-x-4 md:px-8 md:py-2.5">
       <ShieldCheck aria-hidden="true" className="hidden size-4 shrink-0 text-warning md:block" />
-      <p className="max-md:sr-only md:min-w-0 md:grow">{words}</p>
+      <p className="max-md:sr-only md:min-w-0 md:grow">
+        {whose}
+        {who ? `${DOT}${who}` : null}
+      </p>
       <Popover>
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost" className="-ms-3 h-auto min-w-0 flex-1 justify-start md:hidden">
@@ -55,15 +49,22 @@ export function SupportBanner() {
               <span dir="auto" className="truncate">
                 {info.data?.tenantName ?? t("Support access")}
               </span>
-              <span data-slot="support-until" className="text-xs leading-tight font-normal whitespace-normal">
-                {until ? `${t("Support")}${DOT}${t("ends at {0}", until)}` : "\u00a0"}
+              <span data-slot="support-until" className="overflow-hidden text-xs leading-tight font-normal whitespace-normal">
+                {/* Each has the room of a «·» before it, which is out of sight at the start of a line. */}
+                <span className="-ms-2.5 flex flex-wrap *:relative *:ps-2.5">
+                  <span>{until ? t("Support") : "\u00a0"} </span>
+                  {until ? <span className="before:absolute before:start-1 before:content-['·']">{t("ends at {0}", until)}</span> : null}
+                </span>
               </span>
             </span>
             <ChevronDown aria-hidden="true" />
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" aria-label={t("Support access")} className="w-80">
-          <p>{words}</p>
+          <div className="grid gap-1">
+            <p>{whose}</p>
+            {who ? <p>{who}</p> : null}
+          </div>
         </PopoverContent>
       </Popover>
       <Button size="sm" variant="outline" className="max-md:hidden" onClick={() => void leave()}>
