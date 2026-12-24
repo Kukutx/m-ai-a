@@ -1,11 +1,57 @@
+# import m-ai-a-server <addresses> <how long they wait for the server>
+(m-ai-a-server) {
+	reverse_proxy {args[0]} server:8787 {
+		# Stream answers (Server-Sent Events) without buffering.
+		flush_interval -1
+		# An upgrade replaces the server's container: what is asked meanwhile waits for the new one, up to this long.
+		lb_try_duration {args[1]}
+		# Only what never reached the server is sent again (no request has this method): one that the server took and
+		# dropped is not given to it four times a second.
+		lb_retry_match {
+			method NONE
+		}
+	}
+}
+
 # HTTPS certificates are obtained and renewed automatically for {$DOMAIN}.
 {$DOMAIN} {
 	# Browsers use HTTPS only for this name for a year (HSTS); this name only, not its subdomains.
 	header Strict-Transport-Security "max-age=31536000"
 	encode zstd gzip
-	reverse_proxy server:8787 {
-		# Stream answers (Server-Sent Events) without buffering.
-		flush_interval -1
+	# Another site's page has finished loading only once it has this script: that page comes before the chat.
+	import m-ai-a-server /widget/loader.js 5s
+	import m-ai-a-server * 20s
+	# The server did not answer in that time: a page for a person, JSON for a program (docs/operations.md, "When the
+	# service does not answer"). Only Caddy's own errors come here: what the server answers passes as it is.
+	handle_errors 502 503 504 {
+		root * /etc/caddy/sites
+		# What the browser has kept of the server's page is no reason to send an empty answer, or part of this one.
+		request_header -If-*
+		request_header -Range
+		header {
+			Retry-After 5
+			Cache-Control no-store
+			X-Robots-Tag noindex
+		}
+		@person {
+			header Accept *text/html*
+			not path /v1/* /mcp /mcp/* /healthz /readyz /metrics /openapi.json /.well-known/*
+		}
+		handle @person {
+			rewrite * /unavailable.html
+			file_server {
+				status 503
+			}
+		}
+		handle {
+			# The chat on another site may read it: it names nothing.
+			header Access-Control-Allow-Origin *
+			header Access-Control-Expose-Headers Retry-After
+			rewrite * /unavailable.json
+			file_server {
+				status 503
+			}
+		}
 	}
 }
 

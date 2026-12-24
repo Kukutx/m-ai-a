@@ -61,7 +61,7 @@ describe("classic console: the check at the end of Quick setup", () => {
     const p = panel([model, websites, notice, review], { openOnly: true });
     expect(checks(p)).toEqual(["allowed_websites"]);
     expect(whole(p)!.parentElement!.textContent).toBe("Advice to consider: 1. See the whole check");
-    expect(summary(p)).toBe("Not ready: 1 blocking item is open.");
+    expect(summary(p)).toBe("Before publishing, 1 item is left.");
   });
 
   it("shows no list when nothing holds back publishing; advice left is still counted beside the link", () => {
@@ -75,7 +75,7 @@ describe("classic console: the check at the end of Quick setup", () => {
   it("everywhere else lists advice, what is done and what is for later too, with the count at the top and no such link", () => {
     const p = panel([model, websites, notice, review]);
     expect(checks(p)).toEqual(["model", "allowed_websites", "privacy_notice", "privacy_review"]);
-    expect(summary(p)).toBe("Not ready: 1 blocking item is open. Advice to consider: 1.");
+    expect(summary(p)).toBe("Before publishing, 1 item is left. Advice to consider: 1.");
     expect(whole(p)).toBeUndefined();
     expect(p.textContent!.split("Advice to consider")).toHaveLength(2);
   });

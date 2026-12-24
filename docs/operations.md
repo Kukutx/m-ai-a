@@ -93,7 +93,7 @@ use: `/immagini/` is fine; not `/admin/`, `/console/`, `/v1/`, `/auth/`,
 `/widget/`, `/demo`, `/mcp`, `/healthz`, `/readyz` or `/metrics`. With the
 single-server Caddy, mount the folder into the `caddy` service and serve it
 with a `handle_path /immagini/*` block (`root` and `file_server`) before the
-`reverse_proxy` of the site. Then check that
+site's `import m-ai-a-server` lines. Then check that
 `curl -I https://<your host>/immagini/logo.png` answers `200` with an image
 type, and save the addresses in the settings. An image that does not load is
 left out of the page.
@@ -280,6 +280,64 @@ and those answers are only marked failed about 12 seconds later
 An answer from a slow local model can take a minute or more: raise both
 together when that matters more than fast restarts.
 
+## When the service does not answer
+
+While the server is being replaced, is switched off or has too much to do, what
+stands in front of it answers in its place. [`deploy/unavailable`](../deploy/unavailable/)
+has what it can give, so that nobody reads a bare "404" or "502":
+
+- `unavailable.html`, for a person: one file that loads nothing else, in Italian
+  or English by the browser's language, light or dark by the device's setting. It
+  says that the service will be back soon, asks `/readyz` after 2 seconds, then
+  less and less often (every 30 at most), and loads the address again once the
+  server itself says that it is ready. Without JavaScript the browser loads the
+  address again every 30 seconds.
+- `unavailable.json`, for a program: an error of the API, `busy` with
+  `details.reason: no_answer` ([API](api.md)). The chat on a site, the consoles
+  and an API client read it, or the page if that is what they get, as "try again",
+  never as a refusal: the chat keeps the question on view, and nobody is signed out.
+
+| In front of the server | What happens |
+| --- | --- |
+| Caddy, [on a single server](../deploy/single-server/) | on from the installation. What is asked while the server cannot be reached waits for it, up to 20 seconds: an upgrade is a few seconds' wait, not an error (only a request that the server had already taken as it stopped can be cut short, and is not sent to it again). Past that, 503 with the page or the JSON. The script that brings the chat (`/widget/loader.js`) waits 5 seconds only: another site's page has not finished loading without it |
+| Apache with Passenger (a hosting panel's Node.js application) | add [`apache.htaccess`](../deploy/unavailable/apache.htaccess) ([below](#apache-with-passenger)) |
+| Kubernetes | the chart's [README](../deploy/helm/m-ai-a/README.md#when-no-pod-answers) |
+| Another proxy or load balancer | give the two files on its own errors only (502, 503, 504: the server did not answer), never in the place of what the server answers. Keep the status (never 200) and add `Retry-After: 5`, `Cache-Control: no-store` and `X-Robots-Tag: noindex`. The page is for requests whose `Accept` has `text/html`, outside `/v1/`, `/mcp`, `/readyz` and the like; if only one can be given, the page |
+
+The page says the installation's name and shows its logo once they are written in
+it, and has one colour for the light page and one for the dark: the line
+`<p class="brand">` and the line `:root{--accent…}`, with an example beside the
+first. On a single server the file is `sites/unavailable.html`, read at each
+request. Where the server is under a path, write it in `data-ready` too.
+
+A monitor that asks `/readyz` through Caddy hears that the server is off only
+after those 20 seconds, and does not hear of a shorter pause: give it a limit of
+30 seconds, or let it ask the server directly.
+
+### Apache with Passenger
+
+Copy `unavailable.html` and `unavailable.json` into the site's folder and add the
+lines of `apache.htaccess` at the end of its `.htaccess`. They are for an
+application at the site's own address; for one under a path, and for a site with
+folders that something else serves, the first lines of the file say what to
+change. Two things to know:
+
+- With the application switched off, the site's own address answers 503 (200 on
+  a host without `mod_actions`), every other address 404, with the same page or
+  JSON (a folder that is really there answers as the host has it, with its index,
+  a list or a refusal): Apache looks for a file and does not find it, and a rule
+  that turned every such 404 into a 503 would take the application's own
+  addresses while it is on. Search engines index neither.
+- An application that does not start (Passenger's own 500) is not in the reach of
+  `.htaccess`. Who administers the host can set
+  `PassengerCustomErrorPage /path/to/unavailable.html`, with
+  `PassengerFriendlyErrorPages off`, in the site's `<VirtualHost>` (Passenger
+  6.0.23 or later); not in `.htaccess`, where it stops the whole site. An answer
+  cut short because the application ended during it stays Passenger's bare 502.
+
+`scripts/check-fronts.sh` tries both fronts in containers: the page and the JSON
+when they are due, and the server's own errors left as they are.
+
 ## Capacity
 
 Measured on 2026-11-20 with `scripts/loadtest`: one instance (Node.js 22,
@@ -436,8 +494,8 @@ now; `warning`: it needs attention soon), `params` for the message and the
 | `ceiling_runs_out_today` | At today's pace the organization reaches that ceiling before midnight UTC (1.0.59); not told to a person limited to some sites | `ceiling`, `used`, `runsOutAt`, `resetsAt` |
 | `budget_runs_out_today` | At today's pace a widget's budget runs out before midnight UTC | `widget`, `budget`, `used`, `runsOutAt`, `resetsAt` |
 | `source_sync_failed` | A knowledge source's last sync failed | `source`, `error`, `documents` (what the source still holds: 0 when nothing was ever read, so answers have nothing from it) |
-| `source_sync_partial` | A knowledge source's last sync read it only in part, so it removed nothing but the pages it found gone (1.0.45): one alert per reason, while the source keeps the address and page limit it was read with | `source`, `type` (the source's), `reason` (`page_limit`: it stopped at **Max pages** with more pages found or listed, or an API source at **Max items**; `sitemap_files`: a sitemap index lists more files than a sync reads; `sitemap_unread`: a sitemap a website lists in its robots.txt could not be read; `pages_unread`: pages of a website could not be read (or, read before, now ask for a sign-in), so the pages only they link to were not reached; `start_unread`: a website's start page could not be read; `pages_cut` (1.0.47): pages larger than 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags were read only up to there; with `linked`, how many of them are website pages whose links are followed, so it removed nothing, otherwise it removed what was gone as usual), `limit` (`page_limit`, `sitemap_files`), `url` (`sitemap_unread`, `start_unread`; `pages_cut`: the first page read in part), `count` (`pages_unread`, `pages_cut`), `linked` (`pages_cut`), `goneRemoved` (the documents of pages found gone that the read removed, when it did) |
-| `source_list_refused` | A list source's (API, sitemap, llms.txt) last sync refused a much shorter list, so it removed nothing; it can be accepted in Knowledge (1.0.45). A refused empty list fails the sync: its alert is `source_sync_failed` | `source`, `listedBy` (`api`, `sitemap`, `llms_txt`), `items` (what the list holds), `lastComplete` and `measure` (what it was measured against: `last_sync`, the items of the last complete sync, or `held`, the documents the source holds) |
+| `source_sync_partial` | A knowledge source's last sync read it only in part, so it removed nothing but the pages it found gone (1.0.45): one alert per reason, while the source keeps the address and page limit it was read with | `source`, `type` (the source's), `reason` (`page_limit`: it stopped at **Max pages** with more pages found or listed, or an API source at **Max items**; `sitemap_files`: a sitemap index lists more files than a sync reads; `sitemap_unread`: a sitemap a website lists in its robots.txt could not be read; `pages_unread`: pages of a website could not be read (or, read before, now ask for a sign-in), so the pages only they link to were not reached; `start_unread`: a website's start page could not be read; `robots_closed` (1.0.59): a website's robots.txt closes every page its start page leads to, so only that one was read; `pages_cut` (1.0.47): pages larger than 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags were read only up to there; with `linked`, how many of them are website pages whose links are followed, so it removed nothing, otherwise it removed what was gone as usual), `limit` (`page_limit`, `sitemap_files`), `url` (`sitemap_unread`, `start_unread`; `robots_closed`: the robots.txt; `pages_cut`: the first page read in part), `count` (`pages_unread`, `robots_closed`, `pages_cut`), `linked` (`pages_cut`), `goneRemoved` (the documents of pages found gone that the read removed, when it did) |
+| `source_list_refused` | A list source's (API, sitemap, llms.txt; websites from 1.0.59) last sync refused a much shorter list, so it removed nothing; it can be accepted in Knowledge (1.0.45). A refused empty list fails the sync: its alert is `source_sync_failed` | `source`, `listedBy` (`api`, `sitemap`, `llms_txt`, `website`), `items` (what the list holds), `lastComplete` and `measure` (what it was measured against: `last_sync`, the items of the last complete sync, or `held`, the documents the source holds); `outside`, for a website whose address a person changed, when documents are outside the new one: how many (1.0.59) |
 | `slow_first_token` | The slowest 5% wait more than `CAPACITY_ALERT_FIRST_TOKEN_MS` for the first words | `p95Ms`, `thresholdMs` |
 | `budget_average_high` | A widget's 7-day average reached `CAPACITY_ALERT_BUDGET_PERCENT` of its budget | `widget`, `budget`, `used`, `average`, `percent` |
 | `budget_trend` | On a growing trend, a widget's daily use reaches its budget within `CAPACITY_ALERT_BUDGET_DAYS` days | `widget`, `budget`, `used`, `average`, `days` |
@@ -548,7 +606,9 @@ indexes). The usual procedure:
 2. Back up (or check that point-in-time recovery is current).
 3. Roll out the new image. The first instance to start applies migrations
    under an advisory lock; the others wait for it. Old instances keep serving
-   during the rollout because the schema changes are additive.
+   during the rollout because the schema changes are additive. With one instance,
+   what stands in front of it makes the requests wait for the new one, or says
+   that the service is [back soon](#when-the-service-does-not-answer).
 4. Run the [deployment check](#checking-a-deployment) against the public
    address.
 

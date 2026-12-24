@@ -44,7 +44,7 @@ import {
   wouldLeaveNoSsoOwner,
 } from "../../auth/localPasswords.js";
 import { authorizationUrl, checkResponseIssuer, completeLogin, discover, expectedIssuer, newAuthRequest, OidcError, SSO_SETTINGS_CHANGED, type AuthRequest, type ExpectedIssuer } from "../../auth/oidc.js";
-import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
+import { can, canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
 import { isHttps, newConsoleOn } from "../../config.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
@@ -60,6 +60,7 @@ import { defaultLanguage } from "../../i18n/messages.js";
 import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { visitorNameOf } from "../../runs/handoff.js";
 import { peopleAlerts, toldOfAlerts } from "../../inbox/alertsState.js";
+import { eligible } from "../../inbox/eligible.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { handlerRoute } from "../handlerRoute.js";
@@ -344,9 +345,10 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         shownFrame(a.tenantId),
         sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`,
         a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
-        sql<{ label: "groups" | "offices" | null; count: number; mine: number }[]>`
+        sql<{ label: "groups" | "offices" | null; count: number; mine: number; colleagues: boolean }[]>`
           SELECT (SELECT label FROM team_settings WHERE tenant_id = ${a.tenantId}) AS label, (SELECT count(*)::int FROM teams WHERE tenant_id = ${a.tenantId}) AS count,
-            (SELECT count(*)::int FROM team_members WHERE tenant_id = ${a.tenantId} AND user_id = ${a.id}) AS mine`,
+            (SELECT count(*)::int FROM team_members WHERE tenant_id = ${a.tenantId} AND user_id = ${a.id}) AS mine,
+            ${can(a, "conversations:reply") ? sql`EXISTS (SELECT 1 FROM console_users u WHERE u.tenant_id = ${a.tenantId} AND u.id <> ${a.id} AND ${eligible(sql, "u", null)})` : sql`false`} AS colleagues`,
         providerConsole(c),
       ]);
       return c.json({
@@ -355,6 +357,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         tenantName: t?.name ?? "", tenantNameFromSetup: t ? await hasFirstRunName(sql, { id: a.tenantId, name: t.name }) : false, widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
         brand: { ...orgBrand, theme: theme.name, page: signInPageFor(signInPage, a.tenantId), frame },
         teams: { label: g?.label ?? "groups", count: g?.count ?? 0, mine: g?.mine ?? 0 },
+        colleagues: g?.colleagues ?? false,
         // Where the new console signs in: the classic one opens the provider's console there for its staff.
         ...(provider ? { providerConsole: provider } : {}),
       });

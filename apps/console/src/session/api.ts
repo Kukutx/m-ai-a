@@ -48,8 +48,11 @@ export class ApiError extends Error {
 /** The code of an answer that names no error of the server's: it came from something in front of it. */
 const UNNAMED = "unknown";
 
-/** Of a 401, 403 or 404, by its error: the server's own refusal, which names its code, and not a page in the place of its answer (a proxy's, a firewall's). Nothing else ends a session. */
-export const saidByServer = (error: { code?: string } | null | undefined): boolean => !!error?.code && error.code !== UNNAMED;
+/**
+ * Of a 401, 403 or 404, by its error: the server's own refusal, which names its code, and not a page in the place of its answer (a proxy's, a firewall's),
+ * nor `busy`, which refuses nothing: with a 404 it is said for a server that is off (deploy/unavailable). Nothing else ends a session.
+ */
+export const saidByServer = (error: { code?: string } | null | undefined): boolean => !!error?.code && error.code !== UNNAMED && error.code !== "busy";
 /** A page with 200 in the place of the answer. */
 const notAnAnswer = (status: number) => new ApiError(status, UNNAMED, undefined, undefined, "not an answer");
 
@@ -129,10 +132,13 @@ async function request(path: string, opts: CallOptions, accept: string, again = 
   if (res.ok) return res;
   const body: unknown = await res.json().catch(() => null);
   const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
+  // A 404 that the server did not write (a host whose application is switched off) says nothing of what was asked for,
+  // which may well be there: a 502, the server is away.
+  const status = res.status === 404 && !saidByServer(e) ? 502 : res.status;
   // A proxy or gateway in front of the server answers without the server's error: its status says what happened. 503 and
   // 508 (a shared host's limit of requests at once) are a busy server's, as in the classic console.
-  const gateway = res.status === 504 ? "timeout" : res.status === 502 ? "unreachable" : res.status === 503 || res.status === 508 ? "busy" : UNNAMED;
-  const err = new ApiError(res.status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText, Number(res.headers.get("retry-after")) || undefined);
+  const gateway = status === 504 ? "timeout" : status === 502 ? "unreachable" : status === 503 || status === 508 ? "busy" : UNNAMED;
+  const err = new ApiError(status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText, Number(res.headers.get("retry-after")) || undefined);
   if (sentFor !== null && sentFor === current) {
     const replaced = res.status === 409 && err.reason === "session_changed" && !isSupportId(named);
     // A mistyped code (setting up the authenticator app in My account) is a 401 too, and the session is still there.
@@ -248,8 +254,16 @@ export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
   const res = await request(path, opts, "application/json");
   // 202 answers carry what was started (a sync's source, an eval run): only 204 has no body.
   if (res.status === 204) return undefined as T;
-  return (await res.json().catch(() => null)) as T;
+  return (await res.json().catch((err: Error) => {
+    if (err.name === "AbortError") throw err;
+    // What was asked for did not come (a page in its place, an answer cut off): a failure like any other. What was sent may have been done.
+    if ((opts.method ?? "GET") === "GET") throw notAnAnswer(res.status);
+    return null;
+  })) as T;
 }
+
+/** The answer of a stream (Server-Sent Events), open: whoever asks reads it, and ends it with `signal`. */
+export const openStream = (path: string, opts: Pick<CallOptions, "signal" | "headers">): Promise<Response> => request(path, opts, "text/event-stream");
 
 /** Who is signed in: on this tab's session, or on another one (`session`). A page in the place of the answer is nobody. */
 export async function whoIs(session?: string): Promise<Me> {

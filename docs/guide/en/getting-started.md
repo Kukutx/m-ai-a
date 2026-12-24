@@ -67,7 +67,7 @@ On a computer you can give the page more room. Drag the menu's edge to make it w
 
 ## First steps after installation
 
-Work through these in order. The **Getting started** card on the **Overview** page ticks off the first five by itself.
+Work through these in order. The **Getting started** card on the **Overview** page ticks off by itself what is done; the examples the installation made do not count.
 
 1. **Look at the Overview.** The **Getting started** card shows what is still missing.
 2. **Connect an AI model.** **Build → AI models → Connect a model**. You need an API key from your AI model provider, or the address of your own model server from technical support. Until then, answers are only quotes from your sources. See [AI models](admin-guide.md#ai-models).

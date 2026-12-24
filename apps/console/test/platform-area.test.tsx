@@ -27,6 +27,7 @@ vi.mock("../src/session/session", async (original) => ({
 }));
 const { ApiError } = await import("../src/session/api");
 const { router: app } = await import("../src/router");
+const { queryCache } = await import("../src/live/keep");
 // The area's files load when an operator opens it; read once here, so no test waits for them.
 beforeAll(async () => {
   await Promise.all([import("../src/platform/PlatformLayout"), import("../src/platform/CustomersPage"), import("../src/platform/OperatorsPage")]);
@@ -70,7 +71,7 @@ let router: typeof app;
 let client: QueryClient;
 async function open(path: string) {
   router = createRouter({ ...app.options, history: createMemoryHistory({ initialEntries: [path] }) }) as typeof app;
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ queryCache: queryCache(), defaultOptions: { queries: { retry: false } } });
   await act(async () => {
     render(
       <I18nProvider initial="en" catalogs={CATALOGS}>
@@ -273,6 +274,20 @@ describe("an operator without an authenticator app", () => {
     server["POST /v1/admin/me/totp"] = refusal(403, "step_up", { methods: ["totp"] });
     server["POST /v1/admin/me/totp/confirm"] = refusal(409, "setup_missing");
   };
+
+  it("keeps the password being typed while what failed as it opened is asked again", async () => {
+    server["GET /v1/platform/me"] = refusal(403, "second_factor_required");
+    server["GET /v1/admin/me/security"] = new ApiError(502, "request_failed", undefined, undefined, "bad gateway");
+    await open("/console/platform");
+    const field = (await screen.findByLabelText("Password")) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "half typed" } });
+    server["GET /v1/admin/me/security"] = () => new Promise(() => {});
+    await act(async () => {
+      void client.refetchQueries({ queryKey: ["ten_platform", "operator:usr_op", "me", "security"] });
+      await new Promise((told) => setTimeout(told, 20));
+    });
+    expect(screen.getByLabelText("Password")).toBe(field);
+  });
 
   it("set up in another tab meanwhile: the right password is not called wrong, and the page goes on to the customers", async () => {
     await open("/console/");

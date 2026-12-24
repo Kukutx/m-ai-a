@@ -4,7 +4,7 @@
  * (https://x.example/help/ crawls /help/...), honours robots.txt for `*` and
  * our own agent, and skips assets that cannot hold an answer.
  */
-import { blockedBy, DEFAULT_USER_AGENT, fetchUserAgent, safeFetch } from "./safeFetch.js";
+import { blockedBy, DEFAULT_USER_AGENT, fetchUserAgent, hostOf, safeFetch, type SafeFetchOptions } from "./safeFetch.js";
 
 export const CRAWLER_AGENT = "m-ai-a";
 /** Rules sites wrote for our name before 1.0.45 apply to us as well (robots.txt and meta tags), until 1.0.48. */
@@ -29,10 +29,17 @@ export interface Robots {
 }
 
 /**
+ * The product token a `User-agent` line names: its value up to a slash or a space ("m-ai-a/1.0" names m-ai-a),
+ * lower-cased; RFC 9309 matches it whole, case aside.
+ */
+const productToken = (value: string): string => value.split(/[\s/]/)[0]!.toLowerCase();
+
+/**
  * The rules of the most specific group that applies to us: our User-Agent's name (FETCH_USER_AGENT),
- * else `m-ai-a` (or its old name), else `*`. Groups naming the same of these are combined (RFC 9309); groups
- * naming different ones are not, so a site's rules for this server are not narrowed by those for
- * every m-ai-a.
+ * else `m-ai-a` (or its old name), else `*`. A group applies when a `User-agent` line names one of these
+ * exactly, case aside (RFC 9309): "m" or an empty line is not our name, nor is "m-ai-a-other". Groups naming
+ * the same of these are combined; groups naming different ones are not, so a site's rules for this server are
+ * not narrowed by those for every m-ai-a.
  */
 export function parseRobots(txt: string): Robots {
   const groups: { agents: string[]; allow: string[]; disallow: string[] }[] = [];
@@ -63,7 +70,7 @@ export function parseRobots(txt: string): Robots {
   // Most specific first: the operator's name, then ours, then any crawler.
   const names = crawlerNames().reverse();
   const alike = (name: string) => (name === CRAWLER_AGENT ? [CRAWLER_AGENT, OLD_CRAWLER_AGENT] : [name]);
-  const naming = (name: string) => groups.filter((g) => g.agents.some((a) => a !== "*" && alike(name).some((n) => n.startsWith(a))));
+  const naming = (name: string) => groups.filter((g) => g.agents.some((a) => alike(name).includes(productToken(a))));
   const chosen = names.map(naming).find((list) => list.length) ?? groups.filter((g) => g.agents.includes("*"));
   const allows = chosen.flatMap((g) => g.allow);
   const short = allows.filter((path) => path.length <= ROBOTS_RULE_MAX_CHARS);
@@ -181,7 +188,7 @@ export function normalizeUrl(href: string, base?: string): string | null {
 /** The folder a crawl stays in: the start URL's directory on its origin. */
 export function crawlScope(start: string): { origin: string; prefix: string } {
   const u = new URL(start);
-  return { origin: u.origin, prefix: u.pathname.endsWith("/") ? u.pathname : u.pathname.replace(/[^/]*$/, "") };
+  return { origin: u.origin, prefix: u.pathname.slice(0, u.pathname.lastIndexOf("/") + 1) };
 }
 
 export function inScope(url: string, scope: { origin: string; prefix: string }): boolean {
@@ -189,7 +196,19 @@ export function inScope(url: string, scope: { origin: string; prefix: string }):
   return u.origin === scope.origin && u.pathname.startsWith(scope.prefix) && !ASSET.test(u.pathname);
 }
 
-/** robots.txt answered a server error or 429: the site's rules are unknown. */
+/**
+ * The folder a website crawl stays in once its start page answered from `landed`, after its own redirects: on the
+ * origin it landed on (`www.` added or removed, `https`, another name), under the folder typed in when the page
+ * landed inside it (a home page that moved into a subfolder: the address typed in still says how much of the site to
+ * read), else under the folder of the page it landed on.
+ */
+export function landedScope(start: string, landed: string): { origin: string; prefix: string } {
+  const typed = crawlScope(start);
+  const to = crawlScope(landed);
+  return { origin: to.origin, prefix: new URL(landed).pathname.startsWith(typed.prefix) ? typed.prefix : to.prefix };
+}
+
+/** robots.txt answered a server error or 429, or sends to an address never called: the site's rules are unknown. */
 export class RobotsUnreachable extends Error {
   constructor(
     message: string,
@@ -263,25 +282,36 @@ export const whyNoAnswer = (err: unknown): string => noAnswer(err)[0];
 /** The same, as a code (NoAnswerReason). */
 export const noAnswerReason = (err: unknown): NoAnswerReason => noAnswer(err)[1];
 
+/** How much of a robots.txt is read: RFC 9309 asks for at least 500 KiB; the rest of a longer file is left out. */
+export const ROBOTS_MAX_BYTES = 512 * 1024;
+
 /**
  * The site's robots.txt rules. One the site does not have (a 4xx) sets none (RFC 9309, "unavailable"), as one the
- * guard refuses (the start page is refused the same, with the guard's words). One that answers a server error or
- * 429 throws RobotsUnreachable (RFC 9309, "unreachable": nothing may be crawled); a site that does not answer at all
- * throws SiteUnreachable, with its cause.
+ * guard refuses on the site's own host (the start page is refused the same, with the guard's words) and one that
+ * redirects too many times. One that redirects to another host the guard refuses (a private address) cannot be read,
+ * so its rules are unknown: it throws RobotsUnreachable, as one that answers a server error or 429 (RFC 9309,
+ * "unreachable": nothing may be crawled); a site that does not answer at all throws SiteUnreachable, with its cause. A
+ * file longer than ROBOTS_MAX_BYTES is read up to there, its last line cut off (RFC 9309, 2.5).
  */
-export async function fetchRobots(origin: string, opts: { allowPrivate: boolean; timeoutMs?: number }): Promise<Robots> {
+export async function fetchRobots(origin: string, opts: Pick<SafeFetchOptions, "allowPrivate" | "timeoutMs" | "signal" | "onRequest">): Promise<Robots> {
   let res: Awaited<ReturnType<typeof safeFetch>>;
   try {
-    res = await safeFetch(`${origin}/robots.txt`, { ...opts, accept: "text/plain,*/*;q=0.5", maxBytes: 512 * 1024 });
+    res = await safeFetch(`${origin}/robots.txt`, { ...opts, accept: "text/plain,*/*;q=0.5", maxBytes: ROBOTS_MAX_BYTES, keepBeginning: true });
   } catch (err) {
-    if (blockedBy(err)) return { allow: [], disallow: [], sitemaps: [] };
+    const blocked = blockedBy(err);
+    if (blocked) {
+      if (blocked.host && blocked.host !== hostOf(new URL(origin))) throw new RobotsUnreachable("robots.txt redirects to an address this server does not call");
+      return { allow: [], disallow: [], sitemaps: [] };
+    }
     // Nothing answered: the address or the site is the problem, not its robots.txt.
     const [words, reason] = noAnswer(err);
     throw new SiteUnreachable(`the site does not answer at ${origin} (${words}), so no page was read and nothing changed`, origin, reason);
   }
   // 429 asks to come back later, as a server error does.
   if (res.status >= 500 || res.status === 429) throw new RobotsUnreachable(`robots.txt answered HTTP ${res.status}`, res.status);
-  return res.status < 400 ? parseRobots(res.body) : { allow: [], disallow: [], sitemaps: [] };
+  if (res.status >= 400) return { allow: [], disallow: [], sitemaps: [] };
+  // A cut file: its last line may be cut in the middle (a Disallow of "/a" out of "/admin"), so it is left out.
+  return parseRobots(res.truncated ? res.body.slice(0, Math.max(0, res.body.lastIndexOf("\n"))) : res.body);
 }
 
 /**

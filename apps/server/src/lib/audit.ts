@@ -23,6 +23,8 @@ import { deriveKey } from "./crypto.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
+const REDACTED = "[redacted]";
+
 const VERBS: Record<string, string> = { POST: "create", PUT: "upsert", PATCH: "update", DELETE: "delete", GET: "read" };
 
 /**
@@ -49,15 +51,21 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /model-connections/models": "model-connections.list-models",
   "POST /sources/test-api": "sources.test",
   "POST /sources/test-feed": "sources.test",
+  "POST /sources/check-address": "sources.test",
   // A test e-mail to the office's saved addresses (1.0.55).
   "POST /handoff-mail/test": "handoff-mail.test",
   // A reply by e-mail to the address a visitor left (1.0.55): recorded with the length of the text, not the text or the address.
   "POST /conversations/:id/reply/email": ["conversations.reply-email", "id"],
   "PATCH /assistants/:id/suggestions/:itemId": ["assistants.hide-suggestion", "id"],
   "POST /sources/:id/answers/import": ["answers.import", "id"],
+  // A page or a folder left out of the answers, and used again (1.0.59): the target is the source, the entry names what.
+  "POST /sources/:id/left-out": ["sources.leave-out", "id"],
+  "DELETE /sources/:id/left-out": ["sources.put-back", "id"],
   // A person confirms a readiness item of the widget, or withdraws it (the check is in the body).
   "POST /widgets/:id/readiness/confirm": ["readiness.confirm", "id"],
   "POST /widgets/:id/readiness/withdraw": ["readiness.withdraw", "id"],
+  // The installation's own examples, kept or removed in one go (DELETE /examples, "examples.delete").
+  "POST /examples/keep": "examples.keep",
   // A channel widget's connection (1.0.52); secrets in the body are redacted as everywhere.
   "PUT /widgets/:id/channel": ["channels.connect", "id"],
   "POST /widgets/:id/channel/register": ["channels.register", "id"],
@@ -107,6 +115,55 @@ const BODY_NOT_RECORDED = new Set([
   // A browser's push address lets anyone send to it (1.0.55).
   "PUT /me/alerts/device",
 ]);
+
+/**
+ * Bodies that hold what somebody wrote in or about a conversation, by route: the entry says how long it was,
+ * never the text, which would stay for AUDIT_RETENTION_DAYS after the conversation or the person was deleted, and go
+ * out with `audit.recorded`. PUT /sources/:id/answers does the same by itself: only it knows whose words a question is.
+ */
+const WORDS: Readonly<Record<string, (body: Record<string, unknown>) => unknown>> = {
+  "POST /conversations/:id/reply": (b) => withoutWords(b, ["content"]),
+  "POST /conversations/:id/transfer": (b) => withoutWords(b, ["note"]),
+  "POST /conversations/:id/notes": (b) => withoutWords(b, ["content"]),
+  // A message as a person would write it, which it becomes: neither who nor what.
+  "POST /widgets/:id/channel/simulate": (b) => withoutWords({ ...b, from: REDACTED, name: null }, ["text"]),
+  "POST /evals/:id/cases": (b) => ({
+    cases: Array.isArray(b.cases) ? b.cases.map((k: { fromVisitor?: boolean }) => (k?.fromVisitor ? withoutWords(k, ["question", "history"]) : k)) : null,
+  }),
+  // Once saved, a case no longer says that its question was a visitor's.
+  "PATCH /evals/:id/cases/:caseId": (b) => withoutWords(b, ["question", "history"]),
+};
+
+/** `body` with the length of each of `fields` in place of its text: `characters` for `content`, `<field>Characters` for the others. */
+export function withoutWords(body: object, fields: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(body).map(([k, v]) =>
+      fields.includes(k) && v !== null && v !== undefined ? [k === "content" ? "characters" : `${k}Characters`, (typeof v === "string" ? v : JSON.stringify(v)).length] : [k, v],
+    ),
+  );
+}
+
+/** An entry of a reply or a transfer that still holds its words, as earlier versions recorded them (up to 500 characters). */
+const HOLDS_WORDS = `action IN ('conversations.reply', 'conversations.transfer') AND jsonb_typeof(changes) = 'object'
+  AND (changes ->> 'content' <> '${REDACTED}' OR changes ->> 'note' <> '${REDACTED}')`;
+const withoutThem = (sql: Tx) =>
+  sql`changes || CASE WHEN changes ->> 'content' IS NULL THEN '{}' ELSE ${sql.json({ content: REDACTED })}::jsonb END
+    || CASE WHEN changes ->> 'note' IS NULL THEN '{}' ELSE ${sql.json({ note: REDACTED })}::jsonb END`;
+
+/** The words of these conversations go when the person's data is erased. Every entry stays: who, when and that it was sent. */
+export async function eraseWords(sql: Tx, tenantId: string, conversationIds: string[]): Promise<void> {
+  await sql`UPDATE audit_log SET changes = ${withoutThem(sql)} WHERE tenant_id = ${tenantId} AND target_id = ANY(${conversationIds}) AND ${sql.unsafe(HOLDS_WORDS)}`;
+}
+
+/** The same for conversations that no longer exist, however they went (lib/retention.ts, every hour): up to `most` entries, returns how many. */
+export async function eraseWordsLeft(sql: Tx, most: number): Promise<number> {
+  const { count } = await sql`
+    UPDATE audit_log SET changes = ${withoutThem(sql)} WHERE id = ANY(ARRAY(
+      SELECT id FROM audit_log a WHERE ${sql.unsafe(HOLDS_WORDS)}
+        AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.tenant_id = a.tenant_id AND c.id = a.target_id)
+      LIMIT ${most} FOR UPDATE SKIP LOCKED))`;
+  return count;
+}
 
 /** Sensitive reads that are audited like changes. */
 const AUDITED_READS = new Set(["GET /conversations/export"]);
@@ -195,7 +252,6 @@ const WHOLE_ADDRESS = /^[a-z][a-z0-9+.-]*:\/\/\S+$/i;
 /** A placeholder of a template (`{{field}}` in API sources, `{name}` in actions), not a value. */
 const PLACEHOLDER = /^(?:\{\{[^{}]*\}\}|\{\w+\})$/;
 const PLACEHOLDERS = /\{\{[^{}]*\}\}|\{\w+\}/g;
-const REDACTED = "[redacted]";
 /** How many addresses inside addresses are followed; an address nested deeper keeps only its scheme. */
 const MAX_NESTING = 4;
 
@@ -511,9 +567,11 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
     try {
       let changes: unknown = c.get("auditChanges") ?? null;
       const type = c.req.header("content-type") ?? "";
-      if (changes === null && type.includes("application/json") && !BODY_NOT_RECORDED.has(`${c.req.method} ${route.slice("/v1/admin".length)}`)) {
+      const key = `${c.req.method} ${route.slice("/v1/admin".length)}`;
+      if (changes === null && type.includes("application/json") && !BODY_NOT_RECORDED.has(key)) {
         // The route already parsed the body; Hono caches it, so this does not read the stream again.
-        changes = redactForAudit(await c.req.json().catch(() => null));
+        const body = await c.req.json().catch(() => null);
+        changes = redactForAudit(body && typeof body === "object" ? (WORDS[key]?.(body) ?? body) : body);
         if (JSON.stringify(changes ?? null).length > MAX_JSON) changes = { truncated: true };
       }
       const named = a.targetParam ? (handlerParam(c, a.targetParam) ?? null) : null;

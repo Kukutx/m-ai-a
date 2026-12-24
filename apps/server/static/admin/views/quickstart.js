@@ -8,7 +8,7 @@ import { api, busySubmit, copyButton, errorNotice, formActions, guardUnsaved, h,
 import { field } from "../lib/form.js";
 import { route } from "../lib/nav.js";
 import { me } from "../lib/auth.js";
-import { readinessBox } from "../lib/readiness.js";
+import { leftToPublish, readinessBox, sentences } from "../lib/readiness.js";
 
 /** The language a template's texts are read in: templates have them in the console's languages, else English. */
 export const templateLocale = (code) => (code && Object.hasOwn(LANGS, code) ? code : "en");
@@ -245,15 +245,17 @@ async function create(t, s, name, made, templateLanguage, suggested = false) {
 
 function done(r, s) {
   const demo = `${location.origin}/demo?widget=${encodeURIComponent(r.widget.id)}`;
+  // One state, the check's: ready only when nothing blocks, and said again after each confirmation in the list below.
+  const state = h("div", { class: "notice", role: "status", tabindex: "-1", text: tx("Your assistant is created.") });
+  const told = (check) => (state.textContent = check.ready ? tx("Your assistant is ready.") : sentences(tx("Your assistant is created."), leftToPublish(check.open.blocking)));
   return h(
     "div",
     { class: "qs-done" },
-    // Created, not yet good to publish: the check below says what is missing, so nothing here calls it ready.
-    h("div", { class: "notice", role: "status", tabindex: "-1", text: tx("Assistant created. Before you publish it, see below what is still missing, then paste the code in the pages of your website.") }),
+    state,
     h(
       "ul",
       { class: "steps" },
-      s ? h("li", {}, h("span", { class: "badge", text: tx("started") }), " ", tx("Reading {0}: this runs in the background and takes a few minutes. Progress is under Knowledge.", s.host)) : null,
+      s ? h("li", {}, h("span", { class: "badge", text: tx("started") }), " ", tx("Reading {0} takes a few minutes, in the background. Until it ends, the assistant answers only from the pages read so far; progress is under Knowledge.", s.host)) : null,
       h("li", {}, h("span", { class: "badge ok", text: tx("done") }), " ", tx("Assistant \"{0}\"", r.assistant.name)),
       h("li", {}, h("span", { class: "badge ok", text: tx("done") }), " ", tx("Chat widget, allowed on {0}", r.widget.allowedOrigins.join(", "))),
     ),
@@ -265,7 +267,7 @@ function done(r, s) {
       h("a", { class: "btn", href: `#/assistants?open=${encodeURIComponent(r.assistant.id)}`, text: tx("Fine-tune the assistant") }),
     ),
     h("h3", { text: tx("Readiness check") }),
-    readinessBox(r.widget.id, { openOnly: true }),
+    readinessBox(r.widget.id, { openOnly: true, told }),
     // Last, as it is the last thing to do: what is missing comes first.
     h("h3", { text: tx("Add it to your website") }),
     // The links above leave this window: where the code is afterwards.

@@ -2,6 +2,26 @@
 
 How to install it and its settings: [docs/operations.md](../../../docs/operations.md) and [`values.yaml`](values.yaml).
 
+## When no pod answers
+
+An upgrade shows nothing: the new pods are ready before the old ones go (`maxUnavailable: 0`), and an old one goes on answering for `preStopSleepSeconds`. When no pod is ready, the ingress controller answers in their place, with its own bare 503. [`deploy/unavailable`](../../unavailable/) has a page for that moment ([docs/operations.md](../../../docs/operations.md#when-the-service-does-not-answer)); each controller takes it in a way of its own, most of them for the whole controller and not for one ingress, so the chart sets none:
+
+| Controller | How | What the server itself answers |
+| --- | --- | --- |
+| HAProxy Kubernetes Ingress Controller | an error file ([below](#an-error-file-for-haproxy)) in a ConfigMap, under the key `503`, named by the controller's `--configmap-errorfiles` | passes as it is |
+| OpenShift's router | the same file in a ConfigMap of `openshift-config`, under the key `error-page-503.http`, named by `httpErrorCodePages` of the IngressController | passes as it is |
+| ingress-nginx (no longer maintained since March 2026) | the annotation `nginx.ingress.kubernetes.io/default-backend`: a Service of yours that gives the page with 503 at every address, asked when no pod is ready. Without `custom-http-errors`, which takes the server's own answers of those statuses too | passes as it is |
+| Traefik | the `errors` middleware, with a Service of yours that gives the page | is replaced too, for the statuses listed: the consoles and the chat then lose what a 503 of the server says, and read it as "try again" |
+
+### An error file for HAProxy
+
+The whole answer, headers included, within 16 KB:
+
+```sh
+{ printf 'HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/html; charset=utf-8\r\nRetry-After: 5\r\nCache-Control: no-store\r\nX-Robots-Tag: noindex\r\nConnection: close\r\n\r\n'
+  cat deploy/unavailable/unavailable.html; } > error-page-503.http
+```
+
 ## Releases installed before 1.0.45
 
 Before 1.0.45 the chart was named `embed-assistant`. That name is part of every resource name and of the Deployments' selector, which cannot change. Upgrade such a release with `--set nameOverride=embed-assistant`, and keep the value in its values file: its resources keep their names. Without it, `helm upgrade` stops before changing anything and says so. Tools that render the chart without a cluster (`helm template`, Argo CD) do not stop: add the value before the first sync.

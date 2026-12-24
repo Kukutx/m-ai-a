@@ -296,6 +296,8 @@ test("while a sign-in moves to the new console, the page it came from takes no c
 
 test("a sign-in that moves to the new console: no answer opens this one, and a page that does not load leaves this one usable", async ({ page, request, baseURL }) => {
   await fromSources(page);
+  // Read a moment after its stream opens, so also between the cookies cleared here and the next page: refused then.
+  await steadyCount(page);
   const email = await editorWithPassword(request, baseURL);
   await english(page);
   await page.addInitScript(() => localStorage.setItem("m-ai-a-console", "new"));
@@ -1009,6 +1011,8 @@ test("a background read finds the session ended first, then someone else signs i
   await expect(signInAgain(page)).toHaveCount(0);
   await form.getByRole("button", { name: "Add", exact: true }).click();
   await expect.poll(() => sourcesNamed(draft)).toBe(1);
+  // A source of uploaded documents opens its upload by itself.
+  await page.getByRole("dialog", { name: `Upload to ${draft}` }).locator(".dlg-close").click();
 
   // Someone else once more, and the person leaves: nothing of the one before is on the page.
   await typedSource(page, "Left behind");

@@ -40,7 +40,7 @@ function server(answers: Record<string, Answer>) {
       if (path === "/auth/methods") return json(METHODS);
       if (path === "/auth/brand") return json({ name: null, subtitle: null, logo: null, logoUrl: null, accentColor: null, supportContact: null, language: "en" });
       const answer = answers[path];
-      return answer ? answer(body) : json({}, 404);
+      return answer ? answer(body) : json({ error: { code: "not_found", message: "route not found" } }, 404);
     }),
   );
   return calls;

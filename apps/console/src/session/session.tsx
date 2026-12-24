@@ -29,6 +29,9 @@ import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ConsoleSessionInfo, ConsoleSessionProbe, Me } from "@m-ai-a/protocol";
 import { abortDownloads, api, ApiError, endLeft, endThis, isSupportId, leaveSession, runOn, saidByServer, sessionId, wasLeft, watchSession, whoIs } from "./api";
+import { openInbox } from "../live/inbox";
+import { ANSWER_MS } from "../live/pace";
+import { seesOf } from "./sees";
 import { typedHere, watchDialogs } from "./typed";
 
 export type SessionState =
@@ -70,7 +73,10 @@ export type Hold = boolean | (() => boolean);
 
 const SessionContext = React.createContext<SessionApi | null>(null);
 
-/** Between the tabs of this browser: someone signed in ("in"), or out ("out"). It says that much and nothing else. */
+/**
+ * Between the tabs of this browser: someone signed in ("in"), or out ("out"), or may see other things now ("sites": each tab
+ * asks what). It says that much and nothing else; a word a tab does not know (a version before, the classic console) is nothing to it.
+ */
 const CHANNEL = "m-ai-a-console-session";
 
 /** This tab's support session, by name, and the operator's own it was entered from, by its public id: kept with the tab and gone with it. */
@@ -115,7 +121,7 @@ const replacedSince = async (from: string | null): Promise<boolean> => {
 };
 
 /** Why the console could not be opened: the server, or what stands before it, has too much to do, or the connection. */
-const notOpened = (err: unknown) => (err instanceof ApiError && [429, 502, 503, 504].includes(err.status) ? "busy" : "open");
+const notOpened = (err: unknown) => (err instanceof ApiError && (err.code === "busy" || [429, 502, 503, 504].includes(err.status)) ? "busy" : "open");
 /** The server itself refuses the support session this tab asks for: it is over. */
 const refusedInside = (err: unknown): err is ApiError => err instanceof ApiError && (err.status === 401 || err.status === 403) && saidByServer(err);
 
@@ -126,6 +132,10 @@ const everyMs = (idleMinutes: number): number => (idleMinutes > 0 ? Math.min(KEE
 const KEPT_MINUTES = 60;
 /** A password or a code being typed over them as that time ends is not cut short: this much more. */
 const TYPING_MS = 5 * 60_000;
+/** Other sites: what cannot be read again within this is not shown any longer. */
+const ANEW_MS = 10_000;
+/** Who they are, asked a moment ago (the focus and the visibility come together): not asked again for a look. */
+const ASKED_MS = 2_000;
 /** Says it, and learns whether the session still is there: an ended or replaced one is handled as for any request. */
 const keepAlive = (): Promise<void> => api<void>("/v1/admin/session/keep-alive", { method: "POST" }).catch(() => undefined);
 
@@ -187,6 +197,9 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
   const missed = React.useRef(false);
   /** How many sign-outs of other tabs this one has heard of: what the server answered before the last one may not hold any more. */
   const outs = React.useRef(0);
+  /** Who they are, asked (`recheck`): how many times, and when last. */
+  const asks = React.useRef({ n: 0, at: 0 });
+  const rights = React.useRef<() => Promise<void>>(async () => undefined);
   /** A sign-out of this tab is on its way: a refusal of it is not an ended session. */
   const leaving = React.useRef(false);
   const held = React.useRef<Hold>(false);
@@ -196,7 +209,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
   /**
    * Between two people: stop what is running for the last one (files too) and forget every answer they got.
    * Every way to change person or organisation in place (someone else signed in in another tab, say) calls this first: a
-   * page that keeps its previous answer while the next loads (`keepPreviousData`, UsagePage) would otherwise show the
+   * page that keeps its previous answer while the next loads (`useLastShown`, UsagePage) would otherwise show the
    * last one's figures until the next one's arrive.
    */
   const forget = React.useCallback(async () => {
@@ -205,6 +218,29 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     await queryClient.cancelQueries();
     queryClient.clear();
   }, [queryClient]);
+
+  /**
+   * Goes on as the same person, whose data is read again. `before`: who they were here. Where they may see other things now
+   * (their sites), nothing of before stays: what no page shows is dropped at once, what is on its way is asked again, and
+   * what is on the page gives way to its new answer, in one go and in its place (what is still theirs does not blink), or
+   * goes without one. The other tabs are told, for one that follows nothing would not hear of it.
+   */
+  const readAgain = React.useCallback(
+    async (before: Me, me: Me) => {
+      if (seesOf(before) === seesOf(me)) return void queryClient.invalidateQueries();
+      others.current?.postMessage("sites");
+      const move = moves.current;
+      const theirs = () => move === moves.current && now.current.status === "signed-in" && seesOf(now.current.me) === seesOf(me);
+      queryClient.removeQueries({ type: "inactive" });
+      await queryClient.cancelQueries();
+      if (!theirs()) return;
+      let late: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([queryClient.invalidateQueries(), new Promise((go) => void (late = setTimeout(go, ANEW_MS)))]);
+      clearTimeout(late);
+      if (theirs()) await queryClient.resetQueries({ predicate: (q) => q.state.isInvalidated });
+    },
+    [queryClient],
+  );
 
   /** Nobody on this tab from now on: nothing of the last person stays, then `next` is shown. */
   const leaveTo = React.useCallback(
@@ -246,7 +282,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       if (before && pagesOf(before) === pagesOf(me)) {
         // The same person again: the pages go on as they were, and read their data again (their sites may have changed).
         setState({ status: "signed-in", me });
-        void queryClient.invalidateQueries();
+        void readAgain(before, me);
         return true;
       }
       await forget();
@@ -254,7 +290,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       setState({ status: "signed-in", me });
       return true;
     },
-    [forget, queryClient, setIdleMinutes, setState],
+    [forget, readAgain, setIdleMinutes, setState],
   );
 
   /** Goes on with the browser's session, if there is one: the console opened, or someone signed in in another tab. */
@@ -420,7 +456,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
             (me) => {
               if (move !== moves.current) return;
               setState({ status: "signed-in", me });
-              void queryClient.invalidateQueries();
+              void readAgain(s.me, me);
             },
             () => undefined,
           );
@@ -441,7 +477,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     void open();
     return () => watchSession(null);
     // Once, as the console opens: every function here keeps its identity.
-  }, [ended, find, keepForAWhile, leaveTo, open, queryClient, setIdleMinutes, setState]);
+  }, [ended, find, keepForAWhile, leaveTo, open, readAgain, setIdleMinutes, setState]);
 
   React.useEffect(() => watchDialogs(() => now.current.status === "signed-in" && !now.current.expired), []);
 
@@ -451,6 +487,8 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     const bus = new BroadcastChannel(CHANNEL);
     others.current = bus;
     bus.onmessage = ({ data }: MessageEvent) => {
+      // A tab nobody sees asks once somebody does.
+      if (data === "sites" && document.visibilityState !== "hidden") void rights.current();
       if (data !== "in" && data !== "out") return;
       const s = now.current;
       if (data === "out") outs.current++;
@@ -518,15 +556,63 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
   // A tab looked at again asks at once: one left open while its session ended shows the sign-in before it is read. A
   // support session is not kept alive: it ends after a while without use, as the customer was told.
   const live = state.status === "signed-in" && !state.expired && state.me.type !== "support";
+  /**
+   * What this person may see is something else now, or may be (their sites): who they are is asked, again after a while when
+   * it is refused or no answer comes. Another role ends their session. The last one asked counts.
+   */
+  const recheck = React.useCallback(async () => {
+    const ask = ++asks.current.n;
+    const move = moves.current;
+    const person = () => {
+      const s = now.current;
+      return ask === asks.current.n && move === moves.current && s.status === "signed-in" && !s.expired && s.me.type !== "support" ? s.me : null;
+    };
+    for (let wait = 2_000; person(); wait = Math.min(2 * wait, 30_000)) {
+      asks.current.at = Date.now();
+      let late: ReturnType<typeof setTimeout> | undefined;
+      const me = await Promise.race([whoIs().catch(() => null), new Promise<null>((none) => void (late = setTimeout(none, ANSWER_MS, null)))]);
+      clearTimeout(late);
+      const before = person();
+      if (!before) return;
+      if (me) {
+        if (pagesOf(me) !== pagesOf(before) || JSON.stringify(me) === JSON.stringify(before)) return;
+        setState({ status: "signed-in", me });
+        if (seesOf(me) !== seesOf(before)) void readAgain(before, me);
+        return;
+      }
+      await new Promise((go) => setTimeout(go, wait * (0.8 + Math.random() * 0.4)));
+      // Nobody looks: asked once somebody does.
+      if (document.visibilityState === "hidden") return;
+    }
+  }, [readAgain, setState]);
+  rights.current = recheck;
+
+  // Looked at again, a tab also asks who they are: hidden, it heard nothing of the inbox. So does one that lies open on a
+  // page that follows nothing.
   React.useEffect(() => {
     if (!live) return;
-    const timer = setInterval(() => void keepAlive(), everyMs(idleMinutes));
-    const stop = onSeen(() => void keepAlive());
+    const asked = asks.current;
+    const seen = () =>
+      void keepAlive().then(() => {
+        if (document.visibilityState !== "hidden" && Date.now() - asked.at > ASKED_MS) void recheck();
+      });
+    const timer = setInterval(seen, everyMs(idleMinutes));
+    const stop = onSeen(seen);
     return () => {
+      asked.n++;
       clearInterval(timer);
       stop();
     };
-  }, [live, idleMinutes]);
+  }, [live, idleMinutes, recheck]);
+
+  // The stream of what changes (live/inbox.ts) is this person's, in this role, and ends with them. A support session has
+  // none: it ends when nobody uses it, and a stream would be a use.
+  const reads = live && state.me.permissions.includes("conversations:read") ? state.me : null;
+  const [tenantId, personId, role] = [reads?.tenantId, reads?.id, reads?.role];
+  React.useEffect(() => {
+    if (tenantId === undefined || personId === undefined) return;
+    return openInbox({ tenantId, id: personId, onRights: () => void recheck() });
+  }, [tenantId, personId, role, recheck]);
 
   const signOut = React.useCallback(async () => {
     const id = sessionId();

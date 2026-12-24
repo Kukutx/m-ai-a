@@ -2,12 +2,14 @@
  * Demo gallery: one fictional site per assistant template (support, store, docs,
  * IT, HR, public services, education), in English and in Italian, each with its own
  * knowledge, assistant, widget and evaluation suite. Installing it twice changes nothing: every part is
- * found by name and only created when missing; documents are refreshed in place.
+ * found by name and only created when missing; documents are refreshed in place. What it creates is recorded as an
+ * example (examples/marks.ts), and stays one when its documents are refreshed.
  */
 import { AssistantInput, EvalCaseInput, WidgetInput } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { createAssistant, createSource, createWidget, setSourceStatus } from "../db/store.js";
 import { addCases, createSuite, getSuite } from "../evals/evals.js";
+import { documentsRewritten, examplesOf, markExamples } from "../examples/marks.js";
 import { type IngestDeps, upsertDocument } from "../knowledge/ingest.js";
 import { deriveKey, encrypt } from "../lib/crypto.js";
 import { randomToken } from "../lib/ids.js";
@@ -49,19 +51,28 @@ export interface GalleryEntry {
 }
 
 /** Recorded as the author of the first version of every assistant the gallery creates; only those are reused. */
-const GALLERY_ACTOR = "demo-gallery";
-const sourceName = (s: DemoSite) => `${s.brand} (demo)`;
-const widgetName = (s: DemoSite) => `${s.brand} demo widget`;
-const suiteName = (s: DemoSite) => `${s.brand} demo questions`;
+export const GALLERY_ACTOR = "demo-gallery";
+export const sourceName = (s: Pick<DemoSite, "brand">) => `${s.brand} (demo)`;
+export const widgetName = (s: Pick<DemoSite, "brand">) => `${s.brand} demo widget`;
+export const suiteName = (s: Pick<DemoSite, "brand">) => `${s.brand} demo questions`;
 
 export async function installDemoGallery(deps: IngestDeps, tenantId: string, o: GalleryOptions): Promise<GalleryEntry[]> {
   const { sql } = deps;
   const out: GalleryEntry[] = [];
-  for (const site of GALLERY_SITES) out.push(await installSite(sql, deps, tenantId, site, o));
+  for (const site of GALLERY_SITES) {
+    const created: string[] = [];
+    try {
+      out.push(await installSite(sql, deps, tenantId, site, o, created));
+    } finally {
+      // Also what a site that failed half-way has: the next run completes it.
+      if (created.length) await markExamples(sql, tenantId, created);
+    }
+  }
   return out;
 }
 
-async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: GallerySite, o: GalleryOptions): Promise<GalleryEntry> {
+/** `created` receives the id of each part this run makes. */
+async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: GallerySite, o: GalleryOptions, created: string[]): Promise<GalleryEntry> {
   const def = TEMPLATES.find((t) => t.id === site.template);
   if (!def) throw new Error(`demo site ${site.brand} uses unknown template ${site.template}`);
   const tpl = templateFor(def, site.lang);
@@ -69,7 +80,10 @@ async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: G
   const [found] = await sql<{ id: string; tenant_id: string; access: string[] }[]>`
     SELECT id, tenant_id, access FROM knowledge_sources WHERE tenant_id = ${tenantId} AND name = ${sourceName(site)} AND type = 'manual' LIMIT 1`;
   const source = found ?? (await createSource(sql, tenantId, { name: sourceName(site), type: "manual", url: null, access: ["public"], maxPages: 1 }));
+  if (!found) created.push(source.id);
+  const refreshed = !!found && (await examplesOf(sql, tenantId)).exampleDocuments.has(source.id);
   for (const d of site.docs) await upsertDocument(deps, source, { externalId: d.slug, title: d.title, url: null, content: d.content });
+  if (refreshed) await documentsRewritten(sql, tenantId, source.id);
   await setSourceStatus(sql, tenantId, source.id, "succeeded");
 
   const [hasAssistant] = await sql<{ id: string }[]>`
@@ -105,6 +119,7 @@ async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: G
         { by: GALLERY_ACTOR },
       )
     ).id;
+  if (!hasAssistant) created.push(assistantId);
 
   const [hasWidget] = await sql<{ id: string }[]>`
     SELECT id FROM widgets WHERE tenant_id = ${tenantId} AND assistant_id = ${assistantId} AND name = ${widgetName(site)} LIMIT 1`;
@@ -142,10 +157,12 @@ async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: G
         encrypt(deriveKey(o.secretKey, "widget-secret-encryption"), `ga_whs_${randomToken(32)}`),
       )
     ).id;
+  if (!hasWidget) created.push(widgetId);
 
   const [hasSuite] = await sql<{ id: string }[]>`
     SELECT id FROM eval_suites WHERE tenant_id = ${tenantId} AND assistant_id = ${assistantId} AND name = ${suiteName(site)} LIMIT 1`;
   const suite = hasSuite ? await getSuite(sql, tenantId, hasSuite.id) : await createSuite(sql, tenantId, { name: suiteName(site), description: `Questions a visitor of ${site.brand} (${site.kind}) asks.`, assistantId });
+  if (!hasSuite) created.push(suite!.id);
   // A suite left empty by an interrupted install gets its cases now; one with cases is the operator's to change.
   const [{ n } = { n: "0" }] = await sql<{ n: string }[]>`SELECT count(*) AS n FROM eval_cases WHERE suite_id = ${suite!.id}`;
   if (Number(n) === 0) await addCases(sql, suite!, site.evals.map((e) => EvalCaseInput.parse({ question: e.question, mustInclude: e.mustInclude, tags: ["demo", def.id, site.lang] })));

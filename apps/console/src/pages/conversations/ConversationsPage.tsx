@@ -6,7 +6,7 @@
  * answer as a verified answer (VerifyAnswerDialog, design §9.2), with exactly the classic console's rules (correction).
  */
 import * as React from "react";
-import { keepPreviousData, useInfiniteQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { AdminConversation } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -24,9 +24,10 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { cn } from "@m-ai-a/ui/lib/utils";
-import { Download, MessagesSquare, Search, Trash2 } from "lucide-react";
+import { ArrowUp, Download, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
 import { intoView } from "../../inView";
+import { standingOf, useLastShown } from "../../live/keep";
 import { cleanSearch, type PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
 import { useHeld } from "../../session/held";
@@ -38,16 +39,13 @@ import { LongText } from "../../shell/LongText";
 import { loadRenderer } from "../../shell/AnswerText";
 import { HeadingAction, PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
-import { dateTime, maskedText, sentences, shortTime } from "../../words";
-import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, requestState, visitorKind } from "./conversationText";
+import { dateTime, isOne, maskedText, sentences, shortTime } from "../../words";
+import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, numberText, requestState, visitorKind } from "./conversationText";
+import { PAGE, type ConversationPage, type Loaded } from "./listKeeps";
 import { Transcript } from "./Transcript";
+import { useLiveList } from "./useLiveList";
 
-export interface ConversationPage {
-  items: AdminConversation[];
-  nextCursor: string | null;
-}
-
-type Loaded = InfiniteData<ConversationPage, string | null>;
+export type { ConversationPage };
 
 /** A deleted conversation leaves every list kept (each filter's) at once, without reading them again: Load more goes on from where each page ended. */
 export function forgetConversation(client: QueryClient, key: (...parts: readonly unknown[]) => readonly unknown[], id: string): void {
@@ -57,8 +55,8 @@ export function forgetConversation(client: QueryClient, key: (...parts: readonly
 }
 
 /** The filters the server applies, by the API's names for them. */
-function listQuery(f: { site: string; assistant: string; q: string }, cursor: string | null): string {
-  const p = new URLSearchParams({ limit: "50" });
+function listQuery(f: { site: string; assistant: string; q: string }, cursor: string | null, limit = PAGE): string {
+  const p = new URLSearchParams({ limit: String(limit) });
   if (f.site) p.set("widgetId", f.site);
   if (f.assistant) p.set("assistantId", f.assistant);
   if (f.q) p.set("q", f.q);
@@ -74,7 +72,8 @@ export function ConversationsPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as PageSearch;
-  const filters = { site: search.site ?? "", assistant: search.assistant ?? "", q: search.q ?? "" };
+  const { site = "", assistant = "", q = "" } = search;
+  const filters = React.useMemo(() => ({ site, assistant, q }), [site, assistant, q]);
   const sources = useSources();
   const [days, setDays] = React.useState(0);
   const [reading, setReading] = React.useState<AdminConversation | null>(null);
@@ -85,13 +84,27 @@ export function ConversationsPage() {
   React.useEffect(() => setDeleted(false), [filters.site, filters.assistant, filters.q, days]);
 
   // Other filters keep the list shown until their own arrive, so the page does not jump while the person types.
+  const lastShown = useLastShown();
   const list = useInfiniteQuery({
     queryKey: key("conversations", filters),
     queryFn: ({ pageParam, signal }) => api<ConversationPage>(`/v1/admin/conversations?${listQuery(filters, pageParam)}`, { signal }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
-    placeholderData: keepPreviousData,
+    placeholderData: lastShown,
   });
+
+  // What comes in, changes and goes shows by itself, and the list stays as the person left it.
+  const rowsAt = React.useRef<HTMLDivElement>(null);
+  const live = useLiveList({
+    filters,
+    data: list.data,
+    on: standingOf(list),
+    askedAt: list.data ? list.dataUpdatedAt : list.errorUpdatedAt,
+    read: (cursor, limit, signal) => api<ConversationPage>(`/v1/admin/conversations?${listQuery(filters, cursor, limit ?? undefined)}`, { signal }),
+    box: rowsAt,
+  });
+  const n = live.waiting?.n ?? 0;
+  const comeIn = !n ? null : isOne(lang, n) && !live.waiting?.more ? t("{0} new conversation", f.num(n)) : t("{0} new conversations", `${f.num(n)}${live.waiting?.more ? "+" : ""}`);
 
   const go = (change: PageSearch, replace = false) =>
     void navigate({ to: "/$pageId", params: { pageId: "conversations" }, search: (prev: PageSearch) => cleanSearch({ ...prev, ...change }), replace });
@@ -120,7 +133,10 @@ export function ConversationsPage() {
     { key: "days", label: t("Last activity"), value: String(days), options: ACTIVITY_PERIODS.map(([d, label]) => [String(d), t(label)] as const), onChange: (d: string) => setDays(Number(d)) },
   ];
 
-  const forget = (id: string) => forgetConversation(queryClient, key, id);
+  const forget = (id: string) => {
+    forgetConversation(queryClient, key, id);
+    live.forget(id);
+  };
 
   const columns: Column<AdminConversation>[] = [
     {
@@ -137,6 +153,7 @@ export function ConversationsPage() {
                 {c.title ? <LongText>{maskedText(t, c.title)}</LongText> : t("(untitled)")}
               </span>
             </Button>
+            {c.requestNumber ? <span className="text-sm text-muted-foreground @max-lg/rows:hidden">{numberText(t, c)}</span> : null}
             <RequestBadge conversation={c} className="@max-lg/rows:hidden" />
           </div>
           <p className="truncate text-sm text-muted-foreground @max-lg/rows:hidden" dir="ltr" title={c.subjectId}>
@@ -262,7 +279,21 @@ export function ConversationsPage() {
         ) : (
           <>
             {shown.length ? (
-              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} titles />
+              <div ref={rowsAt} className="relative">
+                {/* New ones wait above while somebody is at the rows: over them, taking no room, in sight further down too
+                    (under the phone's bar). */}
+                <div className="sticky top-18 z-10 flex h-0 justify-center side-menu:top-4" role="status">
+                  {comeIn ? (
+                    <span className="-mt-3.5 h-fit rounded-md shadow-md">
+                      <Button type="button" variant="flat" size="sm" onClick={live.bringIn}>
+                        <ArrowUp aria-hidden="true" />
+                        {comeIn}
+                      </Button>
+                    </span>
+                  ) : null}
+                </div>
+                <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} titles />
+              </div>
             ) : goesOn ? null : (
               <Empty variant="outline">
                 <EmptyHeader>
@@ -285,7 +316,7 @@ export function ConversationsPage() {
           </>
         )}
       </div>
-      {reading ? <Transcript conversation={reading} sources={sources} onClose={() => setReading(null)} /> : null}
+      {reading ? <Transcript conversation={reading} sources={sources} onClose={() => setReading(null)} onChanged={live.changed} /> : null}
       {deleting ? (
         <DeleteDialog
           conversation={deleting}

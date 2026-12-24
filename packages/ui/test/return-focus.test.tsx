@@ -179,6 +179,50 @@ describe("focus after a dialog closes", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Corrected")));
   });
 
+  it("goes to what the row says is done in the window behind, also when its button went before the dialog closed", async () => {
+    function Correcting() {
+      const [step, setStep] = React.useState<"" | "open" | "saving" | "done">("");
+      return (
+        <Dialog open>
+          <DialogContent>
+            <DialogTitle>The conversation</DialogTitle>
+            <DialogDescription>Its messages</DialogDescription>
+            <div>
+              {step === "done" ? (
+                <span data-done="" tabIndex={-1}>
+                  Corrected
+                </span>
+              ) : null}
+              <RowActions>{step === "" || step === "open" ? <RowAction action="edit" name="Correct" onClick={() => setStep("open")} /> : null}</RowActions>
+            </div>
+            {step === "open" || step === "saving" ? (
+              <Dialog open>
+                <DialogContent>
+                  <DialogTitle>The answer</DialogTitle>
+                  <DialogDescription>Saved for next time</DialogDescription>
+                  <button autoFocus disabled={step === "saving"} onClick={() => setStep("saving")}>
+                    Save
+                  </button>
+                  <span onClick={() => setStep("done")}>The save has ended</span>
+                </DialogContent>
+              </Dialog>
+            ) : null}
+          </DialogContent>
+        </Dialog>
+      );
+    }
+    render(<Correcting />);
+    open("Correct");
+    const save = await screen.findByRole("button", { name: "Save" });
+    await waitFor(() => expect(document.activeElement).toBe(save));
+    // As a browser does with a button that is disabled while it has the focus.
+    save.blur();
+    fireEvent.click(save);
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("The conversation"));
+    fireEvent.click(screen.getByText("The save has ended"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Corrected")));
+  });
+
   it("stays where the closing moved it", async () => {
     render(<Page />);
     open("Delete the row");

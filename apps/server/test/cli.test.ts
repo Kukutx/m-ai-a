@@ -36,7 +36,7 @@ describe("command names in hints", () => {
   it("seed: the first assistant's texts come from options, then SEED_* variables, then the defaults", () => {
     expect(readSeedOptions([], {})).toEqual({
       newAdminKey: false,
-      demoGallery: "first-run",
+      demoGallery: false,
       language: "en",
       texts: { assistantName: SEED_DEFAULTS.assistantName, greeting: SEED_DEFAULTS.greeting, suggestions: SEED_DEFAULTS.suggestions, disclaimer: SEED_DEFAULTS.disclaimer },
       textsGiven: false,
@@ -48,26 +48,26 @@ describe("command names in hints", () => {
     const env = { SEED_ASSISTANT_NAME: "Sportello", SEED_GREETING: "Buongiorno", SEED_SUGGESTIONS: " Orari | | Certificati ", SEED_DISCLAIMER: "" };
     expect(readSeedOptions(["--new-admin-key"], env)).toEqual({
       newAdminKey: true,
-      demoGallery: "first-run",
+      demoGallery: false,
       language: "en",
       texts: { assistantName: "Sportello", greeting: "Buongiorno", suggestions: ["Orari", "Certificati"], disclaimer: null },
       textsGiven: true,
     });
     // An option wins over its variable; an empty name keeps the default.
     expect(readSeedOptions(["--greeting", "Hello", "--assistant-name", " ", "--suggestions", "", "--demo-gallery"], env)).toMatchObject({
-      demoGallery: "on",
+      demoGallery: true,
       texts: { assistantName: SEED_DEFAULTS.assistantName, greeting: "Hello", suggestions: [], disclaimer: null },
     });
     expect(() => readSeedOptions(["--greting", "x"], {})).toThrow(/greting/);
   });
 
-  it("seed: the demo gallery comes with the first setup unless turned off, by option or variable (option wins)", () => {
-    expect(readSeedOptions(["--no-demo-gallery"], {}).demoGallery).toBe("off");
-    for (const v of ["false", "0", "No", " off "]) expect(readSeedOptions([], { SEED_DEMO_GALLERY: v }).demoGallery, v).toBe("off");
-    for (const v of ["true", "1", "yes", "ON"]) expect(readSeedOptions([], { SEED_DEMO_GALLERY: v }).demoGallery, v).toBe("on");
-    expect(readSeedOptions([], { SEED_DEMO_GALLERY: "" }).demoGallery).toBe("first-run");
-    expect(readSeedOptions(["--demo-gallery"], { SEED_DEMO_GALLERY: "false" }).demoGallery).toBe("on");
-    expect(readSeedOptions(["--no-demo-gallery"], { SEED_DEMO_GALLERY: "true" }).demoGallery).toBe("off");
+  it("seed: the example sites are added only when asked for, by option or variable (option wins)", () => {
+    expect(readSeedOptions(["--no-demo-gallery"], {}).demoGallery).toBe(false);
+    for (const v of ["false", "0", "No", " off "]) expect(readSeedOptions([], { SEED_DEMO_GALLERY: v }).demoGallery, v).toBe(false);
+    for (const v of ["true", "1", "yes", "ON"]) expect(readSeedOptions([], { SEED_DEMO_GALLERY: v }).demoGallery, v).toBe(true);
+    expect(readSeedOptions([], { SEED_DEMO_GALLERY: "" }).demoGallery).toBe(false);
+    expect(readSeedOptions(["--demo-gallery"], { SEED_DEMO_GALLERY: "false" }).demoGallery).toBe(true);
+    expect(readSeedOptions(["--no-demo-gallery"], { SEED_DEMO_GALLERY: "true" }).demoGallery).toBe(false);
     expect(() => readSeedOptions([], { SEED_DEMO_GALLERY: "maybe" })).toThrow(/SEED_DEMO_GALLERY must be true or false/);
     // Only on/off options take the "--no-" form.
     expect(() => readSeedOptions(["--no-greeting"], {})).toThrow();
@@ -101,10 +101,10 @@ describe("command names in hints", () => {
       expect(keyless.stderr).toContain("No tenant yet");
       expect(keyless.stderr).not.toContain("do not fit");
 
-      const r = run(["--assistant-name", "Sportello digitale"], { PUBLIC_BASE_URL: "https://assistant.example.org", SEED_GREETING: "Buongiorno, come posso essere utile?", SEED_SUGGESTIONS: "Orari|Certificati" });
+      const r = run(["--assistant-name", "Sportello digitale", "--demo-gallery"], { PUBLIC_BASE_URL: "https://assistant.example.org", SEED_GREETING: "Buongiorno, come posso essere utile?", SEED_SUGGESTIONS: "Orari|Certificati" });
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("m-ai-a is ready.");
-      // The demo gallery comes with it (1.0.49): every widget allows this server's own site only, the gallery's with a daily budget.
+      // The demo gallery, asked for: every widget allows this server's own site only, the gallery's with a daily budget.
       expect(r.stdout).toContain(`Demo gallery (${DEMO_SITES.length} example sites`);
       expect(r.stdout).toContain("\n  https://assistant.example.org/demo\n");
       for (const site of DEMO_SITES) expect(r.stdout).toContain(`/demo?site=${site.template}&lang=${site.lang} `);
@@ -128,15 +128,17 @@ describe("command names in hints", () => {
       const plain = run([], { PUBLIC_BASE_URL: "https://assistant.example.org" });
       expect(plain.stdout).toContain("Already seeded.");
       expect(plain.stdout).not.toContain("not applied");
-      // Not the first setup: the gallery is not added or refreshed unless asked for.
+      // The gallery is not added or refreshed unless asked for.
       expect(plain.stdout).not.toContain("Demo gallery");
       expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM widgets`)[0]!.n).toBe(1 + DEMO_SITES.length);
       expect((await sql<{ greeting: string }[]>`SELECT greeting FROM assistants`)[0]!.greeting).toBe("Buongiorno, come posso essere utile?");
 
       await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
-      const local = run(["--no-demo-gallery"], { PUBLIC_BASE_URL: "http://localhost:8787" });
+      const local = run([], { PUBLIC_BASE_URL: "http://localhost:8787" });
       expect(local.status, local.stderr).toBe(0);
+      // The example sites are asked for, never added by themselves: the command says how.
       expect(local.stdout).not.toContain("Demo gallery");
+      expect(local.stdout).toContain("tsx src/cli/seed.ts --demo-gallery");
       expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM widgets`)[0]!.n).toBe(1);
       const [lw] = await sql<{ allowed_origins: string[] }[]>`SELECT allowed_origins FROM widgets`;
       expect(lw!.allowed_origins).toEqual(["http://localhost:8787", ...SEED_DEFAULTS.devOrigins]);
@@ -175,7 +177,7 @@ describe("command names in hints", () => {
     }
   }, 60_000);
 
-  it.skipIf(!DB)("seed: a demo gallery that fails leaves the first setup done, unless it was asked for (postgres)", async () => {
+  it.skipIf(!DB)("seed: example sites that fail leave the first setup done; on their own they fail the run (postgres)", async () => {
     const sql = createSql(DB!, 1);
     try {
       await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
@@ -189,11 +191,11 @@ describe("command names in hints", () => {
           encoding: "utf8",
           env: { ...env, DATABASE_URL: DB, SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", NODE_ENV: "test", PUBLIC_BASE_URL: "https://assistant.example.org" },
         });
-      const first = run([]);
+      const first = run(["--demo-gallery"]);
       expect(first.status, first.stderr).toBe(0);
       expect(first.stdout).toContain("m-ai-a is ready.");
       expect(first.stdout).toMatch(/ga_admin_\S+/);
-      expect(first.stderr).toContain("The demo gallery was not added (no suites here). Add it later with `tsx src/cli/seed.ts --demo-gallery`.");
+      expect(first.stderr).toContain("The example sites were not added (no suites here). Add them later with `tsx src/cli/seed.ts --demo-gallery`.");
       expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM tenants`)[0]!.n).toBe(1);
       const asked = run(["--demo-gallery"]);
       expect(asked.status).not.toBe(0);

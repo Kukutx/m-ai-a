@@ -80,6 +80,18 @@ describe("a page that waits for a busy server", () => {
     expect(over).toBe(5000);
   });
 
+  it("asks a read again after a page with 503 and after any 508, never after a 503 in JSON, which is an answer", async () => {
+    const asked = async (status: number, type: string) => {
+      const fetch = vi.fn(async () => new Response("{}", { status, headers: { "content-type": type } }));
+      vi.stubGlobal("fetch", fetch);
+      const answer = busy.fetchRead("/x");
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect((await answer).status).toBe(status);
+      return fetch.mock.calls.length;
+    };
+    expect([await asked(503, "text/html"), await asked(508, "text/html"), await asked(508, "application/json"), await asked(503, "application/json"), await asked(404, "text/html")]).toEqual([4, 4, 4, 1, 1]);
+  });
+
   it("reads Retry-After in seconds or as a date", () => {
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
     const said = (value: string | null) => busy.retryAfter({ headers: { get: () => value } });

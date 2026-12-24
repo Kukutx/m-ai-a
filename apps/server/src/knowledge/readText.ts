@@ -7,6 +7,7 @@ import { pdfPageHeading } from "./chunk.js";
 import { decodeText } from "./decode.js";
 import type { ExtractedDocument } from "./extract.js";
 import { cutHtml, extractPage, NO_BASE_URL, normalizeDate } from "./html.js";
+import { MIN_PAGE_TEXT, needsJavaScript } from "./pageSignals.js";
 
 /** A document to read: a file's bytes, or what the parser of a PDF or Word file gave. */
 export type DocumentTask =
@@ -43,6 +44,7 @@ function readDocument(task: DocumentTask): ExtractedDocument {
         eventStart: page.eventStart,
         eventEnd: page.eventEnd,
         ...(cut ? { truncated: true } : {}),
+        ...(page.text.trim().length < MIN_PAGE_TEXT && needsJavaScript(html) ? { needsJavaScript: true } : {}),
       };
     }
     case "markdown": {

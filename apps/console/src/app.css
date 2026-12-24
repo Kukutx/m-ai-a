@@ -28,7 +28,7 @@
 }
 
 /* Getting started's steps (pages/overview/SetupCard.tsx) on a wide page: side by side in even rows, as the figures'
-   tiles and the classic console's steps, instead of short lines across a page-wide card; one under the other below.
+   tiles and the classic console's steps, instead of short lines across a page-wide card.
    Outside the layers, so it takes over from the list's own grid classes there. */
 .setup-steps {
   @variant wide-page {
@@ -39,7 +39,12 @@
       display: flex;
       flex: 1 1 calc((100% - (var(--cols, 1) - 1) * 1rem) / var(--cols, 1) - 0.05rem);
       min-width: 0;
+      padding-inline-end: 0;
     }
+  }
+  /* A finger presses a title over --target-touch (styles.css, touch-target): the next one is that far. */
+  @media (pointer: coarse) {
+    row-gap: calc(var(--target-touch) - 1lh);
   }
 }
 

@@ -354,8 +354,13 @@ td.row,.row-acts{--row-action-h:2.25rem}
 .page[data-route^="#/overview"] .steps>li>a{color:var(--accent);text-decoration:none}
 .page[data-route^="#/overview"] .steps>li>a:is(:hover,:focus-visible){text-decoration:underline}
 .page[data-route^="#/overview"] .steps>li>div{grid-column:2/-1;grid-row:2}
+/* One step at a time: what to do is said, and marked, for the next one only. */
+.page[data-route^="#/overview"] .steps>li:not(.done,.next)>div{display:none}
+.page[data-route^="#/overview"] .steps>li.next::before{border-color:var(--accent)}
 .page[data-route^="#/overview"] .steps>li.done{color:var(--muted)}
 .page[data-route^="#/overview"] .steps>li.done>strong{font-weight:500}
+/* Two by two in a card with room for it (a laptop); from 1600 px in the even rows of the wide layout, below. */
+@container (min-width:48rem){.page[data-route^="#/overview"] .steps{grid-template-columns:repeat(2,minmax(0,1fr))}.page[data-route^="#/overview"] .steps>li{align-content:start}}
 @container (max-width:420px){.page[data-route^="#/overview"] .steps>li{grid-template-columns:22px minmax(0,1fr)}.page[data-route^="#/overview"] .steps>li>.badge{grid-column:2;grid-row:2;justify-self:start}.page[data-route^="#/overview"] .steps>li>div{grid-column:2;grid-row:3}}
 /* What needs a person: the count a small pill, the link quiet until pointed at. */
 .attention a{text-decoration:none;font-weight:500}
@@ -492,8 +497,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
      under the actions' column too (a sticky cell paints over it). */
   td.row:last-child,table:has(td.row)>thead th:last-child{position:static}
   td.row:last-child::before,table:has(td.row)>thead th:last-child::before{content:none}
-  /* Overview's «Getting started»: its steps side by side in even rows, each at least 20rem (five: 3 + 2 at 1920 px, one
-     row at 2576), instead of five bands across the page with their text at the start. */
+  /* Overview's «Getting started»: its steps side by side in even rows, each at least 20rem (eight: 4 + 4 from
+     1920 px), instead of bands across the page with their text at the start. */
   .page[data-route^="#/overview"] .steps{display:flex;flex-wrap:wrap;container:steps/inline-size}
   .page[data-route^="#/overview"] .steps>li{flex:1 1 calc((100% - (var(--cols,1) - 1) * var(--space-2)) / var(--cols,1) - .05rem);min-width:0;align-content:start}
   @container steps (min-width:40.5rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(-n+2){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(-n+4){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+6){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:2}}
@@ -511,6 +516,16 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .ks-form>select{width:auto;flex:0 1 20rem}
   .ks-form>input{width:auto}
   .ks-form>input+input{flex:0 1 18rem}
+}
+/* Knowledge's sources (1.0.59): a read that ends by itself moves no column, whatever the state then says, and a row that is
+   being read stays as tall as it was (views/knowledge.js). The widths give way where there is no room: least ones
+   would make the list scroll sideways on a tablet. */
+@media (min-width:761px){
+  .ks-list>tbody>tr{height:var(--row-was,auto)}
+  table.ks-list>*>tr>:nth-child(3){width:12.5rem;white-space:normal}
+  table.ks-list>*>tr>:nth-child(4){width:7.5rem}
+  table.ks-list>*>tr>:nth-child(5){width:10.5rem}
+  @container (min-width:50rem){table.ks-list>*>tr>:nth-child(3){width:28%}}
 }
 /* A help line's «?» right after its last word, not at the end of its longest line, and never alone on a line of its own
    (1.0.55): the text keeps the «?»'s room at its end (its gap and width), which goes to the next line with the last word,

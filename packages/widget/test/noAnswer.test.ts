@@ -2,6 +2,8 @@
 // A server that does not answer (1.0.58): every request of the widget ends by itself, Stop works at once whatever is on its
 // way, and a question is stored once and answered once. The real client and chat, against a small server in memory whose
 // answers can be held back.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Conversation, ConversationEvent, Message, RunEvent } from "@m-ai-a/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatController, SLOW_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
@@ -10,6 +12,9 @@ import { AGAIN_MS, ANSWER_MS, ApiError, Client, RUN_MS, SHOWN_SILENCE_MS } from 
 import { STRINGS } from "../src/i18n/index.js";
 
 const T = STRINGS.en;
+/** What a front gives for a server that does not answer (deploy/unavailable), whole: the page, and the JSON for a program. */
+const FRONT = ["html", "json"].map((type) => [type, readFileSync(join(import.meta.dirname, `../../../deploy/unavailable/unavailable.${type}`), "utf8")] as const);
+const FRONT_SAYS = [404, 502, 503, 504, 508].flatMap((status) => FRONT.map(([type, body]) => [status, type, body] as const));
 const BASE = "https://a.example";
 const NOW = "2026-12-23T10:00:00.000Z";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -1366,6 +1371,20 @@ describe("a 404 that is a proxy's, while the service behind it restarts", () => 
     await after(1000);
     expect(server.asked("/conversations")).toHaveLength(1);
     expect(server.questions).toMatchObject([{ conv, content: "Q1", status: "completed" }]);
+  });
+
+  it.each(FRONT_SAYS)("a front's %s in %s: the question stays in view, one line says it, and it goes again", async (status, type, body) => {
+    const p = page();
+    await p.chat.ensureConversation();
+    let n = 1;
+    server.fate = (r) => (r.path.endsWith("/runs") && n-- > 0 ? new Response(body, { status }) : undefined);
+    void p.chat.send("Q1");
+    await after(1000);
+    expect(p.chat.messages.map((m) => [m.content, m.status, m.error])).toEqual([["Q1", "complete", null], ["", "failed", type === "json" ? T.errorBusy : T.errorGeneric]]);
+    expect(p.last()).toMatchObject({ retryText: "Q1" });
+    p.chat.retry(p.last());
+    await after(1000);
+    expect(server.questions).toMatchObject([{ content: "Q1", status: "completed" }]);
   });
 
   it("a conversation opened meanwhile stays on the device; one the API says is gone does not", async () => {

@@ -27,7 +27,7 @@ import { LongText } from "../shell/LongText";
 import { dateTime, sentences } from "../words";
 import { withZone } from "../zone";
 import { confirmText, confirmTitle } from "./confirmText";
-import { checkTitle, describeItem, FIX_PAGES, technicalOf } from "./readinessText";
+import { checkTitle, describeItem, FIX_PAGES, LEFT_TO_PUBLISH, technicalOf } from "./readinessText";
 
 /** The readiness of every widget the person may see, or of one assistant's, in the viewer's time zone. */
 export function useReadinessList(enabled = true) {
@@ -48,11 +48,11 @@ export function useReadiness(widgetId: string) {
   });
 }
 
-/** After a confirmation or a withdrawal: every readiness answer is read again (lists and single widgets). */
+/** After a confirmation or a withdrawal: every readiness answer is read again (lists and single widgets), and what Getting started says of a site. */
 function useRefreshReadiness() {
   const client = useQueryClient();
   const key = useQueryKey();
-  return () => client.invalidateQueries({ queryKey: key("readiness") });
+  return () => Promise.all(["readiness", "setup"].map((what) => client.invalidateQueries({ queryKey: key(what) })));
 }
 
 type Tone = "success" | "attention" | "warning" | "neutral";
@@ -75,7 +75,7 @@ export function ReadinessList({ readiness: r }: { readiness: WidgetReadiness }) 
     <section aria-label={t("Readiness check")} className="flex flex-col gap-3">
       <p className={r.ready ? "text-sm text-success" : "text-sm text-attention"}>
         <strong className="font-semibold">
-          {r.ready ? t("Ready: nothing blocking is open.") : plural(r.open.blocking, "Not ready: 1 blocking item is open.", "Not ready: {0} blocking items are open.")}
+          {r.ready ? t("Ready: nothing blocking is open.") : plural(r.open.blocking, ...LEFT_TO_PUBLISH)}
         </strong>
         {advice ? <span className="text-muted-foreground"> {advice}</span> : null}
       </p>

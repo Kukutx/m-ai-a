@@ -3,8 +3,11 @@
 // at the list's; both pages choose their period in a select like their other filters; a figure at 0 or without data
 // has no ring; how «Resolved» is counted waits behind its «?»; a suggested article shows its first two points, the rest
 // behind «Show all». A request for a person says how it stands, a reply or a rating that was corrected says when, to
-// everyone who reads it, and an answer is saved with what it is written for. The layout at each width is measured in a
+// everyone who reads it, and an answer is saved with what it is written for. When the person's sites change, a dialog with a
+// visitor's words closes, and a conversation not read again yet says nothing of itself. The layout at each width is measured in a
 // browser: e2e/console-next-filters.spec.js, e2e/console-next-insights.spec.js.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -18,21 +21,37 @@ import { pageSearch } from "../src/period";
 const api = vi.hoisted(() => vi.fn());
 const download = vi.hoisted(() => vi.fn());
 const can = vi.hoisted(() => vi.fn((_perm: string) => true));
+/** The person's sites, null for every one; who draws by them. */
+const sites = vi.hoisted(() => ({ now: null as string[] | null, drawn: new Set<() => void>() }));
 vi.mock("../src/session/api", async (original) => ({ ...(await original<typeof import("../src/session/api")>()), api, download }));
 vi.mock("../src/session/session", () => ({
-  useSession: () => ({ state: { status: "signed-in", me: { tenantId: "t1", type: "user", id: "u1" } }, can }),
+  useSession: () => {
+    const widgetScope = React.useSyncExternalStore(
+      (f) => (sites.drawn.add(f), () => void sites.drawn.delete(f)),
+      () => sites.now,
+    );
+    return { state: { status: "signed-in", me: { tenantId: "t1", type: "user", id: "u1", permissions: [], widgetScope } }, can };
+  },
   useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["t1", "u1", ...parts],
 }));
 const { ConversationsPage } = await import("../src/pages/conversations/ConversationsPage");
 const { InsightsPage } = await import("../src/pages/insights/InsightsPage");
 
+const otherSites = (now: string[]) =>
+  act(async () => {
+    sites.now = now;
+    for (const draw of sites.drawn) draw();
+  });
+
+/** What the page shown last keeps of its answers. */
+let kept: QueryClient;
 /** `ui` inside the console's router at `path`, in Italian; the router, for the address. */
 function show(ui: React.ReactNode, path: string) {
   const root = createRootRoute({ component: () => <Outlet /> });
   const page = createRoute({ getParentRoute: () => root, path: "$pageId", component: () => <>{ui}</>, validateSearch: pageSearch });
   const router = createRouter({ routeTree: root.addChildren([page]), basepath: "/console", history: createMemoryHistory({ initialEntries: [path] }) });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+  const client = (kept = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }));
   render(
     <I18nProvider initial="it" catalogs={CATALOGS}>
       <QueryClientProvider client={client}>
@@ -84,6 +103,8 @@ let quoted: Record<string, unknown>;
 /** The conversations listed, and what each one's messages answer. */
 let listed: Record<string, unknown>[];
 let thread: Record<string, unknown>;
+/** The colleagues' notes on it; an Error: the server refuses them. */
+let beside: Record<string, unknown>[] | Error;
 /** What the server answers to a verified answer's save, and what each save sent. */
 let saves: Record<string, unknown>;
 let sent: Record<string, unknown>[];
@@ -91,9 +112,11 @@ let sent: Record<string, unknown>[];
 let answers: Record<string, unknown>[];
 const conversation = (over: Record<string, unknown>) => ({ id: "c1", assistantId: "a1", widgetId: "w1", subjectId: "anon:7f3a", subjectKind: "anonymous", title: "Orari dello sportello?", messageCount: 2, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...over });
 beforeEach(() => {
+  sites.now = null;
   quoted = {};
   listed = [];
   thread = { items: [] };
+  beside = [];
   saves = {};
   sent = [];
   answers = [];
@@ -104,6 +127,7 @@ beforeEach(() => {
   api.mockImplementation((path: unknown, opts: { method?: string; body?: Record<string, unknown> } = {}) => {
     if (typeof path !== "string") return Promise.resolve({});
     if (/^\/v1\/admin\/conversations\/[^/]+\/messages/.test(path)) return Promise.resolve({ nextCursor: null, ...thread });
+    if (/^\/v1\/admin\/conversations\/[^/]+\/notes$/.test(path)) return beside instanceof Error ? Promise.reject(beside) : Promise.resolve(beside);
     if (/^\/v1\/admin\/conversations\/[^/]+\/runs/.test(path)) return Promise.resolve({ items: [] });
     if (path.startsWith("/v1/admin/conversations")) return Promise.resolve({ items: listed, nextCursor: null });
     if (path === "/v1/admin/sources") return Promise.resolve([{ id: "s1", name: "Risposte verificate", type: "answers" }]);
@@ -227,6 +251,71 @@ describe("Conversations: a request for a person", () => {
   });
 });
 
+describe("Conversations: one deleted", () => {
+  /** «Elimina» on the one conversation listed, confirmed; the request goes through the console's own, and `answer` comes back. */
+  const remove = async (answer: Response) => {
+    const real = await vi.importActual<typeof import("../src/session/api")>("../src/session/api");
+    const others = api.getMockImplementation()!;
+    api.mockImplementation((path: string, opts?: Parameters<typeof real.api>[1]) => (opts?.method === "DELETE" ? real.api(path, opts) : others(path, opts)));
+    vi.stubGlobal("fetch", vi.fn(async () => answer));
+    listed = [conversation({})];
+    show(<ConversationsPage />, "/console/conversations");
+    fireEvent.keyDown((await screen.findAllByRole("button", { name: "Altre azioni per Orari dello sportello?" }))[0]!, { key: "Enter" });
+    await act(async () => void fireEvent.click(await screen.findByRole("menuitem", { name: "Elimina" })));
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => void fireEvent.click(within(dialog).getByRole("button", { name: "Elimina" })));
+    expect(fetch).toHaveBeenCalledWith("/v1/admin/conversations/c1", expect.objectContaining({ method: "DELETE" }));
+  };
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it.each([
+    ["JSON", readFileSync(join(import.meta.dirname, "../../../deploy/unavailable/unavailable.json"), "utf8"), "Il server è occupato. Riprova tra un momento."],
+    ["a page", "<h1>404 Not Found</h1>", "Il server non è raggiungibile. Controlla la connessione e riprova."],
+  ])("is still there when a front says 404 for a server that is off, with %s", async (_, body, words) => {
+    await remove(new Response(body, { status: 404 }));
+    expect((await screen.findByRole("alert")).textContent).toContain(words);
+    expect(screen.queryByText("Conversazione eliminata.")).toBeNull();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Annulla" }));
+    expect((await screen.findAllByRole("button", { name: "Orari dello sportello?" })).length).toBeGreaterThan(0);
+  });
+
+  it("is gone when the server says that it has it no more", async () => {
+    await remove(new Response(JSON.stringify({ error: { code: "not_found", message: "conversation not found" } }), { status: 404 }));
+    await screen.findByText("Conversazione eliminata.");
+    expect(screen.queryByRole("button", { name: "Orari dello sportello?" })).toBeNull();
+  });
+});
+
+describe("Conversations: a team that answers", () => {
+  const message = (id: string, role: string, content: string, createdAt: string) => ({ id, role, content, status: "complete", author: null, citations: [], attachments: [], feedback: null, createdAt });
+  const open = async () => {
+    listed = [conversation({ requestNumber: 128, handoffRequestedAt: "2026-12-20T10:01:00Z", waitingSince: "2026-12-20T10:01:00Z", mode: "assistant" })];
+    show(<ConversationsPage />, "/console/conversations");
+    await act(async () => void fireEvent.click((await screen.findAllByRole("button", { name: "Orari dello sportello?" }))[0]!));
+    await screen.findByText("Grazie.");
+    return screen.getByRole("dialog");
+  };
+  beforeEach(() => void (thread = { items: [message("m1", "user", "Orari?", "2026-12-20T10:00:00Z"), message("m2", "user", "Grazie.", "2026-12-20T10:05:00Z")] }));
+
+  it("shows the request's number in the list and in the conversation, and the colleagues' notes among the messages, named as such", async () => {
+    beside = [{ id: "n1", author: { id: "u2", name: "Marco Rinaldi" }, content: "Aspetta la circolare, chiama [phone].", mentions: [{ id: "u3", name: "Sara Conti" }], deletable: false, createdAt: "2026-12-20T10:02:00Z" }];
+    const dialog = await open();
+    expect(screen.getAllByText("n. 128").length).toBeGreaterThan(0);
+    expect(dialog.querySelector('[data-slot="dialog-description"]')!.textContent).toContain("n. 128 · ");
+    const items = [...dialog.querySelectorAll('ol[aria-label="Messaggi"] > li')].map((li) => li.textContent);
+    expect(items).toHaveLength(3);
+    expect(items[1]).toContain("Nota interna · Marco Rinaldi");
+    expect(items[1]).toContain("Aspetta la circolare, chiama [numero di telefono oscurato].");
+    expect(items[1]).toContain("Per Sara Conti");
+    expect(items[2]).toContain("Grazie.");
+  });
+
+  it("shows the messages also where the notes are refused", async () => {
+    beside = new Error("refused");
+    expect((await open()).querySelectorAll('ol[aria-label="Messaggi"] > li')).toHaveLength(2);
+  });
+});
+
 describe("Conversations: a corrected reply", () => {
   const message = (id: string, role: string, content: string, over: Record<string, unknown> = {}) => ({ id, role, content, status: "complete", author: null, citations: [], attachments: [], feedback: null, createdAt: "2026-12-20T10:00:00Z", ...(role === "assistant" ? { runId: "r1" } : {}), ...over });
   const open = async () => {
@@ -265,6 +354,26 @@ describe("Conversations: a corrected reply", () => {
     await waitFor(() => expect(document.activeElement).toBe(said.closest("[data-done]")));
     expect(dialog.queryByRole("button", { name: /^Correggi/ })).toBeNull();
     expect(sent.at(-1)).toMatchObject({ question: "Orari?", answer: "Dalle 9.", fromVisitor: true, origin: { messageId: "m2" } });
+  });
+
+  it("goes when their sites changed and the conversation is not read again yet, with all that was said of it; read again, it is there", async () => {
+    thread = { items: [message("m1", "user", "Orari?"), message("m2", "assistant", "Dalle 9 alle 12.")] };
+    const dialog = await open();
+    await act(async () => void fireEvent.click(dialog.getByRole("button", { name: "Correggi questa risposta: Orari?" })));
+    await screen.findByLabelText("Risposta");
+    // Still what was read: nothing goes before the new answer, or before the wait for it is over (session.tsx).
+    await otherSites(["w2"]);
+    expect(screen.getByLabelText("Risposta")).toBeTruthy();
+    const server = api.getMockImplementation()!;
+    let read!: () => void;
+    api.mockImplementation((path: unknown, ...rest: unknown[]) => (/\/messages/.test(String(path)) ? new Promise((r) => (read = () => r(server(path, ...rest)))) : server(path, ...rest)));
+    await act(async () => void kept.resetQueries({ queryKey: ["t1", "u1", "conversation", "c1", "messages"] }));
+    await waitFor(() => expect(screen.queryByLabelText("Risposta")).toBeNull());
+    const window_ = await screen.findByRole("dialog", { name: "Conversazione" });
+    for (const word of ["Orari", "7f3a", "Sito del Comune"]) expect(window_.textContent).not.toContain(word);
+    api.mockImplementation(server);
+    await act(async () => read());
+    expect(await screen.findByRole("dialog", { name: "Orari dello sportello?" })).toBeTruthy();
   });
 });
 
@@ -470,6 +579,15 @@ describe("Insights: the lists", () => {
     cleanup();
     await write(true);
     expect(await screen.findByRole("button", { name: "Salvata come risposta verificata: Dove si paga la mensa?" })).toBeTruthy();
+  });
+
+  it("closes when the person's sites change: the visitor's words in it are not theirs to read any more", async () => {
+    quoted = { downvoted: [rated()] };
+    show(<InsightsPage />, "/console/insights");
+    await act(async () => void fireEvent.click(await screen.findByRole("button", { name: "Correggi questa risposta: Orari?" })));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    await otherSites(["w2"]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("ticks the assistant that gave a rated reply, and saves the correction for that reply", async () => {

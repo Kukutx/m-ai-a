@@ -206,7 +206,7 @@ test("the glossary's unsaved changes stay when the last source is removed", asyn
     await markShown(page);
     await sync();
     await replaced(page);
-    await expect(shown(page).getByText("No knowledge yet.")).toBeVisible();
+    await expect(shown(page).getByText("No sources yet.")).toBeVisible();
     await expect(group(page, 1)).toHaveValue("draft one\ndraft two");
   });
 });

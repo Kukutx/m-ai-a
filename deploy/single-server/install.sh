@@ -11,6 +11,9 @@
 #             merged into .env. It is read, never printed.
 # LOCAL_EMBEDDINGS=1  run a multilingual embedding model (bge-m3) on this server for semantic
 #             search, instead of an embeddings API. Free; needs about 1.3 GB of memory.
+# SEED_DEMO_GALLERY=true  add the example sites with the first setup: seven fictional organizations in
+#             English and seven in Italian, shown at /demo. Without it only the console and one trial
+#             assistant are set up; they can be added later (docker compose exec server node dist/cli/seed.js --demo-gallery).
 # VERSION     image version (default: latest release).
 # DIR         install directory (default: /opt/m-ai-a).
 #
@@ -101,15 +104,44 @@ fi
 
 say "Preparing $DIR"
 mkdir -p "$DIR" && cd "$DIR"
-# docker-compose.yml, backup.sh, status.sh, upgrade.sh and night-upgrade.sh are replaced on every run (settings live
-# in .env); Caddyfile only when missing, since you may edit it (other sites go in sites/*.caddy).
-for f in docker-compose.yml backup.sh status.sh upgrade.sh night-upgrade.sh Caddyfile; do
-  [ "$f" = Caddyfile ] && [ -f "$f" ] && continue
-  if [ -n "$HERE" ] && [ -f "$HERE/$f" ] && [ "$HERE" != "$DIR" ]; then cp "$HERE/$f" "$f.new"; else curl -fsSL "$RAW/$f" -o "$f.new"; fi
+mkdir -p sites
+# fetch FROM TO: a file of this folder in the product's repository (or beside this script), as TO.
+fetch() {
+  if [ -n "$HERE" ] && [ -f "$HERE/$1" ] && [ "$HERE" != "$DIR" ]; then cat "$HERE/$1" > "$2"; else curl -fsSL "$RAW/$1" -o "$2"; fi
+}
+# docker-compose.yml, backup.sh, status.sh, upgrade.sh and night-upgrade.sh are replaced on every run (settings live in .env).
+for f in docker-compose.yml backup.sh status.sh upgrade.sh night-upgrade.sh; do
+  fetch "$f" "$f.new"
   mv "$f.new" "$f"
 done
 chmod +x backup.sh status.sh upgrade.sh night-upgrade.sh
-mkdir -p sites
+# Files you may edit: Caddyfile, and what people and programs read while the server does not answer (in sites/, the folder
+# Caddy sees; other sites go in sites/*.caddy). One that is still as this script left it is replaced; one you changed stays,
+# with the new one beside it as <file>.new. .shipped holds the checksum of each as it was left; the Caddyfiles left before
+# that file was kept are known by theirs.
+older_caddyfiles="7ff9a13128d4a8f6a046ea40c659130bc99fdfee100ba0ec2597b652773ef9bc ba80195167ce00497c011618d11269270d0f575bbdfe6a04e0d545d46706a69d b8e8081fde7c8600164e18373733bab32c0a001fb053e24f9886fd55d5800731"
+sum_of() { sha256sum < "$1" | cut -d' ' -f1; }
+touch .shipped
+kept=""
+for f in Caddyfile sites/unavailable.html sites/unavailable.json; do
+  case "$f" in Caddyfile) from=$f ;; *) from=../unavailable/${f#sites/} ;; esac
+  fetch "$from" "$f.new"
+  new=$(sum_of "$f.new")
+  if [ -f "$f" ]; then
+    now=$(sum_of "$f")
+    unchanged=$(sed -n "s|  $f\$||p" .shipped)
+    [ "$f" != Caddyfile ] || unchanged="$unchanged $older_caddyfiles"
+    if [ "$now" != "$new" ] && ! grep -qwF "$now" <<<"$unchanged"; then
+      kept="$kept $f"
+      continue
+    fi
+  fi
+  # Written into the same file, not over it with a rename: a running Caddy sees this file, not its name.
+  cat "$f.new" > "$f"
+  rm "$f.new"
+  { sed "\|  $f\$|d" .shipped; echo "$new  $f"; } > .shipped.new
+  mv .shipped.new .shipped
+done
 
 rand() { head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-"$1"; }
 setenv() { # setenv KEY VALUE: set only when the key is not in .env yet
@@ -172,7 +204,22 @@ if grep -q '^COMPOSE_PROFILES=.*embeddings' .env; then
   echo "Downloading the embedding model ${model:-bge-m3} (once, about 1.2 GB)"
   docker compose exec -T embeddings ollama pull "${model:-bge-m3}" >/dev/null
 fi
-docker compose up -d
+# A Caddy that runs already takes the new Caddyfile before the server is replaced, so that what is asked meanwhile waits.
+# One that it cannot read (yours, or a file in sites/) would keep it from starting again, with every site of this server:
+# read first in a container of its own, and if it cannot be read Caddy is left running as it is.
+unread=""
+services=""
+if [ -n "$(docker compose ps -q caddy 2>/dev/null || true)" ]; then
+  if said=$(docker compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile 2>&1); then
+    docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || echo "Caddy keeps the settings it runs with: see docker compose logs caddy"
+  else
+    # Its last line, a record of its log: what it says there, alone.
+    unread=$(tail -n 1 <<<"$said" | sed -E 's/^\{.*"msg":"(.*)"\}$/\1/')
+    services=$(docker compose config --services | grep -vx caddy)
+  fi
+fi
+# shellcheck disable=SC2086
+docker compose up -d $services
 for _ in $(seq 1 60); do
   docker compose exec -T server node -e "fetch('http://127.0.0.1:8787/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null && break
   sleep 2
@@ -183,8 +230,9 @@ pinversion() { local id v; id=$(docker compose ps -q server 2>/dev/null | head -
 grep -qE '^M_AI_A_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' .env || pinversion
 
 say "First-run setup"
-if [ ! -f first-run.txt ]; then
-  (umask 077 && docker compose exec -T server node dist/cli/seed.js > first-run.txt)
+# Empty: a setup that ended before it made anything (an option refused).
+if [ ! -s first-run.txt ]; then
+  (umask 077 && docker compose exec -T ${SEED_DEMO_GALLERY:+-e "SEED_DEMO_GALLERY=$SEED_DEMO_GALLERY"} server node dist/cli/seed.js > first-run.txt)
   cat first-run.txt
 else
   echo "Already set up. The first admin key is in $DIR/first-run.txt (root only)."
@@ -226,3 +274,21 @@ fi
 say "Done"
 echo "Console: https://$DOMAIN/admin/   (first admin key: $DIR/first-run.txt, readable by root only)"
 echo "HTTPS may take a minute on first start while the certificate is issued."
+restart_caddy="docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile && docker compose restart caddy"
+for f in $kept; do
+  echo
+  echo "You changed $DIR/$f: it stays as it is, and the new one is beside it, $f.new."
+  if [ "$f" = Caddyfile ] && ! grep -q unavailable.html Caddyfile; then
+    echo "To have visitors wait during an upgrade, and read a page of yours when the server does not answer, copy into your"
+    echo "Caddyfile its part (m-ai-a-server), the two lines \"import m-ai-a-server\" in the place of your reverse_proxy to the"
+    echo "server, and its block handle_errors, then run in $DIR:"
+    echo "  $restart_caddy"
+  fi
+done
+if [ -n "$unread" ]; then
+  echo
+  echo "Caddy goes on with the settings it had, but could not start again: it cannot read $DIR/Caddyfile or a file in sites/."
+  echo "  $unread"
+  echo "Correct it, then run in $DIR:"
+  echo "  $restart_caddy"
+fi
