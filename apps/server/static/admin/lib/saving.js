@@ -30,7 +30,7 @@ const PRESSED = "button:not(.hint-more), a[href], input[type=submit], input[type
 const CHOICES = "summary, select, [role=option], input:is([type=checkbox], [type=radio], [type=file]), label:has(input:is([type=checkbox], [type=radio]))";
 /**
  * But in a list as long as a page (a source's documents, its folders), whose rows go by under the toast as on a page:
- * clear of every button in it, the toast would go up over the search.
+ * clear of every button in it, the toast would stand in its middle, over the row just changed.
  */
 const LISTED = ".sp :is(table, .sp-folders)";
 /** Room (px) between a bar, or a button, and the toast above it. */
