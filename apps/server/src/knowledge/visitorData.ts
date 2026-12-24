@@ -125,6 +125,15 @@ interface Detail extends Span {
   found: boolean;
   /** Hours of the same digits as a phone number: masked only when the visitor gave them as a number, not as hours. */
   hours?: true;
+  /** An address with a word written against it: the place of each key that leaves the word out. */
+  places?: ReadonlyMap<string, Place>;
+  /** Where it was found to be the visitor's, when that is less than the whole. */
+  hit?: Place;
+}
+/** A place in the plain text; a side left out: as far as the detail goes. */
+interface Place {
+  start?: number | undefined;
+  end?: number | undefined;
 }
 /** The shortest number compared: shorter ones are years, articles, house numbers. */
 const MIN_DIGITS = 6;
@@ -203,12 +212,23 @@ const isDomainChar = oneOf(/[\p{L}\p{M}\p{N}.-]/u);
 const isSpace = oneOf(/\s/);
 /** How many invisible characters are looked at in the name of an address, and in its domain. */
 const MAX_CUTS = 10;
+/** The name of an address up to the last letter that is not Latin: many scripts put no space between a word and an address. */
+const WORD_BEFORE = /^.*(?:(?!\p{Script=Latin})\p{L}\p{M}*|[^\p{L}\p{M}]\p{M}+)/su;
+/** The end of a domain in Latin letters, with a letter of another script against it. */
+const WORD_AFTER = /\.[\p{Script=Latin}\p{M}]{2,}(?=(?!\p{Script=Latin})\p{L})/u;
+interface Address {
+  start: number;
+  end: number;
+  /** What it is compared by, each with its place when that is less than the whole. */
+  keys: ReadonlyMap<string, Place>;
+}
 /**
- * The e-mail address around the "@" at `at`, and its keys: lower case, an accent one with its letter, without a "+tag", the spaces or line break beside
- * the "@" or marks around it (Markdown's "_"); with invisible characters taken out, also from or up to those nearest to
- * the "@", and from its last apostrophe ("all'anna@…" is anna's address or, whole, o'neil's).
+ * The e-mail address around the "@" at `at`, and its keys: lower case, an accent one with its letter, without a "+tag",
+ * the spaces or line break beside the "@" or marks around it (Markdown's "_"); with invisible characters taken out, also
+ * from or up to those nearest to the "@", from its last apostrophe ("all'anna@…" is anna's address or, whole, o'neil's),
+ * and without a word of another script against it ("到anna@…。" is anna's address or, whole, one in that script).
  */
-function emailAt(p: Plain, at: number): { start: number; end: number; keys: string[] } | null {
+function emailAt(p: Plain, at: number): Address | null {
   const t = p.text;
   let nameEnd = at;
   while (nameEnd > 0 && at - nameEnd < 4 && isSpace(t[nameEnd - 1]!)) nameEnd--;
@@ -222,15 +242,29 @@ function emailAt(p: Plain, at: number): { start: number; end: number; keys: stri
   const cuts = (places: number[]) => (p.cuts.size ? places.filter((c) => p.cuts.has(c)).slice(0, MAX_CUTS) : []);
   const between = (a: number, b: number) => Array.from({ length: Math.max(0, b - a - 1) }, (_, i) => a + 1 + i);
   const apostrophe = t.slice(start, nameEnd).lastIndexOf("'") + 1;
-  const names = [start, ...(apostrophe ? [start + apostrophe] : []), ...cuts(between(start, nameEnd).reverse())].map((s) =>
-    t.slice(s, nameEnd).normalize("NFC").toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "").replace(/\+.*$/, "").replace(/[^\p{L}\p{N}]+$/u, ""),
-  );
-  const domains = [end, ...cuts(between(domain, end))].map((e) => t.slice(domain, e).normalize("NFC").toLowerCase()).filter((d) => d.includes("."));
-  const keys = names.filter(Boolean).flatMap((n) => domains.map((d) => `${n}@${d}`));
-  return keys.length ? { start, end, keys: [...new Set(keys)] } : null;
+  const before = start + (WORD_BEFORE.exec(t.slice(start, nameEnd))?.[0].length ?? 0);
+  const last = WORD_AFTER.exec(t.slice(domain, end));
+  const after = last ? domain + last.index + last[0].length : end;
+  // The whole first: a key that two of them share is of the first.
+  const names = [start, ...(before > start ? [before] : []), ...(apostrophe ? [start + apostrophe] : []), ...cuts(between(start, nameEnd).reverse())].map((s) => ({
+    place: s === before && s > start ? s : undefined,
+    text: t.slice(s, nameEnd).normalize("NFC").toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "").replace(/\+.*$/, "").replace(/[^\p{L}\p{N}]+$/u, ""),
+  }));
+  const domains = [end, ...(after < end ? [after] : []), ...cuts(between(domain, end))].map((e) => ({
+    place: e === after && e < end ? e : undefined,
+    text: t.slice(domain, e).normalize("NFC").toLowerCase(),
+  }));
+  const keys = new Map<string, Place>();
+  for (const n of names) {
+    for (const d of domains) {
+      const key = `${n.text}@${d.text}`;
+      if (n.text && d.text.includes(".") && !keys.has(key)) keys.set(key, { start: n.place, end: d.place });
+    }
+  }
+  return keys.size ? { start, end, keys } : null;
 }
 /** Every e-mail address of a text, by its "@". */
-function* emailsIn(p: Plain): Generator<{ at: number; start: number; end: number; keys: string[] }> {
+function* emailsIn(p: Plain): Generator<Address & { at: number }> {
   for (let at = p.text.indexOf("@"); at !== -1; at = p.text.indexOf("@", at + 1)) {
     const e = emailAt(p, at);
     if (e) yield { at, ...e };
@@ -323,11 +357,11 @@ function read(written: string): Read {
   }
   for (const e of emailsIn(p)) {
     const span = spans.find((s) => s.start <= e.at && e.at < s.end);
-    if (span?.kind === "email") details.push({ ...span, found: true, keys: e.keys });
+    if (span?.kind === "email") details.push({ ...span, found: true, keys: [...e.keys.keys()], places: e.keys });
     if (span) continue;
     // An address the masking does not take for one.
     const address: Span = { start: e.start, end: e.end, kind: "email" };
-    details.push({ ...address, found: true, keys: e.keys });
+    details.push({ ...address, found: true, keys: [...e.keys.keys()], places: e.keys });
     loose.push(address);
   }
   const hours: Span[] = [];
@@ -424,7 +458,18 @@ function givenIn(details: readonly Detail[], texts: readonly Plain[], asDetail: 
     return kind !== null;
   };
   for (const p of texts) {
-    if (emails.size) for (const e of emailsIn(p)) for (const k of e.keys) for (const d of emails.get(k) ?? []) given.add(d);
+    if (emails.size) {
+      for (const e of emailsIn(p)) {
+        for (const k of e.keys.keys()) {
+          for (const d of emails.get(k) ?? []) {
+            given.add(d);
+            // The widest of the places found: never less than an address the visitor gave.
+            const { start = d.start, end = d.end } = d.places?.get(k) ?? {};
+            d.hit = { start: Math.min(start, d.hit?.start ?? start), end: Math.max(end, d.hit?.end ?? end) };
+          }
+        }
+      }
+    }
     if (numbers.size) {
       for (const row of digitRows(p.text)) {
         let hours: boolean | undefined;
@@ -495,7 +540,7 @@ export function masked(c: Compared, o: { own?: ReadonlySet<Detail>; fromVisitor?
     const always = o.fromVisitor && i === 0 ? r.spans : r.spans.filter((s) => NEVER_OWN.has(s.kind));
     // The longest first: a whole detail before a part of it.
     const ours = r.details.filter((d) => o.own?.has(d));
-    const found = c.everyDetail ? [...r.sure, ...r.loose].filter((s) => !ours.some((d) => d.start === s.start && d.end === s.end)) : given.filter((d) => !o.own?.has(d));
+    const found = c.everyDetail ? [...r.sure, ...r.loose].filter((s) => !ours.some((d) => d.start === s.start && d.end === s.end)) : given.filter((d) => !o.own?.has(d)).map((d) => ({ start: d.hit?.start ?? d.start, end: d.hit?.end ?? d.end, kind: d.kind }));
     const picks = [...always, ...found].toSorted((a, b) => b.end - b.start - (a.end - a.start));
     const taken: Span[] = [];
     for (const s of picks) if (!taken.some((x) => s.start < x.end && x.start < s.end)) taken.push(s);

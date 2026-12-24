@@ -302,6 +302,38 @@ describe("details in other characters", () => {
     }
   });
 
+  it("takes an address for the same with a word written against it, as scripts without spaces do, both ways, and leaves the word", () => {
+    const address = "luca.verdi@example.com";
+    for (const [language, before, after] of [
+      ["Chinese", "我们会写信到", "确认"],
+      ["Japanese", "返信は", "へ送ります"],
+      ["Korean", "메일은", "로 보내겠습니다"],
+      ["Thai", "อีเมลที่", "ครับ"],
+      ["Hindi", "ईमेलहै", "पर"],
+      ["Arabic", "بريدكَ", "وشكرا"],
+    ] as const) {
+      for (const end of ["", ".", "。"]) {
+        for (const [a, b] of [[before, ""], ["", after], [before, after]] as const) {
+          const name = `${language} ${a ? "before" : ""} ${b ? "after" : ""} "${end}"`;
+          expect(one(`${a}${address}${b}${end}`, said(`Write to ${address}`)), name).toEqual({ text: `${a}[email]${b}${end}`, masked: ["email"] });
+          expect(one(`We write to ${address}.`, said(`${a}${address}${b}${end}`)), name).toEqual({ text: "We write to [email].", masked: ["email"] });
+        }
+      }
+      // With another word against it on each side, and another person's address so written.
+      expect(one(`${before}${address}${after}`, said(`${after}${address}${before}`)).text, language).toBe(`${before}[email]${after}`);
+      expect(one(`${before}${address}${after}`, said(`${before}bea@example.com${after}`)).masked, language).toEqual([]);
+    }
+  });
+
+  it("compares an address in another script whole", () => {
+    for (const address of ["用户@例子.中国", "用户@例子.com", "luca@例子.中国", "ผู้ใช้@ตัวอย่าง.ไทย", "उपयोगकर्ता@उदाहरण.भारत", "محمد@مثال.مصر", "用户luca@example.com"]) {
+      expect(one(`We write to ${address}, or call.`, said(`My e-mail is ${address}.`)), address).toEqual({ text: "We write to [email], or call.", masked: ["email"] });
+      expect(one(`We write to ${address}, or call.`, said("My e-mail is bea@example.com")).masked, address).toEqual([]);
+    }
+    // Given whole, and a shorter one with a word against it: masked whole.
+    expect(one("We write to 用户luca@example.com", said("我的luca@example.com, 用户luca@example.com")).text).toBe("We write to [email]");
+  });
+
   it("reads a control character inside a detail as if it were not there, both ways, and a tab or a line break as a space", () => {
     for (const c of ["\u0002", "\u007f", "\u0090"]) {
       for (const [whole, broken, kind] of [
