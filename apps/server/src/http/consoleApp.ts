@@ -112,7 +112,7 @@ export function consoleAppRoutes(app: Hono<AppEnv>, s: Pick<Services, "cfg" | "s
       "cache-control": "public, max-age=300",
       etag,
       "x-content-type-options": "nosniff",
-      "content-security-policy": "default-src 'none'; img-src data:; sandbox",
+      "content-security-policy": "default-src 'none'; img-src data:; frame-ancestors 'none'; sandbox",
       "cross-origin-resource-policy": "same-origin",
     };
     return matchesEtag(c.req.header("if-none-match"), etag) ? c.body(null, 304, headers) : c.body(new Uint8Array(bytes), 200, headers);

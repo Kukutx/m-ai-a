@@ -215,6 +215,12 @@ describe("the consoles' icon", () => {
     expect(at(await bytes(await svg.get("/admin/app-icon/180")), 90, 90)).toEqual(BLUE);
   });
 
+  it("as an SVG runs nothing, loads nothing from elsewhere and is never framed", async () => {
+    const any = await appWith().get("/admin/app-icon/any");
+    expect(any.headers.get("content-type")).toBe("image/svg+xml");
+    expect(any.headers.get("content-security-policy")).toBe("default-src 'none'; img-src data:; frame-ancestors 'none'; sandbox");
+  });
+
   it("has no other sizes", async () => {
     for (const size of ["181", "0", "4096", "180.0", "x"]) expect((await appWith().get(`/admin/app-icon/${size}`)).status, size).toBe(404);
   });
