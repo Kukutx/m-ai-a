@@ -4072,10 +4072,10 @@
 "This document had been left out of the answers, and stays out.": "Questo documento era stato tolto dalle risposte, e ne resta fuori.",
 "The knowledge source \"{0}\" has a new address, and documents outside it": "La fonte «{0}» ha un nuovo indirizzo, e dei documenti ne restano fuori",
 "In Knowledge, confirm that they are removed only if the new address is right; otherwise correct it.": "In Base di conoscenza conferma l'eliminazione solo se il nuovo indirizzo è giusto; altrimenti correggilo.",
-"left out here too": "non usato nemmeno qui",
-"The page at this address is not used in another source either.": "La pagina a questo indirizzo non è usata nemmeno in un'altra fonte.",
+"left out as its address already was": "tolto dalle risposte, come già il suo indirizzo",
+"The page at this address was already left out of the answers.": "La pagina a questo indirizzo era già stata tolta dalle risposte.",
 "Pages not used stay out for good, also when their text or address changes.": "Le pagine non usate restano fuori per sempre, anche se cambiano testo o indirizzo.",
-"They stay out of the sources you add later too. An address with something else after its «?» (such as ?lang=en) is another page: leave it out as well if the answers should not use it.": "Restano fuori anche dalle fonti che aggiungi in seguito. Un indirizzo con qualcosa di diverso dopo il «?» (ad esempio ?lang=en) è un'altra pagina: se non deve servire alle risposte, scegli Non usare anche per quella.",
+"They stay out of sources added later too, on the sites of whoever left them out. An address with something else after its «?» (such as ?lang=en) is another page: leave it out as well if the answers should not use it.": "Restano fuori anche dalle fonti aggiunte in seguito, per i siti di chi le ha tolte. Un indirizzo con qualcosa di diverso dopo il «?» (ad esempio ?lang=en) è un'altra pagina: se non deve servire alle risposte, scegli Non usare anche per quella.",
 "Saved, but it stays out of the answers.": "Salvato, ma resta fuori dalle risposte.",
 "The documents of this source are not for you to read, or the source was deleted meanwhile. Ask whoever manages the knowledge.": "Non puoi leggere i documenti di questa fonte, oppure la fonte è stata eliminata nel frattempo. Chiedi a chi gestisce la base di conoscenza."
 }

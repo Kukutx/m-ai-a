@@ -118,6 +118,7 @@ import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSy
 import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
 import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
 import { correctedReplies, linkAnswer, replyCorrected } from "../../knowledge/answerLinks.js";
+import { followSites } from "../../knowledge/leftOut.js";
 import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
 import { checkAddress, CHECK_MAX_REQUESTS, CHECK_MS } from "../../knowledge/addressCheck.js";
@@ -315,8 +316,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       }
       await validateAssistantRefs(sql, s.models, tid(c), body, param(c, "id"));
       const { changeNote, ...patch } = body;
+      const had = body.sourceIds ? (await getAssistant(sql, tid(c), param(c, "id")))?.source_ids : undefined;
       const a = await updateAssistant(sql, tid(c), param(c, "id"), stripUndefined(patch), { by: actorName(c), note: changeNote });
       if (!a) throw notFound("assistant");
+      if (had) await followSites(sql, tid(c), a.id, had);
       return c.json(toAssistant(a));
     });
 
@@ -328,16 +331,19 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { body }) => {
       if (!(await getSource(sql, tid(c), body.sourceId))) throw notFound("source");
       await refuseFeedsAsKnowledge(sql, tid(c), [body.sourceId]);
+      let had: string[] = [];
       const a = await sql.begin(async (tx) => {
         // The row lock makes concurrent edits of this assistant wait, so the list read here is current (a new
         // conversation does not).
         const [locked] = await tx<{ source_ids: string[] }[]>`
           SELECT source_ids FROM assistants WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} FOR NO KEY UPDATE`;
         if (!locked) return null;
+        had = locked.source_ids;
         if (locked.source_ids.includes(body.sourceId)) return getAssistant(tx, tid(c), param(c, "id"));
         return updateAssistant(tx, tid(c), param(c, "id"), { sourceIds: [...locked.source_ids, body.sourceId] }, { by: actorName(c), note: body.changeNote });
       });
       if (!a) throw notFound("assistant");
+      await followSites(sql, tid(c), a.id, had);
       return c.json(toAssistant(a));
     });
 
@@ -467,8 +473,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const count = (x: typeof cfg) => x.sourceIds.length + x.actionIds.length + x.mcpServerIds.length + x.playbookIds.length + (x.handoff.teamIds?.length ?? 0);
       const dropped = count(cfg) - count(next) + (feedId && !feedKept ? 1 : 0);
       const note = body.note ?? `Restored version ${n}${dropped ? ` (left out ${dropped} deleted reference${dropped > 1 ? "s" : ""})` : ""}`;
+      const had = (await getAssistant(sql, tid(c), param(c, "id")))?.source_ids;
       const a = await updateAssistant(sql, tid(c), param(c, "id"), { ...next, revision: body.revision }, { by: actorName(c), note });
       if (!a) throw notFound("assistant");
+      await followSites(sql, tid(c), a.id, had);
       return c.json(toAssistant(a));
     });
 
@@ -539,11 +547,13 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       if (body.access === "signed-in" && (await getWidget(sql, tid(c), param(c, "id")))?.kind === "channel") throw channelAccess();
       // Checked on the saved row merged with the patch, only when the patch changes the languages or the widget's language.
       const languages = body.answerLanguages !== undefined || body.defaultLocale !== undefined;
+      const was = body.assistantId ? (await getWidget(sql, tid(c), param(c, "id")))?.assistant_id : undefined;
       const w = await updateWidget(sql, tid(c), param(c, "id"), stripUndefined(body), languages
         ? (saved) => refuseAnswerLanguages({ answerLanguages: body.answerLanguages ?? answerLanguagesOf(saved), defaultLocale: body.defaultLocale !== undefined ? body.defaultLocale : saved.default_locale })
         : undefined);
       if (!w) throw notFound("widget");
       widgets.invalidate(w.id);
+      if (was && was !== w.assistant_id) await followSites(sql, tid(c), w.assistant_id);
       return c.json(toWidget(w, s.secretsKey));
     });
 

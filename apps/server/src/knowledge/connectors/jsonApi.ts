@@ -10,6 +10,7 @@ import { openSecret, type SecretOwner } from "../../lib/storedSecrets.js";
 import { eventRangeOf } from "../eventDates.js";
 import { DocumentReadError, extractDocument } from "../extract.js";
 import { HTML_LIMITS_TEXT, normalizeDate } from "../html.js";
+import { pageAddress } from "../leftOut.js";
 import { tidyLines } from "../readText.js";
 import { conditionalHeaders, safeFetch } from "../safeFetch.js";
 import { outboundProblem } from "../../lib/outbound.js";
@@ -819,8 +820,8 @@ export async function syncApi(
   // Most items without text look like a renamed body field, not items that lost theirs.
   if (mostWithoutText(out.noBody.length, used.size)) throw new ApiNoText(noTextMessage(out.noBody.length, used.size, cfg), out.noBody.length, used.size);
   const at = new Map<string | null, number>();
-  for (const doc of ready) at.set(doc.url, (at.get(doc.url) ?? 0) + 1);
-  for (const doc of ready) await o.store(doc, at.get(doc.url)! > 1);
+  for (const doc of ready) at.set(pageAddress(doc.url), (at.get(pageAddress(doc.url)) ?? 0) + 1);
+  for (const doc of ready) await o.store(doc, at.get(pageAddress(doc.url))! > 1);
   return out;
 }
 

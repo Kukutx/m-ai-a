@@ -75,9 +75,9 @@ export async function pageText(
   who: SourceCaller,
 ): Promise<Omit<KnowledgeDocumentText, "canChange"> | null> {
   const [d] = await sql<
-    { id: string; external_id: string; title: string; url: string | null; updated_at: Date; published_at: string | null; modified_at: string | null; left_out: LeftOutBy | null; moved_from: string | null; other_source: boolean | null }[]
+    { id: string; external_id: string; title: string; url: string | null; updated_at: Date; published_at: string | null; modified_at: string | null; left_out: LeftOutBy | null; moved_from: string | null; by_address: boolean | null }[]
   >`
-    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.published_at, d.modified_at, d.left_out, m.moved_from, m.other_source
+    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.published_at, d.modified_at, d.left_out, m.moved_from, m.by_address
     FROM documents d LEFT JOIN left_out_pages m ON m.source_id = d.source_id AND m.external_id = d.external_id
     WHERE d.tenant_id = ${tenantId} AND d.source_id = ${source.id} AND d.id = ${documentId}`;
   if (!d) return null;
@@ -96,7 +96,7 @@ export async function pageText(
     modifiedAt: d.modified_at,
     folder: d.left_out === "folder" ? inFolder(source.left_out_folders ?? [])(d.url ?? d.external_id) : null,
     movedFrom: d.moved_from,
-    otherSource: d.other_source ?? false,
+    byAddress: d.by_address ?? false,
     verifiedAnswers: await verifiedAnswersTo(sql, tenantId, d.url, who),
   };
 }
@@ -118,11 +118,11 @@ export async function listPages(
 ): Promise<{ items: SourcePage[]; total: number; pages: number; leftOut: number }> {
   const q = o.q?.trim();
   const all = sql`
-    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.created_at, d.left_out, m.moved_from, m.other_source
+    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.created_at, d.left_out, m.moved_from, m.by_address
     FROM documents d LEFT JOIN left_out_pages m ON m.source_id = d.source_id AND m.external_id = d.external_id
     WHERE d.tenant_id = ${tenantId} AND d.source_id = ${source.id}
     UNION ALL
-    SELECT NULL, m.external_id, m.title, m.url, NULL, NULL, 'page', m.moved_from, m.other_source
+    SELECT NULL, m.external_id, m.title, m.url, NULL, NULL, 'page', m.moved_from, m.by_address
     FROM left_out_pages m
     WHERE m.tenant_id = ${tenantId} AND m.source_id = ${source.id}
       AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.external_id = m.external_id)
@@ -142,7 +142,7 @@ export async function listPages(
   const [counts] = await sql<{ total: number; pages: number; left_out: number }[]>`
     SELECT count(*) FILTER (WHERE ${matching})::int AS total, count(p.id)::int AS pages, count(*) FILTER (WHERE p.left_out IS NOT NULL)::int AS left_out FROM ${listed}`;
   const rows = await sql<
-    { id: string | null; external_id: string; title: string; url: string | null; updated_at: Date | null; created_at: Date | null; left_out: LeftOutBy | null; moved_from: string | null; other_source: boolean | null }[]
+    { id: string | null; external_id: string; title: string; url: string | null; updated_at: Date | null; created_at: Date | null; left_out: LeftOutBy | null; moved_from: string | null; by_address: boolean | null }[]
   >`
     SELECT p.* FROM ${listed} WHERE ${matching} ORDER BY ${o.show === "cited" ? sql`c.rank,` : sql``} lower(p.title), p.external_id LIMIT ${o.limit} OFFSET ${o.offset}`;
   const folderOf = inFolder(source.left_out_folders ?? []);
@@ -161,7 +161,7 @@ export async function listPages(
         leftOut: folder !== null ? ("folder" as const) : r.left_out,
         folder,
         movedFrom: r.moved_from,
-        otherSource: r.other_source ?? false,
+        byAddress: r.by_address ?? false,
         citedBy: r.id && cited ? (uses?.citedBy ?? 0) : null,
         lastCitedAt: uses?.lastCitedAt ?? null,
       };
