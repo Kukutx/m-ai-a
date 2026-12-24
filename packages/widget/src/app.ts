@@ -1754,32 +1754,33 @@ class App {
     const status = main && !this.veiled && human.pending && !person && this.waitShown() === null ? (human.left ? t.handoffRequested : t.handoffWaiting) : "";
     const theme = env.cfg?.theme;
     const own = (main && theme?.subtitle?.trim()) || "";
-    const text = who ? t.personTeam : status || own;
     // The AI notice off (theme.aiNotice, 1.0.56): the AI tag in view at the assistant's name, wherever the header has that
     // name (drawn by styles/panel.ts), but not while a person answers; its meaning on hover, as on the answers' tag. What
     // is read out is that meaning (aiDesc), with the tag as without it.
     const name = this.titleText;
+    const area = this.titleArea;
     name.textContent = this.heading;
     name.lang = who ? l : env.lang;
     const noticeOff = main && theme?.aiNotice === "off";
     const tag = noticeOff && human.mode !== "human";
     if (tag) name.dataset.ai = env.t.aiTag;
     else delete name.dataset.ai;
-    name.parentElement!.title = tag ? env.t.aiAssistant : "";
+    area.title = tag ? env.t.aiAssistant : "";
     // In a right-to-left chat the name is written in its own direction, and so the gap after its tag.
     name.dir = this.panel.dir === "rtl" ? "auto" : "";
     // A name of more than one line in a narrow header: with the tag it is a step smaller, so it stays as whole as without.
     name.classList.toggle("ga-long", this.heading.length > 24);
-    this.subtitle.lang = who || status ? l : env.lang;
-    this.subtitle.textContent = text;
-    this.subtitle.hidden = this.titleSub.hidden = !text;
+    const sub = this.subtitle;
+    const asked = !!(who || status);
+    sub.lang = asked ? l : env.lang;
+    sub.textContent = who ? t.personTeam : status || own;
+    sub.hidden = this.titleSub.hidden = !sub.textContent;
     const offered = (v === "chat" || v === "home") && !!env.cfg?.handoff?.enabled;
     // The header is as high as without a person or a status: the assistant's name and the line it has then hold the room,
     // not seen, as wide as beside the button.
-    const area = this.titleArea;
     area.nextSibling?.remove();
     area.classList.toggle("ga-by", !!who);
-    if (area.classList.toggle("ga-asked", !!(who || status))) {
+    if (area.classList.toggle("ga-asked", asked)) {
       const idle = name.cloneNode(true) as HTMLElement;
       if (noticeOff) idle.dataset.ai = env.t.aiTag;
       area.after(h("div", { class: `ga-title-text ga-idle${who && offered ? " ga-beside" : ""}`, "aria-hidden": "true" }, idle, own && h("div", { class: "ga-title-sub" }, h("p", { class: "ga-subtitle", text: own }))));
@@ -1793,9 +1794,10 @@ class App {
       this.who = who;
       this.drawAvatar();
     }
-    const had = this.ctx.root.activeElement === this.handoffBtn;
-    this.handoffBtn.hidden = !offered || person;
-    if (had && person) this.moveOn();
+    const b = this.handoffBtn;
+    const had = person && !b.hidden && this.ctx.root.activeElement === b;
+    b.hidden = !offered || person;
+    if (had) this.moveOn();
   }
 
   // ---------------------------------------------------------------- views

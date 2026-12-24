@@ -3757,7 +3757,7 @@ describe("what the visitor sees as one step changes in one (1.0.59)", () => {
     expect([title(w), w.waitBar().hidden, w.notices().includes(JOINED)]).toEqual([TALKS, true, true]);
     // Seen: the name and who it is; the assistant's name and picture are back once they are done.
     expect(w.$(".ga-title .ga-subtitle")!.textContent).toBe(IT.personTeam);
-    expect(w.$(".ga-avatar")!.innerHTML).toContain(I.person);
+    expect(w.$(".ga-avatar circle")!.getAttribute("r")).toBe("4");
     expect(w.$(".ga-panel")!.getAttribute("aria-label")).toBe("Assistente del Comune");
     expect(w.person()!.hidden).toBe(true);
     expect(w.root.activeElement).toBe(w.$(".ga-input"));
@@ -3766,7 +3766,7 @@ describe("what the visitor sees as one step changes in one (1.0.59)", () => {
     expect(w.said.some((x) => x.includes(TALKS) && x !== JOINED)).toBe(false);
     s.update({ handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => title(w) === "Assistente del Comune");
-    expect(w.$(".ga-avatar")!.innerHTML).not.toContain(I.person);
+    expect(w.$(".ga-avatar circle")?.getAttribute("r")).not.toBe("4");
     expect(w.person()!.hidden).toBe(false);
   });
 
