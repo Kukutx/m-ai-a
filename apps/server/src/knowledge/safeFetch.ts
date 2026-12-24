@@ -169,6 +169,12 @@ export interface SafeFetchOptions {
   body?: string;
   /** Extra abort signal (e.g. the run's). */
   signal?: AbortSignal;
+  /**
+   * Only the status counts (a webhook's receiver): a 2xx is not read further, so an answer that is long, slow or never
+   * ends holds nothing up. Of any other answer at most `maxBytes` are kept, for the logs; one that is longer or breaks
+   * off changes nothing, as the other side has already said what became of the request.
+   */
+  statusOnly?: boolean;
   /** Stop reading early once this returns true for the text received so far (for SSE responses). */
   stopWhen?: (bodySoFar: string) => boolean;
   userAgent?: string;
@@ -300,19 +306,28 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
       continue;
     }
     const declared = Number(res.headers.get("content-length") ?? 0);
-    if (declared > maxBytes) {
+    if (declared > maxBytes && !opts.statusOnly) {
       await res.body?.cancel();
       throw new FetchBlockedError(`response too large (${declared} bytes)`);
     }
     let received = 0;
     const chunks: Uint8Array[] = [];
-    if (res.body) {
-      for await (const chunk of res.body) {
-        received += chunk.byteLength;
-        if (received > maxBytes) throw new FetchBlockedError(`response exceeds ${maxBytes} bytes`);
-        chunks.push(chunk);
-        // Leaving the loop cancels the stream (servers may keep an SSE stream open).
-        if (opts.stopWhen && opts.stopWhen(Buffer.concat(chunks).toString("utf8"))) break;
+    if (res.body && opts.statusOnly && res.ok) await res.body.cancel().catch(() => undefined);
+    else if (res.body) {
+      try {
+        for await (const chunk of res.body) {
+          received += chunk.byteLength;
+          if (received > maxBytes) {
+            if (!opts.statusOnly) throw new FetchBlockedError(`response exceeds ${maxBytes} bytes`);
+            chunks.push(chunk.subarray(0, chunk.byteLength - (received - maxBytes)));
+            break;
+          }
+          chunks.push(chunk);
+          // Leaving the loop cancels the stream (servers may keep an SSE stream open).
+          if (opts.stopWhen && opts.stopWhen(Buffer.concat(chunks).toString("utf8"))) break;
+        }
+      } catch (err) {
+        if (!opts.statusOnly) throw err;
       }
     }
     return {

@@ -66,10 +66,10 @@ import {
   revoke,
   setPolicy,
   statusOf,
+  supportRules,
   toGrant,
   type GrantRow,
   type Party,
-  type SupportRules,
 } from "../../support/grants.js";
 import { copyToPlatformLog, entryFor } from "../../support/log.js";
 import { mailManagement, mailOwners, type SupportMailKind } from "../../support/mail.js";
@@ -132,7 +132,9 @@ function hookOnce(): void {
 
 export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
-  const rules: SupportRules = cfg;
+  const rules = supportRules(cfg);
+  /** A grant as both sides read it. */
+  const shown = (g: GrantRow) => toGrant(g, rules);
   /** Support access for one customer: on for the whole installation (SUPPORT_ACCESS), or a customer the provider manages. */
   const openFor = async (tenantId: string) => {
     if (cfg.SUPPORT_ACCESS) return;
@@ -186,7 +188,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { query }) => {
       await openAnywhere();
       const page = await listGrants(sql, query);
-      return c.json({ items: page.items.map(toGrant), nextCursor: page.nextCursor });
+      return c.json({ items: page.items.map(shown), nextCursor: page.nextCursor });
     });
 
   route(app, { method: "get", path: "/v1/platform/support-grants/{id}", tag: P, summary: "One support grant", auth: "platform", permission: "platform:support", response: { status: 200, schema: SupportGrant } },
@@ -194,7 +196,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       await openAnywhere();
       const g = await getGrant(sql, param(c, "id"));
       if (!g) throw notFound("support grant");
-      return c.json(toGrant(g));
+      return c.json(shown(g));
     });
 
   route(app, {
@@ -202,7 +204,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       summary: "Ask a customer for support access",
       description:
         "A named operator asks, with a reason and (optionally) a ticket; `scope` `configuration` by default, `sites` every site by default, " +
-        "`hours` SUPPORT_GRANT_HOURS by default and at most. The customer's owners get an e-mail and decide in their console; a request " +
+        "`hours` SUPPORT_GRANT_HOURS by default and at most (SUPPORT_GRANT_MAX_HOURS when that is less). The customer's owners get an e-mail and decide in their console; a request " +
         "nobody answers ends after SUPPORT_REQUEST_HOURS. Under the customer's standing rule a `configuration` request is approved at once. " +
         "Refused: `403 support_off` (the customer turned support access off), `409 support_pending` (a request of yours waits there), " +
         "`409 tenant_suspended`. " + SCOPES_TEXT,
@@ -223,7 +225,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       // Approved by the management agreement: the owners hear of it when the operator enters.
       const by = approvedByOf(g);
       if (by !== "management") mail(by === "standing" ? "standing" : "requested", g);
-      return c.json(toGrant(g), 201);
+      return c.json(shown(g), 201);
     });
 
   route(app, {
@@ -238,7 +240,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         await platformLog(tx, c, row, "support.cancel", 200);
         return row;
       });
-      return c.json(toGrant(g));
+      return c.json(shown(g));
     });
 
   route(app, {
@@ -256,7 +258,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         return row;
       });
       mail("extension", g);
-      return c.json(toGrant(g));
+      return c.json(shown(g));
     });
 
   route(app, {
@@ -271,7 +273,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         await platformLog(tx, c, row, "support.end", 200);
         return row;
       });
-      return c.json(toGrant(g));
+      return c.json(shown(g));
     });
 
   /**
@@ -282,7 +284,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     ...(op.session?.kind === "cookie" ? {} : { token: opened.token }),
     session: opened.id,
     expiresAt: opened.expiresAt.toISOString(),
-    grant: toGrant((await getGrant(sql, grantId))!),
+    grant: shown((await getGrant(sql, grantId))!),
   });
 
   route(app, {
@@ -439,9 +441,9 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         available,
         policy,
         management,
-        rules: { grantHours: cfg.SUPPORT_GRANT_HOURS, maxHours: cfg.SUPPORT_GRANT_MAX_HOURS, requestHours: cfg.SUPPORT_REQUEST_HOURS, whenSuspended: cfg.SUPPORT_WHEN_SUSPENDED },
-        pending: pending.items.map(toGrant),
-        active: active.items.map(toGrant),
+        rules: { grantHours: rules.SUPPORT_GRANT_HOURS, maxHours: rules.SUPPORT_GRANT_MAX_HOURS, requestHours: cfg.SUPPORT_REQUEST_HOURS, whenSuspended: cfg.SUPPORT_WHEN_SUSPENDED },
+        pending: pending.items.map(shown),
+        active: active.items.map(shown),
         // The provider's people are shown only while support access reaches the organization.
         operators: available ? operators : [],
         provider: { legalName: v.legalName, hostingProvider: v.hostingProvider, hostingCountry: v.hostingCountry, privacyContact: v.privacyContact, securityContact: v.securityContact },
@@ -456,7 +458,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { query }) => {
       const a = manager(c);
       const page = await listGrants(sql, { ...query, tenantId: a.tenantId });
-      return c.json({ items: page.items.map(toGrant), nextCursor: page.nextCursor });
+      return c.json({ items: page.items.map(shown), nextCursor: page.nextCursor });
     });
 
   route(app, {
@@ -476,7 +478,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         await recordStep(tx, c, a, "support.approve", r.grant, { decided: r.what });
         return r;
       });
-      return c.json(toGrant(d.grant));
+      return c.json(shown(d.grant));
     });
 
   route(app, {
@@ -492,7 +494,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         await recordStep(tx, c, a, "support.deny", r.grant, { decided: r.what });
         return r;
       });
-      return c.json(toGrant(d.grant));
+      return c.json(shown(d.grant));
     });
 
   route(app, {
@@ -515,7 +517,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         });
         return r.grant;
       });
-      return c.json(toGrant(g));
+      return c.json(shown(g));
     });
 
   route(app, {

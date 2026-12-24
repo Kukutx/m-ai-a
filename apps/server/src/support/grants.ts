@@ -29,6 +29,15 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 export type SupportRules = Pick<Config, "SUPPORT_GRANT_HOURS" | "SUPPORT_GRANT_MAX_HOURS" | "SUPPORT_REQUEST_HOURS" | "SUPPORT_WHEN_SUSPENDED" | "SUPPORT_IDLE_MINUTES">;
 
+/** The rules as they hold: SUPPORT_GRANT_MAX_HOURS is the longest a grant lasts in all, so its first hours are never more. */
+export const supportRules = (cfg: SupportRules): SupportRules => ({
+  SUPPORT_GRANT_HOURS: Math.min(cfg.SUPPORT_GRANT_HOURS, cfg.SUPPORT_GRANT_MAX_HOURS),
+  SUPPORT_GRANT_MAX_HOURS: cfg.SUPPORT_GRANT_MAX_HOURS,
+  SUPPORT_REQUEST_HOURS: cfg.SUPPORT_REQUEST_HOURS,
+  SUPPORT_WHEN_SUSPENDED: cfg.SUPPORT_WHEN_SUSPENDED,
+  SUPPORT_IDLE_MINUTES: cfg.SUPPORT_IDLE_MINUTES,
+});
+
 export interface GrantRow {
   id: string;
   tenant_id: string;
@@ -103,7 +112,8 @@ export function approvedByOf(r: Pick<GrantRow, "instruction">): SupportApprovedB
   return typeof by === "string" && APPROVALS.includes(by) ? (by as SupportApprovedBy) : null;
 }
 
-export function toGrant(r: GrantRow): SupportGrant {
+/** `rules`: a request made under a longer SUPPORT_GRANT_MAX_HOURS shows the hours an approval gives now (decide). */
+export function toGrant(r: GrantRow, rules: Pick<SupportRules, "SUPPORT_GRANT_MAX_HOURS">): SupportGrant {
   const status = statusOf(r);
   const approvedBy = approvedByOf(r);
   const instruction = (r.instruction ?? {}) as { setBy?: unknown; setAt?: unknown };
@@ -115,7 +125,7 @@ export function toGrant(r: GrantRow): SupportGrant {
     operator: { id: r.operator_id, name: r.operator_name },
     scope: r.scope,
     sites: r.sites,
-    hours: r.hours,
+    hours: status === "requested" ? Math.min(r.hours, rules.SUPPORT_GRANT_MAX_HOURS) : r.hours,
     reason: r.reason,
     ticket: r.ticket,
     status,
@@ -311,7 +321,8 @@ export type Decided = { grant: GrantRow; what: "request" | "extension"; decision
 /**
  * An owner decides what waits on the grant: the request, or an extension the operator asked for. Approving may narrow
  * (scope, sites, hours), never widen; a request for `conversations` or `write` is approved only when the owner names
- * that scope (`scope_confirm`): the tick the page asks for. 409 `nothing_pending` when nothing waits (decided meanwhile,
+ * that scope (`scope_confirm`): the tick the page asks for. A request made for longer than SUPPORT_GRANT_MAX_HOURS allows
+ * now is approved for those hours. 409 `nothing_pending` when nothing waits (decided meanwhile,
  * expired, ended).
  */
 export async function decide(
@@ -333,8 +344,9 @@ export async function decide(
     }
     const scope = input.scope ?? g.requested_scope;
     if (!narrows(g.requested_scope, scope)) throw badRequest("an approval can narrow the request, never widen it", { reason: "scope_wider" });
-    const hours = input.hours ?? g.requested_hours;
-    if (hours > g.requested_hours) throw badRequest("an approval can shorten the request, never lengthen it", { reason: "hours_more" });
+    const asked = input.hours ?? g.requested_hours;
+    const hours = Math.min(asked, rules.SUPPORT_GRANT_MAX_HOURS);
+    if (asked > g.requested_hours) throw badRequest("an approval can shorten the request, never lengthen it", { reason: "hours_more" });
     let sites: string[] | null = null;
     if (scope !== "write") {
       sites = input.sites === undefined ? g.requested_sites : await checkSites(tx, g.tenant_id, input.sites);
@@ -367,6 +379,11 @@ export async function decide(
       UPDATE support_grants SET hours = hours + ${add}, expires_at = expires_at + make_interval(hours => ${add}),
         extension_hours = NULL, extension_reason = NULL, extension_requested_at = NULL
       WHERE id = ${g.id}`;
+    // The sessions open on it go on as long as one opened now would (session.ts openSession).
+    await tx`
+      UPDATE support_sessions s SET expires_at = LEAST(g.expires_at, os.expires_at)
+      FROM support_grants g, console_sessions os
+      WHERE s.grant_id = ${g.id} AND s.expires_at > now() AND g.id = s.grant_id AND os.token_hash = s.operator_session`;
     return { grant: (await getGrant(tx, g.id))!, what: "extension", decision: "approve" };
   }
   throw conflictBecause("nothing waits for a decision on this grant", "nothing_pending", { status });

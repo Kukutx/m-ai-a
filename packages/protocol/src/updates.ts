@@ -38,6 +38,14 @@ export const NightUpdateRun = z.object({
 });
 export type NightUpdateRun = z.infer<typeof NightUpdateRun>;
 
+/** A newer version the nightly update leaves alone until it has been out for the days whoever runs the server chose (1.0.59). */
+export const NightUpdateWait = z.object({
+  version: z.string(),
+  /** From when it is installed at night, unless a newer one comes out before; null when its release date is not known: never by itself. */
+  until: z.string().nullable(),
+});
+export type NightUpdateWait = z.infer<typeof NightUpdateWait>;
+
 /**
  * «Aggiorna automaticamente di notte» (1.0.55): the server records the choice and the window; the host's update script
  * (deploy/single-server/night-upgrade.sh, run by cron) reads it and runs the one-command update in the window.
@@ -59,6 +67,8 @@ export const NightUpdateView = z.object({
    * when none ever did, so turning it on changes nothing until whoever manages the server sets the script up.
    */
   hostAskedAt: z.string().nullable(),
+  /** The version found that waits only for its age (1.0.59); null when none does, or the nightly update is off. */
+  waiting: NightUpdateWait.nullable(),
 });
 export type NightUpdateView = z.infer<typeof NightUpdateView>;
 

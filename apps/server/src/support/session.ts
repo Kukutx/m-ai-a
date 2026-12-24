@@ -86,8 +86,8 @@ export function supportActor(r: SessionRow): Actor {
 
 /**
  * Opens a support session on `grant` (locked by `enterable`) for the operator's own session `operatorSession` (its
- * console_sessions.token_hash). It ends when the grant ends or the operator's session does, whichever is first, or
- * once unused for `rules.SUPPORT_IDLE_MINUTES`.
+ * console_sessions.token_hash). It ends when the grant ends or the operator's session does, whichever is first (more
+ * time approved on the grant moves it: grants.ts decide), or once unused for `rules.SUPPORT_IDLE_MINUTES`.
  */
 export async function openSession(
   tx: Tx,

@@ -12,9 +12,9 @@ const en = (text: string, ...args: unknown[]) => format(text, args);
 const it_ = makeT("it", CATALOGS);
 
 describe("insights", () => {
-  it("asks for the period, and one site or assistant only when chosen", () => {
-    expect(insightsQuery(30, { site: "", assistant: "" })).toBe("days=30");
-    expect(insightsQuery(7, { site: "w1", assistant: "a 1" })).toBe("days=7&widgetId=w1&assistantId=a+1");
+  it("asks for the period in the viewer's time zone, and one site or assistant only when chosen", () => {
+    expect(insightsQuery(30, { site: "", assistant: "" }, "Europe/Rome")).toBe("days=30&tz=Europe%2FRome");
+    expect(insightsQuery(7, { site: "w1", assistant: "a 1" }, "UTC")).toBe("days=7&tz=UTC&widgetId=w1&assistantId=a+1");
   });
 
   it("draws each question's bar against the most asked one, never too thin to see", () => {

@@ -6,7 +6,7 @@ import { embedStale, ingestGaveUp, ingestJob, repairVectorIndexes, scheduleDueSy
 import { vectorSupport } from "./knowledge/retrieve.js";
 import { JobWorker } from "./knowledge/jobs.js";
 import { metrics } from "./lib/metrics.js";
-import { compactRunEvents, purgeExpired } from "./lib/retention.js";
+import { compactRunEvents, emptyUsedAnswers, purgeExpired } from "./lib/retention.js";
 import { withMaintenanceLock } from "./lib/maintenance.js";
 import { refreshUpdateCheck } from "./updates/releases.js";
 import { purgeAudit } from "./lib/audit.js";
@@ -25,7 +25,7 @@ import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
 import { lifecycleRound } from "./platform/lifecycleJobs.js";
-import { INSTALLATION_REFRESH_MS, useInstallationLanguage } from "./lib/installation.js";
+import { followInstallationLanguage, INSTALLATION_REFRESH_MS } from "./lib/installation.js";
 import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
 
 // A setting that cannot work stops the server with one line per problem.
@@ -40,7 +40,7 @@ const exitOnDatabase = (err: unknown): never => exitOnDatabaseProblem(startupPro
 const applied = await prepareDatabase(sql, cfg.DATABASE_URL, (warning) => log.warn(warning)).catch(exitOnDatabase);
 if (applied.length) log.info({ applied }, "migrations applied");
 // The installation's language chosen in the console replaces DEFAULT_LANGUAGE; read again below, for another server's choice.
-const readLanguage = () => useInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE).catch((err: unknown) => log.warn({ err }, "the installation's language could not be read"));
+const readLanguage = () => followInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE, log);
 await readLanguage();
 // Check of the vector extension (warns when filtered vector search may miss results).
 void vectorSupport(sql, log).catch((err: unknown) => log.warn({ err }, "could not read the pgvector version"));
@@ -167,6 +167,8 @@ const timers = [
   }),
   // Streamed text pieces of answers that ended over an hour ago (the messages keep the text).
   maintenance("run-event-compaction", 3600_000, (db) => compactRunEvents(db)),
+  // What the page or the visitor answered to a run that no longer needs it.
+  maintenance("used-answers", 3600_000, (db) => emptyUsedAnswers(db)),
   maintenance("audit-purge", 6 * 3600_000, (db) => purgeAudit(db, cfg.AUDIT_RETENTION_DAYS)),
   // Weekly insights digests (tenants with weeklyDigest); it takes its own lock.
   setInterval(() => void scheduleDigests(sql).catch((err) => log.warn({ err }, "digest scheduler failed")), 15 * 60_000),

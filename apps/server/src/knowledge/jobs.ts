@@ -15,10 +15,10 @@ export interface JobRow {
 }
 
 /**
- * Webhooks retry for about 4 hours (30s, 1m, 2m ... 64m); ingestion three times; an alert to the team twice more, 30 s
+ * Webhooks retry for about 4 hours (after 30 s, 1, 2, 4, 8, 16 and 32 minutes, then every hour); ingestion three times; an alert to the team twice more, 30 s
  * and a minute later (safe to run again: inbox/alerts.ts tells each computer once, and drops an alert too old to help).
  */
-const MAX_ATTEMPTS: Record<JobType, number> = { ingest_source: 3, deliver_webhook: 9, run_eval: 2, analyze_topics: 2, check_suggestions: 2, operator_alert: 3, operator_escalation: 3 };
+const MAX_ATTEMPTS: Record<JobType, number> = { ingest_source: 3, deliver_webhook: 11, run_eval: 2, analyze_topics: 2, check_suggestions: 2, operator_alert: 3, operator_escalation: 3 };
 const STALE_AFTER = "15 minutes";
 /** What a job found stale at its last attempt fails with: no attempt ended it. */
 export const STOPPED_ERROR = "stopped without finishing: its worker stopped, or it ran longer than JOB_MAX_RUN_MS";
@@ -35,6 +35,9 @@ const LEAVE_MS = 30_000;
  * end (an alert too old is given up).
  */
 export class NotThisServer extends Error {}
+
+/** What a handler throws when another attempt cannot help: the job fails at once, with this message. */
+export class NotAgain extends Error {}
 
 /** How many times the job went back unattempted (NotThisServer), kept in its payload: `attempts` counts every claim, so that no two runs of a job hold it alike. */
 const putBack = (job: { payload?: JobRow["payload"] }): number => (typeof job.payload?.putBack === "number" ? job.payload.putBack : 0);
@@ -193,7 +196,7 @@ export class JobWorker {
         WHERE ${held(this.sql, job)}`);
       return true;
     }
-    const final = isLastAttempt(job);
+    const final = failure instanceof NotAgain || isLastAttempt(job);
     const { attempt, of } = attemptOf(job);
     this.log.warn({ job: job.id, type: job.type, attempt, of, err: message }, final ? "job failed, not tried again" : "job failed");
     // Its next attempt waits from the failure: one saved only once the database answers again may start at once.
