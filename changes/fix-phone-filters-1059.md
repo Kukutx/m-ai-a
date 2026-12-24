@@ -17,7 +17,10 @@
   together; the list drawn meanwhile broke them off. Not on Android, whose keyboards write every word that way.
 - Console: «Clear filters» of Conversations and Insights keeps the «Filters» panel open on a phone, with the focus on the first filter.
 - Console on a phone: MCP servers with long names that begin alike are shown with their whole names.
-- Console: an alert that comes by itself no longer covers the buttons of an open window.
+- Console: Overview's health, usage and first steps are read again every ten minutes also when it was opened from the menu,
+  whose button keeps the focus; the figures and the chart already were.
+- Console: signing out in the new console closes the classic console's other tabs at once; it took them up to half a minute.
+- English guide: three fields of the widget are called as on the page («From the side», «From the bottom», «Show the hint after»).
 
 ## Per i clienti
 
@@ -31,4 +34,6 @@
 - Nella ricerca delle Conversazioni si continua a scrivere anche dopo una pausa: l'elenco aggiornato toglieva il cursore dal campo.
 - Nella Panoramica, cambiando il periodo, la parte «Consumi e prestazioni» resta aperta con le scelte fatte.
 - Con la tastiera, il pannello dei filtri si chiude quando si passa oltre.
-- Sul telefono i server MCP mostrano il nome intero, gli orari con testo grande sono più ordinati e gli avvisi non coprono più i pulsanti di una finestra.
+- Sul telefono i server MCP mostrano il nome intero, e gli orari con testo grande sono più ordinati.
+- La Panoramica lasciata aperta aggiorna da sola anche lo stato del servizio, i consumi e i primi passi.
+- Uscendo dalla nuova console si chiudono subito anche le altre schede della console aperte nello stesso browser.

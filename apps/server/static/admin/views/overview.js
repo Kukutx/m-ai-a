@@ -158,7 +158,10 @@ export async function overview(main) {
   // (health, usage, what is still to set up) is drawn again now and then, when nobody is at it.
   let drawn = from;
   const drawWhole = () => {
-    const inUse = document.activeElement !== document.body || main.querySelector("details[open]") || getSelection()?.toString();
+    // The menu's button one came by keeps the focus, and the page takes it from a phone's menu: nobody is at them.
+    const at = document.activeElement;
+    const rests = at === document.body || (at?.matches("main, .nav [aria-current=page]") && !document.body.classList.contains("nav-open"));
+    const inUse = !rests || main.querySelector("details[open]") || getSelection()?.toString();
     // Not while the server refuses: the page stays as it is.
     if (inUse || pausedUntil() || Date.now() - drawn < WHOLE_EVERY) return;
     drawn = Date.now();
@@ -859,7 +862,7 @@ async function setupCard(models) {
           { class: "row", style: "margin:4px 0 12px" },
           // One Quick setup at a time, also on a double click during a slow read (see opener).
           h("button", { class: "btn primary", type: "button", onclick: opener((e, signal) => quickStart(signal)), text: tx("Quick setup") }),
-          h("span", { class: "muted small", text: tx("Template, website and embed code in one step.") }),
+          h("span", { class: "muted small", text: tx("Website, assistant and embed code in one step.") }),
         ),
     h(
       "ol",

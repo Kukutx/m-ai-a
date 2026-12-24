@@ -16,7 +16,7 @@ const cite = (n) => Object.assign(document.createElement("sup"), { className: "c
  * Markdown and its sources' [n], as the widget copies it, nor a mark or an address opened where the piece was cut. As
  * written while the renderer is not loaded.
  */
-export const plainAnswer = (text, md = renderer) => (md ? md.plainText(text ?? "").replace(/\*\*(?=\S[^*\n]*$)/, "").replace(/\[([^[\]\n]+)\]\([^()\s]*$/, "$1") : (text ?? ""));
+export const plainAnswer = (text, md = renderer) => (md ? md.plainText(md.begun(text ?? "", true)) : (text ?? ""));
 
 /** A `.body` element with the text rendered, or as plain text while the renderer is not loaded. */
 export function answerNode(text, md = renderer) {
