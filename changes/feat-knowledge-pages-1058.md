@@ -1,20 +1,25 @@
 ### Before you upgrade
 
-- **Migration 111** adds a table (`left_out_pages`), a column on `knowledge_sources` and one on `documents`; passages are
-  not rewritten. Going back to an earlier version keeps them, but that version does not know them: a page left out is
-  answered from again once its text changes or its source is saved there, and folders left out are read again. The first
-  start of this version takes them out again.
+- **Migration 111** adds a table (`left_out_pages`), two columns on `knowledge_sources` and one on `documents`;
+  passages are not rewritten. Going back to an earlier version keeps them, but that version does not know them: a page left
+  out is answered from again once its text changes or its source is saved there, and folders left out are read again. The
+  first start of this version takes them out again.
 
 ### New
 
 - **Knowledge: read what the assistant has read of a page.** *Knowledge → Documents → Read* shows a document's text as
   the assistant answers from it: by section, tables as tables, in plain text and never the page's HTML, with the day it
-  was read and a link to the original page. API: `GET /v1/admin/sources/{id}/documents/{docId}`.
+  was read and a link to the original page. Roles that do not change sources read the sources open to every visitor. API:
+  `GET /v1/admin/sources/{id}/documents/{docId}`.
 - **Knowledge: a page can be left out of the answers, for good.** *Do not use* beside a document takes it out of every
   answer, search, list, help page and MCP call at once, also in conversations already open, whose earlier answers citing
-  it are no longer given back to the model. It holds through every sync, when the page's text changes, and when it moves
-  to another address of its source with the same title and text. *Use again* puts it back with its current text. The same
-  address in other sources follows, where the person may change them. The audit log says who and which.
+  it are no longer given back to the model. It holds through every sync, when the page's text changes, when its address is
+  written in another way (a last slash, `index.html`), and when it moves to another address of its source with the same
+  title and text. *Use again* puts it back with its current text. The same address in other sources follows, where the
+  person may change them, and a source that reads the page for the first time later leaves it out too and says so. An
+  address with another query (`?lang=en`) is another page. The audit log says who and which.
+- **Knowledge: a file uploaded again after it was left out stays out, and the upload says so**: *saved, not used*, with
+  *Use again* beside it. API: `leftOut` in the answers of an upload and of `PUT /v1/admin/sources/{id}/documents`.
 - **Knowledge: folders of a website or sitemap source can be left out** (*Do not use a folder*). Their pages leave the
   answers at once, are not read any more, do not count against *Max pages* and are never taken for a list that shrank.
 - **Knowledge: which documents the answers cite.** *Documents* says in how many answers each one was cited and when it
@@ -44,6 +49,10 @@
 - **Knowledge: a website whose list suddenly shrinks keeps its pages until someone confirms**, as for the other sources:
   when a sync finds less than half of them, or a start page that leads to no other, the source reads *list to accept*.
   `shorterList.listedBy` can be `website`, and `acceptShorterList` works for these sources.
+- **Knowledge: a website whose address is corrected asks before the documents outside the new one are removed.** The save
+  says how many they are, they stay in use, and the source reads *to confirm* until someone confirms or corrects the address
+  again. A site that only changed its name, with its pages at the same paths, asks nothing. API: `outside` in the answer of
+  `PATCH /v1/admin/sources/{id}` and in `shorterList`.
 - **Knowledge: after adding a source for uploaded documents, the upload opens by itself.** The list calls that type
   *Uploaded documents*, as the form does, and the page without sources names files too.
 
@@ -66,8 +75,10 @@
   testo da cui risponde, con le tabelle, il giorno in cui è stato letto e il collegamento alla pagina originale.
 - **Base di conoscenza: una pagina si può togliere dalle risposte, per sempre.** Con **Non usare** le risposte smettono
   subito di usarla, anche nelle conversazioni già aperte, e continuano a non usarla dopo ogni aggiornamento, anche se la
-  pagina cambia testo o indirizzo. **Usa di nuovo** la rimette, con il testo più recente. Vale anche per un'intera
-  cartella del sito, ad esempio le notizie di anni fa.
+  pagina cambia testo o indirizzo, e anche nelle fonti aggiunte in seguito. **Usa di nuovo** la rimette, con il testo più
+  recente. Vale anche per un'intera cartella del sito, ad esempio le notizie di anni fa.
+- **Base di conoscenza: un file caricato di nuovo dopo averlo tolto dalle risposte ne resta fuori**, e il caricamento lo
+  dice: **salvato, non usato**, con **Usa di nuovo** lì accanto.
 - **Base di conoscenza: si vede quali documenti sono citati.** In **Documenti**, la colonna **Citato** dice in quante
   risposte compare ogni documento e quando l'ultima volta, negli ultimi 30 giorni, 90 giorni o 12 mesi. **Mostra** elenca
   i più citati, oppure quelli mai citati: così si capisce che cosa tenere aggiornato e che cosa togliere.
@@ -85,6 +96,8 @@
   **Elimina** è nel menu **⋯**.
 - **Base di conoscenza:** un sito web che all'improvviso mostra molte meno pagine, ad esempio perché è in manutenzione,
   le conserva finché qualcuno conferma, come già le altre fonti.
+- **Base di conoscenza:** quando si cambia l'indirizzo di un sito e alcuni documenti ne restano fuori, il messaggio dice
+  quanti: restano in uso finché qualcuno preme **Conferma l'eliminazione** o corregge l'indirizzo.
 - **Base di conoscenza:** dopo aver aggiunto una fonte **Documenti caricati** si apre subito il caricamento dei file.
 
 ### Correzioni
