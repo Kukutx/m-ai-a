@@ -645,8 +645,8 @@ export async function expectPersonGoesFirst(page, where) {
     await page.evaluate((fold) => document.querySelector(fold).click(), where.fold);
     if (how === "the wheel") {
       await page.mouse.wheel(0, 60);
-      await page.waitForTimeout(90);
-      expect(await top(), `${how} as the menu ${does}`).toBeLessThan(from - 40);
+      // (Held all the same, it would not follow afterwards either.)
+      await expect.poll(top, { message: `${how} as the menu ${does}`, timeout: 1000 }).toBeLessThan(from - 40);
     } else {
       // The last entry is under the window's bottom.
       const at = await page.evaluate(async (entries) => {
