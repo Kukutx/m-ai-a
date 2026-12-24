@@ -1,4 +1,4 @@
-/** Long texts are read faster (the time is the CPU time spent reading), and as before. */
+/** Long texts are read in time (the CPU time spent reading), with the same result. */
 import { readdirSync, readFileSync } from "node:fs";
 import { parse } from "node-html-parser";
 import { describe, expect, it } from "vitest";

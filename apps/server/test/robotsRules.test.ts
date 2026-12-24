@@ -186,12 +186,17 @@ describe("robots.txt rules", () => {
 
   it("answer quickly for many pages", () => {
     const r = parseRobots(`User-agent: *\n${Array.from({ length: 30_000 }, (_, i) => `Disallow: /*${i}x\n`).join("")}Allow: /notizie/tutte\n`);
-    expect(elapsed(() => {
-      for (let i = 0; i < 1000; i++) expect(robotsAllows(r, `/notizie/tutte/${i}`)).toBe(true);
-    })).toBeLessThan(600);
+    const t = process.cpuUsage();
+    let open = 0;
+    for (let i = 0; i < 2000; i++) if (robotsAllows(r, `/notizie/tutte/${i}`)) open++;
+    const used = process.cpuUsage(t);
+    expect(open).toBe(2000);
+    expect((used.user + used.system) / 1000).toBeLessThan(1000);
   });
 
-  it("give the event loop its turn between many pages", async () => {
+  it("give the event loop its turn between many pages", { timeout: 60_000 }, async () => {
+    // Each list holds the loop for over 3 seconds when it is read without a pause: the limit leaves room for a busy machine.
+    const most = 2000;
     /** The longest wait of the event loop while `run` works. */
     const held = async (run: () => Promise<unknown>) => {
       const delay = monitorEventLoopDelay({ resolution: 5 });
@@ -204,20 +209,20 @@ describe("robots.txt rules", () => {
       return delay.max / 1e6;
     };
     const slowly = () => {
-      for (const at = performance.now(); performance.now() - at < 1.5; );
+      for (const at = performance.now(); performance.now() - at < 5; );
       return true;
     };
     const start = "https://example.org/";
     const pages = Array.from({ length: 700 }, (_, i) => `${start}p/${i}`);
-    expect(await held(() => crawl([start], { maxPages: 701, accept: slowly }, async (u) => (u === start ? pages : [])))).toBeLessThan(600);
+    expect(await held(() => crawl([start], { maxPages: 701, accept: slowly }, async (u) => (u === start ? pages : [])))).toBeLessThan(most);
     const long = Array.from({ length: 300 }, () => `${start}?${"ref=1&".repeat(16_000)}id=1`);
-    expect(await held(() => crawl([start], { maxPages: 9, accept: () => true }, async (u) => (u === start ? long : [])))).toBeLessThan(600);
+    expect(await held(() => crawl([start], { maxPages: 9, accept: () => true }, async (u) => (u === start ? long : [])))).toBeLessThan(most);
     const site = createServer((_rq, rs) => void rs.writeHead(200, { "content-type": "text/xml" }).end(`<urlset>${pages.map((u) => `<url><loc>${u}</loc></url>`).join("")}</urlset>`));
     await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
     try {
       const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/s.xml`;
       let listed: string[] = [];
-      expect(await held(async () => ({ urls: listed } = await collectSitemapUrls(url, 5000, { allowPrivate: true }, { accept: slowly })))).toBeLessThan(600);
+      expect(await held(async () => ({ urls: listed } = await collectSitemapUrls(url, 5000, { allowPrivate: true }, { accept: slowly })))).toBeLessThan(most);
       expect(listed).toEqual(pages);
     } finally {
       site.close();

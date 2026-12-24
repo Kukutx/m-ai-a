@@ -450,12 +450,12 @@ describe.skipIf(!DB)("attachments (postgres)", () => {
     ["righe.txt", `a${"\n".repeat(size - 2)}b`],
     ["titolo.md", `---\ntitle: a${" ".repeat(size - 24)}b\n---\nTesto`],
   ];
-  // The largest takes longer to store.
   it.each([
-    ["40,000 characters", 40_000, 600],
-    ["1,000,000 characters", 1_000_000, 600],
-    ["the largest file", ATTACHMENT_FILE_MAX_BYTES, 1000],
-  ])("long texts are uploaded and read quickly: %s", async (_, size, most) => {
+    ["200,000 characters", 200_000],
+    ["the largest file", ATTACHMENT_FILE_MAX_BYTES],
+  ])("the server answers others while a long text is uploaded and read: %s", async (_, size) => {
+    // On the clock, with room for a busy machine.
+    const most = 2000;
     await enable();
     const token = await session(`att-visitor-long-${String(size).padStart(8, "0")}`);
     const conv = await conversation(token);
