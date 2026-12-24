@@ -11,7 +11,7 @@ import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, patch, scroll
 import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { webUrl } from "../links.js";
-import { breakable, citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
+import { begun, breakable, citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
 import { RTL } from "../rtl.js";
 import { safeImageUrl, type MountContext } from "../shared.js";
 import { sectorTexts, tabsOn, type Env, type Nav } from "../state.js";
@@ -62,6 +62,10 @@ export class MessageView {
   private lastTop = 0;
   /** Messages that came while the visitor read further up and are still below (1.0.58). */
   private news: HTMLElement[] = [];
+  /** Something above the end went in this frame: what comes in its place is at the end at once (1.0.59). */
+  private cut = false;
+  /** How high the view was when last looked at (resized). */
+  private high: number;
   /** Messages that grow after they are drawn (a card's buttons, pictures, fonts): an offer at the end stays in view. */
   private readonly grown = typeof ResizeObserver === "function" ? new ResizeObserver(() => this.atEnd && this.showCard()) : null;
 
@@ -100,15 +104,8 @@ export class MessageView {
     // The view made shorter under a conversation read to its very end (the AI notice back under the message box once the
     // visitor leaves it, a keyboard, a line above the box): its end stays in view. Where it was before, from its old
     // height: the content and the scroll are as they were.
-    if (typeof ResizeObserver === "function") {
-      let high = body.clientHeight;
-      new ResizeObserver(() => {
-        const was = high;
-        high = body.clientHeight;
-        if (high >= was || body.scrollHeight - body.scrollTop - was > 1) return;
-        scrollAt(body, body.scrollHeight);
-      }).observe(body);
-    }
+    this.high = body.clientHeight;
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => this.resized()).observe(body);
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
     // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does. A pen hovers
     // as a mouse does; either counts as a tap where the device's main pointer cannot hover (a tablet with a trackpad):
@@ -133,6 +130,13 @@ export class MessageView {
       body.querySelectorAll(".ga-meta-on").forEach((m) => m !== msg && m.classList.remove("ga-meta-on"));
       if (msg && !target.closest("a,button,input,textarea,select,summary,label")) msg.classList.toggle("ga-meta-on");
     });
+  }
+
+  /** The view may be shorter (see the constructor): called too by what makes it so, before anything measures how much is below. */
+  resized() {
+    const { body, high } = this;
+    this.high = body.clientHeight;
+    if (this.high < high && body.scrollHeight - body.scrollTop - high <= 1) scrollAt(body, body.scrollHeight);
   }
 
   /** True when there is no conversation yet (empty or only plain notices, so the start screen still belongs below). */
@@ -187,6 +191,12 @@ export class MessageView {
   add(vm: ViewMessage, news?: boolean | "kept") {
     const under = this.d.nav.view === "paused" ? this.body.querySelector(":scope > .ga-paused-under") : null;
     if (this.d.nav.view !== "chat" && !under) return;
+    // An offer answered in the assistant's words closes now, not a frame after this message: one step for both.
+    if ([...this.queued].some((m) => m.proposal && !m.proposal.open)) {
+      cancelAnimationFrame(this.raf);
+      this.draw();
+      this.gone();
+    }
     const { away } = this;
     const passive = !under && this.passiveOnly();
     // A question asked instead of answering "continue the previous conversation?" (1.0.50): the question goes.
@@ -259,8 +269,15 @@ export class MessageView {
     if (b.clientHeight) this.news = this.news.filter((el) => b.scrollHeight - end > 2 && this.top(el) > end - 60);
   }
 
+  /** Something of the conversation went: until the next frame, its end is reached without the smooth scrolling (see `cut`). */
+  private gone() {
+    this.cut = true;
+    requestAnimationFrame(() => (this.cut = false));
+  }
+
   remove(vm: ViewMessage) {
     const el = this.els.get(vm);
+    this.gone();
     this.news = this.news.filter((x) => x !== el);
     if (el) this.grown?.unobserve(el);
     el?.remove();
@@ -273,37 +290,45 @@ export class MessageView {
   update(vm: ViewMessage) {
     this.queued.add(vm);
     if (this.raf) return;
-    this.raf = requestAnimationFrame(() => {
-      this.raf = 0;
-      const { running } = this.d.chat;
-      const b = this.body;
-      // Measured before what came is drawn.
-      const left = b.scrollHeight - b.scrollTop - b.clientHeight;
-      // Where the visitor was before this frame's change: at the end, a card drawn now comes fully into view.
-      const atEnd = this.atEnd || left < 80;
-      // An answer written in full (its icons, rating and quick replies coming) is followed while the view still follows it,
-      // else only from the end of the conversation (also where the panel grew meanwhile): never from where the visitor
-      // reads, so a long answer does not move when it ends.
-      const last = this.written();
-      const written = !!last;
-      const answer = this.following || running || (last && !last.author);
-      const stick = written ? this.following || left <= 1 : running ? this.following : atEnd;
-      for (const m of this.queued) {
-        const el = this.els.get(m);
-        if (!el || this.hold(el, m)) continue;
-        const root = el.getRootNode() as Document | ShadowRoot;
-        const had = root.activeElement;
-        fillMessage(this.d, el, m);
-        // What is drawn again as it was (the leave-a-contact form, its line of thanks) keeps the focus it had.
-        if (had && had !== root.activeElement && el.contains(had)) (had as HTMLElement).focus({ preventScroll: true });
-      }
-      this.queued.clear();
-      if (stick) this.followAnswer();
-      // Followed once written: from then on, from the end only.
-      if (written) this.following = false;
-      if (stick || atEnd) this.showCard();
-      if (answer && !this.following) this.reading = !this.nearBottom();
-    });
+    this.raf = requestAnimationFrame(() => this.draw());
+  }
+
+  /** Draws again what waits for it. */
+  private draw() {
+    this.raf = 0;
+    const { running } = this.d.chat;
+    const b = this.body;
+    // Measured before what came is drawn.
+    const left = b.scrollHeight - b.scrollTop - b.clientHeight;
+    // Where the visitor was before this frame's change: at the end, a card drawn now comes fully into view.
+    const atEnd = this.atEnd || left < 80;
+    // An answer written in full (its icons, rating and quick replies coming) is followed while the view still follows it,
+    // else only from the end of the conversation (also where the panel grew meanwhile): never from where the visitor
+    // reads, so a long answer does not move when it ends.
+    const last = this.written();
+    const written = !!last;
+    const answer = this.following || running || (last && !last.author);
+    const stick = written ? this.following || left <= 1 : running ? this.following : atEnd;
+    for (const m of this.queued) {
+      const el = this.els.get(m);
+      if (!el || this.hold(el, m)) continue;
+      const root = el.getRootNode() as Document | ShadowRoot;
+      const had = root.activeElement;
+      fillMessage(this.d, el, m);
+      // What is drawn again as it was (the leave-a-contact form, its line of thanks) keeps the focus it had.
+      if (had && had !== root.activeElement && el.contains(had)) (had as HTMLElement).focus({ preventScroll: true });
+    }
+    this.queued.clear();
+    if (stick) this.followAnswer();
+    // Followed once written: from then on, from the end only.
+    if (written) this.following = false;
+    if (stick || atEnd) this.showCard();
+    if (answer && !this.following) this.reading = !this.nearBottom();
+  }
+
+  /** The end in view, for who was there: something came under the conversation (`atOnce`: as scrollToEnd). */
+  keepEnd(atOnce?: boolean) {
+    if (!this.away) this.scrollToEnd(atOnce);
   }
 
   /**
@@ -402,12 +427,13 @@ export class MessageView {
 
   /**
    * The end of the conversation; a card offering a person, or a notice with the office's contacts or the leave-a-contact
-   * form, that is taller than the panel shows from its start. `atOnce`: not with the smooth scrolling.
+   * form, that is taller than the panel shows from its start. `atOnce`, or in place of something that went (`cut`): not with
+   * the smooth scrolling.
    */
   private scrollToEnd(atOnce?: boolean) {
     const b = this.body;
     const top = Math.min(b.scrollHeight, this.cardTop());
-    if (atOnce) scrollAt(b, top);
+    if (atOnce || this.cut) scrollAt(b, top);
     else b.scrollTop = top;
     this.ended();
     this.news = [];
@@ -522,17 +548,19 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const offer = (vm.proposal?.open || vm.proposal?.said) && done ? proposalCard(d, vm, kept) : null;
   const answered = offer && !vm.proposal!.open ? offer : null;
   const busyTool = vm.tools.some((x) => x.state === "running" || x.state === "waiting");
-  let content: HTMLElement = h("div", { class: `ga-content${streaming && vm.content && !vm.phase && !vm.offline && !busyTool ? " ga-caret" : ""}`, dir: "auto", lang: vm.lang });
+  // Not written to its end, or stopped: the marks it ends in as they are meant.
+  const written = done ? vm.content : begun(vm.content, !streaming);
+  let content: HTMLElement = h("div", { class: `ga-content${streaming && written && !vm.phase && !vm.offline && !busyTool ? " ga-caret" : ""}`, dir: "auto", lang: vm.lang });
   const byIndex = new Map(vm.citations.map((c) => [c.index, c]));
   // One marker per source in a paragraph or list, numbered in the order they show (1.0.50).
-  const md = collapseCitations(vm.content);
+  const md = collapseCitations(written);
   const shown = citationNumbers(md, streaming ? undefined : new Set(byIndex.keys()));
-  if (vm.content) {
+  if (written) {
     // Numbers to call only once the answer is written: a number still being written would call a part of it.
     content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { phones: done, citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap, n) })));
   }
   // Never an empty box while the answer is on its way.
-  if (streaming && !busyTool && (vm.phase || !vm.content)) {
+  if (streaming && !busyTool && (vm.phase || !written)) {
     const phase = { searching: vm.slow ? t.stillWaiting : t.searching, thinking: vm.slow ? t.stillWaiting : t.thinking, elsewhere: t.stillWriting, queued: t.waitingPrevious };
     content.appendChild(h("div", { class: "ga-status" }, h("span", { class: "ga-dots", html: DOTS }), h("span", { text: vm.phase ? phase[vm.phase] : t.thinking })));
   }

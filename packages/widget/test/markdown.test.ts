@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../src/markdown.js";
+import { begun, citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../src/markdown.js";
 
 const html = (md: string, citation?: (n: number) => Node | null) => {
   const div = document.createElement("div");
@@ -564,5 +564,60 @@ describe("numbers inside code or addresses are no sources (1.0.55)", () => {
   it("are left as they are when markers are collapsed", () => {
     expect(collapseCitations("Usa `x[1]` e poi [1].")).toBe("Usa `x[1]` e poi.[1]");
     expect(collapseCitations("Vedi [la pagina](https://e.it/a[1]) [1] e altro [1].")).toBe("Vedi [la pagina](https://e.it/a[1]) e altro.[1]");
+  });
+});
+
+describe("an answer still being written (1.0.59)", () => {
+  const text = [
+    "Per la **carta d'identità** serve un *vero* appuntamento, **subito *o* dopo**.",
+    "### I **documenti**",
+    "- la carta;\n- una **fototessera**, a colori;",
+    "Puoi [prenotare **online**](https://www.example.com/a_(b)?x=1) o usare ``CIE ` 3`` e `b*c`.",
+    "1. Scegli: 5 * 3 = 15\n2. *Conferma* l'orario.",
+    "| Giorno | **Orario** |\n|:--|---|\n| Lunedì | *9:00* |",
+    "> cita **me**",
+    "```js\nlet a;\n```",
+    "Fine.",
+  ].join("\n\n");
+  /** What shows of the text, that of code apart. */
+  const shown = (md: string) => {
+    const div = html(md);
+    for (const c of div.querySelectorAll("code")) c.remove();
+    return div;
+  };
+
+  it("shows no sign of its Markdown after any character, and draws nothing empty", () => {
+    for (const stopped of [false, true])
+      for (let i = 1; i <= text.length; i++) {
+        const div = shown(begun(text.slice(0, i), stopped));
+        const at = JSON.stringify(text.slice(Math.max(0, i - 20), i));
+        expect(div.textContent!.replace("5 * 3", "").replace(/5 \*?$/, ""), at).not.toMatch(/[*`#|[\]>]|https?:|^\s*[-\d]\s*$/);
+        for (const e of div.querySelectorAll("li, strong, em, h3, h4, a")) expect(e.textContent!.trim(), at).not.toBe("");
+      }
+  });
+
+  it("draws a mark begun as it will be, and holds back what may still become something else", () => {
+    expect(html(begun("Serve **la carta")).innerHTML).toBe(html("Serve **la carta**").innerHTML);
+    expect(html(begun("Serve *la carta")).innerHTML).toBe(html("Serve *la carta*").innerHTML);
+    expect(html(begun("Codice `CIE")).innerHTML).toBe(html("Codice `CIE`").innerHTML);
+    expect(begun("Puoi [prenotare](https://www.exam")).toBe("Puoi ");
+    expect(begun("Serve:\n-")).toBe("Serve:");
+    expect(begun("Serve:\n1.")).toBe("Serve:");
+    expect(html(begun("| Giorno | Orario |")).querySelector("table")).not.toBeNull();
+    // Theirs, not signs: a source's number, an apostrophe, a product.
+    for (const same of ["Vedi [1]", "l`arte", "5 * 3", "Vai su https://www.example.com/a*b"]) expect(begun(same)).toBe(same);
+  });
+
+  it("keeps the words of a stopped answer, without the signs left open", () => {
+    expect(begun("Puoi [prenotare](https://www.exam", true)).toBe("Puoi prenotare");
+    expect(begun("Puoi [prenotare", true)).toBe("Puoi prenotare");
+    expect(begun("Scrivi a [email]", true)).toBe("Scrivi a [email]");
+    expect(begun("Nel 2026 siamo in 12", true)).toBe("Nel 2026 siamo in 12");
+    expect(begun("12", true)).toBe("12");
+  });
+
+  it("leaves a finished text as it is and stays quick on any input", () => {
+    for (const whole of ["**a** e *b*", "- a\n- b", "# T", "[a](https://b.example)", "```\na\n```", "| a |\n|---|\n| b |"]) expect(html(begun(whole)).innerHTML).toBe(html(whole).innerHTML);
+    for (const s of ["`".repeat(4000), "a`".repeat(3000), "*a ".repeat(1500), "[a](".repeat(1500), '[a](x "'.repeat(900), "> ".repeat(3000), " ".repeat(6000)]) expect(cpuMs(() => begun(s))).toBeLessThan(500);
   });
 });

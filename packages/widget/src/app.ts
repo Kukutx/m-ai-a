@@ -171,6 +171,8 @@ class App {
   private latestFrame = 0;
   private titleText!: HTMLHeadingElement;
   private titleSub!: HTMLDivElement;
+  /** The name and the line under it. */
+  private titleArea!: HTMLDivElement;
   private aiDesc!: HTMLSpanElement;
   private subtitle!: HTMLParagraphElement;
   /** This open hides the conversation until it has decided whether to ask first (decide). */
@@ -1155,7 +1157,7 @@ class App {
         "div",
         { class: "ga-header" },
         this.backBtn,
-        h("div", { class: "ga-title" }, this.avatar, h("div", { class: "ga-title-text" }, title, this.titleSub, this.aiDesc)),
+        h("div", { class: "ga-title" }, this.avatar, h("div", { class: "ga-title-box" }, (this.titleArea = h("div", { class: "ga-title-text" }, title, this.titleSub, this.aiDesc)))),
         this.handoffBtn,
         h("div", { class: "ga-menu-wrap" }, this.menuBtn, this.menu),
         this.expandBtn,
@@ -1650,6 +1652,8 @@ class App {
     this.syncSubtitle();
     this.syncWait();
     this.composer.syncPlaceholder();
+    // Of the conversation read to its end, the end stays in view beside the strip that came.
+    this.list.resized();
     this.syncEnd();
   }
 
@@ -1730,10 +1734,11 @@ class App {
     const main = v === "chat" || v === "home" || v === "signin" || v === "paused";
     // Waiting: said once, by the strip where it shows. Nothing of a conversation the open may ask about (decide), as
     // nothing of one held behind the question.
+    const who = !this.veiled && human.mode === "human" && human.agentName;
     const status = this.veiled
       ? null
-      : human.mode === "human" && human.agentName
-        ? t.handoffWith.replace("{name}", human.agentName)
+      : who
+        ? t.handoffWith
         : human.open && this.waitShown() === null
           ? human.left
             ? // Short enough for the header on a phone with large text, in every language (1.0.54).
@@ -1741,12 +1746,14 @@ class App {
             : t.handoffWaiting
           : null;
     const theme = env.cfg?.theme;
-    const text = main ? (status ?? theme?.subtitle?.trim() ?? "") : "";
+    const own = (main && theme?.subtitle?.trim()) || "";
+    const text = main && status ? status : own;
     // The AI notice off (theme.aiNotice, 1.0.56): the AI tag in view at the assistant's name, wherever the header has that
     // name (drawn by styles/panel.ts), but not while a person answers; its meaning on hover, as on the answers' tag. What
     // is read out is that meaning (aiDesc), with the tag as without it.
     const name = this.titleText;
-    const tag = main && human.mode !== "human" && theme?.aiNotice === "off";
+    const noticeOff = main && theme?.aiNotice === "off";
+    const tag = noticeOff && human.mode !== "human";
     if (tag) name.dataset.ai = env.t.aiTag;
     else delete name.dataset.ai;
     name.parentElement!.title = tag ? env.t.aiAssistant : "";
@@ -1755,7 +1762,20 @@ class App {
     // A name of more than one line in a narrow header: with the tag it is a step smaller, so it stays as whole as without.
     name.classList.toggle("ga-long", name.textContent!.length > 24);
     this.subtitle.lang = status ? l : env.lang;
-    this.subtitle.textContent = text;
+    // Who answers (1.0.59): their name alone is seen, the whole sentence read out.
+    if (who && text) {
+      const [before, after] = text.split("{name}").map((part) => h("span", { class: "ga-sr", text: part }));
+      this.subtitle.innerHTML = I.person;
+      this.subtitle.append(before!, who, after!);
+    } else this.subtitle.textContent = text;
+    // The header is as high as without the status, whatever that says: the name and the line it has then hold the room, not seen.
+    const area = this.titleArea;
+    area.nextSibling?.remove();
+    if (area.classList.toggle("ga-asked", main && !!status)) {
+      const idle = name.cloneNode(true) as HTMLElement;
+      if (noticeOff) idle.dataset.ai = env.t.aiTag;
+      area.after(h("div", { class: "ga-title-text ga-idle", "aria-hidden": "true" }, idle, own && h("div", { class: "ga-title-sub" }, h("p", { class: "ga-subtitle", text: own }))));
+    }
     this.subtitle.hidden = !text;
     this.titleSub.hidden = !text;
   }
@@ -1989,15 +2009,16 @@ class App {
     // Held behind the question whether to continue (1.0.50): the question, until the visitor chooses.
     if (this.chat.isHeld) this.drawResume(false);
     else this.list.render();
-    this.syncEnd();
+    this.syncEnd(true);
   }
 
   /**
    * «Nuova conversazione» under a conversation that is over (1.0.55, views/end.ts): not while an answer is written or
    * waited for, a person handles it or was asked for, or this open decides whether to ask first; at the time an answer
-   * left alone counts as over, looked at again then.
+   * left alone counts as over, looked at again then. Under the notice that the team closed the request it comes into view with it
+   * (1.0.59), for who is at the end; `drawn`: the conversation was drawn anew, at its end at once.
    */
-  private syncEnd() {
+  private syncEnd(drawn?: boolean) {
     clearTimeout(this.endTimer);
     if (!this.built) return;
     const { chat, body } = this;
@@ -2018,7 +2039,10 @@ class App {
     const label = row?.querySelector(".ga-end-btn > span");
     if (label) label.textContent = this.env.t.newChat;
     // Last in the conversation, also when something came under it (a notice).
-    if (row !== body.lastElementChild) body.appendChild(row ?? endRow(this.env.t, () => this.newChat()));
+    if (row !== body.lastElementChild) {
+      body.appendChild(row ?? endRow(this.env.t, () => this.newChat()));
+      if (last!.resolved) this.list.keepEnd(drawn);
+    }
   }
 
   private showChat() {

@@ -64,6 +64,8 @@ const ACTION_LINK = new RegExp(`^${LINK_ONLY}$`);
 const AFTER_COLON = new RegExp(String.raw`[:\uff1a](?:\*\*)?\s*(${LINK_ONLY})$`);
 /** A link or a bare address. */
 const HAS_LINK = /\]\(|https?:\/\//;
+/** A link with its address, as INLINE finds it. */
+const WHOLE_LINK = /\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"]*")?\)/g;
 /** A bare web address, as INLINE finds it. */
 const BARE_URL = /https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"*]/g;
 /** Another citation marker right after one, maybe after a comma (not a link's text). Sticky: read from where the last one ended. */
@@ -336,6 +338,70 @@ const splitRow = (l: string) =>
     .split("|")
     .map((c) => c.trim());
 const headingMarks = (l: string) => /^\s*(#+)/.exec(l)![1]!.length;
+
+/**
+ * An answer not written to its end (1.0.59), its last line as it is meant so far: a bold, an italic or a code begun is
+ * drawn as begun, a link and a list, heading or quote sign alone are held back until it is known what they are, and a table
+ * is one from its first row. Nothing changes its look when the rest comes. `stopped`: nothing more comes, so the words of a
+ * link half written stay, without its signs. A finished answer never goes through here.
+ */
+export function begun(md: string, stopped = false): string {
+  const lines = md.split("\n");
+  let line = lines.pop()!;
+  const before = lines.join("\n");
+  // In a code block only the marks that close it.
+  if (lines.filter(isFence).length % 2) return /^\s*(``?|~~?)$/.test(line) ? before : md;
+  if (isFence(line) || isRule(line)) return md;
+  let rows = 0;
+  while (/^\s*\|/.test(lines[lines.length - 1 - rows] ?? "")) rows++;
+  // A table's first row is there, the line of dashes under it is not yet, or only in part.
+  if (rows === 1 && /^[\s|:-]*$/.test(line)) return `${before}\n|---|`;
+  const cell = /^\s*\|/.test(line) ? line.lastIndexOf("|") + 1 : 0;
+  line = line.slice(0, cell) + closed(line.slice(cell), stopped);
+  if (/^[\s>|]*(?:[-*+]|--|~~?|#{1,6}|\d{1,3}[.)])?\s*$/.test(line) || (!stopped && /^\s*\d{1,3}$/.test(line))) return before;
+  return `${before && `${before}\n`}${line}${cell && !rows ? "\n|---|" : ""}`;
+}
+
+/** The end of a line still being written (see begun), its marks closed or left out. */
+function closed(text: string, stopped: boolean): string {
+  const hide = (s: string) => "x".repeat(s.length);
+  // The text with what is whole and holds no marks to close (code, links, addresses) hidden, character by character.
+  let seen = text;
+  const runs = [...text.matchAll(/`+/g)];
+  for (let k = 0; k < runs.length; k++) {
+    const { 0: run, index } = runs[k]!;
+    const end = runs.findIndex((r, i) => i > k && r[0].length === run.length);
+    if (end >= 0) {
+      const to = runs[end]!.index + run.length;
+      seen = seen.slice(0, index) + hide(text.slice(index, to)) + seen.slice(to);
+      k = end;
+      // Not inside a word, where it is an apostrophe.
+    } else if (!/\w/.test(text[index - 1] ?? "")) {
+      const code = text.slice(index + run.length).replace(/`+$/, "");
+      text = text.slice(0, index) + (code.trim() && run + code + run);
+      seen = seen.slice(0, index) + hide(text.slice(index));
+      break;
+    }
+  }
+  seen = seen.replace(WHOLE_LINK, hide).replace(BARE_URL, hide);
+  const link = /\[([^[\]\n]*)(\](?:\(\S*(?:\s+"[^"]*"?)?)?)?$/.exec(seen);
+  // Not a source's number, nor, once stopped, words in brackets.
+  if (link && !(link[2] === "]" && (stopped || /^\d{1,2}$/.test(link[1]!)))) {
+    const at = link.index;
+    const words = stopped && !/^\d*$/.test(link[1]!) ? link[1]!.length : 0;
+    text = text.slice(0, at) + text.slice(at + 1, at + 1 + words);
+    seen = seen.slice(0, at) + seen.slice(at + 1, at + 1 + words);
+  }
+  const bold = [...seen.matchAll(/\*\*/g)];
+  const from = bold.length ? last(bold)!.index + 2 : 0;
+  let end = text.slice(from);
+  const rest = seen.slice(from).replace(/\*[^*\s](?:[^*]*[^*\s])?\*/g, hide);
+  if (/(^|\W)\*[^\s*]/.test(rest)) end = `${end.replace(/[\s*]+$/, "")}*`;
+  else if (rest.endsWith("*")) end = end.slice(0, -1);
+  if (!(bold.length % 2)) return text.slice(0, from) + end;
+  // The space keeps an italic's mark apart from the bold's.
+  return end.trim() ? `${text.slice(0, from)}${end}${end.endsWith("*") ? " " : ""}**` : text.slice(0, from - 2);
+}
 
 /** A table cell's text; up to 20 characters ("Lunedì – Venerdì", "9:00 – 12:30", "+39 035 123 4567") marks it short. */
 function role<T extends HTMLElement>(e: T, name: string): T {
