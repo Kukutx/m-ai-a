@@ -26,6 +26,7 @@ const PERSON = {
 const signedIn = vi.hoisted(() => ({ me: null as unknown }));
 vi.mock("../src/session/session", () => ({
   useSession: () => ({ state: { status: "signed-in", me: signedIn.me }, can: () => true, signOut: async () => {} }),
+  useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["t1", "u1", ...parts],
 }));
 const { AppShell } = await import("../src/shell/AppShell");
