@@ -25,8 +25,9 @@ function marked(text: string, round: number): string {
   return out;
 }
 const ROUNDS = 6;
-/** The longest detail looked for before anything longer. */
+/** The longest detail looked for before anything longer: an address, and one made of digits and a few letters. */
 const DETAIL_CHARS = 400;
+const NUMBER_CHARS = 100;
 
 export function piiSpans(text: string): { start: number; end: number; kind: PiiKind }[] {
   // Every "[" in its full-width form, which reads the same: those of the result are the placeholders'.
@@ -53,6 +54,13 @@ export function piiSpans(text: string): { start: number; end: number; kind: PiiK
   const after = kept.map((k) => k.length);
   for (let i = after.length - 2; i >= 0; i--) after[i]! += after[i + 1]! + 1;
   const spans: { start: number; end: number; kind: PiiKind }[] = [];
+  /** The last place looked at first for the end of a detail that starts at `at`: an address has one "@". */
+  const farthest = (detail: string, at: number): number => {
+    if (detail !== PII_PLACEHOLDERS.email) return at + NUMBER_CHARS;
+    const first = read.indexOf("@", at);
+    const second = first === -1 ? -1 : read.indexOf("@", first + 1);
+    return second === -1 ? at + DETAIL_CHARS : Math.min(at + DETAIL_CHARS, second);
+  };
   let start = kept[0]!.length;
   for (let i = 0; i < found.length; i++) {
     const next = i + 1;
@@ -67,7 +75,7 @@ export function piiSpans(text: string): { start: number; end: number; kind: PiiK
     };
     let end = latest;
     if (i < found.length - 1) {
-      const near = Math.min(latest, start + DETAIL_CHARS);
+      const near = Math.min(latest, farthest(found[i]!, start));
       let hits = places(near, 2);
       while (hits.length > 1 && markMore()) hits = places(near, 2);
       // Still several (only a line break, or nothing, follows): the longest that is this detail and nothing else.
