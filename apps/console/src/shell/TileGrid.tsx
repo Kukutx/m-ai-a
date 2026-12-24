@@ -20,13 +20,13 @@ export function tilePlan(n: number, fit: number): number[] {
   return Array.from({ length: n }, (_, i) => (i < fuller ? small + 1 : small));
 }
 
-/** The part of its least width a tile keeps where `least` holds more to a row than fit: 7.25 of its 11rem, the room of a
- *  long name («Soddisfazione») in the smaller padding (app.css). */
-const HELD = 7.25 / TILE;
+/** The part of its least width a tile keeps where `least` holds more to a row than fit: 7.85 of its 11rem, the room of
+ *  the longest word of a name («dall'assistente») in the smaller padding (app.css). */
+const HELD = 7.85 / TILE;
 
 /**
  * How many tiles at least `tile` wide fit in `width` with `gap` between them: at least `least` while each keeps the room
- * of a long word (not on a phone with the text at 150 % or more), at most eight.
+ * of a long word (not on a phone 360 wide with the text at 125 %, nor on a wider one at 150 %), at most eight.
  */
 export function tilesThatFit(width: number, tile: number, gap: number, least = 1): number {
   const held = width >= least * tile * HELD + (least - 1) * gap ? least : 1;

@@ -18,6 +18,7 @@ import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords } from "../../shell/ErrorNotice";
+import { LongText } from "../../shell/LongText";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { useKnowledgeRights } from "./rights";
 import { ANSWERS_FIRST } from "./answers/words";
@@ -162,7 +163,9 @@ export function SourceDialog({
             jumps when the type changes, wide enough for the API's fields side by side. */}
         <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{source ? t("Edit {0}", source.name) : t("Add knowledge")}</DialogTitle>
+            <DialogTitle>
+              <LongText>{source ? t("Edit {0}", source.name) : t("Add knowledge")}</LongText>
+            </DialogTitle>
             <DialogDescription>{source ? t("Changes apply from the next sync; access applies at once.") : t("A website, a sitemap, an API, files or answers your team writes.")}</DialogDescription>
           </DialogHeader>
           <div ref={content}>

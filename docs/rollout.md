@@ -39,7 +39,7 @@ In the console (`/admin`; sign in with the admin key the script printed, then in
 
 ## 4. Configure the assistant and the widget
 
-1. **Assistants → New assistant**: under **Start from**, pick the template closest to the job (customer support, online store, developer docs, IT helpdesk, HR, public services, education) or start blank; attach the source, keep answering only from sources on (`groundedOnly`, the default), write a greeting and up to three suggested questions, set tone and length, and set the handoff target from step 1.
+1. **Assistants → New assistant**: under **Start from**, pick the template closest to the job (customer support, public services, online store, education, IT helpdesk, HR and policies, developer docs; for a public administration, public services come first) or start blank; attach the source, keep answering only from sources on (`groundedOnly`, the default), write a greeting and up to three suggested questions, set tone and length, and set the handoff target from step 1.
 2. **Widgets → New widget**: add the site's exact origin (for example `https://www.example.com`) to **Allowed websites** and keep a daily token budget so a spike cannot run up the bill.
 3. **Quality tests**: add the questions from step 1 and run them. Aim for the expected page cited in at least 80% of cases; read every failure and fix the source or the instructions, then run again.
 

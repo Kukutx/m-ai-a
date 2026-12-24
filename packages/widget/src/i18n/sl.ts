@@ -143,6 +143,7 @@ export default {
   handoffRequested: "Zahteva je poslana",
   handoffWaiting: "Čakanje na operaterja",
   handoffWith: "Odgovarja vam {name}",
+  personTeam: "Oseba iz ekipe",
   faqTitle: "Pogosta vprašanja",
   servicesTitle: "Spletne storitve",
   usefulLinks: "Uporabne povezave",

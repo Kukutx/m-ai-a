@@ -1,14 +1,15 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
 // the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
-import { allowed, askToSignInAgain, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
-import { cookieSession, probe, useSession } from "./lib/session.js";
+import { allowed, askToSignInAgain, findSession, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
+import { cookieSession, saidByServer, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
+import { composes } from "./lib/filters.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
 import { mountSide } from "./lib/side.js";
@@ -80,6 +81,7 @@ async function route() {
     const same = old.filter((child) => child.dataset.route === page.dataset.route);
     keepUnsaved(same, page);
     keepDrafts(same, page);
+    keepAgain(old, page);
     keepFocus(same, page);
     for (const child of old) child.remove();
     before = null;
@@ -97,7 +99,7 @@ async function route() {
   try {
     await view.render(content);
   } catch (err) {
-    if (err.status === 401 && !changed) {
+    if (err.status === 401 && saidByServer(err) && !changed) {
       // The session ended during a refresh: keep the page on screen (and what was typed in it).
       clearTimeout(slow);
       page.remove();
@@ -124,7 +126,8 @@ async function route() {
   loading.remove();
   page.removeAttribute("aria-busy");
   const finish = async () => {
-    while (leaving) await leaving.catch(() => {});
+    // Nor under the characters an input method puts together in a search: drawn now, the page would break them off.
+    while (leaving || composes()) await (leaving?.catch(() => {}) ?? new Promise((r) => setTimeout(r, 50)));
     if (seq === routeSeq) show();
     else if (!shown) page.remove();
   };
@@ -180,10 +183,12 @@ function keepUnsaved(oldPages, page) {
 // Text typed in a text area or text box (the search of Knowledge, which redraws itself while a source syncs) goes
 // to the same field on the new page when that one is empty, with the focus and cursor if it had them. Not text that
 // cannot be a draft: a read-only field, or a guarded form with nothing unsaved (saved, or as drawn), whose new page
-// shows what the server has now (an invitation sent, the default look restored, single sign-on removed). A draft put
+// shows what the server has now (an invitation sent, the default look restored, single sign-on removed), or words already
+// searched (data-again, data-asked), which the new page has while its address has them (not after Back). A draft put
 // back leaves its form unsaved, so leaving still asks and the next redraw keeps it too.
 const TYPED = "textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=tel]";
-const isDraft = (field) => field.value && !field.readOnly && !field.disabled && !inSavedForm(field);
+const searched = (field) => field.value.trim() === (field.dataset.asked ?? field.dataset.again)?.trim();
+const isDraft = (field) => field.value && !field.readOnly && !field.disabled && !inSavedForm(field) && !searched(field);
 function keepDrafts(oldPages, page) {
   for (const old of oldPages) {
     for (const field of old.querySelectorAll(TYPED)) {
@@ -197,6 +202,20 @@ function keepDrafts(oldPages, page) {
       if (field.selectionStart !== null) next.setSelectionRange(field.selectionStart, field.selectionEnd);
     }
   }
+}
+
+// A search or a period that is part of the page's address (data-again) opens the page again as another route: the same control
+// of the new page takes the focus. In a search (data-again: the words it was drawn with, or looked for since) who goes on
+// typing does so there, with what was typed since and the cursor. (The Inbox does this by itself, views/inbox.js.)
+function keepAgain(oldPages, page) {
+  const el = document.activeElement;
+  const old = el?.matches("[data-again]") && oldPages.find((p) => p.contains(el));
+  const next = old && counterpart(el, old, page);
+  if (!next) return;
+  const typed = el.matches("input");
+  // Nothing typed since then, and the address has other words (Back): those.
+  if (typed && (!searched(el) || el.value.trim() === next.dataset.again)) next.value = el.value;
+  if (take(next) && typed) next.setSelectionRange(el.selectionStart, el.selectionEnd, el.selectionDirection);
 }
 
 // Nor the keyboard focus: a dialog that refreshes its page when it closes (Quick setup, Answers) gives it back to the
@@ -238,13 +257,14 @@ function render(error) {
     return;
   }
   if (!me) {
-    signedIn().catch(async (err) => {
+    signedIn().catch((err) => {
       const handedOver = !!sessionStorage.getItem(KEY) && err.status === 401;
       sessionStorage.removeItem(KEY);
       useSession(null);
       // A copy of a tab whose sign-in moved into the browser's cookie (the new console was tried): it goes on there.
-      if (handedOver && (await probe().catch(() => null))) return render();
-      // The tab's session ended meanwhile (it expired or was revoked): sign in again, without an error.
+      if (handedOver) return void findSession(sessionEnded());
+      // The tab's session ended meanwhile (it expired or was revoked): sign in again, without an error. A busy server never
+      // leads here: signedIn waits for it.
       render(err?.status === 401 ? sessionEnded() : errorText(err));
     });
     return;
@@ -484,6 +504,8 @@ const askLeave = (back) => {
     .then((ok) => {
       if (ok) return ok;
       history.pushState(null, "", before?.address ?? back);
+      // The words of a search given up with it are still to be searched.
+      for (const field of document.querySelectorAll("[data-asked]")) delete field.dataset.asked;
       if (before) {
         shownView = before.view;
         void route();
@@ -527,6 +549,6 @@ else if (location.hash.startsWith("#/set-password")) void setPasswordView();
 else {
   render();
   // Nothing signed in in this tab: the browser's console session, where the server offers it (CONSOLE_PREVIEW).
-  if (!sessionStorage.getItem(KEY)) probe().then((session) => session && render(), () => {});
+  if (!sessionStorage.getItem(KEY)) void findSession();
 }
 

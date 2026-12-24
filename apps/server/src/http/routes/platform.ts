@@ -200,7 +200,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
         { action: "console-theme.update", body, target: { type: "console-theme", id: null } },
       );
       // Pages read it again once it is committed.
-      forgetConsoleTheme();
+      forgetConsoleTheme(saved.name);
       if (saved.changed) s.log.info({ theme: saved.name }, "platform: console theme changed");
       return c.json(consoleThemeView(saved, true, null));
     });

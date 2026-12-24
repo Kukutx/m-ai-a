@@ -20,9 +20,13 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@m-ai-a/ui/components/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
@@ -447,6 +451,16 @@ function Components({ scheme }: { scheme: Scheme }) {
             </div>
           ))}
         </RadioGroup>
+        <RadioGroup inline defaultValue="day" aria-label="RadioGroup inline">
+          {(["hour", "day", "month"] as const).map((v) => (
+            <div key={v} className="touch-option flex items-center gap-2">
+              <RadioGroupItem id={id(`radio-${v}`)} value={v} />
+              <Label htmlFor={id(`radio-${v}`)} variant="option">
+                {v}
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
       </Group>
       <Group title="Alert">
         <Alert>
@@ -746,6 +760,16 @@ function GalleryMenu() {
           <DropdownMenuRadioItem value="cards">{t("Light")}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="table">{t("Dark")}</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>DropdownMenuSub</DropdownMenuSubTrigger>
+          <DropdownMenuPortal>
+            <DropdownMenuSubContent>
+              <DropdownMenuItem>DropdownMenuItem</DropdownMenuItem>
+              <DropdownMenuItem>DropdownMenuItem</DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuPortal>
+        </DropdownMenuSub>
       </DropdownMenuContent>
     </DropdownMenu>
   );

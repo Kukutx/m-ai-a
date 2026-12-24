@@ -104,8 +104,8 @@ async function budgetUsedUp(s: Services, tenantId: string, widgetId: string, wid
 /** Organizations already reported today as past their daily token ceiling (UTC day), so the warning is logged once a day. */
 const ceilingWarned = new Map<string, string>();
 
-/** Whether the organization reached the daily token ceiling its provider set (then the run answers in extractive mode). */
-async function ceilingReached(s: Services, tenantId: string): Promise<boolean> {
+/** Whether the organization reached the daily token ceiling its provider set (then the answer is in extractive mode: a run, the MCP `ask` tool). */
+export async function ceilingReached(s: Pick<Services, "sql" | "log">, tenantId: string): Promise<boolean> {
   const over = await tokenCeilingReached(s.sql, tenantId);
   if (!over) return false;
   metrics.budgetFallbacks.inc();

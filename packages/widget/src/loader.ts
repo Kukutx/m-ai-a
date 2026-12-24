@@ -277,7 +277,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
 
   /** Why the server refused this widget here (a site it does not allow, no such widget): like its button, nothing opens. */
   let refused: Error | null = null;
-  /** Refused: nothing queued runs, and callers waiting for a result are told why none comes. */
+  /** Refused, or the chat UI could not load: nothing queued runs, then or later, and callers waiting for a result are told. */
   const drop = (err: Error) => {
     pending = [];
     const waiting = failed;
@@ -322,9 +322,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       })
       .catch((err: Error) => {
         loading = null;
-        const waiting = failed;
-        failed = [];
-        waiting.forEach((fn) => fn(err));
+        drop(err);
         emit("error", { code: "load_failed", message: err.message });
       });
     return loading;
@@ -353,7 +351,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
     version: __VERSION__,
     open: () => withApp((a) => a.open()),
     close: () => app?.close(),
-    toggle: () => withApp((a) => a.toggle()),
+    // Pressed twice before the chat is there: it opens, not opens and closes.
+    toggle: () => (app ? withApp((a) => a.toggle()) : api.open()),
     ask: (q) => withApp((a) => a.ask(q)),
     search: (q, opts) =>
       new Promise((resolve, reject) => {
@@ -458,18 +457,24 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   }
 
   // ---------------------------------------------------------------- boot
+  /** Half the time until the settings are asked again, in ms; its first value also says that nothing failed yet. */
+  let wait = 2500;
   const boot = () => {
     // Destroyed before the page was ready: no host, no request.
     if (refused) return;
     (container ?? document.body).appendChild(host);
+    configure();
+  };
+  const configure = () => {
+    if (refused) return; // destroyed while waiting to ask again
     // Prefetch public config (HTTP-cached) to theme the launcher and confirm the site is allowed. A design the page asks
     // for is asked of the server too, which resolves its parts (the mascot's pictures, 1.0.55); the chat UI asks the same.
     fetch(`${options.apiBase}/v1/widgets/${encodeURIComponent(options.widgetId)}/config${options.preset ? `?preset=${options.preset}` : ""}`, { credentials: "omit" })
       .then(async (res) => {
         if (!res.ok) {
           const err = new Error(`config ${res.status}`);
-          // Refused, not a failure that may pass (the network, the server, too many requests).
-          if (res.status < 500 && res.status != 429) refused = err;
+          // Refused, not a failure that may pass (the network, the server, too many requests, a proxy's own 404).
+          if (res.status < 500 && res.status != 429 && (res.status != 404 || /not_found/.test(await res.text()))) refused = err;
           throw err;
         }
         type Texts = { launcherLabel?: string | null; teaser?: string | null };
@@ -489,7 +494,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
         applyBaseTheme(root, themeFor(theme));
         if (launcher && !app?.isOpen()) renderLauncher(launcher, resolveLook(options, theme), false);
         // Paused with the chat hidden: no button (the chat UI shows it for a request for a person still open).
-        const hide = (cfg.paused || {}).mode == "hide";
+        const hide = cfg.paused?.mode == "hide";
         // The button styles and hints of 1.0.47 are a file of their own, for the widgets the server marks; the button
         // waits for it (else it would change its look on screen), 3 seconds at most.
         const look = launcher && cfg.launcherLook;
@@ -507,7 +512,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
             // Not loaded within 3 seconds: the button as without the styles (a file that comes later is ignored).
             .catch(teaser)
             .finally(() => hide || (launcher!.hidden = false));
-        if (options.open || options.inline) api.open();
+        // Not opened over what the visitor has been reading for a while, when the settings came only after more failures.
+        if (options.inline || (options.open && wait < 1e4)) api.open();
         else if (!look) teaser();
         // A request for a person still open (set by the chat UI): it loads now to follow the replies (unread badge).
         if (stored("handoff")) void loadApp();
@@ -522,7 +528,11 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
           host.remove();
           drop(refused);
         }
-        emit("error", { code: "config_failed", message: err.message });
+        // Said at the first failure, and when it is refused.
+        if (refused || wait == 2500) emit("error", { code: "config_failed", message: err.message });
+        // The button shows with the settings: a page opened while the server restarts asks again after 5, 10, 20 … seconds,
+        // for about 5 minutes.
+        if (!refused && wait < 1e5) setTimeout(configure, (wait *= 2));
       });
   };
   if (document.body) boot();

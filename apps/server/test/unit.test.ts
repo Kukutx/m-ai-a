@@ -1075,7 +1075,7 @@ describe("operator names", () => {
 
   it("has a default team name in every language", () => {
     expect(["en", "it", "zh", "es", "fr", "de", "ja", "pt", "ru"].map((l) => messages(l).teamName)).toEqual([
-      "Support team", "Operatore", "人工客服", "Equipo de atención", "Équipe d'assistance", "Support-Team", "サポート担当", "Equipe de atendimento", "Support team",
+      "Operator", "Operatore", "人工客服", "Operador", "Conseiller", "Ansprechperson", "担当者", "Atendente", "Operator",
     ]);
   });
 });
@@ -1424,6 +1424,20 @@ describe("answer language", () => {
     // A PDF page in a quoted heading is named in the run's language.
     const page = { ...passage, title: "Regolamento", matched: { heading: `Regolamento › ${pdfPageHeading(4)}`, content: "Le domande si presentano entro marzo." } };
     expect(await run("it", [page])).toContain("**Regolamento › Pagina 4** [1]");
+  });
+
+  it("ends as stopped, not as a whole answer, when the visitor stops it", async () => {
+    const stop = new AbortController();
+    const sources = [{ index: 1, documentId: "d1", title: "Resi", url: null, heading: null, content: "I resi sono gratuiti entro 30 giorni." }];
+    let text = "";
+    const read = async () => {
+      for await (const c of new ExtractiveChat().stream({ system: "", messages: [], question: "", sources, maxOutputTokens: 100, signal: stop.signal, language: "it" })) {
+        if (c.type === "text") text += c.text;
+        if (text) stop.abort(new Error("cancelled"));
+      }
+    };
+    await expect(read()).rejects.toThrow("cancelled");
+    expect(text).toBe("Ecco ");
   });
 
   it("quotes a table's rows as sentences, and a verified answer further down without the other ways its question is asked", async () => {

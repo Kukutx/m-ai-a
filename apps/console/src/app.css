@@ -6,6 +6,13 @@
 @import "./signin/signin.css";
 @source "./";
 
+/* Pages under a sign-in (signin/SignInAgain.tsx): whoever prints them or saves them as a PDF gets the sign-in alone. */
+@media print {
+  [data-covered] {
+    display: none !important;
+  }
+}
+
 /* A row of tiles (shell/TileGrid.tsx): each tile --cols to its row (the fuller rows first), so no row ends in an empty
    cell; the tiles of a row are equally tall (stretched), so a tile's card fills its cell (h-full). */
 @layer components {
@@ -53,8 +60,45 @@
   }
 }
 
-/* narrow-figure: a figure where a long name («Soddisfazione», «dall'assistente») leaves no room beside it: two to a row
-   on a phone with large text. What stands by the name elsewhere (a ring, a «?») goes where there is room. */
+/* long-word: a long name or address in a text (shell/LongText.tsx): on the next line whole where it fits there, broken only
+   when it is longer than a line. At the top of its line: a list's bullet stands by its first line, not by its last. A
+   box of its own is not underlined with its link: it says it too, where there is a mouse, as the link's own class does. */
+@utility long-word {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  text-decoration: inherit;
+  /* A text cut after some lines counts them: a box of several lines would be one. */
+  [class*="line-clamp-"] & {
+    display: inline;
+  }
+  /* Beside a row's actions (AroundEnd.tsx) it starts by them, as other words do: a box as wide as the row goes under them. */
+  [data-slot="row-text"] & {
+    display: inline;
+  }
+  @media (hover: hover) {
+    .hover\:underline:hover & {
+      text-decoration-line: underline;
+    }
+  }
+}
+
+/* line-may-end: an empty span where a line may end inside a word; neither copied nor read. */
+@utility line-may-end {
+  &::before {
+    content: "\200B" / "";
+  }
+}
+
+/* narrow-period: a page too narrow for its period's three buttons side by side (a small phone with large text), PeriodRow.tsx. */
+@custom-variant narrow-period {
+  @container period (width < 17rem) {
+    @slot;
+  }
+}
+
+/* narrow-figure: a figure where a long word («dall'assistente») leaves no room for its «?» after it: two to a row on a
+   phone with large text. It goes to the top right. */
 @custom-variant narrow-figure {
   @container figure (width < 9.5rem) {
     @slot;

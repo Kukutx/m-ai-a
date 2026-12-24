@@ -408,8 +408,8 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
     }
   });
 
-  it("Copy puts an answer with a table on the clipboard as text with tabs and as a document's table", async () => {
-    const table = "Orari:\n\n| Ufficio | Ore |\n|---|---|\n| Anagrafe | 9-12 [1] |";
+  it.each(["|---|---|", "| :-: | --- |"])("Copy puts an answer with a table on the clipboard as text with tabs and as a document's table (%s)", async (dashes) => {
+    const table = `Orari:\n\n| Ufficio | Ore |\n${dashes}\n| Anagrafe | 9-12 [1] |`;
     const written: Record<string, Blob>[] = [];
     class Item {
       constructor(readonly parts: Record<string, Blob>) {}
@@ -698,6 +698,23 @@ describe("focus", () => {
     // Typing makes it Send again; leaving it with nothing typed disables it as before.
     w.$<HTMLTextAreaElement>(".ga-input")!.focus();
     expect([send.disabled, send.hasAttribute("aria-disabled")]).toEqual([true, false]);
+  });
+
+  it("Home shows an answer stopped half-way without the signs it was stopped in (1.0.59)", async () => {
+    const { w, s } = streaming((path) => (path === "/v1/runs/run_1/cancel" ? (setTimeout(() => (s.push!("run.cancelled", {}), s.end!())), json({})) : path.endsWith("/config") ? helpConfig() : undefined));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => s.push);
+    s.push!("message.started", { messageId: "msg_a" });
+    s.push!("message.delta", { messageId: "msg_a", text: "Costa **22 €*** con la [ricevuta](https://www.example.com/a), poi **la carta" });
+    const send = w.$<HTMLButtonElement>(".ga-send")!;
+    await until(() => send.getAttribute("aria-label") === IT.stop && w.$(".ga-msg-assistant strong"));
+    send.click();
+    await until(() => send.getAttribute("aria-label") === IT.send);
+    w.$<HTMLButtonElement>("[data-role=back]")!.click();
+    await until(() => w.$(".ga-ask-text span"));
+    expect(w.$(".ga-ask-text span")!.textContent).toBe("Costa 22 €* con la ricevuta, poi la carta");
   });
 
   it("an answer with the focus in its words is not drawn again while it streams: drawn once the focus leaves or once written (1.0.55)", async () => {
@@ -1281,7 +1298,7 @@ describe("views", () => {
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
     await until(() => input.placeholder === "Scrivi un messaggio…");
     expect(input.getAttribute("aria-label")).toBe("Scrivi un messaggio…");
-    expect(w.$(".ga-subtitle")!.textContent).toBe("Risponde Ufficio Relazioni con il Pubblico");
+    expect(w.$(".ga-title h2")!.textContent).toBe("Risponde Ufficio Relazioni con il Pubblico");
   });
 
   it("Help tab: an older load that fails late shows no error in the newer view", async () => {
@@ -2308,7 +2325,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     expect(w.$(".ga-subtitle")!.hidden).toBe(true);
     // The team takes it over in the inbox and writes.
     follows[0]!.push(takeover(8) + frame(9, "message.created", { message: reply }));
-    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-title h2")!.textContent === joined);
     await until(() => w.$$(".ga-msg-assistant").some((m) => m.textContent!.includes("Buongiorno, sono Maria.")));
     expect(w.$$(".ga-system").map((n) => n.textContent)).toContain(IT.agentJoined.replace("{name}", "Maria Rossi"));
     expect(w.$<HTMLTextAreaElement>(".ga-input")!.placeholder).toBe(IT.messagePerson);
@@ -2321,7 +2338,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     await until(() => w.$(".ga-msg-user") && follows.length === 1);
     expect(w.$(".ga-full")).not.toBeNull();
     follows[0]!.push(takeover(8) + frame(9, "message.created", { message: reply }));
-    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-title h2")!.textContent === joined);
     await until(() => w.$(".ga-full") === null);
     // Handed back to the assistant: the notice again.
     follows[0]!.push(
@@ -2445,7 +2462,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     w.handle.open();
     await until(() => follows.length === 2);
     expect(follows[1]!.from).toBe("7");
-    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-title h2")!.textContent === joined);
     // A person answers now: followed with the chat closed too (the badge for their replies).
     w.handle.close();
     expect(follows[1]!.signal.aborted).toBe(false);
@@ -2467,7 +2484,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
       hidden(false);
       await until(() => follows.length === 2);
       expect(follows[1]!.from).toBe("7");
-      await until(() => w.$(".ga-subtitle")!.textContent === joined);
+      await until(() => w.$(".ga-title h2")!.textContent === joined);
     } finally {
       delete (document as { hidden?: boolean }).hidden;
     }
@@ -2650,7 +2667,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     await until(() => w.$(".ga-msg-user") && follows.length === 1);
     expect(name()).toEqual(tagged);
     follows[0]!.push(takeover(8));
-    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-title h2")!.textContent === joined);
     expect(name()).toEqual([undefined, ""]);
     follows[0]!.push(handBack(9));
     await until(() => w.$(".ga-title h2")!.dataset.ai);
@@ -2801,7 +2818,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     const question = w.$(".ga-msg-user");
     // A person takes the conversation over and hands it back: the settings are read again then (see readPaused).
     follows[0]!.push(takeover(8));
-    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-title h2")!.textContent === joined);
     follows[0]!.push(handBack(9));
     await until(() => reads === 2);
     // The line's setting lives on the host alone (what is drawn is the same in both): it follows at once.
@@ -2926,7 +2943,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     await tick();
     expect(w.$("#ga-paused-text")).toBeNull();
     expect(w.$(".ga-footer")!.hidden).toBe(false);
-    expect(w.$(".ga-subtitle")!.textContent).toBe(joined);
+    expect(w.$(".ga-title h2")!.textContent).toBe(joined);
     // Opened again a day later, nothing new meanwhile (the request kept in the browser has expired): still theirs.
     w.handle.close();
     const now = Date.now.bind(Date);
@@ -5913,7 +5930,7 @@ describe("files picked (1.0.50)", () => {
           ...w.$$(".ga-tray-item").filter(shown).map(() => "picture"),
           ...(/foto|Ecco/.test(w.$(".ga-sr[aria-live]")?.textContent ?? "") ? ["read out"] : []),
           // Who answers in it: the conversation's, as nothing of it shows until Continue.
-          ...(shown(w.$(".ga-subtitle")) && w.$(".ga-subtitle")!.textContent!.includes("Maria Rossi") ? ["subtitle"] : []),
+          ...(w.$(".ga-title h2")!.textContent!.includes("Maria Rossi") ? ["title"] : []),
         ];
       };
       const { w } = await heldWithPicture({
@@ -6836,5 +6853,37 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
   it("on a short touch screen the start's suggestions are one row that scrolls sideways; with room or a mouse they wrap", () => {
     expect(STYLES).toMatch(/@media \(pointer:coarse\) and \(max-height:600px\)\{\s*:host \.ga-start \.ga-suggestions\{[^}]*flex-wrap:nowrap;align-items:flex-start;overflow-x:auto/);
     expect(STYLES).toContain(":host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;");
+  });
+});
+
+describe("two tabs side by side (1.0.59)", () => {
+  it("a question taken here is told to the others; one taken there is read here, unless the page is hidden", async () => {
+    const w = mount();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const heard: unknown[] = [];
+    const there = new BroadcastChannel("m-ai-a:wgt_1:tabs");
+    there.onmessage = (e: MessageEvent) => void heard.push(e.data);
+    try {
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions") && heard.length);
+      expect(heard).toEqual([{ n: "conv_1" }]);
+      await tick();
+      const reads = () => w.sent.filter((r) => r.method === "GET" && /\/conv_1\/messages/.test(r.path)).length;
+      const before = reads();
+      there.postMessage({ n: "conv_2" });
+      await tick();
+      expect(reads()).toBe(before);
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      there.postMessage({ n: "conv_1" });
+      await tick();
+      delete (document as { hidden?: boolean }).hidden;
+      expect(reads()).toBe(before);
+      there.postMessage({ n: "conv_1" });
+      await until(() => reads() > before);
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
+      there.close();
+    }
   });
 });

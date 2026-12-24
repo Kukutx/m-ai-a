@@ -6,6 +6,7 @@
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { Writable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
@@ -13,8 +14,8 @@ import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createSource, createTenant } from "../src/db/store.js";
 import type { Services } from "../src/http/env.js";
-import { parseRobots, ROBOTS_MATCH_MAX, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, robotsAllows, robotsRuleMatches, type Robots } from "../src/knowledge/crawl.js";
-import { ingestSource } from "../src/knowledge/ingest.js";
+import { crawl, parseRobots, ROBOTS_MATCH_MAX, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, robotsAllows, robotsRuleMatches, type Robots } from "../src/knowledge/crawl.js";
+import { collectSitemapUrls, ingestSource } from "../src/knowledge/ingest.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -181,6 +182,51 @@ describe("robots.txt rules", () => {
     ).toBeLessThan(2000);
     // A line with a line separator inside is no rule.
     expect(read).toEqual({ allow: ["/private/aperta"], disallow: ["/private"], sitemaps: [] });
+  });
+
+  it("answer quickly for many pages", () => {
+    const r = parseRobots(`User-agent: *\n${Array.from({ length: 30_000 }, (_, i) => `Disallow: /*${i}x\n`).join("")}Allow: /notizie/tutte\n`);
+    const t = process.cpuUsage();
+    let open = 0;
+    for (let i = 0; i < 2000; i++) if (robotsAllows(r, `/notizie/tutte/${i}`)) open++;
+    const used = process.cpuUsage(t);
+    expect(open).toBe(2000);
+    expect((used.user + used.system) / 1000).toBeLessThan(1000);
+  });
+
+  it("give the event loop its turn between many pages", { timeout: 60_000 }, async () => {
+    // Each list holds the loop for over 3 seconds when it is read without a pause: the limit leaves room for a busy machine.
+    const most = 2000;
+    /** The longest wait of the event loop while `run` works. */
+    const held = async (run: () => Promise<unknown>) => {
+      const delay = monitorEventLoopDelay({ resolution: 5 });
+      const turn = () => new Promise((ok) => setTimeout(ok, 30));
+      delay.enable();
+      await turn();
+      await run();
+      await turn();
+      delay.disable();
+      return delay.max / 1e6;
+    };
+    const slowly = () => {
+      for (const at = performance.now(); performance.now() - at < 5; );
+      return true;
+    };
+    const start = "https://example.org/";
+    const pages = Array.from({ length: 700 }, (_, i) => `${start}p/${i}`);
+    expect(await held(() => crawl([start], { maxPages: 701, accept: slowly }, async (u) => (u === start ? pages : [])))).toBeLessThan(most);
+    const long = Array.from({ length: 300 }, () => `${start}?${"ref=1&".repeat(16_000)}id=1`);
+    expect(await held(() => crawl([start], { maxPages: 9, accept: () => true }, async (u) => (u === start ? long : [])))).toBeLessThan(most);
+    const site = createServer((_rq, rs) => void rs.writeHead(200, { "content-type": "text/xml" }).end(`<urlset>${pages.map((u) => `<url><loc>${u}</loc></url>`).join("")}</urlset>`));
+    await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+    try {
+      const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/s.xml`;
+      let listed: string[] = [];
+      expect(await held(async () => ({ urls: listed } = await collectSitemapUrls(url, 5000, { allowPrivate: true }, { accept: slowly })))).toBeLessThan(most);
+      expect(listed).toEqual(pages);
+    } finally {
+      site.close();
+    }
   });
 
   it("keep every Disallow rule, whatever its length and number, and skip only Allow rules past the limits", () => {

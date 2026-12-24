@@ -19,16 +19,29 @@ const CONV_CHANNEL = "ga_conversation_events";
  */
 const OLD_CHANNEL = "ea_run_events"; // alias until 1.0.48
 const OLD_CONV_CHANNEL = "ea_conversation_events"; // alias until 1.0.48
+const GONE_CHANNEL = "ga_conversations_gone";
 /** Emitted when the notification connection is (re)established: notifications may have been missed. */
 const RESYNC = Symbol("resync");
 /** Local event for every conversation event, of any conversation (channels follow the conversations they carry). */
 const ANY_CONVERSATION = Symbol("any-conversation");
+/** Local event for a conversation deleted. */
+const GONE = Symbol("gone");
+/** Conversations deleted named in one notification at most (Postgres caps payloads at 8000 bytes). */
+const GONE_BATCH = 40;
 /** Local event for a run whose answer is complete or that ended (channels send the answer). */
 const ANSWER_DONE = Symbol("answer-done");
 /** Most announcements sent in one statement. */
 const ANNOUNCE_BATCH = 500;
 /** Longest wait for the last announcements when the server stops. */
 const FLUSH_MAX_MS = 5000;
+
+/** A conversation deleted: `request`, whether someone had asked for a person in it. */
+export interface GoneConversation {
+  id: string;
+  tenantId: string;
+  widgetId: string;
+  request: boolean;
+}
 
 export type RunEventData<T extends RunEventType> = Extract<RunEvent, { type: T }>["data"];
 /** Appends the next event of a run in progress. */
@@ -90,6 +103,7 @@ export class RunEventBus {
       this.sql.listen(OLD_CHANNEL, (payload) => this.received(payload, true)),
       // A conversation notice heard twice only reads the table once more.
       this.sql.listen(OLD_CONV_CHANNEL, (payload) => this.conversationHeard(payload)),
+      this.sql.listen(GONE_CHANNEL, (payload) => this.goneHeard(payload)),
     ]);
     await this.listening;
   }
@@ -313,6 +327,32 @@ export class RunEventBus {
   private conversationHeard(conversationId: string): void {
     this.local.emit(`conv:${conversationId}`);
     this.local.emit(ANY_CONVERSATION, conversationId);
+  }
+
+  /**
+   * Conversations just deleted (once committed): their events went with them, so the inbox's streams hear of them here
+   * (1.0.58). Nothing is stored, and a failure is nobody's error: a page that did not hear reads its list again anyway.
+   */
+  async conversationsGone(gone: GoneConversation[]): Promise<void> {
+    for (const g of gone) this.local.emit(GONE, g);
+    for (let i = 0; i < gone.length; i += GONE_BATCH) {
+      const payload = JSON.stringify({ i: this.instanceId, c: gone.slice(i, i + GONE_BATCH) });
+      await this.sql`SELECT pg_notify(${GONE_CHANNEL}, ${payload})`.catch(() => {});
+    }
+  }
+
+  private goneHeard(payload: string): void {
+    try {
+      const m = JSON.parse(payload) as { i: string; c: GoneConversation[] };
+      if (m.i !== this.instanceId) for (const g of m.c) this.local.emit(GONE, g);
+    } catch {
+      // Not one of ours.
+    }
+  }
+
+  onConversationsGone(fn: (gone: GoneConversation) => void): () => void {
+    this.local.on(GONE, fn);
+    return () => this.local.off(GONE, fn);
   }
 
   /** Every conversation event, on this instance or another (this instance's own may come twice: here and its echo). */

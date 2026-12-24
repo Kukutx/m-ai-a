@@ -1,11 +1,12 @@
 // ------------------------------------------------------------------ webhooks
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions, rowAction } from "../lib/ui.js";
+import { address, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field } from "../lib/form.js";
 import { secretBox } from "./widgets.js";
+import { optionalEmpty } from "../lib/optional.js";
 
 const DELIVERY_STATUS = { queued: tx("queued"), running: tx("sending"), succeeded: tx("delivered"), failed: tx("not delivered") };
 /** The events a webhook can receive, in words; the code stays visible for whoever builds the receiving side. */
@@ -52,7 +53,7 @@ export async function webhooks(main) {
   const list = await api("GET", "/webhooks");
   const write = allowed("config:write");
   main.append(
-    helpLine(tx("Send events to your helpdesk, CRM or other tools."), tx("Signed per the Standard Webhooks specification; failed deliveries are retried for about 4 hours."), "muted"),
+    helpLine(tx("They tell another program what happens here, for example so that it opens a ticket."), tx("Signed per the Standard Webhooks specification; failed deliveries are retried for about 4 hours."), "muted"),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => webhookForm(null), text: tx("New webhook") })) : "",
     h(
       "div",
@@ -90,7 +91,7 @@ export async function webhooks(main) {
                           type: "button",
                           text: tx("Rotate secret"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Rotate the signing secret? The receiving side must check deliveries with the new one."), tx("Rotate secret")))) return;
+                            if (!(await confirmAction(ask(tx("Rotate the signing secret of \"{0}\"? The receiving side must check deliveries with the new one."), nameOf(w)), tx("Rotate secret")))) return;
                             const r = await api("POST", `/webhooks/${w.id}/rotate-secret`);
                             route();
                             const secret = signingSecretBox(r.secret);
@@ -114,7 +115,8 @@ export async function webhooks(main) {
                       ? rowAction("trash", tx("Delete"), {
                           danger: true,
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Delete this webhook?"), tx("Delete")))) return;
+                            const question = ask(tx("Delete the webhook \"{0}\"? Events are no longer sent there, not even those waiting or to be retried."), nameOf(w));
+                            if (!(await confirmAction(question, tx("Delete"), { details: h("p", { class: "mono small" }, address(w.url)) }))) return;
                             await deleteItem(`/webhooks/${w.id}`);
                             route();
                           }),
@@ -125,9 +127,22 @@ export async function webhooks(main) {
               }),
             ),
           )
-        : h("p", { class: "muted", text: tx("No webhooks yet.") }),
+        : optionalEmpty(
+            tx("Optional: no webhook is set up."),
+            tx("Without webhooks, conversations and requests for a person are still read in this console."),
+            tx("You need the connection details from whoever manages the program."),
+          ),
     ),
   );
+}
+
+/** What a question calls a webhook: its description, else the site it sends to. */
+function nameOf(w) {
+  try {
+    return w.description?.trim() || new URL(w.url).host;
+  } catch {
+    return w.url;
+  }
 }
 
 /** A new signing secret, shown once. */

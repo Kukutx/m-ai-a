@@ -28,6 +28,7 @@ import type { Services } from "../src/http/env.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { ModelError, type ChatChunk, type ChatModel, type ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
+import { NOBODY } from "./fixtures/nobody.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -348,10 +349,7 @@ describe.skipIf(!DB)("deployment check (postgres)", () => {
   });
 
   it("fails when the proxy cannot reach the server, or the server is not ready", async () => {
-    const closed = createServer();
-    const down = await listen(closed);
-    await new Promise((r) => closed.close(r));
-    const r = await smoke([await proxy({}, down), "--json"]);
+    const r = await smoke([await proxy({}, NOBODY), "--json"]);
     expect(r.code).toBe(1);
     expect(checks(r).server).toMatchObject({ status: "FAIL", message: "the health check (/healthz) answered HTTP 502: Bad Gateway", hint: expect.stringMatching(/proxy cannot reach the server/) });
 
@@ -382,19 +380,21 @@ describe.skipIf(!DB)("deployment check (postgres)", () => {
   });
 
   it("finds an old loader.js left in a cache after an upgrade", async () => {
-    const url = await proxy({
-      answer: (req) =>
-        req.url === "/widget/loader.js"
-          ? { status: 200, type: "text/javascript", body: 'void "assistant.aaaaaaaaaa.js";' }
-          : req.url === "/widget/manifest.json"
-            ? { status: 200, type: "application/json", body: '{"version":"0.0.1","app":"assistant.aaaaaaaaaa.js"}' }
-            : undefined,
-    });
-    const r = await smoke([url, "--json"]);
-    const files = checks(r)["widget-files"]!;
-    expect(files.status).toBe("FAIL");
-    expect(files.message).toMatch(/^assistant\.aaaaaaaaaa\.js, which loader\.js loads, answered HTTP 404 not_found/);
-    expect(files.message).toMatch(/the widget files are version 0\.0\.1, the server \d/);
+    const loader = { status: 200, type: "text/javascript", body: 'void "assistant.aaaaaaaaaa.js";' };
+    const manifest = { status: 200, type: "application/json", body: '{"version":"0.0.1","app":"assistant.aaaaaaaaaa.js"}' };
+    const gone = { status: 404, type: "application/json", body: '{"error":{"code":"not_found","message":"Not found"}}' };
+    const found = async (answers: Record<string, typeof loader>) => checks(await smoke([await proxy({ answer: (req) => answers[req.url!] }), "--json"]))["widget-files"]!;
+    // The server gives today's chat UI file under the earlier name: the chat works, and the old loader.js is still said.
+    const alone = await found({ "/widget/loader.js": loader });
+    expect(alone).toMatchObject({ status: "WARN", message: `loader.js is an older one: it loads assistant.aaaaaaaaaa.js, and the chat UI file is now ${APP}`, hint: expect.stringMatching(/purge it/) });
+    // With its manifest.json beside it, by the version.
+    const both = await found({ "/widget/loader.js": loader, "/widget/manifest.json": manifest });
+    expect(both).toMatchObject({ status: "WARN", message: expect.stringMatching(/^the widget files are version 0\.0\.1, the server \d/) });
+    // Where nothing answers for the earlier name (the files are served by something else), the chat does not open.
+    const broken = await found({ "/widget/loader.js": loader, "/widget/manifest.json": manifest, "/widget/assistant.aaaaaaaaaa.js": gone });
+    expect(broken.status).toBe("FAIL");
+    expect(broken.message).toMatch(/^assistant\.aaaaaaaaaa\.js, which loader\.js loads, answered HTTP 404 not_found/);
+    expect(broken.message).toMatch(/the widget files are version 0\.0\.1, the server \d/);
   });
 
   it("fails when a proxy drops the Origin header: the server cannot tell sites apart", async () => {
@@ -480,10 +480,7 @@ describe.skipIf(!DB)("deployment check (postgres)", () => {
   });
 
   it("explains a server it cannot reach: nothing listening, or HTTPS on a plain-http port", async () => {
-    const closed = createServer();
-    const url = await listen(closed);
-    await new Promise((r) => closed.close(r));
-    const refused = await smoke([url]);
+    const refused = await smoke([NOBODY]);
     expect(refused.code).toBe(1);
     expect(refused.out).toMatch(/^FAIL {2}Server {10}127\.0\.0\.1:\d+ refuses the connection/m);
     // One line: nothing else can be checked.
