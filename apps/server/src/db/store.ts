@@ -1696,8 +1696,10 @@ export const channelProvider = (sql: Tx, table = "c") =>
       teamColumn(table),
   );
 
-/** Whether message `m` is a person of the team answering the visitor: the greeting a take-over sends by itself answers nothing. */
-export const TEAM_ANSWER = `(m.role = 'assistant' AND m.author_name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM takeover_greetings g WHERE g.message_id = m.id))`;
+/** SQL: whether message `m` answers the visitor, the assistant or a person: complete, and not the greeting a take-over sends by itself. */
+export const ANSWER = `(m.role = 'assistant' AND m.status = 'complete' AND NOT EXISTS (SELECT 1 FROM takeover_greetings g WHERE g.message_id = m.id))`;
+/** The same, by a person of the team. */
+export const TEAM_ANSWER = `(m.author_name IS NOT NULL AND ${ANSWER})`;
 
 /**
  * SQL: since when the visitor of conversation `table` has waited for an answer while a person handles it; null: nothing waits.
@@ -1719,8 +1721,7 @@ const waitsSince = (table: string) => `
       FROM (SELECT coalesce(max(rn.closed_at), '-infinity') AS closed, max(rn.moved_at) AS moved, max(rn.waits_since) AS waited,
         CASE WHEN ${table}.handoff_asked_at >= ${table}.handoff_at THEN ${table}.handoff_asked_at WHEN ${table}.handoff_notified_at IS NOT NULL THEN ${table}.handoff_at END AS asked
         FROM request_numbers rn WHERE rn.conversation_id = ${table}.id) k) q
-    LEFT JOIN LATERAL (SELECT m.created_at AS at FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'assistant' AND m.status = 'complete'
-      AND NOT EXISTS (SELECT 1 FROM takeover_greetings g WHERE g.message_id = m.id) ORDER BY m.created_at DESC LIMIT 1) l ON true
+    LEFT JOIN LATERAL (SELECT m.created_at AS at FROM messages m WHERE m.conversation_id = ${table}.id AND ${ANSWER} ORDER BY m.created_at DESC LIMIT 1) l ON true
   ) END`;
 
 /**

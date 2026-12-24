@@ -15,7 +15,7 @@ import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, Collea
 import { z } from "zod";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { adminGetConversation, assignmentOf, channelProvider, getAssistant, handoffEnded, insertMessage, mentionedColumn, requestColumns, teamColumn, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, WAIT_KEPT, waitExpiry, type ConversationRow, type RequestColumns } from "../../db/store.js";
+import { adminGetConversation, ANSWER, assignmentOf, channelProvider, getAssistant, handoffEnded, insertMessage, mentionedColumn, requestColumns, teamColumn, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, WAIT_KEPT, waitExpiry, type ConversationRow, type RequestColumns } from "../../db/store.js";
 import { endWait } from "../../runs/handoffWaits.js";
 import type { StoredConversationEvent } from "../../runs/events.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
@@ -153,14 +153,14 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     const userId = actor.type === "user" ? actor.id : null;
     const keyId = actor.type === "api_key" ? actor.id : null;
     // Ended, and nobody asked again: until when nothing is owed, for since when the visitor waits (waitsSince). Closed: until
-    // then; handed back or out of time: until the last answer since, the assistant's, and without one the visitor waits still.
+    // then; handed back or out of time: until the last answer since, and without one the visitor waits still.
     const ended = handoffEnded(conv);
     if (ended) {
       const settled =
         ended === "resolved" || ended === "cancelled"
           ? tx`c.handoff_resolved_at`
           : tx`(SELECT max(m.created_at) FROM messages m WHERE m.conversation_id = c.id AND m.created_at > coalesce(c.handoff_resolved_at, c.handoff_released_at)
-              AND m.role = 'assistant' AND m.status = 'complete')`;
+              AND ${tx.unsafe(ANSWER)})`;
       await tx`UPDATE request_numbers n SET closed_at = GREATEST(n.closed_at, ${settled}) FROM conversations c WHERE c.id = ${conv.id} AND n.conversation_id = c.id`;
     }
     const [row] = await tx<ConversationRow[]>`

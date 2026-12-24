@@ -857,6 +857,33 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         expect((await listed(v.conv, org.key))!.unansweredSince).toBe(unansweredSince);
       });
 
+      it.each([["from a colleague", ["asks", "Anna takes it"], true], ["from the queue", ["asks"], false]] as const)(
+        "a greeting written while a hand-back waited for its turn answers nobody: taken %s", async (_, before, force) => {
+          const v = await conversation();
+          for (const w of before) await steps[w]!(v);
+          // Both are begun while somebody else holds the request, so that Bruno's comes first and the hand-back began before his greeting.
+          const inLine = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0]!.n;
+          const hold = await sql.reserve();
+          const calls: Promise<unknown>[] = [];
+          try {
+            await hold`BEGIN`;
+            await hold`SELECT 1 FROM conversations WHERE id = ${v.conv} FOR UPDATE`;
+            for (const call of [() => admin("POST", `/conversations/${v.conv}/assign`, { force }, 200, bruno.token), () => release(v, false)]) {
+              calls.push(call());
+              await expect.poll(inLine).toBe(calls.length);
+            }
+          } finally {
+            await hold`COMMIT`;
+            hold.release();
+          }
+          await Promise.all(calls);
+          const [greeted] = await sql`SELECT m.created_at > c.handoff_released_at AS later FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.author_name = 'Bruno' WHERE c.id = ${v.conv}`;
+          expect(greeted!.later).toBe(true);
+          await takes(v, await person("Carla"));
+          const now = await shown(v.conv);
+          expect(now.unansweredSince).toBe(now.handoffRequestedAt);
+        });
+
       it("a return, a move and a take-over write the wait of their own request alone", async () => {
         const play = async (v: V, what: (string | number)[]) => {
           for (const w of what) await (typeof w === "number" ? later(v.conv, w) : steps[w]!(v));
