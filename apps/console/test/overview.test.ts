@@ -287,7 +287,7 @@ describe("getting started", () => {
   const all = (done: boolean) => setupSteps({ steps: SETUP_STEPS.map((id) => ({ id, done })) });
 
   it("has words and a page for every step the server names, in its order", () => {
-    expect(all(false).map((s) => [s.title, s.to.pageId])).toEqual([
+    expect(all(false).map((s) => [s.title, s.to?.pageId])).toEqual([
       ["Create your account", "team"],
       ["Connect an AI model", "models"],
       ["Add your knowledge", "knowledge"],
@@ -308,11 +308,11 @@ describe("getting started", () => {
 
   it("opens the widget a step is about, the privacy notice at its field", () => {
     const [site, privacy] = setupSteps({ steps: [{ id: "website", done: true, widgetId: "wgt_1" }, { id: "privacy", done: false, widgetId: "wgt_2" }] });
-    expect(classicHref(site!.to)).toBe("/admin/#/widgets?open=wgt_1");
-    expect(classicHref(privacy!.to)).toBe("/admin/#/widgets?open=wgt_2&section=texts&field=privacyUrl");
+    expect(classicHref(site!.to!)).toBe("/admin/#/widgets?open=wgt_1");
+    expect(classicHref(privacy!.to!)).toBe("/admin/#/widgets?open=wgt_2&section=texts&field=privacyUrl");
     // One with items open in its check: the check.
     const [unready] = setupSteps({ steps: [{ id: "website", done: true, widgetId: "wgt_1", left: 4 }] });
-    expect(classicHref(unready!.to)).toBe("/admin/#/widgets?readiness=wgt_1");
+    expect(classicHref(unready!.to!)).toBe("/admin/#/widgets?readiness=wgt_1");
   });
 
   it("keeps a web address in a hint whole, so a narrow screen breaks the line around it", () => {

@@ -17,11 +17,11 @@ export function setupRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       description:
         "Each step with `done`, read from what is there: `account` (an owner or administrator has signed in), `model` (a language model is connected for an assistant), `knowledge` (documents), " +
         "`assistant`, `website` (a widget is allowed on a site: not this computer, not this server's own address, every site only once visitors use it; without a site a channel that is on, and then `channel: true`; `left`: how many blocking items the readiness check of the first such widget not ready, `widgetId`, has open), `privacy` (every such widget or channel has a privacy notice; `widgetId`: the first without), " +
-        "`team` (two people answer, or whoever answers is told: a device with alerts, the office e-mail, a webhook for `handoff.requested`; or no assistant offers a person), `questions` (one was asked). " +
+        "`team` (two people answer, or whoever answers is told: a device with alerts, the office e-mail, a webhook for `handoff.requested`; or, with `notNeeded: true`, no assistant offers a person), `questions` (one was asked). " +
         "What the installation made by itself to try the product (the first setup's source, assistant and widget, the example sites) never counts while nobody changed it and no stranger uses it: in the lists it has `example: true`. " +
         "A widget is in use from its first conversation on a later day (UTC) than the first one, or handed to a person; its assistant and that assistant's sources with it. " +
         "`inUse`: visitors already write on a site or a channel of the organization's, and the consoles show the steps no more. " +
-        "For owners, `examples` says what DELETE /v1/admin/examples would remove now, with how many conversations since when and how many past test runs, what stays because something else needs it, and `offered`: false once the organization chose to keep them.",
+        "For owners, `examples` says what DELETE /v1/admin/examples would remove now, with how many conversations since when and how many past test runs, what stays because something else needs it (`by`: its name), and `offered`: false once the organization chose to keep them.",
       auth: "admin", response: { status: 200, schema: SetupState },
     },
     async (c) => {
