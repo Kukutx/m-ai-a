@@ -224,8 +224,9 @@ async function unreadDrawings(page, blank, part, shares) {
   await expect(rings).toHaveCount(shares.length);
   for (const [i, share] of shares.entries()) {
     const { drawn, thick } = await round(page, blank, rings.nth(i));
-    // The round ends reach a little further.
-    if (drawn < 0.95 || thick - share > 0.06 || (share ? thick < share : thick)) unread.push(`the ring of ${share}: ${drawn.toFixed(2)} drawn, ${thick.toFixed(2)} thick`);
+    // The round ends reach a little further. Of nothing there is no thick part: a point or two of the 180 may still be the
+    // thin circle's edge, rounded to a whole pixel (the smallest thick part, a round end alone, takes five or more).
+    if (drawn < 0.95 || thick - share > 0.06 || (share ? thick < share : thick > 0.02)) unread.push(`the ring of ${share}: ${drawn.toFixed(2)} drawn, ${thick.toFixed(2)} thick`);
   }
 
   const chart = part.locator('[data-slot="trend-chart"] [role="group"]');
