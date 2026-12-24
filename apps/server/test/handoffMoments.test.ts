@@ -381,7 +381,7 @@ describe.skipIf(!DB)("between the visitor, the assistant and a person (postgres)
   describe("what changed elsewhere as it was written", () => {
     it("the webhook of a message names the person who has the chat as it is stored", async () => {
       const { id, visitor } = await conversation(true);
-      await admin("POST", "/webhooks", { url: "https://helpdesk.example/hook", events: ["message.received"] });
+      await admin("POST", "/webhooks", { url: "https://helpdesk.example/hook", events: ["message.received"] }, 201);
       const [taken, sent] = await inOrder(
         id,
         () => admin("POST", `/conversations/${id}/assign`, { displayName: "Maria", force: true }),
