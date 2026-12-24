@@ -16,6 +16,7 @@
 import { z } from "zod";
 import { AuditEvent, CreatedTenant, OrganizationSector, PLATFORM_ROLES, Tenant, TenantInput } from "./admin.js";
 import { TenantHealth } from "./platformHealth.js";
+import { NameLine } from "./text.js";
 
 export * from "./platformHealth.js";
 
@@ -174,7 +175,7 @@ export type PlatformOperatorList = z.infer<typeof PlatformOperatorList>;
  */
 export const PlatformOperatorInvite = z.object({
   email: Email,
-  name: z.string().trim().min(1).max(200).nullable().default(null),
+  name: NameLine().min(1).max(200).nullable().default(null),
   role: PlatformRole,
   /** E-mail the invitation (default: when the server can send e-mail). */
   send: z.boolean().optional(),
@@ -192,7 +193,7 @@ export type PlatformOperatorInvited = z.infer<typeof PlatformOperatorInvited>;
  */
 export const PlatformOperatorPatch = z
   .object({
-    name: z.string().trim().min(1).max(200).nullable(),
+    name: NameLine().min(1).max(200).nullable(),
     role: PlatformRole,
     disabled: z.boolean(),
   })
@@ -306,7 +307,7 @@ export type OwnerInvitation = z.infer<typeof OwnerInvitation>;
 /** Whom a new customer's invitation is for. Without `language`, the installation's. */
 export const FirstOwnerInput = z.object({
   email: Email,
-  name: z.string().trim().min(1).max(200).nullable().default(null),
+  name: NameLine().min(1).max(200).nullable().default(null),
   language: InvitationLanguage.optional(),
 });
 export type FirstOwnerInput = z.infer<typeof FirstOwnerInput>;
@@ -345,7 +346,7 @@ export const TenantCreated = z.union([CreatedTenantWithOwner, CreatedTenantWithK
  */
 export const OwnerInvitationInput = z.object({
   email: Email.optional(),
-  name: z.string().trim().min(1).max(200).nullable().optional(),
+  name: NameLine().min(1).max(200).nullable().optional(),
   language: InvitationLanguage.optional(),
 });
 export type OwnerInvitationInput = z.infer<typeof OwnerInvitationInput>;

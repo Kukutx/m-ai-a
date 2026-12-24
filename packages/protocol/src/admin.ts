@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
-import { because, isStorableText, OneLine, STORABLE_TEXT_HINT, VisibleLine } from "./text.js";
+import { because, isStorableText, NameLine, OneLine, STORABLE_TEXT_HINT, VisibleLine } from "./text.js";
 import { ChannelConnection, ChannelMark, WidgetKind } from "./channels.js";
 import { TenantLifecycleFields, TenantLifecyclePatch } from "./lifecycle.js";
 
@@ -4089,7 +4089,7 @@ export type InstallationView = z.infer<typeof InstallationView>;
  */
 export const InstallationInput = z.strictObject({
   language: LanguageCode,
-  organization: z.string().trim().min(1).max(120),
+  organization: NameLine().min(1).max(120),
 });
 export type InstallationInput = z.infer<typeof InstallationInput>;
 
@@ -4620,13 +4620,13 @@ export const MAX_WIDGET_SCOPE = 500;
 const WidgetScope = z.array(Id).min(1).max(MAX_WIDGET_SCOPE).nullable();
 export const ConsoleUserInput = z.object({
   email: Email,
-  name: z.string().trim().min(1).max(200).nullable().default(null),
+  name: NameLine().min(1).max(200).nullable().default(null),
   role: Role,
   /** See `ConsoleUser.widgetScope`; ids of this organization's widgets (`400 unknown_widget` otherwise). Default: every site. */
   widgetScope: WidgetScope.default(null),
 });
 export const ConsoleUserPatch = z.object({
-  name: z.string().trim().min(1).max(200).nullable(),
+  name: NameLine().min(1).max(200).nullable(),
   role: Role,
   disabled: z.boolean(),
   widgetScope: WidgetScope,
@@ -5213,14 +5213,14 @@ export type Tenant = z.infer<typeof Tenant>;
 export const TenantList = z.object({ items: z.array(Tenant), nextCursor: z.string().nullable() });
 const Metadata = z.record(z.string().regex(/^[\w.-]{1,64}$/, "letters, digits, _ . -"), z.string().max(500)).refine((m) => Object.keys(m).length <= 30, "at most 30 keys");
 export const TenantInput = z.object({
-  name: z.string().trim().min(1).max(200),
+  name: NameLine().min(1).max(200),
   externalId: z.string().trim().min(1).max(200).nullable().default(null),
   metadata: Metadata.default({}),
   /** Name of the first admin API key, returned once in the response. */
   adminKeyName: z.string().trim().min(1).max(100).default("bootstrap"),
 });
 export const TenantPatch = z.object({
-  name: z.string().trim().min(1).max(200),
+  name: NameLine().min(1).max(200),
   externalId: z.string().trim().min(1).max(200).nullable(),
   metadata: Metadata,
   /** Suspended tenants' widgets, admin API, console and MCP endpoint stop working; their data is kept. */

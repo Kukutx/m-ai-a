@@ -314,6 +314,12 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     expect((await call(again, "GET", "/me")).status).toBe(401);
   });
 
+  it("keeps the name the provider gives on one line", async () => {
+    expect((await admin("POST", "/users", { email: "line@acme.test", role: "viewer" })).status).toBe(201);
+    const token = await session({ sub: "u-line", email: "line@acme.test", email_verified: true, name: "Lee\r\nSample" });
+    expect((await call(token, "GET", "/me")).body.name).toBe("Lee Sample");
+  });
+
   it("accepts what was made before the rename: ea_oidc sign-ins, ea_cs_ sessions, ea_admin_ keys (aliases until 1.0.48)", async () => {
     const r = await signIn({ sub: "u1", email: "ed@acme.test", email_verified: true }, { oldCookie: true });
     expect(r.error, r.error).toBeUndefined();

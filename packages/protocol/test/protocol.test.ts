@@ -29,6 +29,8 @@ import {
   WidgetPatch,
   isStorableText,
   isVisibleLine,
+  NameLine,
+  oneLineName,
   normalizeOrigin,
   MAX_TEXT_LANGUAGES,
   textInLanguage,
@@ -290,6 +292,13 @@ describe("protocol", () => {
 });
 
 describe("text rules", () => {
+  it("puts a name on one line, changes nothing else in it and refuses none for it", () => {
+    expect(oneLineName("  Body\r\n\tof the\u2028north\u0000 ")).toBe("Body of the north");
+    for (const kept of ["Body  of the north", "Società d\u2019esempio", "\u5e02\u653f\u5e9c", "a\u200db"]) expect(oneLineName(kept)).toBe(kept);
+    expect(oneLineName(" ".repeat(200_000))).toBe("");
+    expect(NameLine().min(1).safeParse("\n").success).toBe(false);
+  });
+
   it("refuses text no database stores: NUL and unpaired surrogates", () => {
     expect(isStorableText("ok \ud83d\ude00")).toBe(true);
     for (const bad of ["a\u0000b", "\ud83d", "x\ude00", "\ude00\ud83d"]) expect(isStorableText(bad), JSON.stringify(bad)).toBe(false);

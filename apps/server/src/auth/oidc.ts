@@ -9,6 +9,7 @@
  */
 import { createHash } from "node:crypto";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
+import { oneLineName } from "@m-ai-a/protocol";
 import { safeFetch } from "../knowledge/safeFetch.js";
 import { randomToken } from "../lib/ids.js";
 
@@ -193,7 +194,7 @@ export async function completeLogin(
   if (!payload.sub) throw new OidcError("invalid ID token: no subject");
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : null;
   const emailVerified = email === null ? false : emailVerifiedClaim(payload);
-  const name = typeof payload.name === "string" ? payload.name : null;
+  const name = typeof payload.name === "string" ? oneLineName(payload.name) || null : null;
   return { issuer: meta.issuer, subject: payload.sub, email, emailVerified, name, claims: payload };
 }
 

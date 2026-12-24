@@ -64,5 +64,13 @@ export const OneLine = () =>
     .trim()
     .refine(isStorableText, storable);
 
+/**
+ * The name of an organization or a person, as somebody types or pastes it: a line break or another control character
+ * becomes one space, where it is saved, so the name stays on its line in a page and in an e-mail's subject. Nothing else
+ * changes, and no name is refused for it.
+ */
+export const oneLineName = (value: string): string => value.replace(/[\s\p{Cc}]+/gu, (run) => (/[\p{Cc}\u2028\u2029]/u.test(run) ? " " : run)).trim();
+export const NameLine = () => z.string().overwrite(oneLineName);
+
 /** A name or label people see (on one line): see isVisibleLine. */
 export const VisibleLine = () => OneLine().refine(isVisibleLine, because(VISIBLE_LINE_HINT, "text_not_visible"));

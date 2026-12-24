@@ -425,6 +425,21 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     expect(await recoveryRow(due)).toEqual({ sent: false, by: "system: address_changed" });
   });
 
+  it("keeps the names on one line, wherever they come from, and an e-mail's subject with them", async () => {
+    const body = wanted({ name: "  Body\r\nof\tthe\u2028north  " });
+    body.owner.name = "Robin\n Sample";
+    const made = (await create(body)).body;
+    expect(made.tenant.name).toBe("Body of the north");
+    expect(t.mail.to(body.owner.email)[0]!.subject).toContain("Body of the north");
+    expect((await page(made.tenant.id)).ownerInvitation.name).toBe("Robin Sample");
+    expect((await platform(ops.token, "PATCH", `/tenants/${made.tenant.id}`, { name: "Body\nsouth" })).body.name).toBe("Body south");
+    expect((await again(made.tenant.id, { name: "Kim\r\nSample" })).status).toBe(200);
+    expect((await page(made.tenant.id)).ownerInvitation.name).toBe("Kim Sample");
+    const { token } = await t.user("owner", undefined, made.tenant.id);
+    const colleague = await t.call(token, "POST", "/users", { email: address(), name: "Lee\nSample", role: "viewer", send: false });
+    expect([colleague.status, colleague.body.user?.name ?? colleague.body.name]).toEqual([201, "Lee Sample"]);
+  });
+
   it("needs a code and the right to create customers to invite again", async () => {
     const id = (await create(wanted())).body.tenant.id;
     expect(reasonOf(await platform(ops.token, "POST", `/tenants/${id}/owner-invitation`, {}))).toBe("confirm_required");

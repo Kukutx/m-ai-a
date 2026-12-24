@@ -93,6 +93,14 @@ describe("createMailer", () => {
     expect(raw[0]).not.toMatch(/^Bcc:/m);
   });
 
+  it("keeps a subject with line breaks on one line, and adds no header from it", async () => {
+    const { mailer, raw, header } = capture();
+    await mailer.send({ ...base, subject: "Ufficio\r\nBcc: someone@example.net" });
+    expect(header(0, "Subject")).toBe("Ufficio Bcc: someone@example.net");
+    expect(header(0, "Bcc")).toBeNull();
+    expect(raw[0]).not.toMatch(/^Bcc:/m);
+  });
+
   it("sends nothing without SMTP_URL", async () => {
     const mailer = createMailer({ SMTP_URL: undefined, MAIL_FROM: undefined } as never);
     expect(mailer.configured).toBe(false);
