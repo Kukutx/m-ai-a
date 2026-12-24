@@ -1043,8 +1043,9 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         while (!text.includes("opened_")) await read();
         await sql`UPDATE console_users SET disabled = true WHERE id = ${anna.id}`;
         await new Promise((r) => setTimeout(r, 600));
-        while (await read());
-        expect(text.split("opened_").length - 1).toBeLessThan(10);
+        const told = () => text.split("opened_").length - 1;
+        while (told() < 10 && (await read()));
+        expect(told()).toBeLessThan(10);
       });
 
       it("also at a list open on another server", async () => {
