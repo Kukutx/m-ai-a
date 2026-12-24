@@ -781,10 +781,15 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
    * A report as the caller may see it: without visitors' questions for roles that cannot read conversations.
    * A name no model gave is the group's most frequent question (`namedBy: "question"`, or unknown in
    * older reports): it goes, with the suggestion written from those questions. Errors may quote them too.
+   * A suggestion written also from sources kept for some is for who may read every source, as their texts are: support
+   * and roles that only look get it no more than the digest webhook does.
    */
   const topicReportFor = (c: Context<AppEnv>, r: Parameters<typeof toTopicReport>[0]): TopicReport => {
+    const actor = c.get("actor");
     const report = toTopicReport(r);
-    if (canReadQuotes(c.get("actor"))) return report;
+    if (actor.type === "support" || actor.widgetScope || !can(actor, "knowledge:write"))
+      report.topics = report.topics.map((t) => (t.suggestion?.reserved ? { ...t, suggestion: null, suggestionWithheld: true as const } : t));
+    if (canReadQuotes(actor)) return report;
     const topics = report.topics.map((t) => ({ ...t, examples: [], ...(t.namedBy === "model" ? {} : { name: "", suggestion: null }) }));
     return { ...report, topics, error: null, quotesWithheld: true };
   };
@@ -793,7 +798,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/insights/topics", tag: A, summary: "Recent topic analyses (newest first)",
       description:
         "Without `conversations:read`, each topic's `examples` is empty, a topic no model named (its name is a visitor's question) " +
-        "has no `name` and no `suggestion`, `error` is null, and `quotesWithheld` is true.",
+        "has no `name` and no `suggestion`, `error` is null, and `quotesWithheld` is true. A `suggestion` written also from sources that only some " +
+        "visitors may read is null, with `suggestionWithheld`, for support and without `knowledge:write` (1.0.59).",
       auth: "admin", response: { status: 200, schema: z.object({ items: z.array(TopicReport) }) },
     },
     async (c) => c.json({ items: (await listTopicReports(sql, tid(c))).map((r) => topicReportFor(c, r)) }));

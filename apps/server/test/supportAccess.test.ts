@@ -247,6 +247,18 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     expect((await t.call(sp, "GET", "/me")).body.widgetScope).toEqual([sites[0]]);
   });
 
+  it("reads the topics of Insights without an article written also from sources kept for some", async () => {
+    const written = { action: "write", title: "Tariffe riservate", outline: ["Dalla nota interna"] };
+    const topic = (name: string, extra: object) => ({ name, questions: 3, conversations: 2, unanswered: 2, downvoted: 1, handoffs: 0, problemRate: 0.7, examples: [], relatedDocuments: [], suggestion: { ...written, ...extra }, namedBy: "model" });
+    await t.sql`INSERT INTO topic_reports (id, tenant_id, days, period_from, period_to, status, trigger, method, question_count, topics, summary, completed_at)
+                VALUES ('tpr_support', ${t.tenantId}, 7, now() - interval '7 days', now(), 'completed', 'manual', 'model', 6, ${t.sql.json([topic("Sosta", { reserved: true }), topic("Mense", {})] as never)}, NULL, now())`;
+    const { token } = await session(await operator());
+    const seen = await t.call(token, "GET", "/insights/topics/tpr_support");
+    expect(seen.status).toBe(200);
+    expect(seen.body.topics[0]).toMatchObject({ name: "Sosta", suggestion: null, suggestionWithheld: true });
+    expect(seen.body.topics[1]).toMatchObject({ name: "Mense", suggestion: written });
+  });
+
   it("revoking ends an open session at its next request (admins may revoke)", async () => {
     const op = await operator();
     const { grantId, token } = await session(op);

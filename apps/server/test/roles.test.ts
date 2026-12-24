@@ -460,6 +460,30 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
       expect(JSON.stringify(list)).not.toMatch(/parcheggio/i);
     });
 
+    it("gets no article written also from sources kept for some, which is for who works on the sources", async () => {
+      const written = { action: "update", title: "Tariffe riservate", outline: ["Dalla nota interna"], reserved: true };
+      const topics = [{ name: "Parcheggi", questions: 3, conversations: 2, unanswered: 2, downvoted: 1, handoffs: 0, problemRate: 0.7, examples: [], relatedDocuments: [], suggestion: written, namedBy: "model" }];
+      await sql`INSERT INTO topic_reports (id, tenant_id, days, period_from, period_to, status, trigger, method, question_count, topics, summary, created_at, completed_at)
+                SELECT 'tpr_reserved', tenant_id, days, period_from, period_to, status, trigger, method, question_count, ${sql.json(topics as never)}, summary, created_at, completed_at
+                FROM topic_reports WHERE id = 'tpr_roles'`;
+      try {
+        for (const role of ["viewer", "analyst"]) {
+          const one = (await as(role)("GET", "/insights/topics/tpr_reserved")).body;
+          expect(one.topics[0], role).toMatchObject({ name: "Parcheggi", questions: 3, suggestion: null, suggestionWithheld: true });
+          const listed = (await as(role)("GET", "/insights/topics")).body.items;
+          expect(listed.map((r: { id: string }) => r.id), role).toContain("tpr_reserved");
+          expect(JSON.stringify(listed), role).not.toContain("Dalla nota interna");
+        }
+        for (const role of ["owner", "admin", "key"]) {
+          const one = (await as(role)("GET", "/insights/topics/tpr_reserved")).body;
+          expect(one.topics[0].suggestion, role).toEqual(written);
+          expect(one.topics[0], role).not.toHaveProperty("suggestionWithheld");
+        }
+      } finally {
+        await sql`DELETE FROM topic_reports WHERE id = 'tpr_reserved'`;
+      }
+    });
+
     it("does not get the names a new analysis took from visitors' questions", async () => {
       // No language model here: the analysis groups by shared words and names each group after its top question.
       const started = (await as("admin")("POST", "/insights/topics", { days: 30 })).body;

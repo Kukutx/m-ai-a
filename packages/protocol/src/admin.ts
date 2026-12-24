@@ -4469,11 +4469,14 @@ export const QuestionTopic = z.object({
       outline: z.array(z.string()),
       /**
        * Written also from sources that only some visitors may read, or that only assistants on `private` read (1.0.59):
-       * the digest webhook leaves it out and says so (`suggestionWithheld`).
+       * the digest webhook leaves it out and says so (`suggestionWithheld`), and so does this report for support and for
+       * a role without `knowledge:write`.
        */
       reserved: z.literal(true).optional(),
     })
     .nullable(),
+  /** There is a `suggestion`, written also from sources this caller may not read (1.0.59). */
+  suggestionWithheld: z.literal(true).optional(),
   /** Has questions asked under `private`: the digest webhook gives only its counts (no name, examples or suggestion). */
   private: z.literal(true).optional(),
   /**
