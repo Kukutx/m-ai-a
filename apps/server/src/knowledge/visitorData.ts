@@ -443,14 +443,16 @@ function read(written: string): Read {
     details.push({ ...address, found: true, keys: [...e.keys.keys()], places: e.keys });
     loose.push(address);
   }
-  const items = [...itemsOf(t, sure, details), ...loose.map((s) => ({ ...s, weight: 1, detail: details.find((d) => d.start === s.start && d.end === s.end) }))];
+  let items = [...itemsOf(t, sure, details), ...loose.map((s) => ({ ...s, weight: 1, detail: details.find((d) => d.start === s.start && d.end === s.end) }))];
   if (against.length) {
     // The masking takes a word against an address, and a number in it, for a part of it: read apart, and added to the rest.
     apart += t.slice(apart.length);
     const more = numbersOf(apart);
     const isNew = (s: Digits, there: readonly Digits[]) => against.some((a) => s.start < a.end && a.start < s.end) && !there.some((x) => x.start === s.start && x.end === s.end);
     details.push(...more.details.filter((s) => isNew(s, details)));
-    items.push(...itemsOf(apart, more.sure, details).filter((s) => isNew(s, items)));
+    const added = itemsOf(apart, more.sure, details).filter((s) => isNew(s, items));
+    // A piece of one that is now read whole does not count too.
+    items = [...items.filter((x) => !added.some((s) => s.start <= x.start && x.end <= s.end)), ...added];
     spans.push(...more.spans.filter((s) => isNew(s, spans)));
     sure.push(...more.sure.filter((s) => isNew(s, sure)));
   }

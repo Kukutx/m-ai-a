@@ -402,6 +402,10 @@ describe("details in other characters", () => {
     const many = Array.from({ length: MAX_COMPARED }, (_, i) => `电话+3900000000${10 + i}邮箱a${i}@example.com，`);
     expect(all(many.slice(0, MAX_COMPARED / 2), said("Hello")).everyDetail).toBe(false);
     expect(all(many.slice(0, MAX_COMPARED / 2 + 1), said("Hello")).everyDetail).toBe(true);
+    // A number in groups counts once.
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `+39 0000 0000${10 + i}—a${i}@example.com, `).join("");
+    expect(all([lines(MAX_COMPARED / 2)], said("Hello")).everyDetail).toBe(false);
+    expect(all([lines(MAX_COMPARED / 2 + 1)], said("Hello")).everyDetail).toBe(true);
     // With too many, every one is masked but the organisation's own.
     const full = readTexts([`电话${phone}邮箱${mail}。${many.join("")}`]);
     const ownMail = new Set(full[0]!.details.filter((d) => d.keys.includes(mail)));

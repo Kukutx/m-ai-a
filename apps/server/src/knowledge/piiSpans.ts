@@ -56,12 +56,13 @@ export function piiSpans(text: string): { start: number; end: number; kind: PiiK
   const spans: { start: number; end: number; kind: PiiKind }[] = [];
   /**
    * The last place looked at first for the end of a detail that starts at `at`: an address has one "@"; a row of digits
-   * and marks, with a line break at most, may be masked whole as one number.
+   * and marks that is not read as several details may be masked whole as one number.
    */
   const farthest = (detail: string, at: number): number => {
     if (detail !== PII_PLACEHOLDERS.email) {
       const first = read.slice(at, at + NUMBER_CHARS);
-      return at + (/^[\d ()./\t\r\n+-]*$/.test(first) && first.split("\n").length <= 2 ? DETAIL_CHARS : NUMBER_CHARS);
+      const oneRow = /^[\d ()./\t\r\n+-]*$/.test(first) && split(redactPii(first)).found.length < 2;
+      return at + (oneRow ? DETAIL_CHARS : NUMBER_CHARS);
     }
     const first = read.indexOf("@", at);
     const second = first === -1 ? -1 : read.indexOf("@", first + 1);

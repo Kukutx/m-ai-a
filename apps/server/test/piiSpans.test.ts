@@ -54,6 +54,7 @@ it("gives the places in a long list whose details stand against each other", () 
     expect(given.chars / text.length, line).toBeLessThan(100);
   };
   list("3330004321\n", ["3330004321"]);
+  list("3330004321\t", ["3330004321"]);
   list("luca@example.com\n", ["luca@example.com"]);
   list("3330004321luca@example.com;", ["3330004321luca@example.com"]);
   list("IT60X0542811101000000123456\n", ["IT60X0542811101000000123456"]);
