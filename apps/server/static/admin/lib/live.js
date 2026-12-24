@@ -212,7 +212,18 @@ const LIFTED_MS = 600;
 let downSince = 0;
 const PRESS_MS = 2000;
 document.addEventListener("pointerdown", (e) => ((finger = e.pointerType === "touch"), (fingerUntil = finger ? Date.now() + FINGER_MS : 0), (downSince = finger ? 0 : Date.now())), true);
-for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => ((fingerUntil = finger ? Date.now() + LIFTED_MS : 0), (downSince = 0)), true);
+for (const type of ["pointerup", "pointercancel"])
+  document.addEventListener(type, () => {
+    if (type === "pointerup" && finger && fingerUntil && Date.now() >= fingerUntil) pressesNothing();
+    fingerUntil = finger ? Date.now() + LIFTED_MS : 0;
+    downSince = 0;
+  }, true);
+/** A finger lifted after it was taken for gone: what was under it may have moved, so the click that follows is not meant. */
+function pressesNothing() {
+  const nothing = (e) => (e.preventDefault(), e.stopImmediatePropagation());
+  document.addEventListener("click", nothing, { capture: true, once: true });
+  setTimeout(() => document.removeEventListener("click", nothing, true), 400);
+}
 document.addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch") return;
   finger = false;

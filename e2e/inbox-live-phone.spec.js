@@ -119,5 +119,6 @@ test("Conversations opened empty has its search, filters and export with the fir
   for (const tool of tools) await expect(tool).toBeVisible();
   // They work: the search leaves the one it is for.
   await tools[0].fill("residenza");
+  await expect(page).toHaveURL(/[?&]q=residenza/);
   await expect(shown.locator(".cv-list tbody tr:not([hidden])").first()).toContainText("Certificato di residenza");
 });

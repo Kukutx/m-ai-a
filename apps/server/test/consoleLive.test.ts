@@ -74,6 +74,9 @@ beforeEach(() => {
   pause.forgetPause();
 });
 afterEach(() => {
+  // No hand is left on the page for the next test.
+  for (const name of ["pointerdown", "pointerup"]) type(name, { pointerType: "mouse" });
+  state.on.get("click")?.clear();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -248,8 +251,28 @@ describe("a page that keeps up by itself", () => {
     expect(p.drawn).toEqual([]);
     await pass(3000);
     expect(p.drawn).toHaveLength(1);
-    type("pointerdown", { pointerType: "mouse" });
-    type("pointerup", { pointerType: "mouse" });
+  });
+
+  it("a finger lifted after that presses nothing, for the rows may have moved under it; one lifted in time presses", async () => {
+    const click = () => {
+      const e = { preventDefault: vi.fn(), stopImmediatePropagation: vi.fn() };
+      type("click", e);
+      return e.preventDefault.mock.calls.length + e.stopImmediatePropagation.mock.calls.length;
+    };
+    for (const [held, stopped] of [[300, 0], [9900, 0], [12_000, 2]] as const) {
+      type("pointerdown", { pointerType: "touch" });
+      await pass(held);
+      type("pointerup", { pointerType: "touch" });
+      expect(click(), `${held} ms`).toBe(stopped);
+      state.on.get("click")?.clear();
+      await pass(1000);
+    }
+    // No click came (a long press): the next one is meant.
+    type("pointerdown", { pointerType: "touch" });
+    await pass(12_000);
+    type("pointerup", { pointerType: "touch" });
+    await pass(500);
+    expect(click()).toBe(0);
   });
 
   it("ends when someone else signs in: nothing of the one before is drawn, nor asked for the next one", async () => {
