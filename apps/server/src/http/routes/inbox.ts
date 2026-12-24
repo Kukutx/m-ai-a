@@ -28,6 +28,7 @@ import { queueEscalation } from "../../inbox/escalation.js";
 import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { streamIds } from "../../lib/streamIds.js";
+import { noteUse } from "../../examples/marks.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { eventStream } from "../eventStream.js";
@@ -150,6 +151,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
   /** After a take-over committed: stop the AI and tell the widget when something it shows changed. */
   async function afterTakeOver(before: ConversationRow, row: ConversationRow): Promise<void> {
     await stopRuns(row.id);
+    await noteUse(sql, row.widget_id).catch((err: unknown) => s.log.warn({ err }, "the use of an example could not be noted"));
     if (before.mode !== "human" || before.assignee_name !== row.assignee_name) await announce(row);
   }
 

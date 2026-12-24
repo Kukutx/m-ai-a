@@ -6,11 +6,11 @@
   are shown to who can do them, one marked as the next, until every step is done or visitors write.
 - **What the installation makes to try the product is marked as an example** in the lists, and is left out of the steps,
   of what to check and of the Overview's figures. It becomes the organization's as soon as somebody saves something on it,
-  or visitors use it: questions on more than one day, or a conversation handed to a person. An owner tries it from the
-  Overview, and deletes all the examples in one go there or, later, in Settings (`DELETE /v1/admin/examples`), after
+  or visitors use it: questions on more than one day, or a conversation handed to a person; it stays so when those
+  conversations are deleted. An owner tries it from the Overview, and deletes all the examples in one go there or, later, in Settings (`DELETE /v1/admin/examples`), after
   reading what goes: when anything of that list changed meanwhile nothing is deleted, and what is in use stays. On an
-  existing installation only what is still as the installer wrote it is recognized, at its first start; in doubt an item
-  stays the organization's.
+  existing installation only what is still as the installer wrote it, and no visitor can have used, is recognized, at its
+  first start; in doubt an item stays the organization's.
 - **The first assistant answers its own questions in Italian, English and Chinese,** also without an AI model: the pages it
   reads are in the installation's language (English for the other languages).
 

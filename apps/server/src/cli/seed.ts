@@ -162,7 +162,7 @@ ${opts.demoGallery ? "" : `
   if (opts.demoGallery && (firstRun || existing[0]) && !opts.newAdminKey) {
     try {
       // An installation nothing recorded, whose server has not started since: its own examples first.
-      if (!firstRun) await markEarlierExamples(sql);
+      if (!firstRun) await markEarlierExamples(sql, cfg.DEFAULT_RETENTION_DAYS);
       const [tenant] = await sql<{ id: string }[]>`SELECT id FROM tenants WHERE kind = 'customer' ORDER BY created_at LIMIT 1`;
       const models = new ModelRegistry(loadModelsFile(cfg));
       const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };

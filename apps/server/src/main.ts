@@ -44,7 +44,7 @@ if (applied.length) log.info({ applied }, "migrations applied");
 const readLanguage = () => useInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE).catch((err: unknown) => log.warn({ err }, "the installation's language could not be read"));
 await readLanguage();
 // What an installation set up by an earlier version made by itself, recognised once (the seed records its own).
-await markEarlierExamples(sql).catch((err: unknown) => log.warn({ err }, "the installation's examples could not be recognised"));
+await markEarlierExamples(sql, cfg.DEFAULT_RETENTION_DAYS).catch((err: unknown) => log.warn({ err }, "the installation's examples could not be recognised"));
 // Check of the vector extension (warns when filtered vector search may miss results).
 void vectorSupport(sql, log).catch((err: unknown) => log.warn({ err }, "could not read the pgvector version"));
 // A vector index that an earlier build left invalid, or never built, is not used by search: built again, in the background.

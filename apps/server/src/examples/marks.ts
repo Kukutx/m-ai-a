@@ -6,7 +6,8 @@
  * Kept in instance_settings under `examples`: which items were made, each with its state as it was left. An item is an
  * example while its state is still that one, so whatever a person saves makes it theirs, also with an older version of
  * the server in between, which knows nothing of this; no column could tell. A copy has an id of its own and is never one.
- * Nor is one that strangers use (inUse), with what answers there, or an assistant that reads a source of theirs.
+ * Nor is one that strangers use (inUse), with what answers there, or an assistant that reads a source of theirs. That is
+ * written down beside the items (noteUse), so it holds whatever is deleted afterwards.
  */
 import type postgres from "postgres";
 import type { Sql } from "../db/pool.js";
@@ -24,14 +25,14 @@ interface Mark {
   at: string;
   /** A source's documents as the installation wrote them (how many, and a digest): they are not the organization's knowledge under any name. */
   docs?: string;
-  /** Strangers used it: it is no example any more, also once the conversations that showed it are gone (rememberUse). */
-  theirs?: true;
 }
 
 interface Stored {
   /** The organization they were made in: the installation's first. */
   tenantId?: unknown;
   items?: unknown;
+  /** By item, what noteUse wrote: `true` once strangers used it, for good; until then a widget's first day of use. */
+  used?: unknown;
   /** The organization keeps them: the console no longer offers to remove them. */
   keep?: unknown;
 }
@@ -56,19 +57,25 @@ export interface Examples {
 
 export const NO_EXAMPLES: Examples = { items: [], ids: new Set(), made: new Set(), exampleDocuments: new Set(), keep: false };
 
+/** The days (UTC, as the ledger counts them) something was asked on a widget (`w`), as far as they are still kept. */
+export const daysOfUse = (sql: Tx) => sql`
+  SELECT to_char(l.day, 'YYYY-MM-DD') AS day FROM usage_ledger l WHERE l.tenant_id = w.tenant_id AND l.widget_id = w.id AND l.runs > 0
+  UNION ALL
+  SELECT to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') FROM conversations c WHERE c.tenant_id = w.tenant_id AND c.widget_id = w.id`;
+
 /**
  * Whether strangers use a widget (`w`), and not only whoever tried it when it was made: something was asked there on a
- * later day (UTC, as the ledger counts them) than the first, or a conversation went to a person.
+ * later day than the first, or a conversation went to a person; for an example, also once those were deleted (noteUse).
  */
 export const inUse = (sql: Tx) => sql`
   CASE
+    WHEN (${noted(sql)}) = 'true' THEN true
     WHEN (SELECT count(*) FROM usage_ledger l WHERE l.tenant_id = w.tenant_id AND l.widget_id = w.id AND l.runs > 0) > 1 THEN true
     WHEN EXISTS (SELECT 1 FROM conversations c WHERE c.tenant_id = w.tenant_id AND c.widget_id = w.id AND c.handoff_at IS NOT NULL) THEN true
-    ELSE coalesce((SELECT max(x.day) > min(x.day) FROM (
-      SELECT l.day FROM usage_ledger l WHERE l.tenant_id = w.tenant_id AND l.widget_id = w.id AND l.runs > 0
-      UNION ALL
-      SELECT (c.created_at AT TIME ZONE 'UTC')::date FROM conversations c WHERE c.tenant_id = w.tenant_id AND c.widget_id = w.id) x), false)
+    ELSE coalesce((SELECT max(x.day) > min(x.day) FROM (${daysOfUse(sql)} UNION ALL ${noted(sql)}) x), false)
   END`;
+/** What noteUse wrote of a widget (`w`); the list itself is read once in a statement. */
+const noted = (sql: Tx) => sql`SELECT (SELECT value->'used' FROM instance_settings WHERE key = ${KEY})->>w.id`;
 
 /** More documents than an example can have are not read: a source with 100,000 pages of theirs answers at once. */
 const MOST_PAGES = 200;
@@ -83,6 +90,8 @@ interface State {
   reads: string[];
   /** A widget strangers use, the assistant that answers there, a source it reads. */
   used: boolean;
+  /** A widget's first day of use of those still kept. */
+  day: string | null;
 }
 
 /**
@@ -94,26 +103,27 @@ const stateSql = (sql: Tx, tenantId: string, ids: string[]) => sql<State[]>`
     (SELECT count(*) || ' ' || CASE WHEN count(*) > ${MOST_PAGES} THEN 'more' ELSE md5(coalesce(string_agg(d.external_id || ' ' || d.content_hash, ',' ORDER BY d.external_id COLLATE "C"), '')) END
      FROM (SELECT external_id, content_hash FROM documents WHERE source_id = s.id LIMIT ${MOST_PAGES + 1}) d) AS docs,
     '{}'::text[] AS reads,
-    EXISTS (SELECT 1 FROM assistants a JOIN widgets w ON w.assistant_id = a.id AND w.tenant_id = a.tenant_id WHERE a.tenant_id = s.tenant_id AND s.id = ANY(a.source_ids) AND ${inUse(sql)}) AS used
+    EXISTS (SELECT 1 FROM assistants a JOIN widgets w ON w.assistant_id = a.id AND w.tenant_id = a.tenant_id WHERE a.tenant_id = s.tenant_id AND s.id = ANY(a.source_ids) AND ${inUse(sql)}) AS used,
+    NULL AS day
   FROM knowledge_sources s WHERE s.tenant_id = ${tenantId} AND s.id = ANY(${ids})
   UNION ALL
   SELECT 'assistant', a.id, a.name, a.version::text, NULL, ARRAY(SELECT s.id FROM knowledge_sources s WHERE s.tenant_id = a.tenant_id AND s.id = ANY(a.source_ids)),
-    EXISTS (SELECT 1 FROM widgets w WHERE w.tenant_id = a.tenant_id AND w.assistant_id = a.id AND ${inUse(sql)})
+    EXISTS (SELECT 1 FROM widgets w WHERE w.tenant_id = a.tenant_id AND w.assistant_id = a.id AND ${inUse(sql)}), NULL
   FROM assistants a WHERE a.tenant_id = ${tenantId} AND a.id = ANY(${ids})
   UNION ALL
-  SELECT 'widget', w.id, w.name, w.revision::text || ' ' || extract(epoch FROM w.updated_at)::text, NULL, '{}'::text[], ${inUse(sql)}
+  SELECT 'widget', w.id, w.name, w.revision::text || ' ' || extract(epoch FROM w.updated_at)::text, NULL, '{}'::text[], ${inUse(sql)}, (SELECT min(x.day) FROM (${daysOfUse(sql)}) x)
   FROM widgets w WHERE w.tenant_id = ${tenantId} AND w.id = ANY(${ids})
   UNION ALL
   SELECT 'suite', e.id, e.name, extract(epoch FROM e.updated_at)::text || ' '
-    || (SELECT md5(coalesce(string_agg(c.id || ' ' || extract(epoch FROM c.updated_at)::text, ',' ORDER BY c.id COLLATE "C"), '')) FROM eval_cases c WHERE c.suite_id = e.id), NULL, '{}'::text[], false
+    || (SELECT md5(coalesce(string_agg(c.id || ' ' || extract(epoch FROM c.updated_at)::text, ',' ORDER BY c.id COLLATE "C"), '')) FROM eval_cases c WHERE c.suite_id = e.id), NULL, '{}'::text[], false, NULL
   FROM eval_suites e WHERE e.tenant_id = ${tenantId} AND e.id = ANY(${ids})`;
 
-async function read(sql: Tx): Promise<{ tenantId: string | null; items: Record<string, Mark>; keep: boolean } | null> {
+async function read(sql: Tx): Promise<{ tenantId: string | null; items: Record<string, Mark>; used: Record<string, unknown>; keep: boolean } | null> {
   const [row] = await sql<{ value: Stored }[]>`SELECT value FROM instance_settings WHERE key = ${KEY}`;
   if (!row) return null;
-  const all = row.value.items && typeof row.value.items === "object" && !Array.isArray(row.value.items) ? row.value.items : {};
-  const items = Object.fromEntries(Object.entries(all).filter((x): x is [string, Mark] => !!x[1] && typeof x[1] === "object"));
-  return { tenantId: typeof row.value.tenantId === "string" ? row.value.tenantId : null, items, keep: row.value.keep === true };
+  const object = (x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
+  const items = Object.fromEntries(Object.entries(object(row.value.items)).filter((x): x is [string, Mark] => !!x[1] && typeof x[1] === "object"));
+  return { tenantId: typeof row.value.tenantId === "string" ? row.value.tenantId : null, items, used: object(row.value.used), keep: row.value.keep === true };
 }
 
 /** Whether this installation's examples were ever recorded (also «none»). */
@@ -125,7 +135,7 @@ export async function examplesOf(sql: Tx, tenantId: string): Promise<Examples> {
   if (!stored || stored.tenantId !== tenantId || !made.length) return NO_EXAMPLES;
   const now = await stateSql(sql, tenantId, made);
   const asLeft = (x: State) => stored.items[x.id]!.at === x.at && (stored.items[x.id]!.docs ?? null) === x.docs;
-  const used = new Set(now.filter((x) => x.used || stored.items[x.id]!.theirs).map((x) => x.id));
+  const used = new Set([...made.filter((id) => stored.used[id] === true), ...now.filter((x) => x.used).map((x) => x.id)]);
   const untouched = now.filter((x) => asLeft(x) && !used.has(x.id));
   // An assistant that reads a source of theirs is theirs.
   const sources = new Set(untouched.filter((x) => x.kind === "source").map((x) => x.id));
@@ -133,7 +143,7 @@ export async function examplesOf(sql: Tx, tenantId: string): Promise<Examples> {
   return {
     items: items.map(({ kind, id, name }) => ({ kind, id, name })),
     ids: new Set(items.map((x) => x.id)),
-    made: new Set(made.filter((id) => !used.has(id) && !stored.items[id]?.theirs)),
+    made: new Set(made.filter((id) => !used.has(id))),
     exampleDocuments: new Set(now.filter((x) => x.kind === "source" && stored.items[x.id]!.docs === x.docs).map((x) => x.id)),
     keep: stored.keep,
   };
@@ -181,18 +191,25 @@ export async function keepingExamples<T>(tx: Tx, tenantId: string, change: (exam
 }
 
 /**
- * Before old conversations and their counts are deleted (lib/retention.ts): what strangers used is remembered as the
- * organization's, so months without a visitor never offer it as an example again.
+ * Writes down what strangers used, for good, and of an example only tried its first day, so that no deletion of what
+ * showed it (a visitor's, a person's, an erasure, the days conversations are kept) makes an example of it again. When a
+ * conversation goes to a person, which only that conversation says: of its widget; and before each clean-up of old
+ * conversations and counts (lib/retention.ts): of all, which also takes in the use an older version left. The rest of
+ * the time the ledger keeps the days.
  */
-export async function rememberUse(sql: Sql): Promise<void> {
+export async function noteUse(sql: Sql, widgetId?: string): Promise<void> {
   const stored = await read(sql);
-  if (!stored?.tenantId) return;
-  const open = Object.keys(stored.items).filter((id) => !stored.items[id]?.theirs);
-  const used = open.length ? (await stateSql(sql, stored.tenantId, open)).filter((x) => x.used).map((x) => x.id) : [];
-  for (const id of used)
-    await sql`
-      UPDATE instance_settings SET value = jsonb_set(value, ARRAY['items', ${id}::text, 'theirs'], 'true'::jsonb)
-      WHERE key = ${KEY} AND value->>'tenantId' = ${stored.tenantId} AND value->'items' ? ${id}`;
+  const open = Object.keys(stored?.items ?? {}).filter((id) => stored!.used[id] !== true);
+  if (!stored?.tenantId || !open.length || (widgetId && !open.includes(widgetId))) return;
+  const now = await stateSql(sql, stored.tenantId, open);
+  const theirs = Object.fromEntries(now.filter((x) => x.used).map((x) => [x.id, true]));
+  const days = Object.fromEntries(now.filter((x) => !x.used && x.day && !stored.used[x.id]).map((x) => [x.id, x.day]));
+  if (!Object.keys({ ...theirs, ...days }).length) return;
+  // On the list as it is once this holds it: a day never takes the place of what another server wrote meanwhile.
+  await sql`
+    UPDATE instance_settings SET value = jsonb_set(value, '{used}',
+      ${sql.json(days as never)}::jsonb || CASE jsonb_typeof(value->'used') WHEN 'object' THEN value->'used' ELSE '{}'::jsonb END || ${sql.json(theirs)}::jsonb)
+    WHERE key = ${KEY} AND value->>'tenantId' = ${stored.tenantId}`;
 }
 
 /** The documents of a source the installation made, written again by it (a refresh of the example sites). */
