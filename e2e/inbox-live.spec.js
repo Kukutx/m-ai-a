@@ -893,10 +893,11 @@ test("Overview is drawn again whole every ten minutes while the focus rests on t
   await expect(page.locator(".nav [data-view=overview]")).toBeFocused();
   let whole = 0;
   page.on("request", (r) => /\/v1\/admin\/usage\b/.test(r.url()) && whole++);
+  // In steps shorter than a minute: at every minute the figures alone are read, and the page looks at the rest in between.
   const minutes = async (n) => {
-    for (let i = 0; i < n; i++) {
-      await page.clock.fastForward("01:00");
-      await page.waitForTimeout(400);
+    for (let i = 0; i < 3 * n; i++) {
+      await page.clock.fastForward(20_000);
+      await page.waitForTimeout(300);
     }
   };
   await minutes(12);

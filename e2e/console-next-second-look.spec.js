@@ -72,6 +72,14 @@ async function asSupport(page) {
 
 const boxes = async (locators) => Object.fromEntries(await Promise.all(Object.entries(locators).map(async ([name, l]) => [name, await l.boundingBox()])));
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+/** What makes the page scroll sideways, by its element and its words; nothing when it does not. */
+const tooWide = (page) =>
+  page.evaluate(() => {
+    const wide = document.documentElement.clientWidth;
+    if (document.documentElement.scrollWidth <= wide) return [];
+    const out = [...document.querySelectorAll("body *")].filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > wide + 0.5);
+    return out.length ? out.map((el) => `${el.tagName} ${el.textContent.slice(0, 40)}`) : ["something without a box of its own"];
+  });
 /** Whether the page does not show through a panel: its ground has no transparency. */
 const solid = (panel) =>
   panel.evaluate((el) => {
@@ -204,28 +212,38 @@ test.describe("on a phone", () => {
           return { one: Math.abs(support.getBoundingClientRect().top - ends.getBoundingClientRect().top) < 2, seen: at >= el.getBoundingClientRect().left || getComputedStyle(el).overflowX === "visible" };
         });
         expect(dot.seen).toBe(dot.one);
-        // And nothing under the line makes the page scroll sideways: what does is named.
-        expect(await page.evaluate(() => {
-          const wide = document.documentElement.clientWidth;
-          if (document.documentElement.scrollWidth <= wide) return [];
-          return [...document.querySelectorAll("main *")].filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > wide + 0.5).map((el) => `${el.tagName} ${el.textContent.slice(0, 40)}`);
-        })).toEqual([]);
+        // And nothing under the line makes the page scroll sideways, once its figures are there.
+        await expect(page.getByRole("heading", { level: 2, name: "Conversations per day" })).toBeVisible();
+        expect(await tooWide(page)).toEqual([]);
       });
 
-  // The greeting changes with the hour: a long first name is wider than the page at any of them.
-  test("a greeting with a long name is no wider than the page, 320 px wide with the text at 200 %", async ({ page }) => {
+  // The greeting changes with the hour: a long first name is wider than the page at any of them. The two buttons are there
+  // whatever this database holds: a visitor waits for a person, and no widget is on a site yet. So is the longest line of what
+  // needs attention, whose last word has an icon beside it: nobody is told of new requests.
+  test("a greeting with a long name and the buttons under it are no wider than the page, 320 px wide with the text at 200 %", async ({ page }) => {
     const name = "Wolfeschlegelsteinhausen";
     await page.route("**/v1/admin/me", async (route) => {
       const res = await route.fetch();
       if (!res.ok()) return route.fulfill({ response: res });
       await route.fulfill({ response: res, json: { ...(await res.json()), type: "user", id: "usr_long", name, email: "person@example.org" } });
     });
+    await page.route("**/v1/admin/overview?*", async (route) => {
+      const res = await route.fetch();
+      if (!res.ok()) return route.fulfill({ response: res });
+      const overview = await res.json();
+      await route.fulfill({ response: res, json: { ...overview, attention: { ...overview.attention, waitingHandoffs: 2, nobodyAlerted: true } } });
+    });
+    await page.route("**/v1/admin/widgets", async (route) => {
+      const res = await route.fetch();
+      await route.fulfill(res.ok() ? { response: res, json: [] } : { response: res });
+    });
     await open(page, "/console/overview", { width: 320, height: 740 }, 2);
     const greeting = page.getByRole("heading", { level: 2, name });
     await expect(greeting).toBeVisible();
     const box = await greeting.boundingBox();
     expect(box.x + box.width).toBeLessThanOrEqual(320);
-    expect(await noSideScroll(page)).toBe(true);
+    for (const name of ["Go to the requests", "Quick setup", "nobody gets alerts of new requests"]) await expect(page.getByRole("link", { name })).toBeVisible();
+    expect(await tooWide(page)).toEqual([]);
   });
 
   test("a newer version: an icon in the bar, a panel with the two choices, and nothing already there moves", async ({ page }) => {
@@ -314,7 +332,7 @@ test.describe("on a phone", () => {
     await expect(exporting.getByText("Export")).toBeVisible();
   });
 
-  for (const [width, beside] of [[272, true], [271, false]])
+  for (const [width, beside] of [[288, true], [287, false]])
     test(`Export is ${beside ? "an icon beside the title" : "in words under it"} at ${width} px`, async ({ page }) => {
       await open(page, "/console/conversations", { width, height: 740 });
       const heading = page.getByRole("heading", { level: 1 });

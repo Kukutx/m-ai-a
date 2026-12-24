@@ -43,6 +43,8 @@ Prima compaiono gli **avvisi**. Ognuno spiega che cosa è successo, che cosa sig
 | «La ricerca per significato non ha funzionato … volte nell'ultima ora» | Il modello di ricerca (embedding) non ha risposto, quindi le risposte hanno cercato solo per parole chiave e possono essere meno precise | Chiedi all'assistenza tecnica di controllare il modello di ricerca nella configurazione del server (non si imposta dalla console) |
 | «Il …% delle risposte non è riuscito» | I visitatori hanno ricevuto un messaggio di errore al posto della risposta | Controlla le risposte non riuscite in **Conversazioni**; se la quota continua a crescere, avvisa l'assistenza tecnica |
 | «Le risposte tardano a partire» | Il 5% più lento delle risposte aspetta troppo prima delle prime parole (oltre 10 secondi, salvo diversa impostazione) | Scegli un modello più veloce, oppure chiedi all'assistenza tecnica di aumentare le risorse |
+| «La tua organizzazione ha esaurito il limite di token di oggi» | Le risposte di tutti i siti sono solo citazioni finché il conteggio non riparte | Il limite lo decide il fornitore del servizio: se capita spesso, chiedigli di aumentarlo |
+| «Di questo passo la tua organizzazione raggiungerà il limite di token di oggi verso le …» | Il limite si esaurirà nel corso della giornata | Chiedi al fornitore di aumentarlo, oppure avvisa i colleghi che per il resto del giorno le risposte saranno solo citazioni |
 | «… ha esaurito il limite di token di oggi» | Quel widget risponde solo con citazioni fino al ripristino del limite | Se capita spesso, alza il limite giornaliero di token del widget |
 | «Di questo passo, … esaurirà il limite di token di oggi verso le …» | Il limite si esaurirà nel corso della giornata | Alza il limite, oppure avvisa i colleghi che per il resto del giorno le risposte saranno solo citazioni |
 | «… usa in media il …% del suo limite giornaliero di token» / «… usa ogni giorno più token» | Negli ultimi 7 giorni il consumo è vicino al limite o cresce verso di esso | Prevedi per tempo un limite più alto, oppure verifica perché le domande aumentano |
@@ -63,7 +65,7 @@ Seguono i **valori** del periodo:
 - **Chi ha risposto**: **Modello cloud**, **Modello locale**, **Solo citazioni** (e **Non più configurato** per i modelli rimossi nel frattempo);
 - **Risposte di riserva**: risposte in cui un modello è andato in errore ed è subentrato il successivo, e risposte con sole citazioni perché nessun modello poteva rispondere o il limite era esaurito; anche le attività di supporto (come i suggerimenti di domande o il riepilogo per l'operatore) passate a un modello di riserva, senza effetti sulle risposte;
 - **Attesa delle prime parole**: l'attesa tipica e quella del 5% più lento;
-- **Limite giornaliero di token**: il consumo di oggi del widget più vicino al suo limite, quando si esaurirà di questo passo e la media degli ultimi 7 giorni;
+- **Limite giornaliero di token**: il consumo di oggi del widget più vicino al suo limite, quando si esaurirà di questo passo e la media degli ultimi 7 giorni; se il fornitore ha fissato un limite per tutta l'organizzazione, compare quello quando è più vicino a esaurirsi;
 - **Allegati archiviati**, con il numero di fonti, documenti ed estratti;
 - **Costo stimato**, solo se hai inserito i prezzi dei modelli (vedi [Modelli di IA](#modelli-di-ia)).
 
@@ -508,7 +510,7 @@ Se il primo modello di un tipo va in errore prima di iniziare a scrivere (chiave
 
 ## Conversazioni
 
-**A che cosa serve.** Raccoglie tutte le conversazioni, dalla più recente. L'elenco mostra **Conversazione** (il titolo è la prima domanda; «Operatore richiesto» se la persona ha chiesto un operatore; sotto, «autenticato» o «anonimo», con l'identificativo della persona), **Canale**, **Messaggi** e **Ultima attività**. **Carica altri** mostra le più vecchie. Sopra l'elenco, **Cerca per titolo o persona** e **Ultima attività** filtrano le conversazioni già caricate (usa **Carica altri** per cercare anche tra quelle meno recenti). In alto ci sono **Esporta gli ultimi 30 giorni (CSV)** ed **Esporta gli ultimi 30 giorni (NDJSON)**.
+**A che cosa serve.** Raccoglie tutte le conversazioni, dalla più recente. L'elenco mostra **Conversazione** (il titolo è la prima domanda; «Operatore richiesto» se la persona ha chiesto un operatore; sotto, «autenticato» o «anonimo», con l'identificativo della persona), **Canale**, **Messaggi** e **Ultima attività**. **Carica altri** mostra le più vecchie. Sopra l'elenco, **Cerca per titolo o persona** e **Ultima attività** filtrano le conversazioni già caricate (usa **Carica altri** per cercare anche tra quelle meno recenti). **Esporta** scarica gli ultimi 30 giorni, in CSV o NDJSON.
 
 ### Leggere una conversazione
 
@@ -524,9 +526,9 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 ### Esportare
 
-Sul telefono i due formati si aprono dall'icona **Esporta** accanto al titolo.
+**Esporta** (in fondo alla riga dei filtri; sul telefono è l'icona accanto al titolo) apre i due formati, per gli ultimi 30 giorni.
 
-**Esporta gli ultimi 30 giorni (CSV)** scarica i messaggi degli ultimi 30 giorni da aprire in un foglio di calcolo, uno per riga (conversazione, visitatore, data e ora, autore, messaggio, valutazione e commento). **Esporta gli ultimi 30 giorni (NDJSON)** scarica tutte le conversazioni degli ultimi 30 giorni in un formato tecnico (una per riga). Entrambi i file contengono dati personali: conservali al sicuro ed eliminali quando non servono più. Le esportazioni vengono registrate nel **Registro delle attività**.
+**CSV** scarica i messaggi degli ultimi 30 giorni da aprire in un foglio di calcolo, uno per riga (conversazione, visitatore, data e ora, autore, messaggio, valutazione e commento). **NDJSON** scarica tutte le conversazioni degli ultimi 30 giorni in un formato tecnico (una per riga). Entrambi i file contengono dati personali: conservali al sicuro ed eliminali quando non servono più. Le esportazioni vengono registrate nel **Registro delle attività**.
 
 **Che cosa dovresti vedere.** Conversazioni recenti con titoli sensati e pochi segnali di «errore».
 
@@ -730,7 +732,7 @@ La pagina è visibile solo a **Proprietario** e **Amministratore**.
 
 - **Elimina le conversazioni dopo (giorni)**: per quanto tempo si conservano conversazioni, allegati e ciò che l'assistente ricorda, contando dall'ultimo messaggio. Sono consigliati 90-180 giorni; scrivi la stessa durata nell'informativa privacy. Se il campo è vuoto le conversazioni si conservano per sempre e compare un avviso; se però l'assistenza tecnica ha impostato un valore predefinito sul server, il campo vuoto lo mostra in grigio e vale quel valore. Può cambiarlo solo il **Proprietario**: per l'**Amministratore** il campo è di sola lettura, con «Solo un Proprietario può cambiare per quanto tempo si conservano le conversazioni.», e **Salva** salva gli altri valori.
 - **Limite giornaliero di token per widget**: il limite di ogni widget che non ne ha uno proprio. Ogni widget conta il proprio consumo: non è una quota condivisa. Se il campo è vuoto, vale il valore predefinito del server, mostrato in grigio. Quando la console ha abbastanza risposte degli ultimi 30 giorni per calcolare una media, sotto il campo si legge **Circa … risposte al giorno**, qui, in un widget e in un canale di messaggistica: è una stima secondo la media di tutti i widget, perché ogni risposta usa un numero di token diverso.
-- **Riepilogo settimanale delle analisi**: ogni 7 giorni raggruppa per argomento le domande della settimana e invia il riepilogo a un webhook (lo collega l'assistenza tecnica, ad esempio alla chat interna). Se nessun webhook lo riceve, la pagina lo dice sotto la casella, con il link **Aggiungi un webhook** (oppure **Webhook**, se ne esiste già uno da attivare o a cui assegnare questo evento): le domande della settimana restano comunque in **Analisi**.
+- **Riepilogo settimanale delle analisi**: ogni 7 giorni raggruppa per argomento le domande della settimana e invia il riepilogo a un webhook (lo collega l'assistenza tecnica, ad esempio alla chat interna). Se nessun webhook lo riceve, la pagina lo dice sotto la casella, con il link **Aggiungi un webhook** (oppure **Webhook**, se ne esiste già uno da attivare o a cui assegnare questo evento): le domande della settimana restano comunque in **Analisi**. Un articolo suggerito scritto a partire da fonti che non tutti i visitatori possono leggere non viene inviato: resta anch'esso in **Analisi**.
 
 Premi **Salva**. I dati scaduti vengono eliminati definitivamente da un'attività che gira ogni ora.
 

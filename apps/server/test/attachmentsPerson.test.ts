@@ -85,6 +85,14 @@ describe("metadata of pictures (unit)", () => {
     expect(has(withoutMetadata(phoneJpeg(1), "image/jpeg"), "Exif")).toBe(false);
   });
 
+  it("refuses a JPEG of nothing but tiny markers, and reads one with a few of them", () => {
+    const markers = (n: number) => new Uint8Array(n * 2).map((_, i) => (i % 2 ? 0xd0 + ((i >> 1) % 8) : 0xff));
+    const photo = phoneJpeg(1);
+    const at = (n: number) => bytes([0xff, 0xd8], markers(n), photo.subarray(2));
+    expect(() => withoutMetadata(at(20_000), "image/jpeg")).toThrow();
+    expect(has(withoutMetadata(at(20), "image/jpeg"), "JFIF")).toBe(true);
+  });
+
   it("drops text, eXIf and time chunks from a PNG", () => {
     const src = bytes(
       PNG_SIG,

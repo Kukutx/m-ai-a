@@ -12,6 +12,7 @@
  *   views/paused.ts                     paused screen (the widget is paused)
  */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
+import { last } from "./compat.js";
 import { Client, errIs, notTheirs } from "./client.js";
 import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
@@ -2571,10 +2572,12 @@ class App {
     this.keepCardGone();
   }
 
-  /** In the place of what is about to be read out; `after`: after it. */
+  /** In the place of what is about to be read out; `after`: after it, as a sentence of its own. */
   private announce(text: string | Part[], after?: boolean) {
     const said = typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` }));
-    this.saying = after && this.saying.length ? [...this.saying, " ", ...said] : said;
+    const before = after ? this.saying : [];
+    const tail = last(before);
+    this.saying = tail ? [...before, /[.!?\u2026\u3002\uff01\uff1f\u061f]\s*$/.test(typeof tail === "string" ? tail : tail.textContent!) ? " " : ". ", ...said] : said;
     this.live.textContent = "";
     clearTimeout(this.announcing);
     this.announcing = window.setTimeout(() => {

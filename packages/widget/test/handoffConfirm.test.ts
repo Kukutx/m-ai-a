@@ -3659,6 +3659,76 @@ describe("groups to write to (1.0.55)", () => {
     s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-60_000), handoffWaitingSince: iso(-500), handoffExpiresAt: null, handoffTransfer: { at: iso(-500), team: null } });
     await until(() => w.notices().includes(IT.handoffMovedQueue));
   });
+
+  it("a message that finds nobody any more: how that came is told as its event says, or as the conversation reads, then the message goes to the assistant", async () => {
+    const STORED = { "m-ai-a:wgt_1:conversation": "conv_1" };
+    const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };
+    const taken = (): Json => ({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-60_000), handoffWaitingSince: null, handoffExpiresAt: null });
+    const ways: [string, Json, boolean][] = [
+      [IT.handoffMoved.replace("{team}", "Tributi"), { handoffWaitingSince: iso(-1000), handoffTransfer: { at: iso(-1000), team: "Tributi" } }, true],
+      [IT.handoffClosed, { handoffWaitingSince: null, handoffEnded: "resolved" }, false],
+    ];
+    for (const [line, now, event] of ways) {
+      const gone = conv({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-60_000), handoffExpiresAt: null, ...now });
+      let refused = false;
+      const s: ReturnType<typeof server> = server({
+        config: withTeams(),
+        conversation: conv(taken()),
+        messages: [question],
+        route: (path, method) => {
+          // The settings, read again before the end is told, take their time.
+          if (refused && path.endsWith("/config")) return new Promise((r) => setTimeout(() => r(json(withTeams())), 200));
+          if (path !== "/v1/conversations/conv_1/messages" || method !== "POST") return undefined;
+          refused = true;
+          // Refused first; the event comes a moment later, or never.
+          if (event) setTimeout(() => s.update(gone), 60);
+          else s.state.conversation = gone;
+          return json({ error: { code: "conflict", message: "assistant mode", details: { reason: "assistant_mode" } } }, 409);
+        },
+      });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      await until(() => s.follows.length === 1);
+      const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+      input.value = "Ci sono novità?";
+      input.dispatchEvent(new Event("input"));
+      w.$<HTMLButtonElement>(".ga-send")!.click();
+      await until(() => s.sent.some((r) => r.path === "/v1/conversations/conv_1/runs"));
+      // Told above the message it was written with, not under the answer to it.
+      await until(() => w.notices().includes(line));
+      const order = w.$$(".ga-system, .ga-msg-user").map((n) => n.textContent ?? "");
+      expect(order.findIndex((x) => x === line)).toBeLessThan(order.findIndex((x) => x.includes("Ci sono novità?")));
+      expect(w.notices()).not.toContain(IT.backToAssistant);
+      for (const handle of mounted.splice(0)) handle.destroy();
+    }
+  });
+
+  it("a message that finds another person has the chat goes to them, and nobody says that the assistant is back", async () => {
+    const person = (name: string) => conv({ mode: "human", agentName: name, handoffRequestedAt: iso(-60_000), handoffWaitingSince: null, handoffExpiresAt: null });
+    let posts = 0;
+    const s: ReturnType<typeof server> = server({
+      config: withTeams(),
+      conversation: person("Maria Rossi"),
+      messages: [{ id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD }],
+      route: (path, method, body) => {
+        if (path !== "/v1/conversations/conv_1/messages" || method !== "POST") return undefined;
+        if (++posts > 1) return json({ id: "msg_2", conversationId: "conv_1", role: "user", content: (body as Json).content, citations: [], status: "complete", feedback: null, createdAt: iso(0) }, 201);
+        // Handed back and taken by somebody else in the same moment; neither is heard on the stream.
+        s.state.conversation = person("Luigi Bianchi");
+        return json({ error: { code: "conflict", message: "assistant mode", details: { reason: "assistant_mode" } } }, 409);
+      },
+    });
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    w.type("Ci sono novità?");
+    await until(() => posts === 2);
+    await tick();
+    expect(w.notices()).toContain(IT.agentJoined.replace("{name}", "Luigi Bianchi"));
+    expect(w.notices()).not.toContain(IT.backToAssistant);
+    expect(s.sent.some((r) => r.path === "/v1/conversations/conv_1/runs")).toBe(false);
+    expect(w.$$(".ga-msg-user").filter((n) => n.textContent!.includes("Ci sono novità?"))).toHaveLength(1);
+  });
 });
 
 describe("what the visitor sees as one step changes in one (1.0.59)", () => {
@@ -3764,8 +3834,8 @@ describe("what the visitor sees as one step changes in one (1.0.59)", () => {
     expect(w.person()!.hidden).toBe(true);
     expect(w.root.activeElement).toBe(w.$(".ga-input"));
     await tick(50);
-    // Heard: who joined, then their words, in one announcement.
-    expect(w.said.filter(Boolean)).toEqual([`${JOINED} Maria Rossi: Buongiorno, sono Maria.`]);
+    // Heard: who joined, then their words, two sentences in one announcement.
+    expect(w.said.filter(Boolean)).toEqual([`${JOINED}. Maria Rossi: Buongiorno, sono Maria.`]);
     s.update({ handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => title(w) === "Assistente del Comune");
     expect(w.$(".ga-avatar circle")?.getAttribute("r")).not.toBe("4");

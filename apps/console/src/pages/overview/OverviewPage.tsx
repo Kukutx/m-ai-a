@@ -305,7 +305,7 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
         <p className="max-w-prose text-foreground">{sentences(lang, period, share, now)}</p>
       </div>
       {waiting ? (
-        <Button asChild>
+        <Button asChild wrap>
           <PageLink pageId="inbox">{t("Go to the requests")}</PageLink>
         </Button>
       ) : null}
@@ -437,7 +437,8 @@ function Trend({ daily, f }: { daily: Overview["daily"]; f: Formats }) {
   return (
     <Card className="h-full">
       <CardHeader>
-        <CardTitle role="heading" aria-level={2}>
+        {/* A word longer than the card (a small phone with a very large text) breaks, instead of leaving it. */}
+        <CardTitle role="heading" aria-level={2} className="min-w-0">
           {t("Conversations per day")}
         </CardTitle>
         {/* Under the name where they have no room side by side. */}

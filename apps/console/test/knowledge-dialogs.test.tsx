@@ -15,6 +15,7 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock("../src/session/api", async (orig) => ({ ...(await orig<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
   useSession: () => ({ state: { status: "signed-in", me: { type: "user" } }, can: () => true }),
+  useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
 const { SourceDialog } = await import("../src/pages/knowledge/SourceDialog");

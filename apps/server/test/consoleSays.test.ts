@@ -46,6 +46,12 @@ describe("an answer in plain words", () => {
     expect(plainAnswer(null, md)).toBe("");
   });
 
+  it("is there with the renderer of the version before too, as an update can serve it", () => {
+    const before = { plainText: md.plainText };
+    expect(plainAnswer("See the **office page** [1].", before)).toBe("See the office page.");
+    expect(plainAnswer(null, before)).toBe("");
+  });
+
   it("has no mark or address left open where the piece was cut", () => {
     expect(plainAnswer("See the **office pa", md)).toBe("See the office pa");
     expect(plainAnswer("See the **office pa…", md)).toBe("See the office pa…");

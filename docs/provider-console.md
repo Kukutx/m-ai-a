@@ -11,7 +11,7 @@ when one of its owners approves a request, and only on an installation where `SU
 It needs the platform API (`PLATFORM_API=on`, or `PLATFORM_ADMIN_TOKEN` set; [operations.md](operations.md#tenants))
 and the new console (`CONSOLE_PREVIEW`, still a preview; [configuration.md](configuration.md)). With
 `CONSOLE_PREVIEW=platform` the new console is the provider's alone: a customer's person who signs in there is sent to
-the classic console, and the support sessions operators open are let in. Operators sign in on
+the classic console, whose sign-in page says where they are and that they sign in there, and the support sessions operators open are let in. Operators sign in on
 the console's usual sign-in page, or on the classic one at `/admin/`, and land on **Customers**, whatever address of the
 new console they opened: the classic console hands the sign-in over by itself. It keeps an operator only on a page of its own that the
 address names, or when the sign-in cannot move yet (single sign-on, a passkey as the only second factor); **Customers** in
@@ -58,7 +58,7 @@ and in the customer's audit log (the deletion itself in the platform log only).
 | Reactivate | Settings, State; the notice under its name | `platform:tenants.write` | Everything works again; the reason is cleared. Refused while a deletion is scheduled. |
 | Schedule deletion | Settings, State | `platform:tenants.delete` | Only for a suspended customer: its exact name typed again, a reason, and the operator's authenticator code. Deleted for good `TENANT_DELETION_DAYS` later (7 at least), by the server's own job, only if it is still suspended and scheduled. Its owners are told by e-mail. |
 | Cancel the deletion | Settings, State; the notice under its name | `platform:tenants.write` | Nothing is deleted; it stays suspended until reactivated. Its owners are told by e-mail. |
-| Daily token ceiling | Usage | `platform:limits.write` | Tokens a day for the whole organisation, every site together, counted as the sites' daily budgets are. Each answer checks it as it starts, so answers already running may go a little past it. Past it, until midnight UTC, its answers are quotes from its sources. None by default: each site keeps its own daily budget. The customer sees it. |
+| Daily token ceiling | Usage | `platform:limits.write` | Tokens a day for the whole organisation, every site together, counted as the sites' daily budgets are. Each answer checks it as it starts, so answers already running may go a little past it. Past it, until midnight UTC, its answers are quotes from its sources. None by default: each site keeps its own daily budget. The customer sees it in **Overview**, and in **Usage** in the new console, with today's use, and is alerted when it is used up or will be before the day ends. |
 | Recovery of access | People | `platform:recovery` | When none of its owners can sign in. With a reason, a ticket and the operator's code, to an owner on record, or to a new address the customer asked for in writing, which a second operator approves (a new address is never started by the shared token or a platform key). The link to set a password goes by e-mail only, after `TENANT_RECOVERY_WAIT_HOURS` (24 at least); the owners are told at once and an owner or admin can cancel it until then, in the classic console's Settings. |
 
 

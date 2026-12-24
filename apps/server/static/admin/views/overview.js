@@ -7,6 +7,7 @@ import { besideTitle, filterField } from "../lib/filters.js";
 import { keepCurrent, livePart } from "../lib/live.js";
 import { pausedUntil } from "../lib/pause.js";
 import { route } from "../lib/nav.js";
+import { withZone } from "../lib/zone.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
@@ -21,8 +22,6 @@ const WHOLE_EVERY = 10 * 60_000;
 
 export async function overview(main) {
   const days = [7, 30, 90].includes(Number(hashParam("days"))) ? Number(hashParam("days")) : 7;
-  // The browser's IANA zone; the server refuses UTC offsets ("+02:00"), so anything else counts as UTC.
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The zone the page counts days in (the last one loaded): the export uses it too.
   let shownZone = "UTC";
   // What the page shows is asked for from here on.
@@ -37,13 +36,9 @@ export async function overview(main) {
       api("GET", `/capacity?days=${days}&tz=${encodeURIComponent(tz)}`).catch((err) => (err.status === 404 ? null : { error: err })),
     ]);
   };
-  // A zone the server does not know (an alias, a newer one): days in UTC, as before.
-  const unknownZone = (err) => err?.status === 400 && (err.details ?? []).some((d) => d.reason === "time_zone");
   // Whether anybody gets alerts waits for this computer, while it registers for them with a new sign-in; the page does not.
   const joining = registering();
-  const [ov, usage, models, cap] = zone && /^[A-Za-z]/.test(zone) && zone !== "UTC"
-    ? await load(zone).catch((err) => (unknownZone(err) ? load("UTC") : Promise.reject(err)))
-    : await load("UTC");
+  const [ov, usage, models, cap] = await withZone(load);
   const exportFrom = { from: ov.current.from, tz: shownZone };
   // A new installation asks its language and the organization's name first, once.
   const first = await firstRunCard();
@@ -161,10 +156,11 @@ export async function overview(main) {
   // (health, usage, what is still to set up) is drawn again now and then, when nobody is at it.
   let drawn = from;
   const drawWhole = () => {
-    // The menu's button one came by keeps the focus, and the page takes it from a phone's menu: nobody is at them.
+    // The menu's button one came by keeps the focus, and the page takes it from a phone's menu: nobody is at them, once that
+    // menu is closed.
     const at = document.activeElement;
-    const rests = at === document.body || (at?.matches("main, .nav [aria-current=page]") && !document.body.classList.contains("nav-open"));
-    const inUse = !rests || main.querySelector("details[open]") || getSelection()?.toString();
+    const rests = at === document.body || at?.matches("main, .nav [aria-current=page]");
+    const inUse = !rests || document.body.classList.contains("nav-open") || main.querySelector("details[open]") || getSelection()?.toString();
     // Not while the server refuses: the page stays as it is.
     if (inUse || pausedUntil() || Date.now() - drawn < WHOLE_EVERY) return;
     drawn = Date.now();
@@ -460,6 +456,20 @@ function alertText(a, days) {
         action: tx("The usual cause is a busy or small model: choose a faster model, or ask whoever runs the server to add capacity."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
+    case "ceiling_used_up":
+      return {
+        title: tx("Your organization used up today's token limit"),
+        meaning: tx("Until {0} the answers of every site are quotes from your knowledge, not written answers.", when(p.resetsAt)),
+        action: tx("Your provider sets this limit: ask for a higher one if this happens often."),
+        link: null,
+      };
+    case "ceiling_runs_out_today":
+      return {
+        title: tx("At this pace, your organization reaches today's token limit at about {0}", clock(p.runsOutAt)),
+        meaning: tx("{0} of {1} tokens used so far today. From then until {2}, answers are quotes only.", num(p.used), num(p.ceiling), when(p.resetsAt)),
+        action: tx("Your provider sets this limit: ask for a higher one, or let your colleagues know that for the rest of the day answers will be quotes only."),
+        link: null,
+      };
     case "budget_used_up":
       return {
         title: tx("\"{0}\" used up today's token budget", p.widget),
@@ -637,6 +647,12 @@ function healthError(err) {
   );
 }
 
+/** The daily limits that are set, one shape for both: the provider's ceiling for the whole organization first, then each widget's budget. */
+const limitsOf = (cap) => [
+  ...(cap.ceiling ? [{ ...cap.ceiling, id: "", name: tx("For the whole organization"), whole: true }] : []),
+  ...cap.budgets.filter((b) => b.budget).map((b) => ({ ...b, id: b.widgetId, name: b.widgetName, limit: b.budget })),
+];
+
 function healthSection(cap, days) {
   const cur = cap.current;
   const stat = (k, v, ...detail) => h("div", { class: "card stat kpi" }, h("div", { class: "k", text: k }), h("div", { class: "v", text: String(v) }), h("div", { class: "figure-more" }, detail.filter(Boolean).map((d) => (d instanceof Node ? d : h("div", { class: "small muted", text: d })))));
@@ -652,15 +668,21 @@ function healthSection(cap, days) {
     most ? KIND[most]() : null,
     others.length ? h("ul", { class: "kinds small muted" }, others.map((k) => h("li", {}, h("span", { text: KIND[k]() }), h("b", { text: share(kinds[k], answered) })))) : null,
   );
-  const byBudget = cap.budgets.filter((b) => b.budget);
-  const top = byBudget[0];
+  // The one closest to its end: a widget's budget, or the ceiling the provider set for them all.
+  const limits = limitsOf(cap);
+  const top = limits.find((b) => b.whole && b.usedUp) ?? limits.reduce((a, b) => (!a || b.usedToday / b.limit > a.usedToday / a.limit ? b : a), null);
   const budgetCard = top
     ? stat(
         tx("Daily token budget"),
-        share(top.usedToday, top.budget),
-        tx("\"{0}\": {1} of {2} tokens today", top.widgetName, num(top.usedToday), num(top.budget)),
+        // Someone limited to some sites is told that the ceiling is used up, not its figures.
+        top.limit === null ? share(1, 1) : share(top.usedToday, top.limit),
+        top.limit === null
+          ? tx("For the whole organization")
+          : top.whole
+            ? tx("Whole organization: {0} of {1} tokens today", num(top.usedToday), num(top.limit))
+            : tx("\"{0}\": {1} of {2} tokens today", top.name, num(top.usedToday), num(top.limit)),
         top.usedUp ? tx("Used up: quotes only until {0}", when(top.resetsAt)) : top.runsOutAt ? tx("Runs out at about {0}", clock(top.runsOutAt)) : tx("Lasts the day at this pace"),
-        tx("Last 7 days: {0} of the budget on average", share(top.averageDaily, top.budget)),
+        top.limit === null ? null : tx("Last 7 days: {0} of the budget on average", share(top.averageDaily, top.limit)),
       )
     : stat(tx("Daily token budget"), "—", tx("No daily limit."));
   const st = cap.storage;
@@ -740,7 +762,8 @@ function healthDetails(cap) {
         ),
       )
     : null;
-  const limited = cap.budgets.filter((b) => b.budget);
+  const limited = limitsOf(cap);
+  const over = !!cap.ceiling?.usedUp;
   const budgets = limited.length
     ? h(
         "table",
@@ -752,11 +775,12 @@ function healthDetails(cap) {
           limited.map((b) =>
             h(
               "tr",
-              { "data-id": b.widgetId },
-              h("td", {}, h("strong", { text: b.widgetName })),
-              h("td", { "data-label": tx("Used today"), text: tx("{0} of {1} ({2})", num(b.usedToday), num(b.budget), share(b.usedToday, b.budget)) }),
-              h("td", { "data-label": tx("At this pace") }, b.usedUp ? h("span", { class: "bad", text: tx("Used up until {0}", when(b.resetsAt)) }) : b.runsOutAt ? tx("Runs out at about {0}", clock(b.runsOutAt)) : tx("Lasts the day")),
-              h("td", { "data-label": tx("Last 7 days, on average"), text: `${num(b.averageDaily)} (${share(b.averageDaily, b.budget)})` }),
+              { "data-id": b.id },
+              h("td", {}, h("strong", { text: b.name })),
+              h("td", { "data-label": tx("Used today"), text: b.limit === null ? "—" : tx("{0} of {1} ({2})", num(b.usedToday), num(b.limit), share(b.usedToday, b.limit)) }),
+              // Past the ceiling, a widget with tokens left answers with quotes too.
+              h("td", { "data-label": tx("At this pace") }, b.usedUp || over ? h("span", { class: "bad", text: b.usedUp ? tx("Used up until {0}", when(b.resetsAt)) : tx("Quotes only until {0}", when(b.resetsAt)) }) : b.runsOutAt ? tx("Runs out at about {0}", clock(b.runsOutAt)) : tx("Lasts the day")),
+              h("td", { "data-label": tx("Last 7 days, on average"), text: b.limit === null ? "—" : `${num(b.averageDaily)} (${share(b.averageDaily, b.limit)})` }),
             ),
           ),
         ),

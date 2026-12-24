@@ -124,7 +124,7 @@ export function SetupCard({ facts }: { facts: SetupFacts | null }) {
         <div className="flex flex-col gap-4">
           {quick && can("config:write") && !support ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <Button asChild>
+              <Button asChild wrap>
                 <PageLink pageId="overview" open="quick-setup">
                   {t("Quick setup")}
                 </PageLink>

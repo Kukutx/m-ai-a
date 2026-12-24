@@ -19,7 +19,7 @@
 - Console on a phone: MCP servers with long names that begin alike are shown with their whole names.
 - Console: Overview's health, usage and first steps are read again every ten minutes also when it was opened from the menu,
   whose button keeps the focus; the figures and the chart already were.
-- Console: signing out in the new console closes the classic console's other tabs at once; it took them up to half a minute.
+- Console: signing out in the new console is heard at once by the classic console's other tabs, which ask to sign in again; it took them up to half a minute.
 - Insights: an answer whose first sentence is an apology that says it («Sorry, I couldn't find the opening hours. You can
   contact …») is a question without an answer too. An apology before the sentence that said it was read over, and with it
   what it said when both were one sentence.
@@ -43,4 +43,4 @@
 - Sul telefono i server MCP mostrano il nome intero, e gli orari con testo grande sono più ordinati.
 - Nelle Analisi anche una risposta come «Mi dispiace, non ho trovato gli orari. Può contattare l'ufficio…» conta tra le domande senza risposta.
 - La Panoramica lasciata aperta aggiorna da sola anche lo stato del servizio, i consumi e i primi passi.
-- Uscendo dalla nuova console si chiudono subito anche le altre schede della console aperte nello stesso browser.
+- Uscendo dalla nuova console, anche le altre schede della console aperte nello stesso browser chiedono subito di accedere di nuovo.

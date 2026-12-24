@@ -17,6 +17,7 @@ const can = vi.hoisted(() => vi.fn((_perm: string) => true));
 vi.mock("../src/session/api", async (orig) => ({ ...(await orig<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
   useSession: () => ({ state: { status: "signed-in", me: { type: "user" } }, can }),
+  useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
 const { VerifyAnswerDialog } = await import("../src/pages/knowledge/answers/VerifyAnswerDialog");

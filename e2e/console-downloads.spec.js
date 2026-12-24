@@ -76,11 +76,15 @@ test("a visitor's image shows and its PDF downloads, and the conversations expor
   await transcript.getByRole("button", { name: "Close" }).first().click();
 
   // The export: one JSON object per line, this conversation among them, under the same header.
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "Export the last 30 days" });
+  await expect(menu).toContainText("Export the last 30 days:");
+  // On a computer each format has its line whole.
+  expect(await menu.getByRole("menuitem").evaluateAll((all) => all.map((el) => (el.clientHeight - parseFloat(getComputedStyle(el).paddingTop) * 2) / parseFloat(getComputedStyle(el).lineHeight)).filter((lines) => lines >= 2))).toEqual([]);
   const [ndjson, exported] = await Promise.all([
     page.waitForEvent("download"),
     page.waitForResponse((r) => r.url().includes("/v1/admin/conversations/export")),
-    // 1.0.51: the formats in a group named "Export the last 30 days:".
-    page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "NDJSON", exact: true }).click(),
+    menu.getByRole("menuitem", { name: /^NDJSON/ }).click(),
   ]);
   expect(exported.headers()["content-security-policy"]).toBe(SANDBOX);
   expect(ndjson.suggestedFilename()).toBe("conversations.ndjson");
@@ -95,11 +99,12 @@ for (const timezoneId of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
     test("gets the conversations as a spreadsheet named after their own day", async ({ page }) => {
       await signIn(page);
       await page.locator('.nav [data-view="conversations"]').click();
+      await page.getByRole("button", { name: "Export", exact: true }).click();
       const day = () => new Intl.DateTimeFormat("en-CA", { timeZone: timezoneId, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
       const before = day();
       const [file] = await Promise.all([
         page.waitForEvent("download"),
-        page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "CSV" }).click(),
+        page.getByRole("menuitem", { name: "CSV" }).click(),
       ]);
       expect([before, day()].map((d) => `conversations-${d}.csv`)).toContain(file.suggestedFilename());
     });

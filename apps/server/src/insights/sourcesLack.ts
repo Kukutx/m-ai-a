@@ -425,7 +425,8 @@ const READ = 600;
 /**
  * The first sentence that says something, and the one after it: after a title line, a greeting or an apology that says no
  * more than that («Mi dispiace per il disagio.», not «Mi dispiace, non ho trovato gli orari.»), and the question said again
- * («The fee? …»).
+ * («The fee? …»). A figure with its citation after such an apology is mostly another one (the office's hours, its address),
+ * so it says nothing: a question listed too many is seen there, one left out is not.
  */
 function openingOf(text: string, language: string): [opening: string, next: string] {
   const lines = text.normalize("NFC").replace(MARKER, "¤").replace(/[’ʼ]/g, "'").replace(QUOTED, "…").split(/\n+/).map((l) => l.trim()).filter(Boolean);

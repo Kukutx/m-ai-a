@@ -139,12 +139,16 @@ export function mountSide() {
     if (!rail) for (const el of menu.querySelectorAll(".who[data-tip],.help-entry>[data-tip]:not(.side-fold)")) (el.title = el.dataset.tip), delete el.dataset.tip;
   };
 
-  /** The menu's foot: the room over «Help», the height of its line, what is between it and the account's card, the card's height. */
+  /**
+   * The menu's foot: the room over «Help», the height of its line, what is between it and the account's card, the card's
+   * height. `lead`: the room of what stands over «Help» in its own entry, which goes at once (a newer version's row).
+   */
   const parts = () => {
     const all = [menu.querySelector(".side-foot"), button.parentElement, menu.querySelector(".account>.who")];
     if (!all.every(Boolean)) return null;
     const [foot, line, card] = all.map((el) => el.getBoundingClientRect());
-    return { help: all[1], card: all[2], over: line.top - foot.top, line: line.height, gap: card.top - line.bottom, tall: card.height };
+    const lead = all[1].querySelector(".help-open").getBoundingClientRect().top - line.top;
+    return { help: all[1], card: all[2], over: line.top - foot.top, lead, line: line.height - lead, gap: card.top - line.bottom, tall: card.height };
   };
   /** The foot's own, on the way to the form it has now. */
   let moves = [];
@@ -164,8 +168,9 @@ export function mountSide() {
     const { over } = atEnd(menu, parts);
     const base = parseFloat(getComputedStyle(now.help).marginBlockEnd);
     const under = was.line + was.gap - now.line - now.gap;
-    if (under || over !== was.over)
-      moves.push(now.help.animate([{ marginBlock: `${was.over}px ${base + under}px` }, { marginBlock: `${over}px ${base}px` }], MOVE));
+    const from = was.over + was.lead - now.lead;
+    if (under || over !== from)
+      moves.push(now.help.animate([{ marginBlock: `${from}px ${base + under}px` }, { marginBlock: `${over}px ${base}px` }], MOVE));
     // (Cut where the card is: on the way its words are taller than it.)
     if (was.tall !== now.tall) moves.push(now.card.animate([was, now].map(({ tall }) => ({ height: `${tall}px`, clipPath: "inset(-2px -8px)" })), MOVE));
     // The card is still over the button's own line.

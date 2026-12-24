@@ -144,6 +144,20 @@ export function alertText(w: Words, f: Formats, a: CapacityAlert, days: number):
         action: t("The usual cause is a busy or small model: choose a faster model, or ask whoever runs the server to add capacity."),
         link: MODELS,
       };
+    case "ceiling_used_up":
+      return {
+        title: t("Your organization used up today's token limit"),
+        meaning: t("Until {0} the answers of every site are quotes from your knowledge, not written answers.", f.when(s(p.resetsAt))),
+        action: t("Your provider sets this limit: ask for a higher one if this happens often."),
+        link: null,
+      };
+    case "ceiling_runs_out_today":
+      return {
+        title: t("At this pace, your organization reaches today's token limit at about {0}", f.clock(s(p.runsOutAt))),
+        meaning: t("{0} of {1} tokens used so far today. From then until {2}, answers are quotes only.", f.num(n(p.used)), f.num(n(p.ceiling)), f.when(s(p.resetsAt))),
+        action: t("Your provider sets this limit: ask for a higher one, or let your colleagues know that for the rest of the day answers will be quotes only."),
+        link: null,
+      };
     case "budget_used_up":
       return {
         title: t("\"{0}\" used up today's token budget", p.widget),

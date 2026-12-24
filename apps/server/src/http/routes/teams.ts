@@ -8,7 +8,7 @@ import { z } from "zod";
 import { MAX_TEAMS, Team, TeamInput, TeamList, TeamOrder, TeamSettingsInput } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { detachTeam, REPLY_ROLES } from "../../db/store.js";
+import { detachTeam, REPLY_ROLES, retryDeletion } from "../../db/store.js";
 import { topicWords } from "../../inbox/teamFit.js";
 import { getTeam, listTeams, teamRequests, teamSettings, teamsNow, toTeam, type TeamRow } from "../../inbox/teams.js";
 import { badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
@@ -151,11 +151,15 @@ export function teamRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c) => {
       const id = param(c, "id");
-      await sql.begin(async (tx) => {
+      const remove = () => sql.begin(async (tx) => {
+        // Its requests before the group, as whoever asks for a person does: the other way round each could wait for the other.
+        await tx`SELECT count(*) FROM (SELECT 1 FROM conversations WHERE tenant_id = ${tid(c)} AND team_id = ${id} ORDER BY id FOR NO KEY UPDATE) held`;
         const [gone] = await tx<{ name: string }[]>`DELETE FROM teams WHERE tenant_id = ${tid(c)} AND id = ${id} RETURNING name`;
         if (!gone) throw notFound("team");
         await detachTeam(tx, tid(c), id, { by: actorName(c), note: `Removed with the deleted group "${gone.name}"` });
       });
+      // Again when one that came to the group in that moment still stops it.
+      await retryDeletion(sql, remove);
       return c.body(null, 204);
     });
 

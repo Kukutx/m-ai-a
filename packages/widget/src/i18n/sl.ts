@@ -45,6 +45,7 @@ export default {
   thinking: "Pripravljam odgovor …",
   searching: "Iščem po virih …",
   noConversations: "Še nimate pogovorov.",
+  olderConversations: "Prikaži starejše pogovore",
   deleteConversation: "Izbriši pogovor",
   errorGeneric: "Prišlo je do napake.",
   errorTryAgain: "Prišlo je do napake. Poskusite znova.",

@@ -204,7 +204,8 @@ a certificate from your organization's own authority: run the check with
   `max_connections`. A pooler such as PgBouncer must run in **session** mode:
   transaction mode breaks `LISTEN` (streams on other instances would stop
   receiving events) and the session locks taken while the vector index is
-  built and while a maintenance task runs. The server sends its statement
+  built, while a maintenance task runs and while a channel's address is set at
+  its provider. The server sends its statement
   limit (`DATABASE_STATEMENT_TIMEOUT_MS`) as `statement_timeout` when a
   connection opens; PgBouncer refuses a parameter it does not know (the server
   then stops at start and says so), so list it in `ignore_startup_parameters`,
@@ -425,12 +426,14 @@ now; `warning`: it needs attention soon), `params` for the message and the
 
 | Code | When | Params |
 | --- | --- | --- |
+| `ceiling_used_up` (critical) | The organization used up the daily ceiling the provider set (1.0.59): quotes only on every site until midnight UTC | `ceiling`, `used` (both null for a person limited to some sites), `resetsAt` |
 | `budget_used_up` (critical) | A widget used up today's budget: quotes only until midnight UTC | `widget`, `budget`, `used`, `resetsAt` |
 | `storage_high` (critical when full) | Attachments reached `CAPACITY_ALERT_STORAGE_PERCENT` of the cap | `percent`, `used`, `cap` |
 | `model_fallbacks` | `CAPACITY_ALERT_FALLBACK_PERCENT` of answers needed a backup; often a key, credit or quota problem of the main model | `percent`, `count`, `total`, `deployment` (the one that failed most), `cause` (`key`, `credit`, `rate_limit`, `not_found`, `timeout`, `server`, `other`) |
 | `search_keyword_only` | In the last hour the knowledge search could not use the embeddings model (down, or too slow) and used keyword matches only, so answers may miss passages worded differently. Counted by each server process since it started; target: the embeddings model | `failures` (in the last hour), `lastAt` |
 | `vector_index_invalid` | A build of the vector index failed (interrupted, or out of memory or disk) and left it invalid, or a dimension of the passages has no index at all, so search by meaning runs without it, more slowly as the knowledge grows. Every start of the server builds it again (in the background); if the alert stays, the server's log says why the build fails. Only for the dimensions of the tenant's passages (read from them at most every 5 minutes per server, so a new model's dimension can take that long to show); an index being built is not counted, nor a missing one with pgvector before 0.5 (no HNSW) | `count`, `indexes` (their names) |
 | `failed_answers` | `CAPACITY_ALERT_FAILED_PERCENT` of answers failed | `percent`, `count`, `total`, `previousPercent` |
+| `ceiling_runs_out_today` | At today's pace the organization reaches that ceiling before midnight UTC (1.0.59); not told to a person limited to some sites | `ceiling`, `used`, `runsOutAt`, `resetsAt` |
 | `budget_runs_out_today` | At today's pace a widget's budget runs out before midnight UTC | `widget`, `budget`, `used`, `runsOutAt`, `resetsAt` |
 | `source_sync_failed` | A knowledge source's last sync failed | `source`, `error`, `documents` (what the source still holds: 0 when nothing was ever read, so answers have nothing from it) |
 | `source_sync_partial` | A knowledge source's last sync read it only in part, so it removed nothing but the pages it found gone (1.0.45): one alert per reason, while the source keeps the address and page limit it was read with | `source`, `type` (the source's), `reason` (`page_limit`: it stopped at **Max pages** with more pages found or listed, or an API source at **Max items**; `sitemap_files`: a sitemap index lists more files than a sync reads; `sitemap_unread`: a sitemap a website lists in its robots.txt could not be read; `pages_unread`: pages of a website could not be read (or, read before, now ask for a sign-in), so the pages only they link to were not reached; `start_unread`: a website's start page could not be read; `pages_cut` (1.0.47): pages larger than 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags were read only up to there; with `linked`, how many of them are website pages whose links are followed, so it removed nothing, otherwise it removed what was gone as usual), `limit` (`page_limit`, `sitemap_files`), `url` (`sitemap_unread`, `start_unread`; `pages_cut`: the first page read in part), `count` (`pages_unread`, `pages_cut`), `linked` (`pages_cut`), `goneRemoved` (the documents of pages found gone that the read removed, when it did) |
@@ -557,13 +560,18 @@ makes (`dist/admin/`): a file changed by hand in `static/admin/` has no effect
 until the server is built again, or runs with `CONSOLE_BUNDLE=false`
 ([configuration](configuration.md)). Look for such changes before upgrading.
 
-All pending migrations run in one transaction, and every table lock they take
-is held until the last one commits. A migration that alters a busy table (or
-builds an index on a large one) makes old instances wait on that table for the
-whole batch. The changelog says when a release does this (1.0.41: migrations
-022 to 026; 1.0.42: 029, an index on `conversations`); then create its
-indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
-maintenance window.
+Each pending migration runs in a transaction of its own, and the table locks it
+takes are held until it commits (up to 1.0.58 all pending ones shared one
+transaction, and the locks of the first lasted until the last). A migration that
+alters a busy table (or builds an index on a large one) makes old instances wait
+on that table meanwhile. The changelog says when a release does this (1.0.41:
+migrations 022 to 026; 1.0.42: 029, an index on `conversations`); then create
+its indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
+maintenance window. When a migration fails, the ones before it stay, the old
+instances go on, and the next start goes on from the one that failed; the error at
+start-up names it. Until then it is as after an upgrade gone back from: what a
+migration copied when it ran is not copied again. A new, empty database gets all
+of them in one transaction.
 
 Rolling back the image is safe after an additive migration; the database is
 not rolled back. Going back below 1.0.45 needs one step first: ten minutes after it starts,

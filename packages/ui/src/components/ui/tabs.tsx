@@ -29,7 +29,9 @@ function showChosen(list: HTMLElement, behavior: ScrollBehavior) {
   const back = it.left - row.left - room
   const on = it.right - row.right + room
   const by = back < 0 ? back : on > 0 ? Math.min(on, back) : 0
-  if (by) list.scrollBy({ left: by, behavior })
+  // Also when it is in sight: a row still on its way elsewhere (an arrow pressed just before) stops here, or it would take the
+  // tab out of sight again.
+  list.scrollTo({ left: list.scrollLeft + by, behavior: by ? behavior : "instant" })
 }
 
 /**
@@ -42,9 +44,17 @@ const rename = (list: HTMLElement) => {
   list.dataset.scrollRestorationId = `tabs-${++names}`
 }
 
-/** Which ends of a row of tabs hide more of it, kept up to date; the chosen tab is in sight from the start. */
+/** After how many frames without a move a row counts as standing still. */
+const STILL_FRAMES = 10
+
+/**
+ * Which ends of a row of tabs hide more of it, kept up to date; the chosen tab is in sight from the start. `leave`: the
+ * person moves the row, so it is no longer brought back to the tab just chosen.
+ */
 function useEnds(ref: React.RefObject<HTMLElement | null>) {
   const [ends, setEnds] = React.useState({ before: false, after: false })
+  const nextLook = React.useRef(0)
+  const leave = React.useCallback(() => cancelAnimationFrame(nextLook.current), [])
   React.useLayoutEffect(() => {
     const list = ref.current
     if (!list) return
@@ -58,9 +68,32 @@ function useEnds(ref: React.RefObject<HTMLElement | null>) {
       showChosen(list, "instant")
       mark()
     }
+    // The browser slides the row by itself, ahead of the place read here: on a slow device, one stopped on its way stands
+    // further than that, with the chosen tab cut. So it is looked at again once it stands still, until that moves it no more.
+    const settle = () => {
+      leave()
+      let was = NaN
+      let still = 0
+      let rest = NaN
+      const look = () => {
+        const at = list.scrollLeft
+        still = at === was ? still + 1 : 0
+        was = at
+        if (still >= STILL_FRAMES) {
+          if (at === rest) return
+          rest = at
+          still = 0
+          showChosen(list, "auto")
+        }
+        nextLook.current = requestAnimationFrame(look)
+      }
+      nextLook.current = requestAnimationFrame(look)
+    }
     rename(list)
     place()
     list.addEventListener("scroll", mark, { passive: true })
+    list.addEventListener("pointerdown", leave, { passive: true })
+    list.addEventListener("wheel", leave, { passive: true })
     // Another width: of the page, or of the words when their font has come.
     const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place)
     sized?.observe(list)
@@ -73,15 +106,19 @@ function useEnds(ref: React.RefObject<HTMLElement | null>) {
             rename(list)
             showChosen(list, "auto")
             mark()
+            settle()
           })
     changed?.observe(list, { childList: true, subtree: true, attributeFilter: ["data-state"] })
     return () => {
+      leave()
       list.removeEventListener("scroll", mark)
+      list.removeEventListener("pointerdown", leave)
+      list.removeEventListener("wheel", leave)
       sized?.disconnect()
       changed?.disconnect()
     }
-  }, [ref])
-  return ends
+  }, [ref, leave])
+  return { ...ends, leave }
 }
 
 /**
@@ -107,10 +144,11 @@ function TabsMore({ side, onPress }: { side: "start" | "end"; onPress: () => voi
 
 function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
   const list = React.useRef<HTMLDivElement>(null)
-  const { before, after } = useEnds(list)
+  const { before, after, leave } = useEnds(list)
   // As far as what is in sight between the two arrows.
   const go = (way: 1 | -1) => {
     const row = list.current
+    leave()
     if (row) row.scrollBy({ left: way * (row.clientWidth - 2 * endRoom(row)) })
   }
   return (

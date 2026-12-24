@@ -221,6 +221,9 @@ html:has(.signin-page) body[data-scroll-locked] {
 .signin-page :is(p, [data-slot="field-error"]) {
   text-wrap: pretty;
 }
+.signin-page [data-slot="alert"] {
+  text-wrap: balance;
+}
 .signin-sub {
   font-size: 0.9375rem;
   line-height: 1.5;

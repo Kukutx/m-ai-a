@@ -214,7 +214,7 @@ for (const frame of [false, true]) {
   });
 }
 
-test("in the installation's frame, under the line about a newer console, the Inbox still fits the window and stays in it", async ({ page, request }) => {
+test("in the installation's frame, with a newer console offered in the menu, the Inbox still fits the window and stays in it", async ({ page, request }) => {
   await api(request)("PATCH", "/settings/console-frame", FRAME);
   await page.clock.install();
   let version = null;
@@ -230,11 +230,12 @@ test("in the installation's frame, under the line about a newer console, the Inb
   await expect(page.locator(".cf-version")).toBeVisible();
   version = "999.0.0";
   await page.clock.fastForward("05:00");
-  await expect(page.locator("main .update-slot .update")).toBeVisible();
+  // (A row of the menu, or its icon where the menu has no room for one.)
+  await expect(page.locator(".help-entry :is(.update-now,.update-open):visible")).toHaveCount(1);
   const under = () => shown.locator(".ib").evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom));
   await expect.poll(under, "the space under the Inbox").toBeGreaterThan(8);
   expect(await under(), "the space under the Inbox").toBeLessThan(24);
-  await expectPageStays(page, shown, { inSight: [".ib-input", '.ib-tools [type="submit"]'], list: ".ib-list", label: "with the line" });
+  await expectPageStays(page, shown, { inSight: [".ib-input", '.ib-tools [type="submit"]'], list: ".ib-list", label: "with the offer" });
 });
 
 test("the channel chosen stays in the column, marked, also when nothing waits there and the window is low", async ({ page }) => {

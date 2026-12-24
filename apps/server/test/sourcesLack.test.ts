@@ -42,9 +42,13 @@ const LACKING: Record<string, readonly string[]> = {
     // An apology that says it, and then whom to ask with a citation.
     "Mi dispiace, non ho trovato gli orari della piscina. Può contattare l'ufficio sport [1].",
     "Purtroppo le fonti non indicano il costo. L'ufficio risponde il lunedì [1].",
+    "Mi dispiace, non ho trovato gli orari della piscina. Può chiamare lo 0555 0101 [1].",
+    // …or with another figure than the one asked for.
+    "Mi dispiace, non ho trovato il costo del certificato. L'ufficio anagrafe è aperto dalle 9 alle 12 [1].",
   ],
   en: [
     "I couldn't find the opening hours of the registry office in the sources. The page [1] gives its address.",
+    "Sorry, I couldn't find the price. The office is open Monday to Friday, 9-12 [1].",
     "The sources don't say when the results come out [1].",
     "There is no information about the fee in the pages I have [1].",
     "The page [1] describes the service but does not mention the cost.",

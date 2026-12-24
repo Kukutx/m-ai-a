@@ -920,6 +920,50 @@ test.describe("a customer's tabs on a phone, text at 125 %", () => {
     }
     expect(await scrolled()).toBe(from);
 
+    // A tab chosen while the row is still on its way elsewhere: the row does not go on, and take it out of sight. `busy`:
+    // on a slow device the browser slides the row further while the page is still at work, before it can stop it.
+    for (const busy of [0, 150]) {
+      await more("end").evaluate(async (arrow, busy) => {
+        const list = document.querySelector('main [data-slot="tabs-list"]');
+        const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+        if (busy)
+          list.scrollTo = (to) => {
+            delete list.scrollTo;
+            for (const from = performance.now(); performance.now() - from < busy; );
+            list.scrollTo(to);
+          };
+        arrow.click();
+        for (let n = 0; n < 120 && list.scrollLeft < 2; n++) await frame();
+        [...list.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "Persone").focus({ preventScroll: true });
+        // Until it stands still.
+        for (let still = 0, was = -1; still < 10; was = list.scrollLeft, await frame()) still = list.scrollLeft === was ? still + 1 : 0;
+      }, busy);
+      await expect.poll(() => tabRow(page), `chosen on the way, the page at work for ${busy} ms`).toMatchObject({ chosen: "Persone", inSight: true });
+      await page.keyboard.press("Home");
+      await expect.poll(() => tabRow(page)).toMatchObject({ chosen: "Panoramica", inSight: true });
+    }
+
+    // Moved by the person right after a choice, the row stays where they take it: with the arrow, a finger or a wheel.
+    for (const by of ["arrow", "pointerdown", "wheel"]) {
+      await more("end").evaluate(async (arrow, by) => {
+        const list = document.querySelector('main [data-slot="tabs-list"]');
+        const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+        const tab = [...list.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "Persone");
+        tab.focus({ preventScroll: true });
+        for (let n = 0; n < 120 && tab.dataset.state !== "active"; n++) await frame();
+        await frame();
+        if (by === "arrow") arrow.click();
+        else {
+          list.dispatchEvent(new Event(by, { bubbles: true }));
+          list.scrollTo({ left: list.scrollWidth, behavior: "instant" });
+        }
+        for (let n = 0; n < 60; n++) await frame();
+      }, by);
+      expect(await tabRow(page), by).toMatchObject({ chosen: "Persone", inSight: false });
+      await page.keyboard.press("Home");
+      await expect.poll(() => tabRow(page)).toMatchObject({ chosen: "Panoramica", inSight: true });
+    }
+
     // For who does not see it, seven tabs and no arrow.
     await expect(row.getByRole("tab")).toHaveCount(7);
     await expect(row.getByRole("button")).toHaveCount(0);
