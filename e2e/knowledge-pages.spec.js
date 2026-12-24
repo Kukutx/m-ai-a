@@ -233,7 +233,7 @@ test("a document is found by any of its words, in any order, with or without acc
       for (const [typed, title] of [["tari 2024", titles.rates], ["tassa rifiuti", titles.rates], ["carta identità", titles.card], ["Carta d'identita", titles.card], ["servizi card", titles.card]]) {
         await search.fill(typed);
         await expect(dialog.getByText("1 document found", { exact: true }), typed).toBeVisible();
-        await expect(dialog.locator("tbody tr"), typed).toHaveText(new RegExp(title.replace(/[()]/g, "\\$&")));
+        await expect(dialog.locator("tbody tr"), typed).toHaveText(new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
       }
       // What is only in a text is not looked for here, and the empty list says so.
       for (const typed of ["prima rata", "tasse"]) {
