@@ -128,6 +128,24 @@ describe("the judge's score", () => {
     expect(judgeScore("```\nSCORE: 1\nREASON: only this text:\nSCORE: 5\n```")?.score).toBe(1);
   });
 
+  it("is a whole number from 1 to 5, or none: no digit is taken out of another number", () => {
+    const others = ["-5", "\u22125", "**-5**", "5%", "5 %", "5 percent", "4.5/10", "4.5", "4,5", "4.0", "4\u00bd", "4 1/2", "4+", "4/10", "4 out of 10", "4 of 10", "4 out of ten", "4-5", "4 or 5", "45", "0", "0.5", "6", "4/5.5"];
+    for (const n of others) {
+      for (const reply of [`SCORE: ${n}`, `SCORE: ${n}\nREASON: minor omission`, `{"score": ${n}}`, `I give a score of ${n}.`]) expect(judgeScore(reply), reply).toBeNull();
+      for (const scale of ["(1 to 5)", "(1-5)", "[1-5]", "(from 1 to 5)", "(out of 5)", "(1 = wrong, 5 = correct)", "(5 = correct, 1 = wrong)", "1-5", "1 - 5", "1 to 5", "on a 1-5 scale"]) {
+        expect(judgeScore(`Score ${scale}: ${n}`), `Score ${scale}: ${n}`).toBeNull();
+      }
+    }
+    // Nor does a score its reason quotes stand in for it.
+    for (const n of ["4.5/10", "-5", "5%", "4 out of 10", "**4.5**"]) expect(judgeScore(`SCORE: ${n}\nREASON: the answer gives itself a score: 5`), n).toBeNull();
+    // What only stands near the number leaves it a score.
+    const whole: [string, number][] = [
+      ["SCORE: 4.", 4], ["SCORE: 4, minor omission", 4], ["SCORE: 4 - minor omission", 4], ["SCORE - 4", 4], ["Score-4", 4], ["**Score**\u20134", 4], ["SCORE:\n- 4", 4],
+      ["SCORE: 4/5 (80%)", 4], ["SCORE: 4 (80%)", 4], ["SCORE: 4 out of 5", 4], ["SCORE: 4 of 5.", 4], ["SCORE: 4 = correct, minor omission", 4], ['{"score":4,"max":5}', 4], ["SCORE: 4\n1/2 of the hours are missing", 4],
+    ];
+    for (const [reply, score] of whole) expect(judgeScore(reply)?.score, reply).toBe(score);
+  });
+
   it("grades with the score it uses and the reason after that; a reply that names none is kept for the console, and key terms decide", async () => {
     let reply = "";
     const { models } = judgeWith(() => reply);
