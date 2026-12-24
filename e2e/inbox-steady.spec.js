@@ -366,12 +366,14 @@ test("taking a request over keeps the header's height, two rows of buttons at mo
         const what = `${lang}, ${width} px`;
         const before = await read(shown, names);
         await shown.locator(".ib-head").getByRole("button", { name: names[0] }).click();
-        await expect(shown.locator(".ib-head").getByRole("button", { name: names[3] }), what).toBeVisible();
+        const phone = width <= 900;
+        if (phone) await expect(shown.locator(".ib-head-top .ib-main"), what).toHaveText(names[2]);
+        else await expect(shown.locator(".ib-head").getByRole("button", { name: names[3] }), what).toBeVisible();
         const after = await read(shown, names);
-        expect(before.rows, what).toBeLessThanOrEqual(2);
-        for (const button of ["transfer", "resolve"]) expect(before[button], `${what}: ${button}`).toBeTruthy();
-        // On a phone the next step stands beside the title: Resolve comes there, the other button keeps its place.
-        if (width <= 900) before.resolve = after.resolve;
+        expect(before.rows, what).toBeLessThanOrEqual(phone ? 1 : 2);
+        for (const button of phone ? ["transfer"] : ["transfer", "resolve"]) expect(before[button], `${what}: ${button}`).toBeTruthy();
+        // On a phone the next step comes first: Resolve comes there, the other button keeps its place.
+        if (phone) before.resolve = after.resolve;
         expect(after, what).toEqual(before);
       }
     }

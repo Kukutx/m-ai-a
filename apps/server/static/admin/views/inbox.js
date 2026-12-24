@@ -4,7 +4,7 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, numberText, plural, tx } from "../lib/i18n.js";
-import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, placeMenu, present, safely, showError, sign, whenShown } from "../lib/ui.js";
+import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, placeMenu, present, rowMenu, safely, showError, sign, whenShown } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { draftOf, dropDraft, keepDraft } from "../lib/drafts.js";
 import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
@@ -2590,15 +2590,23 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const moves = canReply && openRequest && (me?.teams?.count || me?.colleagues) ? [transferButton()] : [];
   const taking = !canReply ? null : human ? handBackButton() : takeButton();
   const closing = canReply && (human || !state?.handoffResolvedAt) ? resolveButton() : null;
-  // One order before and after taking over: Take over or Hand back, Transfer, Resolve. On a phone the next step stands
-  // beside the title (Take over, then Resolve), and Transfer comes first under it, so it keeps its place there too.
+  // One order before and after taking over: Take over or Hand back, Transfer, Resolve. On a phone the next step comes first
+  // (Take over, then Resolve), as wide as either, and Transfer after it, so it keeps its place there too.
   const allButtons = present([taking, ...moves, closing]);
   const mainButton = human ? closing : taking;
   const others = present([...moves, human ? taking : closing]);
   const buttons = canReply ? h("div", { class: "ib-buttons" }, ...allButtons) : null;
   // While one's own action is on its way the others would do nothing: off until the page shows what it changed.
   own.tell = () => {
-    for (const b of allButtons) if (!b.hasAttribute("aria-busy")) b.disabled = own.acts > 0 || own.changed;
+    const off = own.acts > 0 || own.changed;
+    for (const b of allButtons) if (!b.hasAttribute("aria-busy")) b.disabled = off;
+    // «⋯» shows what goes on with an action that it holds.
+    const dots = more?.querySelector(".row-more");
+    if (!dots) return;
+    const its = off && others.some((b) => b.hidden && b.hasAttribute("aria-busy"));
+    dots.disabled = off && !its;
+    if (its) dots.setAttribute("aria-busy", "true");
+    else dots.removeAttribute("aria-busy");
   };
   // Somebody else changed it meanwhile, and what is being written here keeps the page as it is (checkOnce): the header says
   // how it is now, and taking it over is no longer what one is asked to do.
@@ -2608,18 +2616,21 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     taking?.classList.toggle("ib-taken", latest.mode === "human" && !isMine(latest));
   };
   mainButton?.classList.add("ib-main");
+  if (others.length) mainButton.dataset.next = human ? tx("Take over") : tx("Resolve");
+  /** On a phone: «⋯» at the row's end, with the actions that the row has no room for (fitHead). */
+  let more = null;
   // Under the buttons, who the person will meet before taking over: the name of My account, changed in a dialog
   // without leaving («· Change» never apart from the name).
   // It stays once the request is one's own: the header keeps its height.
   const meets = me?.type === "user" && (!human || (!!me.id && state?.assignee?.id === me.id));
   const actionsBox = canReply ? h("div", { class: "ib-actions" }, buttons, meets ? nameLine() : null) : null;
-  // On a phone: the other buttons and the name, under the row that stays in sight (placeHead).
+  // On a phone: the name, under the row that stays in sight (placeHead).
   const rest = h("div", { class: "ib-head-rest" });
   const header = h(
     "div",
     { class: "ib-head" },
-    // On a phone a row that stays under the bar while the conversation scrolls (inbox.css): the way back, the title on
-    // one line and the main action. The way back as its arrow alone where the title would have too little room.
+    // On a phone a row that stays under the bar while the conversation scrolls (inbox.css): the way back, the title and
+    // the actions. The way back as its arrow alone where the title would have too little room.
     h(
       "div",
       { class: "ib-head-top" },
@@ -2634,20 +2645,66 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // Who may not reply still sees whether a reply would reach the person.
     provider && !canReply ? bar : null,
   );
-  // A phone keeps only the main action beside the title; the others and the name go under it, with the lines that
-  // scroll. A wider screen has them all beside the title, as before. Placed again when the width crosses 900 px.
+  // On a phone the actions stay in sight, the main one first; the name goes under them, with the lines that scroll. A wider
+  // screen has them all beside the title, in their own order. Placed again when the width crosses 900 px.
   const narrow = matchMedia("(max-width:900px)");
   let placed = null;
+  /**
+   * On a phone: the actions after the main one as far as its line has room for them, in their order, the rest behind «⋯» at
+   * the row's end, so that none is out of sight with the messages that scroll. Never a line more than the main one takes.
+   */
+  let fitted = null;
+  const fitHead = (again = false) => {
+    const row = header.firstElementChild;
+    const { width, right } = row.getBoundingClientRect();
+    if (!placed || !others.length || !width || (width === fitted && !again)) return;
+    fitted = width;
+    const had = document.activeElement;
+    const inMenu = !!more?.contains(had);
+    const size = (el) => el.getBoundingClientRect().width;
+    // A press on one of the menu closes it: a second press there is not one on what was under it.
+    const dotsFor = (list) => {
+      const box = rowMenu(tx("More actions for {0}", titleText(state)), list.map((b) => ({ label: b.getAttribute("aria-label") ?? b.textContent, run: () => b.click() })));
+      box.addEventListener("click", (e) => holdPlace(e.target.closest("[role=menuitem]"), id)(PRESS_AGAIN_MS), true);
+      return box;
+    };
+    more?.remove();
+    for (const b of others) b.hidden = false;
+    more = dotsFor(others);
+    actionsBox.after(more);
+    const css = getComputedStyle(row);
+    const gap = parseFloat(getComputedStyle(buttons).columnGap) || 0;
+    const between = parseFloat(css.columnGap) || 0;
+    // A line of their own under the title, which has «⋯» beside it; else what a title of twelve letters leaves them all.
+    const under = css.flexWrap === "wrap";
+    const from = under ? buttons.getBoundingClientRect().left : heading.getBoundingClientRect().left + 12 * parseFloat(getComputedStyle(heading).fontSize) + between;
+    const room = right - (parseFloat(css.paddingRight) || 0) - from + 0.5;
+    const [first, dots, ...rest] = [mainButton, more, ...others].map(size);
+    const takes = (n) => first + rest.slice(0, n).reduce((all, w) => all + gap + w, 0) + (!under && n < rest.length ? between + dots : 0);
+    let n = rest.length;
+    while (n > 0 && takes(n) > room) n--;
+    others.forEach((b, i) => (b.hidden = i >= n));
+    more.remove();
+    more = n < others.length ? dotsFor(others.slice(n)) : null;
+    if (more) actionsBox.after(more);
+    own.tell();
+    // The focus was on one that has gone behind «⋯», or on «⋯» itself.
+    if (inMenu || (others.includes(had) && had.hidden)) (more?.querySelector("button") ?? mainButton).focus({ preventScroll: true });
+  };
   const placeHead = () => {
     const phone = narrow.matches;
     if (!buttons || phone === placed) return;
     placed = phone;
+    fitted = null;
     const had = document.activeElement;
     const name = header.querySelector(".ib-as");
     if (phone) {
-      buttons.replaceChildren(mainButton);
-      rest.replaceChildren(...present(others.length ? h("div", { class: "ib-buttons" }, ...others) : null, name));
+      buttons.replaceChildren(mainButton, ...others);
+      rest.replaceChildren(...present(name));
     } else {
+      more?.remove();
+      more = null;
+      for (const b of others) b.hidden = false;
       buttons.replaceChildren(...allButtons);
       if (name) actionsBox.append(name);
       rest.replaceChildren();
@@ -2656,6 +2713,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (had && had !== document.activeElement && header.contains(had)) had.focus({ preventScroll: true });
   };
   placeHead();
+  // Measured in the letters of the page's own font.
+  document.fonts?.ready.then(() => header.isConnected && fitHead(true));
   /** On a phone the row that stays in sight is parted by a line from what has gone under it, and from nothing before that. */
   const partHead = () => header.classList.toggle("parted", header.firstElementChild.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop > 0.5);
   const input = h("textarea", { class: "ib-input", placeholder: !human ? (state?.handoffResolvedAt ? tx("Replying reopens the request…") : tx("Replying takes the conversation over from the assistant…")) : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Write a reply…  Type / for quick replies"), rows: matchMedia("(min-width:901px) and (max-height:760px)").matches ? 2 : 3, "aria-label": tx("Reply") });
@@ -2906,6 +2965,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       if (!whyAll.hidden) whyAll.click();
     }
     if (was) anchor = was.anchor;
+    fitHead();
     toAnchor();
     partHead();
     acted = !!kept?.acted;
@@ -2941,6 +3001,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const onResize = () => {
     if (!pane.isConnected) return stopWatching();
     placeHead();
+    fitHead();
     if (live() && ready()) toAnchor();
     partHead();
   };

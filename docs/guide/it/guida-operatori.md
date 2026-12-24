@@ -22,7 +22,7 @@ Indice: [Come funziona](#come-funziona-in-un-minuto) · [Prima di cominciare](#p
 
 ## La pagina «Richieste all'operatore»
 
-Tre colonne, come negli altri help desk: a sinistra le viste, al centro l'elenco della vista aperta, a destra la conversazione (sul telefono una alla volta: una richiesta si apre al suo messaggio più recente, sotto una riga che resta in alto mentre scorri, con **‹** per tornare alle richieste, il titolo e l'azione principale, per esempio **Prendi in carico**).
+Tre colonne, come negli altri help desk: a sinistra le viste, al centro l'elenco della vista aperta, a destra la conversazione (sul telefono una alla volta: una richiesta si apre al suo messaggio più recente, sotto una riga che resta in alto mentre scorri, con **‹** per tornare alle richieste, il titolo e le azioni, per esempio **Prendi in carico** e **Trasferisci a…**; quelle che non ci stanno sono in **⋯**).
 
 | Vista | Mostra |
 | --- | --- |

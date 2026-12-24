@@ -22,7 +22,7 @@ Contents: [How it works](#how-it-works-in-one-minute) · [Before you start](#bef
 
 ## The Inbox screen
 
-Three columns, as in other help desks: the views on the left, the list of the open view in the middle, the conversation on the right (on a phone, one at a time: a request opens at its newest message, under a row that stays at the top while you scroll, with **‹** to go back to the requests, the title and the main action, such as **Take over**).
+Three columns, as in other help desks: the views on the left, the list of the open view in the middle, the conversation on the right (on a phone, one at a time: a request opens at its newest message, under a row that stays at the top while you scroll, with **‹** to go back to the requests, the title and the actions, such as **Take over** and **Transfer to…**; those with no room are in **⋯**).
 
 | View | Shows |
 | --- | --- |

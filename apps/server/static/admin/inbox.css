@@ -622,13 +622,13 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
   .ib:not(.has-open) .ib-pane{display:none}
   .page.ib-page{display:block;height:auto;min-height:0}
   /* A request open on a phone (1.0.54): one row stays under the console's bar while the conversation scrolls, as in
-     mature inboxes: the way back, the title on one line, the main action. The other buttons, the name, who asks and
-     why scroll with the messages (views/inbox.js placeHead); the newest message opens in sight under the row. */
+     mature inboxes: the way back, the title and the actions, those it has no room for behind «⋯» (views/inbox.js
+     fitHead). The name, who asks and why scroll with the messages; the newest message opens in sight under the row. */
   .ib-head{display:contents}
   .ib-head-top{position:sticky;top:var(--mobilebar-h,49px);z-index:3;flex-wrap:nowrap;align-items:center;gap:6px;margin:0;padding:6px var(--ib-pad) 6px calc(var(--ib-pad) - 8px);
     background:var(--panel);border-bottom:1px solid transparent}
-  /* Its line, once something has gone under it (views/inbox.js partHead): before that it would part its button from the
-     ones beneath. */
+  /* Its line, once something has gone under it (views/inbox.js partHead): before that it would part its buttons from
+     what is beneath them. */
   .ib-head.parted>.ib-head-top{border-bottom-color:var(--border)}
   /* Its corners follow the pane's while at the top; held under the bar, it runs straight across. Clipped, not
      scrolled: the page still scrolls, so the row stays in sight. */
@@ -641,8 +641,10 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
   .ib-head-which:empty{display:none}
   .ib-head-top>.ib-actions{flex:none}
   .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px var(--ib-pad) 0}
-  .ib-head-rest .ib-buttons{justify-content:flex-start}
-  .ib-head-rest .btn{white-space:normal;text-align:center;padding-inline:10px}
+  /* The main action as wide as the one that takes its place («Take over», then «Resolve»): those after it stay. */
+  .ib-main[data-next]{display:inline-grid;justify-items:center;align-content:center;gap:0}
+  .ib-main[data-next]::after{content:attr(data-next);height:0;visibility:hidden;overflow:hidden;font-weight:600}
+  .ib-main.primary[data-next]::after{font-weight:500}
   .ib-head-info{padding:8px var(--ib-pad) 10px}
   /* Who asks and where from take the whole width; «Show all» goes beside the wait, under them, so a short channel and
      assistant are not cut for its sake (inbox.js measures the parts it holds). */

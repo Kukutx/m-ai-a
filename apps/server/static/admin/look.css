@@ -428,11 +428,11 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 @media (max-width:900px){
   .ib-head-top h2{white-space:normal;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 }
-/* A narrow phone: the title has the first row to itself beside the way back, its main button the second row, at the
-   left, so the title is never squeezed to a word. */
+/* A narrow phone: the title has the first row, between the way back and «⋯», its actions the second, at the left, so the
+   title is never squeezed to a word. */
 @media (max-width:480px){
   .ib-head-top{flex-wrap:wrap;row-gap:6px;padding-bottom:8px}
-  .ib-head-top>.ib-actions{flex:1 0 100%;max-width:none;align-items:flex-start;margin-inline-start:8px}
+  .ib-head-top>.ib-actions{order:1;flex:1 0 100%;max-width:none;align-items:flex-start;margin-inline-start:8px}
   .ib-head-top .ib-buttons{justify-content:flex-start}
   .ib-head-rest{padding-top:0}
 }

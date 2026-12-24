@@ -1692,9 +1692,13 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
   const at = () => entries.indexOf(document.activeElement);
   let firstFocus = 0;
   const close = () => menu.hidePopover();
-  // The page scrolling moves the menu's button away: closed. The menu's own scroll keeps it open.
+  // The page scrolling moves the menu's button away: closed. The menu's own scroll keeps it open, and so does a page that
+  // scrolls under a button that stays (a row that sticks).
+  let from = null;
   const pageScrolled = (e) => {
     if (e.target instanceof Node && menu.contains(e.target)) return;
+    const now = trigger.getBoundingClientRect();
+    if (from && Math.abs(now.top - from.top) < 1 && Math.abs(now.left - from.left) < 1) return;
     close();
   };
   // Placed once it has its size (hidden until then, so it never shows in the wrong place): see place().
@@ -1706,7 +1710,8 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
     const open = e.newState === "open";
     trigger.setAttribute("aria-expanded", String(open));
     if (open) {
-      placeMenu(menu, trigger.getBoundingClientRect());
+      from = trigger.getBoundingClientRect();
+      placeMenu(menu, from);
       menu.style.visibility = "";
       move(firstFocus);
       firstFocus = 0;

@@ -985,10 +985,10 @@ test("on a phone a request opens at its newest message under a row that stays in
         }
       }
     }
-    // The other buttons and the name under the row, scrolling with who asks and why.
+    // The other buttons in the row too, as far as it has room; the name under it, scrolling with who asks and why.
     const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${ids.two}`);
-    await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveCount(1);
-    await expect(shown.locator(".ib-head-rest .btn")).toHaveText(["Trasferisci a…", "Segna come risolta"]);
+    await expect(shown.locator(".ib-head-top .ib-buttons .btn").filter({ visible: true })).toHaveText(["Prendi in carico", "Trasferisci a…"]);
+    await expect(shown.locator(".ib-head-top .row-more")).toBeVisible();
     await expect(shown.locator(".ib-head-rest .ib-as")).toBeVisible();
   } finally {
     await drop(Object.values(ids));
@@ -1072,9 +1072,12 @@ test("a phone turned, or a window made wider or narrower across 900 px, keeps wh
       await expect.poll(under, `${w} × ${h}: the message read stays where it was`).toBeGreaterThanOrEqual(at - 2);
       expect(await under(), `${w} × ${h}`).toBeLessThanOrEqual(at + 2);
     }
-    // Back on a phone: the row keeps only the main action; wider, the buttons are together beside the title.
-    await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveCount(1);
+    // Back on a phone: the main action first and what the row has no room for behind «⋯»; wider, the buttons are together
+    // beside the title.
+    await expect(shown.locator(".ib-head-top .ib-buttons .btn").filter({ visible: true })).toHaveText(["Prendi in carico", "Trasferisci a…"]);
+    await expect(shown.locator(".ib-head-top .row-more")).toBeVisible();
     await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(shown.locator(".ib-head-top .row-more")).toHaveCount(0);
     await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveText(["Prendi in carico", "Trasferisci a…", "Segna come risolta"]);
     await expect(shown.locator(".ib-head-rest")).toBeEmpty();
   } finally {

@@ -290,7 +290,7 @@ test("an open request on a phone: right under the console's bar, everything at o
     // On a narrow phone the main button has a row of its own under the title.
     const at = await shown.evaluate((el) => {
       const box = (x) => (x instanceof Element ? x : document.querySelector(x)).getBoundingClientRect();
-      const left = Object.fromEntries([...(innerWidth > 480 ? [] : [".ib-head-top .ib-main"]), ".ib-head-rest .btn", ".ib-head-info", ".ib-msg", ".ib-composer"].map((x) => [x, el.querySelector(x)]).map(([x, node]) => [x, Math.round(box(node).left + (x === ".ib-head-info" ? parseFloat(getComputedStyle(node).paddingLeft) : 0))]));
+      const left = Object.fromEntries([...(innerWidth > 480 ? [] : [".ib-head-top .ib-main"]), ".ib-head-rest .ib-as", ".ib-head-info", ".ib-msg", ".ib-composer"].map((x) => [x, el.querySelector(x)]).map(([x, node]) => [x, Math.round(box(node).left + (x === ".ib-head-info" ? parseFloat(getComputedStyle(node).paddingLeft) : 0))]));
       return { left, gap: Math.round(box(el.querySelector(".ib-pane")).top - box(".mobilebar").bottom), wide: document.documentElement.scrollWidth - innerWidth };
     });
     expect(new Set(Object.values(at.left)).size, `${width} px: ${JSON.stringify(at)}`).toBe(1);

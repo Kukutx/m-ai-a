@@ -70,9 +70,8 @@ test("the card's offices and the move with a note fit a phone with larger text",
     await page.goto("/admin/#/inbox?tab=waiting&team=mine");
     const row = page.locator(".ib-item", { has: page.locator(".ib-team", { hasText: "Tributi e pagamenti" }) });
     await row.locator(".ib-open").click();
-    const move = page.getByRole("button", { name: "Trasferisci a…" });
-    await move.scrollIntoViewIfNeeded();
-    await move.click();
+    await page.getByRole("button", { name: /^Altre azioni per / }).click();
+    await page.getByRole("menuitem", { name: "Trasferisci a…" }).click();
     const dialog = page.getByRole("dialog", { name: "Trasferisci la richiesta" });
     await dialog.getByRole("radio", { name: "Anagrafe e stato civile" }).check();
     await dialog.getByRole("textbox", { name: "Nota (facoltativa)" }).fill(NOTE);

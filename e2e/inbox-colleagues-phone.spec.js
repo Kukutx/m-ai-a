@@ -140,7 +140,8 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   expect(await fitsWidth(page)).toBe(true);
 
   // Passing it on: the last colleague can be reached, and the button stays in view.
-  await shownAt(page).getByRole("button", { name: "Trasferisci a…" }).click();
+  await shownAt(page).getByRole("button", { name: /^Altre azioni per / }).click();
+  await page.getByRole("menuitem", { name: "Trasferisci a…" }).click();
   const move = page.getByRole("dialog", { name: "Trasferisci la richiesta" });
   const submit = move.getByRole("button", { name: "Trasferisci" });
   const last = move.getByRole("radio", { name: /^Collega 24/ });
