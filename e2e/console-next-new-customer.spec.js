@@ -285,7 +285,7 @@ for (const [device, way] of [[LAPTOP, WAYS[0]], [PHONE, WAYS[1]], ...(SHOTS ? [[
     await setup.getByLabel(/Indirizzo del tuo sito web/).fill(`http://127.0.0.1:${site.address().port}`);
     await shot(own, "proprietario-configurazione");
     await setup.getByRole("button", { name: "Crea", exact: true }).click();
-    await expect(setup).toContainText("Il tuo assistente è pronto.");
+    await expect(setup).toContainText("Assistente creato.");
     await shot(own, "proprietario-assistente-pronto");
     await expect
       .poll(() => db((sql) => sql`SELECT count(*)::int AS n FROM documents d JOIN tenants t ON t.id = d.tenant_id WHERE t.name = ${organisation} AND t.id = (SELECT tenant_id FROM console_users WHERE email = ${email})`).then((r) => r[0].n), { timeout: 60_000 })

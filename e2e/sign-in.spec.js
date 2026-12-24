@@ -263,14 +263,23 @@ test("Sign in again with a recovery code goes on to the page asked for, and says
   await fromSources(page);
   allowConsoleError(page, /status of 401/);
   const p = await withTotp(request, baseURL);
+  const [unanswered, held] = [new Set(), new Set()];
+  page.on("request", (r) => r.url().includes("/v1/admin/") && unanswered.add(r));
+  page.on("response", (r) => unanswered.delete(r.request()));
+  page.on("requestfailed", (r) => unanswered.delete(r));
   await passwordSignIn(page, p.email);
   await page.locator('input[autocomplete="one-time-code"]').fill(p.fresh());
   await page.locator(".login form button[type=submit]:visible").click();
   await expect(title(page)).toBeVisible();
-  // What the page reads by itself waits for the click, which so meets the session's end first.
+  // What the page reads by itself waits for the click, which so meets the session's end first: what it asks from here on
+  // is held, what it asked before has its answer.
   let go;
   const clicked = new Promise((r) => (go = r));
-  await page.route("**/v1/admin/**", (route) => clicked.then(() => route.fallback()));
+  await page.route("**/v1/admin/**", (route) => {
+    held.add(route.request());
+    return clicked.then(() => route.fallback());
+  });
+  await expect.poll(() => [...unanswered].filter((r) => !held.has(r)).map((r) => new URL(r.url()).pathname)).toEqual([]);
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
   const dlg = page.getByRole("dialog", { name: "Sign in again" });
   // Asked and closed; the page they then go to is kept for after the sign-in.

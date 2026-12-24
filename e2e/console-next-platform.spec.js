@@ -1169,7 +1169,7 @@ test.describe("the provider console's customers", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await asOperator(page);
     await signIn(page, "/console/");
-    await go(page, "/console/platform/customers/ten_e2e_5/overview");
+    await go(page, "/console/platform/customers/ten_e2e_2/overview");
     const words = page.getByText(/^Tutto in ordine: /);
     await expect(words).toBeVisible();
     const at = await words.evaluate((p) => {
