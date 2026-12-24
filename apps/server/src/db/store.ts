@@ -1717,6 +1717,17 @@ const waitsSince = (table: string) => `
  */
 export const WAIT_KEPT = `moved_at = now(), waits_since = coalesce(${waitsSince("c")}, now())`;
 
+/** SQL, after FROM: the event by which a colleague passed the request on conversation `table` to who has it now. */
+const passedEvent = (table: string) =>
+  `team_events e WHERE e.tenant_id = ${table}.tenant_id AND e.conversation_id = ${table}.id AND e.created_at = ${table}.assigned_at AND e.kind = 'passed' AND e.to_user_id = ${table}.assignee_id`;
+/** SQL: whether who has the request opened it since they have it, or answered. */
+const openedSince = (table: string) => `(
+      EXISTS (SELECT 1 FROM operator_reads o WHERE o.user_id = ${table}.assignee_id AND o.conversation_id = ${table}.id AND o.read_at >= date_trunc('milliseconds', ${table}.assigned_at))
+      OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'assistant' AND m.author_name IS NOT NULL AND m.created_at > ${table}.assigned_at))`;
+/** SQL: the request on conversation `table` was passed to who has it by a colleague, and they have not opened it yet. */
+export const notOpenedYet = (table: string) =>
+  `${table}.mode = 'human' AND ${table}.assignee_id IS NOT NULL AND EXISTS (SELECT 1 FROM ${passedEvent(table)}) AND NOT ${openedSince(table)}`;
+
 /**
  * What the team sees of a request on conversation `table`: its number (request_number), since when the visitor has waited
  * for an answer while a person handles it (unanswered_since; null: nothing waits), and, when a colleague passed it to that
@@ -1727,10 +1738,7 @@ export const requestColumns = (table: string) => `
   (SELECT rn.number FROM request_numbers rn WHERE rn.conversation_id = ${table}.id) AS request_number,
   ${waitsSince(table)} AS unanswered_since,
   CASE WHEN ${table}.mode = 'human' AND ${table}.assignee_id IS NOT NULL THEN (
-    SELECT json_build_object('by', e.actor_name, 'opened',
-      EXISTS (SELECT 1 FROM operator_reads o WHERE o.user_id = ${table}.assignee_id AND o.conversation_id = ${table}.id AND o.read_at >= date_trunc('milliseconds', ${table}.assigned_at))
-      OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'assistant' AND m.author_name IS NOT NULL AND m.created_at > ${table}.assigned_at))
-    FROM team_events e WHERE e.tenant_id = ${table}.tenant_id AND e.conversation_id = ${table}.id AND e.created_at = ${table}.assigned_at AND e.kind = 'passed' AND e.to_user_id = ${table}.assignee_id LIMIT 1
+    SELECT json_build_object('by', e.actor_name, 'opened', ${openedSince(table)}) FROM ${passedEvent(table)} LIMIT 1
   ) END AS passed`;
 
 /** A request's number in its organization (migration 109); null: no request yet. */
