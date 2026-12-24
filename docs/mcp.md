@@ -27,7 +27,7 @@ Both use Streamable HTTP. The current protocol revision (2026-07-28, stateless) 
 | Tool | |
 |---|---|
 | `search_knowledge` | Hybrid search. `{ query, limit?, sourceIds? }` → at most `limit` (default 8) passages with title, URL and `documentId` (also as `structuredContent`): the query's own first and, in the places they leave free, those that only the [search glossary](knowledge.md#search) finds (1.0.55). |
-| `ask` | A grounded answer with numbered citations from one of your assistants (same instructions, sources and model). `{ question, assistantId? }` |
+| `ask` | A grounded answer with numbered citations from one of your assistants (same instructions, sources and model). `{ question, assistantId? }`. `structuredContent.mode` (1.0.59) says when the answer only quotes the sources, as a chat message's `mode` does: `quotes_budget` (the organization reached its [daily token ceiling](provider-console.md#a-customers-lifecycle)) or `quotes_fallback` (no language model could answer); the text then opens with the notice the chat shows. |
 | `get_document` | Full text of a document. `{ documentId }` |
 | `list_sources` | Knowledge sources the key can read. |
 
@@ -37,7 +37,7 @@ Protocol behaviour:
 - 2026-07-28 requests carry `_meta["io.modelcontextprotocol/protocolVersion"]` and must send matching `MCP-Protocol-Version`, `Mcp-Method` and (for `tools/call`) `Mcp-Name` headers; mismatches get `400` with error `-32020`, unknown versions `-32022` with the supported list, unknown methods `404`/`-32601`. Results include `resultType`, and `tools/list` includes `ttlMs`/`cacheScope`.
 - Older clients call `initialize` first; the server answers with the newest older revision it shares with the client.
 - Requests with an `Origin` header other than this server's own origin are rejected (`403`), which protects against DNS rebinding from browsers.
-- Limits: 120 tool calls per minute and 500 `ask` calls per day per key, each over the last minute or 24 hours as they slide (see [rates slide](configuration.md#limits)). Calls are counted in `/metrics` as `ga_mcp_tool_calls_total`.
+- Limits: 120 tool calls per minute and 500 `ask` calls per day per key, each over the last minute or 24 hours as they slide (see [rates slide](configuration.md#limits)). Calls are counted in `/metrics` as `ga_mcp_tool_calls_total`. Past the organization's daily token ceiling, `ask` answers with quotes and calls no language model until midnight UTC (1.0.59), as the chat does. The tokens `ask` itself uses do not count towards the ceiling: only the answers of the organization's sites do.
 
 Authentication uses the API key as a bearer token. OAuth 2.1 with protected-resource metadata is not implemented yet; clients that only support OAuth can't connect.
 

@@ -328,10 +328,14 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       const c = codeOf(u.secret);
       let release!: () => void;
       const released = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => (locked = r));
       const holder = t.sql.begin(async (tx) => {
         await tx`SELECT 1 FROM console_users WHERE id = ${u.id} FOR UPDATE`;
+        locked();
         await released;
       });
+      await isLocked;
       const one = t.auth("/auth/second-factor", { pending: a, code: c }, { ip: ip() });
       const two = t.auth("/auth/second-factor", { pending: b, code: c }, { ip: ip() });
       try {
@@ -443,10 +447,14 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       const b = (await signIn(u.email)).body.pending;
       let release!: () => void;
       const released = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => (locked = r));
       const holder = t.sql.begin(async (tx) => {
         await tx`SELECT 1 FROM console_recovery_codes WHERE user_id = ${u.id} FOR UPDATE`;
+        locked();
         await released;
       });
+      await isLocked;
       const one = t.auth("/auth/second-factor", { pending: a, code: u.codes[1] }, { ip: ip() });
       const two = t.auth("/auth/second-factor", { pending: b, code: u.codes[1] }, { ip: ip() });
       try {
@@ -464,10 +472,14 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       // Hold the old set, so that all four requests are inside their change when it is let go.
       let release!: () => void;
       const released = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => (locked = r));
       const holder = t.sql.begin(async (tx) => {
         await tx`SELECT 1 FROM console_recovery_codes WHERE user_id = ${u.id} FOR UPDATE`;
+        locked();
         await released;
       });
+      await isLocked;
       const pending = [1, 2, 3, 4].map(() => t.call(u.token, "POST", "/me/recovery-codes", { current: PW }));
       try {
         await lockWaiters(t.sql, 4);

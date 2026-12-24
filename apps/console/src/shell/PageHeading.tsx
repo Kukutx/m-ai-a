@@ -6,6 +6,7 @@ import * as React from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { brandName } from "../brand";
+import { covered } from "../session/covered";
 import { useSessionIfAny } from "../session/session";
 import { currentPageId, findPage } from "./nav";
 
@@ -20,9 +21,10 @@ export function PageHeading({ title, description, actions }: { title: string; de
   // The tab names the page and whose console it is, as the classic console's does («Overview · Comune di Esempio»).
   const session = useSessionIfAny();
   const mark = session?.state.status === "signed-in" ? brandName(session.state.me.brand) : null;
+  const under = covered(session?.state);
   React.useEffect(() => {
-    document.title = mark ? `${title} · ${mark}` : title;
-  }, [title, mark]);
+    if (!under) document.title = mark ? `${title} · ${mark}` : title;
+  }, [title, mark, under]);
   React.useEffect(() => {
     // Focus moves to the new page's title after a navigation, not on first load; also when the link that led here was
     // on the page before, which is gone with it (the focus would be left nowhere).

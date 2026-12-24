@@ -36,8 +36,177 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** A stream with nothing for this long (not even a keepalive) is taken as broken and reopened. */
-const STREAM_SILENCE_MS = 45_000;
+/** A stream that opened and then says nothing for this long (not even a keepalive, which the server sends every 15 s) is taken as broken and reopened. */
+export const STREAM_SILENCE_MS = 45_000;
+/** The same as the page is shown again (a phone's timers stand still while it sleeps): one keepalive missed is enough. */
+export const SHOWN_SILENCE_MS = 20_000;
+/** An answer's stream without a sign for this long is given up: the longest an answer is written (6 minutes). */
+export const RUN_MS = 6 * 60_000;
+
+/**
+ * The longest a request waits for its answer to begin. A living server says something before: it refuses as busy after
+ * 10 s without a database connection and at 60 s on one statement (its defaults), the time a reverse proxy commonly
+ * waits too. One slower still is heard all the same (see Client.open).
+ */
+export const ANSWER_MS = 70_000;
+/**
+ * A request that is safe to send twice (a read, a session, a question by its key, a stop) goes once more after this long,
+ * beside the first, which may be lost on a dead connection or only slow: the first answer counts. Longer than the start
+ * of a server or its short stop at an update.
+ */
+export const AGAIN_MS = 30_000;
+/**
+ * How long past ANSWER_MS a request stays open, in case its answer comes all the same (browsers commonly give up at 5
+ * minutes); a file sent waits as long before it is given up: the server reads one at a time.
+ */
+const OPEN_MS = 4 * 60_000;
+/** How long what a conversation's stream does not bring may take to be read: two requests, one after the other. */
+const READ_MS = 2 * ANSWER_MS;
+/** How long an answer that came late waits for who asks for it again. */
+const LATE_KEPT_MS = 5000;
+/** Bytes a file moves per ms at least, on a slow line (16 KB/s): what it needs besides. */
+const SLOWEST = 16;
+
+/** An end of its own (`stop`), besides that of `outer`; `on`: what the page says is heard until then. */
+function endOf(outer: AbortSignal) {
+  const abort = new AbortController();
+  const { signal } = abort;
+  const stop = () => abort.abort();
+  const on = (target: EventTarget, type: string, hear: () => unknown) => target.addEventListener(type, hear, { signal });
+  if (outer.aborted) stop();
+  on(outer, "abort", stop);
+  return { signal, stop, on };
+}
+const visible = () => document.visibilityState === "visible";
+
+/**
+ * One attempt at a stream: ended also when it stays silent (`late` then says so; `ms`: the time it has to begin), when the
+ * page is shown again after a silence, or when the browser goes offline (a stalled connection may never fail by itself);
+ * the caller opens it again.
+ */
+function watchedStream(outer: AbortSignal, ms: number) {
+  const { signal, stop, on } = endOf(outer);
+  let timer = 0;
+  let heard = Date.now();
+  const w = {
+    signal,
+    late: false,
+    alive(next = STREAM_SILENCE_MS) {
+      heard = Date.now();
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        w.late = true;
+        stop();
+      }, next);
+    },
+    /** Over: also one still open, whose reading failed. */
+    end() {
+      stop();
+      clearTimeout(timer);
+    },
+  };
+  on(window, "offline", stop);
+  on(document, "visibilitychange", () => visible() && Date.now() - heard > SHOWN_SILENCE_MS && stop());
+  w.alive(ms);
+  return w;
+}
+
+/** A refusal for now only (too many requests, a busy server) or no answer at all: it says nothing of another sending of the same request. */
+const passing = (err: unknown) => !(err instanceof ApiError) || err.status < 400 || err.status === 429 || err.status >= 500;
+
+interface Bounds<T> {
+  signal?: AbortSignal | undefined;
+  /** Whether it may go a second time now. */
+  again?: (() => boolean) | undefined;
+  /** What it sends, in bytes. */
+  bytes?: number;
+  /** The time it has besides ANSWER_MS, as things stand. */
+  more?: () => number;
+  /** The same request, sent before and still open: its answer counts too. */
+  open?: Promise<T> | undefined;
+  /** Takes the first sending, still open at the limit; the value it gives goes with the error (ApiError.late). */
+  keep?: ((answer: Promise<T>, stop: () => void) => Promise<unknown>) | undefined;
+}
+
+/**
+ * The one place where a request gets its end: `send` (the request and the reading of its answer) with a signal that aborts
+ * it, once more beside itself after AGAIN_MS if `again` says it may go twice; the first answer counts, and ends the other.
+ * `alive`: something came, with `bytes` still to move: the time counts anew. Past the limit an ApiError "timeout" (status
+ * 0): whether the server did it is not known.
+ */
+function bounded<T>(send: (signal: AbortSignal, alive: (bytes?: number) => void) => Promise<T>, o: Bounds<T> = {}): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const going = new Map<AbortController, Promise<T>>();
+    let over = false;
+    let twice = false;
+    let failed: unknown;
+    let limit = 0;
+    let repeat = 0;
+    const end = (kept?: AbortController) => {
+      over = true;
+      clearTimeout(limit);
+      clearTimeout(repeat);
+      o.signal?.removeEventListener("abort", stop);
+      for (const a of going.keys()) if (a !== kept) a.abort();
+    };
+    const stop = () => {
+      end();
+      reject(new ApiError(0, "network", "stopped"));
+    };
+    const done = (v: T) => {
+      if (over) return;
+      end();
+      resolve(v);
+    };
+    const within = (ms: number) => {
+      clearTimeout(limit);
+      limit = setTimeout(() => {
+        const [first] = going;
+        const err = new ApiError(0, "timeout", "no answer in time");
+        if (first && o.keep) err.late = o.keep(first[1], () => first[0].abort());
+        end(o.keep && first?.[0]);
+        reject(err);
+      }, ms);
+    };
+    const alive = (bytes = 0) => {
+      if (over) return;
+      const ms = bytes / SLOWEST;
+      within(ANSWER_MS + ms + (o.more?.() ?? 0));
+      clearTimeout(repeat);
+      if (twice) return;
+      repeat = setTimeout(() => {
+        // Not now (stopped meanwhile, or offline): the first one waits on alone.
+        if (!o.again?.() || offline()) return;
+        twice = true;
+        // Its whole time, also on a phone that slept until past the limit.
+        within(ANSWER_MS - AGAIN_MS);
+        go();
+      }, AGAIN_MS + ms);
+    };
+    const go = () => {
+      const a = new AbortController();
+      const p = send(a.signal, alive);
+      going.set(a, p);
+      p.then(done, (err: unknown) => {
+        going.delete(a);
+        if (over) return;
+        if (passing(err)) {
+          // The other one may still be answered; of two that failed, the one whose outcome is not known is told.
+          if (!refused(failed)) err = failed ?? err;
+          failed = err;
+          if (going.size) return;
+        } else if (twice && err instanceof ApiError) err.unsure = true;
+        end();
+        reject(err);
+      });
+    };
+    if (o.signal?.aborted) return stop();
+    o.signal?.addEventListener("abort", stop, { once: true });
+    o.open?.then(done, () => {});
+    alive(o.bytes);
+    go();
+  });
+}
 
 /** The browser says it has no network. */
 const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
@@ -51,16 +220,26 @@ const readFault = (err: unknown) => !(err instanceof ApiError) && !(err instance
 const READ_FAULTS = 3;
 const unreadable = () => new ApiError(500, "stream_unreadable", "the stream could not be read");
 
-/** Waits until the browser is back online (or `signal` aborts); at most 30 s, in case it never says so. */
-function backOnline(signal: AbortSignal): Promise<void> {
-  const wake = new AbortController();
-  const stop = () => wake.abort();
-  window.addEventListener("online", stop);
-  signal.addEventListener("abort", stop, { once: true });
-  return pause(30_000, wake.signal).finally(() => {
-    window.removeEventListener("online", stop);
-    signal.removeEventListener("abort", stop);
-  });
+/** How long the browser is waited for to be back online, in case it never says so. */
+const OFFLINE_MS = 30_000;
+
+/**
+ * Waits `ms`, less when `outer` aborts or `done` settles; and, true then, when the browser is back online or the page is
+ * shown again: what was waited for on the connection of before may never come.
+ */
+async function rest(ms: number, outer: AbortSignal, done?: Promise<unknown>): Promise<boolean> {
+  const { signal, stop, on } = endOf(outer);
+  let back = false;
+  const now = () => {
+    back = true;
+    stop();
+  };
+  on(window, "online", now);
+  on(document, "visibilitychange", () => visible() && now());
+  void done?.then(stop, stop);
+  await pause(ms, signal);
+  stop();
+  return back;
 }
 
 export class ApiError extends Error {
@@ -75,10 +254,20 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+  /** Refused, but the same request had gone before without an answer: what became of that one is not known. */
+  unsure = false;
+  /** With "timeout": what the server answers after all, if it does (else undefined); the same request then gets it at once. */
+  late?: Promise<unknown>;
 }
 
+/** A failure of the API with this status or code. */
+export const errIs = (err: unknown, is: number | string): err is ApiError => err instanceof ApiError && (err.status === is || err.code === is);
+
+/** The server refused: it did nothing of what was asked. Any other failure leaves that unknown. */
+export const refused = (err: unknown): boolean => err instanceof ApiError && err.status >= 400 && err.status < 500 && !err.unsure;
+
 /** The server (or the client, without a user token) refused because the visitor is not signed in. */
-export const needsSignIn = (err: unknown): boolean => err instanceof ApiError && err.code === "sign_in_required";
+export const needsSignIn = (err: unknown): boolean => errIs(err, "sign_in_required");
 
 /** A question refused until the privacy notice is acknowledged (428 privacy_ack_required): the version to acknowledge, else null. */
 export function privacyAckVersion(err: unknown): string | null {
@@ -91,7 +280,7 @@ export function privacyAckVersion(err: unknown): string | null {
 export const notTheirs = (err: unknown): boolean => err instanceof ApiError && (err.status === 404 || err.code === "forbidden");
 
 /** The group chosen on a card is no longer offered (1.0.55, 409 `team_not_offered`): nothing was recorded, the visitor chooses again. */
-export const teamGone = (err: unknown): boolean => err instanceof ApiError && err.status === 409 && (err.details as { reason?: unknown } | null)?.reason === "team_not_offered";
+export const teamGone = (err: unknown): boolean => errIs(err, 409) && reasonOf(err) === "team_not_offered";
 
 /** Why the server refused the page's user token (`error.details.reason`), for the site's developer. */
 const TOKEN_REASONS: Record<string, string> = {
@@ -102,8 +291,8 @@ const TOKEN_REASONS: Record<string, string> = {
 
 /** A refused user token: the reason goes to the console (the visitor only sees the sign-in screen, or stays anonymous). */
 function warnToken(err: ApiError) {
-  const reason = (err.details as { reason?: unknown } | null)?.reason;
-  const why = typeof reason === "string" ? (TOKEN_REASONS[reason] ?? reason) : err.message;
+  const reason = reasonOf(err);
+  const why = reason === null ? err.message : (TOKEN_REASONS[reason] ?? reason);
   console.warn(`[m-ai-a] the user token was refused: ${why}`);
 }
 
@@ -196,11 +385,16 @@ const parsed = (v: string | null): unknown => {
 };
 
 /** Why the server refused, where it says (`details.reason`). */
-const reasonOf = (err: unknown): string | null =>
-  err instanceof ApiError && typeof (err.details as { reason?: unknown } | null)?.reason === "string" ? (err.details as { reason: string }).reason : null;
+export const reasonOf = (err: unknown): string | null => {
+  const reason = err instanceof ApiError && (err.details as { reason?: unknown } | null)?.reason;
+  return typeof reason === "string" ? reason : null;
+};
 
+/** Where the API has what is `id`, and what is under it. */
+const pathOf = (kind: string, id: string, rest = "") => `/v1/${kind}/${encodeURIComponent(id)}${rest}`;
+const ofConv = (id: string, rest?: string) => pathOf("conversations", id, rest);
 /** Where the server closes an anonymous id to conversation `id`, the only one it owns. */
-const CLOSE = (id: string) => `/v1/conversations/${encodeURIComponent(id)}/close-identity`;
+const CLOSE = (id: string) => ofConv(id, "/close-identity");
 
 /** A short, stable tag for an id (the id itself is not kept). */
 const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7).toString(36);
@@ -235,6 +429,16 @@ export const IDENTIFY_GRACE_MS = 3000;
 export interface Transfer {
   onProgress?: (share: number) => void;
   signal?: AbortSignal;
+  /** The request may go a second time when nothing answers the first (see bounded). */
+  again?: () => boolean;
+  /** The question's key: the same request, whatever else it carries. */
+  key?: string;
+}
+
+/** The conversation a question was asked in, and the session it was asked with. */
+interface Asked {
+  path: string;
+  s: Session;
 }
 
 /**
@@ -251,6 +455,8 @@ function withProgress(url: string, method: string, headers: Record<string, strin
     x.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total > 0) progress(Math.min(1, e.loaded / e.total));
     };
+    // Also where the browser does not tell the size.
+    x.upload.onload = () => progress(1);
     x.onload = () => {
       const h = new Headers();
       for (const line of x.getAllResponseHeaders().trim().split(/[\r\n]+/)) {
@@ -301,6 +507,15 @@ export class Client {
   private prior?: Session;
   /** Sessions of the other ids this tab reaches conversations under (held), apart from its own, by id. */
   private readonly heldSessions = new Map<string, Session>();
+  /** The questions sent, by their key until answered, then by their run: only who asked can stop them, also once another visitor or id uses the page. */
+  private readonly questions = new Map<string, Asked>();
+  /**
+   * The requests past their limit that are still open (OPEN_MS), the last two (a browser opens few connections to one
+   * server): asked again, a request takes the answer of the one before too. `got`: it came, and waits a moment.
+   */
+  private readonly open = new Map<string, { answer: Promise<unknown>; stop: () => void; got?: { value: unknown } | null }>();
+  /** The visitor id of a new conversation that got no answer: asked for again under it. */
+  private newId: string | null = null;
 
   /**
    * `storage`: where the anonymous id, the session and the conversation are kept, when the page chose it
@@ -388,8 +603,8 @@ export class Client {
     } catch {
       /* storage full or blocked: degrade to in-memory */
     }
-    // A conversation in use here: the one an open left is offered no more (see previous).
-    if (name === "conversation" && value) this.set("previous", null);
+    // A conversation in use here: the one an open left is offered no more (see previous), nor is it the new one looked for.
+    if (name === "conversation" && value) this.set("previous", (this.newId = null));
     // A request for a person followed under this id: the id stays for the next conversation (ownPerConversation).
     if (name === "handoff" && value) this.set("helped", JSON.stringify({ ...(parsed(value) as Note | null), a: this.get("anon") }));
     // Each under an id of its own: noted, so History still finds it once the tab is on another (see held).
@@ -490,6 +705,11 @@ export class Client {
   }
   set previous(id: string | null) {
     this.set("previous", id && `${this.get("who") ?? ""} ${id}`);
+  }
+
+  /** The visitor left `previous` themselves while a person was asked for or answered there (1.0.58): kept as "<id> p". */
+  get previousAsked(): boolean {
+    return !!this.get("previous")?.endsWith(" p");
   }
 
   /** Until when (ms) this device keeps conversation `id`; null: it does not. */
@@ -635,7 +855,7 @@ export class Client {
    */
   private async endIdentity(id: string, a: string, next?: string): Promise<boolean> {
     const body = JSON.stringify({ widgetId: this.widgetId, anonymousId: a, conversationId: id, nextAnonymousId: next });
-    const status = await insist(() => fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit" }).then((r) => r.status));
+    const status = await insist(() => bounded((signal) => fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit", signal }).then(async (r) => (r.ok ? r.status : (await this.failure(r)).status))));
     return status === 204 || status === 404;
   }
 
@@ -645,21 +865,35 @@ export class Client {
   }
 
   /** A request with session token `token` as it is, or none: nothing of this tab's own session starts, renews or changes (see request). */
-  private async sendWith<T>(method: string, path: string, token: string | null, body?: unknown): Promise<T> {
-    let res: Response;
-    try {
-      res = await fetch(this.base + path, {
-        method,
-        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        credentials: "omit",
-        cache: "no-store",
-      });
-    } catch {
-      throw new ApiError(0, "network", "network error");
-    }
-    if (!res.ok) throw await this.failure(res);
-    return (res.status === 204 ? undefined : await res.json()) as T;
+  private sendWith<T>(method: string, path: string, token: string | null, body?: unknown, again = method === "GET"): Promise<T> {
+    return bounded(
+      async (signal, alive) => {
+        let res: Response;
+        try {
+          res = await fetch(this.base + path, {
+            method,
+            headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+            body: body === undefined ? undefined : JSON.stringify(body),
+            credentials: "omit",
+            cache: "no-store",
+            signal,
+          });
+        } catch {
+          throw new ApiError(0, "network", "network error");
+        }
+        alive();
+        if (!res.ok) throw await this.failure(res);
+        return (res.status === 204 ? undefined : await res.json()) as T;
+      },
+      { again: () => again },
+    );
+  }
+
+  /** A request as the visitor of session `s`, also once another visitor or id uses the page (none: as this page's). It may go twice. */
+  private asAsker<T>(s: Session | undefined, method: string, path: string, body?: unknown): Promise<T> {
+    return s && s.subject.id !== this.session?.subject.id
+      ? this.sendWith<T>(method, path, s.token, body, true)
+      : this.request<T>(method, path, body, true, false, "json", undefined, { again: () => true });
   }
 
   /**
@@ -693,7 +927,7 @@ export class Client {
   /** The conversations reached under another id than this tab's (held), as the server has them now; one it no longer gives is left out, its id gone if ended. */
   async heldConversations(): Promise<Conversation[]> {
     // Gone, ended or unknown now: not listed.
-    const all = await Promise.all(this.held().map((h) => this.asHeld<Conversation>(h, "GET", `/v1/conversations/${encodeURIComponent(h.c)}`).catch(() => null)));
+    const all = await Promise.all(this.held().map((h) => this.asHeld<Conversation>(h, "GET", ofConv(h.c)).catch(() => null)));
     return all.filter((c) => c !== null);
   }
 
@@ -722,6 +956,7 @@ export class Client {
   takeUp(id: string): boolean {
     const h = this.held().find((x) => x.c === id);
     if (!h) return false;
+    this.taken++;
     this.prior = undefined;
     this.reread();
     this.set("anon", h.a);
@@ -730,6 +965,9 @@ export class Client {
     this.set("conversation", id);
     return true;
   }
+
+  /** Counts the conversations taken up: one being made for the id before is not made under theirs. */
+  private taken = 0;
 
   /** This tab's anonymous id is the one of a conversation kept on this device. */
   holdsKept(): boolean {
@@ -949,7 +1187,7 @@ export class Client {
       await this.ensureSession();
       return true;
     } catch (err) {
-      if (err instanceof ApiError && err.code === "sign_in_required") return false;
+      if (errIs(err, "sign_in_required")) return false;
       throw err;
     }
   }
@@ -1070,28 +1308,76 @@ export class Client {
     const raw = typeof Blob !== "undefined" && body instanceof Blob;
     if (body !== undefined) headers["content-type"] = raw ? (body as Blob).type || "application/octet-stream" : "application/json";
     if (auth) headers.authorization = `Bearer ${(await this.ensureSession()).token}`;
-    let res: Response;
     const payload = body === undefined ? undefined : raw ? (body as Blob) : JSON.stringify(body);
-    try {
-      res =
-        o?.onProgress && typeof XMLHttpRequest !== "undefined"
-          ? await withProgress(this.base + path, method, headers, payload, o.onProgress, o.signal)
-          : // A visitor's own conversations, files included, are never kept in the browser's cache.
-            await fetch(this.base + path, { method, headers, body: payload, credentials: "omit", cache: cache ?? (auth ? "no-store" : undefined), signal: o?.signal });
-    } catch {
-      throw new ApiError(0, "network", "network error");
+    // The same request again takes the answer of one still open. Not a file, nor a message to a person (the same words may be meant twice).
+    const same = raw || /\/messages$/.test(path) ? "" : [method, path, o?.key ?? payload, headers.authorization].join(" ");
+    // A file's bytes are all gone (told so, where they are followed): only then does it wait for those of others.
+    let gone = !o?.onProgress;
+    const open = this.open.get(same) as { answer: Promise<{ value: T } | null>; stop: () => void; got?: { value: T } | null } | undefined;
+    if (open?.got) {
+      this.closed(same);
+      return open.got.value;
     }
-    if (res.status === 401 && auth && !retried) {
-      this.session = null;
-      this.set("session", null);
-      return this.request<T>(method, path, body, auth, true, as, cache, o);
-    }
-    // A visitor's own answers only: no cache keeps them, so their time is now.
-    if (auth) this.clock(res);
-    if (!res.ok) throw await this.failure(res);
-    if (res.status === 204) return undefined as T;
-    if (as === "blob") return (await res.blob()) as T;
-    return (await res.json()) as T;
+    const done = await bounded<{ value: T } | null>(
+      async (signal, alive) => {
+        let res: Response;
+        try {
+          res =
+            o?.onProgress && typeof XMLHttpRequest !== "undefined"
+              ? await withProgress(this.base + path, method, headers, payload, (f) => ((gone = f === 1), alive(), o.onProgress!(f)), signal)
+              : // A visitor's own conversations, files included, are never kept in the browser's cache.
+                await fetch(this.base + path, { method, headers, body: payload, credentials: "omit", cache: cache ?? (auth ? "no-store" : undefined), signal });
+        } catch {
+          throw new ApiError(0, "network", "network error");
+        }
+        if (res.status === 401 && auth && !retried) return null;
+        // A visitor's own answers only: no cache keeps them, so their time is now.
+        if (auth) this.clock(res);
+        if (!res.ok) throw await this.failure(res);
+        if (res.status === 204) return { value: undefined as T };
+        alive(Number(res.headers.get("content-length")) || 0);
+        return { value: (await (as === "json" ? res.json() : res.blob())) as T };
+      },
+      {
+        signal: o?.signal,
+        again: () => method === "GET" || path === "/v1/sessions" || !!o?.again?.(),
+        bytes: raw ? (body as Blob).size : 0,
+        more: () => (raw && gone ? OPEN_MS : 0),
+        open: open?.answer,
+        keep: same ? (answer, stop) => this.keepOpen(same, answer, stop) : undefined,
+      },
+    );
+    this.closed(same);
+    if (done) return done.value;
+    this.session = null;
+    this.set("session", null);
+    return this.request<T>(method, path, body, auth, true, as, cache, o);
+  }
+
+  /** A request past its limit stays open a while (see open). What it brings, if it does. */
+  private keepOpen<T>(same: string, answer: Promise<{ value: T } | null>, stop: () => void): Promise<T | undefined> {
+    this.closed(same);
+    const [oldest] = this.open.keys();
+    if (this.open.size > 1) this.closed(oldest!);
+    const entry: { answer: Promise<unknown>; stop: () => void; got?: { value: T } | null } = { answer, stop };
+    this.open.set(same, entry);
+    const drop = () => this.open.get(same) === entry && this.closed(same);
+    const timer = setTimeout(drop, OPEN_MS);
+    return answer.then(
+      (got) => {
+        clearTimeout(timer);
+        entry.got = got;
+        setTimeout(drop, got ? LATE_KEPT_MS : 0);
+        return got?.value;
+      },
+      () => (clearTimeout(timer), drop(), undefined),
+    );
+  }
+
+  /** That request is open no more: answered, or asked again. */
+  private closed(same: string) {
+    this.open.get(same)?.stop();
+    this.open.delete(same);
   }
 
   /** The error of a refused request or stream, read from its body. */
@@ -1115,24 +1401,46 @@ export class Client {
       this.onSignInRequired?.();
     }
     const ra = Number(res.headers.get("retry-after"));
-    return new ApiError(res.status, code, message, Number.isFinite(ra) && ra > 0 ? ra : null, res.headers.get("x-request-id"), details);
+    // A 404 without the application's own code is a proxy's, while the service behind it restarts: not there now, as a 502 says.
+    return new ApiError(res.status === 404 && code !== "not_found" ? 502 : res.status, code, message, Number.isFinite(ra) && ra > 0 ? ra : null, res.headers.get("x-request-id"), details);
   }
 
   /** The visitor read the privacy notice of this version: recorded on the conversation (see PrivacyAck). */
   privacyAck(conversationId: string, version: string): Promise<PrivacyAckResult> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/privacy-ack`, { version });
+    return this.request("POST", ofConv(conversationId, "/privacy-ack"), { version });
   }
   /** `ack`: the version of the privacy notice the visitor acknowledged, recorded on the new conversation (and needed where the widget asks for it first). */
   async createConversation(ack?: string | null): Promise<Conversation> {
-    this.ownPerConversation();
-    const body = ack ? { privacyAckVersion: ack } : {};
+    // Asked for again after no answer: made all the same, it is the only one of its id, and that one is taken (an id with
+    // two can keep neither).
+    let made: Conversation | undefined;
+    const { taken } = this;
+    /** Not once another conversation was taken up: nothing is made under its id. */
+    const still = () => {
+      if (taken !== this.taken) throw new ApiError(0, "network", "left");
+    };
+    if (this.newId && this.newId === this.get("anon")) made = (await this.listConversations()).items[0];
+    else this.ownPerConversation();
+    still();
+    this.newId = null;
+    if (made) return made;
+    const make = async () => {
+      await this.ensureSession();
+      still();
+      return this.request<Conversation>("POST", "/v1/conversations", ack ? { privacyAckVersion: ack } : {});
+    };
+    // Not an id that reaches another conversation, where a person was asked for: the next question would go there.
+    const a = this.isolated && this.ownsOne() && this.anonymousId();
     try {
-      return await this.request<Conversation>("POST", "/v1/conversations", body);
+      return await make();
     } catch (err) {
+      // Nor the id of one opened meanwhile.
+      if (a && errIs(err, "timeout") && a === this.get("anon")) this.newId = a;
       // This visitor id is closed to the conversation kept with it (close-identity): the new one under a new id.
       if (reasonOf(err) !== "identity_closed") throw err;
+      still();
       this.newVisitor();
-      return this.request<Conversation>("POST", "/v1/conversations", body);
+      return make();
     }
   }
   listConversations(cursor?: string): Promise<ConversationList> {
@@ -1140,7 +1448,7 @@ export class Client {
   }
   /** A request about conversation `id` from History: one reached under another id (held) with that id's own session. */
   private about<T>(method: string, id: string, rest = ""): Promise<T> {
-    const path = `/v1/conversations/${encodeURIComponent(id)}${rest}`;
+    const path = ofConv(id, rest);
     const h = this.held().find((x) => x.c === id);
     return h ? this.asHeld<T>(h, method, path) : this.request<T>(method, path);
   }
@@ -1150,21 +1458,54 @@ export class Client {
   listMessages(conversationId: string, cursor?: string): Promise<MessageList> {
     return this.about("GET", conversationId, `/messages?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
   }
-  createRun(
+  /**
+   * Asks. The same `idempotencyKey` again brings the run the server has for it, also while the first request is still
+   * handled (one at a time per conversation), so it goes twice when nothing answers, unless `stopped` meanwhile.
+   */
+  async createRun(
     conversationId: string,
     content: string,
     context: PageContext | undefined,
     idempotencyKey: string,
     clientTools?: ClientToolDef[],
     attachmentIds?: string[],
+    stopped?: AbortSignal,
   ): Promise<CreateRunResponse> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/runs`, {
+    const body = {
       content,
       ...(context ? { context } : {}),
       ...(clientTools?.length ? { clientTools } : {}),
       ...(attachmentIds?.length ? { attachmentIds } : {}),
       idempotencyKey,
-    });
+    };
+    const q: Asked = { path: ofConv(conversationId, "/runs"), s: await this.ensureSession() };
+    this.questions.set(idempotencyKey, q);
+    const taken = (r?: CreateRunResponse) => {
+      if (!r) return;
+      this.questions.delete(idempotencyKey);
+      this.questions.set(r.run.id, q);
+    };
+    try {
+      const r = await this.request<CreateRunResponse>("POST", q.path, body, true, false, "json", undefined, { again: () => !stopped?.aborted, key: idempotencyKey });
+      taken(r);
+      return r;
+    } catch (err) {
+      if (refused(err)) this.questions.delete(idempotencyKey);
+      else void (err as ApiError).late?.then((r) => taken(r as CreateRunResponse | undefined));
+      throw err;
+    }
+  }
+  /** Stops the answer to a question whose sending (with `key`) got none: true once told, false while the server has no such question. */
+  async stopAsked(key: string): Promise<boolean> {
+    const q = this.questions.get(key);
+    if (!q) return false;
+    try {
+      await this.asAsker(q.s, "POST", `${q.path}/cancel`, { idempotencyKey: key });
+    } catch (err) {
+      if (errIs(err, 404)) return false;
+      throw err;
+    }
+    return this.questions.delete(key);
   }
   /** `ack`: as for createConversation, needed where the widget asks for it before a search. */
   search(query: string, limit = 5, ack?: string | null): Promise<SearchResponse> {
@@ -1183,66 +1524,67 @@ export class Client {
     return this.request("GET", `/v1/help/articles${qs ? `?${qs}` : ""}`);
   }
   helpArticle(id: string): Promise<HelpArticle> {
-    return this.request("GET", `/v1/help/articles/${encodeURIComponent(id)}`);
+    return this.request("GET", pathOf("help/articles", id));
   }
   /** `o.onProgress`: the share sent so far (0 to 1), where the browser tells it; `o.signal` stops the upload. */
   uploadAttachment(conversationId: string, file: Blob, name?: string, o?: Transfer): Promise<Attachment> {
     const q = name ? `?name=${encodeURIComponent(name.slice(0, 200))}` : "";
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments${q}`, file, true, false, "json", undefined, o);
+    return this.request("POST", ofConv(conversationId, `/attachments${q}`), file, true, false, "json", undefined, o);
   }
   /** An upload not sent yet, removed. */
   deleteAttachment(conversationId: string, id: string): Promise<void> {
-    return this.request("DELETE", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(id)}`);
+    return this.request("DELETE", ofConv(conversationId, `/attachments/${encodeURIComponent(id)}`));
   }
   /** The image or file bytes (sent with the session token, so they cannot be loaded with a plain <img src> or link). */
   attachmentBlob(conversationId: string, id: string): Promise<Blob> {
-    return this.request("GET", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(id)}`, undefined, true, false, "blob");
+    return this.request("GET", ofConv(conversationId, `/attachments/${encodeURIComponent(id)}`), undefined, true, false, "blob");
   }
   toolResult(runId: string, body: { callId: string; approved?: boolean; output?: unknown; isError?: boolean }): Promise<void> {
-    return this.request("POST", `/v1/runs/${encodeURIComponent(runId)}/tool-results`, body);
+    return this.request("POST", pathOf("runs", runId, "/tool-results"), body);
   }
   /**
    * A request for a person; `proposalId`: the assistant's offer the visitor accepts (1.0.47), none for the person button;
    * `teamId`: the group chosen on a card with groups (1.0.55; null: none), left out otherwise. `ask`: the server's card first, where requests
-   * find their group by themselves (1.0.56). `change`: only the request that waits, never a new one.
+   * find their group by themselves (1.0.56). `change`: only the request that waits, never a new one. `again`: it may go
+   * twice when nothing answers (an open request keeps its place and its time).
    */
-  handoff(conversationId: string, proposalId?: string, teamId?: string | null, ask?: boolean, change?: boolean): Promise<HandoffResult> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, { proposalId, teamId, ask, change });
+  handoff(conversationId: string, proposalId?: string, teamId?: string | null, ask?: boolean, change?: boolean, again = () => false): Promise<HandoffResult> {
+    return this.request("POST", ofConv(conversationId, "/handoff"), { proposalId, teamId, ask, change }, true, false, "json", undefined, { again });
   }
   /**
    * A contact left with the leave-a-contact form (1.0.49): an e-mail or a phone and an optional message; `teamId`: the
    * group chosen on the card whose answer offered the form (1.0.55; null: none), left out otherwise.
    */
   handoffContact(conversationId: string, body: { email?: string; phone?: string; message?: string; teamId?: string | null }): Promise<HandoffResult> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff/contact`, body);
+    return this.request("POST", ofConv(conversationId, "/handoff/contact"), body);
   }
   /** The visitor cancels their waiting request (1.0.47): the conversation as it is now (unchanged when nothing waits). */
   cancelHandoff(conversationId: string): Promise<Conversation> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff/cancel`);
+    return this.request("POST", ofConv(conversationId, "/handoff/cancel"));
   }
   getConversation(id: string): Promise<Conversation> {
-    return this.request("GET", `/v1/conversations/${encodeURIComponent(id)}`);
+    return this.request("GET", ofConv(id));
   }
   /** A message to the person handling the conversation (human mode). */
   /** A message to the person handling the conversation, with files uploaded for it (1.0.50). */
   sendMessage(conversationId: string, content: string, attachmentIds?: string[]): Promise<Message> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/messages`, { content, ...(attachmentIds?.length ? { attachmentIds } : {}) });
+    return this.request("POST", ofConv(conversationId, "/messages"), { content, ...(attachmentIds?.length ? { attachmentIds } : {}) });
   }
   cancelRun(runId: string): Promise<unknown> {
-    return this.request("POST", `/v1/runs/${encodeURIComponent(runId)}/cancel`);
+    return this.asAsker(this.questions.get(runId)?.s, "POST", pathOf("runs", runId, "/cancel"));
   }
   /** What the assistant remembers about the signed-in user (empty for anonymous visitors). */
   listMemories(): Promise<MemoryList> {
     return this.request("GET", "/v1/memories");
   }
   deleteMemory(id: string): Promise<void> {
-    return this.request("DELETE", `/v1/memories/${encodeURIComponent(id)}`);
+    return this.request("DELETE", pathOf("memories", id));
   }
   deleteAllMemories(): Promise<void> {
     return this.request("DELETE", "/v1/memories");
   }
   feedback(messageId: string, rating: "up" | "down"): Promise<void> {
-    return this.request("POST", `/v1/messages/${encodeURIComponent(messageId)}/feedback`, { rating });
+    return this.request("POST", pathOf("messages", messageId, "/feedback"), { rating });
   }
 
   newIdempotencyKey(): string {
@@ -1260,29 +1602,37 @@ export class Client {
     // Not reset as the stream opens, only by an event read: a stream that opens and fails as it is read every time
     // would otherwise be asked for again forever (1.0.55).
     let faults = 0;
+    // The last stream opened and said nothing: opening again proves nothing then, only something read does (so one that
+    // stays silent every time ends too).
+    let silent = false;
+    /** The latest sign of it; and how many attempts in a row had none: each waits longer, for a network that hands over only a whole stream. */
+    let heard = Date.now();
+    let mute = 0;
+    const patience = (ms: number) => Math.min(ms * 2 ** mute, Math.max(STREAM_SILENCE_MS, RUN_MS - (Date.now() - heard)));
     let lost = false;
     const setLost = (v: boolean) => {
       if (v !== lost) onConnection?.((lost = v));
     };
     while (!signal.aborted) {
-      // One attempt: also ended when the stream stays silent (the server sends a keepalive every 15 s), or when
-      // the browser goes offline (a stalled connection may never fail by itself): it resumes once back online.
-      const attemptAbort = new AbortController();
-      const stop = () => attemptAbort.abort();
-      signal.addEventListener("abort", stop, { once: true });
-      window.addEventListener("offline", stop);
-      let silence = 0;
+      let w: ReturnType<typeof watchedStream> | undefined;
+      let read = false;
       const alive = () => {
-        clearTimeout(silence);
-        silence = setTimeout(stop, STREAM_SILENCE_MS);
+        w!.alive();
+        read = true;
+        silent = false;
+        attempt = mute = 0;
+        heard = Date.now();
+        setLost(false);
       };
       try {
         const session = await this.ensureSession();
-        alive();
-        const res = await fetch(`${this.base}/v1/runs/${encodeURIComponent(runId)}/events`, {
+        // One found on load too: stopped as who followed it here, once another visitor uses the page.
+        if (!this.questions.has(runId)) this.questions.set(runId, { path: "", s: session });
+        w = watchedStream(signal, patience(ANSWER_MS));
+        const res = await fetch(this.base + pathOf("runs", runId, "/events"), {
           headers: { authorization: `Bearer ${session.token}`, accept: "text/event-stream", ...(lastSeq ? { "last-event-id": String(lastSeq) } : {}) },
           credentials: "omit",
-          signal: attemptAbort.signal,
+          signal: w.signal,
         });
         if (res.status === 401) {
           this.session = null;
@@ -1292,8 +1642,11 @@ export class Client {
         // A refusal such as sign_in_required keeps its code, so the widget can show why.
         if (!res.ok) throw await this.failure(res);
         if (!res.body) throw new ApiError(res.status, "stream_failed", `stream failed (${res.status})`);
-        attempt = 0;
-        setLost(false);
+        if (!silent) {
+          attempt = 0;
+          setLost(false);
+        }
+        w.alive(patience(STREAM_SILENCE_MS));
         for await (const e of parseSse(res.body, alive)) {
           if (!e.data) continue;
           const event = JSON.parse(e.data) as RunEvent;
@@ -1303,24 +1656,29 @@ export class Client {
           onEvent(event);
           if (TERMINAL.has(event.type)) return;
         }
-        // Stream ended without a terminal event (server limit or proxy timeout): resume.
+        // Stream ended without a terminal event (server limit or proxy timeout): resume; one with nothing in it failed.
+        if (!read) {
+          silent = true;
+          throw new TypeError("empty stream");
+        }
       } catch (err) {
         if (signal.aborted) return;
         if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 429) throw err;
         if (readFault(err) && ++faults >= READ_FAULTS) throw unreadable();
+        silent ||= !!w?.late;
         if (offline()) {
           // Offline: attempts do not count; the stream resumes when the browser is back online.
           setLost(true);
-          await backOnline(signal);
+          await rest(OFFLINE_MS, signal);
+          heard = Date.now();
           continue;
         }
-        if (++attempt > 6) throw err instanceof ApiError ? err : new ApiError(0, "network", "network error");
-        if (attempt > 1) setLost(true);
+        if (w?.late && !read) mute++;
+        if (++attempt > 6 || (silent && Date.now() - heard >= RUN_MS)) throw err instanceof ApiError ? err : new ApiError(0, silent ? "timeout" : "network", "network error");
+        if (attempt > 1 || w?.late) setLost(true);
         await pause(Math.min(8000, 400 * 2 ** attempt), signal);
       } finally {
-        clearTimeout(silence);
-        signal.removeEventListener("abort", stop);
-        window.removeEventListener("offline", stop);
+        w?.end();
       }
     }
   }
@@ -1330,6 +1688,9 @@ export class Client {
    * `signal` aborts. Reconnects with Last-Event-ID, so nothing is missed.
    * Rejects when the visitor must sign in (`sign_in_required`) or the conversation cannot be followed (403, 404).
    * `from`: a position from an earlier stream (e.g. on the previous page); `onPosition` hears each one, also where a stream starts.
+   * `onMissed`: what the stream does not bring is to be read, before it goes on: it opened without a position to go on from,
+   * so it starts from now, or it ended without a single byte, as behind a network that hands over only a whole one. The
+   * stream is opened again once that has ended, so a server that answers nothing gets one request at a time.
    */
   async followConversation(
     conversationId: string,
@@ -1337,6 +1698,7 @@ export class Client {
     signal: AbortSignal,
     from: string | null = null,
     onPosition?: (id: string) => void,
+    onMissed: () => Promise<void> = async () => {},
   ): Promise<void> {
     // A position the server sent (opaque since 1.0.55, a number before), only in a shape safe to send back as a header.
     let lastId: string | null = from && /^[\w-]{1,64}$/.test(from) ? from : null;
@@ -1344,28 +1706,60 @@ export class Client {
     // As in streamRun: reset only by an event read, so a stream that cannot be read ends as an error (1.0.55).
     let faults = 0;
     while (!signal.aborted) {
+      // Opened again from the last position, so what a person wrote on a dead connection comes too.
+      let w: ReturnType<typeof watchedStream> | undefined;
+      let read = false;
+      let empty = false;
+      let back = false;
+      /** Waits for the reading of what was missed; rejects when it failed, or the wait was cut short. */
+      const caughtUp = async (within: AbortSignal) => {
+        let failed: unknown = new TypeError("not read");
+        back = await rest(
+          READ_MS,
+          within,
+          onMissed().then(
+            () => (failed = null),
+            (err) => (failed = err),
+          ),
+        );
+        if (failed) throw failed;
+      };
       try {
         const session = await this.ensureSession();
-        const res = await fetch(`${this.base}/v1/conversations/${encodeURIComponent(conversationId)}/events`, {
+        w = watchedStream(signal, ANSWER_MS);
+        const res = await fetch(this.base + ofConv(conversationId, "/events"), {
           headers: { authorization: `Bearer ${session.token}`, accept: "text/event-stream", ...(lastId ? { "last-event-id": lastId } : {}) },
           credentials: "omit",
-          signal,
+          signal: w.signal,
         });
         if (res.status === 401) {
           this.session = null;
           this.set("session", null);
         }
         if (!res.ok) throw await this.failure(res);
+        empty = !res.body;
         if (!res.body) throw new ApiError(res.status, "stream_failed", `stream failed (${res.status})`);
         this.clock(res);
-        attempt = 0;
-        for await (const e of parseSse(res.body)) {
+        w.alive();
+        const alive = () => {
+          w!.alive();
+          read = true;
+        };
+        for await (const e of parseSse(res.body, alive)) {
+          // No position until what came before it is read: failed, it is read again at the next opening.
+          if (e.id && !lastId) {
+            w.alive(READ_MS);
+            await caughtUp(w.signal);
+            w.alive();
+          }
           if (e.id) lastId = e.id;
           if (e.data) onEvent(JSON.parse(e.data) as ConversationEvent);
-          faults = 0;
+          faults = attempt = 0;
           // Also the position the stream starts from (its session is this visitor's).
           if (e.id) onPosition?.(e.id);
         }
+        empty = !read;
+        if (empty) throw new TypeError("empty stream");
       } catch (err) {
         if (signal.aborted) return;
         // Retrying cannot help: the caller shows the sign-in screen.
@@ -1373,9 +1767,16 @@ export class Client {
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) throw err;
         if (readFault(err) && ++faults >= READ_FAULTS) throw unreadable();
         attempt++;
+        if (offline()) {
+          // As streamRun: opened again as soon as the browser is back online.
+          back = await rest(OFFLINE_MS, signal);
+          attempt = 0;
+        } else if (empty || (w?.late && !read)) await caughtUp(signal).catch(() => {});
+      } finally {
+        w?.end();
       }
-      // The server ends streams after a few minutes; reconnect (with backoff after errors).
-      await pause(attempt ? Math.min(30_000, 500 * 2 ** attempt) : 100, signal);
+      // The server ends streams after a few minutes; reconnect (with backoff after errors, not once the visitor is back).
+      if (back || (await rest(attempt ? Math.min(30_000, 500 * 2 ** attempt) : 100, signal))) attempt = 0;
     }
   }
 }

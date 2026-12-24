@@ -891,10 +891,14 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       const token = linkOf(t.mail.to(u.email)[0]!.text)!;
       let release!: () => void;
       const released = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => (locked = r));
       const holder = t.sql.begin(async (tx) => {
         await tx`SELECT 1 FROM console_password_links WHERE user_id = ${u.id} FOR UPDATE`;
+        locked();
         await released;
       });
+      await isLocked;
       const one = t.auth("/auth/password-link", { token, password: PW }, { ip: ip() });
       const two = t.auth("/auth/password-link", { token, password: OTHER }, { ip: ip() });
       try {
@@ -957,12 +961,16 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
         const token = new URL(url.replace("#/set-password", "set-password")).searchParams.get("token")!;
         let release!: () => void;
         const released = new Promise<void>((r) => (release = r));
+        let locked!: () => void;
+        const isLocked = new Promise<void>((r) => (locked = r));
         const holder = t.sql.begin(async (tx) => {
           await tx`SELECT 1 FROM console_users WHERE id = ${u.id} FOR UPDATE`;
+          locked();
           await released;
           if (change === "disabled") await tx`UPDATE console_users SET disabled = true WHERE id = ${u.id}`;
           else await tx`UPDATE tenants SET local_passwords = false WHERE id = ${t.tenantId}`;
         });
+        await isLocked;
         const r = t.auth("/auth/password-link", { token, password: PW }, { ip: ip() });
         try {
           await lockWaiters(t.sql, 1);

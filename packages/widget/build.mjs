@@ -36,7 +36,14 @@ const accessCode = accessChunk.outputFiles[0].contents;
 const accessFile = `access.${createHash("sha256").update(accessCode).digest("hex").slice(0, 10)}.js`;
 await writeFile(`dist/${accessFile}`, accessCode);
 
-const app = await build({ ...common, entryPoints: ["src/app.ts"], define: { __VERSION__: JSON.stringify(pkg.version), __ACCESS_FILE__: JSON.stringify(accessFile) } });
+// The chat UI and the loader keep `?.` as written. For chrome90 esbuild rewrites every `a?.b` as `a == null ? void 0 : a.b`
+// (10 KB in the chat UI, 126 B gzip in the loader, paid on every page view), only because V8 8.0-9.0 (Chrome 80-90)
+// mishandle spread arguments in a call inside an optional chain, `a?.(...b)` or `a?.b(...c)` (crbug.com/v8/11558; Babel's
+// bugfix-v8-spread-parameters-in-optional-chaining rewrites just those). Neither has such a call: a check below, on the
+// files as shipped, keeps it so. Every other `?.` and `??` runs natively in all the targets.
+const chains = { "optional-chain": true };
+
+const app = await build({ ...common, entryPoints: ["src/app.ts"], supported: chains, define: { __VERSION__: JSON.stringify(pkg.version), __ACCESS_FILE__: JSON.stringify(accessFile) } });
 const appCode = app.outputFiles[0].contents;
 const hash = createHash("sha256").update(appCode).digest("hex").slice(0, 10);
 const appFile = `assistant.${hash}.js`;
@@ -50,15 +57,10 @@ const lookCode = lookChunk.outputFiles[0].contents;
 const lookFile = `launcher.${createHash("sha256").update(lookCode).digest("hex").slice(0, 10)}.js`;
 await writeFile(`dist/${lookFile}`, lookCode);
 
-// The loader keeps `?.` as written. For chrome90 esbuild rewrites every `a?.b` as `a == null ? void 0 : a.b` (126 B gzip
-// here, paid on every page view), only because V8 8.0-9.0 (Chrome 80-90) mishandle spread arguments in a call inside an
-// optional chain, `a?.(...b)` or `a?.b(...c)` (crbug.com/v8/11558; Babel's bugfix-v8-spread-parameters-in-optional-chaining
-// rewrites just those). The loader has no such call: a check below, on the file as shipped, keeps it so. Every other `?.`
-// and `??` runs natively in all the targets.
 const loader = await build({
   ...common,
   entryPoints: ["src/loader.ts"],
-  supported: { "optional-chain": true },
+  supported: chains,
   define: { __VERSION__: JSON.stringify(pkg.version), __APP_FILE__: JSON.stringify(appFile), __LOOK_FILE__: JSON.stringify(lookFile) },
 });
 await writeFile("dist/loader.js", loader.outputFiles[0].contents);
@@ -114,7 +116,7 @@ for (const text of ["ga-l-capsule", "ga-line", "ga-lines"]) {
     process.exit(1);
   }
 }
-// No call with spread arguments inside an optional chain in the loader as shipped (Chrome 80-90, see the loader's build).
+// No call with spread arguments inside an optional chain in the chat UI and the loader as shipped (Chrome 80-90, see `chains`).
 // ESLint's parser finds them; it is tried on such calls first, so a check that finds nothing cannot pass unseen.
 const { Linter } = await import("eslint");
 const spreadInChain = (code) =>
@@ -124,9 +126,9 @@ const spreadInChain = (code) =>
       rules: { "no-restricted-syntax": ["error", { selector: "ChainExpression CallExpression > SpreadElement", message: "spread argument in an optional chain" }] },
     },
   ]);
-const spreadFound = spreadInChain(loader.outputFiles[0].text);
+const spreadFound = [app, loader].flatMap((b) => spreadInChain(b.outputFiles[0].text));
 if (spreadInChain("a?.(...b); c?.d(...e); f?.g.h(...i); j?.k(l)?.m(...n); o(...p); q?.(r);").length !== 4 || spreadFound.length) {
-  console.error(`widget: loader.js has a call with spread arguments inside an optional chain, or the check failed: ${spreadFound.map((m) => `${m.line}:${m.column} ${m.message}`).join("; ") || "the check found none in its sample"}`);
+  console.error(`widget: the chat UI or loader.js has a call with spread arguments inside an optional chain, or the check failed: ${spreadFound.map((m) => `${m.line}:${m.column} ${m.message}`).join("; ") || "the check found none in its sample"}`);
   process.exit(1);
 }
 
@@ -415,7 +417,20 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the group while the request waits.
 // App 304 KB (2026-12-22, 1.0.56; a few bytes over 303 KB): on a phone, after sending, one ring around the box and none on
 // the send button the page moved the focus to.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 304 * 1024, look: 27.5 * 1024 };
+// App 307 KB (2026-12-23, 1.0.58; measured 313,968 B, 3,349 B more than release 1.0.57's 310,619): an end for every request
+// that gets no answer (client.ts, bounded), Stop at once whatever is on its way, a question asked again by its key.
+// App 308 KB (2026-12-23, 1.0.58; measured 314,533 B, 565 B more): words that come back join what the visitor typed since,
+// in the order they were sent, with the caret and the files kept.
+// App 309 KB (2026-12-23, 1.0.58; measured 315,463 B): the words that come back, a silent connection, the contact form kept and
+// the double tap together 71 B over 308 KB.
+// App 318 KB (2026-12-23, 1.0.58; measured 325,446 B, was 315,463). 4,848 B: the second request beside the first, answers
+// that come late, a stop that finds its question again, messages to a person told apart. 5,135 B: reading in the chat:
+// earlier messages on scrolling up, new ones counted instead of moving the reader, what another tab added, CSS zoom.
+// App 309 KB (2026-12-24, 1.0.59; measured 315,838 B, was 325,626 before), lowered so the saving is not used up unseen: `?.`
+// kept as written, as in the loader (see `chains`), 10,178 B less. 390 B more: a proxy's 404 told from the API's own, what
+// another tab asked before a person wrote, a text with many masked addresses compared at once.
+// App 310 KB (2026-12-24, 1.0.59; measured 316,441 B): a conversation opened while a new one is being made keeps its place and id.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 310 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

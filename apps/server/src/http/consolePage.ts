@@ -1,18 +1,33 @@
 /**
- * The page of each console (the classic /admin/ and the new /console/) with the installation's theme written into it:
- * `data-console-theme="<name>"` on <html>, nothing for the default theme. So the page paints in its theme at once, with
- * no extra request and no script; the stylesheets each console loads hold every theme's variables under that attribute.
+ * The page of each console (the classic /admin/ and the new /console/) with two facts written on its <html>:
+ * - `data-console-theme="<name>"`, the installation's theme, nothing for the default one. So the page paints in its theme
+ *   at once, with no extra request and no script; the stylesheets each console loads hold every theme's variables under it.
+ * - `data-console-version="<version>"`, the server's version. So the console knows which version it is itself, also in a
+ *   tab the browser brought back from its cache after an upgrade, and offers a reload when the server's is another.
+ * And one on the classic console's alone: `data-new-console`, when this server serves /console/. So its sign-in page can
+ * name that page while the server is too busy to be asked.
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Context } from "hono";
 import { DEFAULT_THEME } from "../lib/consoleTheme.js";
 
+const onHtml = (html: string, name: string, value: string): string =>
+  html.replace(/<html\b([^>]*)>/i, (_, attrs: string) => `<html${attrs.replace(new RegExp(`\\s${name}="[^"]*"`, "i"), "")} ${name}="${value}">`);
+
 /** The page's HTML with the theme on its <html> element (the name is one of THEME_NAMES: letters, digits and dashes). */
 export function withConsoleTheme(html: string, theme: string): string {
   if (theme === DEFAULT_THEME || !/^[a-z0-9-]+$/.test(theme)) return html;
-  return html.replace(/<html\b([^>]*)>/i, (_, attrs: string) => `<html${attrs.replace(/\sdata-console-theme="[^"]*"/i, "")} data-console-theme="${theme}">`);
+  return onHtml(html, "data-console-theme", theme);
 }
+
+/** The page's HTML with the server's version on its <html> element. */
+export function withConsoleVersion(html: string, version: string): string {
+  return /^[\w.+-]+$/.test(version) ? onHtml(html, "data-console-version", version) : html;
+}
+
+/** The classic console's HTML, said to be beside the new one. */
+export const withNewConsole = (html: string): string => onHtml(html, "data-new-console", "");
 
 /**
  * The page's rule `csp` with the hash of each script written in the page (`<script>` without attributes) as a source of
@@ -25,10 +40,11 @@ export function allowInlineScripts(csp: string, html: string): string {
 }
 
 /**
- * Answers a console's page: the file (read once in production), with the theme `theme()` gives; its ETag covers both,
- * so a browser revalidates and gets the new theme after a change. `headers`: fixed, or made from the page as served.
+ * Answers a console's page: the file (read once in production), with the server's `version` and the theme `theme()`
+ * gives; its ETag covers all of it, so a browser revalidates and gets the new page after an upgrade or a change of theme. `headers`: fixed, or made from the page as served.
+ * `besideNew`: this server serves the new console too.
  */
-export function themedPage(file: string, theme: () => Promise<string>, headers: Record<string, string> | ((html: string) => Record<string, string>)) {
+export function themedPage(file: string, version: string, theme: () => Promise<string>, headers: Record<string, string> | ((html: string) => Record<string, string>), besideNew = false) {
   const production = process.env.NODE_ENV === "production";
   let html: Promise<string> | null = null;
   return async (c: Context): Promise<Response | null> => {
@@ -36,7 +52,8 @@ export function themedPage(file: string, theme: () => Promise<string>, headers: 
     if (production) html = read;
     let text: string;
     try {
-      text = withConsoleTheme(await read, await theme());
+      text = withConsoleTheme(withConsoleVersion(await read, version), await theme());
+      if (besideNew) text = withNewConsole(text);
     } catch {
       if (production) html = null;
       return null;

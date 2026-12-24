@@ -22,11 +22,13 @@ let sectionIds = 0;
 export function sections({ items, aside = null, asideLabel = tx("Preview"), start = null, label = tx("Settings categories") }) {
   const id = `sf-${++sectionIds}`;
   const list = h("div", { class: "sf-nav", role: "tablist", "aria-orientation": "vertical", "aria-label": label });
-  // A phone's menu button: the category shown, then the worst mark of any category, said with the names it is about.
+  // A phone's menu button: the category shown with its own mark, then what is not saved, or to correct, in another one, in
+  // words: a dot alone there read as the mark of the category on screen, a name alone as a second choice (1.0.58).
   const pickName = h("span", { class: "sf-pick-name" });
   const pickMark = h("span", { class: "sf-mark", "aria-hidden": "true" });
+  const pickOthers = h("span", { class: "sf-pick-others", "aria-hidden": "true" });
   const pickSaid = h("span", { class: "sr-only" });
-  const pick = h("button", { type: "button", class: "sf-pick", title: label, "aria-expanded": "false" }, pickName, pickMark, pickSaid);
+  const pick = h("button", { type: "button", class: "sf-pick", title: label, "aria-expanded": "false" }, pickName, pickMark, pickOthers, pickSaid);
   const main = h("div", { class: "sf-main" });
   const pages = [];
   for (const item of items) {
@@ -103,9 +105,17 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
       p.said.textContent = bad ? `, ${tx("has a value to correct")}` : changed ? `, ${tx("changed, not saved yet")}` : "";
       if (bad || changed) all[bad ? "bad" : "changed"].push(p.label);
     }
-    const worst = all.bad.length ? "bad" : all.changed.length ? "changed" : "";
-    pickMark.textContent = { bad: "!", changed: "•" }[worst] ?? "";
-    pickMark.className = `sf-mark ${worst}`.trim();
+    const sign = { bad: "!", changed: "•" };
+    const own = ["bad", "changed"].find((k) => all[k].includes(pickName.textContent)) ?? "";
+    pickMark.textContent = sign[own] ?? "";
+    pickMark.className = `sf-mark ${own}`.trim();
+    // The worst of the others: the first name it is about and how many more.
+    const others = { bad: all.bad.filter((x) => x !== pickName.textContent), changed: all.changed.filter((x) => x !== pickName.textContent) };
+    const worst = others.bad.length ? "bad" : "changed";
+    const [first, ...more] = others[worst];
+    pickOthers.replaceChildren(
+      ...(first ? [h("span", { class: `sf-pick-other ${worst}`, text: worst === "bad" ? tx("To correct: {0}", first) : tx("Not saved: {0}", first) }), more.length ? h("span", { text: `+${more.length}` }) : ""] : []),
+    );
     // The category shown is not named twice: «Knowledge, changed, not saved yet».
     pickSaid.textContent = [
       [all.bad, tx("has a value to correct")],

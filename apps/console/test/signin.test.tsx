@@ -42,18 +42,22 @@ describe("signing in again", () => {
       <div id="toasts" inert></div><div id="overlay"></div>`;
     const $ = (id: string) => document.getElementById(id)!;
     const inert = () => Array.from(document.querySelectorAll("[inert]"), (el) => el.id || el.tagName).sort();
+    const covered = () => Array.from(document.querySelectorAll("[data-covered]"), (el) => el.id || el.tagName).sort();
     const giveBack = inertOthers($("content"));
     expect(inert()).toEqual(["menu", "overlay", "toasts", "under"]);
-    expect($("content").closest("[inert]")).toBeNull();
+    // The same ones are on no sheet (app.css), also what was out of reach before.
+    expect(covered()).toEqual(inert());
+    expect($("content").closest("[inert], [data-covered]")).toBeNull();
     giveBack?.();
     expect(inert()).toEqual(["toasts"]);
+    expect(covered()).toEqual([]);
     document.body.innerHTML = "";
   });
 
   it("over pages with typed text, says single sign-on loses it, and adds no step to the pages' history", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))));
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-    const methods: AuthMethods = { password: { enabled: true, forgotPassword: true }, sso: { enabled: true, tenantRequired: false }, keyFirst: false };
+    const methods: AuthMethods = { password: { enabled: true, forgotPassword: true }, sso: { enabled: true, tenantRequired: false }, keyFirst: false, consolePreview: true };
     client.setQueryData(["auth", "methods"], methods);
     function Typed() {
       useUnsavedChanges(true);
@@ -106,6 +110,7 @@ describe("signing in again", () => {
     await settled();
     expect($("sheet").hasAttribute("inert")).toBe(true);
     expect($("beside").hasAttribute("inert")).toBe(true);
+    expect([$("sheet"), $("beside")].every((el) => el.hasAttribute("data-covered"))).toBe(true);
     expect($("guard").hasAttribute("inert")).toBe(false);
     expect($("layer").hasAttribute("aria-hidden")).toBe(false);
     expect($("content").closest("[inert]")).toBeNull();
@@ -176,8 +181,8 @@ describe("the account at the code step", () => {
   it("has the letters the classic console gives an address, and the address whole", () => {
     expect(["anna.rossi@example.org", "sara@example.org", "m_bianchi-verdi@example.org", ""].map(initials)).toEqual(["AR", "SE", "MB", "?"]);
     wrap(<AccountChip email="anna.rossi@example.org" onChange={() => undefined} />);
-    // One place to go on under itself: before the "@".
-    expect(screen.getByText("anna.rossi@example.org").innerHTML).toBe("anna.rossi<wbr>@example.org");
+    // Longer than its line it goes on under itself: before the "@", or after a dot (shell/LongText.tsx).
+    expect([...screen.getByText("anna.rossi@example.org").childNodes].map((n) => n.textContent).filter(Boolean)).toEqual(["anna.", "rossi", "@example.org"]);
     expect(screen.getByText("AR")).toBeTruthy();
   });
 });
@@ -249,6 +254,45 @@ describe("new password rules", () => {
   });
 });
 
+describe("single sign-on, which opens the classic console", () => {
+  const open = async (consolePreview: boolean, path: string) => {
+    history.replaceState(null, "", path);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(url === "/auth/methods" ? { password: { enabled: true, forgotPassword: true }, sso: { enabled: true, tenantRequired: false }, keyFirst: false, ...(consolePreview ? { consolePreview } : {}) } : {}), { status: 200 })));
+    render(
+      <I18nProvider initial="en" catalogs={CATALOGS}>
+        <ThemeProvider>
+          <QueryClientProvider client={new QueryClient()}>
+            <SessionProvider>
+              <SignIn />
+            </SessionProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+    await screen.findByLabelText("Password");
+  };
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    history.replaceState(null, "", "/console/");
+  });
+
+  it.each([[false, "/console/"], [false, "/console/platform"], [true, "/console/platform/customers"]])("is no button where it leads round in a circle (served to everyone: %s, at %s): the page says so, with a way to that console", async (everyone, path) => {
+    await open(everyone, path);
+    expect(screen.queryByRole("button", { name: "Sign in with single sign-on" })).toBeNull();
+    expect(screen.getByText(/^Single sign-on does not open the provider console/)).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Open the classic console" });
+    // A tab of its own: over a page with typed text nothing is lost.
+    expect([link.getAttribute("href"), link.getAttribute("target")]).toEqual(["/admin/", "_blank"]);
+  });
+
+  it("is offered as before to an organization's people where the console is served to everyone", async () => {
+    await open(true, "/console/");
+    expect(screen.getByRole("button", { name: "Sign in with single sign-on" })).toBeTruthy();
+    expect(screen.queryByText(/^Single sign-on does not open/)).toBeNull();
+  });
+});
+
 describe("sign-in page", () => {
   const methods = (over: Partial<AuthMethods> = {}): AuthMethods => ({
     password: { enabled: true, forgotPassword: true },
@@ -284,7 +328,7 @@ describe("sign-in page", () => {
   it("puts the key first on a new installation", () => {
     page(methods({ keyFirst: true, password: { enabled: false, forgotPassword: false } }));
     expect(screen.getByLabelText("Admin key").closest("details")).toBeNull();
-    expect(screen.getByRole("status").textContent).toContain("No account has a password yet");
+    expect(screen.getByText(/No account has a password yet/).closest('[role="status"]')).toBeTruthy();
     expect(screen.queryByText("Other ways to sign in")).toBeNull();
   });
 

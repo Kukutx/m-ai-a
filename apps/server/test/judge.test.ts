@@ -84,6 +84,14 @@ describe("the judge's score", () => {
     for (const reply of ["No score. 5 facts are right.", "The scores differ: 5.", "underscore 5"]) expect(judgeScore(reply), reply).toBeNull();
   });
 
+  it("is read quickly in a long reply that has not the form asked for", () => {
+    const t = process.cpuUsage();
+    expect(judgeScore(`SCORE: 4\nREASON${":".repeat(1250)}${" ".repeat(1250)}\nSCORE: 2`)?.score).toBe(2);
+    expect(judgeScore(`${"\n".repeat(80_000)}The answer is right.\nSCORE: 4`)?.score).toBe(4);
+    const used = process.cpuUsage(t);
+    expect((used.user + used.system) / 1000).toBeLessThan(600);
+  });
+
   it("has the form asked for also when the reason starts after a second colon", () => {
     for (const reason of [":\n: ", ":: ", "\n=\n:"]) expect(judgeScore(`SCORE: 4\nREASON${reason}not the score 1 it gives itself`)?.score, reason).toBe(4);
   });
@@ -254,6 +262,15 @@ describe("a case with nothing to compare", () => {
     expect(answered(result("I can only help with the shop.", { guardrail: { kind: "term", detail: "x" } }), false)).toBe(false);
     expect(answered(result("Our team will email you.", { handoff: true }), false)).toBe(false);
     expect(answered(result("  "), false)).toBe(false);
+  });
+
+  it("does not pass a model's answer that opens by saying the sources lack it, whatever it cites: as Insights count it", () => {
+    const model = { id: "m", provider: "test", model: "m", key: "k" };
+    const lacking = "The sources do not say how long returns take [1].";
+    expect(answered(result(lacking, { model }), true, true)).toBe(false);
+    expect(answered(result("Returns take 30 days [1]. The sources do not say who pays for them.", { model }), true, true)).toBe(true);
+    // Quotes only: the opening is the server's own.
+    expect(answered(result(lacking, { model: { ...model, provider: "builtin" } }), true, true)).toBe(true);
   });
 
   it("does not pass an answer that, from its sources only, searched again and still cites none: as Insights count it", () => {

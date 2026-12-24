@@ -147,6 +147,7 @@ beforeAll(async () => {
     "/v1/admin/me": () => ({ ...signedInWith, name: "Anna", role, permissions: ["config:read", "config:write", "keys:manage"], tenantId: "ten_1", brand: {} }),
     "/v1/admin/settings": () => ({ retentionDays: null, dailyTokenBudget: null, weeklyDigest: false, serverDefaults: {}, brand: {} }),
     "/v1/admin/keys": () => KEYS,
+    "/v1/admin/webhooks": () => [],
     "/v1/admin/actions/act_1/test": () => actionResult,
     "/v1/admin/settings/vendor": () => ({
       vendor: { legalName: null, address: null, privacyContact: null, securityContact: null, supportPeriodMonths: null, hostingProvider: null, hostingCountry: null },

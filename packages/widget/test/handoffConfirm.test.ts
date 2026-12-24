@@ -7,6 +7,7 @@ import { I } from "../src/dom.js";
 import { languageFile } from "./language-files.js";
 import { STRINGS } from "../src/i18n/index.js";
 import { HANDOFF_NOTE_MAX_MS, Human } from "../src/chat/human.js";
+import { ApiError, Client } from "../src/client.js";
 
 const IT = STRINGS.it;
 const OLD = "2025-11-20T10:39:00.000Z";
@@ -1744,9 +1745,11 @@ describe("operator hours (1.0.49)", () => {
         (path === CONTACT && method === "POST"
           ? json({ message: RECORDED, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt, body })
           : outside(false, opensAt)(path, method, body));
-    const askOutside = async (on: boolean, own?: Route) => {
+    const askOutside = async (on: boolean, own?: Route, theme: Json = {}) => {
       const opensAt = iso(15 * 3600_000);
-      const s = server({ config: withForm(on), route: contactRoute(opensAt, own) });
+      const cfg = withForm(on);
+      Object.assign(cfg.theme as Json, theme);
+      const s = server({ config: cfg, route: contactRoute(opensAt, own) });
       const w = tab();
       listen(w);
       await until(() => w.person()?.hidden === false);
@@ -1772,6 +1775,100 @@ describe("operator hours (1.0.49)", () => {
       await tick(80);
       expect(v.$(".ga-contact-form")).toBeNull();
     });
+
+    describe("what is typed in the form, while the visitor goes away and comes back (1.0.58)", () => {
+      const TYPED = ["mario.rossi@example.com", "", "Vorrei sapere\nlo stato della pratica."];
+      const FIELDS = ".ga-contact-form input, .ga-contact-form textarea";
+      const values = (w: Tab) => w.$$(FIELDS).map((f) => (f as HTMLInputElement).value);
+      const item = (w: Tab, text: string) => (w.$$("[role=menuitem]") as HTMLButtonElement[]).find((b) => b.textContent === text)!;
+      /** The form filled in, with the chat set to start again (`mode`) after a close. */
+      const typed = async (mode: "new" | "ask") => {
+        // History's list, for the way back; the conversation has the visitor's question.
+        const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };
+        const own: Route = (path, method) => {
+          if (path === "/v1/conversations" && method === "GET") return json({ items: [{ ...conv(), title: "Pratica" }], nextCursor: null });
+          if (path === "/v1/conversations/conv_1/messages") return json({ items: [question], nextCursor: null });
+          return undefined;
+        };
+        const r = await askOutside(true, own, { resumeConversation: mode });
+        r.w.$$(FIELDS).forEach((f, i) => {
+          (f as HTMLInputElement).value = TYPED[i]!;
+          f.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        /** Closed and opened again: nothing of the conversation shows, `back` leads to it. */
+        const reopen = async (back: string) => {
+          r.w.handle.close();
+          await tick();
+          r.w.handle.open();
+          await until(() => r.w.$(back));
+          expect(r.w.$(".ga-contact-form")).toBeNull();
+        };
+        return { ...r, reopen };
+      };
+
+      for (const [mode, back] of [["new", ".ga-previous"], ["ask", ".ga-resume .ga-btn-primary"]] as const)
+        it(`closed and opened again, then continued (${mode}): the form comes back with it, and the browser keeps nothing of it`, async () => {
+          const { w, sent, reopen } = await typed(mode);
+          for (let i = 0; i < 2; i++) {
+            await reopen(back);
+            w.$<HTMLButtonElement>(back)!.click();
+            await until(() => w.$(".ga-contact-form"));
+            expect(values(w)).toEqual(TYPED);
+          }
+          for (const s of [localStorage, sessionStorage]) for (let i = 0; i < s.length; i++) expect(s.getItem(s.key(i)!)).not.toContain("mario.rossi");
+          // Sent, it is not offered nor filled in again.
+          w.$<HTMLButtonElement>(".ga-contact-form button[type=submit]")!.click();
+          await until(() => w.$(".ga-contact-sent"));
+          expect(sent().map((r) => r.body)).toEqual([{ email: TYPED[0], message: TYPED[2] }]);
+          w.handle.close();
+          await tick();
+          w.handle.open();
+          // A request waits now: "new" shows its conversation as it was.
+          await until(() => w.$(back) || w.$(".ga-msg-user"));
+          w.$<HTMLButtonElement>(back)?.click();
+          await until(() => w.$(".ga-msg-user"));
+          await tick(80);
+          expect(values(w).join("")).toBe("");
+        });
+
+      for (const how of ["menu", "question"] as const)
+        it(`a new conversation chosen (${how}): what was typed is gone, also when History opens the old one again`, async () => {
+          const { w, reopen } = await typed("ask");
+          if (how === "menu") item(w, IT.newChat).click();
+          else {
+            await reopen(".ga-resume");
+            (w.$$(".ga-resume .ga-btn") as HTMLButtonElement[]).find((b) => b.textContent === IT.newChat)!.click();
+          }
+          await until(() => w.$(".ga-welcome") && !w.$(".ga-contact-form") && !w.$(".ga-resume"));
+          item(w, IT.history).click();
+          await until(() => w.$(".ga-history-open"));
+          w.$<HTMLButtonElement>(".ga-history-open")!.click();
+          await until(() => w.$(".ga-contact-form"));
+          expect(values(w)).toEqual(["", "", ""]);
+        });
+    });
+
+    for (const changed of [false, true])
+      it(`taken past the limit, after the form said that it failed: ${changed ? "what was typed since stays" : "thanked for then, and the focus stays where it is"} (1.0.59)`, async () => {
+        const { w } = await askOutside(true);
+        let answer!: (r: unknown) => void;
+        const late = new Promise((r) => (answer = r));
+        const sending = vi.spyOn(Client.prototype, "handoffContact").mockImplementation(async () => {
+          throw Object.assign(new ApiError(0, "timeout", "no answer in time"), { late });
+        });
+        onTestFinished(() => sending.mockRestore());
+        const email = w.$<HTMLInputElement>(".ga-contact-form input")!;
+        email.value = "mario.rossi@example.com";
+        w.$<HTMLButtonElement>(".ga-contact-form button[type=submit]")!.click();
+        await until(() => w.$$(".ga-contact-error").some((e) => e.textContent === IT.contactFormFailed));
+        w.$(".ga-input")!.focus();
+        if (changed) email.value = "maria.rossi@example.com";
+        answer({ message: RECORDED, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false });
+        await tick(80);
+        expect(w.$(".ga-contact-sent")?.textContent).toBe(changed ? undefined : SENT);
+        expect(w.$(".ga-subtitle")!.textContent === IT.handoffRequested).toBe(!changed);
+        expect(w.root.activeElement).toBe(w.$(".ga-input"));
+      });
 
     it("a contact on its way: the other tabs hear in which conversation, also when it is refused (1.0.56)", async () => {
       const { w, sent } = await askOutside(true, (path) => (path === CONTACT ? json({ error: { code: "internal_error", message: "no" } }, 500) : undefined));

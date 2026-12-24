@@ -15,27 +15,27 @@ import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader,
 import { ProgressRing, Sparkline, TrendChart, TrendLegend } from "@m-ai-a/ui/components/chart";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
-import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowDown, ArrowUp, CircleCheck, Minus } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { PageLink, type PageRef } from "../../links";
-import { PERIODS, type Period } from "../../period";
+import type { Period } from "../../period";
 import { ReadinessList, useReadinessList } from "../../readiness/ReadinessList";
 import { api, ApiError } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
+import { PeriodRow } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
 import { DataTable } from "../../shell/DataTable";
-import { calendarDay, channelOffText, isOne, pauseText, sentences } from "../../words";
+import { calendarDay, channelOffText, isOne, modelTypeName, pauseText, sentences } from "../../words";
 import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
 import { alertText } from "./alertText";
 import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
-import { SetupCard } from "./SetupCard";
+import { SetupCard, useSetup, type SetupFacts } from "./SetupCard";
 import { TileGrid } from "../../shell/TileGrid";
+import { LongText } from "../../shell/LongText";
 
 /** The classic Overview opens on a week. */
 const OVERVIEW_PERIOD: Period = 7;
@@ -46,14 +46,18 @@ export function OverviewPage() {
   const days: Period = useSearch({ strict: false }).days ?? OVERVIEW_PERIOD;
   const navigate = useNavigate();
   const key = useQueryKey();
-  const { can } = useSession();
+  const { state, can } = useSession();
   const config = can("config:read");
+  const signedIn = state.status === "signed-in" && !state.expired;
 
   // Another period keeps the figures shown until its own arrive, so the page does not jump.
   const overview = useQuery({
     queryKey: key("overview", days),
     queryFn: ({ signal }) => withZone((tz) => api<Overview>(`/v1/admin/overview?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
     placeholderData: keepPreviousData,
+    // Who waits for a person changes by itself: read again each minute while in view, and when the tab is looked at again.
+    refetchInterval: signedIn && 60_000,
+    refetchOnWindowFocus: signedIn,
   });
   const capacity = useQuery({
     queryKey: key("capacity", days),
@@ -65,46 +69,23 @@ export function OverviewPage() {
   // Widgets not ready and tools waiting for approval: none listed when they cannot be read.
   const readiness = useReadinessList(config);
   const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: ({ signal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal }), enabled: config });
+  const setup = useSetup(config, overview.isSuccess);
   const updating = overview.isPlaceholderData || capacity.isPlaceholderData;
 
   return (
     <>
       <PageHeading title={t("Overview")} description={t("How your assistants are doing, and what needs a person.")} actions={<ExportDialog days={days} />} />
       <div className="flex flex-col gap-8">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={String(days)}
-            onValueChange={(v) => {
-              // A second click on the chosen period would clear it: the period stays.
-              if (v) void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: Number(v) as Period } });
-            }}
-            aria-label={t("Period")}
-          >
-            {PERIODS.map((d) => (
-              <ToggleGroupItem key={d} value={String(d)}>
-                {t("{0} days", d)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            {updating ? (
-              <>
-                <Spinner aria-hidden="true" />
-                {t("Updating…")}
-              </>
-            ) : null}
-          </p>
-        </div>
+        <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />
 
-        {overview.isPending ? (
-          <Loading />
-        ) : overview.isError ? (
+        {overview.isError && !overview.data ? (
           <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
+        ) : overview.isPending || setup.waiting ? (
+          <Loading />
         ) : (
           <Body
             overview={overview.data}
+            setup={setup.facts}
             alerts={capacity.data?.alerts ?? null}
             notReady={(readiness.data ?? []).filter((w) => !w.ready)}
             toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
@@ -146,6 +127,7 @@ function Loading() {
 
 interface BodyProps {
   overview: Overview;
+  setup: SetupFacts | null;
   alerts: CapacityAlert[] | null;
   notReady: WidgetReadiness[];
   toApprove: McpServer[];
@@ -153,7 +135,7 @@ interface BodyProps {
   f: Formats;
 }
 
-function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps) {
+function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f }: BodyProps) {
   const { t, plural, lang } = useI18n();
   const { can } = useSession();
   const lines = attentionLines(
@@ -165,7 +147,7 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
   return (
     <div className="flex flex-col gap-4">
       <Welcome overview={ov} lines={lines} days={days} f={f} />
-      {can("config:read") ? <SetupCard /> : null}
+      <SetupCard facts={setup} />
       <Figures overview={ov} days={days} f={f} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
         <div className="xl:col-span-3">
@@ -267,7 +249,8 @@ function Figure(props: { title: string; value: string; detail: string; change: D
               title
             )}
           </CardDescription>
-          <div className="flex min-h-12 items-center justify-between gap-3">
+          {/* Narrower than the two of them when it must be: the mini line gives way to a long number. */}
+          <div className="flex min-h-12 min-w-0 items-center justify-between gap-3">
             <CardTitle variant="figure">{value}</CardTitle>
             {visual}
           </div>
@@ -356,10 +339,11 @@ function Trend({ daily, f }: { daily: Overview["daily"]; f: Formats }) {
         <CardTitle role="heading" aria-level={2}>
           {t("Conversations per day")}
         </CardTitle>
-        <CardAction>
+        {/* Under the name where they have no room side by side. */}
+        <CardAction className="row-span-1 @max-3xs/card-header:col-span-full @max-3xs/card-header:row-start-auto @max-3xs/card-header:justify-self-start">
           <Badge variant="neutral">{t("Last {0} days", daily.length)}</Badge>
         </CardAction>
-        {total ? <TrendLegend series={series} /> : null}
+        {total ? <TrendLegend series={series} className="@max-3xs/card-header:col-span-full" /> : null}
       </CardHeader>
       <CardContent>
         {total ? (
@@ -405,9 +389,10 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
       </CardHeader>
       <CardContent>
         {lines.length ? (
-          <ul className="flex flex-col divide-y">
+          // The counts are one column, as wide as the widest: every line's words start at the same place.
+          <ul className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 divide-y">
             {lines.map((l) => (
-              <li key={l.kind} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0" data-kind={l.kind}>
+              <li key={l.kind} className="col-span-full grid grid-cols-subgrid items-start py-3 first:pt-0 last:pb-0" data-kind={l.kind}>
                 <Badge variant="count" className="mt-0.5 shrink-0" aria-hidden="true">
                   {l.count}
                 </Badge>
@@ -424,23 +409,23 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
                         setOpen(true);
                       }}
                     >
-                      {l.text}
+                      <LongText>{l.text}</LongText>
                     </button>
                   ) : l.link ? (
                     <PageLink {...l.link} className="font-medium text-primary underline-offset-4 hover:underline">
                       {l.text}
                     </PageLink>
                   ) : (
-                    <span className="font-medium">{l.text}</span>
+                    <span className="font-medium"><LongText>{l.text}</LongText></span>
                   )}
-                  {l.detail ? <p className="text-sm text-muted-foreground">{l.detail}</p> : null}
+                  {l.detail ? <p className="text-sm text-muted-foreground"><LongText>{l.detail}</LongText></p> : null}
                   <TechnicalDetails text={l.technical} />
                 </div>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="flex items-center gap-2 text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-2 text-balance text-muted-foreground">
             <Badge variant="success">
               <CircleCheck aria-hidden="true" />
               {t("all good")}
@@ -469,6 +454,7 @@ function NotReady(props: { widgets: WidgetReadiness[]; open: boolean; onOpenChan
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        size="reader"
         className="sm:max-w-3xl"
         onCloseAutoFocus={(e) => {
           e.preventDefault();
@@ -565,7 +551,7 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
           })}
         </ul>
       ) : (
-        <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-2 text-balance text-muted-foreground">
           <Badge variant="success">
             <CircleCheck aria-hidden="true" />
             {t("all good")}
@@ -592,7 +578,7 @@ function ModelAliases() {
   const name = (d: ModelAliasInfo["deployments"][number]) => (d.model === "extractive" ? t("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
   return (
     <details className="group flex flex-col gap-3">
-      <summary className="cursor-pointer font-heading text-lg font-semibold text-heading">{t("Model types")}</summary>
+      <summary className="relative touch-target touch-icon cursor-pointer font-heading text-lg font-semibold text-heading">{t("Model types")}</summary>
       <div className="mt-3 flex flex-col gap-3">
         <p className="max-w-prose text-sm text-muted-foreground">{t("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.")}</p>
         <DataTable
@@ -604,7 +590,7 @@ function ModelAliases() {
               head: t("Type"),
               cell: (m) => (
                 <span>
-                  <code className="font-mono text-sm">{m.alias}</code>
+                  {ALIASES[m.alias] ? <span className="font-medium">{modelTypeName(t, m.alias)}</span> : <code className="font-mono text-sm">{m.alias}</code>}
                   {ALIASES[m.alias] ? <span className="text-sm text-muted-foreground"> {t(ALIASES[m.alias]!)}</span> : null}
                 </span>
               ),
@@ -615,10 +601,10 @@ function ModelAliases() {
               cell: (m) => (
                 <span className="flex flex-wrap gap-1.5">
                   {m.deployments.map((d) => (
-                    <Badge key={d.id} variant={d.available ? "success" : "neutral"} title={d.available ? t("available") : t("not configured")}>
+                    <Badge wrap key={d.id} variant={d.available ? "success" : "neutral"} title={d.available ? t("available") : undefined}>
                       {name(d)}
                       {d.vision ? t(" · sees images") : ""}
-                      <span className="sr-only">{d.available ? `, ${t("available")}` : `, ${t("not configured")}`}</span>
+                      {d.available ? <span className="sr-only">{`, ${t("available")}`}</span> : ` · ${t("not configured")}`}
                     </Badge>
                   ))}
                 </span>

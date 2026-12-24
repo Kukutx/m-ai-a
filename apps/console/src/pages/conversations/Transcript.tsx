@@ -20,6 +20,7 @@ import { PageLink } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice } from "../../shell/ErrorNotice";
+import { LongText } from "../../shell/LongText";
 import { fromText, type Sources } from "../../sites";
 import { actionName, dateTime, maskedText, shortQuestion } from "../../words";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
@@ -66,9 +67,9 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent size="reader" className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle dir="auto">{c.title ? maskedText(t, c.title) : t("Conversation")}</DialogTitle>
+          <DialogTitle dir="auto">{c.title ? <LongText>{maskedText(t, c.title)}</LongText> : t("Conversation")}</DialogTitle>
           <DialogDescription>
-            {[fromText(sources, c), visitor].filter(Boolean).join(" · ")}
+            <LongText>{[fromText(sources, c), visitor].filter(Boolean).join(" · ")}</LongText>
             {wait ? <span className="block">{`${t("Request for a person")}: ${wait}`}</span> : null}
           </DialogDescription>
           {/* An open request is handled in the Inbox: one step there, on this request. */}
@@ -220,7 +221,7 @@ function MessageItem({
         <Attachments conversationId={conversationId} attachments={m.attachments} />
         {m.citations.length ? (
           <p className={cn("mt-2 text-xs", team ? "" : "text-muted-foreground")} dir="auto">
-            {t("Sources: {0}", m.citations.map((x) => `[${x.index}] ${x.title}`).join(" · "))}
+            <LongText>{t("Sources: {0}", m.citations.map((x) => `[${x.index}] ${x.title}`).join(" · "))}</LongText>
           </p>
         ) : null}
         <p className={cn("mt-1.5 text-xs wrap-anywhere", team ? "" : "text-muted-foreground")}>
@@ -240,7 +241,7 @@ function MessageBody({ message: m, trace }: { message: Message; trace: RunTrace 
   if (handedOver(m, trace)) return <p className="text-muted-foreground">{t("Handed off to a person.")}</p>;
   const text = m.content.trim() ? (
     <p dir="auto" className="break-words whitespace-pre-wrap">
-      {maskedText(t, m.content)}
+      <LongText>{maskedText(t, m.content)}</LongText>
     </p>
   ) : null;
   if (offeredPerson(m))

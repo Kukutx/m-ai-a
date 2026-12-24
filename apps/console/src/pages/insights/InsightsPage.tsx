@@ -44,6 +44,7 @@ import { barShare, insightsQuery } from "./insightsText";
 import { Topics } from "./Topics";
 import { MomentText } from "../../shell/MomentText";
 import { TileGrid } from "../../shell/TileGrid";
+import { LongText } from "../../shell/LongText";
 
 export function InsightsPage() {
   const { t, lang } = useI18n();
@@ -78,7 +79,7 @@ export function InsightsPage() {
               aria-label={t("Period")}
               value={String(days)}
               onChange={(e) => go({ days: Number(e.target.value) as Period })}
-              className={`min-w-0 grow basis-40 ${sourceFilters.length || sources.loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`}
+              className={`min-w-0 grow basis-40 ${sourceFilters.length > 1 || sources.loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`}
             >
               {PERIODS.map((d) => (
                 <NativeSelectOption key={d} value={String(d)}>
@@ -143,17 +144,9 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
     <div className="@container/figure">
       <Card size="sm" className="h-full">
         <CardHeader>
-          {/* As tall as the longest name of its row (TileGrid), so the values line up. The ring repeats the share: small,
-              at the top right by the name (as the classic tiles' icons), one line tall, so the name's next lines take
-              the tile's whole width. None at 0 or with nothing to share: an empty ring reads as a radio button. In a
-              tile where a long word leaves no room beside it (a phone with large text) the ring goes by the value, and
-              the «?», after the name elsewhere, to the top right. */}
+          {/* As tall as the longest name of its row (TileGrid), so the values line up. The «?» follows the name; where a long
+              word leaves it no room (narrow-figure: a phone with large text) it goes to the top right. */}
           <CardDescription className="relative">
-            {ring ? (
-              <span className="float-end ms-2 flex narrow-figure:hidden">
-                <ProgressRing value={ring} className="size-5" />
-              </span>
-            ) : null}
             {/* The «?»'s place at the top right, kept free of the name. */}
             {help ? <span aria-hidden="true" className="float-end ms-2 hidden size-5 narrow-figure:block" /> : null}
             <span className={help ? "pe-6.5 narrow-figure:pe-0" : undefined}>{title}</span>
@@ -163,13 +156,11 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
               </span>
             ) : null}
           </CardDescription>
+          {/* The ring repeats the share, by the number at every width (as Overview's figures), so the name has its whole line.
+              None at 0 or with nothing to share: an empty ring reads as a radio button. */}
           <div className="flex items-center justify-between gap-2">
             <CardTitle variant="figure">{value}</CardTitle>
-            {ring ? (
-              <span className="hidden narrow-figure:flex">
-                <ProgressRing value={ring} className="size-5" />
-              </span>
-            ) : null}
+            {ring ? <ProgressRing value={ring} className="size-5" /> : null}
           </div>
           {/* Two counts («Utili: 13 · non utili: 3») break between them, never before a number. */}
           {detail ? (
@@ -264,11 +255,12 @@ function ListCard({ title, hint, empty, rows = "", foot, children }: { title: st
  */
 const BARS = {
   questions: {
-    list: "@4xl/list:grid @4xl/list:gap-x-3 @4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
+    list: "grid grid-cols-[1fr_auto] gap-x-3 @4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
     /** With a button at the end. */
-    action: "@4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto_auto]",
-    row: "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0 @4xl/list:col-span-full @4xl/list:grid @4xl/list:grid-cols-subgrid",
-    bar: "min-w-24 flex-1",
+    action: "grid-cols-[1fr_auto_auto] @4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto_auto]",
+    row: "col-span-full grid grid-cols-subgrid items-center gap-y-2 py-3 first:pt-0 last:pb-0",
+    /** The question, over its bar or, in a wide list, before it. */
+    name: "col-span-full @4xl/list:col-span-1",
   },
   names: {
     list: "@lg/list:grid @lg/list:gap-x-4 @lg/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
@@ -280,7 +272,7 @@ const BARS = {
 } as const;
 
 /** A row's bar against the longest of its list; the figure beside it says it in words. */
-function Bar({ share, className }: { share: number; className: string }) {
+function Bar({ share, className }: { share: number; className?: string }) {
   return (
     <span aria-hidden="true" className={cn("h-2 overflow-hidden rounded-full bg-track", className)}>
       <span className="block h-full w-(--bar) rounded-full bg-primary bg-(image:--button-fill)" style={{ "--bar": `${share}%` } as React.CSSProperties} />
@@ -300,13 +292,13 @@ function Times({ count, f }: { count: number; f: Formats }) {
 }
 
 /**
- * A visitor's question: up to three lines, all of it on hover. A long word (an address) breaks anywhere, so it never sets
- * the card's width.
+ * A visitor's question: up to three lines, all of it on hover. A long word (an address) breaks, so it never sets the
+ * card's width.
  */
 function Asked({ text, className }: { text: string; className?: string }) {
   return (
     <p dir="auto" className={cn("line-clamp-3 min-w-0 wrap-anywhere", className)} title={text.slice(0, 1000)}>
-      {text}
+      <LongText>{text}</LongText>
     </p>
   );
 }
@@ -365,8 +357,8 @@ interface GapAction {
   open: () => void;
 }
 
-/** A row's actions in a list of questions: beside a wide row's text they take half of it at most, and wrap. */
-const ACTIONS = "ms-auto justify-end @lg/list:max-w-1/2";
+/** A row's actions in a list of questions: at its end, beside a wide row's text. */
+const ACTIONS = "ms-auto justify-end";
 
 /**
  * What can be done with a gap: a question to write the answer of, or to add to a set of tests. Copies of a visitor's
@@ -473,7 +465,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
         <ListCard
           key="gaps"
           title={t("Knowledge gaps")}
-          hint={t("Questions without an answer: nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these docs improves answers the most.")}
+          hint={t("Questions without an answer: nothing was found, nothing could be cited, or the answer itself says that the sources do not have it. Write or fix these documents: it is what improves answers the most.")}
           empty={still ?? (answered.length ? t("Every gap of this period has an answer.") : t("No gaps in this period."))}
           foot={
             <>
@@ -546,11 +538,11 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 }
               >
                 <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
-                  {maskedText(t, d.answer)}
+                  <LongText>{maskedText(t, d.answer)}</LongText>
                 </p>
                 {d.comment ? (
                   <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere" title={d.comment.slice(0, 1000)}>
-                    {t("“{0}”", d.comment)}
+                    <LongText>{t("“{0}”", d.comment)}</LongText>
                   </p>
                 ) : null}
               </QuestionRow>
@@ -564,8 +556,8 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
             const add = () => setOpen({ kind: "suggestion", question: text });
             return (
               <li key={i} className={BARS.questions.row}>
-                <Asked text={text} className="basis-full" />
-                <Bar share={barShare(q.count, most)} className={BARS.questions.bar} />
+                <Asked text={text} className={BARS.questions.name} />
+                <Bar share={barShare(q.count, most)} />
                 <Times count={q.count} f={f} />
                 {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
                 {config ? (
@@ -659,13 +651,7 @@ function Tools({ ins, f }: { ins: Insights; f: Formats }) {
       {ins.tools.map((x) => (
         <li key={x.name} className={BARS.names.row}>
           <code className="min-w-0 flex-1 basis-40 font-mono text-sm wrap-anywhere">
-            {/* A long name goes to a new line after one of its underscores. */}
-            {x.name.split(/(?<=_)/).map((part, i) => (
-              <React.Fragment key={i}>
-                {i ? <wbr /> : null}
-                {part}
-              </React.Fragment>
-            ))}
+            <LongText>{x.name}</LongText>
           </code>
           <Bar share={barShare(x.calls, most)} className={BARS.names.bar} />
           <span className="text-sm tabular-nums @lg/list:text-right">{isOne(lang, x.calls) ? t("{0} call", f.num(x.calls)) : t("{0} calls", f.num(x.calls))}</span>

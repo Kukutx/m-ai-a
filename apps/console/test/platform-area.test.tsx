@@ -85,6 +85,12 @@ async function open(path: string) {
     );
   });
 }
+/** Reads `key` again and waits until the page knows: it is told in a timer of its own, after the answer. */
+const readAgain = (...key: string[]) =>
+  act(async () => {
+    await client.invalidateQueries({ queryKey: ["ten_platform", "operator:usr_op", "platform", ...key] });
+    await new Promise((told) => setTimeout(told));
+  });
 const at = () => router.history.location.pathname.replace(/\/$/, "");
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 
@@ -118,6 +124,8 @@ describe("where an operator's addresses lead", () => {
     await open("/console/no/such/page");
     await screen.findByText("Page not found");
     expect(screen.getByRole("link", { name: "Customers" })).toBeTruthy();
+    // Where a newer console is said (UpdateLine; update.test.tsx).
+    expect(document.querySelectorAll("main#main [data-slot=update]")).toHaveLength(1);
   });
 
   it("with the platform API off, says it and leads to the classic console instead of a dead end", async () => {
@@ -151,9 +159,23 @@ describe("asking again who is calling, with a page open", () => {
     await open("/console/platform");
     const page = await heading("Customers");
     server["GET /v1/platform/me"] = refusal(status);
-    await act(() => client.invalidateQueries({ queryKey: ["ten_platform", "operator:usr_op", "platform", "me"] }));
+    await readAgain("me");
     expect(client.getQueryState(["ten_platform", "operator:usr_op", "platform", "me"])?.status).toBe("error");
     expect(page.isConnected).toBe(true);
+  });
+
+  it("keeps a customer's page, with what is open on it, until the customer is gone", async () => {
+    const customer = { id: "ten_1", name: "Example Org", externalId: null, status: "active", metadata: {}, createdAt: "2026-12-01T09:00:00.000Z", updatedAt: "2026-12-01T09:00:00.000Z", suspendedAt: null, usage: { conversations: 0, inputTokens: 0, outputTokens: 0 }, suspensionReason: null, deletion: null, dailyTokenCeiling: null, management: "status_only" };
+    server["GET /v1/platform/tenants/ten_1"] = customer;
+    await open("/console/platform/customers/ten_1/settings");
+    await heading("Example Org");
+    server["GET /v1/platform/tenants/ten_1"] = refusal(503);
+    await readAgain("customer", "ten_1");
+    // By its name: the page of an error draws its own title in the same element.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Example Org");
+    server["GET /v1/platform/tenants/ten_1"] = refusal(404);
+    await readAgain("customer", "ten_1");
+    await heading("Customer not found");
   });
 
   it("says it could not be opened when nothing was ever read", async () => {
@@ -242,6 +264,44 @@ describe("an operator without an authenticator app", () => {
       focusManager.setFocused(undefined);
       onlineManager.setOnline(true);
     }
+  });
+
+  /** The app is set up in another tab: the server lets the person in, and takes a code where it took the password. */
+  const setUpElsewhere = () => {
+    server["GET /v1/platform/me"] = platformMe("operations");
+    server["POST /v1/admin/me/totp"] = refusal(403, "step_up", { methods: ["totp"] });
+    server["POST /v1/admin/me/totp/confirm"] = refusal(409, "setup_missing");
+  };
+
+  it("set up in another tab meanwhile: the right password is not called wrong, and the page goes on to the customers", async () => {
+    await open("/console/");
+    await heading("Set up two-step verification");
+    setUpElsewhere();
+    await confirmPassword("right");
+    await heading("Customers");
+    expect(screen.queryByText("The password is wrong.")).toBeNull();
+  });
+
+  it("set up in another tab meanwhile: looked at again, the page goes on by itself", async () => {
+    await open("/console/");
+    await screen.findByLabelText("Password");
+    setUpElsewhere();
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await heading("Customers");
+    expect(sent).toEqual([]);
+  });
+
+  it("set up in another tab while the key is shown here: the key stays until a code of it is sent, then the page goes on", async () => {
+    await open("/console/");
+    await confirmPassword("right");
+    await heading("Authenticator app");
+    setUpElsewhere();
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(screen.getByText("ABCD EFGH")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Enter the 6-digit code it shows"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await heading("Customers");
   });
 
   it("warns before the last code the account may try, then says that the account has to wait", async () => {

@@ -46,12 +46,14 @@ import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { ClassicPage, NotFoundPage } from "../pages/ClassicPage";
 import { useThemeChoice } from "../prefs";
 import { ApiError, CLASSIC_CONSOLE, api } from "../session/api";
+import { covered } from "../session/covered";
 import { useQueryKey, useSession } from "../session/session";
 import { AccountCard, AccountDetails, MENU_WORDS } from "../shell/AccountCard";
 import { AppShell } from "../shell/AppShell";
 import { MENU_KEPT, MenuPages } from "../shell/menu";
 import { ACCOUNT_PAGE, PLATFORM_GROUPS, platformPageOf } from "../shell/nav";
 import { PrefsItems } from "../shell/PrefsMenu";
+import { UpdateLine } from "../shell/UpdateLine";
 import { BrandMark } from "../signin/AuthLayout";
 import { ACCOUNT_IN_CLASSIC } from "./account";
 import { PlatformProvider, usePlatformMe } from "./platformSession";
@@ -112,11 +114,22 @@ function OperatorArea({ me, children }: { me: Me; children: React.ReactNode }) {
   // query does meanwhile (it asks again when the connection comes back); each opening, by its refusal, starts clean.
   const [setUp, setSetUp] = React.useState<number | null>(null);
   if (setUp === null && err?.reason === "second_factor_required") setSetUp(platform.errorUpdatedAt);
+  // The app may be set up in another tab, or in the classic console: this query asks again when the tab is shown again,
+  // and here when the window gets the focus (two windows side by side).
+  const { refetch } = platform;
+  React.useEffect(() => {
+    if (setUp === null) return;
+    const seen = () => void refetch();
+    window.addEventListener("focus", seen);
+    return () => window.removeEventListener("focus", seen);
+  }, [setUp, refetch]);
   if (setUp !== null)
     return (
       <SecondFactorSetup
         key={setUp}
         me={me}
+        letIn={platform.isSuccess}
+        onLetIn={() => setSetUp(null)}
         onDone={async () => {
           await platform.refetch();
           setSetUp(null);
@@ -196,9 +209,14 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
   const { t } = useI18n();
   const [theme] = useThemeChoice();
   const themeName = (me.brand as { theme?: string | null }).theme;
-  React.useEffect(() => setThemeName(themeName), [themeName]);
+  const under = covered(useSession().state);
+  React.useEffect(() => {
+    if (!under) setThemeName(themeName);
+  }, [themeName, under]);
   // The provider's console is no customer's: the theme's own accent, never an organisation's colour.
-  React.useEffect(() => setBrandAccent(null, theme), [theme]);
+  React.useEffect(() => {
+    if (!under) setBrandAccent(null, theme);
+  }, [theme, under]);
   useTabIcon(brandLogos({ page: me.brand.page ?? null }));
   return (
     <SidebarProvider kept={MENU_KEPT}>
@@ -216,7 +234,10 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
           <PlatformBrand me={me} compact />
         </header>
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
-          <div className="mx-auto w-full max-w-[calc(var(--container-7xl)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">{children}</div>
+          <div className="mx-auto w-full max-w-[calc(var(--container-7xl)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
+            <UpdateLine closable className="mb-6" />
+            {children}
+          </div>
         </main>
       </SidebarInset>
     </SidebarProvider>
@@ -224,8 +245,9 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
 }
 
 /**
- * The installation's mark and name (its sign-in page's), and "Provider console" under it. In the phone's bar (`compact`)
- * that line is smaller and goes on under itself: it is the only place of the screen that says whose console this is.
+ * The installation's mark and name (its sign-in page's), and "Provider console" under it, on one line in a menu of the usual
+ * width. In the phone's bar (`compact`) that line goes on under itself: it is the only place of the screen that says whose
+ * console this is.
  */
 function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const { t } = useI18n();
@@ -238,7 +260,7 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
         <span className={`${compact ? "truncate" : "wrap-anywhere"} font-heading text-lg font-bold text-heading`} title={name}>
           {compact ? name : <SidebarWords>{name}</SidebarWords>}
         </span>
-        <span className={`${compact ? "text-2xs" : "text-xs"} font-semibold wrap-anywhere tracking-label text-primary uppercase`} title={compact ? undefined : subtitle}>
+        <span className={`text-2xs font-semibold wrap-anywhere tracking-label text-primary uppercase`} title={compact ? undefined : subtitle}>
           {compact ? subtitle : <SidebarWords>{subtitle}</SidebarWords>}
         </span>
       </div>

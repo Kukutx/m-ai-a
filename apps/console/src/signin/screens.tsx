@@ -16,8 +16,10 @@ import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { Clock, Info } from "lucide-react";
+import { UpdateLine } from "../shell/UpdateLine";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
+import { GoOn } from "./GoOn";
 import { KeyIcon } from "./icons";
 import { AccountChip, EmailInput, FormError, OrganizationInput, OtherWays, PasswordInput, PasswordRules, SignInForm, StartAgain, passwordChecks } from "./parts";
 
@@ -96,6 +98,7 @@ export function SignInStep({
   askTenant = false,
   organizations = null,
   ssoLosesTyped = false,
+  ssoElsewhere = false,
   email = "",
   otherOpen = false,
   onSubmit,
@@ -119,6 +122,8 @@ export function SignInStep({
   organizations?: readonly SignInOrganization[] | null;
   /** Over pages holding typed text: single sign-on leaves the page, so its button says that text is lost. */
   ssoLosesTyped?: boolean;
+  /** Single sign-on does not open this console (the provider's): the page says so in the button's place. */
+  ssoElsewhere?: boolean;
   /** The address typed before ("Change account" brings it back). */
   email?: string;
   otherOpen?: boolean;
@@ -209,7 +214,7 @@ export function SignInStep({
       </FieldGroup>
     </SignInForm>
   ) : null;
-  const sso = ways.sso ? (
+  const sso = ways.sso && !ssoElsewhere ? (
     <SignInForm key="sso" onSubmit={ssoSubmit}>
       <FieldGroup spacing="tight">
         {ways.ssoTenant ? (
@@ -226,18 +231,31 @@ export function SignInStep({
       </FieldGroup>
     </SignInForm>
   ) : null;
+  const elsewhere =
+    ways.sso && ssoElsewhere ? (
+      <div className={`flex flex-col items-start gap-2 ${password ? "mt-5" : ""}`}>
+        <FieldDescription>{t("Single sign-on does not open the provider console. Sign in with e-mail and password: if your account has no password, ask a provider administrator for one.")}</FieldDescription>
+        <Button wrap asChild variant="link" size="inline">
+          <a href="/admin/" target="_blank" rel="noopener">
+            {t("Open the classic console")}
+          </a>
+        </Button>
+      </div>
+    ) : null;
   /** The ways besides the key, one after the other. */
   const all =
-    password || sso ? (
+    password || sso || elsewhere ? (
       <div>
         {password}
         {password && sso ? <p className="signin-or text-muted-foreground before:flex-1 before:border-t before:border-border after:flex-1 after:border-t after:border-border">{t("or")}</p> : null}
         {password ? null : <FormError message={error} />}
         {sso}
+        {elsewhere}
       </div>
     ) : null;
   return (
     <AuthLayout title={t("Sign in")} description={ways.password && !keyPage ? t("Enter the details of your account.") : undefined}>
+      <UpdateLine className="mb-5" />
       <div className="flex flex-col gap-5">
         {notice ? (
           <Alert variant="warning" role="alert">
@@ -661,16 +679,14 @@ export function LinkInvalidStep({ forgotPassword, onNew, onBack }: { forgotPassw
 }
 
 /** After a recovery code: how many are left, and where to make new ones. */
-export function CodesLeftStep({ left, onContinue }: { left: number; onContinue: () => void }) {
+export function CodesLeftStep({ left, onContinue }: { left: number; onContinue: () => Promise<void> | void }) {
   const { t } = useI18n();
   return (
     <AuthLayout title={t("You used a recovery code")}>
       <div className="flex flex-col gap-4">
         <p className="text-sm">{t("You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.", left)}</p>
         <p className="text-sm text-muted-foreground">{t("Make new recovery codes in My account before they run out.")}</p>
-        <Button wrap variant="flat" size="xl" className="w-full" onClick={onContinue}>
-          {t("Continue")}
-        </Button>
+        <GoOn onGo={onContinue} />
       </div>
     </AuthLayout>
   );

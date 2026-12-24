@@ -4,10 +4,12 @@ import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
 import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, identityClosure, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow, type Owner } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
+import { tokensGone } from "../platform/tokenCeiling.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
 import { queueEscalation } from "../inbox/escalation.js";
 import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
+import { cutAfterSteps, interruptedNote, stepsLine, type ToolLogEntry } from "./steps.js";
 import { forModel, visitorTurns } from "./visitorText.js";
 import { addressOf, handoffShown, inTeamName, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
 import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
@@ -464,27 +466,34 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   // Changed by the visitor: the request the webhook told of already.
   if (from) return result(open.handoff_at);
 
-  const messages = await sql<{ id: string; role: string; content: string; author_name: string | null; citations: { title: string; url: string | null }[]; created_at: Date }[]>`
-    SELECT id, role, content, author_name, citations, created_at FROM messages
-    WHERE tenant_id = ${p.tenantId} AND conversation_id = ${p.conversationId} AND status = 'complete'
+  // An answer cut short after it did something elsewhere (1.0.59): the team must know of it before they do it again.
+  const messages = await sql<{ id: string; role: string; content: string; author_name: string | null; citations: { title: string; url: string | null }[]; created_at: Date; cut: ToolLogEntry[] | null }[]>`
+    SELECT id, role, content, author_name, citations, created_at, CASE WHEN status <> 'complete' THEN tool_calls END AS cut FROM messages
+    WHERE tenant_id = ${p.tenantId} AND conversation_id = ${p.conversationId} AND (status = 'complete' OR ${cutAfterSteps(sql)})
     ORDER BY created_at DESC, id DESC LIMIT 100`;
   messages.reverse();
   const transcript = messages.map((m) => ({
     id: m.id,
     role: m.role,
-    content: m.content,
+    // Not its unfinished words, which would read as an answer: the line that tells the visitor what it did.
+    content: m.cut ? stepsLine(texts(language.language, addressOf(p.assistant)), m.cut) : m.content,
     sources: m.citations.map((c) => ({ title: c.title, url: c.url })),
     createdAt: m.created_at.toISOString(),
   }));
   // A paused widget sends nothing to a model: the team gets the request and the transcript, without a summary
   // (also when it is paused while the summary is written: no other model is tried after a failure).
   const paused = () => widgetPausedNow(sql, p.tenantId, open.widget_id);
+  // Nor does a site with no model tokens left today, as for its answers; not known (the check failed): none is spent.
+  const spent = async () => {
+    const [w] = await sql<{ budget: number | null }[]>`SELECT daily_token_budget AS budget FROM widgets WHERE tenant_id = ${p.tenantId} AND id = ${open.widget_id}`;
+    return tokensGone(sql, deps.models.dailyTokenBudget, { tenantId: p.tenantId, widgetId: open.widget_id, budget: w?.budget ?? null });
+  };
   const models = deps.models.forTenant(p.tenantId);
   const aux = auxAlias(models, p.assistant.model_alias);
-  const summary = (await paused()) ? null : await summarizeForHandoff(helperModels(models, p.assistant.model_alias, aux), {
+  const summary = (await paused()) || (await spent().catch(() => true)) ? null : await summarizeForHandoff(helperModels(models, p.assistant.model_alias, aux), {
     alias: aux,
     // The team's replies are masked like the visitor's messages.
-    transcript: visitorTurns(p.assistant, messages.map((m) => ({ role: m.role, content: m.content, author_name: m.author_name }))),
+    transcript: visitorTurns(p.assistant, messages.map((m) => ({ role: m.role, content: m.cut ? interruptedNote(m.cut) : m.content, author_name: m.author_name }))),
     reason: (open.handoff_reason ?? null) && forModel(p.assistant, open.handoff_reason!),
     language: language.language,
     beforeFailover: async () => {
