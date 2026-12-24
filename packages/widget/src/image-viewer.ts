@@ -6,16 +6,20 @@
 import { I, h } from "./dom.js";
 import type { Strings } from "./i18n/types.js";
 
+/** Takes away the picture shown large, if any: its conversation is no longer on screen. */
+export const closeImage = (panel: ParentNode): void => panel.querySelector(".ga-viewer")?.remove();
+
 export function openImage(from: HTMLElement, url: string, name: string, t: Strings): void {
   const host = (from.closest(".ga-panel") as HTMLElement | null) ?? (from.getRootNode() as ShadowRoot | Document).querySelector<HTMLElement>(".ga-panel");
   if (!host) return;
-  host.querySelector(".ga-viewer")?.remove();
+  closeImage(host);
   const close = h("button", { class: "ga-viewer-x", type: "button", html: I.x, "aria-label": t.closeImage, title: t.closeImage });
   const img = h("img", { src: url, alt: name });
   const box = h("div", { class: "ga-viewer", role: "dialog", "aria-modal": "true", "aria-label": name || t.imageViewer }, img, close);
   const done = () => {
     box.remove();
-    from.focus({ preventScroll: true });
+    // The thumbnail may be gone (drawn again meanwhile): the focus stays in the chat then.
+    (from.isConnected ? from : host.querySelector<HTMLElement>(".ga-body"))?.focus({ preventScroll: true });
   };
   close.addEventListener("click", done);
   box.addEventListener("click", (e) => {

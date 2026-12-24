@@ -88,6 +88,17 @@ describe("the answers window", () => {
       expect(question.value).toBe("How do I renew my ID card?\nID card renewal");
     });
 
+    it("keeps the search when an answer found with it is opened and left", async () => {
+      api.mockResolvedValue(ANSWERS);
+      show(<AnswersDialog source={source} onClose={noop} onCloseAutoFocus={noop} />);
+      const search = () => screen.findByRole("searchbox", { name: "Search the answers" }) as Promise<HTMLInputElement>;
+      fireEvent.change(await search(), { target: { value: "renew" } });
+      fireEvent.click(screen.getAllByRole("button", { name: /^Edit the answer to/ })[0]!);
+      await screen.findByRole("textbox", { name: "Question" });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect((await search()).value).toBe("renew");
+    });
+
     it("lists it, searched for by its first question, to those who only read", async () => {
       rights.write = false;
       api.mockResolvedValue(ANSWERS);

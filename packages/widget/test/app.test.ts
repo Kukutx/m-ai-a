@@ -341,6 +341,72 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
     expect(focused()).toBe("Titolo conv_4");
   });
 
+  it("History says so when its last conversation is deleted, with the focus on it: never a blank panel", async () => {
+    const w = mount(undefined, {}, (path, method) => {
+      if (path === "/v1/conversations" && method === "GET") return json({ items: [{ id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }], nextCursor: null });
+      if (path === "/v1/conversations/conv_2" && method === "DELETE") return json(undefined, 204);
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    menuItem(w, IT.history).click();
+    await until(() => w.$(".ga-history-item"));
+    expect(w.$(".ga-history .ga-empty")).toBeNull();
+    w.$<HTMLButtonElement>(".ga-history-del")!.click();
+    (w.$$(".ga-banner-text button")[0] as HTMLButtonElement).click();
+    await until(() => !w.$(".ga-history-item"));
+    expect(w.$(".ga-history .ga-empty")!.textContent).toBe(IT.noConversations);
+    expect(w.root.activeElement).toBe(w.$(".ga-history .ga-empty"));
+  });
+
+  it("History that could not be read keeps a way to ask again in its place", async () => {
+    let fail = true;
+    const w = mount(undefined, {}, (path, method) => {
+      if (path !== "/v1/conversations" || method !== "GET") return undefined;
+      return fail ? json({ error: { code: "busy", message: "no" } }, 503) : json({ items: [{ id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }], nextCursor: null });
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    menuItem(w, IT.history).click();
+    await until(() => w.$(".ga-body .ga-end button"), 8000);
+    const again = w.$<HTMLButtonElement>(".ga-body .ga-end button")!;
+    expect(again.textContent).toBe(IT.retry);
+    expect(w.root.activeElement).toBe(again);
+    expect(w.$(".ga-banner")).not.toBeNull();
+    fail = false;
+    again.click();
+    await until(() => w.$(".ga-history-item"));
+    expect(w.$(".ga-banner")).toBeNull();
+  }, 15_000);
+
+  it("Help keeps the focus in the chat: on a collection opened, Back, and the articles «Show more» brings", async () => {
+    const article = (i: number) => ({ id: `art_${i}`, collectionId: "col_1", title: `Articolo ${i}`, url: null, date: null, snippet: "" });
+    const w = mount(undefined, {}, (path, _m, _b, _i, url) => {
+      if (path.endsWith("/config")) return json({ ...config(), features: { feedback: true, sources: true, history: true, helpCenter: true } });
+      if (path === "/v1/help/collections") return json({ items: [{ id: "col_1", name: "Anagrafe", articleCount: 3 }, { id: "col_2", name: "Tributi", articleCount: 1 }] });
+      if (path === "/v1/help/articles") return new URL(url!).searchParams.get("cursor") ? json({ items: [article(3)], nextCursor: null }) : json({ items: [article(1), article(2)], nextCursor: "c1" });
+      return undefined;
+    });
+    w.handle.showHelp();
+    await until(() => w.$$(".ga-help-row").length === 2);
+    const row = w.$<HTMLButtonElement>(".ga-help-row")!;
+    row.focus();
+    row.click();
+    expect(w.root.activeElement).toBe(w.$(".ga-body"));
+    await until(() => w.$(".ga-more"));
+    const more = w.$<HTMLButtonElement>(".ga-more")!;
+    more.focus();
+    more.click();
+    expect(w.root.activeElement).toBe(more);
+    await until(() => w.$$(".ga-help-row").length === 3);
+    expect(w.root.activeElement).toBe(w.$$(".ga-help-row")[2]);
+    const back = w.$<HTMLButtonElement>("[data-role=back]")!;
+    back.focus();
+    back.click();
+    expect(back.hidden).toBe(true);
+    expect(w.root.activeElement).toBe(w.$(".ga-body"));
+  });
+
   it("History shows the older conversations a page at a time, each once, the focus on the first of them", async () => {
     const conv = (n: number) => ({ id: `conv_${n}`, title: `Titolo ${n}`, createdAt: OLD, updatedAt: OLD });
     const asked: string[] = [];
@@ -5740,6 +5806,32 @@ describe("files picked (1.0.50)", () => {
     expect(uploads).toBe(1);
     await until(() => w.$(".ga-msg-user .ga-images"));
     expect(w.$(".ga-msg-user .ga-bubble")).toBeNull();
+  });
+
+  it("a question waits for a picture still being made smaller: it is never sent without it", async () => {
+    let ready!: () => void;
+    vi.stubGlobal("createImageBitmap", () => new Promise((r) => (ready = () => r({ width: 10, height: 10, close() {} }))));
+    const w = mount(undefined, {}, filesOn((path, method) => (path === "/v1/conversations/conv_1/attachments" && method === "POST" ? stored("att_1", "foto.png") : undefined)));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const box = w.$<HTMLTextAreaElement>(".ga-input")!;
+    box.value = "Che cos'è?";
+    box.dispatchEvent(new Event("input"));
+    const send = w.$<HTMLButtonElement>(".ga-send")!;
+    expect(send.disabled).toBe(false);
+    pick(w, png("foto.png"));
+    expect(send.disabled).toBe(true);
+    expect(w.$(".ga-tray")!.hidden).toBe(false);
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await tick();
+    expect(w.sent.some((r) => r.path.endsWith("/runs"))).toBe(false);
+    expect(box.value).toBe("Che cos'è?");
+    ready();
+    await until(() => !send.disabled);
+    expect(w.$(".ga-tray-reading")).toBeNull();
+    send.click();
+    await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_1/runs"));
+    expect(w.sent.find((r) => r.path === "/v1/conversations/conv_1/runs")!.body).toMatchObject({ content: "Che cos'è?", attachmentIds: ["att_1"] });
   });
 
   it("names each refused file, with a retry where it may help; Send says what to do meanwhile", async () => {

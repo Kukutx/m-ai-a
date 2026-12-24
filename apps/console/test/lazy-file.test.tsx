@@ -6,7 +6,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
-import { lazyFile } from "../src/lazyFile";
+import { lazyFile, PageBroke } from "../src/lazyFile";
 
 const Page = ({ name }: { name: string }) => <h1>{name}</h1>;
 const draw = (Part: React.ComponentType<{ name: string }>) =>
@@ -29,6 +29,21 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe("a page that broke while it was drawn", () => {
+  it("says so in the person's language with a way to reload, never the fault's own words", async () => {
+    await act(async () => {
+      render(
+        <I18nProvider initial="it" catalogs={CATALOGS}>
+          <PageBroke error={new TypeError("x is undefined")} />
+        </I18nProvider>,
+      );
+    });
+    expect(screen.getByRole("alert").textContent).toContain("Questa pagina ha smesso di funzionare");
+    expect(screen.getByRole("button", { name: "Ricarica la pagina" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("undefined");
+  });
 });
 
 describe("a file of the console", () => {

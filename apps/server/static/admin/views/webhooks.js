@@ -106,7 +106,12 @@ export async function webhooks(main) {
                       ? rowAction("send", tx("Send a test"), {
                           onclick: safely(async () => {
                             testOut.replaceChildren(h("span", { class: "muted", text: tx("Sending a test event…") }));
-                            testOut.replaceChildren(testResult(await api("POST", `/webhooks/${w.id}/test`)));
+                            try {
+                              testOut.replaceChildren(testResult(await api("POST", `/webhooks/${w.id}/test`)));
+                            } catch (err) {
+                              // The request itself failed: said here, in place of «Sending…».
+                              testOut.replaceChildren(errorNotice(err));
+                            }
                           }),
                         })
                       : null,

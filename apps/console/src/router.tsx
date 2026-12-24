@@ -12,7 +12,7 @@
  */
 import * as React from "react";
 import { Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
-import { lazyFile } from "./lazyFile";
+import { lazyFile, PageBroke } from "./lazyFile";
 import { AppShell } from "./shell/AppShell";
 import { useOpens, useSupport } from "./links";
 import { closedToSupport, homePage, findPage } from "./shell/nav";
@@ -151,6 +151,7 @@ export const router = createRouter({
   ]),
   basepath: "/console",
   defaultPreload: false,
+  defaultErrorComponent: PageBroke,
   scrollRestoration: true,
 });
 

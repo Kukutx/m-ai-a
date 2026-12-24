@@ -59,6 +59,7 @@ import { syncTeamRows } from "./views/availability.js";
 import { endRow, lookAgainIn, overAt } from "./views/end.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
+import { closeImage } from "./image-viewer.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
 import { pausedScreen } from "./views/paused.js";
 import { signInScreen, signInText } from "./views/signin.js";
@@ -516,6 +517,8 @@ class App {
         this.afterAck = null;
         this.syncHandoff();
         this.composer.filesOff = false;
+        // A picture of that conversation shown large goes with it.
+        if (this.built) closeImage(this.panel);
         this.composer.clearPending();
         if (this.nav.view === "chat") this.renderChat();
         this.composer.syncSendButton();

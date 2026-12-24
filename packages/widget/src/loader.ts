@@ -158,7 +158,9 @@ function movePrefix(from: string, to: string): void {
   host.setAttribute("data-embed-assistant", widgetId); // the old name, an alias until 1.0.48: sites' CSS selects it
   // !important beats page rules such as [data-m-ai-a]{letter-spacing:2px!important}. `all` leaves
   // custom properties alone, so the documented token overrides ([data-m-ai-a]{--ga-…}) still apply.
-  host.style.cssText = "all:initial!important";
+  // Out of the page's flow: in a body laid out with flex or grid an element of no size still takes a gap, or the end of
+  // the line. No stacking context of its own, so the button's and the panel's z-index count in the page.
+  host.style.cssText = "all:initial!important;position:absolute!important";
   // Keys typed in the widget are not the page's keyboard shortcuts (the widget handles its own, e.g. Esc, inside).
   for (const type of ["keydown", "keyup", "keypress"]) host.addEventListener(type, (e) => e.stopPropagation());
   const root = host.attachShadow({ mode: "open" });

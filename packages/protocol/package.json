@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./sign-in-texts": {
+      "types": "./dist/signInTexts.d.ts",
+      "import": "./dist/signInTexts.js"
     }
   },
   "files": [

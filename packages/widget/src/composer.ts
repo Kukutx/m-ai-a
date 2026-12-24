@@ -2,7 +2,7 @@
 import { noticeText } from "./ai-notice.js";
 import type { ChatController } from "./chat/controller.js";
 import type { PendingFile, ViewMessage } from "./chat/model.js";
-import { I, fileLabel, h, label, link, zoomOf } from "./dom.js";
+import { DOTS, I, fileLabel, h, label, link, zoomOf } from "./dom.js";
 import { webUrl } from "./links.js";
 import type { PrivacyAck } from "./privacy-ack.js";
 import {
@@ -422,9 +422,9 @@ export class Composer {
     const btn = this.sendBtn;
     const busy = this.d.chat.stoppable;
     btn.innerHTML = busy ? I.stop : I.send;
-    // Nothing to send, a file still on its way (sent once it is on the server), or Continue loading its conversation.
+    // Nothing to send, a file still being read or on its way (sent once it is on the server), or Continue loading its conversation.
     const off =
-      !busy && ((!this.input.value.trim() && !this.pending.length) || this.pending.some((p) => p.state === "uploading") || this.d.chat.continuing);
+      !busy && ((!this.input.value.trim() && !this.pending.length) || this.preparing > 0 || this.pending.some((p) => p.state === "uploading") || this.d.chat.continuing);
     // Turned off while it has the focus (Stop pressed, the answer ended, a question sent from it): a disabled button
     // would drop the focus to the page, so it stays focusable, marked unavailable, until the focus moves on.
     const keep = off && this.sendFocused;
@@ -671,7 +671,7 @@ export class Composer {
     const images = this.pending;
     if (!this.input.value.trim() && !images.length) return;
     // Sent once every file is on the server (Send is off meanwhile): the tray shows their progress.
-    if (images.some((p) => p.state === "uploading")) return;
+    if (this.preparing || images.some((p) => p.state === "uploading")) return;
     if (images.some((p) => p.state === "failed")) {
       // Not sent while a file was refused: the tray says which, with its retry.
       this.d.banner(env.t.filesNotReady);
@@ -784,15 +784,38 @@ export class Composer {
     return `${t.attachTypes.replace("{types}", types.join(", "))}${size}`;
   }
 
+  /** Picks being read and made smaller now: nothing is sent before their pictures are in the tray. */
+  private preparing = 0;
+  /** Counts the times the tray was emptied for good: a picture still being prepared then belongs to nobody. */
+  private emptied = 0;
+
   /** Files of the last pick that could not be added, each with its name and why: shown under the tray until the next pick. */
   private rejected: string[] = [];
 
   private async addFiles(files: Blob[]) {
-    const t = this.d.env.t;
-    const f = this.kinds();
     this.rejected = [];
     this.d.clearBanner();
+    const emptied = this.emptied;
+    this.preparing++;
+    this.renderTray();
+    this.syncSendButton();
     const added: PendingFile[] = [];
+    try {
+      await this.prepare(files, added, () => emptied !== this.emptied);
+    } finally {
+      this.preparing--;
+      this.renderTray();
+      this.syncSendButton();
+    }
+    if (emptied !== this.emptied) return;
+    if (!this.draft) this.input.focus();
+    for (const p of added) this.d.chat.preupload(p, () => this.trayChanged(p));
+  }
+
+  /** Each file of a pick into the tray (or the draft put away meanwhile), or its reason among the refused ones; stops once `gone`. */
+  private async prepare(files: Blob[], added: PendingFile[], gone: () => boolean) {
+    const t = this.d.env.t;
+    const f = this.kinds();
     for (const file of files) {
       if (this.pending.length >= ATTACHMENTS_PER_MESSAGE) {
         this.tooMany();
@@ -802,9 +825,10 @@ export class Composer {
       let why = f.files ? t.fileUnsupported : t.imageUnsupported;
       if (f.images && file.type.startsWith("image/")) {
         const blob = await prepareImage(file).catch(() => null);
+        if (gone()) return;
         if (blob) {
           const p: PendingFile = { blob, name: name || "image", url: URL.createObjectURL(blob), image: true };
-          this.pending.push(p);
+          (this.draft?.files ?? this.pending).push(p);
           added.push(p);
           continue;
         }
@@ -814,17 +838,13 @@ export class Composer {
         if (file.size > ATTACHMENT_FILE_MAX_BYTES) why = t.fileTooLarge;
         else {
           const p: PendingFile = { blob: file, name: name || "file", url: null, image: false };
-          this.pending.push(p);
+          (this.draft?.files ?? this.pending).push(p);
           added.push(p);
           continue;
         }
       }
       this.rejected.push(`${name || t.attachedImage}: ${why}`);
     }
-    this.renderTray();
-    this.syncSendButton();
-    this.input.focus();
-    for (const p of added) this.d.chat.preupload(p, () => this.trayChanged(p));
   }
 
   /** A picture's address freed, unless a question on screen (one not sent) still shows it. */
@@ -864,6 +884,7 @@ export class Composer {
     if (!d) return;
     this.draft = null;
     if (!continued) {
+      this.emptied++;
       for (const p of d.files) {
         this.d.chat.unupload(p);
         this.revoke(p);
@@ -888,6 +909,7 @@ export class Composer {
   }
 
   clearPending() {
+    this.emptied++;
     for (const p of this.pending) {
       this.d.chat.unupload(p);
       this.revoke(p);
@@ -945,6 +967,8 @@ export class Composer {
         return h("div", { class: cls, title: p.error }, body, bar, remove);
       }),
     );
+    // Pictures still being read: the place of the next one, so a Send that waits has its reason on screen.
+    if (this.preparing) this.tray.appendChild(h("div", { class: "ga-tray-item ga-tray-reading", "aria-hidden": "true", html: DOTS }));
     // Why a file was not taken (by the server, or here), under the tray, each with its name; a retry where it may help.
     const lines = [
       ...this.pending
@@ -965,7 +989,7 @@ export class Composer {
       ...this.rejected.map((r) => h("p", { text: r })),
     ];
     if (lines.length) this.tray.appendChild(h("div", { class: "ga-tray-error", role: "alert" }, ...lines));
-    this.tray.hidden = !this.pending.length && !this.rejected.length;
+    this.tray.hidden = !this.pending.length && !this.rejected.length && !this.preparing;
     this.syncHint();
   }
 }

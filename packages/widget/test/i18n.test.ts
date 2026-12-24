@@ -245,6 +245,10 @@ describe("forms of address (1.0.47)", () => {
     for (const [k, v] of texts("de")) expect(FAMILIAR.de!.test(v), `de.${k}: ${v}`).toBe(false);
   });
 
+  it("Portuguese is Brazilian throughout", () => {
+    for (const [k, v] of texts("pt")) expect(/\b(equipa|contacto|ficheiro|separador|aplicação|utilizador)\b|-lhe\b/i.test(v), `pt.${k}: ${v}`).toBe(false);
+  });
+
   it("Italian has no polite version: its texts for visitors address nobody, so an assistant in either form reads them", () => {
     expect(VARIANTS.it).toBeUndefined();
     expect(textsIn("it", "formal")).toEqual(STRINGS.it);

@@ -45,6 +45,14 @@ beforeEach(() => {
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
 });
+describe("the widget's element in the page", () => {
+  it("is out of the flow, so a body laid out with flex or grid gives it no place and no gap", async () => {
+    await load({ "data-widget-id": "wgt_1" });
+    expect(host().style.position).toBe("absolute");
+    expect(host().style.getPropertyPriority("position")).toBe("important");
+  });
+});
+
 afterEach(() => {
   try {
     window.MAiA?.destroy?.();

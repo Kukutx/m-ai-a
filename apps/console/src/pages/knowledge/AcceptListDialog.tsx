@@ -144,7 +144,8 @@ export function AcceptListDialog({ source: s, onClose, onCloseAutoFocus }: { sou
               ) : null}
             </div>
             <DialogFooter>
-              <Button ref={cancel} variant="outline" onClick={finish}>
+              {/* Sent already, it cannot be taken back: Cancel waits for the answer, as Esc does (and keeps the focus). */}
+              <Button ref={cancel} variant="outline" aria-disabled={sending || undefined} onClick={() => sending || finish()}>
                 {t("Cancel")}
               </Button>
               <Button variant="destructive" disabled={sending} onClick={() => void accept()}>

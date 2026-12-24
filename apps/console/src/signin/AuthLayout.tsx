@@ -10,7 +10,8 @@
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { signInPageTexts, type SignInBrand, type SignInPage } from "@m-ai-a/protocol";
+import type { SignInBrand, SignInPage } from "@m-ai-a/protocol";
+import { signInPageTexts } from "@m-ai-a/protocol/sign-in-texts";
 import { Button } from "@m-ai-a/ui/components/button";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
