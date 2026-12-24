@@ -103,11 +103,11 @@ export function teamRoutes(app: Hono<AppEnv>, s: Services): void {
           const [n] = await tx<{ n: string; last: number | null }[]>`SELECT count(*) AS n, max(position) AS last FROM teams WHERE tenant_id = ${tid(c)}`;
           if (Number(n?.n ?? 0) >= MAX_TEAMS) throw badRequest(`at most ${MAX_TEAMS} groups`, { reason: "too_many" });
           await checkMembers(tx, tid(c), body.memberIds);
+          await keepTeamWord(tx, tid(c));
           await tx`
             INSERT INTO teams (id, tenant_id, name, description, topics, hours, contacts, position)
             VALUES (${id}, ${tid(c)}, ${body.name}, ${body.description}, ${tx.json(body.topics ?? [])}, ${body.hours ? tx.json(body.hours as never) : null}, ${contactsValue(tx, body.contacts)}, ${(n?.last ?? -1) + 1})`;
           await setMembers(tx, tid(c), id, body.memberIds);
-          await keepTeamWord(tx, tid(c));
         });
       } catch (err) {
         if (nameTaken(err)) throw conflictBecause("another group already has this name", "team_name");

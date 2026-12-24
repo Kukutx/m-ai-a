@@ -1,9 +1,8 @@
 ### Before you upgrade
 
-- **Migration 110 adds one table and keeps the word for groups.** `tenant_owner_invitations` holds how the invitation of a
-  new customer's first owner stands. An organization that has groups and never chose their word keeps «Groups», now saved
-  as if chosen. Going back to 1.0.58: customers and invitations already made stay and their links work; the older console
-  does not show how an invitation stands, and a public body without groups reads «Groups» again.
+- **Migration 110 adds one table.** `tenant_owner_invitations` holds how the invitation of a new customer's first owner
+  stands. Going back to 1.0.58: customers and invitations already made stay and their links work; the older console does
+  not show how an invitation stands, and a public body without groups reads «Groups» again.
 
 ### New
 
@@ -21,7 +20,8 @@
 
 - **Offices or groups, by the kind of organization.** A public body without groups reads «Offices» and any other
   organization «Groups», without anybody choosing; the word is fixed with the first group and can still be changed beside the
-  list. The empty page says what an office is for, with an example.
+  list. An organization that already has groups and never chose their word keeps «Groups». The empty page says what an office
+  is for, with an example.
 
 ## Per i clienti
 

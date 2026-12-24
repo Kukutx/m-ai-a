@@ -728,6 +728,15 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     const other = await made("public");
     await t.call(other.token, "PUT", "/team-settings", { choice: "auto" });
     expect(await other.word()).toBe("offices");
+
+    // Groups made by an older version saved no word: their people go on reading «groups», whenever they were made.
+    for (const next of [(token: string) => t.call(token, "POST", "/teams", { name: "Taxes" }), (token: string) => t.call(token, "PUT", "/team-settings", { choice: "auto" })]) {
+      const older = await made("public");
+      await t.sql`INSERT INTO teams (id, tenant_id, name) VALUES (${`team_${older.id}`}, ${older.id}, 'Registry')`;
+      expect(await older.word()).toBe("groups");
+      expect((await next(older.token)).status).toBeLessThan(300);
+      expect(await older.word()).toBe("groups");
+    }
   });
 
   it("goes with the customer when it is deleted", async () => {

@@ -110,8 +110,13 @@ export async function offeredTeams(sql: Tx, assistant: Pick<AssistantRow, "tenan
   return (await listTeams(sql, assistant.tenant_id)).filter((t) => mayOffer(assistant.handoff, t.id, auto));
 }
 
-/** The word for groups where none is saved (1.0.59): `offices` for a public body, else `groups`. `t` is the organization's row. */
-export const wordBySector = (sql: Tx, t: string) => sql`(CASE WHEN ${sql(t)}.sector = 'public' THEN 'offices' ELSE 'groups' END)`;
+/**
+ * The word for groups where none is saved (1.0.59): `offices` for a public body that has none yet, else `groups`. A first
+ * group saves the word (keepTeamWord), so groups without one were made by an older version, whose people read `groups`.
+ * `t` is the organization's row.
+ */
+export const wordBySector = (sql: Tx, t: string) => sql`(CASE WHEN ${sql(t)}.sector = 'public'
+  AND NOT EXISTS (SELECT 1 FROM teams g WHERE g.tenant_id = ${sql(t)}.id) THEN 'offices' ELSE 'groups' END)`;
 
 /** The word the console uses for groups (the one saved, else wordBySector) and who chooses one (1.0.56). */
 export async function teamSettings(sql: Tx, tenantId: string): Promise<{ label: TeamLabel; choice: TeamChoice }> {
@@ -122,8 +127,8 @@ export async function teamSettings(sql: Tx, tenantId: string): Promise<{ label: 
 }
 
 /**
- * Saves the word of now with the first group (1.0.59): from then on the kind of the organization, when it changes, does
- * not rename what people already know by a word.
+ * Saves the word of now just before the first group is added (1.0.59): from then on the kind of the organization, when it
+ * changes, does not rename what people already know by a word.
  */
 export async function keepTeamWord(tx: Tx, tenantId: string): Promise<void> {
   await tx`
