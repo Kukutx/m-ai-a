@@ -466,21 +466,74 @@ describe("a request without an answer", () => {
       expect(p.chat.messages.map((m) => m.content)).toEqual(["Another matter", "Answer to Another matter"]);
     });
 
-  it("a conversation opened while a new one is being made stays: the next question goes there", async () => {
-    const p = page();
-    const first = await p.chat.ensureConversation();
-    p.chat.reset(false);
-    server.fate = (r) => (r.method === "POST" && r.path.endsWith("/conversations") ? wait(10) : undefined);
-    void p.chat.send("Q1");
-    await after(1000);
-    p.chat.stop();
-    void p.chat.load(first);
-    await after(20_000);
-    expect(p.chat.conversationId).toBe(first);
-    expect(p.client.get("conversation")).toBe(first);
-    void p.chat.send("Q2");
-    await after(1000);
-    expect(server.questions.map((q) => [q.conv, q.content])).toEqual([[first, "Q2"]]);
+  describe("a conversation opened while a new one is being made", () => {
+    /** A new chat after conversation `first`; the next conversation takes 10 s, the messages of one opened `load` s. */
+    const slow = async (load: number) => {
+      const p = page();
+      const first = await p.chat.ensureConversation();
+      p.chat.reset(false);
+      server.fate = (r) => (r.method === "POST" && r.path.endsWith("/conversations") ? wait(10) : r.method === "GET" && r.path.endsWith("/messages") ? wait(load) : undefined);
+      return { p, first };
+    };
+    const stays = (p: ReturnType<typeof page>, first: string) => {
+      expect(p.chat.conversationId).toBe(first);
+      expect(p.client.get("conversation")).toBe(first);
+    };
+
+    for (const [when, load] of [["here before it", 0], ["still being read when it comes", 20]] as const) {
+      it(`stays: the next question goes there (${when})`, async () => {
+        const { p, first } = await slow(load);
+        void p.chat.send("Q1");
+        await after(1000);
+        p.chat.stop();
+        void p.chat.load(first);
+        // The new one never takes its place, not even until it is read.
+        for (let i = 0; i < 30; i++) {
+          await after(1000);
+          expect([null, first]).toContain(p.chat.conversationId);
+        }
+        stays(p, first);
+        void p.chat.send("Q2");
+        await after(30_000);
+        expect(server.questions.map((q) => [q.conv, q.content])).toEqual([[first, "Q2"]]);
+      });
+
+      it(`a request for a person asks nobody, and that is said (${when})`, async () => {
+        const { p, first } = await slow(load);
+        const asked = ends(p.chat.human.request());
+        await after(1000);
+        void p.chat.load(first);
+        expect((await asked)?.err).toMatchObject({ message: "left" });
+        await after(30_000);
+        expect(server.asked("/handoff")).toEqual([]);
+        stays(p, first);
+      });
+
+      it(`a file picked before goes there with the question (${when})`, async () => {
+        const { p, first } = await slow(load);
+        const file = { blob: new Blob(["x"], { type: "text/plain" }), name: "a.txt", url: null, image: false } as Parameters<typeof p.chat.preupload>[0];
+        p.chat.preupload(file, () => {});
+        await after(1000);
+        void p.chat.load(first);
+        await after(30_000);
+        expect([file.state, file.uploaded]).toEqual([undefined, undefined]);
+        void p.chat.send("Q", false, [file]);
+        await after(30_000);
+        expect(server.asked("/attachments").map((r) => r.path)).toEqual([`/v1/conversations/${first}/attachments`]);
+        expect(server.questions.map((q) => [q.conv, q.content])).toEqual([[first, "Q"]]);
+      });
+    }
+
+    it("a new chat instead: nobody is asked, and nothing is said in it", async () => {
+      const { p } = await slow(0);
+      const asked = p.chat.human.request();
+      await after(1000);
+      p.chat.reset(false);
+      await after(20_000);
+      expect(await asked).toBe(false);
+      expect(server.asked("/handoff")).toEqual([]);
+      expect(p.chat.messages).toEqual([]);
+    });
   });
 
   describe("the new conversation looked for is never one the visitor had", () => {

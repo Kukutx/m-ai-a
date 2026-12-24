@@ -222,8 +222,8 @@ export class ChatController {
   private loadSeq = 0;
   /** The conversation load under way, which a question waits for so it lands after that history. */
   private pendingLoad: Promise<void> | null = null;
-  /** Counts resets (a new chat, another identity), so a waiting question knows it was left behind. */
-  private resets = 0;
+  /** Counts resets (a new chat, another identity), so a waiting question or request knows it was left behind. */
+  resets = 0;
   /** A new conversation being created, shared by everyone who needs one meanwhile. */
   private creating: { resets: number; id: Promise<string> } | null = null;
   /** Object URLs of stored attachments shown in the current conversation, by attachment id. */
@@ -609,8 +609,8 @@ export class ChatController {
     const resets = this.resets;
     if (this.creating?.resets !== resets) {
       const id = this.created().then((c) => {
-        // Not attached to a new chat started meanwhile, nor in the place of a conversation opened meanwhile.
-        if (this.resets === resets && !this.conversationId) this.begin(c.id);
+        // Not attached to a new chat started meanwhile, nor in the place of a conversation opened, or being opened, meanwhile.
+        if (this.resets === resets && !this.conversationId && !this.pendingLoad) this.begin(c.id);
         return c.id;
       });
       const done = () => {
@@ -761,7 +761,8 @@ export class ChatController {
         // No conversation now (paused, offline, signed out): the file waits and goes with the question, which says why.
         return {};
       }
-      if (abort.signal.aborted || this.resets !== gen) return {};
+      // Another conversation opened meanwhile: the file goes there, with the question.
+      if (abort.signal.aborted || this.resets !== gen || (conv !== this.conversationId && conv !== this.held)) return {};
       try {
         const att = await this.withAck(conv, () =>
           client.uploadAttachment(conv, p.blob, p.name, {

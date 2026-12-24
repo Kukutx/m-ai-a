@@ -905,10 +905,15 @@ export class Human {
       view.askAck();
       return false;
     }
+    const { resets } = chat;
     const conversationId = await chat.ensureConversation();
-    // A new chat started meanwhile (also while the acknowledgement is sent): nobody is asked, nothing is shown in it.
+    // A new chat started meanwhile (also while the acknowledgement is sent): nobody is asked, nothing is shown in it. In
+    // another conversation, opened while this one was made, the visitor reads that nobody was asked.
     const left = () => chat.conversationId !== conversationId;
-    if (left()) return false;
+    if (left()) {
+      if (resets === chat.resets) throw new ApiError(0, "network", "left");
+      return false;
+    }
     const { seen, cancels } = this;
     // It still holds: the server said nothing since, or that the visitor waits (not cancelled, nor ended meanwhile).
     const holds = () => seen === this.seen || this.waiting;
