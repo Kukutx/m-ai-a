@@ -67,6 +67,14 @@ describe("stream ids", () => {
     expect(rotated.event("ten_a", 5)).toBe(ids.event("ten_a", 5));
   });
 
+  it("a mark is the same for the same role and sites in any order, and says neither", () => {
+    const one = ids.rights("ten_a", "agent", ["wgt_1", "wgt_2"]);
+    expect(one).toMatch(/^[\w-]{22}$/);
+    expect(ids.rights("ten_a", "agent", ["wgt_2", "wgt_1"])).toBe(one);
+    const others = [ids.rights("ten_b", "agent", ["wgt_1", "wgt_2"]), ids.rights("ten_a", "viewer", ["wgt_1", "wgt_2"]), ids.rights("ten_a", "agent", ["wgt_1"]), ids.rights("ten_a", "agent", []), ids.rights("ten_a", "agent", null)];
+    expect(new Set([one, ...others]).size).toBe(6);
+  });
+
   it("an event's id is the same each time, of its organization only, and no number", () => {
     const one = ids.event("ten_a", 41);
     expect(one).toMatch(/^[\w-]{22}$/);

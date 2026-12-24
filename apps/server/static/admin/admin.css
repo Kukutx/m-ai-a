@@ -9,12 +9,13 @@
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
   /* The side menu beside the page (1.0.57, lib/side.js): --side-usual, as it always was, 248 px and with text larger than
-     125 % a little more, so its words stay whole; or as wide as it was pulled in this browser (--side-set), from 210 px,
-     where the longest name still stands on one line, to 320. These two grow with the person's text: the smallest up to the
-     usual width, the largest up to a quarter of the window. Folded it is a rail of its icons (--rail-w). */
+     125 % a little more, so its words stay whole; and as much wider or narrower as it was pulled in this browser
+     (--side-more), from 210 px, where the longest name still stands on one line, to 320. These two grow with the person's
+     text: the smallest up to the usual width, the largest up to a quarter of the window. Folded it is a rail of its icons
+     (--rail-w). */
   --side-usual:max(248px,min(12.4rem,30vw));--side-least:min(13.125rem,var(--side-usual));
   --side-most:max(var(--side-usual),min(20rem,25vw));--rail-w:max(60px,3.125rem);
-  --side-w:max(var(--side-least),min(var(--side-set,var(--side-usual)),var(--side-most)));
+  --side-w:max(var(--side-least),min(var(--side-usual) + var(--side-more,0px),var(--side-most)));
   /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
      the shell, pages, cards, dialogs and settings. A theme that sets --spacing makes the whole console denser or roomier. */
   --spacing:.25rem;
@@ -26,6 +27,7 @@
   --main-pad-top:calc(var(--spacing) * 7);--main-pad-x:var(--space-8);
 }
 /* Registered as lengths, so lib/side.js reads them worked out, in pixels. */
+@property --side-usual{syntax:"<length>";inherits:true;initial-value:248px}
 @property --side-least{syntax:"<length>";inherits:true;initial-value:210px}
 @property --side-most{syntax:"<length>";inherits:true;initial-value:320px}
 @property --side-w{syntax:"<length>";inherits:true;initial-value:248px}
@@ -486,6 +488,16 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .cv-clear.idle{visibility:hidden}
 .cv-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3)}
 .cv-foot>[aria-live]:not(:empty){padding-block:var(--space-2)}
+/* New conversations while one reads further down: a way to them, over the list, which does not move (as the Inbox's .ib-newpill). */
+.cv-new-at{position:sticky;top:calc(var(--head-h,0px) + var(--space-4));height:0;z-index:3;display:flex;justify-content:center;align-items:flex-start}
+@media (max-width:900px){.cv-new-at{top:calc(var(--mobilebar-h,56px) + var(--space-4))}}
+/* No longer in the list, and still in its place: someone's hand is at the rows (lib/live.js handAt). */
+.is-gone{opacity:.55}
+/* Lifted, so that at the top of the page it leaves the columns' names in sight. */
+.cv-new{margin-top:calc(var(--space-2) * -1);border-radius:999px;box-shadow:var(--shadow-md)}
+table.cv-list>tbody>tr.cv-fresh{animation:cv-fresh 4s ease-out}
+@keyframes cv-fresh{from{background:var(--fill-active)}to{background:transparent}}
+@media (prefers-reduced-motion:reduce){table.cv-list>tbody>tr.cv-fresh{animation:none}}
 @media (min-width:601px){.cv-clear{padding-inline:10px}.cv-clear-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 @media (max-width:600px){
   .cv-filters>.btn{width:100%;min-width:0;max-width:none!important}
