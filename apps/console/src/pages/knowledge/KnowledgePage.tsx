@@ -105,7 +105,7 @@ export function KnowledgePage() {
             <Skeleton key={i} className="h-16 w-full" />
           ))}
         </div>
-      ) : sources.isError ? (
+      ) : sources.isError && !sources.data ? (
         <LoadError title={t("The knowledge sources could not be loaded")} error={sources.error} retry={() => void sources.refetch()} />
       ) : sources.data.length === 0 ? (
         <Empty variant="outline">

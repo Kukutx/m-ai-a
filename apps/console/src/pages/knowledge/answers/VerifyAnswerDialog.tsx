@@ -290,7 +290,9 @@ export function VerifyAnswerDialog({
   };
 
   // The answers only as the window opens: a list read after a save leaves the form where it is.
-  const loading = sources.isPending || (config && assistants.isPending) || (!saving && !kept && lists.some((l) => l.isPending));
+  // What failed and is read again is waited for no longer: the form drawn without it stays.
+  const loading = sources.isPending || (config && assistants.isPending && !assistants.errorUpdatedAt) || (!saving && !kept && lists.some((l) => l.isPending && !l.errorUpdatedAt));
+  const unread = sources.isError && !sources.data;
   return (
     <>
       <Dialog open onOpenChange={(o) => o || saving || guard.leave(onClose)}>
@@ -301,7 +303,7 @@ export function VerifyAnswerDialog({
             <DialogTitle>{t("Save as verified answer")}</DialogTitle>
             <DialogDescription>{t(ANSWERS_FIRST)}</DialogDescription>
           </DialogHeader>
-          {sources.isError ? (
+          {unread ? (
             <LoadError title={t("The knowledge sources could not be loaded")} error={sources.error} retry={() => void sources.refetch()} />
           ) : loading ? (
             <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -471,7 +473,7 @@ export function VerifyAnswerDialog({
               <Button variant="outline" disabled={saving} onClick={() => guard.leave(onClose)}>
                 {after ? t("Close") : t("Cancel")}
               </Button>
-              <Button type="submit" form="verify-form" disabled={saving || loading || sources.isError}>
+              <Button type="submit" form="verify-form" disabled={saving || loading || unread}>
                 {saving ? <Spinner aria-hidden="true" /> : null}
                 {t("Save")}
               </Button>
