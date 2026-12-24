@@ -7,7 +7,7 @@ import type { PiiKind } from "@m-ai-a/protocol";
 import { PII_PLACEHOLDERS, redactPii } from "../lib/pii.js";
 
 const KIND_OF = new Map(Object.entries(PII_PLACEHOLDERS).map(([k, p]) => [p as string, k as PiiKind]));
-const PLACEHOLDER = new RegExp(`(${Object.values(PII_PLACEHOLDERS).map((p) => p.replace(/[[\]]/g, "\\$&")).join("|")})`);
+const PLACEHOLDER = new RegExp(`(${Object.values(PII_PLACEHOLDERS).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`);
 /** The spaces redactPii reads as a plain one. */
 const SPACES = " \u00A0\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u202F\u205F\u3000";
 const wide = (c: number) => String.fromCharCode(c + 0xfee0);
