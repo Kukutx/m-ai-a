@@ -212,6 +212,22 @@ test.describe("on a phone", () => {
         })).toEqual([]);
       });
 
+  // The greeting changes with the hour: a long first name is wider than the page at any of them.
+  test("a greeting with a long name is no wider than the page, 320 px wide with the text at 200 %", async ({ page }) => {
+    const name = "Wolfeschlegelsteinhausen";
+    await page.route("**/v1/admin/me", async (route) => {
+      const res = await route.fetch();
+      if (!res.ok()) return route.fulfill({ response: res });
+      await route.fulfill({ response: res, json: { ...(await res.json()), type: "user", id: "usr_long", name, email: "person@example.org" } });
+    });
+    await open(page, "/console/overview", { width: 320, height: 740 }, 2);
+    const greeting = page.getByRole("heading", { level: 2, name });
+    await expect(greeting).toBeVisible();
+    const box = await greeting.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(await noSideScroll(page)).toBe(true);
+  });
+
   test("a newer version: an icon in the bar, a panel with the two choices, and nothing already there moves", async ({ page }) => {
     const server = await upgradable(page);
     await open(page, "/console/overview", { width: 360, height: 740 }, 1.25);
