@@ -677,6 +677,8 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
     // Back from the text of one of them, opened from an answer: on its row, when the first rows have it.
     const mine = text && rows.querySelector(`[data-id="${CSS.escape(opened ?? "")}"]`);
     if (mine) {
+      // On a phone the rows fold first (lib/foldRows.js).
+      await null;
       mine.tabIndex = -1;
       mine.scrollIntoView({ block: "center" });
     }

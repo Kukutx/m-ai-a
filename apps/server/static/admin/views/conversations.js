@@ -652,7 +652,7 @@ function passageText(x, t) {
 function passagesUsed(t) {
   const row = (x) => h("li", { value: x.cited }, h("strong", { text: x.title }), x.url ? h("div", {}, h("a", { href: x.url, target: "_blank", rel: "noopener", text: x.url })) : "", h("div", { class: "muted", text: x.snippet }), passageText(x, t));
   const [cited, found] = [t.sources.filter((x) => x.cited), t.sources.filter((x) => !x.cited)];
-  const part = (title, list, tag) => (list.length ? [title ? h("h4", { class: "passages", text: title }) : null, h(tag, { class: "small" }, list.map(row))] : []);
+  const part = (title, list, tag) => (list.length ? [title ? h("h4", { class: "passages", text: title }) : null, h(tag, { class: "small passage-list" }, list.map(row))] : []);
   // Without an answer there is nothing to cite them in: the list alone.
   return [...part(tx("Cited in the answer"), cited, "ol"), ...(t.answerMessageId ? part(tx("Found by the search, not cited in the answer"), found, "ul") : part(null, found, "ol"))];
 }

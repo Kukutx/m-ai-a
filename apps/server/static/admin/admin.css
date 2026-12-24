@@ -1370,6 +1370,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    keeps its place and its size from opening to closing, whatever it holds. */
 dialog.sp-dialog{height:min(54rem,calc(100vh - 48px))}
 .sp-dialog>.dlg-body{scrollbar-gutter:stable}
+/* Its words for screen readers scroll with it: else the window itself could scroll, its head out of sight. */
+.sp,.passage-text{position:relative}
 .sp{padding-bottom:4rem}
 .sp-top{margin-bottom:var(--space-2)}
 @media (min-width:761px){.sp-filters{display:contents}.sp-filters input[type=search]{flex:1 1 14rem;width:auto;min-width:0}}
@@ -1414,6 +1416,7 @@ dialog.sp-dialog{height:min(54rem,calc(100vh - 48px))}
 /* What is wrong with the folder, under the box and its button. */
 .sp-another .hint{order:1;flex-basis:100%}
 .passages{margin:var(--space-2) 0 var(--space-1);font-size:.875rem;font-weight:600}
+.passage-list{overflow-wrap:anywhere}
 /* The way from an answer's details to the text of a document it used (views/conversations.js). */
 .passage-text{margin:var(--space-1) 0 var(--space-3)}
 .passage-text:focus{outline:none}

@@ -184,6 +184,7 @@ test("the documents window keeps its place and its size, whatever it holds", asy
         seen[`«${words}»`] = await frameOf(dialog);
         expect(await top(), `the search with «${words}» at ${width}`).toBe(searchAt);
         if (rows) expect(await dialog.locator("tbody tr").first().evaluate((el) => Math.round(el.getBoundingClientRect().top)), `the list with «${words}» at ${width}`).toBe(listAt);
+        expect(await dialog.evaluate((el) => el.scrollHeight - el.clientHeight), `what the window itself could scroll at ${width}`).toBeLessThan(1);
         if (rows && width > 1200) for (const [i, left] of (await columnsAt()).entries()) expect(Math.abs(left - columns[i]), `column ${i + 1} with «${words}» at ${width}`).toBeLessThan(24);
       }
       await (await openRow(dialog.locator("tbody tr", { hasText: "Fees" }))).getByRole("button", { name: /^Read/ }).click();
@@ -848,6 +849,15 @@ for (const [what, start, question, cites] of [
         // The first button leads to the page the answer cites.
         await details.getByRole("button", { name: /^Read the text/ }).first().click();
         await expect(page.getByRole("heading", { name: citations[0].title, level: 3 })).toBeFocused();
+        // On a phone with a larger text too, the addresses stay in the window, and the window's head in sight.
+        const [size, textSize] = [page.viewportSize(), await textSizes(page)];
+        await page.setViewportSize({ width: 360, height: 780 });
+        await textSize(20);
+        const past = (what) => details.evaluate((el, what) => (what === "body" ? el.querySelector(".dlg-body").scrollWidth - el.querySelector(".dlg-body").clientWidth : el.scrollHeight - el.clientHeight), what);
+        expect(await past("body"), "wider than the window").toBeLessThan(1);
+        expect(await past("window"), "what the window itself could scroll").toBeLessThan(1);
+        await textSize(16);
+        await page.setViewportSize(size);
         if (cites.length > 1) return;
         // A question left without an answer: what was found, with nothing said of an answer.
         await page.route("**/v1/admin/conversations/*/runs", async (route) => {
@@ -898,10 +908,22 @@ test("from an answer's details one reads the text of a document it used, and lea
     await text.getByRole("button", { name: "All documents" }).click();
     await expect(text.getByText("5 documents · 1 not used", { exact: true })).toBeVisible();
     // On the one just read, not on a search nobody asked for.
-    const row = text.getByRole("row", { name: /Archive 2020/ });
+    const row = text.locator("tbody tr", { hasText: "Archive 2020" });
     await expect(row.getByText("not used", { exact: true })).toBeVisible();
     await expect(row).toBeFocused();
     await expect(row).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(text).toHaveCount(0);
+    // On a phone, where the rows fold, in the middle of what shows.
+    await page.setViewportSize({ width: 360, height: 480 });
+    await read.press("Enter");
+    await text.getByRole("button", { name: "All documents" }).click();
+    await expect(row).toBeFocused();
+    const off = await row.evaluate((el) => {
+      const [at, view] = [el, el.closest(".dlg-body")].map((x) => x.getBoundingClientRect());
+      return Math.abs((at.top + at.bottom - view.top - view.bottom) / 2);
+    });
+    expect(off, "px from the middle").toBeLessThan(24);
     await page.setViewportSize(size);
     await page.keyboard.press("Escape");
     await expect(text).toHaveCount(0);

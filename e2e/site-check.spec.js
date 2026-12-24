@@ -175,8 +175,11 @@ test("ticking folders moves nothing under the hand, and says how many pages are 
     // «Cancel» and «Add» stay side by side, also with «Unsaved changes» beside them.
     const foot = add.locator(".form-actions");
     await expect(foot.getByText("Unsaved changes", { exact: true })).toBeVisible();
-    const tops = await foot.getByRole("button").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-    expect(new Set(tops).size, `the buttons at ${width}: ${tops}`).toBe(1);
+    const tops = () => foot.getByRole("button").evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+    expect(await tops(), `lines of buttons at ${width}`).toBe(1);
+    // In Italian too, whose words are longer.
+    await foot.locator(".save-status").evaluate((el) => (el.textContent = "Modifiche non salvate"));
+    expect(await tops(), `lines of buttons at ${width}, in Italian`).toBe(1);
     await add.getByRole("textbox", { name: "URL", exact: true }).fill("");
     await add.locator(".dlg-close").click();
   }

@@ -226,6 +226,8 @@ form[data-dirty] .form-actions>.save-status{display:inline-flex}
   form[data-dirty] .form-actions>.save-status{display:block;flex:1 1 0;min-width:min-content}
   .form-actions>.save-status::before{display:inline-block;margin-inline-end:6px;vertical-align:.1em}
 }
+/* Too narrow for the three, or the text larger: on a line of its own over them. */
+@media (max-width:21em){form[data-dirty] .form-actions>.save-status{flex-basis:100%}}
 
 /* ---- The widget and assistant editors (views/widgets.js, views/assistants.js), 1.0.56 ----
    Repeating rows (the start-screen links, the acknowledgement's languages): each field in a cell with its own label and
