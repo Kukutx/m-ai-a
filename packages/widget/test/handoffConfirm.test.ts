@@ -166,13 +166,13 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const mounted: { destroy(): void }[] = [];
 
 /** A tab with the chat UI, its panel open; `locale`: the interface's language asked for by the page. */
-function tab(locale: "it" | "en" = "it") {
+function tab(locale: "it" | "en" = "it", strings?: Json) {
   const host = document.createElement("div");
   host.setAttribute("data-m-ai-a", "");
   document.body.appendChild(host);
   const root = host.attachShadow({ mode: "open" });
   const handle = window.__mAiAMount!({
-    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale, launcher: false, open: false, pageContext: false } as never,
+    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale, strings, launcher: false, open: false, pageContext: false } as never,
     root,
     host,
     launcher: null,
@@ -3701,12 +3701,14 @@ describe("what the visitor sees as one step changes in one (1.0.59)", () => {
 
   it("a request whose event comes before its answer: the card, its notice and the waiting line wait for the answer", async () => {
     const { s, w, answer } = await asking();
-    s.update(waits());
+    s.update({ ...waits(), handoffWaitingSince: iso(-305_000) });
     await tick(150);
     expect([!!w.card(), w.waitBar().hidden, w.$(".ga-handoff")]).toEqual([true, true, null]);
     answer();
     await until(() => w.$(".ga-handoff"));
     expect([w.card(), w.waitBar().hidden]).toEqual([null, false]);
+    // What the event says is there with it, not at the end of the time it is held.
+    expect(w.waitBar().textContent).toContain(IT.handoffWaitingFor.replace("{n}", "5"));
   });
 
   it("an answer that takes longer than a second does not hold the waiting line; its notice comes once", async () => {
@@ -3811,14 +3813,11 @@ describe("what the visitor sees as one step changes in one (1.0.59)", () => {
   });
 
   it("a sentence without the name's place never says «undefined» in the header", async () => {
-    const s = server({
-      conversation: conv(joins()),
-      messages: [question],
-      route: (path) => (/i18n\/it(\.\w+)?\.json$/.test(path) ? json({ ...IT, handoffWith: "Risponde una persona" }) : undefined),
-    });
+    const s = server({ conversation: conv(joins()), messages: [question] });
     vi.stubGlobal("localStorage", memoryStorage(STORED));
-    const w = tab();
+    // The page's own wording.
+    const w = tab("it", { handoffWith: "Risponde una persona" });
     await until(() => s.follows.length === 1 && title(w)!.includes("Maria Rossi"));
-    expect(title(w)).not.toContain("undefined");
+    expect(title(w)).toBe("Risponde una personaMaria Rossi");
   });
 });
