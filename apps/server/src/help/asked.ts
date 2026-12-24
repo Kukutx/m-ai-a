@@ -95,6 +95,8 @@ interface Ways {
   weight: Float32Array;
   /** The words of the phrases, the most used first: what a mistyped one may be. */
   words: string[];
+  /** The key of each phrase, by its words. */
+  whole: Map<string, number>;
 }
 
 const ways = new Map<AskedLanguage, Ways>();
@@ -135,7 +137,7 @@ function waysOf(language: AskedLanguage): Ways {
   const used = new Map<string, number>();
   for (const word of lists.flatMap(([, phrases]) => phrases.flatMap(wordsOf))) if (word.length >= MISTYPED_FROM) used.set(word, (used.get(word) ?? 0) + 1);
   const words = [...used].sort(([, x], [, y]) => y - x).map(([word]) => word);
-  const all = { keys: lists.map(([key]) => key), of, sizes, total, signs, at, phrase, weight, words };
+  const all = { keys: lists.map(([key]) => key), of, sizes, total, signs, at, phrase, weight, words, whole: new Map(lists.flatMap(([, phrases], key) => phrases.map((x): [string, number] => [wordsOf(x).join(" "), key]))) };
   ways.set(language, all);
   return all;
 }
@@ -202,6 +204,9 @@ export function measuresOf(question: string, language: AskedLanguage): { key: st
   });
 }
 
+/** A question of this many words (Chinese: characters) that is one of the phrases word for word asks for what that one does; a shorter one may mean more than one thing. */
+const WHOLE_FROM = 4;
+
 /** How the two measures are weighed together, and what a question not about the console starts from (fitted on questions kept apart from the phrases). */
 export const WEIGHTS = { words: 0.13, near: 4.2, notAbout: 2 };
 
@@ -210,6 +215,12 @@ export const WEIGHTS = { words: 0.13, near: 4.2, notAbout: 2 };
  * same scale (the page open, the role).
  */
 export function askedFor(question: string, language: AskedLanguage, guide: GuideLanguage, more: (part: string) => number = () => 0): Likely[] {
+  const words = wordsOf(question);
+  const same = words.reduce((n, word) => n + (HAN.test(word) ? word.length : 1), 0) >= WHOLE_FROM ? waysOf(language).whole.get(words.join(" ")) : undefined;
+  if (same !== undefined) {
+    const key = waysOf(language).keys[same]!;
+    return [{ key, part: PARTS[guide].get(key) ?? null, p: 1, firstBy: 2 }];
+  }
   const measures = measuresOf(question, language);
   const first = (by: "words" | "near") => measures.reduce<(typeof measures)[number] | undefined>((x, y) => (x && x[by] >= y[by] ? x : y), undefined)?.key;
   const firsts = [first("words"), first("near")];

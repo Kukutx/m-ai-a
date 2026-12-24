@@ -104,24 +104,25 @@ export function repeats(text: string, system: string): boolean {
   return false;
 }
 
-/** How much of an answer's words a part must hold to be one it rests on. */
-const HOLDS = 0.35;
+/** How much of an answer's words a part must hold to be one it rests on, and the fewest words that say anything about it. */
+const HOLDS = 0.5;
+const LEAST_WORDS = 6;
 
 /**
- * The parts an answer rests on, read from what it writes, for a model that did not name them: the names it gives in bold
- * and its words, held against each part. None: it is not the guide's.
+ * The parts an answer rests on, read from what it writes, for a model that did not name them: a part that has every name
+ * the answer gives in bold and enough of its words. None, or a text too short to tell: it is not the guide's.
  */
 export function restsOn(answer: string, parts: readonly string[]): number[] {
   const root = (w: string) => stripAccents(stem(w)).slice(0, 6);
   const wordsOf = (t: string) => new Set(searchTokens(t).filter((w) => isTopicWord(w) && w.length > 3).map(root));
   const names = [...answer.matchAll(/\*\*([^*\n]+)\*\*/g)].flatMap((m) => m[1]!.split(/\s*(?:→|>|›)\s*/)).map((n) => n.toLowerCase().trim()).filter(Boolean);
   const said = wordsOf(answer);
+  if (said.size < LEAST_WORDS) return [];
   const held = parts.map((part, i) => {
     const own = wordsOf(part);
     const lower = part.toLowerCase();
-    const words = said.size ? [...said].filter((w) => own.has(w)).length / said.size : 0;
-    const named = names.length ? names.filter((n) => lower.includes(n)).length / names.length : 0;
-    return { n: i + 1, share: Math.max(words, named >= 0.5 ? 0.5 * named + 0.5 * words : 0) };
+    const words = [...said].filter((w) => own.has(w)).length / said.size;
+    return { n: i + 1, share: names.every((n) => lower.includes(n)) ? words : 0 };
   });
   const best = Math.max(0, ...held.map((h) => h.share));
   return held.filter((h) => h.share >= HOLDS && h.share >= best * 0.8).sort((x, y) => y.share - x.share).slice(0, 2).map((h) => h.n);

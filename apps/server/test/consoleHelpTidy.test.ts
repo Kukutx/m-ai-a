@@ -37,9 +37,12 @@ describe("the parts an answer names", () => {
   });
 
   it("are unknown when the model forgot to name them: read then from what it writes", () => {
-    const forgot = tidy("Premi **Aggiungi fonte**, scegli **Sito web** e incolla l'indirizzo del sito.");
+    const forgot = tidy("Premi **Aggiungi fonte**, scegli **Sito web** e incolla l'indirizzo del sito, poi attendi la lettura delle pagine.");
     expect(forgot.parts).toBeNull();
     expect(restsOn(forgot.text, PARTS)).toEqual([1]);
+    // A name none of them has, or too few words to tell: on none either.
+    expect(restsOn("Premi **Aggiungi fonte**, scegli **Sito web**, incolla l'indirizzo del sito e poi premi **Stampa**.", PARTS)).toEqual([]);
+    expect(restsOn("Premi **Aggiungi fonte**.", PARTS)).toEqual([]);
     // What the parts do not say rests on none of them.
     expect(restsOn("Il treno per la montagna parte dal binario tre alle nove, con cambio a metà strada.", PARTS)).toEqual([]);
   });

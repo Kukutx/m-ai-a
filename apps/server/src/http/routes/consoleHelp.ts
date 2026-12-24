@@ -1,7 +1,8 @@
 /**
  * The console's help assistant (questions about using the console, answered from the user guide shipped with this
  * version) and its update notice (the notes for customers of the version installed, once per person). Every signed-in
- * console user and admin key may use both: they read nothing of the organisation's data.
+ * console user and admin key may use both, the provider's staff in their own organization too: they read nothing of the
+ * organisation's data.
  */
 import { existsSync } from "node:fs";
 import type { Context, Hono } from "hono";
@@ -64,12 +65,12 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
         "of an entry of the guide's «How to», or that the model knows as one, has the entry itself, in the guide's words: " +
         "`answer` and `reason` null, the entry first in `more`. `history`: the turns " +
         "before it, for a question that goes on from them. `pages`: the console's pages it is about, with whether the caller's " +
-        "role opens them and which roles do. Without a connection that answers, `answer` is null with `reason` (`no_model`, " +
+        "role opens them and which roles do. The provider's staff have the provider's guide. Without a connection that answers, `answer` is null with `reason` (`no_model`, " +
         "`timeout`, `failed`, `empty`, `limit`) and `found` says what the guide has: `answer` (the first part of `more`, its " +
         "`lead` first), `near` (parts that may be about it) or `nothing` (`starters`: questions to begin again from). " +
         "`no_match` when nothing in the guide fits; `not_in_guide` when the parts do not answer or the answer rests on none " +
         "of them (it is not given); `other_role` when it is something the caller's role does not do (`other`: what, and the " +
-        "roles that do); `limit` past the organisation's written answers for the day " +
+        "roles that do; `pages`: where the caller can see it, when their role opens that page); `limit` past the organisation's written answers for the day " +
         "(HELP_ANSWERS_PER_DAY_TENANT). Neither question nor history is stored (the audit log keeps who asked and when); the call's tokens count in Usage like other " +
         "calls outside conversations.",
       auth: "admin", body: HelpQuestion, response: { status: 200, schema: HelpAnswer },

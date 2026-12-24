@@ -40,6 +40,20 @@ export const WHO_DID =
 export const BY_WHOM =
   /(?:^|[^\p{L}])(?:(?:cancell|elimin|modific|cambia|tolt|rimoss|aggiunt|creat|disattiv|pubblic|sospe)[^.?!]*\s(?:(?:sapere|capire|vedere|scoprire)\s+(?:da\s+)?chi|chi\s+è\s+stato|chi\s+l['’]?\s?h?a\s+fatto)\s*[.?!]*\s*$|(?:chang|delet|remov|add|creat|edit|modifi|publish|paus|disabl)\p{L}*ed[^.?!]*\s(?:(?:know|see|find\s+out|tell(?:\s+me)?)\s+(?:by\s+)?who(?:m)?(?:\s+(?:it\s+was|did\s+it))?|who\s+(?:did\s+it|was\s+it|it\s+was)|by\s+whom)\s*[.?!]*\s*$)/iu;
 
+/** «Ok, grazie mille»: said, not asked. */
+const THANKS = new Set("grazie ok okay okey bene perfetto ottimo capito chiaro fatto thanks thank great perfect got done right 谢谢 谢谢你 谢谢您 多谢 感谢 好 好的 明白 明白了 知道了 收到".split(" "));
+const WITH_THANKS = new Set("mille molte tante infinite va tutto ho e very much many you a lot so all it i and".split(" "));
+/** Nothing is asked: the answer before is not given again. */
+export function onlyThanks(question: string): boolean {
+  const words = question.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return !/[?？]/.test(question) && words.length < 8 && words.some((w) => THANKS.has(w)) && words.every((w) => THANKS.has(w) || WITH_THANKS.has(w));
+}
+export const ANOTHER: Readonly<Record<string, string>> = {
+  it: "Per un'altra domanda, scrivi qui sotto.",
+  en: "For another question, write below.",
+  zh: "如有其他问题，请在下方输入。",
+};
+
 /** A question about the help itself («cosa puoi fare?»). */
 export const ABOUT_HELP: readonly RegExp[] = [
   /\bcosa\s+(?:sai|puoi)\s+(?:fare|dirmi|rispondere)\b/iu, /\bchi\s+sei\b/iu, /\bcome\s+(?:ti\s+uso|posso\s+usarti|funzioni)\b/iu, /\bcosa\s+(?:posso|si\s+può)\s+chiederti\b/iu, /\ba\s+cosa\s+servi\b/iu, /\bcome\s+(?:puoi|mi\s+puoi)\s+aiutar/iu,

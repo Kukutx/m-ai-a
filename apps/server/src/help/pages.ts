@@ -94,7 +94,7 @@ export function pageOfPart(language: GuideLanguage, s: Pick<GuideSection, "id" |
 /** Who is asking, as far as the help needs it. */
 export interface Asker {
   can: (perm: Permission) => boolean;
-  /** One of the provider's staff (the provider's console has a guide of its own). */
+  /** One of the provider's staff in their own organisation: the provider's console, which has a guide of its own, and their account; no page of a customer's. */
   provider?: boolean;
 }
 
@@ -106,7 +106,7 @@ export function neededFor(language: GuideLanguage, s: Pick<GuideSection, "id" | 
 /** Whether a person may be given a part: not one about a page they cannot open or a task they cannot do, nor a guide for others. */
 export function mayRead(language: GuideLanguage, s: Pick<GuideSection, "id" | "under">, who: Asker): boolean {
   const need = neededFor(language, s);
-  return !need || (need === "provider" ? Boolean(who.provider) : who.can(need));
+  return !need || (need === "provider" || who.provider ? need === "provider" && Boolean(who.provider) : who.can(need));
 }
 
 /** The roles that hold a permission, from the most to the least privileged. */

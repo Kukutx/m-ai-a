@@ -333,6 +333,8 @@ const LEAST = 0.15;
 const MAX_OFFERED = 3;
 /** By words alone, a part may be about it when its heading says this much of the question. */
 const HEADING_NEAR = 0.5;
+/** The same for the provider's staff, whose ways of asking no list has: by this score, in their short guide. */
+const WORDS_NEAR = 3;
 /** The parts some way of asking is written for, a chapter by the tasks it explains: the guide's words add nothing about them. */
 const COVERED: ReadonlySet<string> = new Set((["it", "en"] as const).flatMap((l) => [...PARTS[l].values(), ...TASKS.map((t) => `${l}/${t.chapter[l]}`)]));
 
@@ -343,7 +345,9 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   const page = helpPage(opts.page);
   const limit = opts.limit ?? 5;
   const here = POINTS_HERE.test(question);
-  const readable = (s: GuideSection) => mayRead(language, s, who);
+  const readable = (s: GuideSection) => !opts.who || mayRead(language, s, who);
+  /** Of a customer's console the provider's staff are told nothing here, not even who does it: their guide's own words answer them. */
+  const staff = Boolean(opts.who?.provider);
   const aboutPage = (s: GuideSection) => (page ? partOfPage(page, language, s) : 0);
 
   const terms = termsOf(question, language);
@@ -376,7 +380,7 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     at(opts.part) ??
     named(index, question, language) ??
     at(WHO_DID.test(question) || BY_WHOM.test(question) ? partOfTask("who", language) : ABOUT_HELP.some((re) => re.test(question)) ? HELP_PART[language] : asked?.guide[language].map((id) => `${language}/${id}`)[0]);
-  if (known && (readable(known) || !asked)) {
+  if (known && (readable(known) || (!asked && !staff))) {
     if (!readable(known)) return found("clear", known);
     add(known, 1);
     return found("clear");
@@ -391,7 +395,9 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     const likely = own.length ? own : askedFor(text, language === "it" ? "en" : "it", language, more);
     return likely.map((x) => ({ ...x, section: (x.part && index.byId.get(x.part)?.section) || null }));
   };
-  const alone = WHAT_TIME.test(question) ? [] : ways(question);
+  // «What time does it open?» is asked of the offices, except on the page of the hours.
+  const clock = WHAT_TIME.test(question) && page?.id !== "hours";
+  const alone = clock ? [] : ways(question);
   // One that goes on from the question before is read with it, its own words twice («e per un file?»), unless it says enough by itself.
   const likely = goesOn && !(alone[0] && alone[0].p >= SURE) ? both(ways(`${opts.before} ${question}`), terms.length ? alone : []) : alone;
   const top = likely[0];
@@ -400,12 +406,12 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     for (const e of ofPage.slice(0, limit)) add(e.section);
     return found(list.length ? "clear" : "none");
   }
-  if (top && top.key === NOT_ABOUT && top.p >= SURE_NOT) return found("none");
+  if (!staff && top && top.key === NOT_ABOUT && top.p >= SURE_NOT) return found("none");
   const about = likely.filter((x) => x.section !== null);
   const mine = about.filter((x) => readable(x.section!));
   const other = about.filter((x) => !readable(x.section!));
 
-  if (other[0] && other[0].p >= (mine[0]?.p ?? 0) && other.reduce((x, y) => x + y.p, 0) >= KNOWN) return found("clear", other[0].section);
+  if (!staff && other[0] && other[0].p >= (mine[0]?.p ?? 0) && other.reduce((x, y) => x + y.p, 0) >= KNOWN) return found("clear", other[0].section);
   // It points at the screen and says too little of what: what the page is for, before what it may mean.
   if (here && !goesOn && !(mine[0] && mine[0].p >= KNOWN)) add(ofPage[0]?.section);
   if (mine[0] && mine[0].p >= LEAST) {
@@ -420,8 +426,8 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     return found("near");
   }
   // In other words than people's ways of asking, or of a part none is written for: what the guide's headings say.
-  const best = byWords.filter((s) => s.headed >= HEADING_NEAR && readable(s.entry.section) && (!top || !COVERED.has(s.entry.section.id))).sort((x, y) => y.score - x.score);
-  if (!WHAT_TIME.test(question)) for (const s of best.slice(0, MAX_OFFERED)) add(s.entry.section);
+  const best = byWords.filter((s) => (staff ? s.score >= WORDS_NEAR : s.headed >= HEADING_NEAR) && readable(s.entry.section) && (staff || !top || !COVERED.has(s.entry.section.id))).sort((x, y) => y.score - x.score);
+  if (!clock) for (const s of best.slice(0, MAX_OFFERED)) add(s.entry.section);
   return found(list.length ? "near" : "none");
 }
 

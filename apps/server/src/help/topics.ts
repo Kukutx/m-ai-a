@@ -4,21 +4,22 @@
  */
 import type { HelpTopics } from "@m-ai-a/protocol";
 import type { Guide, GuideLanguage, GuideSection } from "./guide.js";
-import { mayRead, type Asker } from "./pages.js";
+import { mayRead, neededFor, type Asker } from "./pages.js";
 import { plain } from "./starters.js";
 import { taskOf } from "./tasks.js";
 
-/** The entries, in the guide's order. */
-export const entriesOf = (guide: Guide, language: GuideLanguage): GuideSection[] => guide.sections[language].filter((s) => taskOf(s.id));
+/** The entries, in the guide's order; for the provider's staff the chapters of their own guide too. */
+export const entriesOf = (guide: Guide, language: GuideLanguage, who?: Asker): GuideSection[] =>
+  guide.sections[language].filter((s) => taskOf(s.id) || (who?.provider && s.path.length === 1 && neededFor(language, s) === "provider"));
 
 const nameOf = (s: GuideSection): string => s.path.at(-1)!;
 
 /** What this person can do, under the guide's headings. */
 export function topicsFor(guide: Guide, language: GuideLanguage, who: Asker): HelpTopics[] {
   const out: HelpTopics[] = [];
-  for (const s of entriesOf(guide, language)) {
+  for (const s of entriesOf(guide, language, who)) {
     if (!mayRead(language, s, who)) continue;
-    const name = s.path[0]!;
+    const name = taskOf(s.id) ? s.path[0]! : s.guide;
     if (out.at(-1)?.name !== name) out.push({ name, topics: [] });
     out.at(-1)!.topics.push(nameOf(s));
   }
@@ -26,4 +27,4 @@ export function topicsFor(guide: Guide, language: GuideLanguage, who: Asker): He
 }
 
 /** The entry a question is the name of, chosen from the list. */
-export const topicNamed = (guide: Guide, language: GuideLanguage, question: string): GuideSection | null => entriesOf(guide, language).find((s) => plain(nameOf(s)) === plain(question)) ?? null;
+export const topicNamed = (guide: Guide, language: GuideLanguage, question: string, who?: Asker): GuideSection | null => entriesOf(guide, language, who).find((s) => plain(nameOf(s)) === plain(question)) ?? null;

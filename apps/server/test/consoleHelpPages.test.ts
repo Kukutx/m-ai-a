@@ -89,6 +89,10 @@ describe("the console's pages as the help knows them", () => {
     const provider = guide.sections.it.find((s) => s.id.startsWith("it/console-del-fornitore"))!;
     expect(mayRead("it", provider, who("owner"))).toBe(false);
     expect(mayRead("it", provider, who("owner", true))).toBe(true);
+    // The ready-made texts for an incident are for who manages security.
+    const incident = guide.sections.it.find((s) => s.id.startsWith("it/modelli-notifica-incidenti"))!;
+    for (const role of ["owner", "admin"] as const) expect(mayRead("it", incident, who(role)), role).toBe(true);
+    for (const role of ["editor", "analyst", "agent", "viewer"] as const) expect(mayRead("it", incident, who(role)), role).toBe(false);
   });
 });
 

@@ -141,6 +141,9 @@ trasferire la richiesta a un altro ufficio
 mandare la richiesta al collega giusto
 la richiesta è di un altro ufficio
 assegnare la richiesta a un'altra persona
+togliere un operatore dalla richiesta
+la richiesta è assegnata a un collega che non c'è
+cambiare l'operatore di una richiesta
 
 [finish]
 ho risolto, come chiudo
@@ -667,6 +670,15 @@ chiudiamo ad agosto
 chiusura dell'ufficio per ferie
 ad agosto siamo tutti in ferie, la chat deve saperlo
 mettere i giorni in cui l'ufficio è chiuso
+il 25 dicembre è festa
+lunedì è festivo
+il 2 novembre è il patrono
+venerdì siamo chiusi per il ponte
+il primo maggio non lavoriamo
+a che ora chiudiamo oggi
+a che ora apriamo domani
+che orari abbiamo
+i nostri orari di oggi
 
 [waiting]
 mandare una mail all'ufficio se nessuno risponde
@@ -1085,6 +1097,10 @@ cosa significano i grafici
 a quanto è la soddisfazione
 quante domande riceve la chat
 quanta gente ci fa domande
+quante conversazioni ieri
+quante conversazioni oggi
+quante chat ieri
+quante persone hanno scritto oggi
 
 [cost]
 quanto ci costa l'intelligenza artificiale
@@ -1516,6 +1532,9 @@ collegare il modello di ia
 scegliere il modello
 aggiungere un modello
 aggiungere un modello di intelligenza artificiale
+che modello usiamo
+quale modello è attivo
+che modello di intelligenza artificiale usiamo
 
 [new-key]
 la chiave è scaduta, metterne una nuova
@@ -1799,6 +1818,12 @@ caricare un file word
 inserire un regolamento
 word
 caricare un documento word
+devo mettere un documento in pdf
+mettere il regolamento in pdf
+ho un pdf da mettere
+devo inserire il bando
+mettere un file excel
+aggiungere una tabella
 
 [update]
 continua a dare l'indirizzo della vecchia sede
@@ -2003,6 +2028,9 @@ personalizzare i colori della chat
 usare i colori del nostro sito per la chat
 cambiare colore al widget
 chat dello stesso colore del sito
+i colori del comune sulla chat
+vorrei la chat verde come il comune
+il blu del comune sulla chat
 
 [size]
 gli anziani dicono che le scritte della chat sono minuscole
@@ -2387,6 +2415,12 @@ usare la chat su whatsapp
 far rispondere l'assistente su whatsapp
 messaggistica
 aggiungere una app di messaggistica
+collegare watsap
+watsap
+wathsapp
+whats app
+uotsap
+collegare telegramm
 
 [colleague]
 da lunedì arriva una stagista e le serve entrare
@@ -2695,8 +2729,15 @@ un utente ha dimenticato la password
 un collega non trova l'invito
 rimandare l'invito
 il collega resta fuori dalla console
-cambiare la password di un altro
 nuova password per un collega
+cambiare la password di marco
+resettare la password di marco
+cambiare la password a una collega
+cambiare la password di un altro
+nuova password per giulia
+rifare la password a un utente
+azzerare la password di un operatore
+reimpostare la password di una persona
 
 [who]
 chi ha toccato le impostazioni?
@@ -2971,6 +3012,10 @@ eliminare i dati di un cittadino
 cancellare le conversazioni di una persona
 eliminare tutto quello che ha scritto una persona
 richiesta di cancellazione dei dati
+cancellare il messaggio del cittadino
+eliminare quello che ha scritto una persona
+togliere un messaggio scritto dal visitatore
+il cittadino ha scritto dati che non doveva, cancellarli
 
 [password]
 la mia parola d'ordine la conosce troppa gente
@@ -3037,6 +3082,7 @@ cambiare la mia password
 aggiornare la password
 modificare la password
 voglio un'altra password
+ho dimenticato la password
 
 [language]
 è tutto in inglese e non capisco i comandi
@@ -3137,6 +3183,8 @@ sono la referente, non un tecnico, quegli avvisi riguardano me?
 che cosa vuol dire l'avviso in panoramica
 avvisi della panoramica
 cosa significa da seguire
+c'è qualcosa che non funziona
+c'è un problema da qualche parte
 
 [languages]
 testi tradotti
@@ -3776,6 +3824,10 @@ percentuale di domande superate
 il capo vuole un numero che dica se è migliorato
 cosa vuol dire il punteggio
 quante risposte sono giuste
+quante domande ha sbagliato nel test
+quante risposte giuste nel test
+risultato del test
+quanto ha preso nella prova
 
 [sso]
 attivare il single sign-on
@@ -4239,6 +4291,10 @@ ricontrollare numeri e date prima di premere invia
 come scrivere a un cittadino
 consigli per rispondere bene
 che tono usare con le persone
+bloccare una persona maleducata
+un cittadino mi insulta
+una persona scrive parolacce
+come mi comporto con chi è aggressivo
 
 [donts]
 errori da evitare
@@ -5183,6 +5239,9 @@ sessione scaduta
 dove trovo il significato di un errore della console
 mi rifiuta l'accesso da stamattina
 tasto salva che non risponde
+non riesco ad accedere
+non mi fa entrare
+non entro più
 
 [support]
 chiamare l'assistenza tecnica
@@ -5315,6 +5374,12 @@ nota della modifica, cosa ci scrivo
 impostazioni avanzate dell'assistente, le lascio stare?
 sostituire una risposta che contiene una parola bloccata
 sbaglia l'ora quando dice se siamo aperti, è il fuso?
+cambiare il nome dell'assistente
+rinominare l'assistente
+dare un altro nome all'assistente
+come si chiama l'assistente e dove lo cambio
+eliminare un assistente
+quali assistenti ci sono
 
 [dashboard]
 cosa vogliono dire il verde e il rosso vicino ai numeri
@@ -5495,6 +5560,12 @@ sigle in maiuscolo tra gli argomenti
 ufficio senza membri, chi riceve gli avvisi
 domanda a chi scrivere mostrata al cittadino
 far arrivare le pratiche edilizie direttamente all'urbanistica
+eliminare un ufficio
+cancellare un ufficio che non esiste più
+togliere un gruppo
+chiudere un ufficio e spostare le sue richieste
+chi c'è nel mio ufficio
+quali persone fanno parte di questo ufficio
 
 [shifts]
 fuso orario degli operatori
@@ -5800,6 +5871,9 @@ attivare la verifica in due passaggi sul mio account
 configurare l'app che genera i codici
 impostare il doppio accesso per me
 dove cambio i dati del mio profilo
+cambiare la mia email
+cambiare il mio indirizzo e-mail
+la mia mail è cambiata
 
 [locked-out]
 password errata, troppi tentativi
@@ -6120,6 +6194,9 @@ che differenza fa il tipo quando aggiungo una fonte
 una pagina sola o tutto il sito, sono due tipi diversi?
 elenco delle fonti, che cosa dice ogni colonna
 tipi di fonti
+cambiare il nome della fonte
+modificare il nome di una fonte
+la fonte ha un nome sbagliato
 
 [crawl]
 quante pagine legge al massimo se non tocco niente
@@ -6817,6 +6894,42 @@ hanno violato il sistema, cosa scrivo
 relazione finale sull'incidente
 segnalare una vulnerabilità
 
+[chat-logo]
+mettere il nostro logo nella chat
+come metto il logo sulla chat
+logo sulla chat
+logo della chat
+il logo nella finestra della chat
+logo dell'ente nella chat
+aggiungere il logo alla chat
+vorrei il nostro logo sul pulsante della chat
+mettere lo stemma nella chat
+il nostro simbolo sul pulsante della chat
+il pulsante sul sito deve avere il nostro logo
+come faccio a far vedere il nostro logo ai visitatori nella chat
+nella chat si vede un fumetto, vorrei il nostro logo
+cambiare il logo della chat
+la chat ha ancora il logo vecchio
+il logo nuovo nella chat sul sito
+sostituire l'icona della chat con lo stemma
+personalizzare la chat con il nostro logo
+usare il logo dell'organizzazione nella chat
+il nostro marchio nell'intestazione della chat
+il logo della scuola nella finestrella
+i cittadini devono vedere lo stemma quando aprono la chat
+eliminare il logo dal pulsante della chat
+non vogliamo più il logo sulla chat
+rimettere il fumetto sulla chat invece del logo
+il logo dell'ospedale sul bottone tondo
+dove carico il logo per la chat del sito
+nella chat non si vede il nostro logo
+far comparire il logo dell'azienda nel widget
+logo nel widget
+inserire lo stemma nel widget
+il sindaco vuole lo stemma nella chat
+abbiamo rifatto il logo, come lo cambio nella chat
+l'assistente sul sito deve avere il nostro stemma
+
 [none]
 quando scade la tassa sui rifiuti
 quanto costa la carta d'identità elettronica
@@ -7390,3 +7503,7 @@ creare un secondo sito web con la console
 modificare le pagine del nostro sito da qui
 mandare la posta certificata dalla console
 firmare digitalmente un documento
+cancellare tutto
+elimina tutto
+cancella tutto quanto
+azzerare tutto

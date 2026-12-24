@@ -25,6 +25,9 @@ const REPLY: Permission = "conversations:reply";
 const SET: Permission = "config:write";
 const WRITE: Permission = "knowledge:write";
 
+/** Stands for every page of the provider's console. */
+export const PROVIDER = "provider";
+
 const ROWS: readonly Row[] = [
   ["overview", SET, "Da dove comincio?", "Where do I start?", "我该从哪里开始？", "I#primi-passi-dopo-linstallazione", "i#first-steps-after-installation"],
   ["overview", null, "Che cosa mostrano questi numeri?", "What do these numbers show?", "这些数字是什么意思？", "A#panoramica", "a#overview"],
@@ -67,6 +70,10 @@ const ROWS: readonly Row[] = [
   ["settings", null, "Come cancello i dati di una persona?", "How do I erase a person's data?", "怎么删除某个人的数据？", "=erase"],
   ["account", null, "Come cambio la password?", "How do I change my password?", "怎么修改密码？", "=password"],
   ["account", REPLY, "Come ricevo un avviso quando arriva una richiesta?", "How do I get an alert when a request arrives?", "有新请求时怎么收到通知？", "=alert"],
+  // The provider's staff, on every page of theirs.
+  [PROVIDER, null, "Come sospendo un cliente?", "How do I suspend a customer?", "怎么暂停一个客户？", "F#sospendere-eliminare-e-recuperare-laccesso", "f#suspending-deleting-and-recovering-access"],
+  [PROVIDER, null, "Come entro nella console di un cliente?", "How do I enter a customer's console?", "怎么进入客户的控制台？", "F#gestito-da-noi-o-solo-stato", "f#managed-by-us-or-status-only"],
+  [PROVIDER, null, "Che cosa può fare ogni ruolo?", "What can each role do?", "每个角色能做什么？", "F#come-si-apre", "f#opening-it"],
   // On every page, when there is room: what the page is for (its own part), and what the help can do.
   ["*", null, "A che cosa serve questa pagina?", "What is this page for?", "这个页面有什么用？", "", ""],
   ["*", null, "Che cosa posso chiederti?", "What can I ask you?", "我可以问你什么？", "I#che-cosa-può-fare-laiuto", "i#what-help-can-do"],
@@ -86,7 +93,7 @@ const OFFERED = 3;
 export function startersFor(page: string | null | undefined, lang: string, who: Asker): string[] {
   const language = lang.toLowerCase().split(/[-_]/)[0]!;
   const known = helpPage(page);
-  const list = STARTERS.filter((s) => (s.page === "*" ? s.part.it || known : s.page === known?.id) && (!s.need || who.can(s.need)));
+  const list = STARTERS.filter((s) => (s.page === "*" ? s.part.it || (known && !who.provider) : s.page === (who.provider ? PROVIDER : known?.id)) && (!s.need || who.can(s.need)));
   return list.slice(0, OFFERED).map((s) => s.text[language] ?? s.text.en!);
 }
 

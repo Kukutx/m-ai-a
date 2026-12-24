@@ -161,6 +161,16 @@ describe("questions as people ask them, without a model", () => {
   });
 });
 
+describe("a time of the clock", () => {
+  const find = (question: string, page: string, lang: "it" | "en" = "it") => findParts(guide, question, lang, { page, who: { can: (p) => ROLE_PERMISSIONS.admin.includes(p) } });
+
+  it("is asked of an office, not of the console, but on the page of the hours", () => {
+    for (const [question, lang] of [["a che ora apre l'ufficio", "it"], ["a che ora chiudiamo oggi", "it"], ["what time does the office close", "en"]] as const) expect(find(question, "inbox", lang), question).toMatchObject({ fit: "none", others: null });
+    expect(find("a che ora chiudiamo oggi", "hours").hits[0]!.section.id).toBe(partOfTask("hours", "it"));
+    expect(find("a che ora chiude la piscina", "hours").fit).toBe("none");
+  });
+});
+
 describe("the ways of asking (data/help)", () => {
   const LANGS = ["it", "en", "zh"] as const;
   const plain = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -194,6 +204,18 @@ describe("the ways of asking (data/help)", () => {
     expect(askedFor("xyzzy qwrtz plugh", "en", "en")).toEqual([]);
     expect(askedFor("how xyzzy qwrtz plugh vrumf", "en", "en")).toEqual([]);
     expect(askedFor("", "it", "it")).toEqual([]);
+  });
+
+  it("of some words, are what they are written for word for word: adding one is enough to have it understood", () => {
+    for (const lang of ["it", "en", "zh"] as const) {
+      const guide = lang === "it" ? "it" : "en";
+      for (const [key, phrases] of phrasesOf(lang)) {
+        const long = phrases.find((x) => (lang === "zh" ? /^\p{Script=Han}{6,}$/u.test(x) : x.split(" ").length > 4))!;
+        expect(askedFor(long, lang, guide).map((x) => [x.key, x.p]), long).toEqual([[key, 1]]);
+      }
+    }
+    // Two words may mean more than one thing.
+    expect(askedFor("cambiare logo", "it", "it").length).toBeGreaterThan(1);
   });
 
   it("make together how likely each thing is, and what else speaks for one breaks a tie", () => {

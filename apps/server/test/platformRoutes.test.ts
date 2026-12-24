@@ -32,13 +32,15 @@ const TOKEN = "platform-token-0123456789abcdefghijklmnop";
 type Spec = RouteSpec<z.ZodType | undefined, z.ZodType | undefined>;
 const name = (r: { method: string; path: string }) => `${r.method.toUpperCase()} ${r.path}`;
 
-/** The platform organization's own console: My account, its sessions, Team and Audit to read, Settings and single sign-on. */
+/** The platform organization's own console: My account, its sessions, Team and Audit to read, Settings, single sign-on and the help. */
 const PLATFORM_ORGANIZATION_ROUTES = [
   "DELETE /v1/admin/me/passkeys/{id}",
   "DELETE /v1/admin/me/sessions",
   "DELETE /v1/admin/me/totp",
   "DELETE /v1/admin/sso",
   "GET /v1/admin/audit-log",
+  // The console's help: the guide shipped with the version, nothing of the organization's.
+  "GET /v1/admin/help/starters",
   "GET /v1/admin/me",
   "GET /v1/admin/me/security",
   // A support session's banner: 404 outside a support session, so to an operator's own console too.
@@ -51,6 +53,8 @@ const PLATFORM_ORGANIZATION_ROUTES = [
   "GET /v1/admin/users",
   "PATCH /v1/admin/me/passkeys/{id}",
   "PATCH /v1/admin/settings",
+  "POST /v1/admin/help/ask",
+  "POST /v1/admin/help/search",
   "POST /v1/admin/logout",
   "POST /v1/admin/me/passkeys",
   "POST /v1/admin/me/passkeys/options",
@@ -106,6 +110,8 @@ describe("the platform routes", () => {
       ["DELETE", "/v1/admin/me"],
       ["PUT", "/v1/admin/me/security"],
       ["GET", "/v1/admin/me/passkeys"],
+      ["POST", "/v1/admin/help/added-later"],
+      ["GET", "/v1/admin/help/ask"],
     ] as const) {
       expect(platformOrganizationAllows(method, path), `${method} ${path}`).toBe(false);
     }

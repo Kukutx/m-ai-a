@@ -170,7 +170,7 @@ Per farlo comparire sul sito serve un widget: vedi [Mettere la chat sul sito](#m
 
 Sono i testi che la persona legge appena apre la chat.
 
-1. In **Assistenti** premi **Modifica** sulla riga dell'assistente.
+1. In **Assistenti** premi **Modifica** (la matita) sulla riga dell'assistente.
 2. In **Testi per i visitatori** cambia **Messaggio di benvenuto** e **Domande suggerite**.
 3. Premi **Salva**.
 
@@ -178,7 +178,7 @@ Sono i testi che la persona legge appena apre la chat.
 
 Scegli se l'assistente è formale o amichevole, breve o dettagliato.
 
-1. In **Assistenti** premi **Modifica** sulla riga dell'assistente.
+1. In **Assistenti** premi **Modifica** (la matita) sulla riga dell'assistente.
 2. In **Risposte** scegli **Tono**, **Lunghezza delle risposte** e **Forma di cortesia** (tu o Lei).
 3. Fai una domanda nel riquadro **Prova** per sentire come risponde.
 4. Premi **Salva**.
@@ -187,7 +187,7 @@ Scegli se l'assistente è formale o amichevole, breve o dettagliato.
 
 Ogni salvataggio è una versione: puoi tornare alle impostazioni di prima.
 
-1. In **Assistenti** premi **Cronologia** sulla riga dell'assistente.
+1. In **Assistenti** premi **Cronologia** (l'orologio) sulla riga dell'assistente.
 2. **Confronta** mostra che cosa è cambiato.
 3. Premi **Ripristina** sulla versione che vuoi rimettere.
 
@@ -222,7 +222,7 @@ L'assistente legge le pagine del sito e risponde in base a quelle.
 
 L'assistente può rispondere anche in base a PDF, Word e altri file.
 
-1. In **Base di conoscenza** premi **Carica file** sulla riga di una fonte per i file.
+1. In **Base di conoscenza** premi **Carica file** (la freccia in su, oppure dentro ⋯) sulla riga di una fonte per i file.
 2. Scegli i file e premi **Carica**.
 
 Se una fonte per i file non c'è ancora, premi **Aggiungi una fonte** e scegli **Testi aggiunti a mano o da un altro sistema**. Un file con lo stesso nome sostituisce quello di prima.
@@ -232,15 +232,15 @@ Se una fonte per i file non c'è ancora, premi **Aggiungi una fonte** e scegli *
 Se il sito è cambiato e l'assistente dice ancora le cose vecchie, fagli rileggere la fonte.
 
 1. Controlla che la pagina del sito sia giusta.
-2. In **Base di conoscenza** premi **Aggiorna ora** sulla riga della fonte.
-3. Perché succeda da solo, premi **Modifica** e in **Aggiornamento automatico** scegli **Ogni giorno**.
+2. In **Base di conoscenza** premi **Aggiorna ora** (le due frecce in cerchio, oppure dentro ⋯) sulla riga della fonte.
+3. Perché succeda da solo, premi **Modifica** (la matita) e in **Aggiornamento automatico** scegli **Ogni giorno**.
 
 ### Togliere una pagina o una fonte dalle risposte
 
 L'assistente smette di usare ciò che non trova più.
 
 1. Per togliere una pagina, eliminala dal sito e poi premi **Aggiorna ora** in **Base di conoscenza**.
-2. Per togliere una fonte intera, premi **Elimina** sulla sua riga. Non si può annullare.
+2. Per togliere una fonte intera, premi ⋯ sulla sua riga e poi **Elimina**. Non si può annullare.
 
 Per non usarla in un solo assistente, basta toglierle la spunta in **Assistenti → Modifica → Base di conoscenza**.
 
@@ -250,15 +250,26 @@ Per non usarla in un solo assistente, basta toglierle la spunta in **Assistenti 
 
 Il colore della chat si cambia nel widget, e l'anteprima lo mostra subito.
 
-1. In **Widget** premi **Modifica** sulla riga della chat.
+1. In **Widget** premi **Modifica** (la matita) sulla riga della chat.
 2. In **Aspetto** scegli il **Colore principale**.
 3. Guarda l'**Anteprima** e premi **Salva**.
+
+### Mettere il vostro logo nella chat
+
+Il logo può comparire sul pulsante della chat e in cima alla sua finestra.
+
+1. Se la console non ha ancora il vostro logo, caricalo in **Impostazioni → Aspetto della console**.
+2. In **Widget** premi **Modifica** (la matita) sulla riga della chat e apri **Pulsante e invito**.
+3. In **Icona** scegli **Logo dell'organizzazione**.
+4. Guarda l'**Anteprima** e premi **Salva**.
+
+Per toglierlo, in **Icona** scegli per esempio **Fumetto**.
 
 ### Cambiare la dimensione e la posizione della chat
 
 Se la chat è troppo piccola o copre qualcosa, cambia le misure o spostala.
 
-1. In **Widget** premi **Modifica** sulla riga della chat.
+1. In **Widget** premi **Modifica** (la matita) sulla riga della chat.
 2. In **Aspetto** scegli la **Dimensione del testo**.
 3. In **Pulsante e invito** scegli la **Dimensione del pulsante** e la **Posizione**.
 4. Guarda l'**Anteprima** e premi **Salva**.
@@ -267,9 +278,9 @@ Se la chat è troppo piccola o copre qualcosa, cambia le misure o spostala.
 
 Chi gestisce il sito inserisce una riga di codice nelle pagine.
 
-1. In **Widget** premi **Incorpora** sulla riga della chat, poi **Copia**.
+1. In **Widget** premi **Incorpora** (le due parentesi ad angolo) sulla riga della chat, poi **Copia**.
 2. Invia il codice a chi gestisce il sito (il webmaster).
-3. Con **Modifica**, controlla che l'indirizzo del sito sia tra i **Siti autorizzati**.
+3. Con **Modifica** (la matita) controlla che l'indirizzo del sito sia tra i **Siti autorizzati**.
 
 Con **Apri la prova** vedi la chat prima di metterla sul sito.
 
@@ -277,8 +288,8 @@ Con **Apri la prova** vedi la chat prima di metterla sul sito.
 
 Di solito manca il codice nella pagina, oppure l'indirizzo del sito non è autorizzato.
 
-1. In **Widget** guarda la riga della chat: se dice **Sospeso**, premi **Riprendi**.
-2. Premi **Modifica** e controlla che l'indirizzo esatto del sito sia tra i **Siti autorizzati**.
+1. In **Widget** guarda la riga della chat: se dice **Sospeso**, premi **Riprendi** (il triangolo).
+2. Premi **Modifica** (la matita) e controlla che l'indirizzo esatto del sito sia tra i **Siti autorizzati**.
 3. Chiedi a chi gestisce il sito se il codice è in quella pagina, poi ricaricala.
 
 Le altre cause sono in [La chat non compare](problemi-e-soluzioni.md#la-chat-non-compare).
@@ -287,9 +298,9 @@ Le altre cause sono in [La chat non compare](problemi-e-soluzioni.md#la-chat-non
 
 La chat si può sospendere e riaccendere quando vuoi: non si perde nulla.
 
-1. In **Widget** premi **Sospendi** sulla riga della chat.
+1. In **Widget** premi **Sospendi** (le due barrette) sulla riga della chat.
 2. Scegli **Nascondi la chat** o **Mostra un avviso** e conferma con **Sospendi**.
-3. Per riaccenderla premi **Riprendi**.
+3. Per riaccenderla premi **Riprendi** (il triangolo).
 
 ### Collegare WhatsApp o Telegram
 
@@ -321,7 +332,7 @@ Il ruolo decide che cosa una persona può vedere e fare.
 Quando un collega cambia lavoro o va in pensione, disattiva il suo account.
 
 1. In **Utenti e accesso** trova la persona.
-2. **Disattiva** blocca l'accesso e si può annullare; **Rimuovi** elimina l'account.
+2. Sulla sua riga premi ⋯: **Disattiva** blocca l'accesso e si può annullare; **Rimuovi** elimina l'account.
 
 Le risposte che ha già dato restano nelle conversazioni.
 
@@ -329,8 +340,8 @@ Le risposte che ha già dato restano nelle conversazioni.
 
 Dipende da che cosa è successo.
 
-1. Se ha dimenticato la password, può usare **Password dimenticata?** nella pagina di accesso, oppure in **Utenti e accesso** premi **Invia link per la password** sulla sua riga.
-2. Se ha perso il telefono con cui conferma l'accesso, premi **Azzera verifica**.
+1. Se ha dimenticato la password, può usare **Password dimenticata?** nella pagina di accesso, oppure in **Utenti e accesso** premi **Invia link per la password** (la busta) sulla sua riga.
+2. Se ha perso il telefono con cui conferma l'accesso, premi ⋯ sulla sua riga e poi **Azzera verifica**.
 3. Se la riga dice **accesso sospeso**, premi **Sblocca**.
 
 ### Vedere chi ha fatto una modifica

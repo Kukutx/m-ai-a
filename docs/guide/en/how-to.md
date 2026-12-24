@@ -170,7 +170,7 @@ To show it on the website it needs a widget: see [Put the chat on the website](#
 
 They are what a person reads as soon as the chat opens.
 
-1. In **Assistants**, press **Edit** on the assistant's row.
+1. In **Assistants**, press **Edit** (the pencil) on the assistant's row.
 2. In **Texts for visitors**, change the **Welcome message** and the **Suggested questions**.
 3. Press **Save**.
 
@@ -178,7 +178,7 @@ They are what a person reads as soon as the chat opens.
 
 Choose whether the assistant is formal or friendly, brief or detailed.
 
-1. In **Assistants**, press **Edit** on the assistant's row.
+1. In **Assistants**, press **Edit** (the pencil) on the assistant's row.
 2. In **Answers**, choose the **Tone**, the **Answer length** and the **Form of address**.
 3. Ask a question in the **Test** box to hear how it answers.
 4. Press **Save**.
@@ -187,7 +187,7 @@ Choose whether the assistant is formal or friendly, brief or detailed.
 
 Every save is a version: you can go back to the settings of before.
 
-1. In **Assistants**, press **History** on the assistant's row.
+1. In **Assistants**, press **History** (the clock) on the assistant's row.
 2. **Compare** shows what changed.
 3. Press **Restore** on the version you want back.
 
@@ -222,7 +222,7 @@ The assistant reads the website's pages and answers from them.
 
 The assistant can answer from PDF, Word and other files too.
 
-1. In **Knowledge**, press **Upload files** on the row of a source for files.
+1. In **Knowledge**, press **Upload files** (the arrow up, or inside ⋯) on the row of a source for files.
 2. Choose the files and press **Upload**.
 
 If there is no source for files yet, press **Add knowledge** and choose **Manual / API push**. A file with the same name replaces the one before.
@@ -232,15 +232,15 @@ If there is no source for files yet, press **Add knowledge** and choose **Manual
 If the website changed and the assistant still says the old things, have it read the source again.
 
 1. Check that the page of the website is right.
-2. In **Knowledge**, press **Sync** on the source's row.
-3. To have it done by itself, press **Edit** and choose **Daily** in **Keep in sync**.
+2. In **Knowledge**, press **Sync** (the two arrows in a circle, or inside ⋯) on the source's row.
+3. To have it done by itself, press **Edit** (the pencil) and choose **Daily** in **Keep in sync**.
 
 ### Remove a page or a source from the answers
 
 The assistant stops using what it no longer finds.
 
 1. To remove a page, delete it from the website, then press **Sync** in **Knowledge**.
-2. To remove a whole source, press **Delete** on its row. It cannot be undone.
+2. To remove a whole source, press ⋯ on its row and then **Delete**. It cannot be undone.
 
 To leave it out of one assistant only, untick it in **Assistants → Edit → Knowledge**.
 
@@ -250,15 +250,26 @@ To leave it out of one assistant only, untick it in **Assistants → Edit → Kn
 
 The chat's color is set in the widget, and the preview shows it at once.
 
-1. In **Widgets**, press **Edit** on the chat's row.
+1. In **Widgets**, press **Edit** (the pencil) on the chat's row.
 2. In **Appearance**, choose the **Accent color**.
 3. Look at the **Preview** and press **Save**.
+
+### Put your logo in the chat
+
+The logo can show on the chat's button and at the top of its window.
+
+1. If the console does not have your logo yet, upload it in **Settings → Console look**.
+2. In **Widgets**, press **Edit** (the pencil) on the chat's row and open **Button and hint**.
+3. In **Icon**, choose **Organization logo**.
+4. Look at the **Preview** and press **Save**.
+
+To take it away, choose for example **Chat bubble** in **Icon**.
 
 ### Change the size and position of the chat
 
 If the chat is too small or covers something, change its size or move it.
 
-1. In **Widgets**, press **Edit** on the chat's row.
+1. In **Widgets**, press **Edit** (the pencil) on the chat's row.
 2. In **Appearance**, choose the **Text size**.
 3. In **Button and hint**, choose the **Button size** and the **Position**.
 4. Look at the **Preview** and press **Save**.
@@ -267,9 +278,9 @@ If the chat is too small or covers something, change its size or move it.
 
 Whoever runs the website adds a line of code to its pages.
 
-1. In **Widgets**, press **Embed** on the chat's row, then **Copy**.
+1. In **Widgets**, press **Embed** (the two angle brackets) on the chat's row, then **Copy**.
 2. Send the code to whoever runs the website (the webmaster).
-3. With **Edit**, check that the website's address is among the **Allowed websites**.
+3. With **Edit** (the pencil), check that the website's address is among the **Allowed websites**.
 
 With **Try** you see the chat before it is on the website.
 
@@ -277,8 +288,8 @@ With **Try** you see the chat before it is on the website.
 
 Usually the code is not on that page, or the site's address is not allowed.
 
-1. In **Widgets**, look at the chat's row: if it says **Paused**, press **Resume**.
-2. Press **Edit** and check that the exact address of the site is among the **Allowed websites**.
+1. In **Widgets**, look at the chat's row: if it says **Paused**, press **Resume** (the triangle).
+2. Press **Edit** (the pencil) and check that the exact address of the site is among the **Allowed websites**.
 3. Ask whoever runs the website whether the code is on that page, then reload it.
 
 The other causes are in [The chat does not appear](troubleshooting.md#the-chat-does-not-appear).
@@ -287,9 +298,9 @@ The other causes are in [The chat does not appear](troubleshooting.md#the-chat-d
 
 The chat can be paused and turned on again whenever you want: nothing is lost.
 
-1. In **Widgets**, press **Pause** on the chat's row.
+1. In **Widgets**, press **Pause** (the two bars) on the chat's row.
 2. Choose **Hide the chat** or **Show a notice instead** and confirm with **Pause**.
-3. To turn it on again, press **Resume**.
+3. To turn it on again, press **Resume** (the triangle).
 
 ### Connect WhatsApp or Telegram
 
@@ -321,7 +332,7 @@ The role decides what a person can see and do.
 When a colleague changes job or retires, disable the account.
 
 1. In **Team and sign-in**, find the person.
-2. **Disable** blocks the access and can be undone; **Remove** deletes the account.
+2. Press ⋯ on their row: **Disable** blocks the access and can be undone; **Remove** deletes the account.
 
 The replies they gave stay in the conversations.
 
@@ -329,8 +340,8 @@ The replies they gave stay in the conversations.
 
 It depends on what happened.
 
-1. If they forgot the password, they can use **Forgot password?** on the sign-in page, or you press **Send set-password link** on their row in **Team and sign-in**.
-2. If they lost the phone that confirms the sign-in, press **Reset verification**.
+1. If they forgot the password, they can use **Forgot password?** on the sign-in page, or you press **Send set-password link** (the envelope) on their row in **Team and sign-in**.
+2. If they lost the phone that confirms the sign-in, press ⋯ on their row and then **Reset verification**.
 3. If the row says **sign-in held**, press **Unlock**.
 
 ### See who made a change

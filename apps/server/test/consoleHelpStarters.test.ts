@@ -4,7 +4,7 @@ import { ROLE_PERMISSIONS, Role } from "@m-ai-a/protocol";
 import { loadGuide, resolveGuideDir } from "../src/help/guide.js";
 import { HELP_PAGES, mayRead, type Asker } from "../src/help/pages.js";
 import { findParts } from "../src/help/search.js";
-import { STARTERS, starterPart, startersFor } from "../src/help/starters.js";
+import { PROVIDER, STARTERS, starterPart, startersFor } from "../src/help/starters.js";
 
 const guide = loadGuide(resolveGuideDir(undefined));
 const who = (role: Role): Asker => ({ can: (p) => ROLE_PERMISSIONS[role].includes(p) });
@@ -40,13 +40,31 @@ describe("the questions offered before anything is asked", () => {
 
   it("have the part the search finds by itself too, but for the few whose words say something else", () => {
     const apart = new Set<string>();
-    for (const s of STARTERS.filter((x) => x.page !== "*"))
+    // Nor the provider's staff's: how they ask is in no list.
+    for (const s of STARTERS.filter((x) => x.page !== "*" && x.page !== PROVIDER))
       for (const lang of ["it", "en"] as const) {
         const found = findParts(guide, s.text[lang]!, lang, { page: s.page }).hits.slice(0, 3).map((h) => h.section.id);
         if (!found.includes(s.part[lang])) apart.add(s.text[lang]!);
       }
     // Asked on two pages, of the numbers of each.
     expect([...apart].sort()).toEqual(["Che cosa mostrano questi numeri?", "What do these numbers show?"]);
+  });
+
+  it("are the provider's own guide's for its staff, on every page", () => {
+    const staff: Asker = { can: (p) => p === "security:manage", provider: true };
+    for (const page of ["team", "audit", "settings", "account", undefined]) {
+      for (const lang of LANGS) {
+        const offered = startersFor(page, lang, staff);
+        expect(offered).toHaveLength(3);
+        for (const q of offered) {
+          const language = lang === "it" ? "it" : "en";
+          const part = starterPart(q, PROVIDER, language);
+          expect(findParts(guide, q, language, { page, who: staff, part }).hits[0]!.section.id).toBe(part);
+          expect(part).toMatch(/#/);
+        }
+      }
+    }
+    for (const role of Role.options) expect(startersFor("team", "it", who(role)), role).not.toContain("Come sospendo un cliente?");
   });
 
   it("ask only for what the role can do, and speak English to a console in a language they are not written in", () => {

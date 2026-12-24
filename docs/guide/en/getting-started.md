@@ -57,7 +57,7 @@ Help can:
 - say what the page open is for and how something is done, step by step;
 - go on from an answer: you can then ask "and on the phone?";
 - show **All topics**, if you would rather look through a list than write;
-- open the page it speaks of. When your role does not open it, or cannot make that change, it says which roles can.
+- open the page it speaks of. When your role cannot make that change, it says where you can see how it is now and which roles can make it.
 
 Help cannot:
 

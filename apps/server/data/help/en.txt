@@ -392,6 +392,9 @@ mark the summer closure
 we are closed for the holidays, where do I write it
 close the office for the holidays
 enter the days the office is closed
+what time do we close today
+the 6th of january is a holiday
+monday is a holiday
 
 [waiting]
 a customer waited and we only found out the next day
@@ -638,6 +641,8 @@ stats
 how many questions do we get
 ratings
 helpful ratings
+how many chats yesterday
+how many conversations today
 
 [cost]
 how much does the AI cost us
@@ -886,6 +891,8 @@ add a model
 choose the model
 use claude
 add an ai model
+the model in use now
+what AI is connected
 
 [new-key]
 our key has expired
@@ -1546,6 +1553,8 @@ a colleague called me because the console doesn't let her in
 a user can't log in
 a colleague forgot the password
 set a new password for someone else
+change marco's password
+give a user a new password
 
 [who]
 who touched the settings
@@ -2248,6 +2257,8 @@ should the AI do the comparing with the reference answers
 test run of the version we had before Christmas
 read the test results
 what does the score mean
+how many questions did it get wrong in the test
+how did the last test go
 
 [sso]
 single sign-on
@@ -2555,6 +2566,9 @@ the bot gave out the wrong fees, how do I put it right with the customer
 formal or friendly when I write to residents
 how to write to people
 tips for good replies
+someone is insulting me
+block a rude person
+a person writes swear words
 
 [donts]
 what must an operator never do
@@ -2802,6 +2816,8 @@ is my browser version new enough
 how to log in, step by step
 how do I get into the console
 the console's address
+I can't get in
+I can't log in
 
 [first-steps]
 where do I start
@@ -3280,6 +3296,9 @@ replace an answer that contains a forbidden word
 let the assistant follow a playbook we've written
 what do we call it so that people understand what it's for
 time zone field in the assistant's form
+rename the assistant
+change the assistant's name
+which assistants do we have
 
 [dashboard]
 green and red arrows meaning
@@ -3414,6 +3433,8 @@ good words for the topics of the registry
 can the person change the department afterwards
 departments marked not available now
 we have one queue for everybody, do we need seperate groups at all
+remove an office that no longer exists
+who is in my office
 
 [shifts]
 lunch break in the timetable
@@ -3636,6 +3657,8 @@ set up the app with the codes
 where do I change my profile
 account
 my account settings
+change my e-mail
+my e-mail address changed
 
 [locked-out]
 too many attempts message
@@ -3871,6 +3894,8 @@ is a file of 25 MB too much
 everything the assistant can draw on, in one list
 the source says ready, does that mean it has been read
 html page saved from the browser, can I load that
+rename a source
+change the name of a source
 
 [crawl]
 maximum number of pages
@@ -4366,6 +4391,29 @@ draft with data, purpose, recipients, retention
 a whole example on the chatbot that our school can publish under privacy
 sample privacy text
 
+[chat-logo]
+how do I put our logo in the chat
+put our logo on the chat
+our logo on the chat button
+add the logo to the chat window
+the chat's logo
+change the logo of the chat
+chat logo
+logo on the widget
+show our crest on the chat
+replace the speech bubble with our logo
+visitors should see our logo in the chat
+the chat still shows a bubble, we want our logo
+take our logo off the chat
+the old logo is still on the chat
+the city's emblem at the top of the chat window
+use the organization's logo for the chat
+where do I upload the logo for the chat on the website
+our brand mark on the round button
+the mayor wants the coat of arms in the chat
+the school's logo in the chat header
+we have a new logo, change it in the chat too
+
 [none]
 what time does the registry office open on monday
 when is the council tax due
@@ -4720,3 +4768,5 @@ how much is the licence
 buy more licences
 when is the next version coming out
 edit the pages of our website from here
+delete everything
+erase it all

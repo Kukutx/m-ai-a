@@ -130,7 +130,8 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     s.models.setTenantDeployments(tenantId, [{ model: own, aliases: ["standard"] }]);
     const r = await call(tokens.agent!, "POST", "/help/ask", { question: "Come aggiungo un sito web?", lang: "it" });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ answer: "Premi **Aggiungi fonte**.", reason: null, found: "answer", more: [], pages: [] });
+    expect(r.body).toMatchObject({ answer: "Premi **Aggiungi fonte**.", reason: null, found: "answer", pages: [] });
+    expect(r.body.more.map((p: { id: string }) => p.id)).toEqual(["it/guida#ruoli"]);
     expect(r.body.sources.map((p: { id: string }) => p.id)).toEqual(["it/guida#aggiungere-un-sito-web"]);
     expect(own.calls).toHaveLength(1);
     expect(server.calls).toHaveLength(0);
@@ -189,6 +190,18 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     expect(b.own.calls).toHaveLength(1);
     s.models.setTenantDeployments(a.id, []);
     s.models.setTenantDeployments(b.id, []);
+  });
+
+  it("takes no more than twenty questions a minute from one person, and no more than three turns before one", async () => {
+    const turn = { question: "Come aggiungo un sito web?", answer: "Premi **Aggiungi fonte**." };
+    const user = await createUser(sql, tenantId, { email: "many@example.com", name: "many", role: "viewer" });
+    const token = (await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null }))!.token;
+    const ask = (turns: number) => call(token, "POST", "/help/ask", { question: "e poi?", lang: "it", history: Array(turns).fill(turn) });
+    expect((await ask(4)).status).toBe(400);
+    for (let i = 0; i < 20; i++) expect((await ask(3)).status).toBe(200);
+    expect((await ask(0)).status).toBe(429);
+    // Everybody else goes on.
+    expect((await call(tokens.viewer!, "POST", "/help/ask", { question: "e poi?", lang: "it" })).status).toBe(200);
   });
 
   it("has no news for a new account: what changed is told to who was there before", async () => {

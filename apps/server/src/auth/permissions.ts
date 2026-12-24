@@ -105,6 +105,8 @@ const PLATFORM_ORGANIZATION_ME: ReadonlySet<string> = new Set([
   "GET /me/support-session",
 ]);
 
+const PLATFORM_ORGANIZATION_HELP: ReadonlySet<string> = new Set(["GET /help/starters", "POST /help/search", "POST /help/ask"]);
+
 /**
  * The platform organization's own console: `/v1/admin` routes its people may call. Never widgets, assistants,
  * sources, conversations, visitors, or the `/me` routes for people who answer requests (above); never invitations or role
@@ -115,6 +117,8 @@ export function platformOrganizationAllows(method: string, path: string): boolea
   const m = method.toUpperCase();
   if (rel === "/me" || rel.startsWith("/me/")) return PLATFORM_ORGANIZATION_ME.has(`${m} ${rel}`);
   if (rel === "/session" || rel.startsWith("/session/") || rel === "/logout") return true;
+  // The console's help: the guide of the version installed, nothing of an organisation.
+  if (rel.startsWith("/help/")) return PLATFORM_ORGANIZATION_HELP.has(`${m} ${rel}`);
   if (m !== "GET") return rel === "/sso" || rel.startsWith("/sso/") || rel === "/settings";
   return rel === "/users" || rel === "/audit-log" || rel === "/sso" || rel.startsWith("/sso/") || rel === "/settings" || rel === "/settings/vendor";
 }

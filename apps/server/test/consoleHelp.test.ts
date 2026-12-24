@@ -270,7 +270,7 @@ describe("the help assistant's answer", () => {
   it("gives no written answer that rests on none of the guide's parts: what clearly fits is offered, not given as the answer", async () => {
     const guide = tinyGuide();
     const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
-    const chat = new Writer("mdl_own", "Ecco un lungo saggio su un altro argomento, senza la guida.");
+    const chat = new Writer("mdl_own", "Ecco un lungo saggio su un altro argomento, senza la guida.\nNONE");
     r.setTenantDeployments("ten_a", [{ model: chat, aliases: ["standard"] }]);
     const out = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { ...ask, question: "aggiungere un sito" }, { timeoutMs: 5000 });
     expect(chat.calls).toHaveLength(1);
@@ -287,11 +287,49 @@ describe("the help assistant's answer", () => {
     r.setTenantDeployments("ten_a", [{ model: made, aliases: ["standard"] }]);
     expect(await answerHelp(guide, r.forTenant("ten_a").ownConnections(), ask, { timeoutMs: 5000 })).toMatchObject({ answer: null, reason: "not_in_guide" });
     // One that forgot to name its parts, saying what one of them says, is still given, with that part.
-    const forgot = new Writer("mdl_own", "Premi **Aggiungi fonte**, scegli **Sito web** e incolla l'indirizzo.");
-    r.setTenantDeployments("ten_a", [{ model: forgot, aliases: ["standard"] }]);
+    const said = "Premi **Aggiungi fonte**, scegli **Sito web** e incolla l'indirizzo del sito: diventa una fonte dell'assistente.";
+    r.setTenantDeployments("ten_a", [{ model: new Writer("mdl_own", said), aliases: ["standard"] }]);
     const kept = await answerHelp(guide, r.forTenant("ten_a").ownConnections(), ask, { timeoutMs: 5000 });
-    expect(kept.answer).toBe("Premi **Aggiungi fonte**, scegli **Sito web** e incolla l'indirizzo.");
+    expect(kept.answer).toBe(said);
     expect(kept.sources.map((p) => p.path.at(-1))).toEqual(["Aggiungere un sito web"]);
+  });
+
+  it("without the parts it rests on, shows no text of its own: what the search found, as with no model", async () => {
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const say = async (text: string, question: string, pageId: string) => {
+      r.setTenantDeployments("ten_a", [{ model: new Writer("mdl_own", text), aliases: ["standard"] }]);
+      return answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question, lang: "it", page: null, pageId, who: who() }, { timeoutMs: 5000 });
+    };
+    for (const text of ["Ciao! Come posso aiutarti con la console?", "La guida non dice come si fa. Prova a chiedere a un amministratore.", "Apri il menu **File** e premi **Stampa**.", "Premi **Salva** in alto a destra.", "In **Widget** premi **Modifica**, in **Aspetto** scegli il **Colore principale** e premi **Pubblica subito**."]) {
+      const sure = await say(text, "Come cambio il colore?", "widgets");
+      expect(sure, text).toMatchObject({ answer: null, reason: "not_in_guide", found: "answer", pages: [{ page: "widgets" }] });
+      expect(sure.more[0]!.id, text).toBe(partOfTask("colors", "it"));
+      const near = await say(text, "Come cambio il colore?", "settings");
+      expect(near, text).toMatchObject({ answer: null, reason: "not_in_guide", found: "near" });
+      expect(near.more.length, text).toBeGreaterThan(0);
+    }
+  });
+
+  it("says what kept a written answer from coming, with what the guide says all the same", async () => {
+    for (const reason of ["timeout", "failed", "empty"] as const) {
+      const view = { hasLanguageModel: () => true, contextTokens: () => null, completeWithReason: async () => ({ text: null, reason }) } as unknown as Parameters<typeof answerHelp>[1];
+      const out = await answerHelp(shipped, view, { question: "Come cambio il colore?", lang: "it", page: null, pageId: "widgets", who: who() }, { timeoutMs: 5000 });
+      expect(out).toMatchObject({ answer: null, reason, found: "answer" });
+    }
+  });
+
+  it("to a thank-you gives a line, not the answer before again, and asks no model", async () => {
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const own = new Writer("mdl_own", "x");
+    r.setTenantDeployments("ten_a", [{ model: own, aliases: ["standard"] }]);
+    const history = [{ question: "Come cambio il colore?", answer: "Premi **Modifica**." }];
+    const say = (question: string, lang = "it") => answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question, lang, page: null, pageId: "widgets", history, who: who() }, { timeoutMs: 5000 });
+    for (const text of ["grazie", "ok", "Ok, grazie mille!", "Perfetto."]) expect(await say(text), text).toMatchObject({ answer: "Per un'altra domanda, scrivi qui sotto.", found: "answer", sources: [], more: [], pages: [] });
+    expect((await say("thanks a lot", "en")).answer).toBe("For another question, write below.");
+    expect((await say("好的，谢谢", "zh")).answer).toBe("如有其他问题，请在下方输入。");
+    expect(own.calls).toHaveLength(0);
+    // With a question in it, it is one.
+    for (const text of ["ok e il logo?", "grazie, e per togliere un collega"]) expect((await say(text)).answer, text).toBeNull();
   });
 
   it("knows an entry of «How to» by its title when the parts do not answer: then the guide's own words are the answer", async () => {
@@ -383,16 +421,46 @@ describe("the help assistant's answer", () => {
     expect(own.calls.at(-2)!.system).not.toMatch(/This role does not open: .*Widget/);
   });
 
-  it("says what it is and who can do it, without asking a model or a link, when the person's role cannot", async () => {
+  it("says what it is and who can do it, and the page to see it on when they open it, without asking a model, when the person's role cannot", async () => {
     const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
     const own = new Writer("mdl_own", "x");
     r.setTenantDeployments("ten_a", [{ model: own, aliases: ["standard"] }]);
     const out = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "Come invito una persona?", lang: "it", page: null, pageId: "inbox", who: who("agent") }, { timeoutMs: 5000 });
     expect(out).toMatchObject({ answer: null, reason: "other_role", more: [], pages: [], starters: [], other: { name: "Aggiungere un collega", roles: ["owner", "admin"] } });
-    // A page the role opens, without changing it.
+    // A page the role opens, without changing it: it sees there how it is, also when it asked only that.
     const colour = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "Come cambio il colore della chat?", lang: "it", page: null, pageId: "widgets", who: who("agent") }, { timeoutMs: 5000 });
-    expect(colour).toMatchObject({ reason: "other_role", pages: [], other: { name: "Cambiare i colori della chat", roles: ["owner", "admin"] } });
-    expect(own.calls).toHaveLength(0);
+    expect(colour).toMatchObject({ reason: "other_role", pages: [{ page: "widgets", open: true }], other: { name: "Cambiare i colori della chat", roles: ["owner", "admin"] } });
+    const open = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "siamo aperti sabato?", lang: "it", page: null, pageId: "hours", who: who("agent") }, { timeoutMs: 5000 });
+    expect(open).toMatchObject({ reason: "other_role", pages: [{ page: "hours", open: true }], other: { roles: ["owner", "admin"] } });
+    // Of the provider's own guide, not even that there is such a chapter.
+    for (const question of ["Come si apre", "Accesso di assistenza", "Che cosa non vedi"]) {
+      expect((await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question, lang: "it", page: null, who: who("owner") }, { timeoutMs: 5000 })).other, question).toBeNull();
+    }
+    expect(own.calls.filter((c) => JSON.stringify(c.messages).includes("Console del fornitore"))).toHaveLength(0);
+  });
+
+  it("answers the provider's staff from their own guide, and says nothing of a customer's console", async () => {
+    const view = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }).forTenant("ten_a").ownConnections();
+    const staff = { role: "viewer" as const, can: (p: string) => p === "security:manage", provider: true };
+    const say = (question: string) => answerHelp(shipped, view, { question, lang: "it", page: null, pageId: "team", who: staff }, { timeoutMs: 5000 });
+    for (const [question, part] of [["Come sospendo un cliente?", "sospendere-eliminare-e-recuperare-laccesso"], ["Accesso di assistenza", "accesso-di-assistenza"], ["cambiare la password", "cambiare-la-tua-password"]] as const) {
+      const out = await say(question);
+      expect(out, question).toMatchObject({ found: "answer", other: null });
+      expect(out.more[0]!.id, question).toContain(`#${part}`);
+    }
+    // In other words, a few chapters of it.
+    const near = await say("entrare come assistenza da un cliente");
+    expect(near.found).toBe("near");
+    expect(near.more[0]!.id).toContain("it/console-del-fornitore#");
+    for (const question of ["Aggiungere un collega", "come aggiungo un sito", "Come cambio i colori della chat?"]) {
+      const out = await say(question);
+      expect(out, question).toMatchObject({ other: null, pages: [] });
+      expect(out.more.filter((p) => TASKS.some((t) => t.need && p.id === partOfTask(t.key, "it"))), question).toEqual([]);
+    }
+    const topics = topicsFor(shipped, "it", staff);
+    expect(topics.flatMap((g) => g.topics)).toContain("Sospendere, eliminare e recuperare l'accesso");
+    expect(topics.flatMap((g) => g.topics)).not.toContain("Aggiungere un collega");
+    expect(topicsFor(shipped, "it", who("owner")).flatMap((g) => g.topics)).not.toContain("Clienti");
   });
 
   it("gives a Chinese console the English guide with the names its own buttons show", () => {

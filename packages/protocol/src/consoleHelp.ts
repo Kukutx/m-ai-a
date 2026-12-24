@@ -113,7 +113,10 @@ export const HelpAnswer = z.object({
   sources: z.array(HelpGuidePart),
   /** Other parts that fit the question (all of them when there is no answer), best first. */
   more: z.array(HelpGuidePart),
-  /** The pages of the console it is about (1.0.59), at most two: from a closed list, never from what the model writes. */
+  /**
+   * The pages of the console it is about (1.0.59), at most two: from a closed list, never from what the model writes. With
+   * `other`, the page where this person sees what they cannot change; none when they do not open it.
+   */
   pages: z.array(HelpPageLink),
   /** What another role does (`other_role`): its name in the guide and the roles; null otherwise. */
   other: z.object({ name: z.string(), roles: z.array(Role) }).nullable(),
