@@ -16,6 +16,7 @@ import type {
   Conversation,
   HandoffConfig,
   HandoffContactLeft,
+  HandoffSummary,
   KnowledgeDocument,
   KnowledgeSource,
   SourceSyncError,
@@ -352,6 +353,8 @@ export interface ConversationRow {
   handoff_outside_at?: Date | null;
   /** 059: what the visitor left with the leave-a-contact form for the latest request (null: none). */
   handoff_contact?: HandoffContactLeft | null;
+  /** 114: what the model wrote for the team about the latest request, where read with summaryColumn; absent where not read. */
+  handoff_summary?: HandoffSummary | null;
   /** 056: when the visitor was told the widget answers only in its languages. */
   language_note_at?: Date | null;
   /** 057: the latest request ended at the wait limit / was cancelled by the visitor, while equal to handoff_resolved_at. */
@@ -649,6 +652,16 @@ export const langMark = (sql: Tx, table = "messages") =>
 export const waitExpiry = (sql: Tx, table = "conversations") =>
   sql.unsafe(
     `(SELECT w.expires_at FROM handoff_waits w WHERE w.conversation_id = ${table}.id AND w.requested_at = ${table}.handoff_at) AS handoff_expires_at`,
+  );
+
+/**
+ * SQL: what the model wrote about the latest request of the conversation `table` names, as handoff_summary (null: none). One
+ * left from an earlier request (a server of the previous version starts another without deleting it) is not the latest's.
+ */
+export const summaryColumn = (sql: Tx, table = "conversations") =>
+  sql.unsafe(
+    `(SELECT json_build_object('points', s.points, 'lang', s.lang, 'at', to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ` +
+      `FROM request_summaries s WHERE s.conversation_id = ${table}.id AND s.request_at = ${table}.handoff_at) AS handoff_summary`,
   );
 
 export const toConversation = (r: ConversationRow): Conversation => ({
@@ -1762,6 +1775,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   waitingSince: isoOrNull(waitingSince(r)),
   ...(r.handoff_outside_at ? { handoffOutsideHours: true } : {}),
   ...(contact && r.handoff_contact ? { handoffContact: r.handoff_contact } : {}),
+  ...(r.handoff_summary ? { handoffSummary: r.handoff_summary } : {}),
   handoffEnded: handoffEnded(r),
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffWaitedSeconds: waitedSeconds(r),

@@ -47,7 +47,7 @@ import { callAction, createAction, deleteAction, getAction, listActions, toActio
 import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
 import { liftStatementLimit } from "../../db/pool.js";
-import { DEFAULT_STALE_HOURS, getAssistant, GONE_COLUMNS, goneRows, insertAdminKey, ofSubject, proposalMark, retryDeletion, threadOfSubject, type GoneRow, type KeyRow } from "../../db/store.js";
+import { DEFAULT_STALE_HOURS, getAssistant, GONE_COLUMNS, goneRows, insertAdminKey, ofSubject, proposalMark, retryDeletion, summaryColumn, threadOfSubject, type ConversationRow, type GoneRow, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { platformApiOn } from "../../platform/organization.js";
@@ -675,6 +675,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "or, with `subjectId` (e.g. `user:123`), every conversation of that visitor or user, to answer a data access request. " +
         "1.0.47: an answer that offered the visitor a person (the yes/no card) has `handoffProposed: true`. " +
         "1.0.49: `handoffContact`, what the visitor left with the leave-a-contact form (e-mail, phone, message, when); null when none. " +
+        "1.0.60: `handoffSummary`, what the model wrote for the team about the latest request; null when none. " +
         "1.0.52: `format=csv` gives a spreadsheet file instead, one row per message with its conversation (UTF-8 with a byte order mark; " +
         "`separator=semicolon` for spreadsheets that expect `;`); text cells that start like a formula get a leading apostrophe. " +
         "1.0.59: read as the client takes it, so a conversation deleted meanwhile is left out; the file is named after the day in the organization's time zone.",
@@ -709,8 +710,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           const some = ids.slice(at, at + EXPORT_BATCH);
           // One deleted meanwhile is left out.
           const { batch, msgs } = await read(async (tx) => ({
-            batch: await tx<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
-              SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
+            batch: await tx<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; handoff_summary: ConversationRow["handoff_summary"]; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
+              SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, ${summaryColumn(tx)}, privacy_ack_at, privacy_ack_version, created_at, updated_at
               FROM conversations WHERE tenant_id = ${tenantId} AND id = ANY(${some}) ORDER BY array_position(${some}::text[], id)`,
             msgs: await tx<{ conversation_id: string; id: string; role: string; content: string; citations: unknown; feedback: string | null; feedback_comment: string | null; tool_calls: { name: string; isError: boolean; declined?: true; outcome?: string }[]; status: string; author_name: string | null; handoff_proposed: boolean; created_at: Date }[]>`
               SELECT conversation_id, id, role, content, citations, feedback, feedback_comment, tool_calls, status, author_name, ${proposalMark(tx)}, created_at
@@ -732,7 +733,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
             const line = {
               id: b.id, widgetId: b.widget_id, assistantId: b.assistant_id, subjectId: b.subject_id, subjectKind: b.subject_kind, title: b.title,
               // What the visitor left with the leave-a-contact form (1.0.49), as the Inbox shows it; null: none.
-              handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
+              handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, handoffSummary: b.handoff_summary ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
               createdAt: iso(b.created_at), updatedAt: iso(b.updated_at), messages: byConv.get(b.id) ?? [],
             };
             if (!csv) yield `${JSON.stringify(line)}\n`;

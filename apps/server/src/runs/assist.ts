@@ -889,23 +889,44 @@ export async function suggestFollowUps(
     .slice(0, 3);
 }
 
-/** A short summary of a conversation for human agents (handoff), in the conversation's language. */
+/** Between the two languages of a summary, on a line of its own. */
+const NEXT_LANGUAGE = "=====";
+
+/**
+ * A short summary of a conversation for human agents (handoff): in `language`, and, when it is another one, in `also` too
+ * (1.0.60), written by the same call. `also` is null when the model gave one text only.
+ */
 export async function summarizeForHandoff(
   models: ModelRegistry,
-  p: { alias: string; transcript: { role: string; content: string }[]; reason: string | null; language: Language; beforeFailover?: () => Promise<void> },
-): Promise<string | null> {
+  p: { alias: string; transcript: { role: string; content: string }[]; reason: string | null; language: Language; also?: Language; beforeFailover?: () => Promise<void> },
+): Promise<{ text: string; also: string | null } | null> {
   if (!p.transcript.length) return null;
+  const also = p.also && p.also !== p.language ? p.also : null;
   const text = p.transcript
     .slice(-20)
     .map((t) => `${t.role === "user" ? "Visitor" : "Assistant"}: ${clip(t.content.replace(/\s+/g, " "), 800)}`)
     .join("\n");
-  return models.complete(p.alias, {
+  const out = await models.complete(p.alias, {
     system:
       `Summarize a support conversation for the human agent taking over. Write in ${languageName(p.language)}, at most 5 short bullet points: ` +
-      "what the visitor wants, relevant details they gave, what the assistant already tried or answered, and what is still open.",
+      "what the visitor wants, relevant details they gave, what the assistant already tried or answered, and what is still open." +
+      (also ? ` Then write a line with only ${NEXT_LANGUAGE} and, after it, the same points in ${languageName(also)}.` : ""),
     prompt: `${p.reason ? `Handoff reason: ${p.reason}\n\n` : ""}${text}`,
-    maxOutputTokens: 300,
+    maxOutputTokens: also ? 600 : 300,
     timeoutMs: models.helperTimeouts.handoffSummaryMs,
     ...(p.beforeFailover ? { beforeFailover: p.beforeFailover } : {}),
   });
+  if (!out) return null;
+  if (!also) return { text: out, also: out };
+  const [first, second] = out.split(/^\s*={3,}\s*$/m).map((part) => part.trim());
+  return first ? { text: first, also: second || null } : null;
+}
+
+/** A summary as the lines the console shows: without the marks the model writes a list with, nor a line that only announces it. */
+export function summaryPoints(text: string): string[] {
+  const lines = text
+    .split("\n")
+    .map((line) => line.replace(/^\s*(?:[-*•–]|\d{1,2}[.)])\s+/, "").replace(/\*\*/g, "").replace(/^#+\s*/, "").trim())
+    .filter(Boolean);
+  return (lines.length > 1 && lines[0]!.endsWith(":") ? lines.slice(1) : lines).slice(0, 8).map((line) => clip(line, 600));
 }

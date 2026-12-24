@@ -2878,6 +2878,16 @@ export const ModelConnectionTestResult = z.object({
 });
 export const ModelList = z.object({ models: z.array(z.string()) });
 
+/** A request for a person in a few lines, written by the model: what is asked, what the assistant answered, what is open. */
+export const HandoffSummary = z.object({
+  points: z.array(z.string()),
+  /** The language it is written in: the installation's (DEFAULT_LANGUAGE), not the visitor's. */
+  lang: z.string(),
+  /** When it was written: what was said later is not in it. */
+  at: Timestamp,
+});
+export type HandoffSummary = z.infer<typeof HandoffSummary>;
+
 export const AdminConversation = z.object({
   id: Id,
   assistantId: Id,
@@ -2906,6 +2916,12 @@ export const AdminConversation = z.object({
    * caller may not reply to visitors (as the channel's name and address).
    */
   handoffContact: HandoffContactLeft.optional(),
+  /**
+   * What the model wrote for the team about the latest request (1.0.60), with `GET /v1/admin/conversations/{id}`
+   * only; absent when none was written (no model, the day's tokens used up, a paused widget) or it is not there yet: it
+   * comes some seconds after the request.
+   */
+  handoffSummary: HandoffSummary.optional(),
   /** How the latest request ended, as the visitor's Conversation says it (1.0.47: also `expired` and `cancelled`); null while waiting, handled or none. */
   handoffEnded: z.enum(["resolved", "released", "expired", "cancelled"]).nullable().optional(),
   /** When the server ends the wait if nobody joins (1.0.47); null: not waiting, or no limit (outside hours, or asked before the upgrade). */

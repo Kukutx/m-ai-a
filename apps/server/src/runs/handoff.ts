@@ -5,13 +5,13 @@ import type { Sql } from "../db/pool.js";
 import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, identityClosure, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow, type Owner } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { tokensGone } from "../platform/tokenCeiling.js";
-import { emitWebhook } from "../webhooks/webhooks.js";
+import { emitWebhook, webhookFor } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
 import { queueEscalation } from "../inbox/escalation.js";
-import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
+import { auxAlias, helperModels, summarizeForHandoff, summaryPoints } from "./assist.js";
 import { cutAfterSteps, interruptedNote, stepsLine, type ToolLogEntry } from "./steps.js";
 import { forModel, visitorTurns } from "./visitorText.js";
-import { addressOf, handoffShown, inTeamName, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
+import { addressOf, defaultLanguage, handoffShown, inTeamName, messages as texts, ownVersion, type Language, type VisitorLanguage } from "../i18n/messages.js";
 import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, movedText, recordedText, withPresence, type HoursState } from "./hours.js";
@@ -346,6 +346,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     }
+    // The summary of the request before is not this one's; this one's is written below.
+    if (conv.fresh || conv.released) await tx`DELETE FROM request_summaries WHERE conversation_id = ${conv.id}`;
     // A new wait (a new request, or back in the queue): with the limit, unless nobody of the team can answer now or a contact
     // is with the request (also one left before a hand-back, which the visitor is told of).
     let waiting: ConversationRow | null = null;
@@ -490,16 +492,23 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   };
   const models = deps.models.forTenant(p.tenantId);
   const aux = auxAlias(models, p.assistant.model_alias);
-  const summary = (await paused()) || (await spent().catch(() => true)) ? null : await summarizeForHandoff(helperModels(models, p.assistant.model_alias, aux), {
+  // A webhook receives it in the visitor's language, as it always did; the console shows it in its own (1.0.60). One call
+  // writes both; without a webhook only the console's is asked for.
+  const consoleLanguage = defaultLanguage();
+  const hooked = await webhookFor(sql, p.tenantId, "handoff.requested").catch(() => true);
+  const written = (await paused()) || (await spent().catch(() => true)) ? null : await summarizeForHandoff(helperModels(models, p.assistant.model_alias, aux), {
     alias: aux,
     // The team's replies are masked like the visitor's messages.
     transcript: visitorTurns(p.assistant, messages.map((m) => ({ role: m.role, content: m.cut ? interruptedNote(m.cut) : m.content, author_name: m.author_name }))),
     reason: (open.handoff_reason ?? null) && forModel(p.assistant, open.handoff_reason!),
-    language: language.language,
+    language: hooked ? language.language : consoleLanguage,
+    also: consoleLanguage,
     beforeFailover: async () => {
       if (await paused()) throw new Error("widget paused");
     },
   }).catch(() => null);
+  const summary = written?.text ?? null;
+  if (written?.also) await keepSummary(sql, open, summaryPoints(written.also), consoleLanguage).catch((err: unknown) => deps.log.warn({ err }, "request summary not kept"));
 
   await emitWebhook(sql, p.tenantId, "handoff.requested", {
     // The conversation's own, as its other webhooks and the Inbox: the site may have another assistant now.
@@ -518,6 +527,16 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     ...(open.handoff_contact ? { contact: open.handoff_contact } : {}),
   }).catch((err) => deps.log.warn({ err }, "handoff webhook enqueue failed"));
   return result(open.handoff_at);
+}
+
+/** Keeps the summary with the request it is about, unless the conversation was deleted or asked for a person anew meanwhile. */
+async function keepSummary(sql: Sql, open: ConversationRow, points: string[], language: Language): Promise<void> {
+  if (!points.length) return;
+  await sql`
+    INSERT INTO request_summaries (conversation_id, tenant_id, request_at, points, lang)
+    SELECT id, tenant_id, handoff_at, ${points}::text[], ${language}::text FROM conversations
+    WHERE tenant_id = ${open.tenant_id} AND id = ${open.id} AND date_trunc('milliseconds', handoff_at) = ${open.handoff_at!}
+    ON CONFLICT (conversation_id) DO UPDATE SET request_at = excluded.request_at, points = excluded.points, lang = excluded.lang, created_at = now()`;
 }
 
 /**

@@ -348,7 +348,7 @@ A handoff:
    ```js
    MAiA.on("handoff", ({ conversationId, url }) => liveChat.open({ ref: conversationId }));
    ```
-3. sends the `handoff.requested` webhook with the transcript and a short summary, so a help desk can open a ticket with full context (without the summary while the widget is paused, or once the day's model tokens are used up). The transcript has the complete messages, and in place of an answer that broke off after an action the line that tells the visitor what was done, or may have been (1.0.59).
+3. sends the `handoff.requested` webhook with the transcript and a short summary, so a help desk can open a ticket with full context (without the summary while the widget is paused, or once the day's model tokens are used up). The summary is in the visitor's language; the same call also writes it in the installation's (`DEFAULT_LANGUAGE`), kept with the request for the console (1.0.60: `handoffSummary` of `GET /v1/admin/conversations/{id}`), until a new request in the conversation or the conversation's deletion. The transcript has the complete messages, and in place of an answer that broke off after an action the line that tells the visitor what was done, or may have been (1.0.59).
 
 One-off answers (console preview, quality tests, MCP `ask`) only record the handoff and have no box: there an answer left empty is the message (and the link).
 
