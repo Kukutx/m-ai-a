@@ -188,7 +188,8 @@ a certificate from your organization's own authority: run the check with
   `max_connections`. A pooler such as PgBouncer must run in **session** mode:
   transaction mode breaks `LISTEN` (streams on other instances would stop
   receiving events) and the session locks taken while the vector index is
-  built and while a maintenance task runs. The server sends its statement
+  built, while a maintenance task runs and while a channel's address is set at
+  its provider. The server sends its statement
   limit (`DATABASE_STATEMENT_TIMEOUT_MS`) as `statement_timeout` when a
   connection opens; PgBouncer refuses a parameter it does not know (the server
   then stops at start and says so), so list it in `ignore_startup_parameters`,
