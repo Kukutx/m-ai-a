@@ -4,7 +4,7 @@
  */
 import { SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { generateAdminKey } from "../src/auth/adminKey.js";
+import { generateAdminKey, hashAdminKey, logRefusedKeys } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
@@ -108,6 +108,24 @@ describe.skipIf(!DB)("API (postgres)", () => {
   it("rejects missing or wrong admin keys", async () => {
     expect((await app.request("/v1/admin/assistants")).status).toBe(401);
     expect((await req("GET", "/v1/admin/assistants", { token: "ga_admin_nope" })).status).toBe(401);
+  });
+
+  it("refuses a saved key with another prefix (one made before 1.0.45), and names it at start until it is revoked", async () => {
+    const [{ tenant_id: tenantId }] = await sql`SELECT tenant_id FROM admin_keys LIMIT 1`;
+    const id = await insertAdminKey(sql, tenantId, "First key", hashAdminKey("xx_admin_0123456789"), "xx_admin_012345");
+    const mcp = generateAdminKey(["mcp"]);
+    const mcpId = await insertAdminKey(sql, tenantId, "MCP", mcp.hash, mcp.prefix, ["mcp"]);
+    try {
+      expect((await req("GET", "/v1/admin/assistants", { token: "xx_admin_0123456789" })).status).toBe(401);
+      const said: Record<string, unknown>[] = [];
+      const log = { warn: (fields: Record<string, unknown>, msg: string) => void said.push({ ...fields, msg }) } as unknown as Parameters<typeof logRefusedKeys>[1];
+      expect(await logRefusedKeys(sql, log)).toBe(1);
+      expect(said).toEqual([{ id, tenantId, name: "First key", prefix: "xx_admin_012345", lastUsedAt: null, msg: expect.stringMatching(/no longer accepted.*--new-admin-key/) }]);
+      await sql`UPDATE admin_keys SET revoked_at = now() WHERE id = ${id}`;
+      expect(await logRefusedKeys(sql, log)).toBe(0);
+    } finally {
+      await sql`DELETE FROM admin_keys WHERE id IN (${id}, ${mcpId})`;
+    }
   });
 
   it("sets up knowledge, an assistant and a widget through the admin API", async () => {

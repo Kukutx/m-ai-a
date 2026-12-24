@@ -594,6 +594,9 @@ Moving it takes an administrator's SSH access to it:
    [`offsite-backup.sh`](../deploy/oracle-cloud/offsite-backup.sh) of this version again, with `NAME` and `BUCKET`
    set to the VM's and the bucket's names. It writes `m_ai_a_backup_url`, the only key `backup.sh` of 1.0.59 reads;
    without it the daily backups stay on the VM.
+4. Make a new admin key in the console (**Settings → API keys**) and use it from then on: the keys made before 1.0.45,
+   the one in `first-run.txt` included, are refused since 1.0.59, which names those still saved in its log at each start.
+   Without another way in, `sudo docker compose exec server node dist/cli/seed.js --new-admin-key` makes one.
 
 Then it upgrades as any other server.
 
