@@ -445,13 +445,45 @@ for (const [width, height] of [
     else await page.getByRole("radio", { name: "7 giorni" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Aggiornamento…" })).toHaveCount(1);
     const figures = page.locator("main [aria-busy=true]");
+    // Who looks sees a ring turn after the period, clear of its buttons and inside the page.
+    const ring = page.locator("main [data-slot=period-busy]");
+    await expect(ring).toBeVisible();
+    await expect(ring).toHaveCSS("animation-name", "spin");
+    const [buttons, column] = [await page.locator("main [data-slot=toggle-group]").boundingBox(), await figures.boundingBox()];
+    // Its box as it lies, not as it turns.
+    const [from, to] = await ring.evaluate((el) => {
+      const [box, wide] = [el.getBoundingClientRect(), parseFloat(getComputedStyle(el).width)];
+      const middle = box.left + box.width / 2;
+      return [middle - wide / 2, middle + wide / 2];
+    });
+    expect(from - (buttons.x + buttons.width), "clear of the buttons").toBeGreaterThanOrEqual(2.5);
+    expect(to - (column.x + column.width), "inside the page").toBeLessThanOrEqual(0.5);
     await expect(figures).toHaveCSS("opacity", "0.6");
     await expect(figures.locator("[data-slot=card]").first()).toBeVisible();
     expect(await tops()).toEqual(before);
     answer();
     await expect(figures).toHaveCount(0);
     await expect(page.getByRole("status").filter({ hasText: "Aggiornamento…" })).toHaveCount(0);
+    await expect(ring).toHaveCount(0);
   });
+
+test("Insights' period is a list: the ring turns in the place of its arrow", async ({ page }) => {
+  await open(page, "/console/insights", { width: 390, height: 844, text: 1.25 });
+  const list = page.getByRole("combobox", { name: "Periodo" });
+  const sign = page.locator("[data-slot=native-select-wrapper]").filter({ has: list }).locator("svg");
+  const place = () => sign.evaluate((el) => [el.classList.contains("animate-spin"), ...["insetInlineEnd", "width"].map((x) => Math.round(parseFloat(getComputedStyle(el)[x])))]);
+  const [, ...where] = await place();
+  let answer;
+  const asked = new Promise((ok) => (answer = ok));
+  await page.route(/\/v1\/admin\/insights\?.*days=7/, async (route) => {
+    await asked;
+    await route.fallback();
+  });
+  await list.selectOption("7");
+  await expect.poll(place).toEqual([true, ...where]);
+  answer();
+  await expect.poll(place).toEqual([false, ...where]);
+});
 
 // Where the widgets are a table; narrower, each is a card.
 for (const [width, height] of [

@@ -302,19 +302,21 @@ lists of questions share one row: the question across, then a line with the date
 a wide list the actions stand beside the question.
 
 **What is the same is drawn by one piece.** A page or a part that could not be read is `LoadError`, a refused action
-`ErrorNotice` (`apps/console/src/shell/ErrorNotice.tsx`): the sentence for that error, the server's words folded, and Try
-again. The period of a page with figures is `PeriodRow`: its buttons, or a list of choices where they have no room side
-by side. While another period (or site) is read, the figures shown stay where they are, dimmed (`UPDATING`), and a screen
-reader is told; nothing appears beside them. In a list with bars every bar starts and ends at the same place, so their lengths compare: the figure beside
-one has its own column, or the bar one length (`BudgetShare`). A part above others comes with them, not after them: what
-would push the page down, or change what is above, is waited for, a second at most and never when it fails (`useHeld`),
-or keeps its place: a list of facts shows its names while the values are read (`FactListLoading`), and a filter whose
-names could not be read stays where it was and says so.
+`ErrorNotice` (`apps/console/src/shell/ErrorNotice.tsx`): the sentence for that error, the server's words folded, and
+Try again. The period of a page with figures is `PeriodRow`: its buttons, or a list of choices where they have no room
+side by side. While another period (or site) is read, the figures shown stay where they are, dimmed (`UPDATING`), and a
+ring turns in the row of the period, in room that is there already: after its buttons, or in the place of a list's
+arrow (`NativeSelect`, `busy`); a screen reader is told in words. A ring that draws a share is there only with a share:
+beside «—» or «3 of 4» it would read as 0 %. In a list with bars every bar starts and ends at the same place, so their
+lengths compare: the figure beside one has its own column, or the bar one length (`BudgetShare`). A part above others
+comes with them, not after them: what would push the page down, or change what is above, is waited for, a second at
+most and never when it fails (`useHeld`), or keeps its place: a list of facts shows its names while the values are read
+(`FactListLoading`), and a filter whose names could not be read stays where it was and says so.
 
-**A row of tabs is one row** (`tabs.tsx`), wherever it stands. One longer than its place scrolls sideways, and only it: the
-chosen tab is in sight from the start and whenever another is chosen, and each end that hides more has a shade over the
-tab it cuts and an arrow that shows the next ones. The arrows are for the pointer and the finger; the keyboard (one stop,
-arrow keys, Home and End) and screen readers have the tabs themselves.
+**A row of tabs is one row** (`tabs.tsx`), wherever it stands. One longer than its place scrolls sideways, and only it:
+the chosen tab is in sight from the start and whenever another is chosen, and each end that hides more has a shade over
+the tab it cuts, whose words are gone before they reach the arrow that shows the next ones. The arrows are for the
+pointer and the finger; the keyboard (one stop, arrow keys, Home and End) and screen readers have the tabs themselves.
 
 **No card is half empty beside a longer one.** Two cards side by side end on one line only when they are about as tall as
 each other; else each ends with its own content, and what follows them on the page comes up under the shorter one

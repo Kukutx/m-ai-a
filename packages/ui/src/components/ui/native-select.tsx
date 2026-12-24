@@ -1,10 +1,13 @@
 import * as React from "react"
 import { ChevronDownIcon } from "lucide-react"
 import { cn } from "../../lib/utils"
+import { Spinner } from "./spinner"
 
 // m-ai-a: shadcn's native select with the designer's field (as input.tsx). The browser's own list opens, which on a
-// phone is the system's picker: comfortable with a thumb and read by every screen reader.
-function NativeSelect({ className, ...props }: React.ComponentProps<"select">) {
+// phone is the system's picker: comfortable with a thumb and read by every screen reader. `busy`: what was chosen is being
+// read; a ring turns where the arrow stands, so nothing moves (who uses it says so to screen readers).
+function NativeSelect({ className, busy = false, ...props }: React.ComponentProps<"select"> & { busy?: boolean }) {
+  const end = "pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground select-none"
   return (
     <div className={cn("group/native-select relative w-fit has-[select:disabled]:opacity-50", className)} data-slot="native-select-wrapper">
       <select
@@ -16,7 +19,7 @@ function NativeSelect({ className, ...props }: React.ComponentProps<"select">) {
         )}
         {...props}
       />
-      <ChevronDownIcon aria-hidden="true" className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground select-none" />
+      {busy ? <Spinner aria-hidden="true" className={cn(end, "motion-reduce:animate-none")} /> : <ChevronDownIcon aria-hidden="true" className={end} />}
     </div>
   )
 }

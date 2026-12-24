@@ -81,6 +81,7 @@ export function InsightsPage() {
             <NativeSelect
               aria-label={t("Period")}
               value={String(days)}
+              busy={insights.isPlaceholderData}
               onChange={(e) => go({ days: Number(e.target.value) as Period })}
               className={`min-w-0 grow basis-40 ${sourceFilters.length > 1 || sources.loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`}
             >
@@ -95,8 +96,8 @@ export function InsightsPage() {
           loading={sources.loading}
           clear={() => go({ site: undefined, assistant: undefined })}
         />
-        {/* While another period or site is read, the figures shown are dimmed and stay where they are; said to screen
-            readers. */}
+        {/* While another period or site is read, the figures shown are dimmed and stay where they are, and the period's list
+            turns a small ring; said to screen readers. */}
         <p className="sr-only" role="status">
           {insights.isPlaceholderData ? t("Updating…") : null}
         </p>

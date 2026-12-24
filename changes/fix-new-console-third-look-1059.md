@@ -22,7 +22,7 @@
 
 - The new console (preview): tables on Usage, Settings, Overview and in an answer's details are as wide as the rest of the page, and notices, lists of facts and tables start at the same edge.
 - The new console (preview): what stands under a table's row starts where a column of the table does, not a few pixels beside.
-- The new console (preview): while another period is read, Overview and Usage dim the figures shown, as Insights does; on a phone the page no longer moves down and up.
+- The new console (preview): while another period is read, Overview and Usage dim the figures shown, as Insights does, and on all three a small ring turns beside the period; on a phone the page no longer moves down and up.
 - The new console (preview): words are no longer cut by a hyphen in the provider's windows, nor, in the Italian texts, «e-mail» after its «e-».
 - The new console (preview), Widgets: who may use a widget is said on one line.
 - Provider's console: cancelling a recovery is a button with an edge, in line with the words above it, and two windows that only ask for a yes lose an empty gap.
@@ -48,6 +48,6 @@
 ### Correzioni
 
 - Nuova console (anteprima): le tabelle di **Consumi**, **Impostazioni** e **Panoramica** sono larghe come il resto della pagina, e i valori sotto una riga sono in colonna con quelli sopra.
-- Nuova console (anteprima): quando cambi periodo in **Panoramica** e **Consumi**, i dati restano al loro posto, più chiari, finché non arrivano quelli nuovi.
+- Nuova console (anteprima): quando cambi periodo in **Panoramica** e **Consumi**, i dati restano al loro posto, più chiari, finché non arrivano quelli nuovi, e un piccolo cerchio gira accanto al periodo, anche in **Analisi**.
 - Nuova console (anteprima): nei testi in italiano «e-mail» non viene più spezzata a fine riga.
 - Nuova console (anteprima): in **Widget** «Chi può usarlo» sta su una riga sola.
