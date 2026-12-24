@@ -382,8 +382,8 @@
    low for all takes the room over the fold button first, then the one over the card; what was pressed goes up by that, and is
    pressed also a little under its row. */
 [data-lent] [data-slot="sidebar-footer"] > [data-sidebar="menu"]:first-child {
-  --low: max(0px, var(--menu-tall, 0px) - 100vh);
-  margin-block: max(0px, var(--names-give, 0px) - var(--low)) max(0px, var(--card-gives, 0px) - max(0px, var(--low) - var(--names-give, 0px)));
+  --low: max(0rem, var(--menu-tall, 0rem) - 100vh);
+  margin-block: max(0rem, var(--names-give, 0rem) - var(--low)) max(0rem, var(--card-gives, 0rem) - max(0rem, var(--low) - var(--names-give, 0rem)));
   & > :first-child > button {
     position: relative;
     z-index: 1;

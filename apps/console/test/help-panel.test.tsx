@@ -52,11 +52,10 @@ beforeEach(() => {
     asked = JSON.parse(String(init?.body));
     return json(answer);
   });
-  // Only the widths the shell asks about, in rem, and the one the lists fold at.
+  // Only the widths the shell asks about, in rem.
   vi.stubGlobal("matchMedia", (query: string) => {
     const [, sign, rem] = /width (>=|<) (\d+)rem/.exec(query) ?? [];
-    const most = /max-width: (\d+)px/.exec(query)?.[1];
-    return { matches: most ? width <= Number(most) : sign === ">=" ? width >= Number(rem) * 16 : sign === "<" ? width < Number(rem) * 16 : false, media: query, addEventListener() {}, removeEventListener() {} };
+    return { matches: sign === ">=" ? width >= Number(rem) * 16 : sign === "<" ? width < Number(rem) * 16 : false, media: query, addEventListener() {}, removeEventListener() {} };
   });
 });
 afterEach(() => {
@@ -165,7 +164,7 @@ describe("a question", () => {
     const most = Number(/PHONE = "screen and \(max-width:(\d+)px\)"/.exec(lists)![1]);
     await show();
     for (const [now, folded] of [[most + 1, false], [most, true]] as const) {
-      width = now;
+      vi.stubGlobal("innerWidth", now);
       await ask("How do I change the colors?", reply({}));
       expect(asked).toMatchObject({ folded });
     }
