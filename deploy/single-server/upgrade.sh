@@ -55,7 +55,7 @@ check_secrets() {
     from=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$id" 2>/dev/null || true)
     [[ $from =~ $number ]] || from=$(probe healthz 2>/dev/null </dev/null | sed -n 's/.*"version":"\([0-9.]*\)".*/\1/p' || true)
   else
-    from=$(sed -n 's/^M_AI_A_VERSION=//p' .env | tail -1 | tr -d "\"' ")
+    from=$(sed -nE 's/[[:space:]]+#.*//; s/^M_AI_A_VERSION=//p' .env | tail -1 | tr -d "\"' ")
   fi
   if [[ $from =~ $number ]]; then
     older "$from" 1.0.59 || return 0

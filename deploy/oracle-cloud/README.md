@@ -45,6 +45,8 @@ metadata, where the daily `backup.sh` finds it. Nothing has to be copied to the
 VM. The upload URL can add files but cannot read, list or delete them. A bucket
 lifecycle rule deletes copies older than 35 days (`KEEP_DAYS`), so data you
 erase does not live on in old backups; it adds the IAM policy Object Storage
-needs to run that rule. The rule goes by the form of a copy's name
-(`<name>-<date>-<time>.dump` and its `.sha256`), so it covers the copies of
-every version, and any other file named like them.
+needs to run that rule. The rule deletes only the copies' own names
+(`m-ai-a-<date>-<time>.dump` and its `.sha256`); every other file of the bucket
+stays. When the bucket also holds dumps under another name, the script says so:
+if they are this installation's, from when it had another name, run it again with
+`FORMER_PREFIX` set to what their names begin with, and the rule covers them too.

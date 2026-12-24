@@ -620,8 +620,9 @@ Moving it takes an administrator's SSH access to it:
 3. On Oracle Cloud with off-site backups, before running the `install.sh` of 1.0.59 or later there: run
    [`offsite-backup.sh`](../deploy/oracle-cloud/offsite-backup.sh) of this version again, with `NAME` and `BUCKET`
    set to the VM's and the bucket's names. It writes `m_ai_a_backup_url`, the only key `backup.sh` of 1.0.59 reads;
-   without it the daily backups stay on the VM. The copies already in the bucket are deleted at the same age as the new
-   ones, whatever their names begin with.
+   without it the daily backups stay on the VM. The copies already in the bucket have another name, and its rule deletes
+   only names it is given: the script says what theirs begin with. Run it once more with `FORMER_PREFIX` set to that, and
+   they are deleted at the same age as the new ones; without it they stay for ever.
 4. Make a new admin key in the console (**Settings → API keys**) and use it from then on: the keys made before 1.0.45,
    the one in `first-run.txt` included, are refused since 1.0.59, which names those still saved in its log at each start.
    Without another way in, `sudo docker compose exec server node dist/cli/seed.js --new-admin-key` makes one.

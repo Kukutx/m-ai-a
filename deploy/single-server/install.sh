@@ -102,10 +102,10 @@ if [ -z "${DOMAIN:-}" ]; then
 fi
 setenv DOMAIN "$DOMAIN"
 setenv M_AI_A_VERSION "$VERSION"
-# Writes the version the server runs into .env, in place of "latest".
-pinversion() { local id v; id=$(docker compose ps -q server 2>/dev/null | head -1 || true); v=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$id" 2>/dev/null || true); if [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then sed -i -E "s/^M_AI_A_VERSION=.*/M_AI_A_VERSION=$v/" .env; fi; }
-# Run again on an install that says "latest", this script keeps the version that runs: upgrade.sh moves it, which first
-# looks whether the new version reads its stored secrets.
+# Writes the version the server runs, or ran when it is stopped, into .env, in place of "latest".
+pinversion() { local id v; id=$(docker compose ps -q server 2>/dev/null | head -1 || true); [ -n "$id" ] || id=$(docker compose ps -aq server 2>/dev/null | head -1 || true); v=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$id" 2>/dev/null || true); if [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then sed -i -E "s/^M_AI_A_VERSION=.*/M_AI_A_VERSION=$v/" .env; fi; }
+# Run again on an install that says "latest", this script keeps its version, also of a stopped server: upgrade.sh moves
+# it, which first looks whether the new version reads its stored secrets.
 if ! grep -qE '^M_AI_A_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' .env; then pinversion; fi
 setenv SECRET_KEY "$(rand 48)"
 setenv POSTGRES_PASSWORD "$(rand 32)"

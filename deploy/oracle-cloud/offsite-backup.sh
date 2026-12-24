@@ -11,6 +11,9 @@
 # erased data does not live on in old copies and the bucket stays small.
 # Object Storage is free up to 20 GB; a backup of a pilot is a few MB a day.
 #
+# FORMER_PREFIX: what the names of this installation's copies began with, up to the date, when it once had another name:
+# the rule deletes those too. Any other file of the bucket stays.
+#
 # Safe to run again: it reuses the bucket and replaces the URL.
 set -euo pipefail
 
@@ -18,6 +21,9 @@ NAME=${NAME:-}
 BUCKET=${BUCKET:-}
 YEARS=${YEARS:-5}
 KEEP_DAYS=${KEEP_DAYS:-35}
+FORMER_PREFIX=${FORMER_PREFIX:-}
+[[ $FORMER_PREFIX =~ ^[A-Za-z0-9._-]*$ ]] || { echo "FORMER_PREFIX is the beginning of a file name: letters, digits, dots, dashes and underscores."; exit 1; }
+[ -z "$FORMER_PREFIX" ] || FORMER_PREFIX=${FORMER_PREFIX%-}-
 command -v oci >/dev/null || { echo "Run this in OCI Cloud Shell (the oci CLI is needed)."; exit 1; }
 C=${COMPARTMENT_ID:-${OCI_TENANCY:-}}
 [ -n "$C" ] || { echo "Set COMPARTMENT_ID (Cloud Shell sets OCI_TENANCY automatically)."; exit 1; }
@@ -51,9 +57,18 @@ if [ -z "$(policy "$POLICY")" ]; then
     --statements "[\"Allow service objectstorage-$REGION to manage object-family in $WHERE\"]" >/dev/null ||
     echo "Could not create the IAM policy $POLICY (an administrator can add it)."
 fi
-# By the form backup.sh gives a dump's name, <name>-<yyyymmdd>-<hhmmss>.dump, and its checksum's: the copies uploaded
-# under another name than today's are deleted too.
-COPIES='"*-????????-??????.dump","*-????????-??????.dump.sha256"'
+# Only files named as backup.sh names a dump (m-ai-a-<yyyymmdd>-<hhmmss>.dump) and its checksum, and those of
+# FORMER_PREFIX: another program's files in the same bucket are not ours to delete.
+D='[0-9]'
+STAMP="$D$D$D$D$D$D$D$D-$D$D$D$D$D$D"
+COPIES=
+for p in m-ai-a- $FORMER_PREFIX; do
+  echo "Deleted once $KEEP_DAYS days old: $p<date>-<time>.dump, and its .sha256"
+  COPIES="$COPIES${COPIES:+,}\"$p$STAMP.dump\",\"$p$STAMP.dump.sha256\""
+done
+# Dumps under other names stay: told, since those of this installation would hold erased data for ever.
+others=$(val oci os object list --bucket-name "$BUCKET" --all --query 'data[].name' | sed -nE 's/^ *"(.+-)[0-9]{8}-[0-9]{6}\.dump",?$/\1/p' | sort -u | grep -vxF -e m-ai-a- -e "${FORMER_PREFIX:-m-ai-a-}" | paste -sd' ' || true)
+[ -z "$others" ] || echo "NOT deleted: the bucket also holds dumps whose names begin with: $others. If they are this installation's, run this again with FORMER_PREFIX=<that beginning>."
 RULE="[{\"name\":\"delete-old-backups\",\"action\":\"DELETE\",\"target\":\"objects\",\"timeAmount\":$KEEP_DAYS,\"timeUnit\":\"DAYS\",\"isEnabled\":true,\"objectNameFilter\":{\"inclusionPatterns\":[$COPIES]}}]"
 kept=""
 for _ in 1 2 3 4 5 6; do # a new policy can take a few seconds to apply

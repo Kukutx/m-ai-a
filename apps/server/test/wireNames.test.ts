@@ -310,7 +310,7 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["deploy/oracle-cloud/create-vm.sh", "[ -n \"$NAME\" ] || NAME=m-ai-a\n", "Oracle Cloud VM and network name"],
   ["deploy/oracle-cloud/offsite-backup.sh", "[ -n \"$NAME\" ] || NAME=m-ai-a\n", "Oracle Cloud VM the backup setup finds by name"],
   ["deploy/oracle-cloud/offsite-backup.sh", "[ -n \"$BUCKET\" ] || BUCKET=m-ai-a-backups\n", "Oracle Cloud bucket of the backups"],
-  ["deploy/oracle-cloud/offsite-backup.sh", "COPIES='\"*-????????-??????.dump\",\"*-????????-??????.dump.sha256\"'\n", "backup names the bucket's lifecycle rule deletes"],
+  ["deploy/oracle-cloud/offsite-backup.sh", "for p in m-ai-a- $FORMER_PREFIX; do\n", "backup names the bucket's lifecycle rule deletes"],
   ["deploy/ssh-deploy/README.md", "exec /opt/m-ai-a/upgrade.sh \"$@\"\\n' > /etc/deploy-gate/m-ai-a", "upgrade action the Deploy workflow runs"],
   ["deploy/ssh-deploy/README.md", "exec /opt/m-ai-a/backup.sh\\n' > /etc/deploy-gate/m-ai-a-backup", "backup action the Operations workflow runs"],
   ["deploy/ssh-deploy/README.md", "> /etc/deploy-gate/m-ai-a-status", "status action the Operations workflow runs"],

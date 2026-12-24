@@ -199,6 +199,7 @@ describe.skipIf(!hasBash)("upgrade.sh: stored secrets a version after 1.0.58 can
     }
     // Stopped, with a later version in .env.
     expect(upgradeFrom({ runs: null }, "1.0.60", { env: "POSTGRES_DB=m_ai_a\nM_AI_A_VERSION=1.0.59\n" }).runs).toBe("1.0.60");
+    expect(upgradeFrom({ runs: null }, "1.0.60", { env: "POSTGRES_DB=m_ai_a\nM_AI_A_VERSION=1.0.59  # kept\n" }).runs).toBe("1.0.60");
   });
 });
 
@@ -220,8 +221,8 @@ describe.skipIf(!hasBash)("upgrade.sh: a version that does not become ready", ()
   });
 });
 
-/** Runs `install.sh` on a folder that holds this .env; `volume`: whether its database volume exists. */
-function install(env: string, volume: boolean, runs = ""): { status: number | null; out: string; env: string; files: string[]; calls: string } {
+/** Runs `install.sh` on a folder that holds this .env; `volume`: whether its database volume exists; `runs`: its server's version, `stopped` or not. */
+function install(env: string, volume: boolean, runs = "", stopped = false): { status: number | null; out: string; env: string; files: string[]; calls: string } {
   const dir = mkdtempSync(join(tmpdir(), "ga-install-"));
   const [bin, at] = [join(dir, "bin"), join(dir, "Assistant")];
   mkdirSync(bin);
@@ -234,7 +235,7 @@ function install(env: string, volume: boolean, runs = ""): { status: number | nu
   stub("id", "echo 0");
   for (const name of ["systemctl", "firewall-cmd", "iptables", "netfilter-persistent", "curl", "apt-get", "dnf"]) stub(name, "exit 1");
   // docker logs its calls; nothing can be pulled, so an install that goes on ends there.
-  stub("docker", `echo "$*" >> "${slash(join(dir, "calls.log"))}"\ncase "$*" in "compose version") exit 0 ;; "volume inspect assistant_db-data") exit ${volume ? 0 : 1} ;; "compose ps -q server") echo cid; exit 0 ;; inspect*) echo "${runs}"; exit 0 ;; esac\nexit 1`);
+  stub("docker", `echo "$*" >> "${slash(join(dir, "calls.log"))}"\ncase "$*" in "compose version") exit 0 ;; "volume inspect assistant_db-data") exit ${volume ? 0 : 1} ;; "compose ps -q server") ${stopped ? "" : "echo cid; "}exit 0 ;; "compose ps -aq server") echo cid; exit 0 ;; inspect*) echo "${runs}"; exit 0 ;; esac\nexit 1`);
   const r = spawnSync("bash", [slash(join(KIT, "install.sh"))], {
     encoding: "utf8",
     env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, DIR: slash(at), DOMAIN: "assistant.example.com", VERSION: "1.0.59" },
@@ -271,6 +272,7 @@ describe.skipIf(!hasBash)("install.sh on an install whose .env says latest", () 
     const env = (version: string) => `POSTGRES_DB=m_ai_a\nSECRET_KEY=x\nM_AI_A_VERSION=${version}\n`;
     const r = install(env("latest"), true, "1.0.58");
     expect(r.env).toMatch(/^M_AI_A_VERSION=1\.0\.58$/m);
+    expect(install(env("latest"), true, "1.0.58", true).env, "a stopped server").toMatch(/^M_AI_A_VERSION=1\.0\.58$/m);
     // Written before the images are pulled.
     expect(r.calls.indexOf("inspect --format")).toBeLessThan(r.calls.indexOf("compose pull"));
     expect(install(env("1.0.57"), true, "1.0.58").env).toMatch(/^M_AI_A_VERSION=1\.0\.57$/m);
@@ -279,25 +281,59 @@ describe.skipIf(!hasBash)("install.sh on an install whose .env says latest", () 
   });
 });
 
-/** deploy/oracle-cloud/offsite-backup.sh: which copies the bucket's rule deletes once they are old enough. */
-describe.skipIf(!hasBash)("offsite-backup.sh: the copies it lets expire", () => {
-  const script = readFileSync(join(KIT, "..", "oracle-cloud", "offsite-backup.sh"), "utf8");
-  const rule = () => {
-    const lines = script.split("\n").filter((l) => /^(COPIES|RULE)=/.test(l));
-    const r = spawnSync("bash", ["-c", `KEEP_DAYS=35\n${lines.join("\n")}\nprintf %s "$RULE"`], { encoding: "utf8" });
-    return JSON.parse(r.stdout) as { action: string; timeAmount: number; objectNameFilter: { inclusionPatterns: string[] } }[];
-  };
-  /** Object Storage's patterns: * is any text, ? one character. */
-  const matches = (pattern: string, name: string) => new RegExp(`^${pattern.replace(/[.\\+^$()[\]{}|]/g, "\\$&").replaceAll("*", ".*").replaceAll("?", ".")}$`).test(name);
+/** Runs deploy/oracle-cloud/offsite-backup.sh with a stand-in for oci, whose bucket holds these objects. */
+function offsite(objects: string[], vars: Record<string, string> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "ga-offsite-"));
+  writeFileSync(join(dir, "objects.json"), JSON.stringify(objects, null, 2));
+  writeFileSync(join(dir, "oci"), `#!/usr/bin/env bash
+cd "${slash(dir)}"
+case "$*" in
+  "os object list "*) cat objects.json ;;
+  "os object-lifecycle-policy put "*) while [ "$1" != --items ]; do shift; done; printf %s "$2" > rule.json ;;
+  "os preauth-request list "*) echo "[]" ;;
+  *) echo named ;;
+esac
+`);
+  chmodSync(join(dir, "oci"), 0o755);
+  const script = slash(join(KIT, "..", "oracle-cloud", "offsite-backup.sh"));
+  const r = spawnSync("bash", [script], { encoding: "utf8", env: { ...process.env, COMPARTMENT_ID: "c", OCI_REGION: "eu-milan-1", ...vars, PATH: `${dir}${delimiter}${process.env.PATH}` } });
+  const file = join(dir, "rule.json");
+  const rules = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { action: string; timeAmount: number; objectNameFilter: { inclusionPatterns: string[] } }[]) : null;
+  // Object Storage's patterns, over the whole name: * is any text, / included, ? one character, [0-9] a digit.
+  const matches = (pattern: string, name: string) =>
+    new RegExp(`^${pattern.replace(/\[0-9\]|[*?.\\+^$()[\]{}|]/g, (m) => (m === "[0-9]" ? m : m === "*" ? ".*" : m === "?" ? "." : `\\${m}`))}$`).test(name);
+  return { status: r.status, out: r.stdout + r.stderr, rules, expires: (name: string) => rules![0]!.objectNameFilter.inclusionPatterns.some((x) => matches(x, name)) };
+}
 
-  it("are the dumps of every version and their checksums, by the form of the name, and nothing else", () => {
-    const [only, ...others] = rule();
-    expect(others).toEqual([]);
-    expect(only).toMatchObject({ action: "DELETE", timeAmount: 35 });
-    const expires = (name: string) => only!.objectNameFilter.inclusionPatterns.some((p) => matches(p, name));
-    // The name backup.sh gives.
-    const [, name] = /^name="(.+)-\$\(date -u \+%Y%m%d-%H%M%S\)\.dump"$/m.exec(readFileSync(join(KIT, "backup.sh"), "utf8"))!;
-    for (const prefix of [name!, "another-product-name"]) for (const end of [".dump", ".dump.sha256"]) expect(expires(`${prefix}-20261224-033001${end}`), prefix + end).toBe(true);
-    for (const other of ["contract.pdf", "notes.dump", "m-ai-a-20261224.dump", "20261224-033001.dump", "m-ai-a-20261224-033001.dump.part"]) expect(expires(other), other).toBe(false);
+describe.skipIf(!hasBash)("offsite-backup.sh: the copies it lets expire", () => {
+  const AT = "20261224-033001";
+  /** What a dump's name begins with today, as backup.sh writes it. */
+  const [, today] = /^name="(.+-)\$\(date -u \+%Y%m%d-%H%M%S\)\.dump"$/m.exec(readFileSync(join(KIT, "backup.sh"), "utf8"))!;
+
+  it("are this product's dumps and their checksums, and no other file of the bucket", () => {
+    const r = offsite([`${today}${AT}.dump`, `${today}${AT}.dump.sha256`, "contract.pdf"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.rules).toHaveLength(1);
+    expect(r.rules![0]).toMatchObject({ action: "DELETE", timeAmount: 35 });
+    for (const end of [".dump", ".dump.sha256"]) expect(r.expires(`${today}${AT}${end}`), end).toBe(true);
+    for (const other of [`shop-${AT}.dump`, `shop/${today}${AT}.dump`, "contract.pdf", `${today}20261224.dump`, `${today}yyyymmdd-hhmmss.dump`, `${today}${AT}.dump.part`]) expect(r.expires(other), other).toBe(false);
+    expect(r.out).toContain(`Deleted once 35 days old: ${today}<date>-<time>.dump`);
+    expect(r.out).not.toContain("NOT deleted");
+  });
+
+  it("are those of a former name only when it is given; until then the script says what stays", () => {
+    const there = [`former-name-${AT}.dump`, `former-name-${AT}.dump.sha256`, `${today}${AT}.dump`, "contract.pdf"];
+    const told = offsite(there);
+    expect(told.expires(there[0]!)).toBe(false);
+    expect(told.out).toMatch(/^NOT deleted: the bucket also holds dumps whose names begin with: former-name-\. .*FORMER_PREFIX/m);
+    for (const FORMER_PREFIX of ["former-name-", "former-name"]) {
+      const r = offsite(there, { FORMER_PREFIX });
+      for (const name of there.slice(0, 3)) expect(r.expires(name), name).toBe(true);
+      for (const other of ["contract.pdf", `shop-${AT}.dump`]) expect(r.expires(other), other).toBe(false);
+      expect(r.out).toContain("Deleted once 35 days old: former-name-<date>-<time>.dump");
+      expect(r.out).not.toContain("NOT deleted");
+    }
+    // Nothing that could stand for other names.
+    for (const FORMER_PREFIX of ["*", "a b", "x/"]) expect(offsite(there, { FORMER_PREFIX })).toMatchObject({ status: 1, rules: null });
   });
 });
