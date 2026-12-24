@@ -21,6 +21,7 @@ import { createLogger } from "../src/lib/log.js";
 import { cachedTools, toRemoteTool } from "../src/mcp/client.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
+import { logUnreadTools, unreadTools } from "../src/ops/unreadTools.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -35,8 +36,8 @@ const SOON_MS = 3000;
 
 const code = (pattern: string) => ({ type: "object", properties: { code: { type: "string", pattern } }, required: ["code"] });
 
-/** A short schema that takes far past the limit to read: each level doubles the time. */
-const nested = (depth: number): Record<string, unknown> => (depth === 0 ? { type: "string" } : { type: ["object", "object"], properties: { a: nested(depth - 1) } });
+/** A schema that takes far past the limit to read: each bracket is looked at with all that follow it. */
+const LONG_TO_READ = { type: "object", properties: { a: { type: "string", pattern: "[".repeat(50_000) } } };
 
 /** What the check says, and that it said it within SOON_MS. */
 const checked = (schema: Record<string, unknown>, input: unknown, onSlow?: () => void) => {
@@ -67,8 +68,8 @@ describe("the check of a tool's arguments", () => {
   it("accepts and refuses by a pattern that runs in time, as before", () => {
     const schema = code("^[A-Z]{2}\\d{3}$");
     expect(validateArguments(schema, { code: "AB123" })).toBeNull();
-    expect(validateArguments(schema, { code: "AB12" })).toBe("code: Invalid string: must match pattern /^[A-Z]{2}\\d{3}$/");
-    expect(validateArguments(schema, {})).toBe("code: Invalid input: expected string, received undefined");
+    expect(validateArguments(schema, { code: "AB12" })).toBe('code: does not match pattern "^[A-Z]{2}\\\\d{3}$"');
+    expect(validateArguments(schema, {})).toBe("code: is required");
     expect(argumentIssues(schema, { code: "AB12" })).toMatchObject([{ code: "invalid_format", path: ["code"] }]);
   });
 
@@ -81,7 +82,7 @@ describe("the check of a tool's arguments", () => {
     expect(slow).toBe(2);
     // The same schema still accepts and refuses, and so does another one.
     expect(validateArguments(schema, { code: "aaa" }, () => slow++)).toBeNull();
-    expect(validateArguments(schema, { code: "b" }, () => slow++)).toContain("must match pattern");
+    expect(validateArguments(schema, { code: "b" }, () => slow++)).toContain("does not match pattern");
     expect(validateArguments(code("^b$"), { code: "b" }, () => slow++)).toBeNull();
     expect(slow).toBe(2);
   });
@@ -95,7 +96,7 @@ describe("the check of a tool's arguments", () => {
   });
 
   it("covers a schema without a pattern: reading it, checking the value and listing the problems", () => {
-    expect(checked({ type: "object", properties: { a: nested(17) } }, { a: {} }), "reading it").toContain(REFUSED);
+    expect(checked(LONG_TO_READ, { a: {} }), "reading it").toContain(REFUSED);
     // A value outside a long list of choices, checked against the list tens of thousands of times: the check itself is
     // quick, listing the problems is not.
     const $defs: Record<string, unknown> = { d0: { enum: Array.from({ length: 2000 }, (_, i) => i.toString(36)) } };
@@ -157,20 +158,20 @@ describe("the check of a tool's arguments", () => {
 describe("the schemas an administrator or an MCP server gives", () => {
   it("one that cannot be read in time is not supported", () => {
     const started = performance.now();
-    expect(isSupportedSchema({ type: "object", properties: { a: nested(17) } })).toBe(false);
+    expect(isSupportedSchema(LONG_TO_READ)).toBe(false);
     expect(performance.now() - started).toBeLessThan(SOON_MS);
-    expect(isSupportedSchema({ type: "object", properties: { a: nested(2) } })).toBe(true);
+    expect(isSupportedSchema(code("^a$"))).toBe(true);
   });
 
   it("an MCP tool with such a schema is marked as not checked, and a list of them shares its time", async () => {
-    const tool = (name: string, depth: number) => ({ name, description: "d", inputSchema: { type: "object", properties: { a: nested(depth) } } });
+    const tool = (name: string, inputSchema: object = structuredClone(LONG_TO_READ)) => ({ name, description: "d", inputSchema });
     const started = performance.now();
-    expect(toRemoteTool(tool("one", 17)).warnings).toEqual(["schema_unchecked"]);
+    expect(toRemoteTool(tool("one")).warnings).toEqual(["schema_unchecked"]);
     expect(performance.now() - started).toBeLessThan(SOON_MS);
     const listed = performance.now();
     let others = false;
     setImmediate(() => (others = true));
-    const list = await cachedTools([tool("ordinary", 1), ...Array.from({ length: 16 }, (_, i) => tool(`long_${i}`, 17))]);
+    const list = await cachedTools([tool("ordinary", code("^a$")), ...Array.from({ length: 16 }, (_, i) => tool(`long_${i}`))]);
     expect(others, "other work had its turn between them").toBe(true);
     // Half a second each would be eight.
     expect(performance.now() - listed).toBeLessThan(5000);
@@ -476,13 +477,13 @@ describe.skipIf(!DB)("a call whose arguments cannot be checked in time (postgres
 
   it("an action whose parameters cannot be read in time is not saved", async () => {
     const started = performance.now();
-    const r = await req("POST", "/v1/admin/actions", adminKey, { name: "nested", title: "Nested", description: "Nested.", method: "GET", url: "https://api.example.com/x", parameters: { type: "object", properties: { a: nested(17) } } }, 400);
+    const r = await req("POST", "/v1/admin/actions", adminKey, { name: "nested", title: "Nested", description: "Nested.", method: "GET", url: "https://api.example.com/x", parameters: LONG_TO_READ }, 400);
     expect(performance.now() - started).toBeLessThan(SOON_MS);
     expect(JSON.stringify(r)).toContain("not a supported JSON Schema");
   });
 
   it("saving and testing an action leave other work its turn too", async () => {
-    const parameters = { type: "object", properties: { a: nested(17) } };
+    const parameters = LONG_TO_READ;
     const longest = await longestWait(() =>
       Promise.all(
         Array.from({ length: 4 }, async (_, i) => {
@@ -504,7 +505,7 @@ describe.skipIf(!DB)("a call whose arguments cannot be checked in time (postgres
     expect((await ask("call find_order with aaa")).text).toContain("ok");
     expect((await ask("call desk__lookup with aaa")).text).toContain("found");
     expect(reached).toEqual(["/orders/aaa", "mcp lookup"]);
-    expect((await ask("call find_order with abc")).text).toContain("must match pattern");
+    expect((await ask("call find_order with abc")).text).toContain("does not match pattern");
     expect(reached).toHaveLength(2);
   });
 
@@ -515,6 +516,59 @@ describe.skipIf(!DB)("a call whose arguments cannot be checked in time (postgres
     expect(performance.now() - started).toBeLessThan(SOON_MS);
     expect(r).toMatchObject({ status: 0, isError: true, code: "invalid_arguments", details: [{ path: "", code: "custom" }] });
     expect(r.output).toContain(REFUSED);
+    expect(reached).toEqual([]);
+  });
+
+  /** Kept by an older release, which read it otherwise. */
+  const UNREAD = { type: "object", properties: { code: { type: "string", maxLength: "3" } } };
+  const PLACE = "properties.code.maxLength";
+  const CANNOT = `the server cannot read the tool's parameters (${PLACE})`;
+
+  it("a page tool whose parameters cannot be read is refused, and the page is not asked", async () => {
+    const { runId, text } = await ask("call open_case with aaa", [{ ...pageTool, parameters: UNREAD }]);
+    expect(text).toContain(CANNOT);
+    expect(await sql`SELECT 1 FROM run_inputs WHERE run_id = ${runId}`).toHaveLength(0);
+  });
+
+  it("a saved action whose parameters cannot be read is named, not called, and can be turned off", async () => {
+    expect(await req("GET", `/v1/admin/actions/${actionId}`, adminKey, undefined, 200)).not.toHaveProperty("schemaUnread");
+    expect(await unreadTools(sql)).toEqual([]);
+    const refused = await req("PATCH", `/v1/admin/actions/${actionId}`, adminKey, { parameters: UNREAD }, 400);
+    expect(refused.error).toMatchObject({ message: expect.stringContaining(PLACE), details: [{ path: "parameters", reason: "schema_unread", place: PLACE }] });
+
+    await sql`UPDATE actions SET parameters = ${sql.json(UNREAD)} WHERE id = ${actionId}`;
+    reached.length = 0;
+    expect((await ask("call find_order with aaa")).text).toContain(CANNOT);
+    expect((await req("POST", `/v1/admin/actions/${actionId}/test`, adminKey, { arguments: { code: "aaa" } }, 200)).output).toContain(CANNOT);
+    expect(reached).toEqual([]);
+    expect(await req("GET", "/v1/admin/actions", adminKey, undefined, 200)).toMatchObject([{ schemaUnread: PLACE }]);
+    const named = { kind: "action", id: actionId, tool: "find_order", unread: PLACE };
+    expect(await unreadTools(sql)).toEqual([expect.objectContaining(named)]);
+    logged.length = 0;
+    await logUnreadTools(sql, s.log);
+    expect(logged).toEqual([expect.objectContaining({ level: 40, ...named })]);
+
+    // The console sends the whole action: the same parameters stay as they are, others that cannot be read are refused.
+    const { properties, type } = UNREAD;
+    expect(await req("PATCH", `/v1/admin/actions/${actionId}`, adminKey, { enabled: false, parameters: { properties, type } }, 200)).toMatchObject({ enabled: false, schemaUnread: PLACE });
+    await req("PATCH", `/v1/admin/actions/${actionId}`, adminKey, { parameters: { ...UNREAD, required: "code" } }, 400);
+    expect(await unreadTools(sql), "turned off").toEqual([]);
+  });
+
+  it("an approved MCP tool whose parameters cannot be read is named and not called, whatever an older release noted", async () => {
+    const [row] = await sql<{ id: string; tools: Record<string, unknown>[]; approved_tools: Record<string, unknown>[] }[]>`SELECT id, tools, approved_tools FROM mcp_servers`;
+    const { schemaUnread, digest: _, ...listed } = row!.tools[0]!;
+    expect(schemaUnread).toBeNull();
+    const { digest: __, ...approved } = row!.approved_tools[0]!;
+    const tools = [{ ...listed, inputSchema: UNREAD }, { ...listed, name: "readable", warnings: ["schema_unchecked"] }];
+    await sql`UPDATE mcp_servers SET tools = ${sql.json(tools as never)}, approved_tools = ${sql.json([{ ...approved, inputSchema: UNREAD }] as never)}, refreshed_at = now()`;
+    const shown = (await req("GET", `/v1/admin/mcp-servers/${row!.id}/tools`, adminKey, undefined, 200)).tools as { name: string; inUse: boolean; current: Record<string, unknown> }[];
+    expect(shown[0]).toMatchObject({ name: "lookup", inUse: true, current: { warnings: ["schema_unchecked"], schemaUnread: PLACE } });
+    expect(shown[1]!.name).toBe("readable");
+    for (const k of ["warnings", "schemaUnread"]) expect(shown[1]!.current).not.toHaveProperty(k);
+    expect(await unreadTools(sql)).toEqual([expect.objectContaining({ kind: "mcp", id: row!.id, tool: "desk__lookup", unread: PLACE })]);
+    reached.length = 0;
+    expect((await ask("call desk__lookup with aaa")).text).toContain(CANNOT);
     expect(reached).toEqual([]);
   });
 });

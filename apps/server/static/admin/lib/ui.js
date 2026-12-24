@@ -547,6 +547,7 @@ const REASONS = {
   bedrock_address_https: (f) => tx("{0}: AWS Bedrock's address starts with https://, so that the key is never sent unencrypted.", f),
   secret_origin_changed: (f) => tx("{0}: what is saved is sent only to the address it was saved for. Enter it again to use this address.", f),
   placeholder_in_host: (f) => tx("{0}: write the site in the address. Only the path and the query may take values from the arguments.", f),
+  schema_unread: (f, d) => (d.place === "time" ? tx("{0}: reading this JSON Schema takes too long.", f) : tx("{0}: not a JSON Schema the server can read. The place to correct: {1}", f, d.place)),
   country: (f) => tx("{0}: choose a country from the list.", f),
   range_empty: () => tx("The end of the period must come after its start."),
   hours_time: (f) => tx("{0}: write a time such as 09:00 (24-hour clock).", f),
@@ -594,6 +595,12 @@ function pathLabel(path, form) {
   }
   return el?.dataset.label ?? null;
 }
+
+/** Why a tool is not called: the server cannot read its parameters, at `place` (the API's `schemaUnread`). */
+export const unreadText = (place) =>
+  place === "time"
+    ? tx("The server cannot read this tool's parameters, because it takes too long: it is not called until they are corrected.")
+    : tx("The server cannot read this tool's parameters: it is not called until they are corrected. The place to correct: {0}", place);
 
 /** Why a test call was not made (its `code`), in words; null for any other code. */
 export function notCalledText(code) {

@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import type { McpApprovedTool, McpRemoteTool, McpToolAnnotations, McpToolStatus } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { inTransaction } from "../db/store.js";
+import { CHECK_LIMITS, type TimeLeft, unreadSchema } from "../lib/jsonSchema.js";
 import { iso } from "../lib/time.js";
 import type { McpServerRow } from "./servers.js";
 
@@ -219,14 +220,28 @@ export const shownTool = (t: McpRemoteTool, approval: McpRemoteTool["approval"],
   ...(approval ? { approval } : {}),
   ...(confirm !== undefined ? { confirm } : {}),
   ...(t.warnings?.length ? { warnings: t.warnings } : {}),
+  ...(t.schemaUnread !== undefined ? { schemaUnread: t.schemaUnread } : {}),
 });
+
+/** With where its input schema cannot be read, if so: as the refresh found it, or read now in a list from before 1.0.60. */
+function markedUnread(t: McpRemoteTool, left: TimeLeft): McpRemoteTool {
+  const { warnings: noticed = [], schemaUnread = unreadSchema(t.inputSchema, left), ...tool } = t;
+  const warnings = [...noticed.filter((w) => w !== "schema_unchecked"), ...(schemaUnread !== null ? ["schema_unchecked" as const] : [])];
+  return { ...tool, ...(warnings.length ? { warnings } : {}), ...(schemaUnread !== null ? { schemaUnread } : {}) };
+}
+
+/** toolStatuses as answers show them. */
+export function shownStatuses(row: McpServerRow): McpToolStatus[] {
+  const left: TimeLeft = { ms: CHECK_LIMITS.toolList };
+  return toolStatuses(row).map((s) => (s.current ? { ...s, current: markedUnread(s.current, left) } : s));
+}
 
 /** Allowed tools listed now that wait for a person: new, or changed since approved. */
 export const pendingCount = (statuses: McpToolStatus[]): number => statuses.filter((s) => (s.state === "new" || s.state === "changed") && s.allowed).length;
 
 /** The server's tools as listed now, each with its approval, and how many wait for a person (McpServer fields). */
 export function toolsShown(row: McpServerRow): { tools: McpRemoteTool[]; pendingTools: number } {
-  const statuses = toolStatuses(row);
+  const statuses = shownStatuses(row);
   return { tools: statuses.flatMap((s) => (s.current ? [s.current] : [])), pendingTools: pendingCount(statuses) };
 }
 

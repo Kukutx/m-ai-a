@@ -3234,6 +3234,11 @@ export const Action = z.object({
   description: z.string(),
   /** JSON Schema (type object) of the arguments. */
   parameters: z.record(z.string(), z.unknown()),
+  /**
+   * Where `parameters` cannot be read, such as `properties.code.pattern` (`time`: reading it does not end in time):
+   * every call is refused until it is corrected. Left out when it can be read, and before 1.0.60.
+   */
+  schemaUnread: z.string().optional(),
   method: ActionMethod,
   /** `{name}` placeholders are filled from arguments (URL-encoded); other arguments go to the query (GET/DELETE) or JSON body. */
   url: z.string(),
@@ -3357,10 +3362,12 @@ export const McpRemoteTool = z.object({
    * What the refresh noticed in the server's listing (1.0.45), left out when nothing: `hidden_characters`, invisible
    * characters (Unicode category Cf, and since 1.0.46 the other default-ignorable code points such as variation
    * selectors) were removed from its texts, or (1.0.46) line and paragraph separators made line feeds; `duplicate_name`,
-   * the server listed other tools with this name and only the first is kept; `schema_unchecked`, its input schema uses
-   * JSON Schema features this server cannot check, so arguments reach the server unchecked, or could not be read in time.
+   * the server listed other tools with this name and only the first is kept; `schema_unchecked`, its input schema cannot
+   * be read, so every call is refused (1.0.60; `schemaUnread` says where).
    */
   warnings: z.array(z.enum(["hidden_characters", "duplicate_name", "schema_unchecked"])).optional(),
+  /** Where its input schema cannot be read, as in Action (1.0.60). In the cached list null when it can. */
+  schemaUnread: z.string().nullable().optional(),
 });
 export type McpRemoteTool = z.infer<typeof McpRemoteTool>;
 

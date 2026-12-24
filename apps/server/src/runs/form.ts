@@ -6,7 +6,7 @@
  * the time limit of lib/jsonSchema.ts, and nothing here follows a name it did not find as the object's own.
  */
 import { FORM_LIMITS, FORM_VERSION, isVisibleLine, toStorableText, type Field, type FieldValue, type Form } from "@m-ai-a/protocol";
-import { argumentIssues, checkInTime, inTurn, isSupportedSchema, limitsBesideRefs, type TimeLeft } from "../lib/jsonSchema.js";
+import { argumentIssues, checkInTime, inTurn, isSupportedSchema, type TimeLeft } from "../lib/jsonSchema.js";
 import { PII_PLACEHOLDERS, redactPii } from "../lib/pii.js";
 import { withoutHidden } from "../mcp/approval.js";
 
@@ -303,7 +303,9 @@ function checkName(name: string, at: readonly string[]): void {
 
 /** The only references the check follows: a definition of the same schema. */
 const LOCAL_REF = /^#\/(?:\$defs|definitions)\/[^/]+$/;
-/** The schema behind its references, with what is told beside them (what limits there: `limitsBesideRefs`). */
+/** Limits that hold beside a reference together with those of the definition it names: no field says both. */
+const BESIDE_REF = ["enum", "const", "allOf", "anyOf", "oneOf", "propertyNames", ...NEED_TYPE];
+/** The schema behind its references, with what is told beside them; where more limits stand there, only as something to show whole. */
 function behind(raw: unknown, root: Json): { s: Json; sensitive: boolean } {
   let s: unknown = raw;
   const beside: Json = {};
@@ -312,6 +314,7 @@ function behind(raw: unknown, root: Json): { s: Json; sensitive: boolean } {
   while (isObject(s)) {
     if (s.writeOnly === true) sensitive = true;
     if (typeof s.$ref !== "string") return { s: { ...s, ...beside }, sensitive };
+    if (BESIDE_REF.some((k) => (s as Json)[k] !== undefined)) return { s: { title: s.title, description: s.description, default: s.default, ...beside, allOf: [s] }, sensitive };
     if (seen.has(s)) throw new Stop({ kind: "none", reason: "$ref" });
     seen.add(s);
     for (const [k, v] of Object.entries(s)) if ((k === "title" || k === "description" || k === "default" || k.startsWith("x-")) && !(k in beside)) beside[k] = v;
@@ -433,16 +436,13 @@ function sensitiveInside(raw: unknown, root: Json, at: string[], marks: Readonly
 }
 
 function readShape(schema: Json, marks: ReadonlySet<string>, author: Author, zone?: string): FormShape {
-  // First as it came: what is too deep or too large is not gone through again.
-  survey(schema, author);
-  const root = limitsBesideRefs(schema);
+  const root = schema;
   const found = survey(root, author);
   const elsewhere = found.condition ?? (schema.type !== "object" ? "type" : ELSEWHERE.find((k) => schema[k] !== undefined)) ?? found.loose;
   if (elsewhere) {
     if (found.sensitive || marks.size) stop("sensitive_place", []);
     throw new Stop({ kind: "none", reason: elsewhere });
   }
-  // The schema as it came: the check reads it both ways, and what is let in must pass both.
   const shape: FormShape = { kind: "form", author, schema, fields: [], objects: [], longHelp: [], ...(found.warned ? { warned: true as const } : {}), ...(zone ? { zone } : {}), ...(typeof root["x-read"] === "string" ? { read: root["x-read"] } : {}) };
   const say = wordsOf(author);
   const line = (v: unknown, at: string[]): string | undefined => {

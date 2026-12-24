@@ -1,5 +1,5 @@
 import vm from "node:vm";
-import { z } from "zod";
+import { readSchema, type ArgumentIssue, type Check, type Unread } from "./schemaValidator.js";
 
 /**
  * How long the checks of tools' schemas and arguments may take, in ms. A schema can come from anywhere (an action, an
@@ -40,85 +40,12 @@ const spentMs: () => number =
       }
     : () => performance.now();
 
-/** What limits a value. */
-const LIMITS = [
-  "type", "enum", "const", "anyOf", "oneOf", "allOf", "properties", "required", "additionalProperties", "patternProperties", "propertyNames", "minProperties", "maxProperties",
-  "items", "prefixItems", "minItems", "maxItems", "uniqueItems", "contains", "minContains", "maxContains", "minLength", "maxLength", "pattern", "format",
-  "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
-];
-/** Where a schema holds others: one, a list of them, or some by name. */
-const INSIDE = ["items", "prefixItems", "additionalItems", "additionalProperties", "contains", "propertyNames", "contentSchema", "allOf", "anyOf", "oneOf"];
-const INSIDE_BY_NAME = ["properties", "patternProperties", "$defs", "definitions"];
+const cache = new WeakMap<object, Check | Unread>();
 
-type Json = Record<string, unknown>;
-const isObject = (v: unknown): v is Json => !!v && typeof v === "object" && !Array.isArray(v);
-/** Every schema inside `root` that has a reference and limits beside it, each once. */
-function limitedRefs(root: Json): Json[] {
-  const found: Json[] = [];
-  const seen = new Set<unknown>([root]);
-  for (const s of seen) {
-    if (!isObject(s)) continue;
-    if (typeof s.$ref === "string" && LIMITS.some((k) => s[k] !== undefined)) found.push(s);
-    for (const k of INSIDE) for (const x of [s[k]].flat()) seen.add(x);
-    for (const k of INSIDE_BY_NAME) if (isObject(s[k])) for (const x of Object.values(s[k])) seen.add(x);
-  }
-  return found;
-}
-/**
- * The schema with what stands beside a `$ref` as a limit of its own (`allOf`), as JSON Schema has it since 2019-09: zod
- * reads the reference and passes over the rest. The same schema when there is none, or by the drafts where a reference
- * stands alone.
- */
-export function limitsBesideRefs(root: Json): Json {
-  if (/draft-0[3-7]\//.test(typeof root.$schema === "string" ? root.$schema : "") || !limitedRefs(root).length) return root;
-  const typeOf = (s: unknown): unknown => {
-    for (let i = 0; i < 32 && isObject(s); i++) {
-      if (s.type !== undefined || typeof s.$ref !== "string") return s.type;
-      const [, map, name] = s.$ref.split("/").map((x) => x.replaceAll("~1", "/").replaceAll("~0", "~"));
-      const names = map && Object.hasOwn(root, map) ? root[map] : undefined;
-      s = isObject(names) && name && Object.hasOwn(names, name) ? names[name] : undefined;
-    }
-    return undefined;
-  };
-  const copy = JSON.parse(JSON.stringify(root)) as Json;
-  for (const s of limitedRefs(copy)) {
-    const type = typeOf({ $ref: s.$ref });
-    const beside = LIMITS.filter((k) => s[k] !== undefined);
-    // The reference's own type, said again.
-    if (beside.length === 1 && s.type !== undefined && JSON.stringify(s.type) === JSON.stringify(type)) continue;
-    // Limits are read by their type: without one here, it is the reference's.
-    const limits: Json = type !== undefined && s.type === undefined ? { type } : {};
-    for (const k of beside) {
-      limits[k] = s[k];
-      delete s[k];
-    }
-    s.allOf = [{ $ref: s.$ref }, limits];
-    delete s.$ref;
-  }
-  return copy;
-}
-
-const cache = new WeakMap<object, z.ZodType[] | null>();
-
-/**
- * Compile a JSON Schema into validators, all of which a value must pass; null when the schema uses unsupported features.
- * One, of the schema as it came; with limits beside a reference, also one of the schema as `limitsBesideRefs` writes it:
- * that reading alone may let in what the first refuses (a definition's `additionalProperties: false`, say).
- */
-function compileSchema(schema: Record<string, unknown>): z.ZodType[] | null {
-  if (cache.has(schema)) return cache.get(schema)!;
-  // A registry of its own: zod's global one keeps every schema with an `id` for as long as the server runs.
-  const read = (s: Record<string, unknown>): z.ZodType[] => [z.fromJSONSchema(s as never, { registry: z.registry() })];
-  let v: z.ZodType[] | null = null;
-  try {
-    v = read(schema);
-    const limited = limitsBesideRefs(schema);
-    if (limited !== schema) v = [...v, ...read(limited)];
-  } catch {
-    // Unsupported; or only what stands beside a reference is, and the first reading holds alone.
-  }
-  cache.set(schema, v);
-  return v;
+function read(schema: Record<string, unknown>): Check | Unread {
+  const r = cache.get(schema) ?? readSchema(schema);
+  cache.set(schema, r);
+  return r;
 }
 
 /** Schemas a check against which ran out of its own time. */
@@ -169,41 +96,46 @@ export function validateArguments(schema: Record<string, unknown>, input: unknow
 }
 
 /** Problems of tool arguments as one line. */
-export function issuesText(issues: z.core.$ZodIssue[]): string {
+export function issuesText(issues: ArgumentIssue[]): string {
   return issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
 }
 
 /**
- * The first problems of tool arguments (five, or `most`), or null when they are valid or the schema cannot be checked. A
- * check that runs out of time, or has no end (a schema that refers to itself), is a problem of its own: the call is refused.
+ * The first problems of tool arguments (five, or `most`), or null when they are valid. A schema that cannot be read, and a
+ * check that runs out of time or has no end (a schema that refers to itself), are problems of their own: the call is refused.
  */
-export function argumentIssues(schema: Record<string, unknown>, input: unknown, onSlow?: () => void, left?: TimeLeft, most = 5): z.core.$ZodIssue[] | null {
-  const refused = (why: string): z.core.$ZodIssue[] => [{ code: "custom", path: [], input, message: `the arguments ${why} the tool's parameters; the tool was not called` }];
+export function argumentIssues(schema: Record<string, unknown>, input: unknown, onSlow?: () => void, left?: TimeLeft, most = 5): ArgumentIssue[] | null {
+  const refused = (why: string): ArgumentIssue[] => [{ code: "custom", path: [], message: `${why}; the tool was not called` }];
   const r = checkInTime(
     schema,
     () => {
       try {
-        // The list of problems is made when it is first read: here, within the limit. Each once, whoever finds it.
-        const issues = new Map((compileSchema(schema) ?? []).flatMap((c) => c.safeParse(input).error?.issues ?? []).map((i) => [JSON.stringify([i.path, i.message]), i]));
-        return { issues: issues.size ? [...issues.values()].slice(0, most) : null };
+        const check = read(schema);
+        return { issues: typeof check === "function" ? check(input, most) : refused(`the server cannot read the tool's parameters (${check.unread}), so no arguments are right: go on without this tool`) };
       } catch {
-        // Out of stack, when the schema leads back to itself without reading any more of the value; two parts of it that
-        // hold together and put different values where one is left out; a value of it that cannot be named in a message.
-        // Anyone may have written the schema: none ends the run.
-        return { issues: refused("cannot be checked against") };
+        // Out of stack, when the schema leads back to itself without reading any more of the value. Anyone may have written
+        // it: that does not end the run.
+        return { issues: refused("the arguments cannot be checked against the tool's parameters") };
       }
     },
     left,
   );
   if (r) return r.issues;
   onSlow?.();
-  return refused("take too long to check against");
+  return refused("the arguments take too long to check against the tool's parameters");
 }
 
-/** True when the schema can be compiled, in time (used to reject bad action definitions early, and to mark MCP tools). */
-export function isSupportedSchema(schema: Record<string, unknown>, left?: TimeLeft): boolean {
-  return checkInTime(schema, () => ({ ok: compileSchema(schema) !== null }), left)?.ok ?? false;
+/**
+ * Where a tool's schema cannot be read, so that every call is refused: the place of the keyword in it, or `time` when
+ * reading does not end in time; null when it can be read. For whoever wrote or chose the tool.
+ */
+export function unreadSchema(schema: Record<string, unknown>, left?: TimeLeft): string | null {
+  const r = checkInTime(schema, () => ({ is: read(schema) }), left);
+  return !r ? "time" : typeof r.is === "function" ? null : r.is.unread;
 }
+
+/** True when the schema can be read, in time (used to reject bad action definitions early, and to mark MCP tools). */
+export const isSupportedSchema = (schema: Record<string, unknown>, left?: TimeLeft): boolean => unreadSchema(schema, left) === null;
 
 /** What checks held the thread, those of all runs together, since other work last had its turn. */
 let heldMs = 0;

@@ -43,7 +43,7 @@ import {
   AuditEventList,
   type GuardrailKind,
 } from "@m-ai-a/protocol";
-import { callAction, createAction, deleteAction, getAction, listActions, toAction, updateAction } from "../../actions/actions.js";
+import { assertReadable, callAction, createAction, deleteAction, getAction, listActions, toAction, updateAction } from "../../actions/actions.js";
 import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
 import { liftStatementLimit } from "../../db/pool.js";
@@ -53,7 +53,7 @@ import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE 
 import { platformApiOn } from "../../platform/organization.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
-import { argumentIssues, inTurn, isSupportedSchema, issuesText } from "../../lib/jsonSchema.js";
+import { argumentIssues, CHECK_LIMITS, inTurn, issuesText } from "../../lib/jsonSchema.js";
 import { teamTimeZone } from "../../lib/orgTimeZone.js";
 import { pulledStream } from "../../lib/pulledStream.js";
 import { iso, isoOrNull } from "../../lib/time.js";
@@ -152,14 +152,19 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   const A = "Admin";
 
   // ------------------------------------------------------------------- actions
-  const checkAction = async (a: { name?: string; parameters?: Record<string, unknown> }) => {
+  const checkAction = async (a: { name?: string; parameters?: Record<string, unknown> }, saved?: () => Promise<{ parameters: Record<string, unknown> } | null>) => {
     if (a.name && RESERVED_TOOL_NAMES.has(a.name)) throw badRequest(`"${a.name}" is a built-in tool name`);
     const { parameters } = a;
-    if (parameters && !(await inTurn(() => isSupportedSchema(parameters)))) throw badRequest("parameters is not a supported JSON Schema");
+    if (!parameters) return;
+    const before = await saved?.();
+    await inTurn(() => assertReadable(parameters, before?.parameters));
   };
 
   route(app, { method: "get", path: "/v1/admin/actions", tag: A, summary: "List actions (tools)", description: WHOLE_ADDRESS_NOTE, auth: "admin", response: { status: 200, schema: z.array(Action) } },
-    async (c) => c.json((await listActions(sql, tid(c))).map((a) => toAction(a, s.secretsKey, seesWholeAddress(c.get("actor"))))));
+    async (c) => {
+      const left = { ms: CHECK_LIMITS.toolList };
+      return c.json((await listActions(sql, tid(c))).map((a) => toAction(a, s.secretsKey, seesWholeAddress(c.get("actor")), left)));
+    });
 
   route(app, {
       method: "post", path: "/v1/admin/actions", tag: A, summary: "Create an action",
@@ -197,7 +202,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: ActionPatch, response: { status: 200, schema: Action },
     },
     async (c, { body }) => {
-      await checkAction(body);
+      await checkAction(body, () => getAction(sql, tid(c), param(c, "id")));
       try {
         const a = await updateAction(sql, s.secretsKey, tid(c), param(c, "id"), Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
         if (!a) throw notFound("action");

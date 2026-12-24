@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ErrorCode, MCP_APPROVE_MAX, McpServer, McpServerInput, McpServerPatch, McpToolApprovalInput, McpToolReview } from "@m-ai-a/protocol";
 import { can, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { ApiError, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
-import { approveMcpTools, toolStatuses } from "../../mcp/approval.js";
+import { approveMcpTools, shownStatuses } from "../../mcp/approval.js";
 import { McpClient } from "../../mcp/client.js";
 import { toolResultText } from "../../mcp/protocol.js";
 import {
@@ -110,9 +110,9 @@ export function adminMcpRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json(toMcpServer(await refreshMcpServer(deps, row), s.secretsKey));
     });
 
-  const review = (c: Context<AppEnv>, row: Parameters<typeof toolStatuses>[0]): McpToolReview => {
+  const review = (c: Context<AppEnv>, row: Parameters<typeof shownStatuses>[0]): McpToolReview => {
     const blocked = approveBlocked(c);
-    return { canApprove: blocked === null, approveBlocked: blocked, maxPerApproval: MCP_APPROVE_MAX, tools: toolStatuses(row) };
+    return { canApprove: blocked === null, approveBlocked: blocked, maxPerApproval: MCP_APPROVE_MAX, tools: shownStatuses(row) };
   };
 
   route(app, {
@@ -120,7 +120,7 @@ export function adminMcpRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "A tool is offered to assistants only while it is approved as the server lists it now (`inUse`), and the model sees that definition (name, title, description, input schema). " +
         "`state`: `approved`; `new`, never approved (not offered); `changed`, listed now with another definition (not offered until a person approves the change); " +
-        "`removed`, approved but no longer listed (not offered). `current.warnings` says what the refresh noticed (invisible characters removed, a repeated name, a schema that cannot be checked). " +
+        "`removed`, approved but no longer listed (not offered). `current.warnings` says what the refresh noticed (invisible characters removed, a repeated name, a schema that cannot be read, so that every call is refused: `current.schemaUnread` says where). " +
         "`canApprove` says whether the caller may approve: API keys read only (`approveBlocked: person_only`); `maxPerApproval` is the most tools one approval may name.",
       auth: "admin", response: { status: 200, schema: McpToolReview },
     },

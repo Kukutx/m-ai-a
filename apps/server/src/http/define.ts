@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ErrorCode, isStorableText, PROTOCOL_VERSION, STORABLE_TEXT_HINT, type ConfirmAction, type OwnerAction, type PlatformPermission } from "@m-ai-a/protocol";
 import { can, requireOwner, requirePlatform, routePermission } from "../auth/permissions.js";
 import { ApiError, badRequest, forbidden, unauthorized } from "../lib/errors.js";
+import type { ArgumentIssue } from "../lib/schemaValidator.js";
 import type { AppEnv } from "./env.js";
 
 /**
@@ -207,7 +208,7 @@ function parseOr400(schema: z.ZodType, value: unknown, where: string): unknown {
  * One validation problem for clients: `path` and `message` (for people), the zod issue `code`,
  * its limits and kind when they apply, and a stable `reason` for refinements that have one.
  */
-export function issueDetail(i: z.core.$ZodIssue): Record<string, unknown> {
+export function issueDetail(i: z.core.$ZodIssue | ArgumentIssue): Record<string, unknown> {
   const x = i as unknown as Record<string, unknown> & { params?: { reason?: unknown }; issues?: { message?: string; params?: { reason?: unknown } }[] };
   const out: Record<string, unknown> = { path: i.path.join("."), message: i.message, code: i.code };
   // A refused key of a map (a language code): the key's own message and reason.

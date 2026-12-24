@@ -66,3 +66,37 @@ test("an action whose schema accepts any argument shows it, and saving it unchan
     await page.request.delete(`/v1/admin/actions/${made.id}`, { headers: auth() });
   }
 });
+
+test("an action whose parameters the server cannot read says so in the list and in its form, and a refused one why", async ({ page }) => {
+  const name = `unread_${Date.now().toString(36)}`;
+  const res = await page.request.post("/v1/admin/actions", {
+    headers: auth(),
+    data: { name, title: "Unread parameters", description: "Saved by an older release.", url: "https://api.example.com/unread", parameters: { type: "object", properties: { code: { type: "string" } } } },
+  });
+  expect(res.status(), await res.text()).toBe(201);
+  const made = await res.json();
+  // Only an older release saves such parameters: here the answers are changed on their way.
+  const mark = (a) => (a.id === made.id ? { ...a, schemaUnread: "properties.code.maxLength" } : a);
+  await page.route(/\/v1\/admin\/actions(\/[^/]+)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const r = await route.fetch();
+    const body = await r.json();
+    await route.fulfill({ response: r, json: Array.isArray(body) ? body.map(mark) : mark(body) });
+  });
+  const said = "it is not called until they are corrected. The place to correct: properties.code.maxLength";
+  try {
+    await signIn(page);
+    await openPage(page, "actions");
+    const line = page.locator("tr", { hasText: name });
+    await expect(line).toContainText(said);
+    await line.getByRole("button", { name: "Edit" }).click();
+    const edit = page.getByRole("dialog", { name: "Edit Unread parameters" });
+    const parameters = edit.getByRole("textbox", { name: "Parameters (optional)" });
+    await expect(parameters).toHaveAccessibleDescription(new RegExp(said.replaceAll(".", "\\.")));
+    await parameters.fill('{ "type": "object", "properties": { "code": { "type": "strange" } } }');
+    await edit.getByRole("button", { name: "Save" }).click();
+    await expect(edit).toContainText("Parameters: not a JSON Schema the server can read. The place to correct: properties.code.type");
+  } finally {
+    await page.request.delete(`/v1/admin/actions/${made.id}`, { headers: auth() });
+  }
+});

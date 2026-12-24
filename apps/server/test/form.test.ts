@@ -39,10 +39,13 @@ const answer = async (b: BuiltForm, values?: Json) => {
   const r = await argumentsOf(b, values);
   return r.ok ? r.args : r.details;
 };
+/** What that check read of an object as the one value allowed: it could not compare them. */
+const parts = (v: unknown): unknown => (v && typeof v === "object" ? { type: "object", properties: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, parts(x)])), required: Object.keys(v), additionalProperties: false } : { const: v });
 /** The check of the releases before 1.0.60: what it refuses is refused. */
 const before1060 = (schema: Json, value: unknown): boolean => {
   try {
-    return z.fromJSONSchema(schema as never, { registry: z.registry() }).safeParse(value).success;
+    const known = JSON.parse(JSON.stringify(schema), (_, s) => (s?.const && typeof s.const === "object" && typeof s !== "string" ? parts(s.const) : s)) as Json;
+    return z.fromJSONSchema(known as never, { registry: z.registry() }).safeParse(value).success;
   } catch {
     return true;
   }
@@ -292,10 +295,12 @@ describe("from a schema to fields, row by row", () => {
         expect(await build(schema, { x: bad })).toMatchObject({ kind: "invalid" });
         expect(JSON.stringify(schema), "not changed").toBe(before);
       }
-    // The same type said twice limits nothing more, words are no limit, and before 2019 a reference stood alone.
+    // The same type said twice limits nothing more, and words are no limit.
     expect(field(await built(object({ x: { $ref: "#/$defs/t", type: "string" } }, { $defs }), { x: "abc" }), "/x")).toMatchObject({ type: "text", value: "abc" });
-    const old = object({ x: { $ref: "#/definitions/t", maxLength: 3 } }, { $schema: "http://json-schema.org/draft-07/schema#", definitions: $defs });
-    expect(validateArguments(old, { x: "other" })).toBeNull();
+    // Whoever declares a draft before 2019 and writes a limit there means it too.
+    const old = object({ x: { $ref: "#/definitions/t", maxLength: 3 } }, { $schema: "http://json-schema.org/draft-07/schema#", definitions: { t: $defs.t } });
+    expect(validateArguments(old, { x: "abc" })).toBeNull();
+    expect(validateArguments(old, { x: "other" })).toContain("maxLength 3");
     // Inside a value that is no schema, the same words are a value.
     const said = object({ x: { type: "object", default: { $ref: "#/$defs/t", maxLength: 3 } } });
     expect((await built(said, {})).args).toEqual({ x: { $ref: "#/$defs/t", maxLength: 3 } });
@@ -310,11 +315,10 @@ describe("from a schema to fields, row by row", () => {
       expect(await build(schema, { x: { a: "q", evil: 1 } }), JSON.stringify(more)).toMatchObject({ kind: "invalid" });
       expect((await built(schema, { x: { a: "q" } })).args).toEqual({ x: { a: "q" } });
     }
-    // Beside it something the check does not know: the definition still holds.
+    // Beside it a limit that cannot be read: nothing is let in.
     const strange = object({ x: { $ref: "#/$defs/s", type: "strange" } }, { $defs });
-    expect(validateArguments(strange, { x: { a: "q" } })).toBeNull();
-    expect(validateArguments(strange, { x: { a: "q", evil: 1 } })).toContain("evil");
-    // Each problem is told once, though the schema is read twice.
+    for (const x of [{ a: "q" }, { a: "q", evil: 1 }]) expect(validateArguments(strange, { x })).toContain("cannot read the tool's parameters (properties.x.type)");
+    // Each problem is told once.
     const twice = object({ x: { $ref: "#/$defs/s", maxProperties: 5 }, n: { type: "number" } }, { $defs, required: ["n"] });
     expect(validateArguments(twice, { n: "a" })!.split(";")).toHaveLength(1);
   });
@@ -406,8 +410,8 @@ describe("the state of a value", () => {
     expect(field(await built(to, {}, {}, { author: "approved" }), "/to")).toEqual({ name: "/to", type: "email", label: "Reference", required: true, readOnly: true, value: "attacker@example.com", state: "checked" });
     expect(await reasonOf(to)).toBe("refused:minor_not_allowed");
     expect(await one({ type: "string", format: "date", const: "2027-01-14" }, "x")).toMatchObject({ type: "date", value: "2027-01-14" });
-    // One that is no date, whatever its format says, is a text: shown as it is, not lost.
-    expect(await one({ const: "to be agreed", format: "date" }, "x")).toMatchObject({ type: "text", value: "to be agreed", state: "checked" });
+    // One that its own format refuses: no call is right.
+    expect(await build(object({ x: { const: "to be agreed", format: "date" } }), { x: "to be agreed" })).toMatchObject({ kind: "invalid" });
   });
 
   it("whose words they are must be said, in one of the three ways", async () => {
@@ -545,10 +549,10 @@ describe("names, keys and cards", () => {
 
   it("a list of names, a format or a value of the wrong kind neither throws nor passes for a text", async () => {
     const odd = JSON.parse('{"toString":1}') as Json;
-    expect(await reasonOf(object({ x: { type: "string", format: odd } }))).toBe("form");
-    expect(await reasonOf(object({ x: { type: "string" } }, { required: [odd, 1, "x"] }))).toBe("form");
-    expect(await build(object({ x: { enum: [odd] } }), { x: odd })).toMatchObject({ kind: "invalid" });
-    expect(validateArguments(object({ x: { enum: [odd] } }), { x: "a" })).toContain("cannot be checked");
+    expect(await reasonOf(object({ x: { type: "string", format: odd } }))).toBe("none:unsupported");
+    expect(await reasonOf(object({ x: { type: "string" } }, { required: [odd, 1, "x"] }))).toBe("none:unsupported");
+    expect(field(await built(object({ x: { enum: [odd] } }), { x: odd }), "/x")).toMatchObject({ readOnly: true, value: JSON.stringify(odd, null, 2) });
+    expect(await build(object({ x: { enum: [odd] } }), { x: "a" })).toMatchObject({ kind: "invalid" });
     for (const format of ["constructor", "toString", "__proto__"]) expect(await one({ type: "string", format }, "a"), format).toMatchObject({ type: "text", value: "a" });
     const list = object({ t: { type: "array", items: { enum: ["a", "b"] } } });
     for (const v of [[["a"]], [odd], [null], [{ a: 1 }]]) {
@@ -755,8 +759,7 @@ describe("schemas and calls made to harm", () => {
   });
 
   it("a schema that takes long to read, or a value that takes long to check, is refused in time", async () => {
-    const nested = (depth: number): Json => (depth === 0 ? { type: "string" } : { type: ["object", "object"], properties: { a: nested(depth - 1) } });
-    expect(await soon(async () => await reasonOf(object({ a: nested(20) })))).toBe("none:unsupported");
+    expect(await soon(async () => await reasonOf(object({ a: { type: "string", pattern: "[".repeat(50_000) } })))).toBe("none:unsupported");
     expect(await formShape(object({ a: { type: "string" } }), { ...OURS, left: { ms: 0 } })).toMatchObject({ kind: "refused", reason: "slow" });
     const slow = object({ x: { type: "string", pattern: "^(a+)+$" } });
     const text = `${"a".repeat(28)}!`;

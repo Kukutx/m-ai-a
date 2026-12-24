@@ -20,6 +20,7 @@ import { deliverOperatorEscalation } from "./inbox/escalation.js";
 import { remindersAvailable, sendReminders } from "./inbox/reminders.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
+import { logUnreadTools } from "./ops/unreadTools.js";
 import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops/rotateSecrets.js";
 import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
@@ -81,6 +82,8 @@ worker?.start();
 if (cfg.RUN_WORKER) s.channels?.start();
 // Secrets saved under another SECRET_KEY (a backup restored here, say): one warning each, at start.
 void logUnreadableSecrets(sql, s.secretsKey, log).catch((err: unknown) => log.warn({ err }, "stored secrets could not be checked"));
+// Tools whose parameters cannot be read, so every call is refused: one warning each, at start.
+void logUnreadTools(sql, log).catch((err: unknown) => log.warn({ err }, "the tools' parameters could not be checked"));
 // The key pair of operator alerts (1.0.55): made, or replaced when it cannot be read, here; reading the alerts' state
 // never writes, so a console offers push only once it exists. When it fails here (the database busy at start), tried
 // again after 30 s, then less often, up to every 5 minutes, until it is made; notifications in an open tab do not wait.

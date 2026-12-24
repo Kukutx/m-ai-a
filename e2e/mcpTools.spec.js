@@ -401,7 +401,7 @@ test("the tools a refresh marks say why, and a tick box shows the keyboard focus
     await expect(item("help_page").getByText("The server's text had invisible characters.", { exact: false })).toBeVisible();
     await expect(item("find_office").getByText("The server lists more than one tool with this name.", { exact: false })).toBeVisible();
     await expect(dialog.getByText("Sends every open case")).toHaveCount(0);
-    await expect(item("fetch_form").getByText("Its input fields use features that cannot be checked", { exact: false })).toBeVisible();
+    await expect(item("fetch_form").getByText("The place to correct: properties.code.$ref", { exact: false })).toBeVisible();
     await expectAccessible(page, { include: "dialog" });
 
     const box = dialog.getByLabel("Ask the visitor before each call").first();

@@ -2,7 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, rowMenu, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask, rowAction, srOnly } from "../lib/ui.js";
+import { address, announce, api, rowMenu, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask, rowAction, srOnly, unreadText } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, row } from "../lib/form.js";
@@ -277,7 +277,6 @@ const TOOL_STATE = () => ({
 const TOOL_WARNINGS = () => ({
   hidden_characters: tx("The server's text had invisible characters. They were removed: what you read here is what the AI model reads."),
   duplicate_name: tx("The server lists more than one tool with this name. Only the first is kept: the one shown here."),
-  schema_unchecked: tx("Its input fields use features that cannot be checked: what the AI model sends reaches the server unchecked."),
 });
 
 /**
@@ -445,7 +444,7 @@ async function mcpTools(x, signal) {
           t.allowed ? null : ` · ${tx("hidden (not in Allowed tools)")}`,
         ),
         h("p", { class: "small", text: meaning }),
-        (t.current?.warnings ?? []).map((w) => h("p", { class: "small rd-outdated", text: TOOL_WARNINGS()[w] ?? w })),
+        (t.current?.warnings ?? []).map((w) => h("p", { class: "small rd-outdated", text: w === "schema_unchecked" ? unreadText(t.current.schemaUnread) : (TOOL_WARNINGS()[w] ?? w) })),
         t.state === "changed"
           ? h(
               "table",

@@ -1,9 +1,11 @@
 import { createHmac } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { Action, ActionInput } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { detachFromAssistants, inTransaction } from "../db/store.js";
 import { encrypt } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
+import { CHECK_LIMITS, type TimeLeft, unreadSchema } from "../lib/jsonSchema.js";
 import { iso } from "../lib/time.js";
 import { safeFetch } from "../knowledge/safeFetch.js";
 import { shownAddress } from "../lib/addresses.js";
@@ -33,13 +35,14 @@ export interface ActionRow {
   updated_at: Date;
 }
 
-/** `key` reads the stored headers, to say when they cannot be read; without `whole`, only the address's origin (roles without config:write). */
-export const toAction = (r: ActionRow, key: Buffer, whole = true): Action => ({
+/** `key` reads the stored headers, to say when they cannot be read; without `whole`, only the address's origin (roles without config:write); `left`: the time the schemas of a list share. */
+export const toAction = (r: ActionRow, key: Buffer, whole = true, left: TimeLeft = { ms: CHECK_LIMITS.toolList }): Action => ({
   id: r.id,
   name: r.name,
   title: r.title,
   description: r.description,
   parameters: r.parameters,
+  schemaUnread: unreadSchema(r.parameters, left) ?? undefined,
   method: r.method,
   url: shownAddress(r.url, whole),
   headerNames: r.header_names,
@@ -102,6 +105,16 @@ const placeholderBeforePath = (url: string): boolean =>
  * text and as the call reads it (`https:///{host}` too).
  */
 export const placeholderInHost = (url: string): boolean => placeholderBeforePath(url) || argumentsMoveSite(url);
+
+/** Stable `details[].reason` of parameters that cannot be read (1.0.60); `place` says where (`schemaUnread`). */
+const SCHEMA_UNREAD = "schema_unread";
+/** Refuses parameters that cannot be read. As saved they stay, so that such an action can still be renamed or turned off. */
+export function assertReadable(parameters: Record<string, unknown>, saved?: Record<string, unknown>): void {
+  const place = unreadSchema(parameters);
+  if (place === null || isDeepStrictEqual(saved, parameters)) return;
+  const message = place === "time" ? "not a supported JSON Schema: reading it takes too long" : `not a supported JSON Schema: the server cannot read ${place}`;
+  throw badRequest(`parameters is ${message}`, [{ path: "parameters", message, code: "custom", reason: SCHEMA_UNREAD, place }]);
+}
 
 /** Refuses such an address (400 `placeholder_in_host` at `url`). */
 function assertOwnHost(url: string): void {

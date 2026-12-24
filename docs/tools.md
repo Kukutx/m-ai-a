@@ -19,7 +19,20 @@ Each run is a short agent loop (at most 6 model steps). On every step the model 
 | `remember`, `forget` | Server (the signed-in user's memory) | Assistant setting *memory*, see [identity.md](identity.md#long-term-memory) |
 | Remote MCP tools (`<server>__<tool>`) | A remote MCP server | Attaching MCP servers to the assistant (`mcpServerIds`); each tool only once an owner or admin, signed in to the console, approved it as the server lists it (*MCP servers → Tools*), see [mcp.md](mcp.md#approving-tools) |
 
-Tool arguments are validated against the tool's JSON Schema before anything runs; invalid calls go back to the model as errors. Tool calls appear in the event stream (`tool.started`, `tool.completed`) so any UI can show progress. Tool calling works with Claude and with any OpenAI-compatible model that supports function calling. The offline extractive mode never calls tools.
+Tool arguments are validated against the tool's [JSON Schema](#json-schema) before anything runs; invalid calls go back to the model as errors. Tool calls appear in the event stream (`tool.started`, `tool.completed`) so any UI can show progress. Tool calling works with Claude and with any OpenAI-compatible model that supports function calling. The offline extractive mode never calls tools.
+
+## JSON Schema
+
+The parameters of actions, MCP tools and page tools are checked by a complete JSON Schema validator (1.0.60), tested against the [official test suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite). Nothing is fetched and no code is made from a schema.
+
+- **What is read**: [2020-12](https://json-schema.org/draft/2020-12), every keyword that limits a value but `$dynamicRef`. Of the drafts before it also `definitions`, `dependencies`, `items` as a list with `additionalItems`, and `exclusiveMinimum` and `exclusiveMaximum` as `true` or `false`. The draft a schema declares changes nothing: limits beside a `$ref` count in all of them.
+- **What cannot be read is not called.** With a limit written wrong (`maxLength: "3"`, `required: true` in a property, a `type` that does not exist, a `pattern` that is none), a `$ref` that leads nowhere or to another document, `$dynamicRef`, or an `$id` beside a `$ref` inside the schema, every call of the tool is refused, and the model goes on without it. An action with such parameters cannot be saved (`400`, `details[].reason: schema_unread` at `parameters`, with the `place`); a saved one, and an MCP tool, carry `schemaUnread`, the place of the first problem (`properties.code.maxLength`, or `time` when reading does not end in time), which the console shows; at start the server's log names those in use. `node dist/cli/checkTools.js` lists them, also before an upgrade: it only reads the database.
+- **Formats that are checked**, beside a `type` or not: `date`, `date-time`, `time`, `duration`, `email`, `uri`, `url` (as `uri`), `uri-reference`, `uri-template`, `uuid`, `hostname`, `ipv4`, `ipv6`, `regex`, `json-pointer`, `relative-json-pointer`; and, not in the standard, `guid`, `mac`, `cidr`, `cidr-v6`, `base64`, `base64url`, `e164`, `credit_card`, `iban`, `jwt`, `emoji`, `nanoid`, `cuid`, `cuid2`, `ulid`, `xid`, `ksuid`. Some are narrower than the standard: no 60th second, no small `t` and `z`, an e-mail address without quotes and with a domain in two parts at least. Any other format, `phone` or `password` for example, is told to the model and not checked.
+- **Patterns** are JavaScript's, read with Unicode (`\p{Lu}`). One that is good only without it, as `[\w-.]` or `\-`, matches what it matches there.
+- An `integer` past 9,007,199,254,740,991 is refused: a number does not hold it exactly.
+- A `default` is told to the model and never filled in: what is `required` must be sent.
+
+How long a check may take: [HTTP actions](#http-actions).
 
 ## Playbooks
 

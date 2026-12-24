@@ -440,6 +440,7 @@ node dist/cli/seed.js --demo-gallery     # add (or refresh) one example site per
 node dist/cli/seed.js --no-demo-gallery  # first-run setup without the demo gallery
 node dist/cli/openapi.js > openapi.json
 node dist/cli/rotateSecrets.js [--dry-run]   # re-encrypt stored secrets with SECRET_KEY
+node dist/cli/checkTools.js                  # name the tools whose parameters cannot be read (docs/tools.md); changes nothing
 node dist/cli/consoleAccess.js <command> --tenant <id> [--email <e-mail>]   # let people back into a console (in a terminal; see operations.md)
 ```
 

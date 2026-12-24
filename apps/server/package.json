@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
+    "@cfworker/json-schema": "4.1.9",
     "@m-ai-a/protocol": "workspace:*",
     "@m-ai-a/tokens": "workspace:*",
     "@hono/node-server": "^2.1.13",

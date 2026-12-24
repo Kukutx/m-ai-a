@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, present, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { address, api, present, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask, rowAction, unreadText } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { advanced, check, field, lead, narrow, row } from "../lib/form.js";
@@ -61,6 +61,7 @@ export async function actions(main) {
                       x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
                       x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
                       x.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
+                      x.schemaUnread ? h("div", { class: "small bad", text: unreadText(x.schemaUnread) }) : null,
                     ),
                   ),
                   h(
@@ -176,7 +177,7 @@ function actionForm(x) {
     lead(field(tx("Method"), f.method), field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body."))),
     // Right under the method it follows, so that its change is seen where it is made.
     check(f.confirm, tx("Ask the visitor before each call"), tx("For anything that changes data.")),
-    field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes. A property's «title» names it on the card that asks visitors to confirm. Empty: none.")),
+    field(tx("Parameters (optional)"), f.parameters, x?.schemaUnread ? h("span", { class: "bad", text: unreadText(x.schemaUnread) }) : tx("A JSON Schema of the arguments the model passes. A property's «title» names it on the card that asks visitors to confirm. Empty: none.")),
     field(
       tx("Headers (optional)"),
       f.headers,

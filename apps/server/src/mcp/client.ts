@@ -8,7 +8,7 @@
  */
 import type { McpRemoteTool } from "@m-ai-a/protocol";
 import { safeFetch } from "../knowledge/safeFetch.js";
-import { CHECK_LIMITS, inTurn, isSupportedSchema, type TimeLeft } from "../lib/jsonSchema.js";
+import { CHECK_LIMITS, inTurn, type TimeLeft, unreadSchema } from "../lib/jsonSchema.js";
 import { cut, toolAnnotations, toolDigest, withoutHidden } from "./approval.js";
 import {
   encodeHeaderValue,
@@ -321,8 +321,9 @@ export function toRemoteTool(t: McpToolDef, left?: TimeLeft): McpRemoteTool {
   const kept = withoutHidden(cutDown);
   const warnings: NonNullable<McpRemoteTool["warnings"]> = [];
   if (JSON.stringify(kept) !== JSON.stringify(cutDown)) warnings.push("hidden_characters");
-  if (!isSupportedSchema(kept.inputSchema, left)) warnings.push("schema_unchecked");
-  return { ...kept, readOnly: kept.annotations.readOnlyHint === true, digest: toolDigest(kept), ...(warnings.length ? { warnings } : {}) };
+  const schemaUnread = unreadSchema(kept.inputSchema, left);
+  if (schemaUnread !== null) warnings.push("schema_unchecked");
+  return { ...kept, readOnly: kept.annotations.readOnlyHint === true, digest: toolDigest(kept), schemaUnread, ...(warnings.length ? { warnings } : {}) };
 }
 
 /**
