@@ -1,5 +1,6 @@
 import type { Sql } from "../db/pool.js";
 import { DEDUPE_DAYS } from "../channels/timing.js";
+import { rememberUse } from "../examples/marks.js";
 
 /**
  * Permanently delete conversations past their tenant's retention period
@@ -17,6 +18,7 @@ export interface RetentionOptions {
 
 export async function purgeExpired(sql: Sql, defaultDays: number, opts: RetentionOptions = {}): Promise<number> {
   let total = 0;
+  await rememberUse(sql);
   for (let i = 0; i < PURGE_BATCHES; i++) {
     // One in use at this moment is left to the next pass: waiting for it with others locked could wait for ever.
     const rows = await sql`

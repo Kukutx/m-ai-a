@@ -411,9 +411,9 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
     it("reads which first steps are done and nothing else; only an owner removes or keeps the installation's examples", async () => {
       // What owners read of the examples: examples.test.ts.
       const seen = (await viewer("GET", "/setup")).body;
-      expect(Object.keys(seen).sort()).toEqual(["examples", "quickSetup", "steps"]);
+      expect(Object.keys(seen).sort()).toEqual(["examples", "inUse", "quickSetup", "steps"]);
       expect(seen.steps.length).toBeGreaterThan(0);
-      for (const step of seen.steps) expect(Object.keys(step).filter((k) => !["id", "done", "widgetId", "left"].includes(k))).toEqual([]);
+      for (const step of seen.steps) expect(Object.keys(step).filter((k) => !["id", "done", "widgetId", "left", "channel", "notNeeded"].includes(k))).toEqual([]);
       for (const who of ["admin", "viewer"]) {
         expect((await as(who)("DELETE", "/examples?revision=x")).status, who).toBe(403);
         expect((await as(who)("POST", "/examples/keep")).status, who).toBe(403);
