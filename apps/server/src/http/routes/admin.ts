@@ -13,6 +13,7 @@ import {
   AssistantSuggestions,
   ErrorCode,
   KNOWLEDGE_FILE_MAX_BYTES,
+  KNOWLEDGE_UPLOAD_MAX_FILES,
   type FileUploadCode,
   ApiSourceTestInput,
   ApiSourceTestResult,
@@ -62,7 +63,7 @@ import { getVersion, listVersions, rowAtVersion } from "../../assistants/version
 import { answerOnce, testLocale } from "../../runs/answer.js";
 import { metrics } from "../../lib/metrics.js";
 import { listTemplates, templateById } from "../../templates/assistants.js";
-import { forgetSector, sectorFromTemplate } from "../../lib/sector.js";
+import { forgetSector, readSector, sectorFromTemplate } from "../../lib/sector.js";
 import { DETECTABLE_LANGUAGES, defaultLanguage, selfTranslatingTexts } from "../../i18n/messages.js";
 import { answerLanguagesProblem } from "../../i18n/answerLanguages.js";
 import { addressLanguages, LANGUAGE_FILES, LANGUAGES } from "../../i18n/languages/index.js";
@@ -221,9 +222,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   // ---------------------------------------------------------------- assistants
   route(app, {
     method: "get", path: "/v1/admin/assistant-templates", tag: A, auth: "admin",
-    summary: "List assistant templates (customer support, online store, developer docs, IT helpdesk, HR, public services, education)",
+    summary: "List assistant templates (customer support, public services, online store, education, IT helpdesk, HR, developer docs)",
+    description: "Those written for the organization's own sector come first (1.0.59).",
     query: TemplateQuery, response: { status: 200, schema: z.array(AssistantTemplate) },
-  }, async (c, { query }) => c.json(listTemplates(query.locale)));
+  }, async (c, { query }) => c.json(listTemplates(query.locale, await readSector(sql, tid(c)))));
 
   route(app, { method: "get", path: "/v1/admin/assistants", tag: A, summary: "List assistants", auth: "admin", response: { status: 200, schema: z.array(Assistant) } },
     async (c) => c.json((await listAssistants(sql, tid(c))).map(toAssistant)));
@@ -783,7 +785,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "post", path: "/v1/admin/sources/{id}/files", tag: A, summary: "Upload files to a manual source",
       description:
-        "multipart/form-data with one or more `file` fields (PDF, DOCX, HTML, Markdown, plain text; up to 20 MB each, 25 files per request). " +
+        "multipart/form-data with one or more `file` fields (PDF, DOCX, HTML, Markdown, plain text; up to 20 MB each, 25 files and 100 MB per request). " +
         "Uploading a file with the same name replaces the earlier version.",
       auth: "admin", response: { status: 200, schema: FileUploadResult },
     },
@@ -799,7 +801,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       }
       const files = ([] as (string | File)[]).concat(form.file ?? form["file[]"] ?? []).filter((f): f is File => typeof f !== "string");
       if (!files.length) throw badRequest("no files: send them as multipart/form-data fields named \"file\"");
-      if (files.length > 25) throw badRequest("at most 25 files per request");
+      if (files.length > KNOWLEDGE_UPLOAD_MAX_FILES) throw badRequest(`at most ${KNOWLEDGE_UPLOAD_MAX_FILES} files per request`);
       const results: FileUploadResult["results"] = [];
       const failed = (name: string, code: FileUploadCode, error: string, limit?: number, pageLimits?: typeof HTML_LIMITS) =>
         results.push({ name, documentId: null, title: null, changed: false, error, code, ...(limit ? { limit } : {}), ...(pageLimits ? { pageLimits } : {}) });

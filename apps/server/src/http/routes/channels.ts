@@ -42,6 +42,7 @@ import {
   resolveConnection,
   saveConnection,
   saveLearned,
+  SILENT,
   toChannelConnection,
   unregisterAll,
   type ConnectionRow,
@@ -362,7 +363,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
         SELECT id, seq, kind, text, choices, state, attempts, error, created_at, sent_at,
           CASE WHEN source LIKE 'msg:%' THEN split_part(substr(source, 5), '#', 1) END AS message_id
         FROM channel_outbound
-        WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} ${query.cursor ? sql`AND seq > ${query.cursor}` : sql``}
+        WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} AND kind <> ${SILENT} ${query.cursor ? sql`AND seq > ${query.cursor}` : sql``}
         ORDER BY seq LIMIT ${query.limit + 1}`;
       const page = out.slice(0, query.limit);
       const adapter = adapterOf(t.provider);

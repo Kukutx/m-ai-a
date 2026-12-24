@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDateTwoLines, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
+import { announce, api, ask, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDateTwoLines, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -9,6 +9,7 @@ import { besideTitle, filterField, filterPanel } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
+import { shortNotice } from "../lib/readiness.js";
 
 /** Visitor kinds and answer states as the API names them. */
 const SUBJECT_KINDS = { user: tx("signed in"), anonymous: tx("anonymous") };
@@ -163,7 +164,7 @@ export async function conversations(main) {
                 run: (more) => {
                   const tr = more.closest("tr");
                   return busy(more, async () => {
-                    if (!(await confirmAction(tx("Delete this conversation permanently?"), tx("Delete")))) return;
+                    if (!(await confirmAction(ask(tx("Delete the conversation \"{0}\"? Its messages and files are deleted permanently."), c.title ? shortNotice(maskedText(c.title)) : tx("(untitled)")), tx("Delete")))) return;
                     try {
                       await deleteItem(`/conversations/${c.id}`);
                       deleted.add(c.id);

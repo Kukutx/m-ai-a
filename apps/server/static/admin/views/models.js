@@ -363,7 +363,7 @@ function aliasChain(m, write, connections, first) {
           ? h("p", { class: "small notice", role: "status", text: tx("No model on your network is left for this type: its data goes to the outside services approved for confidential data.") })
           : null,
         refused.some((p) => p.fix !== "address")
-          ? h("p", { class: "small notice", role: "status", text: tx("This server does not call addresses on your network: ask whoever manages the server to set OUTBOUND_ALLOW_PRIVATE_NETWORKS=true. Until then the models marked \"cannot be called\" never answer.") })
+          ? h("div", { class: "small notice", role: "status" }, tx("This server does not call addresses on your network: ask whoever manages the server to allow it. Until then the models marked \"cannot be called\" never answer."), technicalDetails("OUTBOUND_ALLOW_PRIVATE_NETWORKS=true"))
           : null,
         refused.some((p) => p.fix === "address")
           ? h("p", { class: "small notice", role: "status", text: tx("This server never calls the address of a model marked \"cannot be called\" (for example a cloud metadata service): give it another address.") })
