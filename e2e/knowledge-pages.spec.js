@@ -441,6 +441,13 @@ test("a page left out is out in a source added later too, which says so, and in 
         for (const [width, height, px] of [[1366, 768, 16], [390, 844, 16], [390, 600, 16], [360, 780, 20]]) {
           await page.setViewportSize({ width, height });
           await cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
+          // Saved at this size: an open window that only changes size keeps the place its notice had.
+          const close = dialog.locator(".toast-close");
+          if (await close.isVisible()) await close.click();
+          await expect(dialog.locator(".toast-text")).toBeHidden();
+          await dialog.getByLabel("Content", { exact: true }).fill(`The certificate costs 16 euro, by phone too (${width} x ${height}).`);
+          await dialog.getByRole("button", { name: "Save document" }).click();
+          await expect(dialog.locator(".toast-text")).toBeVisible();
           // At the form's end, and while the button is held at the foot of the window.
           const over = (atEnd) =>
             dialog.evaluate((el, atEnd) => {
