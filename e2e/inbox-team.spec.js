@@ -412,6 +412,18 @@ test("a request passed to me says who passed it until I open it", async ({ page 
   await expect(mark).toHaveCount(0);
 });
 
+test("in the narrowest list the view's name stays whole beside a number of two figures and the buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 790 });
+  const me = await operator(page, "Iride Verdi");
+  for (let n = 0; n < 12; n++) await add(`Richiesta ${n + 1}`, 30 - n, has(me, "Iride", 29 - n));
+  await open(page, "#/inbox?tab=mine");
+  const head = shownAt(page).locator(".ib-listhead");
+  await expect(head.getByRole("link", { name: "Apri quella in attesa da più tempo" })).toBeVisible();
+  const name = head.locator("h2");
+  await expect(name).toHaveText("Assegnate a me");
+  expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth), "cut by px").toBeLessThanOrEqual(0);
+});
+
 test("opened by the colleague it was passed to: both lists say so at once, and what one reads is read in one's own row", async ({ page, browser }) => {
   test.setTimeout(90_000);
   const other = await browser.newContext({ baseURL: `http://localhost:${process.env.E2E_PORT ?? 8788}`, viewport: { width: 1526, height: 790 } });
@@ -422,6 +434,8 @@ test("opened by the colleague it was passed to: both lists say so at once, and w
     const ottavio = await operator(his, "Ottavio Rinaldi");
     const [passed, own] = [await add("Rimborso di un doppio pagamento", 6, has(ottavio, "Ottavio", 2)), await add("Orari della palestra", 5, has(ottavio, "Ottavio", 3))];
     await withTestDatabase((sql) => sql`INSERT INTO team_events (id, tenant_id, conversation_id, kind, actor_name, to_user_id, to_user_name, created_at) SELECT ${id("tev")}, tenant_id, id, 'passed', 'Ginevra Ferri', assignee_id, 'Ottavio Rinaldi', assigned_at FROM conversations WHERE id = ${passed}`);
+    let lists = 0;
+    page.on("response", (r) => new URL(r.url()).searchParams.get("handoff") === "active" && lists++);
     await open(page, "#/inbox?tab=active");
     const hers = rowOf(page, passed).locator(".ib-mark");
     await expect(hers).toHaveText("Ottavio non l'ha aperta");
@@ -433,10 +447,11 @@ test("opened by the colleague it was passed to: both lists say so at once, and w
     await rowOf(his, own).locator(".ib-open").click();
     await expect(rowOf(his, own).locator(".ib-mark")).toHaveCount(0, { timeout: 4000 });
     await expect(hers).toHaveText("Ottavio non l'ha aperta");
-    // The one passed to him: gone from his row, and from hers without a round of her list being due.
+    // The one passed to him: gone from his row, and from hers. Her page has read its list again, as it does once its stream
+    // has begun, and is left alone: until its next round, a minute later, only the notice makes it read.
+    await expect.poll(() => lists).toBeGreaterThanOrEqual(2);
     await rowOf(his, passed).locator(".ib-open").click();
     await expect(rowOf(his, passed).locator(".ib-mark")).toHaveCount(0, { timeout: 4000 });
-    await page.bringToFront();
     await expect(hers).toHaveCount(0, { timeout: 15_000 });
     await expect(rowOf(page, passed).locator(".ib-by")).toHaveText("Ottavio");
     await his.goto("about:blank");
