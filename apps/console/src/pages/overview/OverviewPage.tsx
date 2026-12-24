@@ -340,7 +340,7 @@ function Trend({ daily, f }: { daily: Overview["daily"]; f: Formats }) {
           {t("Conversations per day")}
         </CardTitle>
         {/* Under the name where they have no room side by side. */}
-        <CardAction className="@max-3xs/card-header:col-span-full @max-3xs/card-header:row-span-1 @max-3xs/card-header:row-start-auto @max-3xs/card-header:justify-self-start">
+        <CardAction className="row-span-1 @max-3xs/card-header:col-span-full @max-3xs/card-header:row-start-auto @max-3xs/card-header:justify-self-start">
           <Badge variant="neutral">{t("Last {0} days", daily.length)}</Badge>
         </CardAction>
         {total ? <TrendLegend series={series} className="@max-3xs/card-header:col-span-full" /> : null}
@@ -601,10 +601,10 @@ function ModelAliases() {
               cell: (m) => (
                 <span className="flex flex-wrap gap-1.5">
                   {m.deployments.map((d) => (
-                    <Badge key={d.id} variant={d.available ? "success" : "neutral"} title={d.available ? t("available") : t("not configured")}>
+                    <Badge wrap key={d.id} variant={d.available ? "success" : "neutral"} title={d.available ? t("available") : undefined}>
                       {name(d)}
                       {d.vision ? t(" · sees images") : ""}
-                      <span className="sr-only">{d.available ? `, ${t("available")}` : `, ${t("not configured")}`}</span>
+                      {d.available ? <span className="sr-only">{`, ${t("available")}`}</span> : ` · ${t("not configured")}`}
                     </Badge>
                   ))}
                 </span>
