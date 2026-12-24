@@ -572,7 +572,9 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
    One set of rules for every page, list and window: one frame around a text, never two. */
 @media (max-width:760px){
   /* The bar above names the menu, and the title says the page: its group above it was a third line before the first word. */
-  .page-head{min-height:0;padding-block:0;row-gap:var(--space-1);margin-bottom:var(--space-3)}
+  .page-head{min-height:0;padding-block:0;row-gap:var(--space-2)}
+  /* What comes under the title starts at one place, a control of the head on a second line or the page itself, Inbox too. */
+  .page-head,.ib-page>.page-head{margin-bottom:var(--space-2)}
   /* As tall with a finger's button on the title's line as without one: every page's title at one place. */
   .page-head>div:first-child{display:flex;flex-direction:column;justify-content:center;min-height:44px}
   main{padding-top:var(--main-pad-top)}
@@ -595,6 +597,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .page[data-route^="#/overview"] .figures>.grid>.kpi{grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-4);row-gap:2px;padding-block:var(--space-3)}
   .page[data-route^="#/overview"] .figures>.grid>.kpi>*{grid-column:1}
   .page[data-route^="#/overview"] .figures>.grid>.kpi>.v{grid-column:2;grid-row:1/span 3;align-self:center;margin:0;font-size:var(--text-2xl)}
+  /* Nothing to compare with: beside two lines, or an empty third would leave its gap under them. */
+  .page[data-route^="#/overview"] .figures>.grid>.kpi:not(:has(>:nth-child(4)))>.v{grid-row-end:span 2}
   .page[data-route^="#/overview"] .steps>li>a::after{content:"";position:absolute;inset:0}
   /* A page's way back is as tall as a finger: its own room above and below its words counts in the step to what is around. */
   .rp-back{margin-block:calc(-1*var(--space-3)) var(--space-1)}

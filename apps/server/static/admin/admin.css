@@ -195,7 +195,7 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
    row however long the name is (1.0.56). Their steps are in rem, so a larger text size counts as a narrower page and
    no word is cut and a number of millions stays in its tile: the five at the top from 11rem each beside their icons, those of «Health and forecast», which
    are explained in sentences, from 15rem. The rows are even, as above: 3 + 2, 3 + 3, 4 + 3. */
-.figures{container:figures/inline-size;margin-bottom:var(--space-5)}
+.figures{container:figures/inline-size;margin-bottom:var(--space-4)}
 .figures>.grid{display:grid;grid-template-columns:minmax(0,1fr);margin:0}
 /* One to a row there is nothing to level: a tile has the lines it says, with no room for one it lacks. */
 .figures>.grid>.kpi{container-type:normal;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0;overflow:visible}
