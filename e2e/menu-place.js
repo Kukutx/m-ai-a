@@ -3,7 +3,7 @@
 import { expect } from "./helpers.js";
 
 /** Where the parts are, in each console. */
-export const CLASSIC = { side: ".side", edge: ".side-edge", fold: ".side .side-fold", column: ".side-col", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", menu: ".side .account-menu", role: ".side .who .role", words: [".side .nav .nav-item>span:not(.nav-count)", ".side .brand-text", ".side .who-text"], lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
+export const CLASSIC = { side: ".side", edge: ".side-edge", fold: ".side .side-fold", column: ".side-col", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", menu: ".side .account-menu", role: ".side .who .role", words: [".side .nav .nav-item>span:not(.nav-count)", ".side .brand-text", ".side .who-text"], lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main", low: [1280, 720] };
 export const APP = {
   side: '[data-slot="sidebar-container"]',
   edge: '[data-slot="sidebar-edge"]',
@@ -21,6 +21,8 @@ export const APP = {
   lang: "m-ai-a-console-lang",
   box: ".cf-box",
   main: "main",
+  // A window the menu of one who signed in with the key is taller than, by another height open than folded.
+  low: [1526, 790],
 };
 
 /** Makes the page, and those opened after it, 2400 px longer, so it scrolls at every window size. */
@@ -182,6 +184,9 @@ export async function expectCardGoesStraight(page, { card, fold, edge }, { speed
       expect(Math.max(...at), said).toBeLessThanOrEqual(Math.max(first, last) + within);
       if (to === "rail" && i && !share) expect(last, said).toBeLessThanOrEqual(rail + 0.5);
     }
+    // Where the page ended the card is whole, though the page may have got longer.
+    const foot = await page.evaluate((card) => document.querySelector(card).getBoundingClientRect().bottom - innerHeight, card);
+    if (share === 1 || share === "near") expect(foot, `${label}${way}: the card under the window's bottom, px`).toBeLessThanOrEqual(0.5);
   }
 }
 
@@ -306,7 +311,7 @@ export async function expectNextPressWorks(page, where, entries, { touch = false
  */
 export async function expectOneStep(page, where, { as, times = Number(process.env.E2E_TIMES ?? 1) }) {
   if (as) await livelyPage(page, where, as);
-  for (const [width, height] of [[1526, 790], [1366, 768]]) {
+  for (const [width, height] of [where.low, [1366, 768]]) {
     await page.setViewportSize({ width, height });
     for (const share of [0, 0.5, 1]) {
       const ends = { false: [], true: [] };
@@ -359,7 +364,7 @@ export async function expectOneStep(page, where, { as, times = Number(process.en
  */
 export async function expectSamePlaceInAnyOrder(page, where) {
   await livelyPage(page, where, "longer");
-  await page.setViewportSize({ width: 1526, height: 790 });
+  await page.setViewportSize({ width: where.low[0], height: where.low[1] });
   const orders = [["nothing", "at once"]];
   for (const when of ["at once", "before the frame is laid out", "once it is drawn"]) for (const what of ["told", "longer", "shorter"]) orders.push([what, when]);
   for (const reducedMotion of ["reduce", "no-preference"]) {
@@ -560,11 +565,20 @@ export async function expectPlaceAfterTurningBack(page, where, { rounds = Number
  * pulled with a finger.
  */
 export async function expectStaysWhilePulled(page, where, { touch = false } = {}) {
+  // A window lower than the menu: there it can go up and down.
+  await page.setViewportSize({ width: 1280, height: 640 });
   await livelyPage(page, where, "longer");
   for (const to of [0, 0.5]) {
     await page.evaluate((share) => scrollTo({ top: share * (document.documentElement.scrollHeight - innerHeight), behavior: "instant" }), to);
     await page.waitForTimeout(200);
   }
+  // The page moved by a line, up and back, in each frame that has another width of the menu, once all is laid out: as the
+  // browser does it where the text over the window gets another line. (Where it does is up to the fonts.)
+  await page.evaluate((side) => {
+    let by = 24;
+    new ResizeObserver(() => scrollBy({ top: (by = -by), behavior: "instant" })).observe(document.querySelector(side));
+  }, where.side);
+  await page.waitForTimeout(100);
   const watch = () =>
     page.evaluate((side) => {
       const seen = (window.menuTops = []);
@@ -599,7 +613,7 @@ export async function expectStaysWhilePulled(page, where, { touch = false } = {}
       await page.locator(`${where.edge} [role=separator]`).focus();
       for (const key of ["ArrowLeft", "ArrowLeft", "Home", "End", "ArrowLeft"]) {
         await page.keyboard.press(key);
-        await page.waitForTimeout(120);
+        await page.waitForTimeout(200);
       }
     },
   };
@@ -610,7 +624,7 @@ export async function expectStaysWhilePulled(page, where, { touch = false } = {}
     const seen = await page.evaluate(() => window.menuTops.splice(0));
     await page.evaluate(() => (window.menuTops = null));
     const tops = seen.map(([top]) => top);
-    expect(new Set(seen.map(([, page]) => page)).size, `${how}: the browser moves the page`).toBeGreaterThan(1);
+    expect(new Set(seen.map(([, page]) => page)).size, `${how}: the page moves`).toBeGreaterThan(1);
     expect(Math.max(...tops) - Math.min(...tops), `${how}, the menu's top: ${[...new Set(tops.map((t) => Math.round(t * 10) / 10))].join(" ")}`).toBeLessThanOrEqual(0.6);
   }
 }

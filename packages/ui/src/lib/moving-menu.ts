@@ -161,8 +161,9 @@ export function moveWithPage(menu: HTMLElement): () => void {
   // The person moves the page on themselves: it goes where they take it.
   const leave = () => void (reached = null)
   for (const type of ["wheel", "touchstart", "pointerdown"]) window.addEventListener(type, leave, { passive: true, signal })
-  const goOn = () => document.documentElement.hasAttribute("data-pulling") || letGo()
-  for (const type of ["wheel", "touchmove"]) window.addEventListener(type, goOn, { passive: true, signal })
+  window.addEventListener("wheel", letGo, { passive: true, signal })
+  // (A finger that pulls the menu's edge does not move the page.)
+  window.addEventListener("touchmove", () => document.documentElement.hasAttribute("data-pulling") || letGo(), { passive: true, signal })
   window.addEventListener("keydown", ({ key }) => key === "Tab" || key === "Shift" || leave(), { signal })
   window.addEventListener(
     "resize",

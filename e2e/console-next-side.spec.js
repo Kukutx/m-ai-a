@@ -631,7 +631,6 @@ test.describe("with a finger", () => {
   });
 
   test("the menu stays where it is while its edge is pulled beside a long text", async ({ page, request }) => {
-    await page.setViewportSize({ width: 1280, height: 720 });
     await setFrame(request, false);
     await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
     await signIn(page);

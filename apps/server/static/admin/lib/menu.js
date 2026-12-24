@@ -161,7 +161,9 @@ export function mountMenu() {
   // The person moves the page on themselves: it goes where they take it.
   const leave = () => void (reached = null);
   for (const type of ["wheel", "touchstart", "pointerdown"]) on(window, type, leave);
-  for (const type of ["wheel", "touchmove"]) on(window, type, () => document.documentElement.hasAttribute("data-pulling") || letGo());
+  on(window, "wheel", letGo);
+  // (A finger that pulls the menu's edge does not move the page.)
+  on(window, "touchmove", () => document.documentElement.hasAttribute("data-pulling") || letGo());
   on(window, "keydown", ({ key }) => key === "Tab" || key === "Shift" || leave());
   on(window, "resize", () => (letGo(), measure()));
   on(menu, "scroll", measure);
