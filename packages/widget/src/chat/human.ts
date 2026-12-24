@@ -430,7 +430,8 @@ export class Human {
     }
     chat.append(fromMessage(m), undefined, true);
     if (m.role === "assistant") {
-      this.d.view.announce(m.author ? `${m.author.name}: ${plainText(m.content)}` : plainText(m.content));
+      // A person's first words come with the notice that they joined: both are heard.
+      this.d.view.announce(m.author ? `${m.author.name}: ${plainText(m.content)}` : plainText(m.content), !!m.author);
       chat.emitMessage({ conversationId: id, messageId: m.id, content: m.content, citations: m.citations, ...(m.author ? { author: m.author } : {}) });
       if (m.author) this.d.view.unread();
     }

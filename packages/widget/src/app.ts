@@ -215,8 +215,9 @@ class App {
   private set previous(id: string | null) {
     this.client.previous = id;
   }
-  /** The announcement about to be read out (announce). */
+  /** The announcement about to be read out (announce), and its words. */
   private announcing = 0;
+  private saying: (string | Node)[] = [];
   /** Other tabs of this browser: whether one has a conversation open on screen (resumeGate, 1.0.50). */
   private tabs: TabProbe | null = null;
   /** Each open's question to the other tabs; a close or a later open makes an earlier one's answer moot. */
@@ -463,7 +464,7 @@ class App {
       restore: (text) => this.composer.restore(text),
       sendDraft: () => this.composer.sendDraft(),
       putBack: (text) => this.composer.putBack(text),
-      announce: (text) => this.announce(text),
+      announce: (text, after) => this.announce(text, after),
       banner: (text) => this.showBanner(text),
       syncHandoff: () => this.syncHandoff(),
       asks: (id) => this.tabs?.asks(id),
@@ -2393,6 +2394,7 @@ class App {
     }
     // The last answer read out stays in the live region's text: it goes too, also one about to be read out.
     clearTimeout(this.announcing);
+    this.saying = [];
     this.live.textContent = "";
     nav.view = "chat";
     this.chrome();
@@ -2569,10 +2571,16 @@ class App {
     this.keepCardGone();
   }
 
-  private announce(text: string | Part[]) {
+  /** In the place of what is about to be read out; `after`: after it. */
+  private announce(text: string | Part[], after?: boolean) {
+    const said = typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` }));
+    this.saying = after && this.saying.length ? [...this.saying, " ", ...said] : said;
     this.live.textContent = "";
     clearTimeout(this.announcing);
-    this.announcing = window.setTimeout(() => this.live.replaceChildren(...(typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` })))), 50);
+    this.announcing = window.setTimeout(() => {
+      this.live.replaceChildren(...this.saying);
+      this.saying = [];
+    }, 50);
   }
 }
 

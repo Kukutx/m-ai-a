@@ -59,6 +59,8 @@ export const PANEL = /* css */ `
 .ga-title-text{min-width:0;display:flex;flex-direction:column;gap:1px}
 .ga-title h2{margin:0;font:inherit;font-weight:var(--ga-title-weight);font-size:var(--ga-fs-title);line-height:1.25;letter-spacing:normal;
   overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+/* A name in Latin letters too stands beside the icon. */
+.ga-panel[dir=rtl] .ga-title h2{text-align:right}
 /* With the AI notice off (theme.aiNotice, 1.0.56): the AI tag, in the header's own colour; a label, not a button. In the
    name's text and before it, so a long name, cut at its end, never cuts the tag. The name may then take a third line, but
    not in a panel short of room (.ga-short, viewport-fit.ts), where the conversation needs it more, and a long one is a step

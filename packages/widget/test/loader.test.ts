@@ -743,6 +743,37 @@ describe("loader, a page opened while the server does not answer (1.0.59)", () =
     }
   });
 
+  it("what the page asked for while the chat could not load is not done later: the button that comes opens the chat when pressed, once", async () => {
+    away(1);
+    delete g.__mAiAMount;
+    const append = document.head.appendChild.bind(document.head);
+    let files = 0;
+    const missing = vi.spyOn(document.head, "appendChild").mockImplementation(<T extends Node>(n: T): T => {
+      if (!(n instanceof HTMLScriptElement && n.src.endsWith("assistant.test.js"))) return append(n);
+      files++;
+      queueMicrotask(() => n.onerror!(new Event("error")));
+      return n;
+    });
+    const events = said();
+    await load({ "data-widget-id": "wgt_1" });
+    api().open();
+    api().ask("Orari?");
+    await vi.waitFor(() => expect(events).toContain("load_failed"));
+    missing.mockRestore();
+    expect(files).toBeGreaterThan(0);
+    const calls: string[] = [];
+    window.__mAiAMount = () => ({ open: () => calls.push("open"), close() {}, toggle: () => calls.push("toggle"), ask: () => calls.push("ask"), setContext() {}, identify() {}, search: async () => [], showHelp() {}, destroy() {}, isOpen: () => false }) as unknown as AppHandle;
+    await waited();
+    expect(button().hidden).toBe(false);
+    // Pressed twice while the chat is on its way: it opens, and is not closed by the second press.
+    button().click();
+    button().click();
+    await settle();
+    expect(calls).toEqual(["open", "open"]);
+    button().click();
+    expect(calls.at(-1)).toBe("toggle");
+  });
+
   it("a chat inside the page comes whenever the settings do", async () => {
     document.body.innerHTML = '<div id="here"></div>';
     away(4);

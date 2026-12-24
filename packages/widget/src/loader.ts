@@ -277,7 +277,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
 
   /** Why the server refused this widget here (a site it does not allow, no such widget): like its button, nothing opens. */
   let refused: Error | null = null;
-  /** Refused: nothing queued runs, and callers waiting for a result are told why none comes. */
+  /** Refused, or the chat UI could not load: nothing queued runs, then or later, and callers waiting for a result are told. */
   const drop = (err: Error) => {
     pending = [];
     const waiting = failed;
@@ -322,9 +322,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       })
       .catch((err: Error) => {
         loading = null;
-        const waiting = failed;
-        failed = [];
-        waiting.forEach((fn) => fn(err));
+        drop(err);
         emit("error", { code: "load_failed", message: err.message });
       });
     return loading;
@@ -353,7 +351,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
     version: __VERSION__,
     open: () => withApp((a) => a.open()),
     close: () => app?.close(),
-    toggle: () => withApp((a) => a.toggle()),
+    // Pressed twice before the chat is there: it opens, not opens and closes.
+    toggle: () => (app ? withApp((a) => a.toggle()) : api.open()),
     ask: (q) => withApp((a) => a.ask(q)),
     search: (q, opts) =>
       new Promise((resolve, reject) => {

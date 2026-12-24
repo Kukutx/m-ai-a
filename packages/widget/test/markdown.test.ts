@@ -627,6 +627,9 @@ describe("an answer still being written (1.0.59)", () => {
     ["numbers", "Passi:\n1. Uno\n2. Due\n10. Dieci"],
     // A table right under its sentence, with short dashes.
     ["a table under a sentence", "**Orari**:\n\n| Giorno | Ore |\n| :-: | --- |\n| Lunedì | - |\n| 3. | *9* |"],
+    // Numbers with a sign, and an apostrophe.
+    ["a bold that begins with a sign", "- Telefono: **+39 035 123 456**\n- Sconto **-10%**, *-5%* il lunedì, *+2 \u20ac* la sera, negli **\u201980**."],
+    ["a star before a sign", "Sono 5 *-3 gradi, poi *+ o *- a scelta, **bene**."],
     ["a link with a title", 'Vai [alla pagina](https://e.example/a "Il titolo") e [paga](https://e.example/b).'],
   ])("draws no letter otherwise than when it is done: %s", (_name, md) => {
     const done = letters(md);
@@ -656,6 +659,8 @@ describe("an answer still being written (1.0.59)", () => {
     // The number of a list that goes on is its sign alone.
     expect(begun("1. Uno\n2.", true)).toBe("1. Uno");
     expect(begun("Vedi ![foto](https://e.exam", true)).toBe("Vedi foto");
+    // Signs only just begun, also after an apostrophe or a quotation mark; and one begun before a number's sign.
+    for (const [md, kept] of [["Serve **", "Serve"], ["L'ora dell'**", "L'ora dell'"], ["Detto \u00ab*", "Detto \u00ab"], ["Telefono: **+39 035", "Telefono: **+39 035**"], ["Temperatura *-", "Temperatura *-"]]) expect(begun(md!, true).trimEnd()).toBe(kept);
   });
 
   it("draws a mark begun as it will be, and holds back what may still become something else", () => {

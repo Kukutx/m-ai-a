@@ -1,7 +1,7 @@
 ### Changed
 
 - **An answer looks the same while it is written as when it is done.** A bold, an italic or a code begun is drawn as such from
-  its first word, and a table from its first row; a link half written and the sign of a list, a heading or a quote are held
+  its first word («**+39 035 123 456**» too), and a table from its first row; a link half written and the sign of a list, a heading or a quote are held
   back until it is known what they are. The `**` showed until the pair was closed. The text kept and copied is unchanged.
 - **More of an answer's Markdown is read as it is meant, also in the answers kept.** `***words***` is bold and italic, a bold may
   stand in an italic and an italic at a bold's end, a table may begin right under a line of text and have a single dash
@@ -10,7 +10,8 @@
   lines if needed, also with larger text; a person's icon in place of the widget's picture (which may be a mascot or the
   assistant's face); «Person from the team» under it where there is room. The person button, of no use then, leaves its
   room to the name. The header keeps one height before, during and after; a screen reader hears the whole sentence
-  («You're talking to …»), and the chat window keeps the assistant's name.
+  («You're talking to …»), and the chat window keeps the assistant's name. In an Arabic chat a name in Latin letters stands
+  beside the icon too.
 
 ### Fixes
 
@@ -24,6 +25,10 @@
 - **The conversation no longer drops and comes back when a person joins or the office closes the request**, and the round
   button «latest messages» no longer flashes over their greeting or over what the visitor just sent. The line that goes, the
   notice, the greeting and the header change in one frame. Whoever reads further up is not moved.
+- **What a page asked for while the chat could not load is not done later.** `MAiA.open()` or a press that failed stayed in
+  the queue: once the server was back, resting on the button opened the chat, and pressing it opened and closed it. The page
+  is told by `error`, as before, and the next press opens the chat; two impatient presses open it too.
+- **A screen reader hears who joined and then their greeting**; when both came together it read the greeting alone.
 - **An answer's stream cut again and again by a proxy is opened again after a pause**, longer each time, not in a loop.
 - **The open menu no longer covers the last line of a long title**, and «Descrivere la richiesta…» fits its box on a phone
   with larger text.

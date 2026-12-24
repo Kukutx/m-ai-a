@@ -426,9 +426,11 @@ function closed(text: string, stopped: boolean, before: string): string {
     while (seen[p + n] === "*") n++;
     const was = seen[p - 1] ?? " ";
     const next = seen[p + n];
-    if (!next) {
+    // "*-10%*", an italic that begins with a number's sign; not "*-" alone, nor a list's "-" or "+".
+    const signed = n < 2 && /\s/.test(was) && /^[+-]\d?$/.test(seen.slice(p + 1, p + 3));
+    if (!next || (signed && !stopped && !seen[p + 2])) {
       // The last thing written: the start or a part of a sign, or a star after a word.
-      if (!stopped || open || /\s/.test(was)) text = text.slice(0, p);
+      if (!stopped || open || /[\s'\u2019\u00ab"]/.test(was)) text = text.slice(0, p);
       break;
     }
     italic.lastIndex = p;
@@ -442,9 +444,11 @@ function closed(text: string, stopped: boolean, before: string): string {
       // Words after it, and before it no letter of ours, number or price, nor "5 *3".
       n > 3 ||
       (n < 2 && open.length % 2) ||
-      /[\s.,;:!?%)\]}\u00bb\u201d\u2019/|=+<>-]/.test(next) ||
+      /[\s.,;:!?%)\]}\u00bb\u201d/|=>]/.test(next) ||
+      // A bold may begin with these ("**+39 035 123 456**").
+      (n < 2 && !(signed && seen[p + 2]) && /[\u2019+<-]/.test(next)) ||
       /[\w\u00c0-\u024f\u20ac$\u00a3%)\]]/.test(was) ||
-      (n < 2 && /\d \*\d/.test(seen.slice(Math.max(0, p - 2), p + 2))) ||
+      (n < 2 && /\d \*[+-]?\d/.test(seen.slice(Math.max(0, p - 2), p + 3))) ||
       // The line of a note, whose stars were after a word before.
       (!seen.slice(0, p).trim() && before.split("\n").some((l) => new RegExp(`[^\\s*]\\*{${n}}(?![\\w*])`).test(l.replace(CLOSED, ""))))
     )
