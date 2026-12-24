@@ -764,6 +764,21 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     await drop(two);
   });
 
+  it("asks about a list found empty with the number of its documents, without those of a folder left out, which go anyway", async () => {
+    site.pages = { "/a": page("Avvisi", "Avvisi vecchi."), "/b": page("Bandi", "Bandi aperti."), "/n/1": page("Notizia 1", "La prima notizia.") };
+    site.sitemap = ["/a", "/b", "/n/1"];
+    const id = await create("Mappa", "sitemap", "/sm.xml");
+    await leaveOut(id, { folder: "/n/" });
+    site.sitemap = [];
+    const asked = await sync(id);
+    expect(asked).toMatchObject({ status: "failed", documentCount: 3, shorterList: { items: 0, toRemove: 2, titles: ["Avvisi", "Bandi"] } });
+    // The yes is to that number.
+    await admin("POST", `/sources/${id}/sync`, { acceptShorterList: { id: asked.shorterList.id } }, 202);
+    await runJobs();
+    expect(await state(id)).toEqual({});
+    await drop(id);
+  });
+
   it("holds when a page is left out while a sync reads it, and a folder put back meanwhile is not lost", async () => {
     site.pages = { "/a": page("Avvisi", "Avvisi vecchi."), "/n/1": page("Notizia 1", "La prima notizia."), "/n/2": page("Notizia 2", "La seconda notizia."), "/b": page("Bandi", "Bandi aperti.") };
     site.sitemap = ["/a", "/b", "/n/1", "/n/2"];
