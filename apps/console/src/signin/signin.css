@@ -218,8 +218,11 @@ html:has(.signin-page) body[data-scroll-locked] {
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
-.signin-page :is(p, [data-slot="field-error"], [data-slot="alert"]) {
+.signin-page :is(p, [data-slot="field-error"]) {
   text-wrap: pretty;
+}
+.signin-page [data-slot="alert"] {
+  text-wrap: balance;
 }
 .signin-sub {
   font-size: 0.9375rem;

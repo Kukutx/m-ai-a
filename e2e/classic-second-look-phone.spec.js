@@ -292,10 +292,10 @@ test("a tap on the page closes the new version's panel, or a menu, and the focus
   }
 });
 
-for (const width of [360, 390])
+for (const width of [360, 390, 1526])
   test(`at ${width} px no line ends on one word alone: the formats of «Esporta», and the line of whoever signs in at the wrong console, with «Accedi» in sight`, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
-    await larger(page);
+    if (width < 900) await larger(page);
     await page.route(/\/auth\/methods/, async (route) => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...(await response.json()), keyFirst: false, password: { enabled: true, forgotPassword: true } } });
