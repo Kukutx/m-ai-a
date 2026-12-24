@@ -23,7 +23,7 @@ export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { 
   const [changed, setChanged] = React.useState(false);
   const [error, setError] = React.useState<unknown>(null);
   const [sending, setSending] = React.useState(false);
-  const cancel = React.useRef<HTMLButtonElement>(null);
+  const title = React.useRef<HTMLHeadingElement>(null);
   const num = (n: number) => n.toLocaleString(lang);
 
   /** Every page may have shown one of them: its lists, counts and checks are read again. */
@@ -44,7 +44,7 @@ export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { 
         if (!now?.remove.length) return finish();
         setShown(now);
         setChanged(true);
-        cancel.current?.focus();
+        title.current?.focus({ preventScroll: true });
       } catch (again) {
         setError(again);
       }
@@ -67,20 +67,21 @@ export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { 
     <Dialog open onOpenChange={(o) => o || sending || onClose()}>
       <DialogContent
         onCloseAutoFocus={onCloseAutoFocus}
-        // Focus lands on Cancel: Enter does not delete.
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          cancel.current?.focus();
-        }}
+        // On the title, not on a button of the pinned footer, which would scroll a long list past its beginning; Enter
+        // deletes nothing.
+        opensOn="title"
         className="sm:max-w-lg"
       >
         <DialogHeader>
-          <DialogTitle>{t("Delete the examples?")}</DialogTitle>
+          <DialogTitle ref={title} tabIndex={-1}>
+            {t("Delete the examples?")}
+          </DialogTitle>
           <DialogDescription>{t("What you changed is yours and stays. This cannot be undone.")}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 text-sm">
           {changed ? (
-            <p ref={intoView} role="status" className="font-medium">
+            // Each new list is read from its beginning.
+            <p key={shown.revision} ref={intoView} role="status" className="font-medium">
               {t("Something changed meanwhile, so nothing was deleted. This is the list now.")}
             </p>
           ) : null}
@@ -114,7 +115,7 @@ export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { 
           ) : null}
         </div>
         <DialogFooter>
-          <Button ref={cancel} variant="outline" disabled={sending} onClick={onClose}>
+          <Button variant="outline" disabled={sending} onClick={onClose}>
             {t("Cancel")}
           </Button>
           <Button variant="destructive" disabled={sending} onClick={() => void remove()}>

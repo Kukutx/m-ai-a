@@ -147,12 +147,21 @@ test("the example sites added later are examples too; a list that changed under 
   await page.getByRole("button", { name: "Elimina gli esempi" }).click();
   const dialog = page.getByRole("dialog", { name: "Eliminare gli esempi?" });
   await expect(dialog.getByText("Widget (15)")).toBeVisible();
+  // Longer than the window, it opens at its beginning, and again when the list is another one.
+  const title = dialog.getByRole("heading", { name: "Eliminare gli esempi?" });
+  const read = () => dialog.evaluate((el) => ({ longer: el.scrollHeight > el.clientHeight, from: el.scrollTop }));
+  await expect.poll(read).toEqual({ longer: true, from: 0 });
+  await expect(title).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Annulla" })).toBeInViewport({ ratio: 1 });
+  await dialog.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   // Somebody makes one of them theirs while the question is open.
   const widgets = await call(request, "GET", "/widgets");
   await call(request, "PATCH", `/widgets/${widgets[3].id}`, { name: "Il nostro sito" });
   await dialog.getByRole("button", { name: "Elimina gli esempi" }).click();
   await expect(dialog.getByText("Nel frattempo qualcosa è cambiato, quindi non è stato eliminato nulla. Ecco l'elenco aggiornato.")).toBeVisible();
   await expect(dialog.getByText("Widget (14)")).toBeVisible();
+  await expect(title).toBeFocused();
+  await expect.poll(read).toEqual({ longer: true, from: 0 });
   expect(await call(request, "GET", "/widgets")).toHaveLength(15);
   await dialog.getByRole("button", { name: "Annulla" }).click();
   await expect(dialog).toBeHidden();

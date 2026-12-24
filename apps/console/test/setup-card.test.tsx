@@ -55,7 +55,10 @@ beforeEach(() => {
   api.mockReset();
   may.not = [];
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function show() {
   const root = createRootRoute({ component: () => <><SetupCard /><Outlet /></> });
@@ -154,8 +157,8 @@ describe("deleting the examples", () => {
     for (const text of ["Widgets (1)", "Demo widget", "Assistants (1)", "Demo assistant", "Knowledge sources (1)", "Getting started (demo)", "The 2 trial conversations on them go too.", "Shown site: a check before going live is confirmed on it", "Its assistant: something that stays uses it"])
       expect(within(dialog).getByText(text), text).toBeTruthy();
     expect(within(dialog).queryByText(/Test sets/)).toBeNull();
-    // Enter does not delete: the focus is on Cancel.
-    expect(document.activeElement?.textContent).toBe("Cancel");
+    // Enter does not delete: the focus is on the title.
+    expect(document.activeElement?.textContent).toBe("Delete the examples?");
     server.now.setup = state([]);
     go();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -174,9 +177,10 @@ describe("deleting the examples", () => {
 
   it("shows the list again when it changed meanwhile, and deletes only the one shown last", async () => {
     const server = serve(state([], { examples: examples() }), (revision) => {
-      if (revision !== "r2") throw changed();
+      if (revision !== "r3") throw changed();
       return { removed: [] };
     });
+    const intoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     show();
     const { dialog, go } = await ask();
     server.now.setup = state([], { examples: examples({ revision: "r2", remove: examples().remove.slice(0, 1) }) });
@@ -184,9 +188,17 @@ describe("deleting the examples", () => {
     expect(await within(dialog).findByText("Something changed meanwhile, so nothing was deleted. This is the list now.")).toBeTruthy();
     expect(within(dialog).queryByText("Demo widget")).toBeNull();
     expect(server.sent).toEqual(["DELETE /v1/admin/examples?revision=r1"]);
+    expect(document.activeElement?.textContent).toBe("Delete the examples?");
+    expect(intoView).toHaveBeenCalledTimes(1);
+    // Another list again: read from its beginning too.
+    server.now.setup = state([], { examples: examples({ revision: "r3", remove: examples().remove.slice(1, 2) }) });
+    go();
+    expect(await within(dialog).findByText("Demo assistant")).toBeTruthy();
+    expect(intoView).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Delete the examples" }).hasAttribute("disabled")).toBe(false));
     go();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(server.sent).toEqual(["DELETE /v1/admin/examples?revision=r1", "DELETE /v1/admin/examples?revision=r2"]);
+    expect(server.sent).toEqual(["r1", "r2", "r3"].map((r) => `DELETE /v1/admin/examples?revision=${r}`));
   });
 
   it("closes when nothing of the list is left to delete, and says any other refusal", async () => {
