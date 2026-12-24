@@ -92,7 +92,7 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
 
   return (
     <Dialog open onOpenChange={(o) => o || upload.isPending || finish()}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className={cn("sm:max-w-2xl", over && "outline-(length:--focus-width) outline-ring outline-dashed")}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             <LongText>{t("Upload to {0}", s.name)}</LongText>
@@ -126,7 +126,8 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
               />
             )}
           </FormField>
-          <div className="flex flex-col gap-2">
+          {/* The frame while files are over the page: an outline, so nothing moves. */}
+          <div className={cn("flex flex-col gap-2 rounded-lg", over && "outline-(length:--focus-width) outline-offset-4 outline-ring outline-dashed")}>
             {/* Not where nothing can be dragged (a phone). */}
             <p className={cn("hidden text-sm hovers:block", over ? "font-medium text-primary" : "text-muted-foreground")}>{over ? t("Drop the files here") : t("You can also drag the files here, or paste them.")}</p>
             {refused ? <p className="text-sm wrap-anywhere text-destructive">{refused}</p> : null}
