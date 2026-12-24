@@ -99,11 +99,12 @@ for (const timezoneId of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
     test("gets the conversations as a spreadsheet named after their own day", async ({ page }) => {
       await signIn(page);
       await page.locator('.nav [data-view="conversations"]').click();
+      await page.getByRole("button", { name: "Export", exact: true }).click();
       const day = () => new Intl.DateTimeFormat("en-CA", { timeZone: timezoneId, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
       const before = day();
       const [file] = await Promise.all([
         page.waitForEvent("download"),
-        page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "CSV" }).click(),
+        page.getByRole("menuitem", { name: "CSV" }).click(),
       ]);
       expect([before, day()].map((d) => `conversations-${d}.csv`)).toContain(file.suggestedFilename());
     });
