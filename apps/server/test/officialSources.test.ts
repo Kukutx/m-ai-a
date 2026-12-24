@@ -1335,13 +1335,13 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect(searchesCounted("failed")).toBe(failed + 1);
   });
 
-  it("gives both passages of a page that start alike (one long lead-in carried to two lists)", async () => {
+  it("gives both passages of a page that start alike (one long lead-in carried to two lists, in two sections of the same name)", async () => {
     const url = "https://www.interno.gov.it/contributo-lavoratori";
     const text = "Il quartiere ospita ogni settimana mostre fotografiche e concerti di musica da camera nella sala grande. ";
     const pad = (n: number) => Array.from({ length: n }, (_, i) => `<h2>Notizie ${i}</h2><p>${text.repeat(9)}</p>`).join("");
     const lead = `${"Per le persone che lavorano all'estero con un contratto a tempo determinato o indeterminato, oppure che hanno lavorato all'estero negli ultimi cinque anni, la domanda del contributo ".slice(0, 177)}deve essere presentata:`;
-    const section = (h: string, item: string) => `<h2>${h}</h2><p>${text.repeat(8)}</p><p>${lead}</p><ul><li>${item} per il rinnovo del contributo per le famiglie;</li><li>con identità digitale.</li></ul>`;
-    const html = `<html><head><title>Contributo</title></head><body>${pad(2)}${section("Residenti", "dal portale")}${section("Non residenti", "allo sportello")}${pad(2)}</body></html>`;
+    const section = (item: string) => `<h2>Domanda</h2><p>${text.repeat(8)}</p><p>${lead}</p><ul><li>${item} per il rinnovo del contributo per le famiglie;</li><li>con identità digitale.</li></ul>`;
+    const html = `<html><head><title>Contributo</title></head><body>${pad(2)}${section("dal portale")}${section("allo sportello")}${pad(2)}</body></html>`;
     const searcher = new OfficialModel();
     searcher.results = [{ url, title: "Contributo" }];
     const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
@@ -1357,7 +1357,9 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     );
     await search("rinnovo del contributo per le famiglie identità digitale");
     const carried = sources.filter((s) => s.content.startsWith(`${lead}\n- `));
-    expect(carried.map((s) => s.heading?.split(" › ").at(-1))).toEqual(expect.arrayContaining(["Residenti", "Non residenti"]));
+    // Under one heading, with the same 200 characters first: only their whole text tells them apart.
+    expect(carried.map((s) => s.heading?.split(" › ").at(-1))).toEqual(["Domanda", "Domanda"]);
+    expect(lead).toHaveLength(200);
     expect(carried.map((s) => s.content.slice(lead.length + 1, lead.length + 16)).sort()).toEqual(["- allo sportell", "- dal portale p"]);
     // The same passages again are not given twice.
     const again = await search("rinnovo del contributo per le famiglie identità digitale");
