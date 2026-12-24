@@ -480,11 +480,12 @@ describe.skipIf(!DB)("a call whose arguments cannot be checked in time (postgres
             req("POST", "/v1/admin/actions", adminKey, { name: `nested_${i}`, title: "Nested", description: "Nested.", method: "GET", url: "https://api.example.com/x", parameters }, 400),
             req("PATCH", `/v1/admin/actions/${actionId}`, adminKey, { parameters }, 400),
             req("POST", `/v1/admin/actions/${actionId}/test`, adminKey, { arguments: { code: LONG } }, 200),
+            req("POST", `/v1/admin/actions/${actionId}/test`, adminKey, { arguments: { code: LONG } }, 200),
           ]);
         }),
       ),
     );
-    // Half a second each, six in all.
+    // Half a second each, eight in all.
     expect(longest).toBeLessThan(1500);
   });
 
