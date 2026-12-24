@@ -162,7 +162,10 @@ describe("channel text", () => {
 
   it("reads a whole message asking for nothing more as a stop, in any language, and nothing else", () => {
     for (const w of ["STOP", "stop.", " Stop! ", "退订", "Stopp"]) expect(isStopWord(w), w).toBe(true);
-    for (const w of ["stop the noise", "please stop", "", null, "bus stop times?"]) expect(isStopWord(w), String(w)).toBe(false);
+    // As people copy it from «write "STOP"», on another keyboard, or with a sign after it.
+    for (const w of ["«STOP»", "\"Stop\"", "*STOP*", "/stop", "ＳＴＯＰ", "S\u200bTOP", "STOP 🛑", "STOP ❤️", "⚠️ stop ⚠️", "Stop ‼️", "👍🏽 stop", "arre\u0302t", "«退订»"]) expect(isStopWord(w), w).toBe(true);
+    for (const w of ["«esporta»", "Esporta  i miei\ndati.", "/export"]) expect(isExportWord(w), w).toBe(true);
+    for (const w of ["stop the noise", "please stop", "", null, "bus stop times?", "stop 1️⃣", "stop𠀋"]) expect(isStopWord(w), String(w)).toBe(false);
   });
 
   it("a long message is compared with the words of a request quickly", () => {

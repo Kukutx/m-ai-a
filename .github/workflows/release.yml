@@ -40,6 +40,11 @@ jobs:
           if [ "$GITHUB_REF_TYPE" != tag ] && [ "$GITHUB_REF_NAME" != main ]; then
             echo "::error::Run the release on main."; exit 1
           fi
+          # A tag anywhere can start this run: what is published comes from main, with its checks and reviews.
+          place=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          if [ "$place" != identical ] && [ "$place" != behind ]; then
+            echo "::error::$GITHUB_SHA is not on main ($place)."; exit 1
+          fi
           react=$(node -p "require('./packages/react/package.json').version")
           if [ "$react" != "$VERSION" ]; then
             echo "::error::packages/react is $react, not $VERSION: raise every version (see CONTRIBUTING.md)."; exit 1

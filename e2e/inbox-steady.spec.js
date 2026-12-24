@@ -552,6 +552,23 @@ test("choosing a view, a channel or an office keeps the focus on it, or on the b
   await expect(shown.locator(".ib-search")).toBeFocused();
 });
 
+test("a search on a list that takes six seconds to read keeps the cursor, and what is typed after goes on", async ({ page }) => {
+  test.setTimeout(90_000);
+  await signInAs(page, "agent", { lang: "it" });
+  for (const [i, title] of ["Carta d'identità", "Carta geografica", "Residenza"].entries()) await add(title, 60 - i, { widget: i % 2 });
+  await page.setViewportSize(LAPTOP);
+  const shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
+  await late(page, /\/v1\/admin\/conversations\?/, 6000);
+  await shown.locator(".ib-search").click();
+  await page.keyboard.type("carta");
+  await expect(shown.locator(".ib-item")).toHaveCount(2, { timeout: 20_000 });
+  await expect(shown.locator(".ib-search")).toBeFocused();
+  await page.keyboard.type(" geo");
+  await expect(shown.locator(".ib-search")).toHaveValue("carta geo");
+  await expect(shown.locator(".ib-item .ib-title")).toHaveText(["Carta geografica"], { timeout: 20_000 });
+  await expect(shown.locator(".ib-search")).toBeFocused();
+});
+
 /** The hours closed until `opensAt`; alerts not asked yet: the two lines an operator finds over the list. */
 async function withNotices(page, opensAt = new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString()) {
   await page.addInitScript(() => Object.defineProperty(Notification, "permission", { configurable: true, get: () => "default" }));

@@ -359,6 +359,8 @@ test("an assistant's name that half a row would cut: Assistant and Language one 
   await toSuggested.click();
   const suggested = page.getByRole("dialog", { name: "Add to suggested questions" });
   await suggested.getByRole("combobox", { name: "Assistant", exact: true }).selectOption({ label: "One-stop desk" });
+  // The window grows a little as it opens: two fields read one after the other would differ.
+  await suggested.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const [a, l] = await Promise.all([suggested.getByRole("combobox", { name: "Assistant", exact: true }).boundingBox(), suggested.getByRole("combobox", { name: "Language", exact: true }).boundingBox()]);
   expect(l.y).toBeGreaterThan(a.y + a.height);
   expect(Math.abs(a.width - l.width)).toBeLessThanOrEqual(1);

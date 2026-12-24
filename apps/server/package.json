@@ -22,7 +22,7 @@
     "@anthropic-ai/sdk": "^1.18.0",
     "@m-ai-a/protocol": "workspace:*",
     "@m-ai-a/tokens": "workspace:*",
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.13",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/context-async-hooks": "3.1.2",
     "@opentelemetry/core": "3.1.2",
