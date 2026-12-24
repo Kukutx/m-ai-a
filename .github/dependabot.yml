@@ -41,3 +41,7 @@ updates:
       compose-minor-and-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # The compose files' default is the database of the installs made before 1.0.60: it stays. The image of new installs
+      # (.env.example, install.sh and CI's matrix, the same in all three) is updated by hand.
+      - dependency-name: "pgvector/pgvector"

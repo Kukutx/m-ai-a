@@ -3,6 +3,7 @@
  * model time limits for local servers, client addresses for per-IP limits, the TRUST_PROXY
  * warning, recency questions, evaluation time limits and the database of the compose files.
  */
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -300,6 +301,43 @@ describe("compose files", () => {
     expect(db).toContain("image: ${POSTGRES_IMAGE:-");
     // Docker's default is 64 MB: a parallel build takes about maintenance_work_mem (64 MB by default) and more.
     expect(db).toMatch(/^ {4}shm_size: 256mb$/m);
+    // An install without POSTGRES_IMAGE in its .env has a PostgreSQL 16 database: another major version would not start on it.
+    expect(db).toMatch(/image: \$\{POSTGRES_IMAGE:-pgvector\/pgvector:[\d.]+-pg16-/);
+    // From PostgreSQL 18 on the image keeps its data elsewhere, outside the volume, unless told.
+    expect(db).toContain("      PGDATA: /var/lib/postgresql/data\n");
+    expect(db).toContain("      - db-data:/var/lib/postgresql/data\n");
+  });
+
+  const repo = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8");
+  const NEW_IMAGE = /^POSTGRES_IMAGE=(.*)$/m.exec(repo(".env.example"))?.[1];
+  const hasBash = spawnSync("bash", ["-c", "exit 0"]).status === 0;
+
+  it.skipIf(!hasBash)("install.sh gives a new install the newer PostgreSQL, and never an existing one", () => {
+    expect(NEW_IMAGE).toMatch(/^pgvector\/pgvector:[\d.]+-pg\d+-[a-z]+$/);
+    const line = repo("deploy/single-server/install.sh").split("\n").find((l) => l.includes("POSTGRES_IMAGE") && l.startsWith("if "));
+    expect(line).toBeTruthy();
+    /** .env after that line, where the volumes in `volumes` exist. */
+    const after = (env: string, volumes: string[]) => {
+      const dir = mkdtempSync(join(tmpdir(), "ga-pg-"));
+      writeFileSync(join(dir, ".env"), env);
+      const helpers = 'set -euo pipefail; docker() { case " $VOLUMES " in *" $3 "*) return 0 ;; esac; return 1; }; project=m-ai-a\naddenv() { printf "%s=%s\\n" "$1" "$2" >> .env; }\nsetenv() { grep -q "^$1=" .env 2>/dev/null || addenv "$1" "$2"; }\n';
+      const r = spawnSync("bash", ["-c", `cd "$1"; ${helpers}${line}`, "sh", dir.replace(/\\/g, "/")], { encoding: "utf8", env: { ...process.env, VOLUMES: volumes.join(" ") } });
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      return readFileSync(join(dir, ".env"), "utf8");
+    };
+    expect(after("A=1\n", [])).toBe(`A=1\nPOSTGRES_IMAGE=${NEW_IMAGE}\n`);
+    // Chosen by hand before the first run.
+    expect(after("POSTGRES_IMAGE=x/y:1\n", [])).toBe("POSTGRES_IMAGE=x/y:1\n");
+    // Its database is there, although .env was lost.
+    expect(after("A=1\n", ["m-ai-a_db-data"])).toBe("A=1\n");
+    // Installed before, and the volume cannot be seen (Docker stopped, or a database elsewhere).
+    expect(after("POSTGRES_PASSWORD=p\n", [])).toBe("POSTGRES_PASSWORD=p\n");
+  });
+
+  it("the server's tests run on both database images: the compose files' and a new install's", () => {
+    const ci = repo(".github/workflows/ci.yml");
+    const pinned = /image: \$\{POSTGRES_IMAGE:-(.*)\}/.exec(repo("docker-compose.yml"))?.[1];
+    for (const image of [pinned, NEW_IMAGE]) expect(ci).toContain(`            db: ${image}\n`);
   });
 });
 

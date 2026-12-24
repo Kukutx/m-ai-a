@@ -2,14 +2,17 @@
 # Installed and started by install.sh; settings live in .env next to this file.
 services:
   db:
-    # Pinned: a moving tag can change pgvector and the OS under an existing database.
-    # Set POSTGRES_IMAGE in .env to change it (docs/operations.md#the-database-image).
+    # Pinned: a moving tag can change pgvector and the OS under an existing database. Installs since 1.0.60 name theirs
+    # in .env (POSTGRES_IMAGE); this default is for older ones, whose data only PostgreSQL 16 reads: never another major
+    # version here (docs/operations.md#the-database-image).
     image: ${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg16-bookworm}
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       # In .env (install.sh writes m_ai_a). Installs before 1.0.45 have embed_assistant: the default until 1.0.48.
       POSTGRES_DB: ${POSTGRES_DB:-embed_assistant}  # alias until 1.0.48
+      # Where the volume is, for every version (from PostgreSQL 18 on, the image's own default is elsewhere).
+      PGDATA: /var/lib/postgresql/data
     volumes:
       - db-data:/var/lib/postgresql/data
     # Shared memory (/dev/shm) for parallel work, such as building the vector index: Docker gives 64 MB, too

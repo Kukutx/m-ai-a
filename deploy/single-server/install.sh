@@ -121,6 +121,9 @@ touch .env && chmod 600 .env
 setenv COMPOSE_PROJECT_NAME "$(project_of "$DIR")"
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -1 | tr -d "\"' ")
 if docker volume inspect "${project}_db-data" >/dev/null 2>&1; then setenv POSTGRES_DB embed_assistant; else setenv POSTGRES_DB m_ai_a; fi  # alias until 1.0.48
+# A new install's database image. Only at the first run and with no database there (checked in both ways): an existing one
+# starts only on the major version of PostgreSQL it was made with, the compose file's default.
+if ! grep -q '^POSTGRES_PASSWORD=' .env && ! docker volume inspect "${project}_db-data" >/dev/null 2>&1; then setenv POSTGRES_IMAGE pgvector/pgvector:1.0.0-pg18-trixie; fi
 # The version line of installs before 1.0.45 keeps its value under the new name.
 if ! grep -q '^M_AI_A_VERSION=' .env; then sed -i 's/^EMBED_ASSISTANT_VERSION=/M_AI_A_VERSION=/' .env; fi  # alias until 1.0.48
 if [ -z "${DOMAIN:-}" ]; then

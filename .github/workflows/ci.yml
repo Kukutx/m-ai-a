@@ -20,8 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest supported Node.js with the database image the compose files pin, and the
-        # Node.js the Docker image runs with the newest pgvector and Postgres. Pinned tags, so an
+        # The oldest supported Node.js with the database image the compose files pin (installs before 1.0.60), and
+        # the Node.js the Docker image runs with the image of new installs (.env.example). Pinned tags, so an
         # upstream release cannot turn main red overnight; db-canary.yml tries the moving tags.
         include:
           - node: 24
@@ -188,6 +188,18 @@ jobs:
           [ "$(pinned deploy/single-server/docker-compose.yml)" = "$want" ] || { echo "the two compose files pin different database images"; exit 1; }
           grep -qxF "            db: $want" .github/workflows/ci.yml || { echo "test (24) does not run on $want: update ci.yml"; exit 1; }
           grep -qxF "        image: $want" .github/workflows/ci.yml || { echo "the browser tests do not run on $want: update ci.yml"; exit 1; }
+
+      - name: New installs' database image keeps its data in the compose file's volume
+        run: |
+          image=$(sed -n 's/^POSTGRES_IMAGE=//p' .env.example)
+          grep -qxF "            db: $image" .github/workflows/ci.yml || { echo "the server's tests do not run on $image: update ci.yml"; exit 1; }
+          cp .env.example .env && sed -i 's/^SECRET_KEY=.*/SECRET_KEY=ci-only-0123456789abcdefghijklmnopqrstuv/' .env
+          q() { docker compose exec -T db psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d m_ai_a -tAc "$1"; }
+          up() { docker compose up -d --wait db; for _ in $(seq 60); do q "SELECT 1" >/dev/null 2>&1 && return; sleep 1; done; docker compose logs db; exit 1; }
+          up; q "CREATE EXTENSION vector; CREATE TABLE kept (v vector(3)); INSERT INTO kept VALUES ('[1,2,3]')"
+          docker compose down   # the container goes, the volume stays
+          up; [ "$(q 'SELECT v FROM kept')" = "[1,2,3]" ] || { echo "the data did not outlive the container"; exit 1; }
+          docker compose down -v
 
   helm:
     runs-on: ubuntu-latest
