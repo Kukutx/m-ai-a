@@ -10,7 +10,7 @@ import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice,
 import { check, field, narrow, row } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { DAY_KEYS, savedRanges, stateOf, weekBox, whenText, zoneSelect } from "./hours.js";
-import { colleagueOption, colleaguesOf, noteLost } from "./inboxNotes.js";
+import { colleagueOption, colleaguesOf, guardNote } from "./inboxNotes.js";
 
 /** The console's words for groups, by the organization's choice: offices or groups. */
 export function teamWords(label = me?.teams?.label) {
@@ -449,7 +449,7 @@ export async function transferDialog(conv, done, move = (send) => send(), until 
   const say = () => what.replaceChildren(h("div", { class: "notice", "aria-hidden": "true", text: longest }), notice(words(picked())));
   form.addEventListener("change", say);
   say();
-  const saved = guardUnsaved(form, noteLost());
+  const saved = guardNote(form);
   const dlg = modal(tx("Transfer the request"), form);
 }
 

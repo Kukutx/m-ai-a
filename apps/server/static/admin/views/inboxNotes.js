@@ -71,8 +71,8 @@ export function noteCard(id, note, changed) {
   );
 }
 
-/** What a dialog with a note asks before the note is lost; what is only chosen in it is no change (`data-unsaved`). */
-export const noteLost = () => ({ ask: tx("Throw the note away?"), act: tx("Throw it away"), stay: tx("Keep writing") });
+/** guardUnsaved for a dialog with a note, with its own question before the note is lost; what is only chosen in it is no change (`data-unsaved`). */
+export const guardNote = (form) => guardUnsaved(form, { ask: tx("Throw the note away?"), act: tx("Throw it away"), stay: tx("Keep writing") });
 
 /** «Internal note»: a text for the colleagues, and whom to alert. `done` after it was added. */
 export async function noteDialog(id, done) {
@@ -116,7 +116,7 @@ export async function noteDialog(id, done) {
     const full = boxes.filter((b) => b.checked).length >= NOTE_MENTIONS_MAX;
     for (const b of boxes) b.disabled = full && !b.checked;
   });
-  const saved = guardUnsaved(form, noteLost());
+  const saved = guardNote(form);
   const dlg = modal(tx("Internal note"), form);
 }
 

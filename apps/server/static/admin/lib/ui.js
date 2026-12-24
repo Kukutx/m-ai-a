@@ -1204,7 +1204,7 @@ document.addEventListener(
   true,
 );
 
-/** The question of a form that has one of its own (guardUnsaved `losing`). */
+/** Asks the question of a form that has one of its own (guardUnsaved `losing`): resolves true to lose what it holds. */
 const losings = new WeakMap();
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
@@ -1217,7 +1217,7 @@ const losings = new WeakMap();
  * `losing`: what the question says where nothing is being edited but a text would be lost: { ask, act, stay }.
  */
 export function guardUnsaved(form, losing = null) {
-  if (losing) losings.set(form, losing);
+  if (losing) losings.set(form, () => confirmAction(losing.ask, losing.act, { cancelLabel: losing.stay }));
   if (!touched.has(form)) {
     touched.set(form, new Set());
     remember(form, form, "all");
@@ -1426,9 +1426,9 @@ export async function mayLeave(within = document) {
   if (!during) return false;
   const dirty = dirtyForms(within);
   if (dirty.length && during !== "leave") {
-    const own = dirty.length === 1 ? losings.get(dirty[0]) : null;
-    const button = dirty.length === 1 && !own ? saveButtonOf(dirty[0]) : null;
-    const choice = own ? (await confirmAction(own.ask, own.act, { cancelLabel: own.stay })) && "leave" : await leaveChoice(!!button);
+    const lose = dirty.length === 1 ? losings.get(dirty[0]) : null;
+    const button = dirty.length === 1 && !lose ? saveButtonOf(dirty[0]) : null;
+    const choice = lose ? (await lose()) && "leave" : await leaveChoice(!!button);
     if (!choice) return false;
     if (choice === "save" && !(await saveBeforeLeaving(dirty[0], button))) return false;
   }
