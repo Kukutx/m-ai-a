@@ -84,14 +84,14 @@ async function visitor(request, baseURL, name) {
   await db((sql) => sql`UPDATE conversations SET title = ${name} WHERE id = ${id}`);
   return { id, asks: () => post(`/v1/conversations/${id}/handoff`, { reason: "I would like to talk to a person" }, token), writes: (content) => post(`/v1/conversations/${id}/messages`, { content }, token) };
 }
-/** Conversations already there, one a minute, the last one `ago` minutes ago; written to the database, which tells no one. */
-async function already(n, { name = "Listed", ago = 1, messages = 0 } = {}) {
+/** Conversations already there, one a minute (`apart`, in seconds), the last one `ago` minutes ago; written to the database, which tells no one. */
+async function already(n, { name = "Listed", ago = 1, apart = 60, messages = 0 } = {}) {
   const ids = [];
   await db(async (sql) => {
     const [w] = await sql`SELECT id, tenant_id, assistant_id FROM widgets WHERE id = ${seed(preview.state).widgetId}`;
     for (let i = 0; i < n; i++) {
       const id = `conv_${randomUUID().replaceAll("-", "").slice(0, 26).toUpperCase()}`;
-      const at = new Date(Date.now() - (ago + n - 1 - i) * 60_000);
+      const at = new Date(Date.now() - ago * 60_000 - (n - 1 - i) * apart * 1_000);
       await sql`INSERT INTO conversations ${sql({ id, tenant_id: w.tenant_id, assistant_id: w.assistant_id, widget_id: w.id, subject_id: `anon:${id}`, subject_kind: "anonymous", title: `${name} ${i + 1}`, created_at: at, updated_at: at })}`;
       made.push(id);
       ids.push(id);
@@ -173,7 +173,8 @@ test("a conversation with the assistant alone, which no event tells of, is there
 
 test("the list scrolled down: the row being read does not move, a button says what came and brings it in", async ({ page, context, request, baseURL }) => {
   await signedIn(context, request, baseURL);
-  const ids = await already(40);
+  // Close together: what other tests of this run left in the last half hour stays under them, not between them.
+  const ids = await already(40, { apart: 1 });
   await open(page);
   await row(page, /Listed 15(?!\d)/).scrollIntoViewIfNeeded();
   await page.evaluate(() => window.scrollBy(0, 60));
