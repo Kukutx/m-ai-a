@@ -201,7 +201,7 @@ function Steps({ steps }: { steps: SetupStep[] }) {
                 t(s.title)
               )}
             </strong>
-            {s.line && (s.done || s === next) ? <p className="text-sm break-words text-muted-foreground">{whole(said(s)!)}</p> : null}
+            {s.line && (s.done || s === next) ? <p className="text-sm wrap-anywhere text-muted-foreground">{whole(said(s)!)}</p> : null}
           </div>
         </li>
       ))}

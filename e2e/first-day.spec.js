@@ -393,7 +393,8 @@ test("once visitors write, both consoles say that nobody has an account of their
   await field.press("Enter");
   const main = page.getByRole("main");
   await expect(main.getByRole("link", { name: /^Crea il tuo account/ })).toBeVisible();
-  await expect(main.getByText("Entra con la tua e-mail; la chiave di amministrazione resta per le emergenze.")).toBeVisible();
+  // «e-mail» stays on one line there, with a sign that is not seen after its hyphen.
+  await expect(main.getByText(/^Entra con la tua e-.?mail; la chiave di amministrazione resta per le emergenze\.$/u)).toBeVisible();
   await page.route(me, mayNot);
   await page.reload();
   await expect(main.locator(".tile-grid [data-slot=card]").first()).toBeVisible();
