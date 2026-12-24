@@ -6,7 +6,7 @@ import { readdirSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { MIGRATIONS_DIR } from "../src/db/migrate.js";
-import { databaseProblem, DatabaseStartupError, defaultDatabases, exitOnDatabaseProblem, FIRST_MIGRATION_OF_1_0_45, postgresVersionWarning, prepareDatabase, refuseBefore1045, targetOf } from "../src/db/startup.js";
+import { databaseProblem, DatabaseStartupError, exitOnDatabaseProblem, FIRST_MIGRATION_OF_1_0_45, postgresVersionWarning, prepareDatabase, productDatabases, refuseBefore1045, targetOf } from "../src/db/startup.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const URL_ = "postgres://app:secret-pw@db.example.com:5433/assistant";
@@ -67,9 +67,9 @@ describe("start-up database errors", () => {
     expect(postgresVersionWarning(13)).not.toBeNull();
     // Names that need quotes in SQL get them.
     expect(databaseProblem(pgError("3D000", "x"), target("postgres://u:p@h/My-DB"))!.message).toMatch(/CREATE DATABASE "My-DB";/);
-    // A database of the default name on the same server, when DATABASE_URL names another: use it, never an empty one.
-    const moved = databaseProblem(pgError("3D000", 'database "assistant" does not exist'), target("postgres://u:p@h/assistant"), null, ["m_ai_a"])!.message;
-    expect(moved).toMatch(/^The database "assistant" does not exist on the PostgreSQL server at h:5432, but "m_ai_a" does: set the database in DATABASE_URL \(POSTGRES_DB with Docker Compose\) to m_ai_a/);
+    // A database of this product on the same server, when DATABASE_URL names another: use it, never an empty one.
+    const moved = databaseProblem(pgError("3D000", 'database "m_ai_a" does not exist'), target("postgres://u:p@h/m_ai_a"), null, ["assistant"])!.message;
+    expect(moved).toMatch(/^The database "m_ai_a" does not exist on the PostgreSQL server at h:5432, but "assistant" does: set the database in DATABASE_URL \(POSTGRES_DB with Docker Compose\) to assistant/);
     expect(moved).not.toContain("CREATE DATABASE");
     // Anything else is left as it is (the error and its stack are printed as before), also on an old
     // server, unless it is a feature that server lacks.
@@ -145,14 +145,26 @@ describe("start-up database errors", () => {
     }
   });
 
-  it.skipIf(!DB)("finds a database of a default name on the same server (postgres)", async () => {
+  it.skipIf(!DB)("names the database that holds the data when the configured one does not exist, whatever its name (postgres)", async () => {
     const u = new URL(DB!);
     const existing = decodeURIComponent(u.pathname.slice(1));
     u.pathname = `${u.pathname}_missing`;
+    const inside = createSql(DB!, 1);
     const sql = createSql(u.href, 1);
     try {
-      expect(await defaultDatabases(sql, [existing, `${existing}_none`])).toEqual([existing]);
+      await inside.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; CREATE TABLE schema_migrations (version text); CREATE TABLE tenants (id text);");
+      // Another program's database, or a half-made one: not named.
+      expect(await productDatabases(sql)).not.toContain(existing);
+      await inside`CREATE TABLE widgets (id text)`;
+      expect(await productDatabases(sql)).toContain(existing);
+      const err = (await prepareDatabase(sql, u.href, () => {}).catch((e: unknown) => e)) as DatabaseStartupError;
+      expect(err.message).toMatch(new RegExp(`^The database "${existing}_missing" does not exist .*"${existing}".* set the database in DATABASE_URL`));
+      expect(err.message).not.toContain("create it");
+      // From the database itself: never its own.
+      expect(await productDatabases(inside)).not.toContain(existing);
     } finally {
+      await inside.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;").catch(() => {});
+      await inside.end({ timeout: 1 });
       await sql.end({ timeout: 1 });
     }
   });

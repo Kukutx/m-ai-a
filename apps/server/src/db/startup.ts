@@ -84,9 +84,6 @@ export function targetOf(sql: Sql, url: string): DatabaseTarget {
  */
 export const FIRST_MIGRATION_OF_1_0_45 = "046_widget_pause.sql";
 
-/** The database's default name (Docker Compose, install.sh). */
-const DEFAULT_DATABASES = ["m_ai_a"];
-
 /** A name as written in SQL. */
 const ident = (name: string) => (/^[a-z_][a-z0-9_]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`);
 
@@ -114,7 +111,7 @@ function readError(err: unknown, t: DatabaseTarget) {
 
 /**
  * What went wrong, for people, or null when it is none of the known cases. `major`: the server's version, once known.
- * `existing`: databases of a default name on the same server, when the configured one is missing.
+ * `existing`: databases of this product on the same server, when the configured one is missing.
  */
 export function databaseProblem(err: unknown, t: DatabaseTarget, major: number | null = null, existing: string[] = []): DatabaseStartupError | null {
   const { e, code, text, fromServer, scrub, detail, trace } = readError(err, t);
@@ -161,7 +158,8 @@ export function databaseProblem(err: unknown, t: DatabaseTarget, major: number |
     return say("The database refused the user name or password in DATABASE_URL: check both (special characters in the password must be percent-encoded, for example @ as %40).");
   }
   if (code === "3D000") {
-    // Most likely an install from before 1.0.45 started with the new default name: point to its data, not to an empty database.
+    // Most likely an install whose .env names no database, started with another default name than it was made with: point
+    // to its data, not to an empty database.
     if (existing.length) {
       const names = existing.map((n) => `"${n}"`).join(" and ");
       return say(
@@ -255,7 +253,7 @@ export async function prepareDatabase(sql: Sql, url: string, warn: (message: str
     if (removed) warn(`Removed ${removed} readiness confirmation${removed === 1 ? "" : "s"} of widgets that no longer exist (deleted by a version before 1.0.43, after a rollback).`);
   } catch (err) {
     if (err instanceof DatabaseStartupError) throw err;
-    const existing = (err as { code?: unknown })?.code === "3D000" ? await defaultDatabases(sql) : [];
+    const existing = (err as { code?: unknown })?.code === "3D000" ? await productDatabases(sql) : [];
     const problem = databaseProblem(err, targetOf(sql, url), major, existing);
     if (problem) throw problem;
     if (major) {
@@ -286,18 +284,34 @@ export async function refuseBefore1045(sql: Sql): Promise<void> {
   );
 }
 
-/** Databases of a default name on the pool's server, other than its own; empty when they cannot be listed. */
-export async function defaultDatabases(sql: Sql, names = DEFAULT_DATABASES): Promise<string[]> {
-  const options = { ...sql.options, database: "postgres", max: 1, connect_timeout: 5, scheduler: false, idle_timeout: null, max_lifetime: null, fetch_types: false, no_subscribe: true, onnotice: () => {} };
-  const probe = postgres(options as unknown as postgres.Options<{}>);
-  try {
-    const rows = await probe<{ datname: string }[]>`SELECT datname FROM pg_database WHERE datname = ANY(${names}) ORDER BY datname`;
-    return rows.map((r) => r.datname).filter((n) => n !== sql.options.database);
-  } catch {
-    return [];
-  } finally {
-    await probe.end({ timeout: 1 }).catch(() => {});
+/**
+ * The databases on the pool's server that hold this product's tables, whatever their names, other than its own: of the
+ * ones this user owns, 100 at most are looked into. Empty when they cannot be listed.
+ */
+export async function productDatabases(sql: Sql): Promise<string[]> {
+  /** What `ask` reads in that database, on a connection of its own; null when it cannot. */
+  const inside = async <T>(database: string, ask: (db: Sql) => Promise<T>): Promise<T | null> => {
+    const options = { ...sql.options, database, max: 1, connect_timeout: 5, scheduler: false, idle_timeout: null, max_lifetime: null, fetch_types: false, no_subscribe: true, onnotice: () => {} };
+    const db = postgres(options as unknown as postgres.Options<{}>);
+    try {
+      return await ask(db);
+    } catch {
+      return null;
+    } finally {
+      await db.end({ timeout: 1 }).catch(() => {});
+    }
+  };
+  const owned = await inside("postgres", (db) => db<{ name: string }[]>`
+    SELECT datname AS name FROM pg_database
+    WHERE datallowconn AND NOT datistemplate AND datname <> 'postgres' AND pg_get_userbyid(datdba) = current_user ORDER BY datname LIMIT 100`);
+  const out: string[] = [];
+  for (const { name } of owned ?? []) {
+    if (name === sql.options.database) continue;
+    const found = await inside(name, (db) => db<{ ours: boolean }[]>`
+      SELECT to_regclass('schema_migrations') IS NOT NULL AND to_regclass('tenants') IS NOT NULL AND to_regclass('widgets') IS NOT NULL AS ours`);
+    if (found?.[0]?.ours) out.push(name);
   }
+  return out;
 }
 
 /**
