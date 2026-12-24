@@ -1839,7 +1839,7 @@
 "By model": "Per modello",
 "Daily token budget by widget": "Limite giornaliero di token per widget",
 "The count starts again every day at {0}.": "Il conteggio riparte ogni giorno alle {0}.",
-"Support team": "Operatore",
+"Operator": "Operatore",
 "\"{0}\" allows {1}, which lets no site in": "«{0}» autorizza {1}, che non abilita nessun sito",
 "A * on a shared ending such as .co.uk or .github.io would cover anyone's site, so it is ignored.": "Un * su una terminazione condivisa come .co.uk o .github.io coprirebbe i siti di chiunque, quindi viene ignorato.",
 "A model outside your network can answer for Private only when it is approved for confidential data.": "Un modello fuori dalla tua rete può rispondere per Privato solo se è autorizzato ai dati riservati.",
@@ -3549,7 +3549,7 @@
 "Assistant “{0}” created.": "Assistente «{0}» creato.",
 "Every gap of this period has an answer.": "Tutte le lacune di questo periodo hanno una risposta.",
 "Answered ({0})": "Risolte ({0})",
-"Nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these documents improves answers the most. A question with a verified answer saved since moves to Answered; asked again without an answer, it comes back.": "Non è stato trovato nulla di pertinente, oppure l'assistente ha cercato di nuovo senza poter citare nulla. Scrivere o correggere questi documenti è il modo più efficace per migliorare le risposte. Una domanda per cui è stata poi salvata una risposta verificata passa in Risolte; se viene chiesta di nuovo senza risposta, torna qui.",
+"Nothing was found, nothing could be cited, or the answer itself says that the sources do not have it. Write or fix these documents: it is what improves answers the most. A question with a verified answer saved since moves to Answered; asked again without an answer, it comes back.": "Non è stato trovato nulla, non c'era nulla da citare, oppure è la risposta stessa a dire che nelle fonti non c'è. Scrivi o correggi questi documenti: è il modo più efficace per migliorare le risposte. Una domanda per cui è stata poi salvata una risposta verificata passa in Risolte; se viene chiesta di nuovo senza risposta, torna qui.",
 "Source “{0}” saved at {1}.": "Fonte «{0}» salvata alle {1}.",
 "Model connected": "Modello collegato",
 "Single sign-on removed.": "Single sign-on rimosso.",
@@ -3893,5 +3893,6 @@
 "Not answered: it refused.": "Senza risposta: ha rifiutato.",
 "Not answered: it handed over to a person.": "Senza risposta: ha passato la richiesta a una persona.",
 "Not answered: no answer.": "Senza risposta: nessuna risposta.",
+"Not answered: it cites a page, but says that the sources do not have what was asked, a question without an answer as Insights count one.": "Senza risposta: cita una pagina, ma dice che nelle fonti non c'è quanto chiesto, una domanda senza risposta come la conta Analisi.",
 "Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "Senza risposta: non ha trovato nulla o non cita nessuna delle sue fonti, una domanda senza risposta come la conta Analisi."
 }

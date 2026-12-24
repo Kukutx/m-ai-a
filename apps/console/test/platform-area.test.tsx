@@ -85,6 +85,12 @@ async function open(path: string) {
     );
   });
 }
+/** Reads `key` again and waits until the page knows: it is told in a timer of its own, after the answer. */
+const readAgain = (...key: string[]) =>
+  act(async () => {
+    await client.invalidateQueries({ queryKey: ["ten_platform", "operator:usr_op", "platform", ...key] });
+    await new Promise((told) => setTimeout(told));
+  });
 const at = () => router.history.location.pathname.replace(/\/$/, "");
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 
@@ -153,9 +159,23 @@ describe("asking again who is calling, with a page open", () => {
     await open("/console/platform");
     const page = await heading("Customers");
     server["GET /v1/platform/me"] = refusal(status);
-    await act(() => client.invalidateQueries({ queryKey: ["ten_platform", "operator:usr_op", "platform", "me"] }));
+    await readAgain("me");
     expect(client.getQueryState(["ten_platform", "operator:usr_op", "platform", "me"])?.status).toBe("error");
     expect(page.isConnected).toBe(true);
+  });
+
+  it("keeps a customer's page, with what is open on it, until the customer is gone", async () => {
+    const customer = { id: "ten_1", name: "Example Org", externalId: null, status: "active", metadata: {}, createdAt: "2026-12-01T09:00:00.000Z", updatedAt: "2026-12-01T09:00:00.000Z", suspendedAt: null, usage: { conversations: 0, inputTokens: 0, outputTokens: 0 }, suspensionReason: null, deletion: null, dailyTokenCeiling: null, management: "status_only" };
+    server["GET /v1/platform/tenants/ten_1"] = customer;
+    await open("/console/platform/customers/ten_1/settings");
+    await heading("Example Org");
+    server["GET /v1/platform/tenants/ten_1"] = refusal(503);
+    await readAgain("customer", "ten_1");
+    // By its name: the page of an error draws its own title in the same element.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Example Org");
+    server["GET /v1/platform/tenants/ten_1"] = refusal(404);
+    await readAgain("customer", "ten_1");
+    await heading("Customer not found");
   });
 
   it("says it could not be opened when nothing was ever read", async () => {
