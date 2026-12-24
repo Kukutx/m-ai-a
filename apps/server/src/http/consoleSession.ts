@@ -21,7 +21,7 @@
 import type { Context } from "hono";
 import { setCookie } from "hono/cookie";
 import { CONSOLE_HEADER, CONSOLE_SESSION_HEADER, ErrorCode, type ConfirmAction, type ConfirmProof, type ConsoleSessionInfo } from "@m-ai-a/protocol";
-import { isLocalAddress, type Config } from "../config.js";
+import { isHttps, isLocalAddress, type Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { bodyDigest, findCookieSession, proofTarget, restoreProof, takeProof, type CookieSession } from "../auth/cookieSession.js";
 import type { AccountRow } from "../auth/signIn.js";
@@ -37,7 +37,7 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 /** The cookie's name for this server's address. */
 export const sessionCookieName = (cfg: Pick<Config, "PUBLIC_BASE_URL">): string => (secureAddress(cfg) ? "__Host-ga_console" : "ga_console");
-export const secureAddress = (cfg: Pick<Config, "PUBLIC_BASE_URL">): boolean => cfg.PUBLIC_BASE_URL.startsWith("https://");
+export const secureAddress = (cfg: Pick<Config, "PUBLIC_BASE_URL">): boolean => isHttps(cfg.PUBLIC_BASE_URL);
 export const publicOrigin = (cfg: Pick<Config, "PUBLIC_BASE_URL">): string => new URL(cfg.PUBLIC_BASE_URL).origin;
 /** No session is made in the cookie: production on plain http, at an address other than this machine's (the same test as the name). */
 export const cookieSessionsRefused = (cfg: Pick<Config, "PUBLIC_BASE_URL" | "NODE_ENV">): boolean =>

@@ -84,7 +84,8 @@ test("with CONSOLE_PREVIEW=platform, a customer's session left on this browser i
   await page.reload();
   await page.waitForURL(/\/admin\//);
   expect(ended).toEqual([expect.stringMatching(/^ses_/)]);
-  await expect.poll(async () => (await context.cookies()).map((c) => c.name)).not.toContain("ga_console");
+  // What is left of the cookie opens nothing.
+  await expect.poll(async () => (await context.request.get("/auth/console-session", { headers: { "x-m-ai-a-console": "1" } })).json()).toEqual({ session: null });
 });
 
 // --- The platform API's answers for an operator (example data only) ---

@@ -567,7 +567,7 @@ export async function inbox(main) {
   // The counts beside the views; with only the caller's groups shown, those of every group too (`everywhere`). By the
   // page itself (`background`) asked one after the other (readAgain).
   const readCounts = async (background = null) => {
-    const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`, undefined, false, background).catch(() => null);
+    const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`, undefined, { background }).catch(() => null);
     const mine = read(filterQuery());
     const [own, all] = await Promise.all([mine, team === "mine" ? (background ? mine.then((n) => n && read(filterQuery(true))) : read(filterQuery(true))) : null]);
     return own && { ...own, everywhere: all };
@@ -597,7 +597,7 @@ export async function inbox(main) {
   const views = VIEWS(hours);
   const view = views.find((v) => v.id === tab) ?? views[0];
   const { widgets, assistants, siteName } = src;
-  const fetchPage = (after, background = null) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, false, background);
+  const fetchPage = (after, background = null) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, { background });
   // The request open, read with the list: its page is drawn once, whole.
   const [first, conv] = await Promise.all([
     fetchPage(),

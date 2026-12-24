@@ -398,7 +398,7 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
       SERVE_WIDGET: "false",
       SERVE_CONSOLE: "false",
       OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true",
-      PUBLIC_BASE_URL: "https://console.example.com",
+      PUBLIC_BASE_URL: "HTTPS://console.example.com",
     });
     expect(cfg.CONSOLE_PREVIEW).toBe(false);
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
@@ -411,7 +411,7 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
       expect(set).toMatch(/^__Host-ga_oidc=[\w.-]+; Max-Age=600; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
       const value = set.split(";")[0]!.slice("__Host-ga_oidc=".length);
       const loc = new URL(start.headers.get("location")!);
-      expect(loc.searchParams.get("redirect_uri")).toBe("https://console.example.com/auth/oidc/callback");
+      expect(new URL(loc.searchParams.get("redirect_uri")!).href).toBe("https://console.example.com/auth/oidc/callback");
       let n = 0;
       const callback = (cookie: string) => {
         const code = `https-code-${++n}`;

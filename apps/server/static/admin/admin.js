@@ -1,8 +1,8 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
 // the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
-import { allowed, askToSignInAgain, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
-import { cookieSession, probe, useSession } from "./lib/session.js";
+import { allowed, askToSignInAgain, findSession, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
+import { cookieSession, saidByServer, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
@@ -103,7 +103,7 @@ async function route() {
   try {
     await view.render(content);
   } catch (err) {
-    if (err.status === 401 && !changed) {
+    if (err.status === 401 && saidByServer(err) && !changed) {
       // The session ended during a refresh: keep the page on screen (and what was typed in it).
       clearTimeout(slow);
       page.remove();
@@ -244,13 +244,14 @@ function render(error) {
     return;
   }
   if (!me) {
-    signedIn().catch(async (err) => {
+    signedIn().catch((err) => {
       const handedOver = !!sessionStorage.getItem(KEY) && err.status === 401;
       sessionStorage.removeItem(KEY);
       useSession(null);
       // A copy of a tab whose sign-in moved into the browser's cookie (the new console was tried): it goes on there.
-      if (handedOver && (await probe().catch(() => null))) return render();
-      // The tab's session ended meanwhile (it expired or was revoked): sign in again, without an error.
+      if (handedOver) return void findSession(sessionEnded());
+      // The tab's session ended meanwhile (it expired or was revoked): sign in again, without an error. A busy server never
+      // leads here: signedIn waits for it.
       render(err?.status === 401 ? sessionEnded() : errorText(err));
     });
     return;
@@ -533,6 +534,6 @@ else if (location.hash.startsWith("#/set-password")) void setPasswordView();
 else {
   render();
   // Nothing signed in in this tab: the browser's console session, where the server offers it (CONSOLE_PREVIEW).
-  if (!sessionStorage.getItem(KEY)) probe().then((session) => session && render(), () => {});
+  if (!sessionStorage.getItem(KEY)) void findSession();
 }
 
