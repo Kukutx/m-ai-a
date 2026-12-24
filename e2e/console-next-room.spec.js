@@ -297,7 +297,7 @@ test.describe("a read that fails or comes late moves nothing on the page", () =>
   /** `path`, tall enough to hold the whole page, and what moved on it until `done` is there. */
   const moved = async (page, path, width, done) => {
     await watch(page);
-    await open(page, "/console/account", { width, height: 3_000 });
+    await open(page, "/console/settings", { width, height: 3_000 });
     await page.evaluate((to) => {
       window.moved.length = 0;
       history.pushState({}, "", to);
@@ -339,3 +339,87 @@ test.describe("a read that fails or comes late moves nothing on the page", () =>
       await expect(page.getByRole("combobox", { name: "Sito" })).toHaveText("Siti non disponibili");
     });
 });
+
+/** In the page: where the words of an element start, on how many lines they stand. */
+const wordsIn = () => {
+  const rects = (el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return [...range.getClientRects()].filter((r) => r.width > 0.5);
+  };
+  window.start = (el) => rects(el)[0].left;
+  window.lines = (el) => new Set(rects(el).map((r) => Math.round(r.top))).size;
+};
+
+for (const [width, height, text] of [
+  [820, 1180, 1.25],
+  [844, 390, 1.25],
+  [950, 700, 1.25],
+  [768, 1024, 1],
+])
+  test(`${width} × ${height}, text at ${text * 100} %: the values under a source's row start where the table's columns do, not a few pixels beside`, async ({ page }) => {
+    await page.route(/\/v1\/admin\/sources(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: SOURCES }) : route.fallback()));
+    await page.addInitScript(wordsIn);
+    await open(page, "/console/knowledge", { width, height, text });
+    const table = page.getByRole("table", { name: "Fonti" });
+    await expect(table.getByText("aggiornamento non riuscito")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const seen = await table.evaluate((el) => {
+      const heads = [...el.querySelectorAll("thead th")].filter((th) => th.textContent && !th.querySelector(".sr-only") && getComputedStyle(th).textAlign !== "right").map(window.start);
+      const values = [...el.querySelectorAll("dl dt")].map(window.start);
+      return { values: values.map((x) => Math.round(x - heads[0])), beside: values.map((x) => Math.min(...heads.map((at) => Math.abs(at - x)))).map(Math.round) };
+    });
+    expect(seen.values.length, "values under the rows").toBeGreaterThan(0);
+    expect(seen.beside.filter((px) => px > 1 && px < 40), JSON.stringify(seen)).toEqual([]);
+    if (width === 820) expect(seen.values.some((x) => x > 100), JSON.stringify(seen)).toBe(true);
+  });
+
+test("a table is as wide as the parts of the page above and under it, and its words start where theirs do", async ({ page }) => {
+  await page.addInitScript(wordsIn);
+  await open(page, "/console/usage", { width: 1526, height: 780, text: 1.25 });
+  const budgets = page.getByRole("table", { name: "Limite giornaliero di token per widget" });
+  await expect(budgets).toBeVisible();
+  const frame = (el) => el.closest(".rounded-lg").getBoundingClientRect().toJSON();
+  const [table, tiles] = [await budgets.evaluate(frame), await page.locator("main .tile-grid").first().boundingBox()];
+  expect([Math.round(table.left - tiles.x), Math.round(table.width - tiles.width)]).toEqual([0, 0]);
+  await page.getByRole("navigation", { name: "Pagine" }).getByRole("link", { name: "Impostazioni" }).click();
+  const keys = page.getByRole("table", { name: "Chiavi API" });
+  await expect(keys).toBeVisible();
+  const facts = page.locator("main dl").first();
+  const [k, d] = [await keys.evaluate(frame), await facts.boundingBox()];
+  expect([Math.round(k.left - d.x), Math.round(k.width - d.width)]).toEqual([0, 0]);
+  const starts = [await keys.locator("th").first().evaluate((el) => window.start(el)), await facts.locator("dt").first().evaluate((el) => window.start(el))];
+  expect(Math.abs(starts[0] - starts[1]), starts.join(" and ")).toBeLessThan(0.6);
+  // A notice's words, on a page of its own: the same inner margin.
+  await page.goto("/console/gallery");
+  const margin = (locator) => locator.evaluate((el) => getComputedStyle(el).paddingLeft);
+  expect(await margin(page.locator('[data-slot="alert"][data-variant="destructive"]').first())).toBe(await margin(page.locator("main table th").first()));
+});
+
+for (const [width, height] of [
+  [390, 844],
+  [1526, 780],
+])
+  test(`${width} px: while another period is read the figures stay where they are, dimmed, and a screen reader is told`, async ({ page }) => {
+    await open(page, "/console/usage", { width, height, text: 1.25 });
+    await expect(page.getByRole("heading", { name: "Limite giornaliero di token per widget" })).toBeVisible();
+    let answer;
+    const asked = new Promise((ok) => (answer = ok));
+    await page.route(/\/v1\/admin\/(usage|capacity)\?days=7/, async (route) => {
+      await asked;
+      await route.fallback();
+    });
+    const tops = () => page.locator("main :is(h1, h2, [data-slot=card])").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top + scrollY)));
+    const before = await tops();
+    const list = page.getByRole("combobox", { name: "Periodo" });
+    if (await list.isVisible()) await list.selectOption("7");
+    else await page.getByRole("radio", { name: "7 giorni" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Aggiornamento…" })).toHaveCount(1);
+    const figures = page.locator("main [aria-busy=true]");
+    await expect(figures).toHaveCSS("opacity", "0.6");
+    await expect(figures.locator("[data-slot=card]").first()).toBeVisible();
+    expect(await tops()).toEqual(before);
+    answer();
+    await expect(figures).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Aggiornamento…" })).toHaveCount(0);
+  });

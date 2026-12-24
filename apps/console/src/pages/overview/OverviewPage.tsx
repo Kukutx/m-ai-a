@@ -26,7 +26,7 @@ import { coming, useHeld } from "../../session/held";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
-import { PeriodRow } from "../../shell/PeriodRow";
+import { PeriodRow, UPDATING } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
 import { DataTable } from "../../shell/DataTable";
 import { calendarDay, channelOffText, isOne, modelTypeName, pauseText, sentences } from "../../words";
@@ -100,25 +100,27 @@ export function OverviewPage() {
       <div className="flex flex-col gap-8">
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />
 
-        {overview.isError && !overview.data ? (
-          <>
-            <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
-            {more}
-          </>
-        ) : overview.isPending || setup.waiting || listing ? (
-          <Loading />
-        ) : (
-          <Body
-            overview={overview.data}
-            setup={setup.facts}
-            alerts={capacity.data?.alerts ?? null}
-            notReady={(readiness.data ?? []).filter((w) => !w.ready)}
-            toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
-            days={days}
-            f={f}
-            more={more}
-          />
-        )}
+        <div aria-busy={updating} className={`flex flex-col gap-8 ${UPDATING}`}>
+          {overview.isError && !overview.data ? (
+            <>
+              <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
+              {more}
+            </>
+          ) : overview.isPending || setup.waiting || listing ? (
+            <Loading />
+          ) : (
+            <Body
+              overview={overview.data}
+              setup={setup.facts}
+              alerts={capacity.data?.alerts ?? null}
+              notReady={(readiness.data ?? []).filter((w) => !w.ready)}
+              toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
+              days={days}
+              f={f}
+              more={more}
+            />
+          )}
+        </div>
       </div>
     </>
   );
@@ -635,7 +637,10 @@ const ALIASES: Record<string, string> = {
   private: msg("Only models on your network or approved for confidential data"),
 };
 
-/** Which models answer each alias, in the order they take over (folded, as in the classic console). `held`: read, not drawn yet: what stands above it is still on its way. */
+/**
+ * Which models answer each alias, in the order they take over (folded, as in the classic console). `held`: read, but not
+ * drawn while what stands above it is on its way.
+ */
 function ModelAliases({ held }: { held: boolean }) {
   const { t } = useI18n();
   const key = useQueryKey();
@@ -649,6 +654,7 @@ function ModelAliases({ held }: { held: boolean }) {
         <p className="max-w-prose text-sm text-muted-foreground">{t("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.")}</p>
         <DataTable
           label={t("Model types")}
+          fill
           rows={models.data}
           rowKey={(m) => m.alias}
           columns={[

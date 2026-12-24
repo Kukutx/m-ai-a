@@ -45,6 +45,7 @@ import { helpful, helpfulText, rate, unansweredText, withAnswerText } from "../o
 import { barShare, insightsQuery } from "./insightsText";
 import { Topics } from "./Topics";
 import { MomentText } from "../../shell/MomentText";
+import { UPDATING } from "../../shell/PeriodRow";
 import { TileGrid } from "../../shell/TileGrid";
 import { LongText } from "../../shell/LongText";
 
@@ -105,7 +106,7 @@ export function InsightsPage() {
         ) : insights.isError && !insights.data ? (
           <LoadError title={t("The insights could not be loaded")} error={insights.error} retry={() => void insights.refetch()} />
         ) : (
-          <div aria-busy={insights.isPlaceholderData} className="flex flex-col gap-6 transition-opacity aria-busy:opacity-60">
+          <div aria-busy={insights.isPlaceholderData} className={`flex flex-col gap-6 ${UPDATING}`}>
             <Figures ins={insights.data} f={f} />
             {someSites ? <p className="text-muted-foreground">{t("The topics of the questions cover every site: people with access to every site see them.")}</p> : <Topics days={days} />}
             <Lists ins={insights.data} f={f} assistant={filters.assistant || undefined} />

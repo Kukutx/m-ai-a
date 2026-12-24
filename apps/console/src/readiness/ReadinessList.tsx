@@ -139,7 +139,7 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   };
 
   return (
-    <li className="flex flex-col gap-2 p-4 sm:col-span-2 sm:grid sm:grid-cols-subgrid sm:items-start sm:gap-x-4" data-check={item.id}>
+    <li className="flex flex-col gap-2 p-4 sm:col-span-2 sm:px-4.5 sm:grid sm:grid-cols-subgrid sm:items-start sm:gap-x-4" data-check={item.id}>
       <Badge variant={tone} className="shrink-0 self-start sm:justify-self-start">
         <BadgeDot />
         {t(label)}

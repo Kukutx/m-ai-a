@@ -59,7 +59,7 @@ export function OperatorsPage() {
             {/* On a wide screen side by side, each role over what it may do. */}
             <dl className="divide-y rounded-lg border bg-card text-sm text-card-foreground wide-page:grid wide-page:grid-cols-5 wide-page:divide-x wide-page:divide-y-0">
               {ROLES.map((r) => (
-                <div key={r} className="grid content-start gap-1 p-4 sm:grid-cols-3 sm:gap-4 wide-page:grid-cols-1 wide-page:gap-1">
+                <div key={r} className="grid content-start gap-1 p-4 sm:grid-cols-3 sm:gap-4 sm:px-4.5 wide-page:grid-cols-1 wide-page:gap-1">
                   <dt className="font-medium text-heading">{t(PLATFORM_ROLE[r])}</dt>
                   <dd className="text-muted-foreground sm:col-span-2 wide-page:col-span-1">{t(PLATFORM_ROLE_HINT[r])}</dd>
                 </div>

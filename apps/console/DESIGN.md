@@ -219,7 +219,8 @@ organisation if it works with any accent; the contrast test runs every pair with
   laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
   switches with the room (cards or a table, a title beside its actions or above them) reads the page's own width
   (a container query, or a wrapping row), not the screen's, so the side menu and the text size count. A word longer
-  than its line goes on under it everywhere (the body's `overflow-wrap`); where such a word sets the width of a column (a
+  than its line goes on under it everywhere (the body's `overflow-wrap`); a shorter one is never cut, by a hyphen
+  either (no `hyphens-auto`; «e-mail» stays in one piece, `src/i18n/index.ts`); where such a word sets the width of a column (a
   table, a row, a grid's track), words people typed also say `wrap-anywhere`, which narrows it, and a grid names its
   columns (`grid-cols-1`), so one long word never widens a card, a table or the page. A text that may hold a file's
   name, an address or another name without spaces goes through `LongText` (`src/shell/LongText.tsx`): it goes
@@ -303,7 +304,8 @@ a wide list the actions stand beside the question.
 **What is the same is drawn by one piece.** A page or a part that could not be read is `LoadError`, a refused action
 `ErrorNotice` (`apps/console/src/shell/ErrorNotice.tsx`): the sentence for that error, the server's words folded, and Try
 again. The period of a page with figures is `PeriodRow`: its buttons, or a list of choices where they have no room side
-by side. In a list with bars every bar starts and ends at the same place, so their lengths compare: the figure beside
+by side. While another period (or site) is read, the figures shown stay where they are, dimmed (`UPDATING`), and a screen
+reader is told; nothing appears beside them. In a list with bars every bar starts and ends at the same place, so their lengths compare: the figure beside
 one has its own column, or the bar one length (`BudgetShare`). A part above others comes with them, not after them: what
 would push the page down, or change what is above, is waited for, a second at most and never when it fails (`useHeld`),
 or keeps its place: a list of facts shows its names while the values are read (`FactListLoading`), and a filter whose
@@ -318,6 +320,13 @@ arrow keys, Home and End) and screen readers have the tabs themselves.
 each other; else each ends with its own content, and what follows them on the page comes up under the shorter one
 (Overview's chart and «Needs attention», `useTaller`; Insights' two columns, `CardColumns`). A chart is not stretched to
 fill a hole.
+
+**One left edge, one width.** The words of a notice, of a list of facts, of a table's first column and of a small card
+start at the same distance from their frame (`px-4`, `sm:px-4.5`), and a table is as wide as the other parts of its page
+(`DataTable`'s `fill`), unless its values would then stand more than 27rem from the name of their row (a few short columns
+on a very wide screen). The values that stand under a table's row start where a column of the table does, when one is
+near. A button that starts a line has an edge or a ground: a `ghost` one looks further in than the words above it. A
+window that asks nothing keeps no room for fields.
 
 **An explanation has room for its words.** The «?» of a field opens it under the field, over the field's whole width; the
 «?» of a figure in a tile opens it over the page (`popover.tsx`), so the tile, its row and what follows stay where they

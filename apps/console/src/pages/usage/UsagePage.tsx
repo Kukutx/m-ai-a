@@ -27,7 +27,7 @@ import { useQueryKey } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { HeadingAction, PageHeading } from "../../shell/PageHeading";
-import { PeriodRow } from "../../shell/PeriodRow";
+import { PeriodRow, UPDATING } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
 import { TileGrid } from "../../shell/TileGrid";
 import { withZone } from "../../zone";
@@ -77,25 +77,27 @@ export function UsagePage() {
       <div className="flex flex-col gap-8">
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: d } })} />
 
-        {figures ? (
-          <Loading />
-        ) : usage.isError ? (
-          <LoadError title={t("The usage could not be loaded")} error={usage.error} retry={() => void usage.refetch()} />
-        ) : (
-          <Figures usage={usage.data} cost={capacity.data?.cost ?? null} f={f} />
-        )}
+        <div aria-busy={updating} className={`flex flex-col gap-8 ${UPDATING}`}>
+          {figures ? (
+            <Loading />
+          ) : usage.isError ? (
+            <LoadError title={t("The usage could not be loaded")} error={usage.error} retry={() => void usage.refetch()} />
+          ) : (
+            <Figures usage={usage.data} cost={capacity.data?.cost ?? null} f={f} />
+          )}
 
-        {figures || capacity.isPending ? (
-          <Loading />
-        ) : capacity.isError ? (
-          <LoadError title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
-        ) : (
-          <>
-            <Budgets budgets={capacity.data.budgets} f={f} />
-            <WhoAnswered report={capacity.data} days={days} f={f} />
-            <Storage storage={capacity.data.storage} f={f} />
-          </>
-        )}
+          {figures || capacity.isPending ? (
+            <Loading />
+          ) : capacity.isError ? (
+            <LoadError title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
+          ) : (
+            <>
+              <Budgets budgets={capacity.data.budgets} f={f} />
+              <WhoAnswered report={capacity.data} days={days} f={f} />
+              <Storage storage={capacity.data.storage} f={f} />
+            </>
+          )}
+        </div>
       </div>
     </>
   );
@@ -189,7 +191,7 @@ function Budgets({ budgets, f }: { budgets: CapacityBudget[]; f: Formats }) {
       title={t("Daily token budget by widget")}
       description={limited.length ? t("The count starts again every day at {0}.", f.clock(limited[0]!.resetsAt)) : t("No daily limit.")}
     >
-      {limited.length ? <DataTable label={t("Daily token budget by widget")} rows={limited} rowKey={(b) => b.widgetId} columns={columns} /> : null}
+      {limited.length ? <DataTable label={t("Daily token budget by widget")} rows={limited} rowKey={(b) => b.widgetId} columns={columns} fill /> : null}
     </Section>
   );
 }
@@ -242,7 +244,7 @@ function WhoAnswered({ report, days, f }: { report: CapacityReport; days: Period
       }
     >
       {report.deployments.length ? (
-        <DataTable label={t("Who answered")} rows={report.deployments} rowKey={(d) => d.id} columns={columns} />
+        <DataTable label={t("Who answered")} rows={report.deployments} rowKey={(d) => d.id} columns={columns} fill />
       ) : (
         <p className="text-sm text-muted-foreground">{t("No answers in these {0} days.", days)}</p>
       )}

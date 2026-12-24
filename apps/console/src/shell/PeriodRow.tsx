@@ -1,12 +1,15 @@
 /**
- * The period of a page with figures (Overview, Usage) and, while another one is read, a word that says so. Three buttons
- * side by side; where the page has no room for them (a small phone with large text) a list of choices, as Insights'.
+ * The period of a page with figures (Overview, Usage) and, for a screen reader, a word while another one is read: to who
+ * sees them the figures shown are dimmed (`UPDATING`), and nothing on the page moves. Three buttons side by side; where the
+ * page has no room for them (a small phone with large text) a list of choices, as Insights'.
  */
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
-import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { PERIODS, type Period } from "../period";
+
+/** On what holds the figures, with `aria-busy` while those of another period (or site) are read: they stay, dimmed. */
+export const UPDATING = "transition-opacity motion-reduce:transition-none aria-busy:opacity-60";
 
 export function PeriodRow({ days, updating, onChange }: { days: Period; updating: boolean; onChange: (days: Period) => void }) {
   const { t } = useI18n();
@@ -38,13 +41,8 @@ export function PeriodRow({ days, updating, onChange }: { days: Period; updating
           ))}
         </NativeSelect>
       </div>
-      <p className="flex items-center gap-2 text-sm text-muted-foreground empty:sr-only" role="status">
-        {updating ? (
-          <>
-            <Spinner aria-hidden="true" />
-            {t("Updating…")}
-          </>
-        ) : null}
+      <p className="sr-only" role="status">
+        {updating ? t("Updating…") : null}
       </p>
     </div>
   );

@@ -18,6 +18,15 @@
 - A state is no longer told by its colour alone: Overview says whether a figure is **better** or **worse than the previous days** beside the change, and among the customers of the provider console what is wrong and what is only worth a look have two different signs.
 - Pages stay still while they load, also when one of their reads fails: Overview, Usage, the provider's settings, and the filters of Conversations and Insights, which keep their place and say **Sites not available** when the names of the sites cannot be read.
 
+### Fixes
+
+- Tables on Usage, Settings, Overview and in an answer's details are as wide as the rest of the page, and notices, lists of facts and tables start at the same edge.
+- What stands under a table's row starts where a column of the table does, not a few pixels beside.
+- While another period is read, Overview and Usage dim the figures shown, as Insights does; on a phone the page no longer moves down and up.
+- Words are no longer cut by a hyphen in the provider's windows, nor «e-mail» after its «e-».
+- Widgets: who may use a widget is said on one line.
+- Provider's console: cancelling a recovery is a button with an edge, in line with the words above it, and two windows that only ask for a yes lose an empty gap.
+
 ## Per i clienti
 
 ### Modifiche
@@ -34,3 +43,10 @@
 - Su telefono e tablet le righe che aprono qualcosa si premono senza mirare: **Altri modi per accedere**, **Dettagli tecnici**, le righe di **Da controllare**, **Mostra tutto** sotto un elenco.
 - In **Panoramica** accanto a ogni variazione leggi se è **meglio** o **peggio dei giorni precedenti**: prima lo diceva solo il colore.
 - **Panoramica** e **Consumi** non si spostano più sotto gli occhi mentre si caricano. Se i nomi dei siti o degli assistenti non arrivano, in **Conversazioni** e **Analisi** il filtro resta al suo posto e lo dice.
+
+### Correzioni
+
+- Le tabelle di **Consumi**, **Impostazioni** e **Panoramica** sono larghe come il resto della pagina, e i valori sotto una riga sono in colonna con quelli sopra.
+- Quando cambi periodo in **Panoramica** e **Consumi**, i dati restano al loro posto, più chiari, finché non arrivano quelli nuovi.
+- «E-mail» non viene più spezzata a fine riga.
+- In **Widget**, «Chi può usarlo» sta su una riga sola.
