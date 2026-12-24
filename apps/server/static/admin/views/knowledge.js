@@ -73,6 +73,13 @@ export async function knowledge(main) {
     if (held) return h("span", { class: "badge warn", text: held });
     return h("span", { class: `badge ${s === "succeeded" ? "ok" : s === "failed" ? "bad" : s === "idle" ? "" : "warn"}`, text: SOURCE_STATUS[s] ?? s });
   };
+  /** What the last sync did and why, in words, with the technical details under them. */
+  const statusCell = (s) => {
+    const line = (...x) => h("div", { class: "status-line" }, ...x);
+    const why = problemLines(s.syncError, s.type);
+    const details = s.lastError ? line(h("div", { class: "small muted" }, technicalDetails(s.lastError))) : null;
+    return h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, why ? line(why) : null, syncNotes(s), shorterList(s), details, unusedSource(s));
+  };
   // Test search and the search glossary side by side on a wide screen (lib/columns.js), the sources' list across the
   // page above them: only these two cards go in columns.
   const tools = h("div", {}, ...present(list.length ? await searchTester() : null, await glossaryCard()));
@@ -103,7 +110,7 @@ export async function knowledge(main) {
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
                   h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
-                  h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, problemLines(s.syncError, s.type), s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s), unusedSource(s)),
+                  statusCell(s),
                   h(
                     "td",
                     { "data-label": tx("Documents") },
@@ -1512,6 +1519,8 @@ function leftOutFile(s, r, used) {
   const cell = h("td", { "data-label": tx("Result"), "aria-live": "polite" });
   const use = safely(async () => {
     await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ documentId: r.documentId })}`);
+    // As tall as with its button: the next file does not come up under the hand.
+    cell.style.height = `${cell.offsetHeight}px`;
     cell.replaceChildren(h("span", { class: "badge ok", text: tx("saved") }), h("div", { class: "small", tabindex: "-1", text: tx("The answers use it again.") }));
     cell.lastChild.focus();
     used();

@@ -44,7 +44,7 @@ const documents = (n) => plural(n, tx("1 document"), tx("{0} documents", fmtNumb
 const notUsed = (n) => plural(n, tx("1 not used"), tx("{0} not used", fmtNumber(n)));
 const oneByOne = (n) => (n ? plural(n, tx("1 document left out by itself stays out."), tx("{0} documents left out by themselves stay out.", fmtNumber(n))) : null);
 
-/** Why a document is out, when nobody chose this very one: the page moved here, or another source leaves its address out. */
+/** Why a document is out, when nobody chose this very one: the page moved here, or its address was left out already. No other source is told of: not everybody may open it. */
 const whyOut = (p) => (p.movedFrom ? tx("It was at {0} before.", pathOf(p.movedFrom)) : p.byAddress ? tx("The page at this address was already left out of the answers.") : null);
 
 /**
@@ -128,9 +128,12 @@ export async function sourcePagesDialog(s) {
     foldersBtn.textContent = folders ? tx("Folders not used: {0}", fmtNumber(folders)) : tx("Do not use a folder");
   };
 
-  /** Under a document's title: that answers do not use it, and why when it is not simply left out itself. */
+  /** Under a document's title: that answers do not use it, and why when it is not simply left out itself; or that they use it again, since here. */
   const stateOf = (p) => {
-    if (!p.leftOut) return null;
+    if (!p.leftOut) {
+      if (!p.again) return null;
+      return h("div", { class: "sp-state" }, p.id ? h("span", { class: "badge ok", text: tx("in use") }) : h("span", { class: "small muted", text: tx("No longer at its source. If it comes back, the answers use it.") }));
+    }
     const why = p.leftOut === "folder" ? tx("The folder {0} is not used.", p.folder ?? "") : !p.id ? tx("No longer at its source. If it comes back, it stays out of the answers.") : whyOut(p);
     return h("div", { class: "sp-state" }, h("span", { class: "badge warn", text: tx("not used") }), why ? h("span", { class: "small muted", text: why }) : null);
   };
@@ -146,17 +149,28 @@ export async function sourcePagesDialog(s) {
 
   /** The button that leaves a document out or uses it again; none while its folder leaves it out. */
   const useButton = (p, words, done) =>
-    !canChange || p.leftOut === "folder"
+    !canChange || p.leftOut === "folder" || (!p.id && !p.leftOut)
       ? null
-      : h("button", { class: `btn${words.small ? " small" : ""}`, type: "button", onclick: safely(() => change(p, !p.leftOut, done)) }, p.leftOut ? words.use : words.leave, words.small ? srOnly(` «${p.title}»`) : null);
+      : h("button", { class: `btn${words.small ? " small" : ""}`, type: "button", "data-use": "", onclick: safely(() => change(p, !p.leftOut, done)) }, p.leftOut ? words.use : words.leave, words.small ? srOnly(` «${p.title}»`) : null);
 
+  /** Runs what draws a row again, keeping its button where it is on the screen as far as the view scrolls: the next press is on the same row. */
+  const steady = async (row, draw) => {
+    const top = () => row?.querySelector("[data-use]")?.getBoundingClientRect().top;
+    const was = top();
+    await draw();
+    const is = top();
+    if (was !== undefined && is !== undefined) body().scrollTop += is - was;
+  };
+
+  /** How each document's row is drawn again. */
+  const drawn = new WeakMap();
   const docRow = (p) => {
     const tr = h("tr", { "data-id": p.id ?? p.externalId });
     const draw = () => {
       // The button pressed is drawn again (with its other word): the focus stays on it.
       const held = tr.contains(document.activeElement);
       const reading = held && document.activeElement.matches("[data-read]");
-      const use = useButton(p, { small: true, leave: tx("Do not use"), use: tx("Use again") }, draw);
+      const use = useButton(p, { small: true, leave: tx("Do not use"), use: tx("Use again") }, () => steady(tr, draw));
       const del = p.id && canChange ? { glyph: "trash", label: tx("Delete"), danger: true, run: (trigger) => safely(() => remove(p, tr))({ currentTarget: trigger }) } : null;
       tr.replaceChildren(
         h("td", { dir: "auto" }, h("strong", { class: "sp-title", text: p.title }), p.url ? h("div", { class: "small muted sp-addr" }, p.id ? h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, address(pathOf(p.url))) : address(pathOf(p.url))) : null, stateOf(p)),
@@ -164,13 +178,17 @@ export async function sourcePagesDialog(s) {
         h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(p.updatedAt) }),
         h("td", { class: "row keep-line" }, ...present(p.id ? h("button", { class: "btn small", type: "button", "data-read": "", onclick: safely(() => openText(p, draw)) }, tx("Read"), srOnly(` «${p.title}»`)) : null, use, del ? rowMenu(tx("More actions for {0}", p.title), [del]) : null)),
       );
-      if (held) (reading ? tr.querySelector("[data-read]") : use)?.focus();
+      if (!held) return;
+      const to = (reading ? tr.querySelector("[data-read]") : use) ?? tr.querySelector(".sp-title");
+      if (!to.matches("button")) to.tabIndex = -1;
+      to.focus({ preventScroll: true });
     };
     draw();
+    drawn.set(p, draw);
     return tr;
   };
 
-  /** Leaves a document out, or uses it again; `done` draws what shows it. Said in a line, with the way back. */
+  /** Leaves a document out, or uses it again; `done` draws what shows it, in its place, also where the filter no longer finds it. Said in a line, with the way back. */
   const change = async (p, out, done, undo = false) => {
     const path = `/sources/${s.id}/left-out`;
     let r;
@@ -189,16 +207,16 @@ export async function sourcePagesDialog(s) {
     p.folder = r.folder;
     // Its mark is gone with where it came from.
     if (!out) Object.assign(p, { movedFrom: null, byAddress: false });
+    p.again = !p.leftOut;
     leftOut += Number(!!p.leftOut) - Number(was);
-    // A page its source no longer holds has only its mark: used again, it leaves the list.
-    if (!p.id && !p.leftOut) {
-      items = items.filter((x) => x !== p);
-      total--;
-      pages--;
-      rows.querySelector(`[data-id="${CSS.escape(p.externalId)}"]`)?.remove();
-    }
     drawCounts();
-    done();
+    await done();
+    // The list was read again meanwhile (another search, then «Undo»): its row of this document too.
+    const listed = items.find((x) => x.externalId === p.externalId);
+    if (listed && listed !== p) {
+      Object.assign(listed, { leftOut: p.leftOut, folder: p.folder, movedFrom: p.movedFrom, byAddress: p.byAddress, again: p.again });
+      drawn.get(listed)();
+    }
     const also = r.alsoIn.length ? tx("Changed in these sources too: {0}.", r.alsoIn.map((x) => x.name).join(", ")) : null;
     const said = p.leftOut === "folder" ? tx("It stays out: the folder {0} is not used.", p.folder ?? "") : out ? sentences(tx("The answers no longer use it."), synced ? tx("Its text stays up to date.") : null) : tx("The answers use it again.");
     toast(sentences(said, also), undo || (!p.id && !p.leftOut) ? {} : { action: { label: tx("Undo"), run: () => safely(() => change(p, !out, done, true))({}) } });
@@ -226,10 +244,12 @@ export async function sourcePagesDialog(s) {
     (next?.querySelector("button") ?? search).focus();
   };
 
+  /** Whether the server would still list a document with the filter chosen: one changed here keeps its row until the next search. */
+  const stillListed = (p) => (p.id || p.leftOut) && ({ left_out: !!p.leftOut, used: !p.leftOut, never_cited: !p.leftOut }[show.value] ?? true);
   /** The first rows (reset) or the next ones; an answer to an older question is dropped. */
   const load = async (reset) => {
     const mine = ++asked;
-    const q = new URLSearchParams({ show: show.value, days: period.value, tz: zone, limit: String(PAGE), offset: String(reset ? 0 : items.length) });
+    const q = new URLSearchParams({ show: show.value, days: period.value, tz: zone, limit: String(PAGE), offset: String(reset ? 0 : items.filter(stillListed).length) });
     if (search.value.trim()) q.set("q", search.value.trim());
     const read = () => api("GET", `/sources/${s.id}/pages?${q}`);
     // A zone the server does not know: its days in UTC, as in the Overview.
@@ -305,7 +325,7 @@ export async function sourcePagesDialog(s) {
       state.replaceChildren(...present(said ? h("p", { class: "notice warn", text: said }) : null));
       const use = useButton(p, { leave: tx("Do not use this document"), use: tx("Use this document again") }, () => {
         draw();
-        redraw();
+        return redraw();
       });
       const folder = p.leftOut === "folder" && canChange ? h("button", { class: "btn", type: "button", text: tx("Folders not used: {0}", fmtNumber(folders)), onclick: safely(() => openFolders()) }) : null;
       actions.replaceChildren(...present(d.url ? h("a", { class: "btn", href: d.url, target: "_blank", rel: "noopener noreferrer" }, icon("external"), h("span", { text: tx("Open the original page") })) : null, use, folder));
@@ -355,62 +375,92 @@ export async function sourcePagesDialog(s) {
 
   // ---------------------------------------------------------------- the folders of the site
 
+  /** Reads the folders again and draws the view of them open now, if any. */
+  let redrawFolders = async () => {};
   const openFolders = async () => {
+    const read = () => api("GET", `/sources/${s.id}/folders`);
+    let now = await read();
+    const key = (folder) => folder.normalize("NFC").toLowerCase();
+    const outNow = (folder) => now.leftOut.find((f) => key(f.folder) === key(folder));
+    /** The rows by folder. Each stays where it is until this view is opened again, whatever becomes of its folder: the next press is on the same one. */
+    const shown = new Map();
+    const folderRow = (f, listedOut) => {
+      const li = h("li");
+      let count = f.pages;
+      const draw = () => {
+        const out = outNow(f.folder);
+        const inside = out ? null : now.leftOut.find((x) => key(f.folder).startsWith(key(x.folder)));
+        count = (out ?? now.sections.find((x) => key(x.folder) === key(f.folder)))?.pages ?? count;
+        const said = inside
+          ? tx("The folder {0} is not used.", inside.folder)
+          : out
+            ? sentences(count ? plural(count, tx("1 document, removed by the next sync."), tx("{0} documents, removed by the next sync.", fmtNumber(count))) : null, oneByOne(out.oneByOne))
+            : count
+              ? documents(count)
+              : null;
+        // Marked when it is no longer what its list says.
+        const mark = !(out || inside) === listedOut ? h("span", { class: `badge ${listedOut ? "ok" : "warn"}`, text: listedOut ? tx("in use") : tx("not in use") }) : null;
+        const held = li.contains(document.activeElement);
+        const use = canChange && !inside ? h("button", { class: "btn small", type: "button", "data-use": "", onclick: safely(() => (out ? useFolder(out.folder) : leave(f.folder).catch(toldWhy))) }, out ? tx("Use again") : tx("Do not use"), srOnly(` ${f.folder}`)) : null;
+        li.replaceChildren(...present(h("div", { class: "sp-folder" }, h("strong", { dir: "ltr" }, address(f.folder)), mark ? h("div", { class: "sp-state" }, mark, said ? h("span", { class: "small muted", text: said }) : null) : said ? h("div", { class: "small muted", text: said }) : null), use));
+        if (held) use?.focus({ preventScroll: true });
+      };
+      shown.set(key(f.folder), { li, draw });
+      draw();
+      return li;
+    };
     const heading = h("h3", { class: "sp-heading", text: tx("Folders not used") });
-    const out = h("div");
-    const choose = h("div");
-    const draw = (now) => {
+    const none = now.leftOut.length ? null : h("p", { class: "muted" });
+    /** Folders typed in the form, under it: a row above would push the form down. */
+    const typed = h("ul", { class: "sp-folders", hidden: true });
+    const drawNow = () => {
       folders = now.leftOut.length;
       s.leftOutFolders = now.leftOut.map((f) => f.folder);
       foldersBtn.hidden = !canChange && !folders;
       drawCounts();
-      const line = (f, said, action) => h("li", {}, h("div", { class: "sp-folder" }, h("strong", { dir: "ltr" }, address(f.folder)), said ? h("div", { class: "small muted", text: said }) : null), action);
-      const button = (text, f, run) => (canChange ? h("button", { class: "btn small", type: "button", onclick: safely(run) }, text, srOnly(` ${f.folder}`)) : null);
-      out.replaceChildren(
-        now.leftOut.length
-          ? h(
-              "ul",
-              { class: "sp-folders" },
-              now.leftOut.map((f) =>
-                line(
-                  f,
-                  sentences(f.pages ? plural(f.pages, tx("1 document, removed by the next sync."), tx("{0} documents, removed by the next sync.", fmtNumber(f.pages))) : null, oneByOne(f.oneByOne)),
-                  button(tx("Use again"), f, () => use(f)),
-                ),
-              ),
-            )
-          : h("p", { class: "muted", text: tx("None: the whole site is read.") }),
-      );
-      choose.replaceChildren(
-        ...present(
-          canChange && now.sections.length ? h("h3", { text: tx("Folders of the site") }) : null,
-          canChange && now.sections.length ? h("ul", { class: "sp-folders" }, now.sections.map((f) => line(f, documents(f.pages), button(tx("Do not use"), f, () => leave(f.folder).catch((err) => {
-            const why = refused(err);
-            if (!why) throw err;
-            toast(why, { tone: "warn" });
-          }))))) : null,
-        ),
-      );
+      if (none) none.textContent = folders ? tx("Marked «not in use» below.") : tx("None: the whole site is read.");
     };
-    const read = async () => draw(await api("GET", `/sources/${s.id}/folders`));
+    const lists = present(
+      heading,
+      helpLine(tx("The pages of these folders are not read and not used in answers."), tx("Their documents leave the answers at once and the next sync removes them; pages linked only from there are not found any more either. A folder used again is read at once by a sync, and a document left out by itself stays out.")),
+      none ?? h("ul", { class: "sp-folders" }, now.leftOut.map((f) => folderRow(f, true))),
+      ...(canChange && now.sections.length ? [h("h3", { text: tx("Folders of the site") }), h("ul", { class: "sp-folders" }, now.sections.map((f) => folderRow(f, false)))] : []),
+    );
+    drawNow();
+    redrawFolders = async () => {
+      now = await read();
+      drawNow();
+      for (const f of now.leftOut) {
+        if (shown.has(key(f.folder))) continue;
+        typed.append(folderRow(f, false));
+        typed.hidden = false;
+      }
+      for (const { draw } of shown.values()) draw();
+    };
     /** The list behind this view shows the folder's documents as they are now. */
-    const changed = async (said, options) => {
+    const changed = async (folder, said, options) => {
       touched = true;
-      await Promise.all([read(), load(true)]);
-      heading.focus({ preventScroll: true });
+      const li = shown.get(key(folder))?.li;
+      await steady(li, () => Promise.all([redrawFolders(), load(true)]));
       toast(said, options);
     };
-    const use = async (f) => {
-      const r = await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ folder: f.folder })}`);
-      await changed(sentences(tx("The folder {0} is used again: a sync is reading it.", r.folder), oneByOne(r.oneByOne)));
+    const useFolder = async (folder) => {
+      const r = await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ folder })}`);
+      await changed(r.folder, sentences(tx("The folder {0} is used again: a sync is reading it.", r.folder), oneByOne(r.oneByOne)));
     };
-    // Nothing asked first: it can be used again at once, from the message or from this list.
+    // Nothing asked first: it can be used again at once, from the message or from its row.
     const leave = async (folder) => {
       const r = await api("POST", `/sources/${s.id}/left-out`, { folder });
-      await changed(tx("The answers no longer use the folder {0}.", r.folder), { action: { label: tx("Undo"), run: () => safely(() => use(r))({}) } });
+      await changed(r.folder, tx("The answers no longer use the folder {0}.", r.folder), { action: { label: tx("Undo"), run: () => safely(() => useFolder(r.folder))({}) } });
+      return r.folder;
     };
     /** Why a folder was refused, in words; null for any other failure. */
     const refused = (err) => (err instanceof ApiError ? folderProblem(err.details?.reason) : null);
+    const toldWhy = (err) => {
+      const why = refused(err);
+      if (!why) throw err;
+      toast(why, { tone: "warn" });
+    };
     const input = h("input", { name: "folder", required: true, maxlength: 2000, dir: "ltr", spellcheck: "false", autocapitalize: "off", placeholder: "/news/2019/" });
     const msg = h("div", { "aria-live": "polite" });
     const form = canChange
@@ -421,8 +471,9 @@ export async function sourcePagesDialog(s) {
               busySubmit(e, async () => {
                 msg.replaceChildren();
                 try {
-                  await leave(input.value.trim());
+                  const folder = await leave(input.value.trim());
                   input.value = "";
+                  shown.get(key(folder))?.li.querySelector("[data-use]")?.focus({ preventScroll: true });
                 } catch (err) {
                   const why = refused(err);
                   if (!why) return void msg.replaceChildren(errorNotice(err));
@@ -435,17 +486,7 @@ export async function sourcePagesDialog(s) {
           msg,
         )
       : null;
-    await read();
-    open(
-      [
-        heading,
-        helpLine(tx("The pages of these folders are not read and not used in answers."), tx("Their documents leave the answers at once and the next sync removes them; pages linked only from there are not found any more either. A folder used again is read at once by a sync, and a document left out by itself stays out.")),
-        out,
-        choose,
-        form,
-      ],
-      heading,
-    );
+    open([...lists, form, typed], heading);
   };
 
   // ---------------------------------------------------------------- a document typed here (files and pushed documents)
@@ -472,8 +513,9 @@ export async function sourcePagesDialog(s) {
               if (!r.leftOut) return void toast(tx("Saved at {0}", clock()));
               // Left out earlier, or new at the address of a page left out: said, with the way back, in its row too.
               const use = async () => {
+                const p = items.find((x) => x.id === r.id);
+                if (p) return change(p, false, drawn.get(p), true);
                 await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ documentId: r.id })}`);
-                await load(true);
                 toast(tx("The answers use it again."));
               };
               toast(tx("Saved, but it stays out of the answers."), { tone: "warn", action: { label: tx("Use again"), run: () => safely(use)({}) } });

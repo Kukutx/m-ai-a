@@ -15,6 +15,10 @@ const PAGES = {
   // Linked from nowhere: read only by a source that starts here.
   "/archive/": ["Archive", `<p>${words}</p><a href="/archive/2019">2019</a> <a href="/archive/2020">2020</a> <a href="/archive/2021">2021</a>`],
 };
+// A site with several folders, read only by a source that starts at /town/.
+const TOWN = { "news/1": "News one", "news/2": "News two", "news/3": "News three", "offices/a": "Office A", "offices/b": "Office B", "offices/c": "Office C", "fees/a": "Fee A", "fees/b": "Fee B", "services/a": "Service A", "services/b": "Service B", old: "Old notice", older: "Older notice" };
+PAGES["/town/"] = ["Home", `<p>${words}</p>${Object.keys(TOWN).map((path) => `<a href="/town/${path}">${path}</a>`).join(" ")}`];
+for (const [path, title] of Object.entries(TOWN)) PAGES[`/town/${path}`] = [title, `<p>${title}. ${words}</p>`];
 
 let site;
 test.beforeAll(async () => {
@@ -50,6 +54,23 @@ const openDocuments = async (page, source) => {
   await expect(dialog.getByRole("row", { name: /Home/ })).toBeVisible();
   return dialog;
 };
+
+/** Presses the middle of a control with the mouse and leaves the pointer there. */
+const pressAt = async (page, control) => {
+  // Still and in view, as a hand finds it.
+  await control.click({ trial: true });
+  const box = await control.boundingBox();
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.click(point.x, point.y);
+  return point;
+};
+/** The row whose button is under the pointer, by its name: null when it is on none (a notice is no row). */
+const rowUnder = (page, point) =>
+  page.evaluate(({ x, y }) => {
+    const button = document.elementFromPoint(x, y)?.closest("button,a[href],summary");
+    const row = button?.closest("dialog li, dialog tr");
+    return row ? (row.querySelector("strong") ?? row.cells[0]).textContent : null;
+  }, point);
 
 test("a document's text is read as the assistant has it, never as the page's HTML", async ({ page, request }) => {
   await withSite(request, async (source) => {
@@ -123,6 +144,10 @@ test("a document is left out, found among those not used, and used again", async
     await dialog.getByLabel("Show", { exact: true }).selectOption({ label: "All" });
     await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("archive/20");
     await expect(dialog.getByRole("row")).toHaveCount(4);
+    // Every word, in any order.
+    await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("2019 ARCHIVE");
+    await expect(dialog.getByRole("row")).toHaveCount(2);
+    await expect(dialog.getByRole("row", { name: /Archive 2019/ })).toBeVisible();
     await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("nothing like it");
     await expect(dialog.getByText("No document matches.")).toBeVisible();
     // The list of sources says how many are not used.
@@ -222,14 +247,14 @@ test("a page left out is out in a source added later too, which says so, and in 
       const dialog = await openDocuments(page, source);
       const fees = dialog.getByRole("row", { name: /Fees/ });
       await expect(fees.getByText("not used", { exact: true })).toBeVisible();
-      await expect(fees.getByText("The page at this address is not used in another source either.")).toBeVisible();
+      await expect(fees.getByText("The page at this address was already left out of the answers.")).toBeVisible();
       // Which other pages it does not hold for is one tap away.
       await expect(dialog.getByText(/such as \?lang=en/)).toBeHidden();
       await dialog.locator(".help-block.sp-count").getByRole("button").click();
       await expect(dialog.getByText(/such as \?lang=en/)).toBeVisible();
       await expectAccessible(page, { include: "dialog[open]" });
       await fees.getByRole("button", { name: /^Read/ }).click();
-      await expect(dialog.getByText("The answers do not use it. Its text stays up to date. The page at this address is not used in another source either.")).toBeVisible();
+      await expect(dialog.getByText("The answers do not use it. Its text stays up to date. The page at this address was already left out of the answers.")).toBeVisible();
       await dialog.getByRole("button", { name: "All documents" }).press("Escape");
       await expect(dialog).toHaveCount(0);
     });
@@ -240,12 +265,12 @@ test("a page left out is out in a source added later too, which says so, and in 
         await openPage(page, "knowledge");
         await rowOf(page, files).getByRole("button", { name: "Documents", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: `${files.name} · documents` });
-        await dialog.getByLabel("Title", { exact: true }).fill("Fees by phone");
+        await dialog.getByLabel("Title", { exact: true }).fill("Fees");
         await dialog.getByLabel("Page address (optional)").fill(at("/fees/"));
         await dialog.getByLabel("Content", { exact: true }).fill("The certificate costs 16 euro, by phone too.");
         await dialog.getByRole("button", { name: "Save document" }).click();
         await expect(dialog.locator(".toast-text")).toHaveText("Saved, but it stays out of the answers.");
-        const typed = dialog.getByRole("row", { name: /Fees by phone/ });
+        const typed = dialog.getByRole("row", { name: /Fees/ });
         await expect(typed.getByText("not used", { exact: true })).toBeVisible();
         expect(await now()).toMatchObject({ documentCount: 1, leftOutPages: 1 });
         // The notice covers no «Save document», on a phone and with a larger text too.
@@ -315,6 +340,34 @@ test("a file uploaded again after it was left out says that the answers do not u
   );
 });
 
+test("a file used again keeps its row as tall: the next press is on no other file", async ({ page, request }) => {
+  await withSite(
+    request,
+    async (source) => {
+      const files = ["hours.txt", "library.txt", "museum.txt"].map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(`${name}: the offices open every morning at nine.`) }));
+      for (const file of files) {
+        const sent = await (await request.post(`/v1/admin/sources/${source.id}/files`, { headers: headers(), multipart: { file } })).json();
+        await request.post(`/v1/admin/sources/${source.id}/left-out`, { headers: headers(), data: { documentId: sent.results[0].documentId } });
+      }
+      await signIn(page);
+      await openPage(page, "knowledge");
+      await rowOf(page, source).getByRole("button", { name: "Upload files" }).click();
+      const dialog = page.getByRole("dialog", { name: `Upload to ${source.name}` });
+      await dialog.locator('input[type="file"]').setInputFiles(files);
+      await dialog.locator("button[type=submit]").click();
+      for (const [name, width, height] of [["hours.txt", 1526, 900], ["library.txt", 390, 844]]) {
+        await page.setViewportSize({ width, height });
+        const row = dialog.locator("tbody tr", { hasText: name });
+        const point = await pressAt(page, row.getByRole("button", { name: `Use again «${name}»` }));
+        await expect(row.getByText("The answers use it again.")).toBeFocused();
+        expect([null, name], `under the pointer at ${width}`).toContain(await rowUnder(page, point));
+      }
+      await expect(dialog.getByRole("button", { name: /^Use again/ })).toHaveCount(1);
+    },
+    { type: "manual" },
+  );
+});
+
 test("a corrected address says how many documents are outside it, and they go only once somebody confirms", async ({ page, request }) => {
   await withSite(request, async (source, now) => {
     await signIn(page);
@@ -374,6 +427,7 @@ test("a folder of the site is left out and used again", async ({ page, request }
     }
     await dialog.locator(".sp-folders li", { hasText: "/archive/" }).getByRole("button", { name: /^Do not use/ }).click();
     await expect(dialog.getByText("3 documents, removed by the next sync.")).toBeVisible();
+    await expect(dialog.getByText("Marked «not in use» below.")).toBeVisible();
     await expectAccessible(page, { include: "dialog[open]" });
     await dialog.getByRole("button", { name: "All documents" }).click();
     await expect(dialog.getByRole("button", { name: "Folders not used: 1" })).toBeVisible();
@@ -383,10 +437,170 @@ test("a folder of the site is left out and used again", async ({ page, request }
     expect(await now()).toMatchObject({ leftOutFolders: ["/archive/"], leftOutPages: 3 });
     await dialog.getByRole("button", { name: "Folders not used: 1" }).click();
     await dialog.getByRole("button", { name: /^Use again/ }).click();
-    await expect(dialog.getByText("None: the whole site is read.")).toBeVisible();
+    await expect(dialog.getByText("in use", { exact: true })).toBeVisible();
     expect(await now()).toMatchObject({ leftOutFolders: [], leftOutPages: 0 });
+    // In order when the view is opened again.
+    await dialog.getByRole("button", { name: "All documents" }).click();
+    await dialog.getByRole("button", { name: "Do not use a folder" }).click();
+    await expect(dialog.getByText("None: the whole site is read.")).toBeVisible();
     await expect.poll(async () => (await now()).status, { timeout: 20_000 }).toBe("succeeded");
   });
+});
+
+test("a folder left out or used again keeps its row: the next press is on the same one", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  await withSite(
+    request,
+    async (source, now) => {
+      await signIn(page);
+      const dialog = await openDocuments(page, source);
+      const names = () => dialog.locator(".sp-folders li strong").allTextContents();
+      const news = dialog.locator(".sp-folders li", { hasText: "/town/news/" });
+      const marked = (row, text) => expect(row.getByText(text, { exact: true })).toBeVisible();
+      for (const [width, height] of [[1526, 900], [390, 844], [360, 640]]) {
+        await page.setViewportSize({ width, height });
+        await dialog.getByRole("button", { name: "Do not use a folder" }).click();
+        await expect(dialog.getByText("None: the whole site is read.")).toBeVisible();
+        const before = await names();
+        expect(before).toEqual(["/town/news/", "/town/offices/", "/town/fees/", "/town/services/"]);
+        let point = await pressAt(page, news.getByRole("button", { name: /^Do not use/ }));
+        await marked(news, "not in use");
+        await expect(news.getByText("3 documents, removed by the next sync.")).toBeVisible();
+        await expect(news.getByRole("button", { name: /^Use again/ })).toBeFocused();
+        expect(await names(), `the rows at ${width}`).toEqual(before);
+        expect([null, "/town/news/"], `under the pointer at ${width}`).toContain(await rowUnder(page, point));
+        expect(await now()).toMatchObject({ leftOutFolders: ["/town/news/"] });
+        // Pressed again at the same point: the same folder is back, and no other is out.
+        await page.mouse.click(point.x, point.y);
+        await expect(news.getByText("not in use", { exact: true })).toHaveCount(0);
+        await expect(dialog.getByText("None: the whole site is read.")).toBeVisible();
+        expect(await now()).toMatchObject({ leftOutFolders: [] });
+        // Typed: one listed is marked where it is, another one is added under the form.
+        const typed = dialog.getByLabel("Another folder");
+        const send = dialog.locator(".sp-another").getByRole("button", { name: "Do not use" });
+        await typed.fill("/town/news");
+        await pressAt(page, send);
+        await marked(news, "not in use");
+        await typed.fill("/town/offices/closed");
+        point = await pressAt(page, send);
+        await marked(dialog.locator(".sp-folders li", { hasText: "/town/offices/closed/" }), "not in use");
+        expect(await names()).toEqual([...before, "/town/offices/closed/"]);
+        expect(await rowUnder(page, point), `under the pointer at ${width}`).toBeNull();
+        // Opened again, those not used come first; used again from there, too, each keeps its row.
+        await dialog.getByRole("button", { name: "All documents" }).click();
+        await dialog.getByRole("button", { name: "Folders not used: 2" }).click();
+        const again = ["/town/news/", "/town/offices/closed/", "/town/offices/", "/town/fees/", "/town/services/"];
+        expect(await names()).toEqual(again);
+        for (const folder of ["/town/news/", "/town/offices/closed/"]) {
+          const row = dialog.locator(".sp-folders li", { hasText: folder });
+          point = await pressAt(page, row.getByRole("button", { name: /^Use again/ }));
+          await marked(row, "in use");
+          await expect(row.getByRole("button", { name: /^Do not use/ })).toBeFocused();
+          expect(await names()).toEqual(again);
+          expect([null, folder], `under the pointer at ${width}`).toContain(await rowUnder(page, point));
+        }
+        expect(await now()).toMatchObject({ leftOutFolders: [] });
+        await dialog.getByRole("button", { name: "All documents" }).click();
+        // All of it is read again.
+        await expect.poll(async () => { const { status, documentCount } = await now(); return `${status} ${documentCount}`; }, { timeout: 20_000 }).toBe("succeeded 13");
+      }
+    },
+    { url: at("/town/") },
+  );
+});
+
+test("a document used again keeps its row while the list shows only those not used", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const site = { ...PAGES };
+  await withSite(
+    request,
+    async (source, now) => {
+      const post = (path, data) => request.post(`/v1/admin/sources/${source.id}/${path}`, { headers: headers(), data });
+      for (const path of ["news/1", "news/2", "offices/a", "old", "older"]) expect((await post("left-out", { externalId: at(`/town/${path}`) })).ok()).toBe(true);
+      // Two of them are gone from the site: only their marks are left.
+      for (const path of ["/town/old", "/town/older"]) delete PAGES[path];
+      await post("sync");
+      await expect.poll(async () => (await now()).documentCount, { timeout: 20_000 }).toBe(11);
+      await signIn(page);
+      const dialog = await openDocuments(page, source);
+      await dialog.getByLabel("Show", { exact: true }).selectOption({ label: "Not used" });
+      await expect(dialog.getByRole("row")).toHaveCount(6);
+      const rowNamed = (title) => dialog.locator("tbody tr", { hasText: title });
+      for (const [width, height, gone] of [[1526, 900, "Older notice"], [390, 844, "Old notice"]]) {
+        await page.setViewportSize({ width, height });
+        for (const title of ["News one", "Office A", gone]) {
+          const row = rowNamed(title);
+          if (width < 761 && !(await row.getByRole("button", { name: /^Use again/ }).isVisible())) await row.locator("button.row-head").click();
+          const point = await pressAt(page, row.getByRole("button", { name: /^Use again/ }));
+          if (title === gone) {
+            await expect(row.getByText("No longer at its source. If it comes back, the answers use it.").filter({ visible: true })).toHaveCount(1);
+            await expect(row.getByRole("button", { name: /^(Use again|Do not use)/ })).toHaveCount(0);
+          } else {
+            await expect(row.getByText("in use", { exact: true }).filter({ visible: true })).toHaveCount(1);
+            await expect(row.getByRole("button", { name: /^Do not use/ })).toBeFocused();
+          }
+          await expect(dialog.locator("tbody tr")).toHaveCount(5);
+          expect([null, title], `under the pointer at ${width}`).toContain(await rowUnder(page, point));
+          if (title !== gone) await row.getByRole("button", { name: /^Do not use/ }).click();
+          await expect(row.getByText("in use", { exact: true })).toHaveCount(0);
+        }
+      }
+      // Asked for again, the list is in order.
+      await page.setViewportSize({ width: 1526, height: 900 });
+      await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("town");
+      await expect(dialog.locator("tbody tr")).toHaveCount(3);
+      expect(await now()).toMatchObject({ leftOutPages: 3 });
+    },
+    { url: at("/town/") },
+  );
+  Object.assign(PAGES, site);
+});
+
+test("the list of sources keeps a long reason in its card, and the actions in view", async ({ page, request }) => {
+  await withSite(
+    request,
+    async (one) => {
+      await withSite(
+        request,
+        async (two) => {
+          const url = "https://www.servizi.example.com/sportello/documenti";
+          const more = { type: "website", url, lastIngestedAt: new Date().toISOString(), lastError: `sync: ${url} answered with a page the reader found no text in` };
+          await page.route(/\/v1\/admin\/sources(\?.*)?$/, async (route) => {
+            if (route.request().method() !== "GET") return route.fallback();
+            const response = await route.fetch();
+            const list = await response.json();
+            for (const s of list) {
+              if (s.id === one.id) Object.assign(s, more, { status: "failed", syncError: { code: "needs_javascript", url } });
+              if (s.id === two.id) Object.assign(s, more, { status: "succeeded", syncNotes: [{ code: "pages_cut", params: { count: 2, linked: true, url } }] });
+            }
+            await route.fulfill({ response, json: list });
+          });
+          await signIn(page);
+          for (const width of [1920, 1526, 1366]) {
+            await page.setViewportSize({ width, height: 1080 });
+            await openPage(page, "knowledge");
+            await expect(rowOf(page, two).getByText("were not reached, so nothing was removed", { exact: false })).toBeVisible();
+            for (const source of [two, one]) {
+              const seen = await rowOf(page, source).evaluate((row) => {
+                const card = row.closest(".card").getBoundingClientRect();
+                const buttons = [...row.querySelectorAll("td.row button")].filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect());
+                const [reason, details] = [row.cells[2].querySelector(".status-line>.small:not(.muted)"), row.cells[2].querySelector("details")].map((el) => el.getBoundingClientRect());
+                return { past: Math.round(Math.max(...buttons.map((b) => b.right)) - card.right), name: Math.round(row.cells[0].getBoundingClientRect().width), lines: Math.round(reason.height / 18), wide: Math.round(reason.width), under: Math.round(details.top - reason.bottom) };
+              });
+              const said = `${source === one ? "failed" : "in part"} at ${width}: ${JSON.stringify(seen)}`;
+              expect(seen.past, said).toBeLessThan(0);
+              expect(seen.lines, said).toBeGreaterThan(1);
+              expect(seen.wide, said).toBeLessThan(560);
+              expect(seen.under, said).toBeGreaterThanOrEqual(0);
+              if (width > 1600) expect(seen.name, said).toBeGreaterThan(240);
+            }
+          }
+        },
+        { type: "manual", name: `Sportello polifunzionale ${Date.now().toString(36)}` },
+      );
+    },
+    { type: "manual", name: `Servizi sociali ${Date.now().toString(36)}` },
+  );
 });
 
 test("a role that only reads sees the texts and what is not used, and changes nothing", async ({ page, request }) => {

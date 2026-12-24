@@ -1,7 +1,7 @@
 ### Before you upgrade
 
-- **Migration 111** adds a table (`left_out_pages`), two columns on `knowledge_sources` and one on `documents`;
-  passages are not rewritten. Going back to an earlier version keeps them, but that version does not know them: a page left
+- **Migration 111** adds two tables (`left_out_pages`, `used_again_pages`), two columns on `knowledge_sources` and one on
+  `documents`; passages are not rewritten. Going back to an earlier version keeps them, but that version does not know them: a page left
   out is answered from again once its text changes or its source is saved there, and folders left out are read again. The
   first start of this version takes them out again.
 
@@ -16,7 +16,8 @@
   it are no longer given back to the model. It holds through every sync, when the page's text changes, when its address is
   written in another way (a last slash, `index.html`), and when it moves to another address of its source with the same
   title and text. *Use again* puts it back with its current text. The same address in other sources follows, where the
-  person may change them, and a source that reads the page for the first time later leaves it out too and says so. An
+  person may change them, and a source that reads the page for the first time later leaves it out too and says so, when
+  whoever left it out works on every site. *Use again* holds for good as well: no later sync takes the page out again. An
   address with another query (`?lang=en`) is another page. The audit log says who and which.
 - **Knowledge: a file uploaded again after it was left out stays out, and the upload says so**: *saved, not used*, with
   *Use again* beside it. API: `leftOut` in the answers of an upload and of `PUT /v1/admin/sources/{id}/documents`.
@@ -39,8 +40,8 @@
 
 ### Changed
 
-- **Knowledge: the list of a source's documents** is searched by title or address over all of them (before, only over the
-  ones shown), and filtered by what the answers use. Delete is behind «⋯» and says that a page still on its site comes
+- **Knowledge: the list of a source's documents** is searched by the words of title and address, in any order, over all of
+  them (before, only over the ones shown), and filtered by what the answers use. Delete is behind «⋯» and says that a page still on its site comes
   back.
 - **Knowledge: a source that could not be read says why in words**, and what to do: the console showed only the server's
   own message. New reasons where a sync only said that no page could be read: the site's `robots.txt` closes its pages
@@ -51,13 +52,14 @@
   `shorterList.listedBy` can be `website`, and `acceptShorterList` works for these sources.
 - **Knowledge: a website whose address is corrected asks before the documents outside the new one are removed.** The save
   says how many they are, they stay in use, and the source reads *to confirm* until someone confirms or corrects the address
-  again. A site that only changed its name, with its pages at the same paths, asks nothing. API: `outside` in the answer of
-  `PATCH /v1/admin/sources/{id}` and in `shorterList`.
+  again. API: `outside` in the answer of `PATCH /v1/admin/sources/{id}` and in `shorterList`.
 - **Knowledge: after adding a source for uploaded documents, the upload opens by itself.** The list calls that type
   *Uploaded documents*, as the form does, and the page without sources names files too.
 
 ### Fixes
 
+- **Knowledge: on a wide screen (from 1600 px) the reason a source was read only in part wraps in its column.** Before, a
+  long one pushed the number of documents, the last update and the actions of every source out of sight.
 - **Knowledge: `robots.txt` is read as the standard says** (RFC 9309): a group counts only when it names this crawler
   whole, not the start of its name, and a file over 512 KiB is followed up to there instead of being taken as missing.
 - **Knowledge: a source whose address or reading settings are changed is read again by itself**, once, also when it is
@@ -75,8 +77,8 @@
   testo da cui risponde, con le tabelle, il giorno in cui è stato letto e il collegamento alla pagina originale.
 - **Base di conoscenza: una pagina si può togliere dalle risposte, per sempre.** Con **Non usare** le risposte smettono
   subito di usarla, anche nelle conversazioni già aperte, e continuano a non usarla dopo ogni aggiornamento, anche se la
-  pagina cambia testo o indirizzo, e anche nelle fonti aggiunte in seguito. **Usa di nuovo** la rimette, con il testo più
-  recente. Vale anche per un'intera cartella del sito, ad esempio le notizie di anni fa.
+  pagina cambia testo o indirizzo. Se la toglie chi lavora su tutti i siti, resta fuori anche dalle fonti aggiunte in
+  seguito. **Usa di nuovo** la rimette, con il testo più recente. Vale anche per un'intera cartella del sito, ad esempio le notizie di anni fa.
 - **Base di conoscenza: un file caricato di nuovo dopo averlo tolto dalle risposte ne resta fuori**, e il caricamento lo
   dice: **salvato, non usato**, con **Usa di nuovo** lì accanto.
 - **Base di conoscenza: si vede quali documenti sono citati.** In **Documenti**, la colonna **Citato** dice in quante
@@ -92,7 +94,8 @@
 
 - **Base di conoscenza:** quando una fonte non si riesce a leggere, la sua riga dice perché e che cosa fare, ad esempio
   che il sito chiude le pagine ai programmi automatici o le mostra solo con JavaScript.
-- **Base di conoscenza:** nell'elenco **Documenti** si cerca per titolo o indirizzo tra tutti i documenti della fonte.
+- **Base di conoscenza:** nell'elenco **Documenti** si cerca tra tutti i documenti della fonte, con le parole del titolo o
+  dell'indirizzo in qualsiasi ordine.
   **Elimina** è nel menu **⋯**.
 - **Base di conoscenza:** un sito web che all'improvviso mostra molte meno pagine, ad esempio perché è in manutenzione,
   le conserva finché qualcuno conferma, come già le altre fonti.
@@ -102,6 +105,8 @@
 
 ### Correzioni
 
+- **Base di conoscenza:** su uno schermo largo, quando la riga di una fonte spiega a lungo che cosa non si è riuscito a
+  leggere, il numero dei documenti e i pulsanti restano in vista.
 - **Base di conoscenza:** quando si corregge l'indirizzo di una fonte, o quante pagine leggere, la rilettura parte da
   sola, anche se in quel momento ne è in corso un'altra (parte appena quella finisce). Fino ad allora le risposte
   continuano a usare le pagine lette prima.

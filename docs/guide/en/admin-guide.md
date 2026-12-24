@@ -359,7 +359,7 @@ When you later correct the address or the number of pages with **Edit**, the sou
 
 ### Check what was read
 
-- **Documents** lists the documents of a source, with their address and date; they are searched by title or address. For a manual source you can also paste a document under **Add or replace a document**.
+- **Documents** lists the documents of a source, with their address and date; they are searched by the words of the title or the address, in any order. For a manual source you can also paste a document under **Add or replace a document**.
 - **Read**, beside a document, shows the text the assistant answers from, without pictures, menus and layout, and the day it was read. What is missing there, the assistant does not know: when a page looks right on the site but is empty or incomplete here, its content probably appears only with JavaScript. **Open the original page** opens it on the site, to compare.
 - **Test search** (bottom of the page): pick an assistant, type a question as a visitor would, optionally add access groups, and press **Search**. You see the passages the assistant would read. If the right page is not among them, the assistant cannot answer well: fix the source first.
 
@@ -376,7 +376,7 @@ Only the assistant's finished answers to visitors count: not previews, tests or 
 
 A source also reads pages that are of no use or that confuse: news of years ago, rules since replaced, test pages. Under **Documents** you can take them out of the answers.
 
-- **Do not use**, beside a document: the answers stop using it at once, also in conversations already open, in the widget's search and in the help center. It holds for good: after every sync, when the page's text changes, and when the page moves to another address of the same site with the same title and text. When the same page is in other sources you may change, it is taken out of those too, and the message says which. It stays out of the sources you add later too: their list says **The page at this address is not used in another source either.**
+- **Do not use**, beside a document: the answers stop using it at once, also in conversations already open, in the widget's search and in the help center. It holds for good: after every sync, when the page's text changes, and when the page moves to another address of the same site with the same title and text. When the same page is in other sources you may change, it is taken out of those too, and the message says which. When you work on every site, it stays out of the sources added later too: their list says **The page at this address was already left out of the answers.** **Use again** puts it back for good as well.
 - An address that differs after the "?" is another page: when you take out `…/waste-tax`, its Italian version `…/waste-tax?lang=it` stays in use. If the answers do not need it, choose **Do not use** for that one too.
 - **Use again** puts it back in the answers, at once and with its latest text: a page not used **stays up to date, but is not used in the answers**.
 - **Do not use a folder** (website and sitemap sources) holds for every page under a path, such as `/news/2019/`: choose one of the site's folders or type its address. Its pages leave the answers at once, are no longer read, and the next sync removes them from the list; they do not count against **Max pages**. Pages reached **only** from there are not found any more either: when you need one, add it as a source of type **Single page**. **Use again** puts the folder back, and a sync reads it at once.
@@ -413,7 +413,7 @@ A **Sitemap or llms.txt** source protects its pages the same way: when the file 
 
 A **website** keeps its pages too until someone confirms, when it suddenly has less than half of them or its start page no longer leads to any other: this happens while the site is under maintenance, or while it shows a notice such as “checking your browser”. Open the site: if it is back to normal, press **Sync**; if it really has fewer pages now, press **Accept the shorter list**. Pages the site itself says are gone, and the pages or folders you chose not to use, do not count.
 
-The same holds when you change the address of a website with **Edit** and some documents are outside it: the status is **to confirm**, and the line under it says how many they are. Press **Confirm the removal** only if the new address is right. When the site only changed its name and its pages are at the same paths, there is nothing to confirm.
+The same holds when you change the address of a website with **Edit** and some documents are outside it: the status is **to confirm**, and the line under it says how many they are. Press **Confirm the removal** only if the new address is right. Until then the answers use the old and the new pages.
 
 A sync that could not read all of a source deletes nothing either, except the pages it found taken off the site (they answered that they no longer exist, or now ask for a sign-in): those are deleted as in any sync, so a page withdrawn by law does not wait for a complete read. Then the line under **Status** first says how many such pages were deleted, and the reasons below say that nothing else was. The status reads **updated in part**, the line says why the read was partial and what to do, and **Overview** shows it under **Health and forecast**:
 
