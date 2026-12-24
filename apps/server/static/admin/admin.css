@@ -1056,7 +1056,9 @@ dialog>.top .dlg-sub{margin:2px 0 0;color:var(--muted);font-size:.875rem;line-he
 .row.end{justify-content:flex-end}
 .confirm p{margin:4px 0 18px;line-height:1.5}
 /* The buttons stay in view under details longer than the window, with a line over them while there is more to read. A
-   sticky box stops at the window's own room below, which these fill: nothing is read under them. */
+   sticky box stops at the window's own room below, which these fill: nothing is read under them. The question reaches
+   the window's sides, as the line does: nothing in it is wider than it. */
+.confirm{margin-inline:calc(-1*var(--dlg-pad-x));padding-inline:var(--dlg-pad-x)}
 .confirm>.row.end{position:sticky;bottom:calc(-1*var(--dlg-pad-b));margin:calc(-1*var(--space-3)) calc(-1*var(--dlg-pad-x)) calc(-1*var(--dlg-pad-b));padding:var(--space-3) var(--dlg-pad-x) var(--dlg-pad-b);background:var(--panel);animation:more-above linear both;animation-timeline:scroll(nearest)}
 @keyframes more-above{0%,99%{box-shadow:0 -1px 0 var(--border)}100%{box-shadow:none}}
 /* Under the Resume question: what stays on the start screen (a lead, the notice in a box, other languages' notices),
