@@ -301,11 +301,12 @@ function formFields(scope: HTMLElement, controls: HTMLElement[], chrome: HTMLEle
 
 /**
  * The buttons that are the title of a part of the page and not a control, as in an accordion or tabs: one with a heading
- * around or inside it, a tab, and one that opens a part of the page (`aria-expanded`, `aria-controls`). Not a popup's:
- * the button of a list written by hand shows the choice made. None that says it sends the form, or has another role.
+ * around or inside it, a tab, and one that opens a part of the page (`aria-expanded`, `aria-controls`). None that opens a
+ * popup (`aria-haspopup`, or a dropdown as Bootstrap marks it): the button of a list written by hand shows the choice
+ * made. Nor one that says it sends the form, or has another role.
  */
 function sectionTitles(scope: HTMLElement, headings: HTMLElement[], aroundHeadings: Set<HTMLElement>): Set<HTMLElement> {
-  const titles = new Set(selectInside(scope, "button[role=tab],button[aria-expanded]:not([aria-haspopup]),button[aria-controls]:not([aria-haspopup])"));
+  const titles = new Set(selectInside(scope, "button[role=tab],button[aria-expanded],button[aria-controls]"));
   for (const el of aroundHeadings) if (el.tagName === "BUTTON") titles.add(el);
   // What the headings hold, each element once, though one heading holds another.
   const seen = new Set<HTMLElement>();
@@ -321,7 +322,8 @@ function sectionTitles(scope: HTMLElement, headings: HTMLElement[], aroundHeadin
   }
   const has = (el: HTMLElement, name: string, values: RegExp) => values.test(el.getAttribute(name) ?? "");
   for (const el of titles) {
-    if (has(el, "type", /^submit$/i) || !has(el, "role", /^(?:button|tab)?$/)) titles.delete(el);
+    const popup = !has(el, "aria-haspopup", /^(?:false)?$/i) || has(el, "data-bs-toggle", /^dropdown$/) || has(el, "data-toggle", /^dropdown$/) || has(el, "class", /(?:^|\s)dropdown-toggle(?:\s|$)/);
+    if (popup || has(el, "type", /^submit$/i) || !has(el, "role", /^(?:button|tab)?$/)) titles.delete(el);
   }
   return titles;
 }

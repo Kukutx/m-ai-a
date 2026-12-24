@@ -762,10 +762,11 @@ describe("forms", () => {
     for (const title of [`<h2><button type="button">Costi</button></h2>`, `<h2><span><b><button>Costi</button></b></span></h2>`, `<button type="button"><h2>Costi</h2></button>`]) expect(costs(title), title).toBe(withCosts("## Costi\n\n"));
     for (const state of [`role="tab"`, `aria-expanded="false"`, `aria-controls="costi"`, `role="button" aria-expanded="true"`]) expect(costs(`<div class="testa"><button type="button" ${state}>Costi</button></div>`), state).toBe(withCosts("Costi\n\n"));
     // Not one that sends the form, nor a list written by hand, whose button shows the choice made.
-    for (const control of [`type="submit" aria-controls="esito"`, `type="SUBMIT" aria-expanded="false"`, `aria-haspopup="listbox" aria-expanded="false"`, `aria-haspopup="true" aria-controls="voci"`, `role="combobox" aria-expanded="false"`, `role="switch" aria-controls="costi"`]) {
+    for (const control of [`type="submit" aria-controls="esito"`, `type="SUBMIT" aria-expanded="false"`, `aria-haspopup="listbox" aria-expanded="false"`, `aria-haspopup="true" aria-controls="voci"`, `role="combobox" aria-expanded="false"`, `role="switch" aria-controls="costi"`, `type="button" data-bs-toggle="dropdown" aria-expanded="false"`, `type="button" data-toggle="dropdown" aria-expanded="false"`, `type="button" class="btn dropdown-toggle" aria-expanded="false"`]) {
       expect(costs(`<div class="testa"><button ${control}>Residente</button></div>`), control).toBe(withCosts(""));
     }
-    for (const control of [`type="submit"`]) expect(costs(`<h2>Costi <button ${control}>Residente</button></h2>`), control).toBe(withCosts("## Costi\n\n"));
+    for (const control of [`type="submit"`, `type="button" aria-haspopup="listbox"`, `type="button" data-bs-toggle="dropdown"`]) expect(costs(`<h2>Costi <button ${control}>Residente</button></h2>`), control).toBe(withCosts("## Costi\n\n"));
+    for (const title of [`aria-haspopup="false" aria-expanded="false"`, `data-bs-toggle="collapse" aria-expanded="false" class="accordion-button"`]) expect(costs(`<div class="testa"><button type="button" ${title}>Costi</button></div>`), title).toBe(withCosts("Costi\n\n"));
     // The state of the page in hidden inputs is no field that makes the block around it one.
     for (const type of ["hidden", "HIDDEN"]) {
       const block = `<fieldset><input type="${type}" name="stato" value="c3RhdG8"><p>Lunedì e giovedì dalle 9 alle 12.</p></fieldset>`;
