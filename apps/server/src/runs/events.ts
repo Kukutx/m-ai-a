@@ -297,7 +297,10 @@ export class RunEventBus {
 
   // ---------------------------------------------------------------- conversation events
 
-  /** `sql`: the transaction it belongs to; followers then hear of it, by the database's notice, once that commits. */
+  /**
+   * `sql`: the transaction it belongs to; followers then hear of it, by the database's notice, once that commits. A
+   * conversation deleted meanwhile has nobody left to tell: 0, and what was stored before it answers as usual.
+   */
   async appendConversation<T extends ConversationEventType>(
     conversationId: string,
     type: T,
@@ -305,10 +308,16 @@ export class RunEventBus {
     sql: Sql | import("postgres").TransactionSql<{}> = this.sql,
   ): Promise<number> {
     const [row] = await sql<{ id: string }[]>`
-      INSERT INTO conversation_events (conversation_id, type, data) VALUES (${conversationId}, ${type}, ${this.sql.json(data as never)}) RETURNING id`;
+      INSERT INTO conversation_events (conversation_id, type, data) VALUES (${conversationId}, ${type}, ${this.sql.json(data as never)}) RETURNING id`.catch(
+      (err: { code?: string }) => {
+        if (sql === this.sql && err.code === "23503") return [];
+        throw err;
+      },
+    );
+    if (!row) return 0;
     if (sql === this.sql) this.conversationHeard(conversationId);
     await sql`SELECT pg_notify(${CONV_CHANNEL}, ${conversationId}), pg_notify(${OLD_CONV_CHANNEL}, ${conversationId})`;
-    return Number(row!.id);
+    return Number(row.id);
   }
 
   async conversationSince(conversationId: string, afterId: number): Promise<StoredConversationEvent[]> {

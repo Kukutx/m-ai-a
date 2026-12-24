@@ -126,7 +126,7 @@ describe.skipIf(!DB)("between the visitor, the assistant and a person (postgres)
   const waitingInLine = async () =>
     (await sql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ~ '(\\*|mode) FROM conversations|INTO (messages|attachments)'`)[0]!.n;
+      WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ~ '(\\*|mode, assignee_id, assignee_name) FROM conversations|INTO (messages|attachments)'`)[0]!.n;
   /** With the row held, `first` and then `second` wait for it, in that order; then it is let go. */
   const inOrder = async <A, B>(id: string, first: () => Promise<A>, second: () => Promise<B>): Promise<[A, B]> => {
     await hold(id);
@@ -375,6 +375,63 @@ describe.skipIf(!DB)("between the visitor, the assistant and a person (postgres)
       const events = await told(id, from);
       expect(events.map((c) => c.mode)).toEqual(["assistant", "human"]);
       expect(events[0]!.handoffTransfer?.team).toBe("Deliveries");
+    });
+  });
+
+  describe("what changed elsewhere as it was written", () => {
+    it("the webhook of a message names the person who has the chat as it is stored", async () => {
+      const { id, visitor } = await conversation(true);
+      await admin("POST", "/webhooks", { url: "https://helpdesk.example/hook", events: ["message.received"] });
+      const [taken, sent] = await inOrder(
+        id,
+        () => admin("POST", `/conversations/${id}/assign`, { displayName: "Maria", force: true }),
+        () => visitor("POST", "/messages", { content: "Any news?" }),
+      );
+      expect(taken.assignee.name).toBe("Maria");
+      expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+      const job = await waitFor(
+        async () => (await sql<{ payload: { body: string } }[]>`SELECT payload FROM jobs WHERE type = 'deliver_webhook' AND payload->>'event' = 'message.received' AND payload->>'body' LIKE ${`%${id}%`}`)[0],
+        "the webhook",
+      );
+      expect(JSON.parse(job.payload.body).data).toMatchObject({ message: { content: "Any news?" }, assignee: { name: "Maria" } });
+    });
+
+    it("a reply, or a visitor's message, whose conversation is deleted once it is stored is no server error", async () => {
+      const append = s.bus.appendConversation.bind(s.bus) as (...args: unknown[]) => Promise<number>;
+      const written = [
+        (c: Awaited<ReturnType<typeof conversation>>) => call("POST", `/v1/admin/conversations/${c.id}/reply`, adminKey, { content: "Good morning" }),
+        (c: Awaited<ReturnType<typeof conversation>>) => c.visitor("POST", "/messages", { content: "One more thing" }),
+      ];
+      for (const write of written) {
+        const c = await conversation(true);
+        const spy = vi.spyOn(s.bus, "appendConversation").mockImplementation((async (...args: unknown[]) => {
+          await sql`DELETE FROM conversations WHERE id = ${c.id}`;
+          return append(...args);
+        }) as never);
+        try {
+          const r = await write(c);
+          expect(r.status, JSON.stringify(r.body)).toBe(201);
+        } finally {
+          spy.mockRestore();
+        }
+      }
+    });
+
+    it("a group is deleted while a visitor of it asks for a person again: both are done", async () => {
+      const teamId = (await admin("POST", "/teams", { name: "Refunds", description: "", hours: null, contacts: null, memberIds: [] }, 201)).id;
+      const { id, visitor } = await conversation();
+      expect((await visitor("POST", "/handoff", { reason: "late parcel" })).status).toBe(200);
+      await admin("POST", `/conversations/${id}/transfer`, { teamId });
+      const inLine = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0]!.n;
+      await hold(id);
+      const asked = visitor("POST", "/handoff", { reason: "still late" });
+      await waitFor(async () => (await inLine()) >= 1, "the request in line");
+      const gone = call("DELETE", `/v1/admin/teams/${teamId}`, adminKey);
+      await waitFor(async () => (await inLine()) >= 2, "the deletion in line");
+      await letGo();
+      expect([(await asked).status, (await gone).status]).toEqual([200, 204]);
+      const [row] = await sql<{ team_id: string | null; open: boolean }[]>`SELECT team_id, handoff_at IS NOT NULL AS open FROM conversations WHERE id = ${id}`;
+      expect(row).toEqual({ team_id: null, open: true });
     });
   });
 });
