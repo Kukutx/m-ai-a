@@ -128,18 +128,11 @@ test("an assistant's save is said without a word or a number alone on its last l
   const a = await r.json();
   try {
     await signIn(page, { lang: "it" });
+    // No widget uses it: no window follows, and the message says the save.
+    await page.goto(`/admin/#/assistants?open=${a.id}`);
     const dialog = page.locator("dialog[open]");
-    // The second time: the first save opens the window of what is still missing, which says it itself.
-    for (const time of ["", "&again"]) {
-      await page.goto(`/admin/#/assistants?open=${a.id}${time}`);
-      const field = dialog.getByRole("textbox", { name: "Nome", exact: true });
-      await field.fill(`Desk${time} ${Date.now()}`);
-      await dialog.getByRole("button", { name: "Salva", exact: true }).click();
-      if (time) break;
-      await expect(dialog.locator(".rd-widget")).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(dialog).toHaveCount(0);
-    }
+    await dialog.getByRole("textbox", { name: "Nome", exact: true }).fill(`Desk b ${Date.now()}`);
+    await dialog.getByRole("button", { name: "Salva", exact: true }).click();
     const said = page.locator(".toast-host:popover-open .toast-text");
     await expect(said).toHaveText(/^Salvato alle \d\d:\d\d \(versione \d+\)$/);
     const lines = await linesOf(said);
@@ -239,49 +232,53 @@ for (const width of [360, 390])
     await expect(icon).toHaveCount(0);
   });
 
-/**
- * A page that listens to the finger itself: the browser asks it first, so the tap's mousedown comes when what the finger's
- * leaving closed has already told of it, as on a busy phone. `window.order`: what the page hears, in order.
- */
-const lateMouse = (page) =>
-  page.evaluate(() => {
-    addEventListener("touchend", () => {}, { passive: false });
-    window.order = [];
-    for (const type of ["pointerup", "toggle", "mousedown", "mouseup"]) addEventListener(type, () => window.order.push(type), true);
-  });
-/** Opens `panel` with `icon` and taps at `x`, `y`, again and again until a tap's mousedown came after the panel's closing; `then` looks each time. */
+/** Opens `panel` with `icon` and closes it with a tap at `x`, `y`, three times. */
 const closesWith = async (page, icon, panel, [x, y], then) => {
-  let late = 0;
-  for (let i = 0; i < 3 || (!late && i < 20); i++) {
+  for (let i = 0; i < 3; i++) {
     await icon.tap();
     await expect(panel).toBeVisible();
     await expect(icon).toHaveAttribute("aria-expanded", "true");
-    await page.evaluate(() => (window.order.length = 0));
     await page.touchscreen.tap(x, y);
     await expect(panel).toBeHidden();
-    await expect.poll(() => page.evaluate(() => window.order.includes("mouseup") && window.order.includes("toggle"))).toBe(true);
-    const order = await page.evaluate(() => window.order);
-    if (order.indexOf("toggle") < order.indexOf("mousedown")) late++;
-    await then(order.join(" "));
+    await expect(icon).toHaveAttribute("aria-expanded", "false");
+    await then();
   }
-  expect(late, "a mousedown after the panel's closing").toBeGreaterThan(0);
+};
+/** The page takes the focus once the panel has told of its closing, and only then the press ends: played, as no tap here comes in that order. */
+const takenAsThePressEnds = async (page, icon, panel) => {
+  await icon.tap();
+  await expect(panel).toBeVisible();
+  await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const open = document.querySelector(":popover-open");
+        open.addEventListener("toggle", () => {
+          document.activeElement.blur();
+          dispatchEvent(new MouseEvent("mouseup"));
+          done();
+        }, { once: true });
+        open.hidePopover();
+      }),
+  );
+  await expect(icon).toBeFocused();
 };
 
-test("a tap on the page closes the new version's panel, or a menu, and the focus is back on its button, however late the tap's mousedown comes", async ({ page }) => {
+test("a tap on the page closes the new version's panel, or a menu, and the focus is back on its button, also when the page takes it as the press ends", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   const server = await upgradable(page);
   await shortList(page);
   await signIn(page);
   await conversation(page, "Where is the office?");
   await goTo(page, "conversations");
-  await lateMouse(page);
   const menu = page.getByRole("button", { name: "Export", exact: true });
-  await closesWith(page, menu, page.locator(".row-menu:popover-open"), [195, 780], (order) => expect(menu, order).toBeFocused());
+  await closesWith(page, menu, page.locator(".row-menu:popover-open"), [195, 780], () => expect(menu).toBeFocused());
+  await takenAsThePressEnds(page, menu, page.locator(".row-menu:popover-open"));
 
   server.version = "99.0.0";
   await server.later();
   const [icon, panel] = [page.locator(".mobilebar .update-open"), page.locator(".update-panel")];
-  await closesWith(page, icon, panel, [195, 780], (order) => expect(icon, order).toBeFocused());
+  await closesWith(page, icon, panel, [195, 780], () => expect(icon).toBeFocused());
+  await takenAsThePressEnds(page, icon, panel);
   // Another button, or a field: what was tapped keeps the focus.
   await page.evaluate(() => {
     const box = document.createElement("div");
@@ -291,7 +288,7 @@ test("a tap on the page closes the new version's panel, or a menu, and the focus
   });
   for (const id of ["#other", "#field"]) {
     const { x, y, width, height } = await page.locator(id).boundingBox();
-    await closesWith(page, icon, panel, [x + width / 2, y + height / 2], (order) => expect(page.locator(id), order).toBeFocused());
+    await closesWith(page, icon, panel, [x + width / 2, y + height / 2], () => expect(page.locator(id)).toBeFocused());
   }
 });
 

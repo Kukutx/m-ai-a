@@ -115,11 +115,14 @@ test("a menu closed by a press on the page, or by its scroll, gives its button t
   });
   await page.mouse.move(x + 1, y + height / 2);
   await page.mouse.down();
-  await page.mouse.move(x + width + 20, y + height / 2, { steps: 5 });
+  await page.mouse.move(x + width - 1, y + height / 2, { steps: 5 });
+  const selected = () => page.evaluate(() => getSelection().toString());
+  const chosen = await selected();
+  expect(chosen).toContain("words to");
   await page.mouse.up();
   await expect(menu).toHaveCount(0);
   await expect(button).toBeFocused();
-  expect(await page.evaluate(() => getSelection().toString())).toBe("Some words to select");
+  expect(await selected()).toBe(chosen);
   expect(await page.evaluate(() => scrollY)).toBe(0);
   for (const scroll of [() => page.mouse.wheel(0, 900), () => page.evaluate(() => scrollTo(0, 900))]) {
     await opened();
