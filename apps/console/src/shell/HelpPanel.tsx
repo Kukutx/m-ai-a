@@ -184,7 +184,7 @@ function Topics({ groups, heading: Heading, onAsk }: { groups: readonly HelpTopi
             {g.topics.map((name) => (
               <li key={name}>
                 <Button type="button" variant="ghost" size="sm" wrap className="w-full justify-start text-start" onClick={() => onAsk(name)}>
-                  <span className="font-normal">{name}</span>
+                  <span className="font-normal text-primary">{name}</span>
                 </Button>
               </li>
             ))}

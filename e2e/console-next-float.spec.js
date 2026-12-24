@@ -337,7 +337,9 @@ test("Help and its panel's Close say their names as a row's button does; one Esc
   for (const twice of ["title", "aria-describedby"]) await expect(shut).not.toHaveAttribute(twice);
   await page.mouse.move(400, 500);
   await expect(tooltip(page)).toHaveCount(0);
-  await page.keyboard.press("Shift+Tab");
+  // Back past the topics and the questions to start from.
+  await expect(side.getByText("All topics", { exact: true })).toBeVisible();
+  for (let i = 0; i < 6 && !(await shut.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Shift+Tab");
   await expect(shut).toBeFocused();
   await expect(tooltip(page)).toHaveText("Close");
   await page.keyboard.press("Escape");
