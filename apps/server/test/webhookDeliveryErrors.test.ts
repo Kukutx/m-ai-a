@@ -65,7 +65,8 @@ describe.skipIf(!DB)("webhook deliveries that fail (postgres)", () => {
       rq.resume();
       rq.on("end", () => {
         got.push(rq.url!);
-        if (rq.url === "/long") rs.writeHead(200, { "content-type": "text/plain" }).end("x".repeat(200_000));
+        if (rq.url === "/long") rs.writeHead(200, { "content-type": "text/plain", "content-length": "200000" }).end("x".repeat(200_000));
+        else if (rq.url === "/left-open") rs.writeHead(200, { "content-type": "text/plain" }).write("x");
         else if (rq.url === "/long-unsaid") {
           // No length said, as a page written while it is made.
           rs.writeHead(200, { "content-type": "text/plain" });
@@ -73,6 +74,9 @@ describe.skipIf(!DB)("webhook deliveries that fail (postgres)", () => {
           rs.end();
         } else if (rq.url === "/breaks-off") {
           rs.writeHead(200, { "content-type": "text/plain", "content-length": "500" });
+          rs.write("x", () => rs.destroy());
+        } else if (rq.url === "/error-breaks-off") {
+          rs.writeHead(503, { "content-type": "text/plain", "content-length": "500" });
           rs.write("x", () => rs.destroy());
         } else if (rq.url === "/long-error") rs.writeHead(503, { "content-type": "text/plain" }).end("x".repeat(200_000));
         else rs.writeHead(500, { "content-type": "text/plain" }).end(ANSWER);
@@ -146,15 +150,18 @@ describe.skipIf(!DB)("webhook deliveries that fail (postgres)", () => {
     return { hook, delivery: (await call(adminKey, "GET", `/webhooks/${hook.id}/deliveries`)).body[0] };
   };
 
-  it("counts a 2xx as received whatever the answer holds: a long one, or one that breaks off", async () => {
-    for (const path of ["/long", "/long-unsaid", "/breaks-off"]) {
+  it("counts a 2xx as received whatever the answer holds: a long one, one that breaks off, or one left open", async () => {
+    for (const path of ["/long", "/long-unsaid", "/breaks-off", "/left-open"]) {
+      const began = Date.now();
       const { hook, delivery } = await sent(path);
       expect(delivery, path).toMatchObject({ status: "succeeded", attempts: 1, lastError: null });
       expect(got).toEqual([path]);
       expect((await call(adminKey, "POST", `/webhooks/${hook.id}/test`)).body, path).toMatchObject({ ok: true, status: 200 });
+      // Nobody waits for the end of an answer whose status is known: the time allowed is 15 seconds, then 10.
+      expect(Date.now() - began, path).toBeLessThan(8_000);
     }
-    // An error with a long answer is that error.
-    expect((await sent("/long-error")).delivery).toMatchObject({ status: "queued", attempts: 1, lastError: "HTTP 503 Service Unavailable" });
+    // An error with a long answer, or one that breaks off, is that error.
+    for (const path of ["/long-error", "/error-breaks-off"]) expect((await sent(path)).delivery, path).toMatchObject({ status: "queued", attempts: 1, lastError: "HTTP 503 Service Unavailable" });
   });
 
   it("does not send what waits for a webhook switched off since, and says so instead of «delivered»", async () => {

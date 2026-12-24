@@ -373,6 +373,33 @@ test("an answer shows none of its signs while it is written, nor once stopped", 
   await expect(answer.last().locator("strong")).toHaveText("entrambi i");
 });
 
+for (const [where, width, size] of [["a phone", 320, 16], ["a phone with text at 125 %", 320, 20], ["a computer", 1280, 16]])
+  test(`the confirmation card: a long title leaves its value room, ${where}`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await textAt(page, size);
+    await scriptedAnswers(page);
+    w = await handoffWidget(request);
+    const { panel } = await openChat(page, w.widget.id);
+    await page.evaluate(() => (window.scripted = true));
+    await ask(panel, "Vorrei segnalare un lampione spento.");
+    await page.waitForFunction(() => window.say);
+    const value = "Il lampione davanti alla scuola è spento da una settimana e la strada è buia. ".repeat(13).slice(0, 1000);
+    await page.evaluate(([value]) => {
+      window.say("message.started", { messageId: "msg_scripted" });
+      const labels = { text: "Descrizione dettagliata del problema da segnalare all'ufficio", where: "Via" };
+      window.say("tool.input_required", { callId: "c1", name: "report", title: "Nuova segnalazione", kind: "confirmation", input: { text: value, where: "Via Roma" }, labels, timeoutMs: 60_000 });
+    }, [value]);
+    const card = panel.locator(".ga-confirm");
+    await expect(card.locator("dd").first()).toHaveText(value.trim());
+    const [list, title, words] = await Promise.all([card.locator("dl"), card.locator("dt").first(), card.locator("dd").first()].map((l) => l.boundingBox()));
+    expect(words.width).toBeGreaterThan(list.width / 2);
+    // The title is read whole, beside its value and inside the card.
+    expect(title.x + title.width).toBeLessThanOrEqual(words.x);
+    expect(await card.evaluate((c) => c.scrollWidth - c.clientWidth)).toBeLessThanOrEqual(0);
+    // A short title keeps its words on one line.
+    expect((await card.locator("dt").last().boundingBox()).height).toBeLessThan(2 * size);
+  });
+
 test("the open menu lies under every line of the header's title", async ({ page, request }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await textAt(page, 20);

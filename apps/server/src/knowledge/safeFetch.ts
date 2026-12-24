@@ -170,8 +170,9 @@ export interface SafeFetchOptions {
   /** Extra abort signal (e.g. the run's). */
   signal?: AbortSignal;
   /**
-   * Only the status counts (a webhook's receiver): at most `maxBytes` of the body are kept, and one that is longer or
-   * breaks off changes nothing, as the other side has already said what became of the request.
+   * Only the status counts (a webhook's receiver): a 2xx is not read further, so an answer that is long, slow or never
+   * ends holds nothing up. Of any other answer at most `maxBytes` are kept, for the logs; one that is longer or breaks
+   * off changes nothing, as the other side has already said what became of the request.
    */
   statusOnly?: boolean;
   /** Stop reading early once this returns true for the text received so far (for SSE responses). */
@@ -311,7 +312,8 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
     }
     let received = 0;
     const chunks: Uint8Array[] = [];
-    if (res.body) {
+    if (res.body && opts.statusOnly && res.ok) await res.body.cancel().catch(() => undefined);
+    else if (res.body) {
       try {
         for await (const chunk of res.body) {
           received += chunk.byteLength;

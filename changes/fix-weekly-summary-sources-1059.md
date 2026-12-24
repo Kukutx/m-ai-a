@@ -3,22 +3,24 @@
 - **Overview, and Usage in the new console, show the daily limit the provider set for the whole organization**, with today's use and when it
   ends at this pace, and alert when it is used up: from then on every site answers with quotes, while the page said that
   each budget lasted the day. A person limited to some sites is told that it is used up, without its figures.
+  `GET /v1/admin/usage/ceiling` answers them 403 (`site_scope`).
   `GET /v1/admin/capacity` gives `ceiling` and the alerts `ceiling_used_up` and `ceiling_runs_out_today`
   ([alerts](docs/operations.md#capacity-and-forecast)).
 
 ### Fixes
 
 - **Insights' weekly summary leaves out what is written from reserved sources.** A suggested article written from sources
-  that only some visitors may read, or that only assistants on `private` read, stays in the console: the
+  that only some visitors may read, or that only assistants on `private` or none read, stays in the console: the
   `insights.digest` webhook gives `suggestion: null` and `suggestionWithheld: true`
-  ([webhooks](docs/tools.md#webhooks)).
+  ([webhooks](docs/tools.md#webhooks)). The other suggestions do not name those sources, and a source reserved while the
+  analysis runs counts as such.
 - **Topic analysis gives a model only the sources it may read.** With assistants on `private` beside others, the model
   that suggests an article and an outside reranker no longer get the text, name or description of a source that only
-  the assistants on `private` read ([models](docs/configuration.md)).
+  the assistants on `private` read, or that no assistant uses ([models](docs/configuration.md)).
 - **The confirmation card in the chat shows everything that is sent**: every value, and the whole of a long text. It
-  showed the first ten, each up to 200 characters.
-- **Webhooks: a 2xx is a delivery, whatever the answer holds.** One longer than 64 KB counted as a failure, and the event
-  was sent again. An event still waiting when its webhook is disabled reads «not delivered» with the reason, no longer
+  showed the first ten, each up to 200 characters. A long title of a value no longer leaves the value a narrow strip.
+- **Webhooks: a 2xx is a delivery, whatever the answer holds.** One longer than 64 KB, or left open, counted as a failure,
+  and the event was sent again. An event still waiting when its webhook is disabled reads «not delivered» with the reason, no longer
   «delivered», and failed deliveries are tried again for about 4 hours, as the console says, no longer for 2.
 - **Insights counts the days the overview counts.** A figure opened from the overview is the same on the page it opens:
   whole days in the viewer's time zone, and requests for a person of the conversations begun in them.

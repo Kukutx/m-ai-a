@@ -242,6 +242,10 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     expect((await raw(nowhere, "GET", `/conversations/${b!.id}/messages`)).status).toBe(404);
     expect((await raw(whole, "GET", `/conversations/${b!.id}/messages`)).status).toBe(200);
     expect(JSON.parse((await raw(nowhere, "GET", "/insights/topics")).text).error.details).toMatchObject({ reason: "site_scope" });
+    // The organization's ceiling counts every site: its figures are not theirs.
+    expect(JSON.parse((await raw(nowhere, "GET", "/usage/ceiling")).text).error.details).toMatchObject({ reason: "site_scope" });
+    expect((await call(limited, "/usage/ceiling", 403)).error.details).toMatchObject({ reason: "site_scope" });
+    expect(await get(whole, "/usage/ceiling")).toHaveProperty("dailyTokenCeiling");
     const erase = await raw(nowhere, "DELETE", "/subjects/anon:x");
     expect([erase.status, JSON.parse(erase.text).error.details]).toEqual([403, expect.objectContaining({ reason: "site_scope" })]);
   });
