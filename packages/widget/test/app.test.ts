@@ -5871,13 +5871,17 @@ describe("files picked (1.0.50)", () => {
 
   it("handed back as the files were sent: nothing goes to the assistant by itself; files it cannot read leave the tray, named", async () => {
     vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    let back = false;
     const v = mount(undefined, {}, (path, method) => {
       if (path.endsWith("/config")) return json({ ...config(), features: { ...(config().features as Json), attachments: false, files: false, attachmentsToPerson: true } });
       if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
-      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "human", agentName: "Maria Rossi" });
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, ...(back ? { mode: "assistant", agentName: null } : { mode: "human", agentName: "Maria Rossi" }) });
       if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return json({ id: "att_7", conversationId: "conv_1", name: "modulo.pdf", mediaType: "application/pdf", size: 3, createdAt: OLD }, 201);
       if (path === "/v1/conversations/conv_1/attachments/att_7" && method === "DELETE") return json(undefined, 204);
-      if (path === "/v1/conversations/conv_1/messages" && method === "POST") return json({ error: { code: "conflict", message: "assistant mode", details: { mode: "assistant" } } }, 409);
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST") {
+        back = true;
+        return json({ error: { code: "conflict", message: "assistant mode", details: { mode: "assistant" } } }, 409);
+      }
       return undefined;
     });
     v.handle.open();
