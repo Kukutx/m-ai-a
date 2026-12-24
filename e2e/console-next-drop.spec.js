@@ -25,6 +25,8 @@ test("files dropped beside the window and pasted are chosen, checked and sent on
   const { dialog, input, names, upload } = await openUpload(page);
   const address = page.url();
   await expect(input).toBeFocused();
+  // Measured once it has finished opening.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const box = await dialog.boundingBox();
   const drop = await drag(page, null, onDisk(testInfo, [{ name: "sheet-1.txt", text: `Run ${Date.now()}` }, { name: "sheet-2.txt" }, { name: "photo.heic" }]), { x: 20, y: 400 });
   await expect(dialog.getByText("Drop the files here")).toBeVisible();
