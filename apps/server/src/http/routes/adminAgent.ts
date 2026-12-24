@@ -3,6 +3,7 @@ import { FORGET_TOOL, REMEMBER_TOOL } from "../../memory/memories.js";
 import { PLAYBOOK_TOOL } from "../../playbooks/playbooks.js";
 import { LAW_TOOL } from "../../runs/lawArticles.js";
 import type { Context, Hono } from "hono";
+import type { TransactionSql } from "postgres";
 import { z } from "zod";
 import {
   Action,
@@ -53,7 +54,10 @@ import { platformApiOn } from "../../platform/organization.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
 import { argumentIssues, isSupportedSchema, validateArguments } from "../../lib/jsonSchema.js";
+import { teamTimeZone } from "../../lib/orgTimeZone.js";
+import { pulledStream } from "../../lib/pulledStream.js";
 import { iso, isoOrNull } from "../../lib/time.js";
+import { todayIn } from "../../models/expiry.js";
 import { safeFetch } from "../../knowledge/safeFetch.js";
 import { httpProblem, outboundProblem } from "../../lib/outbound.js";
 import { HANDOFF_TOOL, SEARCH_TOOL } from "../../runs/tools.js";
@@ -117,6 +121,8 @@ const OverviewQuery = z.object({
   days: z.coerce.number().int().min(1).max(365).default(7),
   tz: z.string().max(64).refine(isTimeZone, { message: TIME_ZONE_HINT, params: { reason: "time_zone" } }).default("UTC"),
 });
+/** The conversations export reads this many conversations, with their messages, at a time. */
+const EXPORT_BATCH = 50;
 const ExportQuery = Days.extend({
   /** One visitor or user (right of access): all their conversations, whatever their age. */
   subjectId: z.string().min(1).max(300).optional(),
@@ -534,7 +540,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (platformApi) throw forbidden("the platform operator manages the theme of this installation", { reason: "platform_operator" });
       const saved = await writeConsoleTheme(sql, body, { name: actorName(c), tenantId: tid(c) });
       if (!saved) throw forbidden("the theme is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
-      forgetConsoleTheme();
+      forgetConsoleTheme(saved.name);
       return c.json(consoleThemeView(saved, true, tid(c)));
     });
 
@@ -670,7 +676,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "1.0.47: an answer that offered the visitor a person (the yes/no card) has `handoffProposed: true`. " +
         "1.0.49: `handoffContact`, what the visitor left with the leave-a-contact form (e-mail, phone, message, when); null when none. " +
         "1.0.52: `format=csv` gives a spreadsheet file instead, one row per message with its conversation (UTF-8 with a byte order mark; " +
-        "`separator=semicolon` for spreadsheets that expect `;`); text cells that start like a formula get a leading apostrophe.",
+        "`separator=semicolon` for spreadsheets that expect `;`); text cells that start like a formula get a leading apostrophe. " +
+        "1.0.59: read as the client takes it, so a conversation deleted meanwhile is left out; the file is named after the day in the organization's time zone.",
       auth: "admin", query: ExportQuery,
       response: { status: 200, description: "application/x-ndjson", contentType: "application/x-ndjson", also: [{ contentType: "text/csv" }] },
     },
@@ -680,63 +687,69 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const scope = c.get("actor").widgetScope ?? null;
       const since = new Date(Date.now() - query.days * 86400_000);
       const csv = query.format === "csv";
-      const encoder = new TextEncoder();
-      const stream = new ReadableStream<Uint8Array>({
-        async start(controller) {
-          try {
-            if (csv) controller.enqueue(encoder.encode(`${CSV_BOM}${conversationsCsvHead(query.separator)}${CSV_EOL}`));
-            // One transaction without the pool's statement limit: the cursor is one statement for the whole export.
-            await sql.begin(async (tx) => {
-              await liftStatementLimit(tx);
-              const cursor = tx<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
-                SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
-                FROM conversations WHERE tenant_id = ${tenantId}
-                  ${query.subjectId ? tx`AND ${ofSubject(tx, tenantId, query.subjectId)}` : tx`AND updated_at >= ${since}`}
-                  ${scope ? tx`AND widget_id IN ${scope.length ? tx(scope) : tx`(NULL)`}` : tx``}
-                ORDER BY updated_at DESC`.cursor(50);
-              for await (const batch of cursor) {
-                const ids = batch.map((b) => b.id);
-                const msgs = await tx<{ conversation_id: string; id: string; role: string; content: string; citations: unknown; feedback: string | null; feedback_comment: string | null; tool_calls: { name: string; isError: boolean; declined?: true; outcome?: string }[]; status: string; author_name: string | null; handoff_proposed: boolean; created_at: Date }[]>`
-                  SELECT conversation_id, id, role, content, citations, feedback, feedback_comment, tool_calls, status, author_name, ${proposalMark(tx)}, created_at
-                  FROM messages WHERE tenant_id = ${tenantId} AND conversation_id = ANY(${ids}) ORDER BY created_at, id`;
-                const byConv = new Map<string, unknown[]>();
-                for (const m of msgs) {
-                  const list = byConv.get(m.conversation_id) ?? [];
-                  // author: the person who wrote a reply from the inbox; null for the assistant's answers and the visitor's messages.
-                  // handoffProposed (1.0.47): the answer offered the visitor a person (the card), so an empty one reads as what it was.
-                  list.push({
-                    id: m.id, role: m.role, content: m.content, citations: m.citations, feedback: m.feedback, feedbackComment: m.feedback_comment, tools: callsForOthers(m.tool_calls), status: m.status,
-                    author: m.author_name ? { type: "human", name: m.author_name } : null, ...(m.handoff_proposed ? { handoffProposed: true } : {}), createdAt: iso(m.created_at),
-                  });
-                  byConv.set(m.conversation_id, list);
-                }
-                for (const b of batch) {
-                  // The acknowledgement of the widget's privacy notice: when, and which version of the notice (null: none).
-                  const line = {
-                    id: b.id, widgetId: b.widget_id, assistantId: b.assistant_id, subjectId: b.subject_id, subjectKind: b.subject_kind, title: b.title,
-                    // What the visitor left with the leave-a-contact form (1.0.49), as the Inbox shows it; null: none.
-                    handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
-                    createdAt: iso(b.created_at), updatedAt: iso(b.updated_at), messages: byConv.get(b.id) ?? [],
-                  };
-                  if (!csv) controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
-                  else {
-                    const rows = conversationCsvRows(line as ExportedConversation, query.separator);
-                    if (rows.length) controller.enqueue(encoder.encode(`${rows.join(CSV_EOL)}${CSV_EOL}`));
-                  }
-                }
-              }
+      /** One read of the export, without the pool's statement limit. Between two, while the client reads, no connection is held. */
+      const read = <T>(fn: (tx: TransactionSql<{}>) => Promise<T>) =>
+        sql.begin(async (tx) => {
+          await liftStatementLimit(tx);
+          return fn(tx);
+        });
+      async function* lines(): AsyncGenerator<string, void, void> {
+        if (csv) yield `${CSV_BOM}${conversationsCsvHead(query.separator)}${CSV_EOL}`;
+        // Which conversations, decided once: one that changes while the file is read is neither left out nor given twice.
+        const ids = await read(async (tx) =>
+          (
+            await tx<{ id: string }[]>`
+              SELECT id FROM conversations WHERE tenant_id = ${tenantId}
+                ${query.subjectId ? tx`AND ${ofSubject(tx, tenantId, query.subjectId)}` : tx`AND updated_at >= ${since}`}
+                ${scope ? tx`AND widget_id IN ${scope.length ? tx(scope) : tx`(NULL)`}` : tx``}
+              ORDER BY updated_at DESC, id DESC`
+          ).map((r) => r.id),
+        );
+        for (let at = 0; at < ids.length; at += EXPORT_BATCH) {
+          const some = ids.slice(at, at + EXPORT_BATCH);
+          // One deleted meanwhile is left out.
+          const { batch, msgs } = await read(async (tx) => ({
+            batch: await tx<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
+              SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
+              FROM conversations WHERE tenant_id = ${tenantId} AND id = ANY(${some}) ORDER BY array_position(${some}::text[], id)`,
+            msgs: await tx<{ conversation_id: string; id: string; role: string; content: string; citations: unknown; feedback: string | null; feedback_comment: string | null; tool_calls: { name: string; isError: boolean; declined?: true; outcome?: string }[]; status: string; author_name: string | null; handoff_proposed: boolean; created_at: Date }[]>`
+              SELECT conversation_id, id, role, content, citations, feedback, feedback_comment, tool_calls, status, author_name, ${proposalMark(tx)}, created_at
+              FROM messages WHERE tenant_id = ${tenantId} AND conversation_id = ANY(${some}) ORDER BY created_at, id`,
+          }));
+          const byConv = new Map<string, unknown[]>();
+          for (const m of msgs) {
+            const list = byConv.get(m.conversation_id) ?? [];
+            // author: the person who wrote a reply from the inbox; null for the assistant's answers and the visitor's messages.
+            // handoffProposed (1.0.47): the answer offered the visitor a person (the card), so an empty one reads as what it was.
+            list.push({
+              id: m.id, role: m.role, content: m.content, citations: m.citations, feedback: m.feedback, feedbackComment: m.feedback_comment, tools: callsForOthers(m.tool_calls), status: m.status,
+              author: m.author_name ? { type: "human", name: m.author_name } : null, ...(m.handoff_proposed ? { handoffProposed: true } : {}), createdAt: iso(m.created_at),
             });
-            controller.close();
-          } catch (err) {
-            s.log.error({ err }, "export failed");
-            controller.error(err);
+            byConv.set(m.conversation_id, list);
           }
-        },
-      });
+          for (const b of batch) {
+            // The acknowledgement of the widget's privacy notice: when, and which version of the notice (null: none).
+            const line = {
+              id: b.id, widgetId: b.widget_id, assistantId: b.assistant_id, subjectId: b.subject_id, subjectKind: b.subject_kind, title: b.title,
+              // What the visitor left with the leave-a-contact form (1.0.49), as the Inbox shows it; null: none.
+              handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
+              createdAt: iso(b.created_at), updatedAt: iso(b.updated_at), messages: byConv.get(b.id) ?? [],
+            };
+            if (!csv) yield `${JSON.stringify(line)}\n`;
+            else {
+              const rows = conversationCsvRows(line as ExportedConversation, query.separator);
+              if (rows.length) yield `${rows.join(CSV_EOL)}${CSV_EOL}`;
+            }
+          }
+        }
+      }
+      // The day in the file's name is the organization's.
+      const day = todayIn(await teamTimeZone(sql, tenantId));
+      const stream = pulledStream(lines(), (err) => s.log.error({ err }, "export failed"));
       return new Response(stream, {
         headers: {
           "content-type": csv ? "text/csv; charset=utf-8; header=present" : "application/x-ndjson; charset=utf-8",
-          "content-disposition": `attachment; filename="conversations-${new Date().toISOString().slice(0, 10)}.${csv ? "csv" : "ndjson"}"`,
+          "content-disposition": `attachment; filename="conversations-${day}.${csv ? "csv" : "ndjson"}"`,
           "cache-control": "no-store",
         },
       });
@@ -808,7 +821,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: Overview },
     },
     async (c, { query }) => {
-      const o = await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null);
+      const o = await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null, s.secretsKey);
       const nobody = toldOfAlerts(c.get("actor")) ? await nobodyAlerted({ sql, cfg: s.cfg, key: s.secretsKey, log: s.log, mailer: s.mailer }, tid(c)) : null;
       return c.json(nobody === null ? o : { ...o, attention: { ...o.attention, nobodyAlerted: nobody } });
     });
@@ -866,7 +879,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const to = new Date();
       const from = new Date(to.getTime() - query.days * 86400_000);
       const norm = sql`lower(regexp_replace(btrim(m.content), '\\s+', ' ', 'g'))`;
-      const searchNorm = sql`lower(regexp_replace(btrim(x.query), '\s+', ' ', 'g'))`;
+      const searchNorm = sql`lower(regexp_replace(btrim(x.query), '\\s+', ' ', 'g'))`;
       // One site or assistant, and never more than the person's sites: every count and list below goes through these.
       const scope = c.get("actor").widgetScope ?? null;
       const sites = query.widgetId ? (scope && !scope.includes(query.widgetId) ? [] : [query.widgetId]) : scope;

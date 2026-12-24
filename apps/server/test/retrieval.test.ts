@@ -6,8 +6,6 @@
  * memory is built again without parallel workers; an invalid one is built again at start-up).
  */
 import { spawn } from "node:child_process";
-import { createServer } from "node:net";
-import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import pino from "pino";
 import postgres from "postgres";
@@ -22,6 +20,8 @@ import { createLogger } from "../src/lib/log.js";
 import type { EmbeddingModel } from "../src/models/types.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+/** Where the server started here listens. */
+const SERVER_PORT = Number(process.env.RETRIEVAL_TEST_PORT ?? 8935);
 const log = createLogger(process.env.TEST_LOG ?? "silent");
 const DIM = 16;
 
@@ -273,12 +273,6 @@ describe.skipIf(!DB)("retrieval (postgres)", () => {
 
     it("is built again by the server when it starts, which answers meanwhile", { timeout: 90_000 }, async () => {
       await invalidIndex(6);
-      const port = await new Promise<number>((resolve) => {
-        const probe = createServer().listen(0, "127.0.0.1", () => {
-          const { port: p } = probe.address() as AddressInfo;
-          probe.close(() => resolve(p));
-        });
-      });
       // A transaction holding chunks keeps the build waiting, as a long build on a large table would take its time.
       const holder = await sql.reserve();
       let held = true;
@@ -295,7 +289,7 @@ describe.skipIf(!DB)("retrieval (postgres)", () => {
       const child = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
         cwd: server,
         // Only what the server needs: no keys of this machine reach it.
-        env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, DATABASE_URL: DB, SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", HOST: "127.0.0.1", PORT: String(port), LOG_LEVEL: "info", RUN_WORKER: "false" },
+        env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, DATABASE_URL: DB, SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", HOST: "127.0.0.1", PORT: String(SERVER_PORT), LOG_LEVEL: "info", RUN_WORKER: "false" },
         stdio: ["ignore", "pipe", "pipe"],
       });
       const lines: LogLine[] = [];
@@ -319,7 +313,7 @@ describe.skipIf(!DB)("retrieval (postgres)", () => {
       const built = () => lines.some((l) => l.msg === "vector index built" && l.dim === 6);
       try {
         // Ready while the build waits: the start does not wait for it.
-        await until("/readyz 200", async () => (await fetch(`http://127.0.0.1:${port}/readyz`).then((r) => r.status, () => 0)) === 200, 45_000);
+        await until("/readyz 200", async () => (await fetch(`http://127.0.0.1:${SERVER_PORT}/readyz`).then((r) => r.status, () => 0)) === 200, 45_000);
         expect(built()).toBe(false);
         await release();
         await until('"vector index built"', built, 30_000);

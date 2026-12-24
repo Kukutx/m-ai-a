@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
+import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, KNOWLEDGE_UPLOAD_MAX_BYTES, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
 import { statementStopped } from "../db/pool.js";
 import { auditTrail } from "../lib/audit.js";
 import { metrics } from "../lib/metrics.js";
@@ -63,7 +63,7 @@ import { pageTheme } from "../lib/consoleTheme.js";
 import { isPageVisit, NOT_FOUND_CSP, notFoundPage, toRoot } from "../lib/notFoundPage.js";
 import { pageLanguage } from "../lib/securityPage.js";
 import { defaultLanguage } from "../i18n/messages.js";
-import { serveDir, widgetCacheControl } from "./static.js";
+import { serveDir, serveWidgetFiles } from "./static.js";
 import { demoSitesPayload, findDemoGallery, type InstalledSite, withInstalled } from "../templates/gallery.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -267,7 +267,8 @@ export function createApp(s: Services): Hono<AppEnv> {
   // sign-in, within the same limit.
   // File uploads get a larger limit; everything else in the admin API stays small.
   const adminLimit = signedInBodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
-  const uploadLimit = signedInBodyLimit({ maxSize: 100 * 1024 * 1024, onError: tooLarge });
+  // With the form's few bytes around the files.
+  const uploadLimit = signedInBodyLimit({ maxSize: KNOWLEDGE_UPLOAD_MAX_BYTES + 64 * 1024, onError: tooLarge });
   // A file of verified answers: its own limit, with the form's few bytes around it, refused with the file's code.
   const answersFileLimit = signedInBodyLimit({
     maxSize: ANSWERS_FILE_MAX_BYTES + 64 * 1024,
@@ -327,11 +328,7 @@ export function createApp(s: Services): Hono<AppEnv> {
   if (s.cfg.SERVE_WIDGET) {
     const widgetDir = resolveWidgetDir(s.cfg.WIDGET_DIST_DIR);
     if (!existsSync(widgetDir)) s.log.warn({ widgetDir }, "widget bundle not found; run `pnpm build` (serving /widget disabled)");
-    const serveWidget = serveDir({
-      root: widgetDir,
-      cors: true,
-      cacheControl: widgetCacheControl,
-    });
+    const serveWidget = serveWidgetFiles(widgetDir);
     // Type declarations under their name before 1.0.45 too, until 1.0.48.
     const widgetFile = (rel: string) => (rel === "embed-assistant.d.ts" ? "m-ai-a.d.ts" : rel); // alias until 1.0.48
     app.get("/widget/*", async (c) => (await serveWidget(c, widgetFile(c.req.path.slice("/widget/".length)))) ?? c.notFound());

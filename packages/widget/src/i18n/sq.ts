@@ -143,6 +143,7 @@ export default {
   handoffRequested: "Kërkesa u dërgua",
   handoffWaiting: "Në pritje të operatorit",
   handoffWith: "Ju përgjigjet {name}",
+  personTeam: "Person nga ekipi",
   faqTitle: "Pyetje të shpeshta",
   servicesTitle: "Shërbime online",
   usefulLinks: "Lidhje të dobishme",

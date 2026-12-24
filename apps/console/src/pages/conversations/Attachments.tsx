@@ -14,6 +14,7 @@ import { FileText } from "lucide-react";
 import { formats } from "../../format";
 import { blob, download } from "../../session/api";
 import { attachmentName } from "./conversationText";
+import { LongText } from "../../shell/LongText";
 
 const path = (conversationId: string, a: Attachment) => `/v1/admin/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`;
 
@@ -24,7 +25,7 @@ export function Attachments({ conversationId, attachments }: { conversationId: s
     <ul className="mt-2 flex flex-wrap gap-2" aria-label={t("Attachments")}>
       {attachments.map((raw) => {
         const a = { ...raw, name: attachmentName(raw) };
-        return <li key={a.id}>{a.mediaType.startsWith("image/") ? <Picture path={path(conversationId, a)} attachment={a} /> : <FileButton path={path(conversationId, a)} attachment={a} />}</li>;
+        return <li key={a.id} className="min-w-0 max-w-full">{a.mediaType.startsWith("image/") ? <Picture path={path(conversationId, a)} attachment={a} /> : <FileButton path={path(conversationId, a)} attachment={a} />}</li>;
       })}
     </ul>
   );
@@ -35,12 +36,25 @@ function FileButton({ path, attachment: a }: { path: string; attachment: Attachm
   const { t, lang } = useI18n();
   const [failed, setFailed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  // CSS cannot count lines: a name of three or more says so to the button (`data-tall`).
+  const words = React.useRef<HTMLSpanElement>(null);
+  React.useLayoutEffect(() => {
+    const el = words.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const sized = new ResizeObserver(() => {
+      const lines = el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight);
+      el.closest("button")?.toggleAttribute("data-tall", lines > 2.5);
+    });
+    sized.observe(el);
+    return () => sized.disconnect();
+  }, []);
   if (failed) return <span className="text-sm text-muted-foreground">{t("file unavailable")}</span>;
   return (
     <Button
       type="button"
       variant="outline"
       size="sm"
+      wrap
       disabled={busy}
       onClick={() => {
         setBusy(true);
@@ -49,13 +63,18 @@ function FileButton({ path, attachment: a }: { path: string; attachment: Attachm
           .finally(() => setBusy(false));
       }}
     >
-      <FileText aria-hidden="true" />
-      {/* Its name is what it shows, after the verb: "Download notes.txt 21 B". */}
-      <span className="sr-only">{t("Download")} </span>
-      <span className="max-w-48 truncate" dir="auto">
-        {a.name || t("File")}
+      {/* The name whole, on as many lines as it needs, the icon by the first. */}
+      <span className="flex items-start gap-1.5 text-start">
+        <FileText aria-hidden="true" />
+        <span ref={words} className="min-w-0 wrap-anywhere">
+          {/* Its name is what it shows, after the verb: "Download notes.txt 21 B". */}
+          <span className="sr-only">{t("Download")} </span>
+          <span dir="auto">
+            <LongText>{a.name || t("File")}</LongText>
+          </span>{" "}
+          <span className="whitespace-nowrap text-muted-foreground">{formats(lang).bytes(a.size)}</span>
+        </span>
       </span>
-      <span className="text-muted-foreground">{formats(lang).bytes(a.size)}</span>
     </Button>
   );
 }
@@ -126,7 +145,7 @@ function Picture({ path, attachment: a }: { path: string; attachment: Attachment
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle dir="auto">
-              <span className="break-words">{name}</span>
+              <span className="break-words"><LongText>{name}</LongText></span>
             </DialogTitle>
             <DialogDescription className="sr-only">{t("Attached image")}</DialogDescription>
           </DialogHeader>

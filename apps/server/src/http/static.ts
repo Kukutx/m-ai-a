@@ -1,4 +1,4 @@
-import { open } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { Context } from "hono";
 
@@ -96,5 +96,30 @@ export function serveDir(opts: StaticOptions) {
     }
     if (c.req.header("if-none-match") === entry.etag) return new Response(null, { status: 304, headers });
     return new Response(c.req.method === "HEAD" ? null : entry.body, { status: 200, headers });
+  };
+}
+
+/** What the loader names by its hash, and where the widget's manifest.json says how it is called now (packages/widget/build.mjs). */
+const LOADED_LATER = { assistant: "app", launcher: "launcher" } as const;
+
+/**
+ * The widget's files. A page opened before an upgrade has the loader of that version, which asks for the chat UI (or the
+ * button's look) by the name it had then, only when the visitor opens the chat: the server no longer has that file and
+ * gives today's, never to be kept under that name. The loader and these files share one contract, which an older loader
+ * keeps to as well (packages/widget/src/shared.ts).
+ */
+export function serveWidgetFiles(root: string) {
+  const serve = serveDir({ root, cors: true, cacheControl: widgetCacheControl });
+  return async (c: Context, rel: string): Promise<Response | null> => {
+    const file = await serve(c, rel);
+    const part = file ? undefined : /^(assistant|launcher)\.[0-9a-f]{10}\.js$/.exec(rel)?.[1];
+    if (!part) return file;
+    const names = await readFile(join(root, "manifest.json"), "utf8")
+      .then((text) => JSON.parse(text) as Record<string, unknown>)
+      .catch(() => null);
+    const name = names?.[LOADED_LATER[part as keyof typeof LOADED_LATER]];
+    const current = typeof name === "string" ? await serve(c, name) : null;
+    current?.headers.set("cache-control", "no-cache");
+    return current;
   };
 }

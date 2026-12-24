@@ -38,7 +38,7 @@ test("a Team row on a phone: the name opens it, and every control is big enough 
     await head.click();
     await expect(head).toHaveAttribute("aria-expanded", "true");
     await expect(signInCell).toBeVisible();
-    await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
+    await expect(person.getByRole("button", { name: /^(Send set-password link|New link)$/ })).toBeVisible();
     await expect(person.getByRole("button", { name: "More actions for Phone row e2e" })).toBeVisible();
     expect(await small(person)).toEqual([]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);

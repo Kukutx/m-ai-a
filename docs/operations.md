@@ -66,6 +66,22 @@ The console keeps event streams open (the Inbox and the request open); over
 HTTP/1.1 a browser opens only six connections to one server, and with several
 console tabs open its other requests wait.
 
+### Idle connections
+
+A proxy keeps connections to the server open and reuses them. The proxy must be
+the one that closes an idle connection: when it sends a request on one the
+server is just closing, it answers 502, and it does not send a request that
+changes something again. The server keeps an idle connection open for
+`KEEP_ALIVE_TIMEOUT_MS` (130 seconds, 1.0.59; 5 seconds before), longer than
+the defaults of Caddy (2 minutes) and ingress-nginx (60 seconds): nothing to
+set with the installation files of this repository. Raise it for a proxy that
+waits longer: Google Cloud's application load balancers keep connections for
+10 minutes and [ask for 620 seconds](https://docs.cloud.google.com/load-balancing/docs/https/request-distribution)
+(`620000`). It counts between requests only: an answer still streaming is not
+idle. Each idle connection holds a socket and a file descriptor for that long:
+behind a proxy the proxy keeps their number down, on a server that browsers
+reach directly nothing does; a lower value (`5000`) suits it.
+
 ### Images of the sign-in page
 
 The sign-in page's logos, picture and background (*Settings → Sign-in page*,
@@ -103,7 +119,7 @@ results for a monitoring job. It checks that:
 - HTTPS works, with a `Strict-Transport-Security` header from the proxy (the
   [single-server Caddyfile](../deploy/single-server/Caddyfile) has the line);
 - `loader.js` and the chat UI file it loads come as JavaScript that other
-  sites may load, and the loader is not cached for long (the server sends
+  sites may load, and the loader is today's and not cached for long (the server sends
   `no-cache` for the widget's files without a hash, so browsers ask on every
   load whether they changed and get a 304 while they have not, and
   `immutable` for the hashed bundles);
@@ -188,7 +204,8 @@ a certificate from your organization's own authority: run the check with
   `max_connections`. A pooler such as PgBouncer must run in **session** mode:
   transaction mode breaks `LISTEN` (streams on other instances would stop
   receiving events) and the session locks taken while the vector index is
-  built and while a maintenance task runs. The server sends its statement
+  built, while a maintenance task runs and while a channel's address is set at
+  its provider. The server sends its statement
   limit (`DATABASE_STATEMENT_TIMEOUT_MS`) as `statement_timeout` when a
   connection opens; PgBouncer refuses a parameter it does not know (the server
   then stops at start and says so), so list it in `ignore_startup_parameters`,
@@ -240,7 +257,8 @@ On SIGTERM (a rolling update, `docker compose stop`, a node drain) an instance:
 
 1. stops taking questions at once: `/readyz` answers 503 and a new question
    gets 503 `model_unavailable` with `Retry-After`, so the load balancer and
-   the widget move to another instance;
+   the widget move to another instance. Idle connections are closed, the others
+   with the answer they carry;
 2. lets the answers in progress finish for up to `SHUTDOWN_GRACE_MS`
    (default 25 seconds);
 3. stops the rest: they end with `run.failed` and the code `executor_lost`
@@ -540,13 +558,18 @@ makes (`dist/admin/`): a file changed by hand in `static/admin/` has no effect
 until the server is built again, or runs with `CONSOLE_BUNDLE=false`
 ([configuration](configuration.md)). Look for such changes before upgrading.
 
-All pending migrations run in one transaction, and every table lock they take
-is held until the last one commits. A migration that alters a busy table (or
-builds an index on a large one) makes old instances wait on that table for the
-whole batch. The changelog says when a release does this (1.0.41: migrations
-022 to 026; 1.0.42: 029, an index on `conversations`); then create its
-indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
-maintenance window.
+Each pending migration runs in a transaction of its own, and the table locks it
+takes are held until it commits (up to 1.0.58 all pending ones shared one
+transaction, and the locks of the first lasted until the last). A migration that
+alters a busy table (or builds an index on a large one) makes old instances wait
+on that table meanwhile. The changelog says when a release does this (1.0.41:
+migrations 022 to 026; 1.0.42: 029, an index on `conversations`); then create
+its indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
+maintenance window. When a migration fails, the ones before it stay, the old
+instances go on, and the next start goes on from the one that failed; the error at
+start-up names it. Until then it is as after an upgrade gone back from: what a
+migration copied when it ran is not copied again. A new, empty database gets all
+of them in one transaction.
 
 Rolling back the image is safe after an additive migration; the database is
 not rolled back. Going back below 1.0.45 needs one step first: ten minutes after it starts,
@@ -558,6 +581,9 @@ Compose by hand, SSH deploy and Oracle Cloud) or [Helm](../deploy/helm/m-ai-a/RE
 Going back from 1.0.56 to 1.0.55, a notification to the operators that was
 waiting for its next attempt reaches the devices already told a second time:
 1.0.55 does not read whom it told.
+Going back from 1.0.59 to 1.0.58, reload the console's pages left open: the lists
+they were reading do not go on («Load more» adds nothing), as 1.0.58 does not know
+the marks of 1.0.59's.
 
 ### The database image
 

@@ -298,6 +298,20 @@ describe("the passages of the pages found", () => {
     expect(none).toEqual([]);
   });
 
+  it("ends with a stopped answer while it compares the passages of a very long page", async () => {
+    const [broken, long] = ["https://www.interno.gov.it/broken", "https://www.interno.gov.it/registro"];
+    const text = Array.from({ length: 20_000 }, (_, i) => `# Voce ${i}\n\nCosto della carta d'identità elettronica: voce ${i} del registro.`).join("\n\n");
+    const doc = { ...page(long, text), contentType: "text/plain; charset=utf-8" };
+    const { read } = fakeReader({ [broken]: new Error("timeout"), [long]: doc });
+    const results = [{ url: broken, title: "a" }, { url: long, title: "Registro" }];
+    const query = "costo carta d'identità elettronica";
+    expect(await officialPassages(results, query, { domains, signal, read })).toHaveLength(OFFICIAL_LIMITS.perPage);
+    // Stopped in the first turn others have after the first page: both are read by then.
+    const stop = new AbortController();
+    const why = new Error("stopped");
+    await expect(officialPassages(results, query, { domains, signal: stop.signal, read, onSkip: () => void setImmediate(() => stop.abort(why)) })).rejects.toBe(why);
+  });
+
   it("finds the answer in another language or other words with an embedding model", async () => {
     const en = "https://www.interno.gov.it/en/cie";
     const html = `<html><head><title>Release and renew</title></head><body><h2>Who can apply</h2><p>All Italian citizens can apply at any moment.</p>

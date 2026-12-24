@@ -568,7 +568,7 @@ export const CHECKS: CheckDef[] = [
     severity: "blocking",
     page: "widgets",
     fixId: widgetId,
-    // On a channel the notice is linked in the AI notice that opens each conversation, and set under Channels.
+    // On a channel the notice is linked in the AI notice that opens each conversation, and set under Messaging.
     evaluate: (ctx) => {
       const channel = ctx.widget.kind === "channel";
       return ctx.widget.privacyUrl ? ok(channel ? "channel" : null, { url: ctx.widget.privacyUrl }) : todo(channel ? "channel_missing" : "missing");
@@ -979,7 +979,7 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
     tags: def.tags?.filter((t) => ctx.tags.has(t)) ?? [],
     reason: r.reason ?? null,
     params: r.params ?? {},
-    // A channel widget is set up under Channels, not Widgets.
+    // A channel widget is set up under Messaging, not Widgets.
     fix: { page: def.page === "widgets" && ctx.widget.kind === "channel" ? "channels" : def.page, id: r.fixId !== undefined ? r.fixId : (def.fixId?.(ctx) ?? null) },
     confirmation,
     fingerprint: holds && !outdated ? null : current,
