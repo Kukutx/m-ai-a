@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Region } from "@m-ai-a/protocol";
 import type { ChatChunk, ChatModel, ChatRequest, ChatTurn, EmbeddingModel } from "./types.js";
-import { ModelError, PromptFiltered, failsOver, isRetryableStatus } from "./types.js";
+import { EmptyAnswer, ModelError, PromptFiltered, failsOver, isRetryableStatus } from "./types.js";
 import { readSseData } from "./sse.js";
 import { errorText, readText, ResponseTooLarge, responseLimits } from "./limits.js";
 import { callDeadline, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, streamError, type CallDeadline } from "./deadline.js";
@@ -112,12 +112,16 @@ export class OpenAICompatibleChat implements ChatModel {
       if (promptFiltered(res.status, text)) throw new PromptFiltered(res.status, text.slice(0, 300));
       throw new ModelError(`upstream ${res.status}`, failsOver(res.status, text), res.status, text.slice(0, 300));
     }
-    const calls = new Map<number, { id: string; name: string; args: string }>();
+    const calls = new ToolCallPieces();
     let emitted = false;
+    let refused = false;
+    let reason: string | null = null;
     // A stream that stops without [DONE] or a finish reason was cut off (e.g. the model server crashed).
     let finished = false;
     /** Characters the model wrote (text, reasoning, tool arguments), to estimate output an early end leaves unreported. */
     let wrote = 0;
+    /** The usage so far: some servers send it with every piece, each time the total up to there, so the last one counts. */
+    const usage = { reported: false, inputTokens: 0, outputTokens: 0 };
     let reported = false;
     let complete = false;
     // The server took the call: from here its prompt is billed, also when the answer ends early.
@@ -134,6 +138,7 @@ export class OpenAICompatibleChat implements ChatModel {
                 content?: string | null;
                 reasoning_content?: string | null;
                 reasoning?: string | null;
+                refusal?: string | null;
                 tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[];
               };
               finish_reason?: string | null;
@@ -151,10 +156,13 @@ export class OpenAICompatibleChat implements ChatModel {
             throw new ModelError("stream error", !emitted, undefined, String(message ?? "unknown").slice(0, 300));
           }
           const choice = parsed.choices?.[0];
-          if (choice?.finish_reason) finished = true;
+          if (choice?.finish_reason) {
+            finished = true;
+            reason = choice.finish_reason;
+          }
           const d = choice?.delta;
           // Reasoning and tool calls count as the model answering, not only text.
-          if (d?.content || d?.reasoning_content || d?.reasoning || d?.tool_calls?.length) deadline.started();
+          if (d?.content || d?.reasoning_content || d?.reasoning || d?.refusal || d?.tool_calls?.length) deadline.started();
           wrote += (d?.content?.length ?? 0) + (d?.reasoning_content?.length ?? 0) + (d?.reasoning?.length ?? 0);
           for (const tc of d?.tool_calls ?? []) wrote += tc.function?.arguments?.length ?? 0;
           const delta = d?.content;
@@ -163,34 +171,35 @@ export class OpenAICompatibleChat implements ChatModel {
             yield { type: "text", text: delta };
           }
           for (const tc of d?.tool_calls ?? []) {
-            const i = tc.index ?? 0;
-            const cur = calls.get(i) ?? { id: "", name: "", args: "" };
-            if (tc.id) cur.id = tc.id;
-            if (tc.function?.name) cur.name += tc.function.name;
-            if (tc.function?.arguments) cur.args += tc.function.arguments;
+            const cur = calls.add(tc);
             // Arguments sent in many small pieces: as long as a line at most (MODEL_STREAM_LINE_MAX_BYTES).
             if (cur.name.length + cur.args.length > responseLimits().lineBytes) throw new ResponseTooLarge("tool", responseLimits().lineBytes);
-            calls.set(i, cur);
           }
-          if (choice?.finish_reason === "content_filter") yield { type: "refusal" };
+          // A filter stopped the answer, or the model declined in OpenAI's field of its own (its words are not the answer's).
+          if ((choice?.finish_reason === "content_filter" || d?.refusal) && !refused) {
+            refused = true;
+            yield { type: "refusal" };
+          }
           if (parsed.usage) {
-            reported = true;
-            yield {
-              type: "usage",
-              inputTokens: parsed.usage.prompt_tokens ?? 0,
-              outputTokens: parsed.usage.completion_tokens ?? 0,
-            };
+            usage.reported = true;
+            usage.inputTokens = Math.max(usage.inputTokens, parsed.usage.prompt_tokens ?? 0);
+            usage.outputTokens = Math.max(usage.outputTokens, parsed.usage.completion_tokens ?? 0);
           }
         }
         if (!finished) throw new ModelError("stream ended before the answer was finished", !emitted);
+        // Nothing to show (reasoning used up the limit, or no words): another deployment answers instead of a blank.
+        if (!emitted && !refused && !req.mayBeEmpty && !calls.list().length) throw new EmptyAnswer(reason ?? "stop");
         // Read in full: no stall while the caller handles the tool calls below.
         deadline.done();
       } catch (err) {
         if (req.signal.aborted) throw err;
         throw streamError(err, emitted, deadline);
       }
-      for (const [, c] of [...calls.entries()].sort((a, b) => a[0] - b[0])) {
-        if (!c.name) continue;
+      if (usage.reported) {
+        reported = true;
+        yield { type: "usage", inputTokens: usage.inputTokens, outputTokens: usage.outputTokens };
+      }
+      for (const c of calls.list()) {
         let input: Record<string, unknown> = {};
         try {
           const v = c.args.trim() ? (JSON.parse(c.args) as unknown) : {};
@@ -203,11 +212,62 @@ export class OpenAICompatibleChat implements ChatModel {
       }
       complete = true;
     } finally {
-      // Ended early without the usage chunk (stopped, failed, cut off, or the caller stopped reading): an estimate.
-      if (!reported && !complete) req.onPartialUsage?.({ inputTokens: estimateInputTokens(req), outputTokens: estimateTokens(wrote) });
+      // Ended early (stopped, failed, cut off, or the caller stopped reading): what the server said so far, else an estimate.
+      if (!reported && !complete) {
+        req.onPartialUsage?.({
+          inputTokens: usage.inputTokens || estimateInputTokens(req),
+          outputTokens: Math.max(usage.outputTokens, estimateTokens(wrote)),
+        });
+      }
     }
   }
 }
+
+/** A piece of a tool call as a stream sends it. */
+interface ToolCallPiece {
+  index?: number;
+  id?: string;
+  function?: { name?: string; arguments?: string };
+}
+
+/**
+ * The tool calls of one streamed answer, put together from their pieces. OpenAI numbers each call (`index`) and sends
+ * its id and name once. Some compatible servers send whole calls without an index, or all of them with index 0: read by
+ * index alone, two searches became one call named "searchsearch" with arguments that are no JSON. So a piece that brings
+ * a name starts a new call when the call under its index has another id, or, without index and id, arguments already whole.
+ */
+class ToolCallPieces {
+  private readonly calls: { index: number; id: string; name: string; args: string }[] = [];
+
+  /** Adds a piece to its call, and returns the call. */
+  add(piece: ToolCallPiece): { name: string; args: string } {
+    const index = piece.index ?? this.calls.at(-1)?.index ?? 0;
+    let cur = this.calls.findLast((c) => c.index === index);
+    if (cur?.name && piece.function?.name) {
+      const another = piece.id && cur.id ? piece.id !== cur.id : piece.index === undefined && isJson(cur.args);
+      if (another) cur = undefined;
+    }
+    if (!cur) this.calls.push((cur = { index, id: "", name: "", args: "" }));
+    if (piece.id) cur.id = piece.id;
+    cur.name += piece.function?.name ?? "";
+    cur.args += piece.function?.arguments ?? "";
+    return cur;
+  }
+
+  /** The calls with a name, by index, those of one index as they came. */
+  list(): { id: string; name: string; args: string }[] {
+    return this.calls.filter((c) => c.name).sort((a, b) => a.index - b.index);
+  }
+}
+
+const isJson = (text: string): boolean => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** Provider-neutral transcript -> Chat Completions messages. */
 export function toOpenAIMessages(turns: ChatTurn[]): Record<string, unknown>[] {

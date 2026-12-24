@@ -18,6 +18,7 @@ import { atMost, dataLocation, privacyClass, worstClass, type Placed, type Priva
 import { regionOf } from "./region.js";
 import { configuredAddressProblem } from "./bedrockRules.js";
 import {
+  EmptyAnswer,
   ModelError,
   PromptFiltered,
   WebSearchFailed,
@@ -1367,7 +1368,7 @@ export class ModelRegistry {
           const rejection = !me.retryable && REJECTED.has(me.status ?? 0) && !(me instanceof PromptFiltered);
           // A rejection is judged once the others answered (judge); another 4xx says nothing about the deployment's health.
           if (rejection) settled = true;
-          else settle(me.retryable ? "failed" : "unknown");
+          else settle(me.retryable && !(me instanceof EmptyAnswer) ? "failed" : "unknown");
           // Refused by the guard: why. Otherwise the call got past it, so a refusal noted before is over.
           const refusal = blockedBy(err);
           if (refusal) root.noteBlocked(d.id, refusal.always ? "address" : "outbound");

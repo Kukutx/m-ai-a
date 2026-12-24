@@ -279,7 +279,7 @@ export class GeminiChat implements ChatModel {
         }
         if (!finished) throw new ModelError("stream ended before the answer was finished", !emitted);
         // Nothing to show (thinking used up the limit, or an empty answer): another deployment answers instead of a blank.
-        if (!emitted && !calls.length && !refused) throw new ModelError(`the answer ended with ${finished} before any text`, true);
+        if (!emitted && !calls.length && !refused && !(req.mayBeEmpty && finished === "STOP")) throw new ModelError(`the answer ended with ${finished} before any text`, true);
         // Cut short after it began: what was shown cannot be taken back, so it stays, and is counted.
         if (finished !== "STOP" && !REFUSED.has(finished)) metrics.geminiAnswersCut.inc({ deployment: this.id, reason: finished });
         // Read in full: no stall while the caller handles the tool calls below.

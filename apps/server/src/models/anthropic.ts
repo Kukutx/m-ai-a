@@ -218,6 +218,11 @@ export class AnthropicChat implements ChatModel {
               break;
           }
         }
+        // The SDK ends the loop without an error when the connection closes before the answer's end (a proxy or a server
+        // that restarts): half a sentence would pass for a whole answer. A stop by the caller ends it as quietly.
+        if (stopReason === null && !req.signal.aborted) {
+          throw deadline.expired(emitted) ?? new ModelError("stream ended before the answer was finished", !emitted);
+        }
         // Read in full: no stall while the caller handles the tool calls below.
         deadline.done();
         if (stopReason === "tool_use") {
