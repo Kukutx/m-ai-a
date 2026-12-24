@@ -269,6 +269,37 @@ test("the page moves once as Help opens and once as it closes, in both consoles"
   await expectOneMove(CLASSIC, "classic console");
 });
 
+for (const frame of [true, false]) {
+  test(`with the frame ${frame ? "on" : "off"}, pressed again in the same place Help closes, in both consoles`, async ({ page, request }) => {
+    const expectClosedAgain = async (where, console) => {
+      for (const [width, height] of [[1526, 790], [1366, 768]]) {
+        await page.setViewportSize({ width, height });
+        const label = `${console}, ${width}x${height}`;
+        const [panel, fold] = [page.locator("#help-panel"), page.locator(where.fold)];
+        const icon = await page.locator(where.help).locator("svg").first().boundingBox();
+        const press = () => page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2);
+        await press();
+        await expect(panel, label).toBeVisible();
+        await expect(fold, label).toHaveAttribute("aria-expanded", "false");
+        // The menu is at rest, folded.
+        await page.waitForTimeout(300);
+        await press();
+        await expect(panel, label).toBeHidden();
+        await expect(fold, label).toHaveAttribute("aria-expanded", "true");
+        await page.waitForTimeout(300);
+      }
+    };
+    await setFrame(request, frame);
+    await signIn(page);
+    await expectClosedAgain(APP, "new console");
+    await page.goto(`${origin}/admin/`);
+    await page.evaluate((k) => sessionStorage.setItem("m-ai-a-admin-key", k), key());
+    await page.reload();
+    await expect(page.locator("section.page:not(.pending) #page-title")).toBeVisible();
+    await expectClosedAgain(CLASSIC, "classic console");
+  });
+}
+
 test("Help covers the page up to 640 px, and is beside it in a wider window", async ({ page, request }) => {
   await setFrame(request, false);
   await page.setViewportSize({ width: 639, height: 800 });

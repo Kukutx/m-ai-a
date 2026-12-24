@@ -357,7 +357,8 @@ function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof S
   const name = open ? kitText("Collapse the menu") : kitText("Expand the menu")
   const Icon = open ? FoldIcon : UnfoldIcon
   return (
-    <SidebarMenuItem>
+    // On the rail it is over what it stands beside: that one stays where it was pressed.
+    <SidebarMenuItem className="group-data-[collapsible=icon]:-order-1">
       <SidebarMenuButton
         type="button"
         aria-label={name}
