@@ -399,6 +399,12 @@ test("on a phone the choices over the documents are behind «Filters», which cl
     await button.press("Escape");
     await expect(show).toBeHidden();
     await expect(dialog).toBeVisible();
+    // The keyboard past it closes it too: it would hide the rows that have the focus.
+    await button.click();
+    await expect(show).toBeVisible();
+    await button.press("Tab");
+    await expect(show).toBeHidden();
+    await expect(dialog).toBeVisible();
     // A tap on the list closes it too, and opens nothing under the finger.
     await button.click();
     await dialog.locator("tbody tr").last().locator("button.row-head").click();
