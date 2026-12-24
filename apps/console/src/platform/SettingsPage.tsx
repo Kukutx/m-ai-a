@@ -112,7 +112,7 @@ function VendorSection({ editable }: { editable: boolean }) {
           <FactListLoading label={t("Vendor details")} names={VENDOR_FACTS.map((x) => t(x))} />
           {editable ? <Skeleton className="h-8.5 w-28 self-end pointer-coarse:h-(--target-touch)" /> : null}
         </>
-      ) : q.isError ? (
+      ) : q.isError && !q.data ? (
         <LoadError title={t("The vendor details could not be loaded")} error={q.error} retry={() => void q.refetch()} />
       ) : (
         <>
@@ -302,7 +302,7 @@ function KeysSection() {
     <Section title={t("Platform keys")} description={t("For scripts that call the platform API: each has one role and an end date, and never manages operators or keys.")}>
       {q.isPending ? (
         <Skeleton className="h-24 w-full" />
-      ) : q.isError ? (
+      ) : q.isError && !q.data ? (
         q.error instanceof ApiError && q.error.status === 404 ? (
           <p className="text-sm text-muted-foreground">{t("This server has no platform keys yet.")}</p>
         ) : (

@@ -551,7 +551,7 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
     >
       {list.isPending ? (
         <Skeleton className="h-20 w-full" />
-      ) : list.isError ? (
+      ) : list.isError && !list.data ? (
         <LoadError title={t("The recoveries could not be loaded")} error={list.error} retry={() => void list.refetch()} />
       ) : list.data.items.length ? (
         <ul className="flex flex-col divide-y rounded-lg border bg-card text-sm">

@@ -22,7 +22,7 @@ import { compact, formats } from "../format";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
-import { LoadError } from "../shell/ErrorNotice";
+import { ErrorNotice, LoadError } from "../shell/ErrorNotice";
 import { LongText } from "../shell/LongText";
 import { FilterBar, type SelectFilter } from "../sites";
 import { BudgetShare, type Customer, StatusBadge, signals } from "./health";
@@ -129,7 +129,7 @@ export function CustomersPage() {
               <Skeleton key={i} className="h-14 w-full" />
             ))}
           </div>
-        ) : list.isError ? (
+        ) : list.isError && !list.data ? (
           <LoadError title={t("The customers could not be loaded")} error={list.error} retry={() => void list.refetch()} />
         ) : rows.length === 0 ? (
           <Empty variant="outline">
@@ -146,6 +146,7 @@ export function CustomersPage() {
         ) : (
           <>
             {view === "board" ? <CustomerBoard rows={rows} /> : <CustomerTable rows={rows} />}
+            {list.isFetchNextPageError ? <ErrorNotice error={list.error} retry={() => void list.fetchNextPage()} /> : null}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 {list.hasNextPage
