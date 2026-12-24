@@ -64,7 +64,7 @@ import { HANDOFF_TOOL, SEARCH_TOOL } from "../../runs/tools.js";
 import { SOURCE_PAGE_TOOL } from "../../runs/pageTools.js";
 import { callsForOthers } from "../../runs/outcome.js";
 import { createTopicReport, getTopicReport, listTopicReports, toTopicReport } from "../../insights/topics.js";
-import { databaseTimeZone, overview } from "../../insights/overview.js";
+import { databaseTimeZone, overview, periodBounds } from "../../insights/overview.js";
 import { nobodyAlerted, toldOfAlerts } from "../../inbox/alertsState.js";
 import { capacity } from "../../insights/capacity.js";
 import { usageCsv, usageExport } from "../../insights/usageExport.js";
@@ -116,6 +116,8 @@ const Days = z.object({ days: z.coerce.number().int().min(1).max(365).default(30
 const InsightsQuery = Days.extend({
   widgetId: z.string().max(64).optional().describe("Only conversations of this site (widget)."),
   assistantId: z.string().max(64).optional().describe("Only conversations of this assistant."),
+  tz: z.string().max(64).refine(isTimeZone, { message: TIME_ZONE_HINT, params: { reason: "time_zone" } }).optional()
+    .describe("Whole calendar days in this time zone, today so far included, as `GET /v1/admin/overview` counts them (1.0.59). Without it, the last `days` times 24 hours."),
 });
 const OverviewQuery = z.object({
   days: z.coerce.number().int().min(1).max(365).default(7),
@@ -305,6 +307,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           body,
           timeoutMs: 10_000,
           maxBytes: 64 * 1024,
+          statusOnly: true,
           accept: "*/*",
           userAgent: "m-ai-a-webhooks/1.0",
           headers: {
@@ -878,7 +881,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { query }) => {
       const tenantId = tid(c);
       const to = new Date();
-      const from = new Date(to.getTime() - query.days * 86400_000);
+      const from = query.tz ? (await periodBounds(sql, query.days, await checkedTimeZone(query.tz))).from : new Date(to.getTime() - query.days * 86400_000);
       const norm = sql`lower(regexp_replace(btrim(m.content), '\\s+', ' ', 'g'))`;
       const searchNorm = sql`lower(regexp_replace(btrim(x.query), '\\s+', ' ', 'g'))`;
       // One site or assistant, and never more than the person's sites: every count and list below goes through these.
@@ -904,7 +907,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
             (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS conversations,
             (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${countedRun(sql)}${ofConv(sql`r.conversation_id`)}) AS questions,
             (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}) AS unanswered,
-            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND handoff_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS handoffs,
+            -- Of the conversations counted above, as the overview counts them: a share of them, never more than all.
+            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND handoff_at IS NOT NULL${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS handoffs,
             (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'up'${ofConv(sql`conversation_id`)}) AS up,
             (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'down'${ofConv(sql`conversation_id`)}) AS down`,
         !quotes ? none : () => sql<{ question: string; count: string; last: Date }[]>`

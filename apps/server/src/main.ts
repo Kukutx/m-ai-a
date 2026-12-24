@@ -25,7 +25,7 @@ import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
 import { lifecycleRound } from "./platform/lifecycleJobs.js";
-import { INSTALLATION_REFRESH_MS, useInstallationLanguage } from "./lib/installation.js";
+import { followInstallationLanguage, INSTALLATION_REFRESH_MS } from "./lib/installation.js";
 import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
 
 // A setting that cannot work stops the server with one line per problem.
@@ -40,7 +40,7 @@ const exitOnDatabase = (err: unknown): never => exitOnDatabaseProblem(startupPro
 const applied = await prepareDatabase(sql, cfg.DATABASE_URL, (warning) => log.warn(warning)).catch(exitOnDatabase);
 if (applied.length) log.info({ applied }, "migrations applied");
 // The installation's language chosen in the console replaces DEFAULT_LANGUAGE; read again below, for another server's choice.
-const readLanguage = () => useInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE).catch((err: unknown) => log.warn({ err }, "the installation's language could not be read"));
+const readLanguage = () => followInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE, log);
 await readLanguage();
 // Check of the vector extension (warns when filtered vector search may miss results).
 void vectorSupport(sql, log).catch((err: unknown) => log.warn({ err }, "could not read the pgvector version"));

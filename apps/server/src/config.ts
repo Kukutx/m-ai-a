@@ -408,9 +408,9 @@ const EnvSchema = z.object({
    * except for the customers that entrusted their management to the provider (`tenants.management = 'managed'`).
    */
   SUPPORT_ACCESS: bool.default(false),
-  /** Hours a support grant lasts, and the most one request or one extension may ask for. */
+  /** Hours a support grant lasts, and the most one request or one extension may ask for; never more than SUPPORT_GRANT_MAX_HOURS. */
   SUPPORT_GRANT_HOURS: z.coerce.number().int().min(1).max(168).default(24),
-  /** The longest a support grant lasts in all, extensions included (hours; 168 = 7 days). */
+  /** The longest a support grant lasts in all, its first hours and extensions included (hours; 168 = 7 days). */
   SUPPORT_GRANT_MAX_HOURS: z.coerce.number().int().min(1).max(8760).default(168),
   /** A support request nobody answered ends after this many hours. */
   SUPPORT_REQUEST_HOURS: z.coerce.number().int().min(1).max(720).default(72),

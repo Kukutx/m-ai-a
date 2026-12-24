@@ -140,7 +140,10 @@ assistant version, any guardrail or error, and the timeline of events
 
 **In CI**: start a run after deploying a change, poll `GET /v1/admin/eval-runs/{id}`
 until `status` is `completed`, and fail the pipeline if `passed / total` or
-`score` drops below your bar. Keep the suite in your repository and import it
+`score` drops below your bar. When questions are deleted, the figures of a
+completed run (`total`, `passed`, `score`) are those of its questions still in
+the suite. A `total` of 0 is no result: all its questions were deleted, so fail
+the pipeline. Keep the suite in your repository and import it
 with `POST /v1/admin/evals/{id}/cases`.
 
 Good suites start small: 10 to 20 questions visitors really ask (Insights lists the
@@ -190,4 +193,4 @@ Ways to add them:
 - A question never goes to a model less private than it may ([the private alias](configuration.md#the-private-alias)): the stricter of the alias it was answered with and its assistant's alias now, so a question asked under `private` stays private after the assistant moves to another alias, and one whose assistant is gone counts as private. When `fast` and `standard` are outside your network, questions of assistants on `private` are grouped by one of the assistants' own aliases, the one that can take the most questions. Those no model may see are grouped here by shared words, with no suggested article, and the summary counts them (`leftOutQuestions`; the console says so). Their closest documents are searched only with search models as private as the strictest question.
 - Reports quote up to five example questions per topic, so they follow the tenant's retention period.
 
-Turn on **Weekly insights digest** in *Settings* (`weeklyDigest: true` on `PATCH /v1/admin/settings`) to run the analysis for the last 7 days every week and send it to webhooks subscribed to `insights.digest`: a compact summary (resolution rate, satisfaction, handoffs), the top topics with their suggested articles, and a link to the console. Topics with questions of assistants on `private` keep only their counts there (`private: true`); the console shows them in full. Point it at a small relay to post it in your team chat or ticket system.
+Turn on **Weekly insights digest** in *Settings* (`weeklyDigest: true` on `PATCH /v1/admin/settings`) to run the analysis for the last 7 days every week and send it to webhooks subscribed to `insights.digest`: a compact summary (resolution rate, satisfaction, handoffs), the top topics with their suggested articles, and a link to the console. Topics with questions of assistants on `private` keep only their counts there (`private: true`), and a suggested article written from sources that only some visitors may read, or that only assistants on `private` or none read, is left out (`suggestionWithheld: true`; who may read a source is its own setting, also when only a widget with sign-in uses it); the console shows them in full. Point it at a small relay to post it in your team chat or ticket system.
