@@ -45,6 +45,7 @@ export default {
   thinking: "Réflexion…",
   searching: "Recherche…",
   noConversations: "Aucune conversation pour l'instant.",
+  olderConversations: "Afficher les conversations plus anciennes",
   deleteConversation: "Supprimer la conversation",
   errorGeneric: "Une erreur s'est produite.",
   errorTryAgain: "Une erreur s'est produite. Veuillez réessayer.",
