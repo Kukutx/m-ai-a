@@ -4055,5 +4055,15 @@
 "Tick what the answers do not need, such as the news of years ago. You can change it later, under Documents.": "勾选回答不需要的内容，例如多年前的新闻。之后也可以在“文档”中更改。",
 "1 page": "1 个页面",
 "{0} pages": "{0} 个页面",
-"{0}: this address is in the folder {1}, which the source does not use. Open Documents and use the folder again first.": "{0}：此地址位于文件夹 {1} 中，而来源不使用该文件夹。请先打开“文档”，重新使用该文件夹。"
+"{0}: this address is in the folder {1}, which the source does not use. Open Documents and use the folder again first.": "{0}：此地址位于文件夹 {1} 中，而来源不使用该文件夹。请先打开“文档”，重新使用该文件夹。",
+"The answers do not use 1 of the files read: the list above says which.": "读取的文件中有 1 个不用于回答：上面的列表说明是哪个。",
+"The answers do not use {0} of the files read: the list above says which.": "读取的文件中有 {0} 个不用于回答：上面的列表说明是哪些。",
+"saved, not used": "已保存，未使用",
+"This document had been left out of the answers, and stays out.": "该文档之前已设为不用于回答，现在仍不使用。",
+"left out here too": "此处也不使用",
+"The page at this address is not used in another source either.": "该地址的页面在另一个来源中也设为不使用。",
+"Pages not used stay out for good, also when their text or address changes.": "未使用的页面会一直排除，即使文本或地址改变。",
+"They stay out of the sources you add later too. An address with something else after its «?» (such as ?lang=en) is another page: leave it out as well if the answers should not use it.": "在您以后添加的来源中也同样排除。“?”后内容不同的地址（例如 ?lang=en）是另一个页面：如果回答不应使用它，请也将其设为不使用。",
+"Saved, but the answers do not use it: this document, or the page at its address, was left out.": "已保存，但回答不使用它：该文档或其地址的页面之前已设为不使用。",
+"The documents of this source are not for you to read, or the source was deleted meanwhile. Ask whoever manages the knowledge.": "您无权阅读此来源的文档，或该来源已被删除。请询问知识库的管理者。"
 }

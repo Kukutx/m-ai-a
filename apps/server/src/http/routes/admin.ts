@@ -27,6 +27,7 @@ import {
   AssistantVersionList,
   DocumentInput,
   KnowledgeDocument,
+  KnowledgeDocumentSaved,
   KnowledgeSource,
   KnowledgeSourceInput,
   KnowledgeSourcePatch,
@@ -806,7 +807,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "post", path: "/v1/admin/sources/{id}/files", tag: A, summary: "Upload files to a manual source",
       description:
         "multipart/form-data with one or more `file` fields (PDF, DOCX, HTML, Markdown, plain text; up to 20 MB each, 25 files per request). " +
-        "Uploading a file with the same name replaces the earlier version.",
+        "Uploading a file with the same name replaces the earlier version; one left out of the answers stays out, and its entry says so (`leftOut`, 1.0.59): DELETE …/left-out uses it again.",
       auth: "admin", response: { status: 200, schema: FileUploadResult },
     },
     async (c) => {
@@ -844,7 +845,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
           }
           if (!doc.text.trim()) throw new DocumentWithoutTextError("no text found");
           const r = await upsertDocument(s.ingest, src, { externalId: `file:${name}`, title: doc.title, url: null, content: doc.text, published: doc.published, modified: doc.modified });
-          results.push({ name, documentId: r.id, title: doc.title, changed: r.changed, error: null, code: null });
+          results.push({ name, documentId: r.id, title: doc.title, changed: r.changed, leftOut: r.leftOut, error: null, code: null });
         } catch (err) {
           const code = documentProblem(err);
           if (!code) s.log.warn({ err, file: name }, "file ingest failed");
@@ -873,8 +874,9 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       description:
         "Push content from any system (CMS, ticketing, docs build) into a manual source. Same externalId replaces; unchanged content is a no-op (`changed: false`), " +
         "except the first push after an upgrade that splits documents into passages differently (1.0.46), which splits it again and answers `changed: true`. " +
-        "Crawled sources are rejected (the next sync would remove the document).",
-      auth: "admin", body: DocumentInput, response: { status: 200, schema: z.object({ id: z.string(), changed: z.boolean() }) },
+        "Crawled sources are rejected (the next sync would remove the document). `leftOut` (1.0.59) says when no answer uses the document: it was left out, or it is new and another source " +
+        "of the organization leaves out the page at its `url` (without `url` it is compared with none). DELETE …/left-out uses it again.",
+      auth: "admin", body: DocumentInput, response: { status: 200, schema: KnowledgeDocumentSaved },
     },
     async (c, { body }) => {
       const src = await getSource(sql, tid(c), param(c, "id"));

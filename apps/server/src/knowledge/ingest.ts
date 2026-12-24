@@ -22,7 +22,7 @@ import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shown
 import { toSearchText, withoutLinkTargets } from "./tokenize.js";
 import { pageErrorOf, SyncFailure, syncErrorOf } from "./syncErrors.js";
 import { MIN_PAGE_TEXT } from "./pageSignals.js";
-import { dropFolderDocuments, followMoved, holdForSync, inFolder, leftOutNow, pageFingerprint, putBackMeanwhile, refreshMark, settleSource } from "./leftOut.js";
+import { dropFolderDocuments, followMark, holdForSync, inFolder, leftOutNow, type LeftOutBy, marksInTurn, pageFingerprint, putBackMeanwhile, refreshMark, settleSource } from "./leftOut.js";
 
 export interface IngestDeps {
   sql: Sql;
@@ -211,9 +211,12 @@ export async function upsertDocument(
   within?: import("postgres").TransactionSql<{}>,
   /** Chunks and vectors computed beforehand (prepareDocument), used when they match the content. */
   prepared?: PreparedDocument,
-  /** The address a crawl asked for: a document stored for the first time may be a page left out that moved (followMoved). */
-  visited?: string,
-): Promise<{ id: string; changed: boolean; hash: string; vectorDim?: number | null }> {
+  /**
+   * How it was found, for a document stored for the first time that may be a page left out (followMark): `visited`, the
+   * address a crawl asked for; `shared`, the list it comes from gives its address to other documents too.
+   */
+  found: { visited?: string; shared?: boolean } = {},
+): Promise<{ id: string; changed: boolean; hash: string; vectorDim?: number | null; leftOut: LeftOutBy | null }> {
   const sql: Tx = within ?? deps.sql;
   const inTx = <T>(fn: (tx: import("postgres").TransactionSql<{}>) => Promise<T>): Promise<T> =>
     within ? fn(within) : (deps.sql.begin(fn) as Promise<T>);
@@ -224,8 +227,8 @@ export async function upsertDocument(
   // Dates are not part of the hash: a date-only change updates the row without re-chunking or re-embedding.
   const hash = documentHash(doc);
   const model = deps.embeddings?.model ?? null;
-  const existing = await sql<{ id: string; content_hash: string; stale: boolean }[]>`
-    SELECT id, content_hash,
+  const existing = await sql<{ id: string; content_hash: string; left_out: LeftOutBy | null; stale: boolean }[]>`
+    SELECT id, content_hash, left_out,
       -- With an embedding model, chunks embedded by another model (or none) must be embedded again.
       (${model}::text IS NOT NULL AND EXISTS (
         SELECT 1 FROM chunks c WHERE c.document_id = documents.id AND c.embedding_model IS DISTINCT FROM ${model}::text)) AS stale
@@ -245,7 +248,7 @@ export async function upsertDocument(
     } else {
       await touch(sql);
     }
-    return { id, changed: false, hash };
+    return { id, changed: false, hash, leftOut: existing[0].left_out };
   }
 
   const ready = prepared && prepared.hash === hash && prepared.model === model ? prepared : null;
@@ -261,17 +264,20 @@ export async function upsertDocument(
 
   return inTx(async (tx) => {
     await fence?.(tx);
+    // Not in a caller's transaction, which holds rows already: verified answers, whose address is a page they link to.
+    const first = !existing[0] && !within && (found.visited !== undefined || doc.url !== null);
+    if (first) await marksInTurn(tx, source.tenant_id, false);
     // The source's current access: it may have changed since the caller read the source.
     // FOR SHARE makes a concurrent access change wait for this write, then update these chunks too.
-    const [current] = await tx<{ id: string; access: string[]; left_out_folders: string[] }[]>`
-      SELECT id, access, left_out_folders FROM knowledge_sources WHERE tenant_id = ${source.tenant_id} AND id = ${source.id} FOR SHARE`;
+    const [current] = await tx<{ id: string; tenant_id: string; type: string; access: string[]; left_out_folders: string[] }[]>`
+      SELECT id, tenant_id, type, access, left_out_folders FROM knowledge_sources WHERE tenant_id = ${source.tenant_id} AND id = ${source.id} FOR SHARE`;
     // A page left out stays out, whatever its new text: its passages are nobody's (see leftOut.ts). The marks are read
     // after the lock, so one set meanwhile is seen.
     let leftOut = current ? await leftOutNow(tx, current, doc) : null;
-    if (current && (leftOut === "page" || (visited !== undefined && !leftOut && !existing[0]))) {
+    if (current && (leftOut === "page" || (first && !leftOut))) {
       const fingerprint = pageFingerprint({ title: doc.title, eventStart, eventEnd }, chunks);
       if (leftOut) await refreshMark(tx, source.id, doc.externalId, { title: doc.title, url: doc.url, fingerprint });
-      else if (await followMoved(tx, source, { externalId: doc.externalId, title: doc.title, url: doc.url, fingerprint }, visited!)) leftOut = "page";
+      else if (await followMark(tx, current, { externalId: doc.externalId, title: doc.title, url: doc.url, fingerprint }, found)) leftOut = "page";
     }
     const access = leftOut ? [] : (current?.access ?? source.access);
     let id = existing[0]?.id;
@@ -299,7 +305,7 @@ export async function upsertDocument(
                 ${toSearchText(`${doc.title} ${c.heading ?? ""} ${c.content}`)}, ${access}::text[],
                 ${vec ? `[${vec.join(",")}]` : null}::vector, ${vec ? deps.embeddings!.model : null}, ${vec ? vec.length : null})`;
     }
-    return { id: docId, changed: true, hash, vectorDim };
+    return { id: docId, changed: true, hash, vectorDim, leftOut };
   });
 }
 
@@ -1088,7 +1094,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
             // Another url of this crawl stored the same document (a shared canonical url): point here too.
             storedHash = hashes.get(externalId) ?? null;
           } else {
-            storedHash = (await upsertDocument(deps, source, { externalId, title: page.title, url: externalId, content: page.text, published: page.published, modified: page.modified, eventStart: page.eventStart, eventEnd: page.eventEnd }, lease.fence, undefined, undefined, url)).hash;
+            storedHash = (await upsertDocument(deps, source, { externalId, title: page.title, url: externalId, content: page.text, published: page.published, modified: page.modified, eventStart: page.eventStart, eventEnd: page.eventEnd }, lease.fence, undefined, undefined, { visited: url })).hash;
             seen.add(externalId);
             hashes.set(externalId, storedHash);
           }
@@ -1148,10 +1154,10 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         pageDelayMs: deps.apiPageDelayMs ?? 250,
         check: lease.check,
         warn: (msg, err) => deps.log.warn({ sourceId, err: (err as Error).message }, `ingest: ${msg}`),
-        store: async (doc) => {
+        store: async (doc, shared) => {
           lease.check();
           try {
-            await upsertDocument(deps, source, doc, lease.fence);
+            await upsertDocument(deps, source, doc, lease.fence, undefined, undefined, { shared });
             seen.add(doc.externalId);
           } catch (err) {
             if (err instanceof SyncLeaseLost) throw err;

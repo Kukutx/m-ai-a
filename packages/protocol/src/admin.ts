@@ -2360,6 +2360,8 @@ export const FileUploadResult = z.object({
       documentId: z.string().nullable(),
       title: z.string().nullable(),
       changed: z.boolean(),
+      /** The file was read, but no answer uses it: it was left out earlier, by its name (see LeaveOutInput). Null, or left out, when answers use it (1.0.59). */
+      leftOut: z.enum(["page", "folder"]).nullable().optional(),
       /** A message for people, when the file was not added. */
       error: z.string().nullable(),
       /** Why the file was not added; null when it was. */
@@ -2600,6 +2602,10 @@ export const KnowledgeDocument = z.object({
 });
 export type KnowledgeDocument = z.infer<typeof KnowledgeDocument>;
 
+/** A document pushed to a source: its id, whether its content changed, and why no answer uses it (1.0.59, as KnowledgeDocument.leftOut). */
+export const KnowledgeDocumentSaved = z.object({ id: Id, changed: z.boolean(), leftOut: z.enum(["page", "folder"]).nullable() });
+export type KnowledgeDocumentSaved = z.infer<typeof KnowledgeDocumentSaved>;
+
 /**
  * What the assistant has read of one page (1.0.59): its text as stored, in the order of the page, one entry per section.
  * Plain text: links keep their words without the address, and nothing of the page's HTML is there.
@@ -2616,6 +2622,8 @@ export const KnowledgeDocumentText = KnowledgeDocument.extend({
   folder: z.string().nullable(),
   /** The address it was left out under, when it moved to this one since. */
   movedFrom: z.string().nullable(),
+  /** Left out by itself when it was stored: another source of the organization leaves out the page at its address. */
+  otherSource: z.boolean(),
   /** Verified answers whose text links to this page: they stay in use when the page is left out. */
   verifiedAnswers: z.number().int(),
   /** The caller may leave it out and put it back. */
@@ -2680,6 +2688,8 @@ export const SourcePage = z.object({
   folder: z.string().nullable(),
   /** The address it was left out under, when it moved to this one since. */
   movedFrom: z.string().nullable(),
+  /** Left out by itself when it was stored: another source of the organization leaves out the page at its address. */
+  otherSource: z.boolean(),
   /** Answers of the period (the list's `cited`) that cite it. Null when none was asked, or the source no longer holds it. */
   citedBy: z.number().int().nullable(),
   lastCitedAt: Timestamp.nullable(),

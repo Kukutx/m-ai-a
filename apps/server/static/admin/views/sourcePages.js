@@ -44,6 +44,9 @@ const documents = (n) => plural(n, tx("1 document"), tx("{0} documents", fmtNumb
 const notUsed = (n) => plural(n, tx("1 not used"), tx("{0} not used", fmtNumber(n)));
 const oneByOne = (n) => (n ? plural(n, tx("1 document left out by itself stays out."), tx("{0} documents left out by themselves stay out.", fmtNumber(n))) : null);
 
+/** Why a document is out, when nobody chose this very one: the page moved here, or another source leaves its address out. */
+const whyOut = (p) => (p.movedFrom ? tx("It was at {0} before.", pathOf(p.movedFrom)) : p.otherSource ? tx("The page at this address is not used in another source either.") : null);
+
 /**
  * The documents of a source: what the assistant has read of each, and which ones the answers use. Three views in one
  * dialog (the list, one document's text, the folders of the site); the list stays as it was while another is open, with
@@ -58,6 +61,8 @@ export async function sourcePagesDialog(s) {
   dlg.addEventListener("close", () => touched && route());
   /** Crawled and API sources are read again at every sync; files and pushed documents are not. */
   const synced = s.type !== "manual";
+  /** Its documents are the pages of a site, each at an address of its own. */
+  const site = ["website", "sitemap", "url"].includes(s.type);
 
   let items = [];
   let total = 0;
@@ -80,6 +85,11 @@ export async function sourcePagesDialog(s) {
   const top = h("div", { class: "row sp-top" }, h("div", { class: "row filters sp-filters" }, filterField(tx("Search titles and addresses"), search, { short: true }), choices, panel.button), foldersBtn);
   const count = h("p", { class: "small muted sp-count", "aria-live": "polite" });
   const uses = h("p", { class: "small muted sp-count" });
+  const forGood = helpLine(
+    tx("Pages not used stay out for good, also when their text or address changes."),
+    tx("They stay out of the sources you add later too. An address with something else after its «?» (such as ?lang=en) is another page: leave it out as well if the answers should not use it."),
+  );
+  forGood.classList.add("sp-count");
   const rows = h("tbody");
   const table = h("table", { class: "stacked fit" }, headRow(tx("Title"), tx("Cited"), tx("Updated"), ""), rows);
   const empty = h("p", { class: "muted" });
@@ -108,6 +118,7 @@ export async function sourcePagesDialog(s) {
         cited.keptDays ? plural(cited.keptDays, tx("Conversations are kept for 1 day."), tx("Conversations are kept for {0} days.", fmtNumber(cited.keptDays))) : null,
         cited.answers && show.value === "never_cited" ? tx("Never cited does not mean useless: perhaps nobody has asked about it yet.") : null,
       );
+    forGood.hidden = !(site && leftOut);
     // A source with nothing in it has nothing to look for.
     top.hidden = !pages && !folders;
     table.hidden = !items.length;
@@ -120,7 +131,7 @@ export async function sourcePagesDialog(s) {
   /** Under a document's title: that answers do not use it, and why when it is not simply left out itself. */
   const stateOf = (p) => {
     if (!p.leftOut) return null;
-    const why = p.leftOut === "folder" ? tx("The folder {0} is not used.", p.folder ?? "") : !p.id ? tx("No longer at its source. If it comes back, it stays out of the answers.") : p.movedFrom ? tx("It was at {0} before.", pathOf(p.movedFrom)) : null;
+    const why = p.leftOut === "folder" ? tx("The folder {0} is not used.", p.folder ?? "") : !p.id ? tx("No longer at its source. If it comes back, it stays out of the answers.") : whyOut(p);
     return h("div", { class: "sp-state" }, h("span", { class: "badge warn", text: tx("not used") }), why ? h("span", { class: "small muted", text: why }) : null);
   };
 
@@ -176,6 +187,8 @@ export async function sourcePagesDialog(s) {
     const was = !!p.leftOut;
     p.leftOut = r.leftOut;
     p.folder = r.folder;
+    // Its mark is gone with where it came from.
+    if (!out) Object.assign(p, { movedFrom: null, otherSource: false });
     leftOut += Number(!!p.leftOut) - Number(was);
     // A page its source no longer holds has only its mark: used again, it leaves the list.
     if (!p.id && !p.leftOut) {
@@ -277,7 +290,7 @@ export async function sourcePagesDialog(s) {
   const openText = async (p, redraw) => {
     const [d] = await Promise.all([api("GET", `/sources/${s.id}/documents/${p.id}`), loadMarkdown()]);
     opened = p.id;
-    Object.assign(p, { leftOut: d.leftOut, folder: d.folder, movedFrom: d.movedFrom, title: d.title, updatedAt: d.updatedAt });
+    Object.assign(p, { leftOut: d.leftOut, folder: d.folder, movedFrom: d.movedFrom, otherSource: d.otherSource, title: d.title, updatedAt: d.updatedAt });
     const heading = h("h3", { class: "sp-heading", dir: "auto", text: d.title });
     const state = h("div", { class: "sp-now", "aria-live": "polite" });
     const actions = h("div", { class: "row" });
@@ -287,7 +300,7 @@ export async function sourcePagesDialog(s) {
         p.leftOut === "folder"
           ? sentences(tx("The answers do not use it, because the folder {0} is not used.", p.folder ?? ""), canChange ? tx("To use it, use the folder again.") : null)
           : p.leftOut
-            ? sentences(tx("The answers do not use it."), synced ? tx("Its text stays up to date.") : null, p.movedFrom ? tx("It was at {0} before.", pathOf(p.movedFrom)) : null)
+            ? sentences(tx("The answers do not use it."), synced ? tx("Its text stays up to date.") : null, whyOut(p))
             : null;
       state.replaceChildren(...present(said ? h("p", { class: "notice warn", text: said }) : null));
       const use = useButton(p, { leave: tx("Do not use this document"), use: tx("Use this document again") }, () => {
@@ -452,11 +465,18 @@ export async function sourcePagesDialog(s) {
           busySubmit(e, async () => {
             msg.replaceChildren();
             try {
-              await api("PUT", `/sources/${s.id}/documents`, { title: f.title.value.trim(), url: f.url.value.trim() || null, content: f.content.value });
+              const r = await api("PUT", `/sources/${s.id}/documents`, { title: f.title.value.trim(), url: f.url.value.trim() || null, content: f.content.value });
               saved();
               touched = true;
-              toast(tx("Saved at {0}", clock()));
               await load(true);
+              if (!r.leftOut) return void toast(tx("Saved at {0}", clock()));
+              // Left out earlier, or new at the address of a page left out: said, with the way back, in its row too.
+              const use = async () => {
+                await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ documentId: r.id })}`);
+                await load(true);
+                toast(tx("The answers use it again."));
+              };
+              toast(tx("Saved, but the answers do not use it: this document, or the page at its address, was left out."), { tone: "warn", action: { label: tx("Use again"), run: () => safely(use)({}) } });
             } catch (err) {
               msg.replaceChildren(errorNotice(err, form));
             }
@@ -474,9 +494,10 @@ export async function sourcePagesDialog(s) {
   try {
     await load(true);
   } catch (err) {
-    list.replaceChildren(errorNotice(err));
+    // Not theirs to read (a source kept for some, or of sites they do not work on), or deleted meanwhile.
+    list.replaceChildren(err instanceof ApiError && err.status === 404 ? h("p", { class: "notice", text: tx("The documents of this source are not for you to read, or the source was deleted meanwhile. Ask whoever manages the knowledge.") }) : errorNotice(err));
     return;
   }
-  list.replaceChildren(...present(top, count, uses, table, empty, moreBtn, !synced && allowed("knowledge:write") ? pushForm() : null));
+  list.replaceChildren(...present(top, count, uses, forGood, table, empty, moreBtn, !synced && allowed("knowledge:write") ? pushForm() : null));
   panel.listen();
 }

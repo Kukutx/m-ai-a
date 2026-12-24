@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, srOnly } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
@@ -42,8 +42,8 @@ export async function knowledge(main) {
     const main =
       s.type === "answers"
         ? rowAction("answers", tx("Answers"), { onclick: () => answersDialog(s) })
-        : s.type === "suggestions"
-          ? null
+        : s.type === "suggestions" || !(canEdit() || s.access.includes("public"))
+          ? null // Whole texts of a source kept for some are for who works on it.
           : rowAction("document", tx("Documents"), { onclick: () => sourcePagesDialog(s) });
     const upload = s.type === "manual" && canEdit() ? { glyph: "upload", label: tx("Upload files"), run: () => uploadDialog(s) } : null;
     const syncIt = sync ? { glyph: "refresh", label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
@@ -1489,6 +1489,24 @@ function uploadProblem(r) {
   }
 }
 
+/** The result of a file read whose document was left out of the answers earlier: that they do not use it, and the way back (`used`: taken). */
+function leftOutFile(s, r, used) {
+  const box = h("div", { "aria-live": "polite" });
+  const use = safely(async () => {
+    await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ documentId: r.documentId })}`);
+    box.replaceChildren(h("span", { class: "badge ok", text: tx("saved") }), h("div", { class: "small", tabindex: "-1", text: tx("The answers use it again.") }));
+    box.lastChild.focus();
+    used();
+  });
+  box.append(
+    h("span", { class: "badge warn", text: tx("saved, not used") }),
+    // On a phone its row opens by itself: the way back is in it.
+    h("div", { class: "small", "data-waits": "", text: tx("This document had been left out of the answers, and stays out.") }),
+    h("button", { class: "btn small status-line", type: "button", onclick: use }, tx("Use again"), srOnly(` «${r.name}»`)),
+  );
+  return box;
+}
+
 function uploadDialog(s) {
   const input = h("input", { type: "file", multiple: true, accept: ".pdf,.docx,.md,.markdown,.txt,.html,.htm,.csv,.json" });
   // The files with their results in the body, under the field; the foot says only how it went, or what failed.
@@ -1508,9 +1526,19 @@ function uploadDialog(s) {
             const { results } = await api("POST", `/sources/${s.id}/files`, fd);
             const read = results.filter((r) => !r.error).length;
             const left = results.length - read;
+            // Read, but left out of the answers earlier: said, or «read» would seem to be enough.
+            let unused = results.filter((r) => r.leftOut).length;
+            const allRead = () =>
+              unused
+                ? h("div", { class: "notice warn", role: "status", text: plural(unused, tx("The answers do not use 1 of the files read: the list above says which."), tx("The answers do not use {0} of the files read: the list above says which.", fmtNumber(unused))) })
+                : notice(plural(read, tx("1 file read."), tx("{0} files read.", read)));
+            const used = () => {
+              unused--;
+              if (!left) msg.replaceChildren(allRead());
+            };
             msg.replaceChildren(
               !left
-                ? notice(plural(read, tx("1 file read."), tx("{0} files read.", read)))
+                ? allRead()
                 : notice(
                     !read
                       ? tx("No file was read: the list above says why.")
@@ -1539,7 +1567,9 @@ function uploadDialog(s) {
                         { "data-label": tx("Result") },
                         r.error
                           ? h("div", { class: "bad" }, uploadProblem(r) ?? tx("This file could not be added."), uploadProblem(r) && !r.pageLimits ? null : technicalDetails(r.error))
-                          : h("span", { class: "badge ok", text: r.changed ? tx("saved") : tx("unchanged") }),
+                          : r.leftOut
+                            ? leftOutFile(s, r, used)
+                            : h("span", { class: "badge ok", text: r.changed ? tx("saved") : tx("unchanged") }),
                       ),
                       h("td", { class: "small muted", dir: "auto", "data-label": r.title ? tx("Title") : "", text: r.title ?? "" }),
                     ),
