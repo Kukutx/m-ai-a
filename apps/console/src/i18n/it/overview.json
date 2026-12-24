@@ -216,6 +216,8 @@
   "Used by {0}.": "Usato da {0}.",
   "Visitors got an error message instead of an answer.": "I visitatori hanno ricevuto un messaggio di errore al posto della risposta.",
   "Visitors got an error message instead of an answer. In the previous {0} days: {1}%.": "I visitatori hanno ricevuto un messaggio di errore al posto della risposta. Nei {0} giorni precedenti: {1}%.",
+  "better than the previous {0} days": "meglio dei {0} giorni precedenti",
+  "worse than the previous {0} days": "peggio dei {0} giorni precedenti",
   "too few ratings to compare": "troppo poche valutazioni per un confronto",
   "vs previous {0} days": "rispetto ai {0} giorni precedenti",
   "Webhooks whose signing secret cannot be read (nothing is delivered): {0}": "Webhook con il segreto di firma non leggibile (non viene consegnato nulla): {0}",

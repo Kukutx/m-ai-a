@@ -61,10 +61,12 @@ export function delta({ t, lang }: Words, now: number | null, before: number | n
     d = Math.round(((now - before) / before) * 100);
     label = `${sign(d)}%`;
   }
+  const tone = !d || !better ? "neutral" : d * better > 0 ? "better" : "worse";
   return {
     change: label,
-    text: t("vs previous {0} days", days),
-    tone: !d || !better ? "neutral" : d * better > 0 ? "better" : "worse",
+    // Said in the words too: the badge's colour alone would not tell a rise that is good from one that is not.
+    text: tone === "better" ? t("better than the previous {0} days", days) : tone === "worse" ? t("worse than the previous {0} days", days) : t("vs previous {0} days", days),
+    tone,
     arrow: d > 0 ? "up" : d < 0 ? "down" : "level",
   };
 }

@@ -17,7 +17,7 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Building2, CircleCheck, Columns2, List, Search, TriangleAlert } from "lucide-react";
+import { Building2, CircleCheck, Columns2, Info, List, Search, TriangleAlert } from "lucide-react";
 import { compact, formats } from "../format";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
@@ -401,7 +401,11 @@ function SignalLines({ h, customerId }: { h: TenantHealth; customerId: string })
     <ul className="flex flex-col gap-1.5 text-sm">
       {list.map((s) => (
         <li key={s.text} className="flex items-start gap-2">
-          <TriangleAlert aria-hidden="true" className={`mt-0.5 size-4 shrink-0 ${s.tone === "attention" ? "text-attention" : "text-warning"}`} />
+          {s.tone === "attention" ? (
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-attention" />
+          ) : (
+            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+          )}
           <Link
             to="/platform/customers/$tenantId/$tab"
             params={{ tenantId: customerId, tab: s.tab }}

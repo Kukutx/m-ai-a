@@ -20,10 +20,10 @@ const plural = (n: number, one: string, other: string) => en(n === 1 ? one : oth
 describe("the change against the previous period", () => {
   it("compares counts in percent and shares in points, with the direction that is better", () => {
     expect(delta(w, 120, 100, 7)).toEqual({ change: "+20%", text: "vs previous 7 days", tone: "neutral", arrow: "up" });
-    expect(delta(w, 0.9, 0.85, 30, { points: true, better: 1 })).toEqual({ change: "+5 pts", text: "vs previous 30 days", tone: "better", arrow: "up" });
-    expect(delta(w, 0.2, 0.25, 7, { points: true, better: 1 })).toMatchObject({ change: "−5 pts", tone: "worse", arrow: "down" });
+    expect(delta(w, 0.9, 0.85, 30, { points: true, better: 1 })).toEqual({ change: "+5 pts", text: "better than the previous 30 days", tone: "better", arrow: "up" });
+    expect(delta(w, 0.2, 0.25, 7, { points: true, better: 1 })).toMatchObject({ change: "−5 pts", text: "worse than the previous 7 days", tone: "worse", arrow: "down" });
     // Fewer handed to a person is better.
-    expect(delta(w, 0.08, 0.09, 7, { points: true, better: -1 })).toEqual({ change: "−1 pt", text: "vs previous 7 days", tone: "better", arrow: "down" });
+    expect(delta(w, 0.08, 0.09, 7, { points: true, better: -1 })).toEqual({ change: "−1 pt", text: "better than the previous 7 days", tone: "better", arrow: "down" });
     expect(delta(w, 0.5, 0.5, 7, { points: true, better: 1 })).toEqual({ change: "±0 pts", text: "vs previous 7 days", tone: "neutral", arrow: "level" });
   });
 

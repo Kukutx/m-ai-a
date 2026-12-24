@@ -357,3 +357,24 @@ describe("an operator without an authenticator app", () => {
     await screen.findByLabelText("Password");
   });
 });
+
+describe("what a customer needs", () => {
+  it("is told apart by a shape too: something wrong, or only worth a look", async () => {
+    server["GET /v1/platform/tenants"] = {
+      nextCursor: null,
+      items: [
+        {
+          id: "ten_1", name: "Example Town", externalId: null, metadata: {}, status: "active", management: "managed", deletion: null, suspensionReason: null, createdAt: "2026-01-01T00:00:00Z",
+          usage: { conversations: 1, inputTokens: 1, outputTokens: 1 },
+          health: {
+            lastConversationAt: null, lastSignInAt: null, people: { active: 1, owners: 1, ownersWithoutSecondFactor: 0 }, sites: { total: 1, paused: 0, notReady: 1, blockingSteps: 1 },
+            tokensToday: 0, budgetUsedToday: null, sitesOverBudget: 0, failingSources: { count: 0, since: null }, handoffsWaiting: 2, computedAt: "2026-12-17T10:00:00.000Z",
+          },
+        },
+      ],
+    };
+    await open("/console/platform?view=board");
+    const line = async (name: string) => (await screen.findAllByRole("link", { name }))[0]!.closest("li")!.querySelector("svg")!.innerHTML;
+    expect(await line("1 site not ready")).not.toBe(await line("2 visitors waiting for a person"));
+  });
+});
