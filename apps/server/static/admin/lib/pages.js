@@ -48,7 +48,7 @@ export const VIEWS = {
   mcp: { title: tx("MCP servers"), render: mcpServers, perm: "config:read" },
   evals: { title: tx("Quality tests"), render: evals, perm: "config:read" },
   widgets: { title: tx("Widgets"), render: widgets, perm: "config:read" },
-  channels: { title: tx("Channels"), render: channels, perm: "config:read" },
+  channels: { title: tx("Messaging"), render: channels, perm: "config:read" },
   webhooks: { title: tx("Webhooks"), render: webhooks, perm: "config:read" },
   team: { title: tx("Team and sign-in"), render: team, perm: "security:manage" },
   audit: { title: tx("Audit log"), render: auditLog, perm: "security:manage" },

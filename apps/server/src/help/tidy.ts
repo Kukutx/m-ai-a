@@ -14,9 +14,14 @@ const NOTHING = /^[\s*_"«]*NONE\b/;
 /** The same word alone on a line after a text: with no part named, the text is not the guide's. */
 const NONE_LINE = /^[ \t]*[*_"«([]*NONE[*_"»)\].]*[ \t]*$/gmu;
 
+/** More than an answer of the most tokens it may have (answer.ts), in characters. */
+const LONGEST = 12_000;
+/** The text to read: as long as an answer is, without the runs of blanks or of one sign that some models fall into. */
+const readable = (raw: string) => raw.replace(/[ \t]{9,}/g, " ").replace(/([^\p{L}\p{N}])\1{8,}/gu, "$1$1$1").slice(0, LONGEST);
+
 /** The number of the title the model named instead of answering; null when it named none. */
 export const titleNamed = (raw: string): number | null => {
-  const [found] = raw.matchAll(TITLE_LINE);
+  const [found] = readable(raw).matchAll(TITLE_LINE);
   return found ? Number(found[1]) : null;
 };
 
@@ -29,7 +34,7 @@ export function tidyAnswer(raw: string, parts: readonly string[], system: string
     said = true;
     for (const n of list.match(/\d+/g) ?? []) if (Number(n) >= 1 && Number(n) <= parts.length) named.add(Number(n));
   };
-  let text = raw.replace(/\r\n?/g, "\n").replace(TITLE_LINE, "").replace(PARTS_LINE, (_, list: string) => (name(list), ""));
+  let text = readable(raw).replace(/\r\n?/g, "\n").replace(TITLE_LINE, "").replace(PARTS_LINE, (_, list: string) => (name(list), ""));
   text = text.replace(INLINE, (_, list: string) => (name(list), "")).replace(NONE_LINE, () => ((said = true), ""));
   if (!said) text = whole(text);
   text = withoutLinks(text, parts.join("\n"));

@@ -38,7 +38,7 @@ One by one:
 | **Source** | A website, a file or a list the assistant takes its information from | **Knowledge** |
 | **Assistant** | Who answers: what it covers, its tone, its sources | **Assistants** |
 | **Widget** | The chat window on a website: colors, texts, allowed sites. It uses one assistant | **Widgets** |
-| **Channel** | The same assistant on a messaging service, such as WhatsApp or Telegram | **Channels** |
+| **Channel** | The same assistant on a messaging service, such as WhatsApp or Telegram | **Messaging** |
 | **Conversation** | Everything a person and the assistant wrote to each other | **Conversations** |
 | **Request** | A conversation in which the person asked to talk to someone: an operator answers | **Inbox** |
 | **Office** (or group) | The people who receive the requests on certain topics | **Offices** or **Groups** |
@@ -98,7 +98,7 @@ Everyone signs in with a personal account: with e-mail and password (owners and 
 
 To sign out, press your name at the bottom of the menu, then **Sign out**. On a phone the menu opens with the **Menu** button at the top. To read with larger letters, use the browser's zoom: Ctrl and +, on a Mac Cmd and +.
 
-The menu on the left groups the pages: **Overview**; **Activity** (Inbox, Operator hours, Groups or Offices, Conversations, Insights); **Build** (Assistants, AI models, Knowledge, Actions, Playbooks, MCP servers, Quality tests); **Deploy** (Widgets, Channels, Webhooks); **Administration** (Team and sign-in, Audit log, Settings).
+The menu on the left groups the pages: **Overview**; **Activity** (Inbox, Operator hours, Groups or Offices, Conversations, Insights); **Build** (Assistants, AI models, Knowledge, Actions, Playbooks, MCP servers, Quality tests); **Deploy** (Widgets, Messaging, Webhooks); **Administration** (Team and sign-in, Audit log, Settings).
 
 On a computer you can give the page more room. Drag the menu's edge to make it wider or narrower; a double click on the edge gives the first width back. If you have made the browser's text larger, the first width may already be the smallest: you can widen the menu or collapse it. The button beside **Help** (**Collapse the menu**) leaves only the icons: the name of each shows when you point at it, and the same button opens the menu again. Dragging the edge all the way to the left collapses it too. With the keyboard, reach the edge with Tab: the arrow keys change the width, Enter collapses and expands. The choice stays in that browser.
 
@@ -108,7 +108,7 @@ From connecting an AI model to putting the chat on the website there are eleven 
 
 1. **Look at the Overview.** The **Getting started** card shows what is still missing.
 2. **Connect an AI model.** **Build → AI models → Connect a model**. You need an API key from your AI model provider, or the address of your own model server from technical support. Until then, answers are only quotes from your sources. See [AI models](admin-guide.md#ai-models).
-3. **Run the quick setup.** **Quick setup** (on the Overview or on **Assistants**) asks three things: what the assistant is for (pick the closest template), your website address and a name. It creates a knowledge source that reads up to 200 pages of the site and refreshes them weekly, an assistant that answers from it, and a widget allowed on that site, then shows the code for the site.
+3. **Run the quick setup.** **Quick setup** (on the Overview or on **Assistants**) asks three things: what the assistant is for (pick the closest template), your website address and a name. It creates a knowledge source that reads up to 200 pages of the site and refreshes them weekly, an assistant that answers from it, and a widget allowed on that site. At the end it shows what is still missing before you publish it and, below, the code for the site: you will find it again in **Widgets → Embed**.
 4. **Wait for the site to be read.** In **Build → Knowledge** the source moves from "queued" to "updating" to "up to date", with the number of documents read. It takes a few minutes.
 5. **Try it.** **Deploy → Widgets → Try** opens a sample page with your chat. Ask ten questions your visitors really ask and check that the sources are the right pages.
 6. **Check the assistant's texts.** In **Build → Assistants → Edit**: the **Name** (visitors see it as the chat title), the **Greeting**, the **Suggested questions**, the **Disclaimer** (the line that tells visitors answers come from AI) and **Human handoff**.

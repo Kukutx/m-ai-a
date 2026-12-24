@@ -43,7 +43,7 @@ const ROWS: readonly Row[] = [
   ["mcp", "MCP servers", "config:read", "config:write", "A#altre-pagine", "a#other-pages"],
   ["evals", "Quality tests", "config:read", "config:write", "A#test-di-qualità T#test-di-qualità", "a#quality-tests t#quality-tests"],
   ["widgets", "Widgets", "config:read", "config:write", "A#widget T#la-chat-nel-sito S", "a#widgets t#the-chat-on-the-site s"],
-  ["channels", "Channels", "config:read", "config:write", "A#canali", "a#channels"],
+  ["channels", "Messaging", "config:read", "config:write", "A#messaggistica", "a#messaging"],
   ["webhooks", "Webhooks", "config:read", "config:write", "A#altre-pagine", "a#other-pages"],
   ["team", "Team and sign-in", "security:manage", "security:manage", "A#utenti-e-accesso I#ruoli", "a#team-and-sign-in i#roles"],
   ["audit", "Audit log", "security:manage", null, "A#registro-delle-attività", "a#audit-log"],

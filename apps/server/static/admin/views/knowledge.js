@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
 import { filterField } from "../lib/filters.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
@@ -123,11 +123,12 @@ export async function knowledge(main) {
   ));
   cardColumns(tools);
   if (list.some((s) => s.status === "queued" || s.status === "running")) {
-    // Not while the search glossary has unsaved changes or is saving: the redraw would show the saved one instead.
-    const again = () => (glossaryHeld() ? refreshLater(again, 3000) : route());
-    refreshLater(again, 3000);
+    redrawLater(3000);
   }
 }
+
+/** Draws the page again after `ms`: not while the search glossary has unsaved changes or is saving, it would show the saved one instead. */
+const redrawLater = (ms) => refreshLater(() => (glossaryHeld() ? redrawLater(3000) : route()), ms);
 
 /**
  * Why the last sync of a crawled source read it only in part, and what to do (the source's `syncNotes`, and
@@ -665,7 +666,7 @@ async function glossaryCard() {
       row.querySelector("button")?.setAttribute("aria-label", tx("Remove group {0}", i + 1));
     });
   const addRow = (g = { terms: [], language: null }) => {
-    const terms = h("textarea", { rows: Math.max(2, Math.min(g.terms.length, 5)), placeholder: tx("e.g. waste collection\nrefuse collection"), style: "flex:1;min-width:220px", readonly: !edit, "data-optional-unmarked": "a group left empty is left out when saving" });
+    const terms = h("textarea", { rows: Math.max(2, Math.min(g.terms.length, 5)), placeholder: tx("e.g. waste collection\nrefuse collection"), style: "flex:1;min-width:min(220px,100%)", readonly: !edit, "data-optional-unmarked": "a group left empty is left out when saving" });
     terms.value = g.terms.join("\n");
     const known = languages.some(([code]) => code === g.language);
     const language = h(
@@ -1439,21 +1440,60 @@ function uploadProblem(r) {
   }
 }
 
+/** What one upload may carry (POST /sources/{id}/files): files, bytes in all, and bytes of one file. */
+const MB = 1024 * 1024;
+const FILES_AT_ONCE = 25;
+const BYTES_AT_ONCE = 100 * MB;
+const FILE_BYTES = 20 * MB;
+
 function uploadDialog(s) {
   const input = h("input", { type: "file", multiple: true, accept: ".pdf,.docx,.md,.markdown,.txt,.html,.htm,.csv,.json" });
+  // What Upload does not send, said under the field with the focus on it, as any refused control (lib/ui.js, "invalid").
+  const wrongWith = (files) => {
+    const n = files.length;
+    const large = files.filter((f) => f.size > FILE_BYTES).map((f) => f.name);
+    const all = files.reduce((sum, f) => sum + f.size, 0);
+    if (!n || n > FILES_AT_ONCE) return !n ? tx("Choose one or more files.") : tx("At most {0} files at a time: {1} are chosen.", FILES_AT_ONCE, fmtNumber(n));
+    if (large.length) return tx("Files over {0} are not accepted: {1}", fmtBytes(FILE_BYTES), large.slice(0, 3).join(", ") + (large.length > 3 ? ", …" : ""));
+    // Rounded up: never «at most 100 MB: 100 MB are chosen».
+    return all > BYTES_AT_ONCE ? tx("At most {0} at a time: the files chosen are {1} in all.", fmtBytes(BYTES_AT_ONCE), fmtBytes(Math.ceil(all / MB) * MB)) : "";
+  };
+  const checkFiles = () => input.setCustomValidity?.(wrongWith([...(input.files ?? [])]));
+  checkFiles();
+  input.addEventListener("change", () => {
+    checkFiles();
+    if (!input.files.length) return;
+    // Too many or too large: said as soon as they are chosen, once this same event has taken the mark of the choice before.
+    setTimeout(() => {
+      if (input.validity.valid) return;
+      markField(input, input.validationMessage);
+      announce(input.validationMessage);
+    });
+  });
   // The files with their results in the body, under the field; the foot says only how it went, or what failed.
   const out = h("div");
   const msg = h("div", { "aria-live": "polite" });
+  // The upload running now. The window may be closed meanwhile: it goes on, and a message on the page says how it went.
+  let reading = false;
+  const foot = formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") }), { msg });
   const form = h(
     "form",
     {
       onsubmit: (e) =>
         busySubmit(e, async () => {
-          if (!input.files.length) return;
           const fd = new FormData();
           for (const file of input.files) fd.append("file", file);
+          reading = true;
+          // The files are sent: from here the button at the foot takes nothing back, it closes the window, also while they
+          // are read (data-reads: not held off as what changes the form).
+          const leave = foot.querySelector(".btn:not(.primary)");
+          leave.textContent = tx("Close");
+          leave.dataset.reads = "";
           out.replaceChildren();
-          msg.replaceChildren(h("p", { class: "muted", text: plural(input.files.length, tx("Reading {0} file…", input.files.length), tx("Reading {0} files…", input.files.length)) }));
+          msg.replaceChildren(
+            h("p", { class: "muted", text: plural(input.files.length, tx("Reading {0} file…", input.files.length), tx("Reading {0} files…", input.files.length)) }),
+            h("p", { class: "muted small", text: tx("This window can be closed; keep the console open until the reading ends.") }),
+          );
           try {
             const { results } = await api("POST", `/sources/${s.id}/files`, fd);
             const read = results.filter((r) => !r.error).length;
@@ -1497,17 +1537,36 @@ function uploadDialog(s) {
                 ),
               ),
             );
+            if (!dlg.open) closedMeanwhile(read, results.length);
           } catch (err) {
-            msg.replaceChildren(errorNotice(err));
+            if (dlg.open) msg.replaceChildren(errorNotice(err));
+            else toast(tx("Upload to “{0}” failed: {1}", s.name, errorText(err)), { tone: "warn", until: "closed" });
+          } finally {
+            reading = false;
           }
         }),
     },
-    field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.")),
+    field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON: at most {0} files and {1} at a time, up to {2} each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.", FILES_AT_ONCE, fmtBytes(BYTES_AT_ONCE), fmtBytes(FILE_BYTES))),
     out,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") }), { msg }),
+    foot,
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
-  dlg.addEventListener("close", () => route());
+  dlg.addEventListener("close", () => {
+    if (reading) toast(tx("The upload to “{0}” goes on: a message will say how it went.", s.name), { tone: "info" });
+    route();
+  });
+  /**
+   * Read with this window closed: how it went, and the list counts the files again. The files not read are one press away,
+   * and nowhere else: that message stays until it is closed; that all were read, until the page has been in front.
+   */
+  const closedMeanwhile = (read, all) => {
+    toast(plural(all, tx("Upload to “{0}”: {1} of 1 file read.", s.name, read), tx("Upload to “{0}”: {1} of {2} files read.", s.name, read, all)), {
+      tone: read < all ? "warn" : "ok",
+      until: read < all ? "closed" : "seen",
+      action: read < all ? { label: tx("See the results"), run: () => modal(tx("Upload to {0}", s.name), h("div", { style: "display:grid;gap:1rem" }, out, msg), { wide: true }) } : null,
+    });
+    if (/^#\/knowledge\b/.test(location.hash)) redrawLater(300);
+  };
 }
 
 

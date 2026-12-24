@@ -38,7 +38,7 @@ Una per una:
 | **Fonte** | Un sito, un file o un elenco da cui l'assistente prende le informazioni | **Base di conoscenza** |
 | **Assistente** | Chi risponde: di che cosa si occupa, con quale tono, con quali fonti | **Assistenti** |
 | **Widget** | La finestra della chat su un sito: colori, testi, siti autorizzati. Usa un assistente | **Widget** |
-| **Canale** | Lo stesso assistente su un servizio di messaggistica, come WhatsApp o Telegram | **Canali** |
+| **Canale** | Lo stesso assistente su un servizio di messaggistica, come WhatsApp o Telegram | **Messaggistica** |
 | **Conversazione** | Tutto ciò che una persona e l'assistente si sono scritti | **Conversazioni** |
 | **Richiesta** | Una conversazione in cui la persona ha chiesto di parlare con qualcuno: risponde un operatore | **Richieste all'operatore** |
 | **Ufficio** (o gruppo) | Le persone che ricevono le richieste su certi argomenti | **Uffici** o **Gruppi** |
@@ -98,7 +98,7 @@ Ognuno accede con un account personale: con e-mail e password (proprietari e amm
 
 Per uscire premi il tuo nome in fondo al menu, poi **Esci**. Sul telefono il menu si apre con il pulsante **Menu** in alto. Per leggere con caratteri più grandi usa lo zoom del browser: Ctrl e +, su Mac Cmd e +.
 
-Il menu a sinistra raggruppa le pagine: **Panoramica**; **Attività** (Richieste all'operatore, Orari degli operatori, Gruppi o Uffici, Conversazioni, Analisi); **Configurazione** (Assistenti, Modelli di IA, Base di conoscenza, Azioni, Procedure, Server MCP, Test di qualità); **Pubblicazione** (Widget, Canali, Webhook); **Amministrazione** (Utenti e accesso, Registro delle attività, Impostazioni).
+Il menu a sinistra raggruppa le pagine: **Panoramica**; **Attività** (Richieste all'operatore, Orari degli operatori, Gruppi o Uffici, Conversazioni, Analisi); **Configurazione** (Assistenti, Modelli di IA, Base di conoscenza, Azioni, Procedure, Server MCP, Test di qualità); **Pubblicazione** (Widget, Messaggistica, Webhook); **Amministrazione** (Utenti e accesso, Registro delle attività, Impostazioni).
 
 Su un computer puoi dare più spazio alla pagina. Trascina il bordo del menu per allargarlo o restringerlo; un doppio clic sul bordo ripristina la larghezza iniziale. Se hai ingrandito il testo del browser, la larghezza iniziale può essere già la minima: puoi allargare il menu o ridurlo alle icone. Il pulsante accanto ad **Aiuto** (**Riduci il menu**) lascia solo le icone: il nome di ognuna compare quando ci passi sopra con il mouse, e lo stesso pulsante riapre il menu. Il menu si riduce anche trascinando il bordo fino in fondo verso sinistra. Con la tastiera, arriva al bordo con Tab: le frecce cambiano la larghezza, Invio riduce ed espande. La scelta resta in quel browser.
 
@@ -108,7 +108,7 @@ Dal collegare un modello di IA al mettere la chat sul sito, i passi sono undici 
 
 1. **Guarda la Panoramica.** Il riquadro **Primi passi** mostra che cosa manca ancora.
 2. **Collega un modello di IA.** **Configurazione → Modelli di IA → Collega un modello**. Ti serve una chiave API del fornitore del modello oppure l'indirizzo del vostro server di modelli, che ti fornisce l'assistenza tecnica. Fino ad allora le risposte saranno solo citazioni tratte dalle fonti. Vedi [Modelli di IA](guida-amministratori.md#modelli-di-ia).
-3. **Avvia la configurazione rapida.** **Configurazione rapida** (nella Panoramica o nella pagina **Assistenti**) chiede tre cose: a cosa servirà l'assistente (scegli il modello di partenza più vicino), l'indirizzo del sito e un nome. Crea una fonte che legge fino a 200 pagine del sito e le aggiorna ogni settimana, un assistente che risponde in base a quella fonte e un widget abilitato su quel sito, poi ti mostra il codice da inserire nelle pagine.
+3. **Avvia la configurazione rapida.** **Configurazione rapida** (nella Panoramica o nella pagina **Assistenti**) chiede tre cose: a cosa servirà l'assistente (scegli il modello di partenza più vicino), l'indirizzo del sito e un nome. Crea una fonte che legge fino a 200 pagine del sito e le aggiorna ogni settimana, un assistente che risponde in base a quella fonte e un widget abilitato su quel sito. Alla fine mostra che cosa manca prima di pubblicarlo e, sotto, il codice da inserire nelle pagine: lo ritrovi in **Widget → Incorpora**.
 4. **Attendi la lettura del sito.** In **Configurazione → Base di conoscenza** lo stato della fonte passa da «in coda» ad «aggiornamento in corso» e infine ad «aggiornata», con il numero di documenti letti. Servono alcuni minuti.
 5. **Prova la chat.** **Pubblicazione → Widget → Apri la prova** apre una pagina di esempio con la tua chat. Fai dieci domande che i visitatori fanno davvero e controlla che le fonti indicate siano le pagine giuste.
 6. **Controlla i testi dell'assistente.** In **Configurazione → Assistenti → Modifica** verifica il **Nome** (i visitatori lo vedono come titolo della chat), il **Messaggio di benvenuto**, le **Domande suggerite**, l'**Avvertenza** (la riga che informa che le risposte sono generate dall'IA) e l'**Inoltro a un operatore**.

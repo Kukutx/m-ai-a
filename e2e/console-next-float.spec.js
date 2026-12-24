@@ -49,7 +49,7 @@ async function ground(page, surface) {
   const box = await surface.evaluate(async (el) => {
     await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
     if (el.dataset.slot === "tooltip-content") el.style.webkitTextFillColor = "transparent";
-    else el.firstElementChild.style.opacity = "0";
+    else for (const child of el.children) child.style.opacity = "0";
     const { x, y, width, height } = el.getBoundingClientRect();
     return { x, y, width, height, round: parseFloat(getComputedStyle(el).borderTopLeftRadius) };
   });
@@ -352,4 +352,33 @@ test("Help and its panel's Close say their names as a row's button does; one Esc
   await page.keyboard.press("Shift+Tab");
   await expect(help).toBeFocused();
   await expect(tooltip(page)).toHaveText("Help");
+});
+
+test("the box of a chart's day has the menu's surface, and its words read over the chart, in each theme", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await openGallery(page);
+  const blank = await reader(context);
+  const look = (surface) =>
+    surface.evaluate((el) => {
+      const { backgroundColor, backdropFilter, borderTopColor, borderTopWidth, boxShadow, color } = getComputedStyle(el);
+      return { backgroundColor, backdropFilter, borderTopColor, borderTopWidth, boxShadow, color };
+    });
+  for (const theme of ["m-ai-a", "institutional"]) {
+    await page.getByRole("radio", { name: theme }).check();
+    for (const scheme of ["light", "dark"]) {
+      const at = `${theme} ${scheme}`;
+      const menuLook = await look(await open(page, "menu", scheme));
+      expect(menuLook.backdropFilter, at).toContain("blur");
+      await close(page);
+      const chart = panel(page, scheme).locator('[data-slot="trend-chart"] [role="group"]').first();
+      await chart.focus();
+      const box = chart.locator('[data-slot="trend-tip"]');
+      await expect(box).toBeVisible();
+      expect(await look(box), at).toEqual(menuLook);
+      const { contrast } = await read(blank, await ground(page, box), { words: menuLook.color });
+      expect(contrast.words, at).toBeGreaterThanOrEqual(4.5);
+      await chart.blur();
+      await expect(box).toHaveCount(0);
+    }
+  }
 });

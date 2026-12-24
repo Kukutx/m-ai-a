@@ -258,7 +258,7 @@ const LABEL = /^\*\*(?:A che cosa serve|What it is for)\.\*\* /;
 /** A passage stands out from this much more than the next, in a part whose heading says less than this of the question. */
 const STANDS_OUT = 1.3;
 const HEADING_SAYS = 0.5;
-/** Where the heading says more, only the shortest of the passages that hold all of it: «how do I delete a channel?» in «Channels». */
+/** Where the heading says more, only the shortest of the passages that hold all of it: «how do I delete a channel?» in «Messaging». */
 const SAYS_ALL = 0.95;
 /** It holds at least this much of the question (one word of several is no sign: «how do I change the font?»), and a row of a table this much: one cause among several. */
 const PASSAGE_SAYS = 0.25;

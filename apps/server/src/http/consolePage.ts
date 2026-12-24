@@ -4,6 +4,8 @@
  *   at once, with no extra request and no script; the stylesheets each console loads hold every theme's variables under it.
  * - `data-console-version="<version>"`, the server's version. So the console knows which version it is itself, also in a
  *   tab the browser brought back from its cache after an upgrade, and offers a reload when the server's is another.
+ * And one on the classic console's alone: `data-new-console`, when this server serves /console/. So its sign-in page can
+ * name that page while the server is too busy to be asked.
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -24,6 +26,9 @@ export function withConsoleVersion(html: string, version: string): string {
   return /^[\w.+-]+$/.test(version) ? onHtml(html, "data-console-version", version) : html;
 }
 
+/** The classic console's HTML, said to be beside the new one. */
+export const withNewConsole = (html: string): string => onHtml(html, "data-new-console", "");
+
 /**
  * The page's rule `csp` with the hash of each script written in the page (`<script>` without attributes) as a source of
  * scripts, so these run and no other inline script does. Hashed as browsers do: the text as read, its line ends as \n.
@@ -36,9 +41,10 @@ export function allowInlineScripts(csp: string, html: string): string {
 
 /**
  * Answers a console's page: the file (read once in production), with the server's `version` and the theme `theme()`
- * gives; its ETag covers all three, so a browser revalidates and gets the new page after an upgrade or a change of theme. `headers`: fixed, or made from the page as served.
+ * gives; its ETag covers all of it, so a browser revalidates and gets the new page after an upgrade or a change of theme. `headers`: fixed, or made from the page as served.
+ * `besideNew`: this server serves the new console too.
  */
-export function themedPage(file: string, version: string, theme: () => Promise<string>, headers: Record<string, string> | ((html: string) => Record<string, string>)) {
+export function themedPage(file: string, version: string, theme: () => Promise<string>, headers: Record<string, string> | ((html: string) => Record<string, string>), besideNew = false) {
   const production = process.env.NODE_ENV === "production";
   let html: Promise<string> | null = null;
   return async (c: Context): Promise<Response | null> => {
@@ -47,6 +53,7 @@ export function themedPage(file: string, version: string, theme: () => Promise<s
     let text: string;
     try {
       text = withConsoleTheme(withConsoleVersion(await read, version), await theme());
+      if (besideNew) text = withNewConsole(text);
     } catch {
       if (production) html = null;
       return null;

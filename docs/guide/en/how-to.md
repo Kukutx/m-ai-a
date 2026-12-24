@@ -441,7 +441,7 @@ The chat can be paused and turned on again whenever you want: nothing is lost.
 
 The assistant answers in messaging apps too.
 
-1. In **Channels**, press **New channel**, then choose the assistant and the service.
+1. In **Messaging**, press **New channel**, then choose the assistant and the service.
 2. In **Connection**, fill in the fields: **Where to find it** says where each one comes from.
 3. Press **Switch on**, then **Test connection**.
 

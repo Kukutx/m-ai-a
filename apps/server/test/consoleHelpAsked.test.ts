@@ -307,7 +307,7 @@ describe("questions as people ask them, without a model", () => {
     ] as const) expect(first(question, lang).startsWith(says), question).toBe(true);
     // Asked for what the heading names, its first lines.
     expect(first("orari degli operatori", "it").startsWith("Per modificare")).toBe(false);
-    expect(first("a che cosa servono i canali?", "it").startsWith("In **Canali**")).toBe(true);
+    expect(first("a che cosa servono i canali?", "it").startsWith("In **Messaggistica**")).toBe(true);
   });
 
   it("offered by the help on one page, are answered by the same part when typed on another", () => {
@@ -364,7 +364,7 @@ describe("questions as people ask them, without a model", () => {
     };
     for (const q of ["Impostazioni", "dove sono le impostazioni?", "vai alle impostazioni", "come si apre la pagina Impostazioni?"]) expect(gives(q), q).toBe("clear it/guida-amministratori#impostazioni");
     // By the name it had before too, and in Chinese by the menu's.
-    for (const q of ["Canali", "dove trovo la messaggistica?"]) expect(gives(q), q).toBe("clear it/guida-amministratori#canali");
+    for (const q of ["Canali", "dove trovo la messaggistica?"]) expect(gives(q), q).toBe("clear it/guida-amministratori#messaggistica");
     expect(gives("where are the settings", "en")).toBe("clear en/admin-guide#settings");
     expect(gives("知识库在哪里？", "zh")).toBe("clear en/admin-guide#knowledge");
     expect(gives("dov'è il registro delle attività?", "it", "agent")).toBe("not for the role: it/guida-amministratori#registro-delle-attività");

@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
+import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, KNOWLEDGE_UPLOAD_MAX_BYTES, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
 import { statementStopped } from "../db/pool.js";
 import { auditTrail } from "../lib/audit.js";
 import { metrics } from "../lib/metrics.js";
@@ -53,6 +53,7 @@ import { publicRoutes } from "./routes/public.js";
 import { securityRoutes } from "./routes/security.js";
 import { channelRoutes } from "./routes/channels.js";
 import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
+import { newConsoleOn } from "../config.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
 import { PREVIEW_PICTURE_PATH, previewPicture } from "./previewPicture.js";
 import { platformConsoleOnly } from "../platform/consoleGate.js";
@@ -266,7 +267,8 @@ export function createApp(s: Services): Hono<AppEnv> {
   // sign-in, within the same limit.
   // File uploads get a larger limit; everything else in the admin API stays small.
   const adminLimit = signedInBodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
-  const uploadLimit = signedInBodyLimit({ maxSize: 100 * 1024 * 1024, onError: tooLarge });
+  // With the form's few bytes around the files.
+  const uploadLimit = signedInBodyLimit({ maxSize: KNOWLEDGE_UPLOAD_MAX_BYTES + 64 * 1024, onError: tooLarge });
   // A file of verified answers: its own limit, with the form's few bytes around it, refused with the file's code.
   const answersFileLimit = signedInBodyLimit({
     maxSize: ANSWERS_FILE_MAX_BYTES + 64 * 1024,
@@ -341,10 +343,11 @@ export function createApp(s: Services): Hono<AppEnv> {
     // The built server gives the console in a few files (consoleBundle.ts), unless CONSOLE_BUNDLE is off.
     const bundleDir = resolveConsoleBundle(s.cfg.CONSOLE_BUNDLE, s.log);
     const serveBundle = bundleDir ? serveConsoleBundle(bundleDir, { "content-security-policy": CONSOLE_CSP }) : null;
-    // The console's page carries the server's version and the installation's theme (consolePage.ts).
+    const newConsoleDir = resolveNewConsoleDir(s.cfg.CONSOLE_NEXT_DIST_DIR);
+    // The console's page carries the server's version, the installation's theme and whether /console/ is there (consolePage.ts).
     const consolePage = themedPage(bundleDir ? join(bundleDir, "index.html") : join(CONSOLE_DIR, "admin", "index.html"), s.version, () => pageTheme(s.sql), (html) => ({
       "content-security-policy": allowInlineScripts(CONSOLE_CSP, html),
-    }));
+    }), newConsoleOn(s.cfg) && existsSync(join(newConsoleDir, "index.html")));
     // The fonts a theme names, from the tokens package: a browser downloads one only when the theme's stack uses it.
     const fontsDir = resolveFontsDir();
     if (!fontsDir) s.log.warn("the fonts of @m-ai-a/tokens were not found (/admin/fonts/ answers 404)");
@@ -356,7 +359,7 @@ export function createApp(s: Services): Hono<AppEnv> {
       if (!webauthn) return c.notFound();
       return c.body(webauthn, 200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" });
     });
-    newConsoleRoutes(app, s, resolveNewConsoleDir(s.cfg.CONSOLE_NEXT_DIST_DIR), () => pageTheme(s.sql));
+    newConsoleRoutes(app, s, newConsoleDir, () => pageTheme(s.sql));
     app.get("/", (c) => c.redirect("/admin/"));
     app.get("/admin", (c) => c.redirect("/admin/"));
     app.get("/admin/fonts/*", async (c) => {

@@ -441,7 +441,7 @@ La chat si può sospendere e riaccendere quando vuoi: non si perde nulla.
 
 L'assistente risponde anche nelle app di messaggi.
 
-1. In **Canali** premi **Nuovo canale**, poi scegli l'assistente e il servizio.
+1. In **Messaggistica** premi **Nuovo canale**, poi scegli l'assistente e il servizio.
 2. In **Connessione** compila i campi: **Dove trovarlo** spiega dove prendere ogni dato.
 3. Premi **Accendi**, poi **Prova la connessione**.
 

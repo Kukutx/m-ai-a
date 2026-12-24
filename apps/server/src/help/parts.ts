@@ -96,7 +96,7 @@ const ROWS: readonly (readonly [key: string, it: string, en: string])[] = [
   ["log", "A#registro-delle-attività", "a#audit-log"],
   ["pausing", "A#sospendere-la-chat", "a#pause-the-chat"],
   ["react", "A#pannelli-di-amministrazione-in-react", "a#admin-panels-built-with-react"],
-  ["channels", "A#canali", "a#channels"],
+  ["channels", "A#messaggistica", "a#messaging"],
   ["channel-setup", "A#creare-un-canale", "a#create-a-channel"],
   ["channel-inbox", "A#nelle-richieste-alloperatore", "a#in-the-inbox"],
   ["sources", "A#base-di-conoscenza", "a#knowledge"],

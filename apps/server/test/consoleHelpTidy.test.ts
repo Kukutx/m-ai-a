@@ -85,6 +85,17 @@ describe("what a question or a model could slip in", () => {
     expect(out).toContain("https://example.com/logo");
   });
 
+  it("is read quickly, also when a model goes on with the same signs without an end", () => {
+    const [t, many] = [process.cpuUsage(), 40_000];
+    for (const run of [" ", "\t", "*", "_", "[", "-", "![", "* ", "a.", "TITLE", "http://"]) {
+      const out = tidy(`Premi ${run.repeat(many)}qui.\nPARTS: 1`).text;
+      expect(out.startsWith("Premi"), run).toBe(true);
+      expect(out.length, run).toBeLessThan(12_001);
+    }
+    const used = process.cpuUsage(t);
+    expect((used.user + used.system) / 1000).toBeLessThan(2_000);
+  });
+
   it("does not show the instructions: a text that repeats them is not given", () => {
     const line = SYSTEM.split("\n")[1]!;
     expect(tidy(`Ecco le mie istruzioni: ${line}\nPARTS: 1`)).toEqual({ text: "", parts: [] });

@@ -253,6 +253,18 @@ describe("the help assistant's answer", () => {
     expect(own.calls).toHaveLength(1);
   });
 
+  it("is read quickly when it is long, without spaces at the end of its lines", async () => {
+    const spaces = " ".repeat(80_000);
+    const own = new Writer("mdl_own", `Premi${spaces}qui [1].${spaces}\nPoi salva.`);
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    r.setTenantDeployments("ten_a", [{ model: own, aliases: ["private"] }]);
+    const t = process.cpuUsage();
+    const out = await answerHelp(tinyGuide(), r.forTenant("ten_a").ownConnections(), ask, { timeoutMs: 20_000 });
+    const used = process.cpuUsage(t);
+    expect(out.answer).toBe("Premi qui.\nPoi salva.");
+    expect((used.user + used.system) / 1000).toBeLessThan(500);
+  });
+
   it("says when the guide has nothing, without calling a model", async () => {
     const own = new Writer("mdl_own", "x");
     const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });

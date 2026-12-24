@@ -21,6 +21,33 @@ const HeaderSlot = React.createContext<{ pinned: "dialog" | "reader"; close: boo
 /** m-ai-a: what the app says under the title of every dialog that can be closed there (the console's help: the steps being followed). Not in a question. */
 const DialogNote = React.createContext<React.ReactNode>(null)
 
+/** m-ai-a: a header among these children, in a fragment too (a dialog that shows one thing or another). */
+const hasHeader = (children: React.ReactNode): boolean =>
+  React.Children.toArray(children).some(
+    (c) =>
+      React.isValidElement<{ children?: React.ReactNode }>(c) &&
+      (c.type === DialogHeader || (c.type === React.Fragment && hasHeader(c.props.children)))
+  )
+
+/**
+ * m-ai-a: a dialog's close button, one place in every dialog: centred on the first line of the title (1lh of the title's
+ * text), its icon ending where the content does. In the header's own column, or, in a dialog without a header, over it.
+ */
+function CloseIcon({ className }: { className: string }) {
+  return (
+    <DialogPrimitive.Close
+      data-slot="dialog-close"
+      className={cn(
+        "-me-2 -my-[calc((--spacing(8)_-_1lh)/2)] touch-target touch-icon inline-flex size-8 items-center justify-center rounded-md font-heading text-lg leading-tight opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-(length:--focus-width) focus-visible:ring-ring focus-visible:ring-offset-(length:--focus-offset) focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+        className
+      )}
+    >
+      <XIcon />
+      <span className="sr-only">{kitText("Close")}</span>
+    </DialogPrimitive.Close>
+  )
+}
+
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
@@ -87,8 +114,7 @@ function DialogContent({
 }) {
   const [recordOpener, returnFocus] = useReturnFocus(onCloseAutoFocus) // m-ai-a: lib/return-focus.ts
   // m-ai-a: a header among its own children pins at the top and holds the close button (DialogHeader).
-  const ownHeader =
-    size !== "screen" && React.Children.toArray(children).some((c) => React.isValidElement(c) && c.type === DialogHeader)
+  const ownHeader = size !== "screen" && hasHeader(children)
   const slot = React.useMemo(
     () => (ownHeader ? { pinned: size === "reader" ? ("reader" as const) : ("dialog" as const), close: showCloseButton } : null),
     [ownHeader, size, showCloseButton]
@@ -123,13 +149,7 @@ function DialogContent({
         {recordOpener}
         <HeaderSlot.Provider value={slot}>{children}</HeaderSlot.Provider>
         {showCloseButton && !ownHeader && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            className="absolute touch-target touch-icon top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-(length:--focus-width) focus:ring-ring focus:ring-offset-(length:--focus-offset) focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-          >
-            <XIcon />
-            <span className="sr-only">{kitText("Close")}</span>
-          </DialogPrimitive.Close>
+          <CloseIcon className={cn("absolute top-6 right-6", size === "reader" && "max-sm:top-4 max-sm:right-4")} />
         )}
       </DialogPrimitive.Content>
     </DialogPortal>
@@ -158,7 +178,8 @@ function DialogHeader({ className, children, ...props }: React.ComponentProps<"d
     // m-ai-a: read from the start of each line at every width (Material 3's dialogs, GOV.UK): centred on a phone, as the
     // kit has it, sibling dialogs differed with the length of their text, its language and the text size.
     // Among the dialog's own children (HeaderSlot) it holds the close button in a column of its own, centred on the
-    // title's first line (1lh of the title's text), and its texts keep clear of it. On a screen with room for both
+    // title's first line (1lh of the title's text): the title, its first child, keeps clear of it; what is under the title
+    // is as wide as the dialog's content. On a screen with room for both
     // (roomy) it stays in view at the top as the footer does at the foot: on the dialog's background, out to its
     // edges (its padding, 6, or 4 for a reader on a phone) and over the gap below it less the focus ring, so nothing
     // moves; its bottom hairline (drawn over its foot, taking no room) shows only while something is scrolled away
@@ -169,7 +190,7 @@ function DialogHeader({ className, children, ...props }: React.ComponentProps<"d
       data-slot="dialog-header"
       className={cn(
         "grid gap-2 text-start",
-        slot?.close ? "grid-cols-[minmax(0,1fr)_auto] [&>:not([data-slot=dialog-close])]:col-start-1" : "grid-cols-1",
+        slot?.close ? "grid-cols-[minmax(0,1fr)_auto] [&>:first-child]:col-start-1 [&>:not(:first-child,[data-slot=dialog-close])]:col-span-full" : "grid-cols-1",
         slot &&
           "relative z-10 -mx-6 -mt-6 -mb-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] bg-background px-6 pt-6 pb-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] after:absolute after:inset-x-0 after:bottom-0 after:h-px roomy:sticky roomy:-top-6 roomy:[@container_scroll-state(scrollable:top)]:after:bg-border",
         slot?.pinned === "reader" && "max-sm:-mx-4 max-sm:-mt-4 max-sm:px-4 max-sm:pt-4 max-sm:roomy:-top-4",
@@ -178,15 +199,7 @@ function DialogHeader({ className, children, ...props }: React.ComponentProps<"d
       {...props}
     >
       {children}
-      {slot?.close ? (
-        <DialogPrimitive.Close
-          data-slot="dialog-close"
-          className="col-start-2 row-start-1 -me-2 -my-[calc((--spacing(8)_-_1lh)/2)] relative touch-target touch-icon inline-flex size-8 items-center justify-center self-start rounded-md font-heading text-lg leading-tight opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-(length:--focus-width) focus-visible:ring-ring focus-visible:ring-offset-(length:--focus-offset) focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0"
-        >
-          <XIcon />
-          <span className="sr-only">{kitText("Close")}</span>
-        </DialogPrimitive.Close>
-      ) : null}
+      {slot?.close ? <CloseIcon className="relative col-start-2 row-start-1 self-start" /> : null}
       {slot?.close && note ? <div className="col-span-full">{note}</div> : null}
     </div>
   )
@@ -211,10 +224,13 @@ function DialogFooter({
     // transparent; while more content is below the footer it takes the border colour (where the browser has
     // scroll-state queries), so nothing moves. It stays above a focused item scrolled under it (toggle-group items
     // rise to z-10 on focus). It must be a direct child of DialogContent (DESIGN.md).
+    // With one button, the «Close» of a window opened to read, it stays in view only where the header does (roomy): on a
+    // shorter screen (a phone held sideways) it would take a third of the list for what the × at the top does already, so
+    // it stands at the list's end.
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-bottom-6 z-10 -mx-6 -mt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] -mb-6 flex flex-col-reverse gap-2 border-t border-transparent bg-background px-6 pt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] pb-6 sm:pt-[calc(--spacing(6)-var(--focus-width)-var(--focus-offset))] tall:sticky tall:[@container_scroll-state(scrollable:bottom)]:border-border sm:flex-row sm:justify-end",
+        "-bottom-6 z-10 -mx-6 -mt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] -mb-6 flex flex-col-reverse gap-2 border-t border-transparent bg-background px-6 pt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] pb-6 sm:pt-[calc(--spacing(6)-var(--focus-width)-var(--focus-offset))] roomy:sticky tall:has-[>:nth-child(2)]:sticky tall:[@container_scroll-state(scrollable:bottom)]:border-border sm:flex-row sm:justify-end",
         className
       )}
       {...props}

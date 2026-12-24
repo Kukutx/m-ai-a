@@ -42,6 +42,7 @@ import {
   trustAfter,
   updateConnection,
   type ConnectionDeps,
+  type ModelConnectionRow,
 } from "../../models/connections.js";
 import { deleteModelOrder, listModelOrders, saveModelOrder } from "../../models/order.js";
 import { defaultRegion, euSettingUntrue } from "../../models/region.js";
@@ -58,6 +59,10 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql } = s;
   const A = "Admin";
   const deps: ConnectionDeps = { sql, key: s.secretsKey, allowPrivate: s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS };
+  const shown = (r: ModelConnectionRow, tz: string | undefined, country: string | null, whole = true): ModelConnection => ({
+    ...toModelConnection(r, deps.allowPrivate, deps.key, s.cfg.MODEL_EXPIRY_WARNING_DAYS, tz, country, whole),
+    ...(s.connections.loadFailed(r) ? { loadFailed: true } : {}),
+  });
   const conflict = (name: string) => conflictBecause(`a model named "${name}" already exists`, "name_taken");
   route(app, {
       method: "get", path: "/v1/admin/model-connections", tag: A, summary: "List the AI models connected in the console",
@@ -70,7 +75,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { query }) => {
       const [rows, country] = await Promise.all([listConnections(sql, tid(c)), hostingCountry(sql)]);
       const whole = seesWholeAddress(c.get("actor"));
-      return c.json(rows.map((r) => toModelConnection(r, deps.allowPrivate, deps.key, s.cfg.MODEL_EXPIRY_WARNING_DAYS, query.tz, country, whole)));
+      return c.json(rows.map((r) => shown(r, query.tz, country, whole)));
     });
 
   route(app, {
@@ -111,6 +116,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "whatever the provider: another address is also `bedrock_address_required`; AWS Bedrock's address over `http://` is `bedrock_address_https`. " +
         "An `apiKey` with more than the key (a space or line break, a quote, a character outside printable ASCII, `=` before its end: `Bearer …`, `NAME=…`) is a 400 with `reason: \"key_format\"` at `apiKey`, here, on `PATCH`, `/test` and `/models` (1.0.55). " +
         "A connection saved before these address rules that they refuse answers no calls (logged once) and reads `addressRefused` with the reason; a stored `region: \"eu\"` the `region_outside_eu` rule refuses reads as the default. " +
+        "One the server could not load answers no calls either and reads `loadFailed: true`; every other connection still works (1.0.59). " +
         "Other replicas load the change within 15 seconds.",
       auth: "admin", body: ModelConnectionInput, response: { status: 201, schema: ModelConnection },
     },
@@ -124,7 +130,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       try {
         const row = await createConnection(deps, tid(c), body);
         await s.connections.refresh();
-        return c.json(toModelConnection(row, deps.allowPrivate, deps.key, s.cfg.MODEL_EXPIRY_WARNING_DAYS, "UTC", await hostingCountry(sql)), 201);
+        return c.json(shown(row, "UTC", await hostingCountry(sql)), 201);
       } catch (err) {
         if (isUniqueViolation(err)) throw conflict(body.name);
         throw err;
@@ -178,7 +184,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         const row = await updateConnection(deps, tid(c), current.id, heldToRead(current, body));
         if (!row) throw notFound("model connection");
         await s.connections.refresh();
-        return c.json(toModelConnection(row, deps.allowPrivate, deps.key, s.cfg.MODEL_EXPIRY_WARNING_DAYS, "UTC", await hostingCountry(sql)));
+        return c.json(shown(row, "UTC", await hostingCountry(sql)));
       } catch (err) {
         if (isUniqueViolation(err)) throw conflict(body.name ?? current.name);
         throw err;

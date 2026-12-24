@@ -42,7 +42,8 @@ describe("the console's pages as the help knows them", () => {
     for (const lang of ["it", "en"] as const) {
       const before = new Set(HELP_PAGES.flatMap((p) => namesOf(p, lang).filter((name) => name !== said(lang, p.title))));
       expect(before.size).toBeGreaterThan(0);
-      for (const s of guide.sections[lang]) for (const [, bold] of s.content.matchAll(/\*\*([^*\n]+)\*\*/g)) for (const name of bold!.split(/\s*(?:→|,)\s*/)) expect(before.has(name), `${s.id}: ${name}`).toBe(false);
+      // (The Inbox's list of where requests come from keeps the name.)
+      for (const s of guide.sections[lang]) for (const [, bold] of s.content.replace(/\*\*(?:Canali\*\* elenca|Channels\*\* lists)/, "").matchAll(/\*\*([^*\n]+)\*\*/g)) for (const name of bold!.split(/\s*(?:→|,)\s*/)) expect(before.has(name), `${s.id}: ${name}`).toBe(false);
     }
   });
 
@@ -115,10 +116,10 @@ describe("names the console changed", () => {
   it("are found by the one before and the one now, whichever the guide has", () => {
     for (const g of [guide, written(0), written(1)]) {
       for (const name of ["canali", "messaggistica"]) {
-        expect(first(g, `A cosa serve la pagina ${name}?`, "it", "overview"), name).toBe("it/guida-amministratori#canali");
+        expect(first(g, `A cosa serve la pagina ${name}?`, "it", "overview"), name).toBe("it/guida-amministratori#messaggistica");
         expect(first(g, `come collego ${name}?`, "it", "channels"), name).toBe(partOfTask("channel", "it"));
       }
-      for (const name of ["channels", "messaging"]) expect(first(g, `What is the page ${name} for?`, "en", "overview"), name).toBe("en/admin-guide#channels");
+      for (const name of ["channels", "messaging"]) expect(first(g, `What is the page ${name} for?`, "en", "overview"), name).toBe("en/admin-guide#messaging");
       for (const name of ["soddisfazione", "valutazioni positive"]) expect(["insights-numbers", "overview-numbers", "figures"].map((key) => partOfTask(key, "it")), name).toContain(first(g, `Che cosa indica ${name}?`, "it", "insights"));
     }
   });
@@ -183,13 +184,13 @@ describe("«How to», as the help knows it", () => {
 
   it("says what the button of a row looks like, where it says to press it: there it is a picture without its name", () => {
     const code = Object.values(views).join("\n");
-    const drawn = [/\browAction\([^,]+, (.*?), \{/g, /\bglyph: .*?label: (.*?), run:/g, /\bbutton\("[a-z]+", (tx\("[^"]+"\)), \{/g].flatMap((shape) => [...code.matchAll(shape)].map((m) => m[1]!)).join();
+    const drawn = [/\browAction\([^,]+, (.*?), \{/g, /\bglyph: .*?,\s*label: (.*?),\s*run:/g, /\bbutton\("[a-z]+", (tx\("[^"]+"\)), \{/g].flatMap((shape) => [...code.matchAll(shape)].map((m) => m[1]!)).join();
     const press = { it: /[Pp]rem[ie] \*\*([^*]+)\*\*( \()?/g, en: /[Pp]ress(?:es)? \*\*([^*]+)\*\*( \()?/g };
     for (const lang of ["it", "en"] as const) {
       const own = (key: string) => (lang === "en" ? key : catalog[key]!);
       const names = new Set(texts(drawn, lang));
-      // Written on a button somewhere else.
-      names.delete(own("Send a test"));
+      // Written on a button somewhere else, or on the row's own.
+      for (const key of ["Send a test", "Unlock"]) names.delete(own(key));
       for (const key of ["Edit", "Embed", "Pause", "Resume", "History", "Open", "Sync", "Upload files", "Send set-password link"]) expect(names, key).toContain(own(key));
       for (const { key, content } of howTo(lang)) for (const [, name, says] of content.matchAll(press[lang])) expect(names.has(name!) && !says, `${lang} ${key}: ${name}`).toBe(false);
     }
