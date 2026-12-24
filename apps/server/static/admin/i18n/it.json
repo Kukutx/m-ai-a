@@ -3910,7 +3910,7 @@
 "{0} request in charge": "{0} richiesta in carico",
 "{0} requests in charge": "{0} richieste in carico",
 "Delete the note of {0}": "Elimina la nota di {0}",
-"Delete this note? Colleagues no longer see it.": "Eliminare questa nota? I colleghi non la vedranno più.",
+"Delete the note «{0}»? Colleagues no longer see it.": "Eliminare la nota «{0}»? I colleghi non la vedranno più.",
 "Note deleted.": "Nota eliminata.",
 "Internal note of {0}": "Nota interna di {0}",
 "For {0}": "Per {0}",
