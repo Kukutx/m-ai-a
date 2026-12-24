@@ -121,12 +121,13 @@ describe("the shipped guide", () => {
     const first = (q: string, page: string | null) => searchGuide(shipped, q, "it", { page })[0]?.section.id;
     // The same colleague is meant on any page.
     for (const page of ["widgets", "inbox", "settings", "overview", null]) expect(first("come aggiungo un collega", page), String(page)).toBe("it/come-si-fa#aggiungere-un-collega");
-    // A colour is the chat's or the console's: the page says which, and in Settings both are offered.
+    // A colour is the chat's or the console's: the page says which, and where it does not both are offered.
     expect(first("Come cambio il colore?", "widgets")).toBe("it/come-si-fa#cambiare-i-colori-della-chat");
     expect(findParts(shipped, "Come cambio il colore?", "it", { page: "widgets" }).fit).toBe("clear");
-    const inSettings = findParts(shipped, "Come cambio il colore?", "it", { page: "settings" });
-    expect(inSettings.fit).toBe("near");
-    for (const key of ["colors", "logo"]) expect(inSettings.hits.slice(0, inSettings.offered).map((h) => h.section.id), key).toContain(partOfTask(key, "it"));
+    expect(first("Come cambio il colore?", "settings")).toBe(partOfTask("logo", "it"));
+    const elsewhere = findParts(shipped, "Come cambio il colore?", "it", { page: "overview" });
+    expect(elsewhere.fit).toBe("near");
+    for (const key of ["colors", "logo"]) expect(elsewhere.hits.slice(0, elsewhere.offered).map((h) => h.section.id), key).toContain(partOfTask(key, "it"));
     expect(first("a cosa serve questa pagina?", "knowledge")).toBe("it/guida-amministratori#base-di-conoscenza");
     expect(searchGuide(shipped, "xyzzy qwrtz", "it")).toEqual([]);
     expect(first("xyzzy qwrtz", "knowledge")).toBe("it/guida-amministratori#base-di-conoscenza");
@@ -275,7 +276,7 @@ describe("the help assistant's answer", () => {
     const steps = await say("Come cambio il colore?", "widgets");
     expect(steps).toMatchObject({ reason: "no_model", found: "answer", pages: [{ page: "widgets", open: true, roles: [] }], other: null, starters: [] });
     expect(steps.more[0]!.path.at(-1)).toBe("Cambiare i colori della chat");
-    const near = await say("Come cambio il colore?", "settings");
+    const near = await say("Come cambio il colore?", "overview");
     expect(near).toMatchObject({ reason: "no_model", found: "near", pages: [], starters: [] });
     expect(near.more.length).toBeLessThanOrEqual(3);
     // Surely about something else than the console, or not: each is said as it is.
@@ -329,7 +330,7 @@ describe("the help assistant's answer", () => {
       const sure = await say(text, "Come cambio il colore?", "widgets");
       expect(sure, text).toMatchObject({ answer: null, reason: "not_in_guide", found: "answer", pages: [{ page: "widgets" }] });
       expect(sure.more[0]!.id, text).toBe(partOfTask("colors", "it"));
-      const near = await say(text, "Come cambio il colore?", "settings");
+      const near = await say(text, "Come cambio il colore?", "overview");
       expect(near, text).toMatchObject({ answer: null, reason: "not_in_guide", found: "near" });
       expect(near.more.length, text).toBeGreaterThan(0);
     }
@@ -338,7 +339,7 @@ describe("the help assistant's answer", () => {
     const surely = await say(its, "Come cambio il colore?", "widgets");
     expect(surely).toMatchObject({ answer: null, reason: "not_in_guide", found: "answer" });
     expect(surely.more[0]!.id).toBe(partOfTask("colors", "it"));
-    const unsure = await say(its, "Come cambio il colore?", "settings");
+    const unsure = await say(its, "Come cambio il colore?", "overview");
     expect(unsure).toMatchObject({ answer: its, reason: null });
     expect(unsure.sources.map((p) => p.id)).toContain(partOfTask("colors", "it"));
   });

@@ -2182,6 +2182,7 @@ cambiare l'aspetto della chat
 personalizzare la grafica della chat
 come si cambia il colore della chat
 come cambio i colori
+cambio il colore
 la finestrella è blu e noi siamo verdi
 intonare la chat alla grafica del sito
 vorrei il bottone rosso come il nostro stemma
@@ -3053,6 +3054,7 @@ vedere quale collega ha modificato gli orari
 [logo]
 come cambio il logo
 come cambio i colori
+cambio il colore
 come cambio il logo della console
 come cambio i colori della console
 mettere lo stemma del comune nella console

@@ -85,14 +85,14 @@ html:root:has(.help-panel:focus-within){scroll-padding:0}
 
 /* The steps being followed, in the window they go on in, under its title: the panel is behind it. */
 .help-steps{--steps-x:var(--space-6);flex:none;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--accent) 5%,var(--panel));font-size:.875rem;line-height:1.5}
-details.help-steps>summary{padding:10px var(--steps-x) 10px calc(var(--steps-x) + 22px);font-weight:600;overflow-wrap:anywhere}
+dialog details.small.help-steps>summary{padding:10px var(--steps-x) 10px calc(var(--steps-x) + 22px);font-weight:600;overflow-wrap:anywhere}
 .help-steps>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;border-radius:var(--radius-control)}
 .help-steps>.help-text{max-height:min(30vh,15rem);overflow:auto;padding:0 var(--steps-x) var(--space-3)}
 /* The steps alone: what the panel says before them was read there. In a wide window they stand side by side. */
 .help-steps .body>:has(~ol):not(ol,ol~*){display:none}
 .help-steps ol{columns:19rem;column-gap:var(--space-6);margin:0}
 .help-steps li{break-inside:avoid}
-@media (max-width:760px){.help-steps{--steps-x:var(--box-pad)}details.help-steps>summary{padding-block:12px}}
+@media (max-width:760px){.help-steps{--steps-x:var(--box-pad)}dialog details.small.help-steps>summary{padding-block:12px}}
 
 /* Between a phone and a computer the panel is at the page's end, under the bar, and the page keeps the rest: nothing of it is covered. */
 @media (max-width:900px){

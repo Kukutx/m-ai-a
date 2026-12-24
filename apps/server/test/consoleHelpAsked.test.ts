@@ -324,7 +324,7 @@ describe("the ways of asking (data/help)", () => {
       // The same words in two lists ask for either, and both are offered: only a few do, and never one of something else.
       const all = [...phrases.values()].flat().map(plain);
       const twice = all.filter((q, i) => all.indexOf(q) !== i);
-      expect(twice.length, lang).toBeLessThanOrEqual(12);
+      expect(twice.length, lang).toBeLessThanOrEqual(15);
       expect(phrases.get(NOT_ABOUT)!.map(plain).filter((q) => twice.includes(q)), lang).toEqual([]);
     }
   });

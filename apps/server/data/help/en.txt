@@ -1272,6 +1272,8 @@ how do I make the chat look nicer
 change how the chat looks
 customise the design of the chat
 how do I change the colors
+change the color
+change the colour
 how do I change the chat's color
 the bubble should be green like our site
 the blue of the little window clashes with our page
@@ -1783,6 +1785,8 @@ see which colleague edited the hours
 [logo]
 how do I change the logo
 how do I change the colors
+change the color
+change the colour
 how do I change the console's logo
 put our coat of arms at the top of the console
 replace the icon in the top left with ours
