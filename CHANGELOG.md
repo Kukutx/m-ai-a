@@ -2,6 +2,154 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.58
+
+### New
+
+- **New console: a tab left open over an upgrade says so.** When the server has another version than the tab's own, a
+  line at the top of the page and on the sign-in's first step offers **Reload**, as the classic console's does. The
+  server's version is read when the tab is shown again, once a minute at most, and every 5 minutes. The console never
+  reloads by itself, and in the forms that ask before leaving the browser asks first. It works in tabs loaded from this
+  version on.
+
+### Changed
+
+- hono 4.13.23 → 4.13.26: fixes in its AWS Lambda adapters and in a type, neither used here.
+- **API: a file sent to the chat while the server is reading as many as it can is `429 busy`**, with `Retry-After`;
+  it was `rate_limited`, which says that the visitor sent too much. In the results of `/sources/{id}/files` it has the
+  code `busy` instead of `file_unreadable`.
+- **The console on a phone: one «Filters» on every page.** Conversations, Insights and the activity log have the Inbox's
+  button: it says how many are on and opens a panel over the list, which does not move; Escape or a tap elsewhere on the
+  page closes it, and that tap opens nothing else. The search stays in sight beside it. In Insights a choice that draws the page again leaves the panel open.
+- **The activity log's search on a phone** says inside the field what it finds, as the other searches do.
+- **«Export» on a phone is an icon at the end of the title's line**, in Overview and in Conversations, where it opens the
+  two formats; it no longer takes a row or the place beside the filters.
+- **The widget's and the assistant's settings on a phone** say the category's name once, on the button that opens the
+  others. A change not saved, or a value to correct, in another category is said on a line under it, with that category's
+  name; the mark next to the category on screen is only its own.
+- **MCP servers, on every screen: the page's name once**, without a second heading with the same words over the list.
+- **A message from the team no longer moves who is reading further up, or a long answer from its start.** The place stays, and
+  the round button to the newest content says how many came («1 new message») and goes to the first of them. At the end of the
+  conversation a new message comes into view as before, and the visitor's own message always goes to the end. An answer that
+  goes on by itself after a slow server moves nobody either.
+- **A long conversation can be read from its beginning.** After a reload the chat had the last 50 messages only; the earlier
+  ones now come as the visitor scrolls up, and what is in view stays where it is. While the server cannot give them, they are
+  asked for again after a pause of at least 5 seconds.
+- **What another tab asked shows when this one is shown again, or its chat is opened.** It comes at the end and moves nothing.
+  What a person of the office wrote there meanwhile stands before it, as it was written, and a question whose answer has not
+  begun shows its answer as soon as it does. What was asked there before a person joined shows once the page is loaded again.
+- **An answer whose connection was lost while the page was hidden shows when the page is shown again**, in place of the
+  error, if the server has it.
+
+### Fixes
+
+- **Both consoles: a tab brought back by the browser after an upgrade offers Reload at once.** A console took the version
+  the server had when the tab opened for its own, so a tab restored from the browser's cache stayed silent until the next
+  upgrade. The server now writes its version on the console's page (`data-console-version` on `<html>`), and a tab reads
+  its own there, also for the version in the frame's footer. The line goes when the server is back at the tab's version.
+- **A wrong address shows a page, not an error for programs.** A person who opens an address that does not exist reads a
+  short page in their language (Italian or English) with a link to the console's sign-in. Programs get the same JSON
+  `404` as before, and so does everything under `/v1/`, `/auth/`, `/mcp` and the health and metrics paths.
+- **`/demo/` and `/security/` open their pages.** With a final slash they answered `404`; they now redirect (`308`) to
+  the address without it, query string included.
+- **A busy server is said as such, not blamed on the file.** An administrator who uploaded a PDF or Word file while
+  every reading place was taken read that the file may be damaged or protected; both consoles now say that the server
+  is busy and to try again. A file whose reader ends with no answer is said to be unreadable, where it asked to try
+  again for ever.
+- **A file sent to a person reaches them also when the server is too busy to read its text**: the person opens it. It
+  was refused, on the website and on the channels. To the assistant such a file is marked incomplete, not empty.
+- **Channels: a second voice note, photo or file gets an answer too.** The line that the assistant cannot listen to voice
+  messages, see images or open files went once per conversation for each kind: whoever sent another one later the same
+  day waited for nothing. Now it goes again when something else was sent in the chat since (an answer, a reply, a notice)
+  or when it is more than 10 minutes old. Ten photos in a row still get one line; words sent with a photo are answered as
+  before, and that the photo is not opened is still said once per conversation. No setting and no migration.
+- **Channels: a photo or a voice note no longer asks to write the question when the question is already there.** When both
+  are read together (also an album where one photo has words), the line is «I can't open attachments or voice messages yet:
+  I'm answering what you wrote.» Words sent with a photo get this new sentence too, in every language. It no longer goes
+  while a person of the team has the chat or the channel is off, where the assistant answers nothing: there the line of the
+  kind goes.
+- **Channels: a number or the words of an option still answer what was asked before that line**, such as the offer of a
+  person or the request to confirm the privacy notice. Before, a photo or a voice note in between sent the typed answer
+  to the assistant. A «Yes» to erasing the data typed after such a line erases nothing: the person is told so and asked
+  again.
+- **HEAD on event streams answers 405 with `Allow`.**
+- robots.txt lines and headings with long runs of spaces are read in linear time.
+- **On a phone nothing shows at the ends of the pinned «Save»**: the borders of the fields passed on its two sides.
+- **MCP servers on a phone:** an opened row says its error once.
+- **Conversations on a phone:** no empty strip under a title of one line, a press anywhere on the row opens it, and its
+  menu is three dots on the title's line, without a box.
+- **Inbox in a low window of a phone** (a split screen): the reply box in use has the whole width, its
+  buttons under it.
+- **Inbox:** an empty view speaks of requests, not of conversations; on a phone the bell is not beside the line that offers
+  the alerts; the first control starts at the same distance from the title as on every page.
+- **Overview on a phone:** a line of «Needs attention» is pressed anywhere, and so is, with room for a finger, the link to
+  a request in a conversation.
+- Matching one address with a site's robots.txt has an upper bound: the characters of its rules with a `*` times those of the
+  address, at most 400 million (50 KiB of such rules and an address of 7,800 characters). Past it the address counts as closed.
+- **Classic console: an answer that comes after Back to sign-in is dropped.** So it is after **Change account**, **Forgot
+  password?**, another step or another sign-in, and when **Sign in again** is closed. Whoever leaves while the first code
+  of a new authenticator app is checked, or while a first passkey is saved, may find it set up: they sign in with it, and
+  **My account** makes new recovery codes.
+- **Classic console: a right sign-in waits for a busy server.** Instead of an error, the page says that the server is not
+  answering yet and goes on by itself as soon as it does, for up to two minutes.
+- **The contact form keeps what was typed when the visitor closes the chat and comes back to the conversation.** E-mail, phone
+  and message are filled in again, also when the form is drawn in another language. They live in the page's memory only,
+  never in the browser's storage, and go with «New conversation», «No» at the close, a deletion or another visitor.
+- **A double click or tap on Send no longer cancels the question just asked.** The button becomes Stop as soon as a question
+  goes: a press within half a second of Send does nothing, and one after that stops the answer, also when the visitor keeps
+  pressing. After a question sent with Enter any press stops it. Likewise a double tap on Stop does not send what was typed
+  meanwhile, and an Enter key held down on the button presses it once.
+- **A message with many e-mail addresses or phone numbers no longer stops the page.** A message sent to a person, or a question
+  asked again, is compared with what the server has, where personal data is masked: with some twenty masks in one text the
+  comparison could take from seconds to minutes. It now takes no time, and finds the same.
+- **The chat is never stuck when the server does not answer.** Every request of the chat now ends by itself: each waits 70
+  seconds for its answer to begin, then the visitor reads a plain sentence, with «Try again» under a question. A question may
+  need three requests in a row (session, conversation, the question itself), so the sentence can come later than that. Once the
+  server has the question, a stream that stays silent is opened again, and given up after 6 minutes, the longest an answer
+  takes. After 15 seconds without words the visitor reads that the answer is still waited for.
+- **What is safe to send twice goes once more after 30 seconds, beside the first request, which is not cut off.** This holds for
+  a read, a session, a question (which carries its key) and a stop: the first answer counts, so a slow server is not asked from
+  zero again. An answer that comes after the 70 seconds is still taken, for about 5 minutes in all: the question then goes on by
+  itself, unless the visitor did something else meanwhile.
+- **Stop works at once, also while the question is still on its way.** The next question can be asked right away. If the
+  server takes the stopped question after all, its answer is stopped there too, as who asked it: when its request ends, when
+  the network is back, when the conversation is opened again or when the next question is asked. Until the server can be told,
+  the answer may still be written there, and shows if the page is loaded again. The chat names the question by the key it was
+  sent with, `POST /v1/conversations/{id}/runs/cancel` with `{ idempotencyKey }` (new): a question the server never got is not
+  asked by its stop.
+- **A file has 5 minutes after its last byte**, as the server reads visitors' files one at a time and others may come first;
+  it can be removed meanwhile.
+- **A question asked while the conversation is loading shows at once and can be stopped.** Stopped, or when an answer turns out
+  to be under way there already, its words go back into the box.
+- **«Try again» after no answer asks the same question, not a second one.** If the server had it all along, its one answer
+  is shown.
+- **A message to a person that got no answer from the server is looked for before it is given back.** If the server has it,
+  it stays sent; otherwise its text is back in the box, and the visitor reads that it may not have arrived. Two messages alike,
+  or two files sent without words, are told apart. It is never sent again by itself.
+- **What a person of the office writes arrives also after the connection went silent.** The widget opens the conversation's
+  stream again after 45 seconds without a sign from the server (it gives one every 15), when the page is shown
+  again after a silence, and when the browser is back online; what was written meanwhile comes too. On a network that
+  hands over a stream only once it ends, the messages are read each time instead.
+- **A second step that asks for approval keeps its card.** When it came before the server had answered the first approval, that
+  answer took the new card away too, and nobody could approve or decline the step.
+- **Signing out stops the answer the visitor was waiting for**, unless the page was loaded again since the question.
+- **Widget: a long conversation opened again is at its end at once.** The panel showed its oldest message and ran through all
+  of it, for more than a second. The same for «Continue the previous conversation».
+- **Widget: a question of several lines keeps inside its box.** In the ordinary look the box stayed a full pill, and its round
+  ends cut the first and the last lines.
+- **The first suggested question can be reached on small touch screens with the institutional look.** On windows up to 600px
+  high its start was cut off at the left, out of reach.
+- **The chat stays inside the window on a site that uses CSS `zoom`.** The header or the message box went off the screen
+  already at 1.1. The page may also change its zoom with the chat open. Browsers without `currentCSSZoom` stay as they were.
+- **«New conversation» no longer loses the one a person will answer in.** While a person is asked for or answers, the start
+  screen leads back to it («Continue the previous conversation»), also with History off, until the visitor uses another
+  conversation; also once the request is closed, as the reply is there. Delete conversation, and No to keeping it, leave no
+  way back, as before.
+- **Words selected in an answer still being written stay selected**, while it grows and once it is complete.
+- **Words the server did not take never replace what was typed since.** A message or question that comes back goes into the
+  box before the new words, on its own line; of two that come back both are there, in the order they were sent. The caret
+  stays in its word, and the visitor is told when not all the files of both messages fit in one.
+
 ## 1.0.57
 
 ### Before you upgrade

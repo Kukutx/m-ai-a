@@ -128,6 +128,14 @@ describe("reading an article from Normattiva", () => {
     expect(robotsAllow("User-agent: *\nDisallow: /\n", "/uri-res/N2Ls")).toBe(false);
   });
 
+  it("reads robots.txt in linear time from lines with long runs of spaces", () => {
+    // About a millisecond here: the limit leaves room for a slower machine.
+    const spaces = " ".repeat(128 * 1024);
+    const t = performance.now();
+    expect(robotsAllow(`User-agent: *\nDisallow:${spaces}/a\u2028b\nDisallow:${spaces}/uri-res/\n`, "/uri-res/N2Ls")).toBe(false);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+
   it("says a comma beyond where a long article is cut is missing, never takes it from the others", async () => {
     // The API and the page both stop at comma 100 of L. 160/2019, art. 1 (884 commi).
     const r = await provider(fakeNormattiva({ pages: { [PAGE_160_1]: fx("page-l160-2019-art1.html") } })).read(ask(L160_1, ["741"]), { today: TODAY });
