@@ -53,7 +53,7 @@ import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE 
 import { platformApiOn } from "../../platform/organization.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
-import { argumentIssues, isSupportedSchema, validateArguments } from "../../lib/jsonSchema.js";
+import { argumentIssues, isSupportedSchema, issuesText } from "../../lib/jsonSchema.js";
 import { teamTimeZone } from "../../lib/orgTimeZone.js";
 import { pulledStream } from "../../lib/pulledStream.js";
 import { iso, isoOrNull } from "../../lib/time.js";
@@ -222,11 +222,11 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const a = await getAction(sql, tid(c), param(c, "id"));
       if (!a) throw notFound("action");
       // Checked as a run checks a model's arguments, before anything is sent.
-      const invalid = validateArguments(a.parameters, body.arguments);
-      if (invalid) {
+      const issues = argumentIssues(a.parameters, body.arguments, () => s.log.warn({ tool: a.name }, "tool arguments not checked in time: the call was refused"));
+      if (issues) {
         // Each argument at fault, as a 400 names a field, and the names the parameters do not have: what to fill or take out.
-        const details = (argumentIssues(a.parameters, body.arguments) ?? []).map((i) => ({ ...issueDetail(i), ...(i.code === "unrecognized_keys" ? { keys: i.keys } : {}) }));
-        return c.json({ status: 0, isError: true, output: `Not called: the arguments do not match the action's parameters (${invalid}).`, durationMs: 0, code: "invalid_arguments" as const, details });
+        const details = issues.map((i) => ({ ...issueDetail(i), ...(i.code === "unrecognized_keys" ? { keys: i.keys } : {}) }));
+        return c.json({ status: 0, isError: true, output: `Not called: the arguments do not match the action's parameters (${issuesText(issues)}).`, durationMs: 0, code: "invalid_arguments" as const, details });
       }
       const r = await callAction(a, body.arguments, {
         key: s.secretsKey,

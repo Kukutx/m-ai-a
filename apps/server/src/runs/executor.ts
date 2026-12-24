@@ -1876,7 +1876,7 @@ export class RunExecutor {
   ): Promise<{ content: string; isError: boolean; declined?: boolean; outcome?: ToolOutcome }> {
     const tool = tools.get(call.name);
     if (!tool) return { content: `Unknown tool "${call.name}".`, isError: true };
-    const invalid = validateArguments(tool.def.parameters, call.input);
+    const invalid = validateArguments(tool.def.parameters, call.input, () => this.log.warn({ run: job.runId, tool: call.name }, "tool arguments not checked in time: the call was refused"));
     if (invalid) return { content: `Invalid arguments: ${invalid}`, isError: true };
     // With masking on, a masked detail never reaches an action, MCP server or the page.
     const refusal = maskedArgumentRefusal(tool, call.input, placeholders);
