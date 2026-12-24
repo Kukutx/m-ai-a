@@ -66,7 +66,9 @@ const endsOf = (rows) =>
       const [row, first, last, check] = [box(el), box(el.querySelector(".ib-line1")), el.querySelector(".ib-line3") ?? el.querySelector(".ib-line2"), box(el.querySelector(".ib-check"))];
       // The last line of a text of two.
       const end = box(last).bottom - parseFloat(getComputedStyle(last).fontSize) * 0.75;
-      return { box: Math.round(Math.abs(check.y + check.height / 2 - end)), over: Math.round(first.top - row.top), under: Math.round(row.bottom - box(last).bottom) };
+      // Where that line may write to, against the tick box at its end.
+      const clear = box(last).right - parseFloat(getComputedStyle(last).paddingRight) <= check.left;
+      return { box: Math.round(Math.abs(check.y + check.height / 2 - end)), clear, over: Math.round(first.top - row.top), under: Math.round(row.bottom - box(last).bottom) };
     }),
   );
 
@@ -101,6 +103,7 @@ for (const width of [360, 390, 768]) {
     const ends = await endsOf(rows);
     expect(Math.max(...ends.map((r) => r.box)), `from the box to the row's last line: ${JSON.stringify(ends)}`).toBeLessThanOrEqual(3);
     expect(Math.max(...ends.map((r) => Math.abs(r.over - r.under))), JSON.stringify(ends)).toBeLessThanOrEqual(5);
+    expect(ends.every((r) => r.clear), `the words end before the box: ${JSON.stringify(ends)}`).toBe(true);
     await expectAccessible(page, { include: ".ib-listpane" });
     // On the row's title, and on the box itself.
     await rows.nth(0).tap({ position: { x: 60, y: 20 } });

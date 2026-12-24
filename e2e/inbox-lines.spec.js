@@ -196,12 +196,14 @@ test("«Invia» ends the row of the reply box, beside its other buttons, at ever
         // Two lines of what the row says are as tall as its buttons.
         const tall = hint?.checkVisibility() ? Math.round(hint.getBoundingClientRect().height / parseFloat(getComputedStyle(hint).lineHeight)) : 0;
         return {
+          // A sentence stays while the conversation is wide enough for it: the tools' words go first.
+          said: !sentence || row.closest(".ib-conv").getBoundingClientRect().width <= 544 || sentence.checkVisibility(),
           lines: parts.some((el) => Math.abs(middle(el) - middle(send)) > 3),
           end: Math.round(row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - send.getBoundingClientRect().right),
           cut: !!hint?.checkVisibility() && (hint.scrollWidth > hint.clientWidth + 1 || hint.scrollHeight > hint.clientHeight + 1 || tall > 2),
         };
       });
-      expect(seen, what).toEqual({ lines: false, end: 0, cut: false });
+      expect(seen, what).toEqual({ said: true, lines: false, end: 0, cut: false });
     }
   }
 });
