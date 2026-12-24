@@ -51,7 +51,10 @@ if [ -z "$(policy "$POLICY")" ]; then
     --statements "[\"Allow service objectstorage-$REGION to manage object-family in $WHERE\"]" >/dev/null ||
     echo "Could not create the IAM policy $POLICY (an administrator can add it)."
 fi
-RULE="[{\"name\":\"delete-old-backups\",\"action\":\"DELETE\",\"target\":\"objects\",\"timeAmount\":$KEEP_DAYS,\"timeUnit\":\"DAYS\",\"isEnabled\":true,\"objectNameFilter\":{\"inclusionPrefixes\":[\"m-ai-a-\"]}}]"
+# By the form backup.sh gives a dump's name, <name>-<yyyymmdd>-<hhmmss>.dump, and its checksum's: the copies uploaded
+# under another name than today's are deleted too.
+COPIES='"*-????????-??????.dump","*-????????-??????.dump.sha256"'
+RULE="[{\"name\":\"delete-old-backups\",\"action\":\"DELETE\",\"target\":\"objects\",\"timeAmount\":$KEEP_DAYS,\"timeUnit\":\"DAYS\",\"isEnabled\":true,\"objectNameFilter\":{\"inclusionPatterns\":[$COPIES]}}]"
 kept=""
 for _ in 1 2 3 4 5 6; do # a new policy can take a few seconds to apply
   if oci os object-lifecycle-policy put --bucket-name "$BUCKET" --items "$RULE" --force >/dev/null 2>&1; then kept=1; break; fi
