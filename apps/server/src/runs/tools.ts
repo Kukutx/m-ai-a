@@ -93,6 +93,10 @@ export function maskedArgumentRefusal(tool: Pick<RunTool, "kind">, input: Record
 
 export const SEARCH_TOOL = "search_knowledge";
 export const HANDOFF_TOOL = "handoff_to_human";
+/** Tool calls run in one step of an answer at most: a model that goes round in circles can write hundreds at once. */
+export const STEP_CALLS = 16;
+/** What the model reads for each call past them. */
+export const PAST_STEP_CALLS = `Not run: at most ${STEP_CALLS} tool calls run at once. Answer with the results you have, or call again only what you still need.`;
 
 /** Built-in tools that look in the assistant's own sources: calling one counts as searching for the "unanswered" rule. */
 const LOOKING_TOOLS: ReadonlySet<string> = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL]);

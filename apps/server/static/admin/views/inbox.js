@@ -1303,8 +1303,9 @@ export async function inbox(main) {
   );
   main.append(box);
   filtersControl.listen();
-  // What was chosen or typed on the page before: the focus stays there, and what was typed since goes on.
-  const wanted = focusNext?.find && Date.now() - focusNext.at < 5000 ? focusNext : null;
+  // What was chosen or typed on the page before: the focus stays there, and what was typed since goes on. Being typed on a
+  // page still on screen, it does however long the list took to read.
+  const wanted = focusNext?.find && (focusNext.typing?.isConnected || Date.now() - focusNext.at < 5000) ? focusNext : null;
   if (wanted)
     whenShown(box, () => {
       if (focusNext !== wanted) return;

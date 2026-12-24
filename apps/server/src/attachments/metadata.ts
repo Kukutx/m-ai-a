@@ -68,6 +68,9 @@ const isFrame = (m: number) => m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc
 /** Tables and parameters: DHT, DAC, DQT, DNL, DRI, DHP, EXP. */
 const JPEG_TABLES = new Set([0xc4, 0xcc, 0xdb, 0xdc, 0xdd, 0xde, 0xdf]);
 
+/** Pieces a JPEG may be made of: a photo has tens, a progressive one with a large colour profile a few hundred. */
+const JPEG_PARTS = 10_000;
+
 function jpeg(b: Uint8Array): Uint8Array {
   if (b[0] !== 0xff || b[1] !== 0xd8) throw damaged();
   const parts: Uint8Array[] = [b.subarray(0, 2)];
@@ -78,6 +81,8 @@ function jpeg(b: Uint8Array): Uint8Array {
   let scans = 0;
   let ended = false;
   while (i < b.length) {
+    // Nothing but tiny markers: each piece would cost far more memory than its few bytes.
+    if (parts.length > JPEG_PARTS) throw damaged();
     if (b[i] !== 0xff) {
       // Bytes outside any segment (decoders skip them): dropped, up to the next marker.
       changed = true;
