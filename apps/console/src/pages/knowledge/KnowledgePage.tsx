@@ -26,6 +26,7 @@ import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
 import { MomentText } from "../../shell/MomentText";
 import { PageHeading } from "../../shell/PageHeading";
+import { LongText } from "../../shell/LongText";
 import { actionName, dateTime, sentences } from "../../words";
 import { AnswersDialog } from "./answers/AnswersDialog";
 import { AcceptListDialog } from "./AcceptListDialog";
@@ -171,14 +172,16 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
     { icon: Check, value: lastText.charAt(0).toLocaleUpperCase(lang) + lastText.slice(1), label: t("last update") },
   ];
   return (
-    // Two by two up to a wide screen, so a phone shows the four figures without a long scroll; one under the other
-    // where two would not hold their words (a phone at 150 % text or more: the page under 16rem, @3xs).
-    <div className="@container">
-      <ul className="grid grid-cols-1 gap-3 @3xs:grid-cols-2 xl:grid-cols-4" aria-label={t("Summary")}>
+    // By the page's own width: four across where each keeps its words on one line (a laptop beside the side menu, @5xl),
+    // else two by two, so a phone shows them without a long scroll. Where two would not hold their longest word
+    // («aggiornamento»: a phone at 125 % text, under @xs) they are one under the other, each a line with its icon beside
+    // its words, as on a wider screen.
+    <div className="@container/summary">
+      <ul className="grid grid-cols-1 gap-3 @xs/summary:grid-cols-2 @5xl/summary:grid-cols-4" aria-label={t("Summary")}>
         {items.map((it) => (
           <li key={it.label} className="@container/figure">
             <Card size="sm" className="h-full">
-              <div className="flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:px-4.5">
+              <div className="flex items-center gap-3 px-4 @xs/summary:max-sm:flex-col @xs/summary:max-sm:items-stretch sm:px-4.5">
                 <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
                   <it.icon className="size-5" />
                 </span>
@@ -258,13 +261,13 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
   const rights = useKnowledgeRights();
   const access = accessChoice(s.access);
   return (
-    // The name is the address until someone writes one: a long word breaks anywhere, so it never sets the table's width.
+    // The name is the address until someone writes one: a long word breaks, so it never sets the table's width.
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="font-medium wrap-anywhere text-heading" dir="auto">
-        {s.name}
+        <LongText>{s.name}</LongText>
       </span>
       <span className="text-sm wrap-anywhere text-muted-foreground">
-        {s.url ? `${typeLabel(t, s.type)} · ${shortAddress(s.url)}` : typeLabel(t, s.type)}
+        <LongText>{s.url ? `${typeLabel(t, s.type)} · ${shortAddress(s.url)}` : typeLabel(t, s.type)}</LongText>
       </span>
       {isFeed(s.type) ? null : (
         <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -331,7 +334,7 @@ function StatusCell({ source: s, show }: { source: KnowledgeSource; show: Show }
       {s.status === "failed" ? (
         <div className="text-sm">
           {problem ? <p>{sentences(lang, problem.said, problem.todo)}</p> : null}
-          {problem?.url ? <p className="break-all text-muted-foreground">{problem.url}</p> : null}
+          {problem?.url ? <p className="wrap-anywhere text-muted-foreground"><LongText>{problem.url}</LongText></p> : null}
           <p className="text-muted-foreground">
             {s.lastIngestedAt
               ? t("Assistants use the copy read on {0}.", dateTime(lang, s.lastIngestedAt))
@@ -343,9 +346,9 @@ function StatusCell({ source: s, show }: { source: KnowledgeSource; show: Show }
         <div key={l.said} className="text-sm">
           <p>{sentences(lang, l.said, l.todo)}</p>
           {l.url ? (
-            <p className="break-all text-muted-foreground">
+            <p className="wrap-anywhere text-muted-foreground">
               {l.urlLabel ? `${l.urlLabel}${l.urlLabel.endsWith("：") ? "" : " "}` : null}
-              {l.url}
+              <LongText>{l.url}</LongText>
             </p>
           ) : null}
         </div>
@@ -432,7 +435,9 @@ function DeleteDialog({ source: s, onClose, onCloseAutoFocus }: { source: Knowle
       <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("Please confirm")}</DialogTitle>
-          <DialogDescription>{t("Delete \"{0}\" and all its documents?", s.name)}</DialogDescription>
+          <DialogDescription>
+            <LongText>{t("Delete \"{0}\" and all its documents?", s.name)}</LongText>
+          </DialogDescription>
         </DialogHeader>
         {remove.isError ? (
           <div ref={intoView}>

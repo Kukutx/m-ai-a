@@ -348,7 +348,7 @@ A handoff:
    ```js
    MAiA.on("handoff", ({ conversationId, url }) => liveChat.open({ ref: conversationId }));
    ```
-3. sends the `handoff.requested` webhook with the transcript and a short summary, so a help desk can open a ticket with full context.
+3. sends the `handoff.requested` webhook with the transcript and a short summary, so a help desk can open a ticket with full context (without the summary while the widget is paused, or once the day's model tokens are used up).
 
 One-off answers (console preview, quality tests, MCP `ask`) only record the handoff and have no box: there an answer left empty is the message (and the link).
 
@@ -460,7 +460,7 @@ The person answering appears in the widget's header ("You're talking to …"), u
 1. the `displayName` sent with *Take over* or the reply: the console sends the one typed under *Your name for visitors* (kept in that browser, per account);
 2. for a console user, their own name (never their e-mail address);
 3. the assistant's team name (`handoff.agentName`, *Team name people see* in the console), e.g. "Customer service";
-4. a default in the visitor's language: "Support team", *Operatore*, *Equipo de atención*, *Équipe d'assistance*, *Support-Team*, 人工客服 (English for other languages). The language is read from the visitor's latest messages, then the page's locale, then the widget's default locale.
+4. a default in the visitor's language: "Operator", *Operatore*, *Operador*, *Conseiller*, *Ansprechperson*, 人工客服 (English for other languages). The language is read from the visitor's latest messages, then the page's locale, then the widget's default locale.
 
 The label of an API key is never shown to visitors. Without `displayName`, a take-over or reply by whoever already handles the conversation keeps the name it showed, even if the team name or the visitor's language changed since. Who is handling a conversation does not depend on that name: a console user is identified by their account, an API key by the key. One key is one handler: a helpdesk bridge may answer as another person (`displayName`), which changes the name visitors see from then on, while another key, or another console user, gets 409 `already_handled`. So two bridges without a `displayName` are two handlers even though visitors see the same team name; a bridge that carries several people who must not answer each other's conversations needs a key per person. Take-overs, replies and hand-backs of one conversation happen one at a time: of two simultaneous take-overs one wins, and a reply never lands after a hand-back it did not see. Take-overs made by 1.0.41 (before the upgrade, or during a rollback) do not record the key and are recognised by name only: there every key, the one that took over included, must send the same `displayName` with each reply, or take over again; a bridge that sends `displayName` only when taking over gets 409 on them. A take-over without `displayName`, where 1.0.41 stored the key's label, goes back to that key on its next reply. The input box then says "Write a message…" in the visitor's language, without the name, which the header shows (since 1.0.54).
 

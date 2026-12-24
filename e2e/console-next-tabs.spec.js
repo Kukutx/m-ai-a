@@ -144,7 +144,7 @@ test.describe("a sign-in the person leaves while its last answer is on its way",
     await page.waitForTimeout(500);
     await expect(page.getByRole("list", { name: "Recovery codes" })).toHaveCount(0);
     await expect(signInField(page)).toBeVisible();
-    expect(await consoleCookie(context)).toBeUndefined();
+    await expect.poll(() => consoleCookie(context)).toBeUndefined(); // the page ends that session with a request of its own
     await page.reload();
     await expect(signInField(page)).toBeVisible();
 
@@ -593,7 +593,7 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await page.waitForTimeout(500);
     await expect(card).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/admin/");
-    expect(await consoleCookie(context)).toBeUndefined();
+    await expect.poll(() => consoleCookie(context)).toBeUndefined(); // the page ends that session with a request of its own
     await page.reload();
     await expect(card).toBeVisible();
   });

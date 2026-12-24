@@ -17,6 +17,7 @@ import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../../shell/form";
+import { LongText } from "../../shell/LongText";
 import { isOne } from "../../words";
 import { uploadProblem } from "./sourceWords";
 
@@ -51,7 +52,9 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
     <Dialog open onOpenChange={(o) => o || upload.isPending || finish()}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{t("Upload to {0}", s.name)}</DialogTitle>
+          <DialogTitle>
+            <LongText>{t("Upload to {0}", s.name)}</LongText>
+          </DialogTitle>
           <DialogDescription>{t("A file with the same name replaces the earlier version.")}</DialogDescription>
         </DialogHeader>
         <form
@@ -99,8 +102,8 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
                 return (
                   <li key={`${r.name}-${i}`} className="flex flex-col gap-1 px-3 py-2.5 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="min-w-0 font-medium break-words" dir="auto">
-                        {r.name}
+                      <span className="min-w-0 font-medium wrap-anywhere" dir="auto">
+                        <LongText>{r.name}</LongText>
                       </span>
                       {r.error ? (
                         <Badge variant="attention">
@@ -121,8 +124,8 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
                         {why && !r.pageLimits ? null : <TechnicalDetails text={r.error} />}
                       </div>
                     ) : r.title ? (
-                      <span className="break-words text-muted-foreground" dir="auto">
-                        {r.title}
+                      <span className="wrap-anywhere text-muted-foreground" dir="auto">
+                        <LongText>{r.title}</LongText>
                       </span>
                     ) : null}
                   </li>

@@ -13,9 +13,9 @@ import { UserCog } from "lucide-react";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
-import { EmailText } from "../shell/EmailText";
 import { LoadError } from "../shell/ErrorNotice";
 import { Section } from "../shell/Section";
+import { LongText } from "../shell/LongText";
 import { PlatformHeading } from "./PlatformHeading";
 import { ago, fullTime, PLATFORM_ROLE, PLATFORM_ROLE_HINT } from "./words";
 
@@ -53,17 +53,20 @@ export function OperatorsPage() {
         ) : (
           <OperatorTable rows={list.data.items} />
         )}
-        <Section title={t("Roles")} description={t("What each role may do. The server checks every call against the role.")}>
-          {/* On a wide screen side by side, each role over what it may do. */}
-          <dl className="divide-y rounded-lg border bg-card text-sm text-card-foreground wide-page:grid wide-page:grid-cols-5 wide-page:divide-x wide-page:divide-y-0">
-            {ROLES.map((r) => (
-              <div key={r} className="grid content-start gap-1 p-4 sm:grid-cols-3 sm:gap-4 wide-page:grid-cols-1 wide-page:gap-1">
-                <dt className="font-medium text-heading">{t(PLATFORM_ROLE[r])}</dt>
-                <dd className="text-muted-foreground sm:col-span-2 wide-page:col-span-1">{t(PLATFORM_ROLE_HINT[r])}</dd>
-              </div>
-            ))}
-          </dl>
-        </Section>
+        {/* With the list, not before it: it would be pushed down as the list arrives. */}
+        {list.isPending ? null : (
+          <Section title={t("Roles")} description={t("What each role may do. The server checks every call against the role.")}>
+            {/* On a wide screen side by side, each role over what it may do. */}
+            <dl className="divide-y rounded-lg border bg-card text-sm text-card-foreground wide-page:grid wide-page:grid-cols-5 wide-page:divide-x wide-page:divide-y-0">
+              {ROLES.map((r) => (
+                <div key={r} className="grid content-start gap-1 p-4 sm:grid-cols-3 sm:gap-4 wide-page:grid-cols-1 wide-page:gap-1">
+                  <dt className="font-medium text-heading">{t(PLATFORM_ROLE[r])}</dt>
+                  <dd className="text-muted-foreground sm:col-span-2 wide-page:col-span-1">{t(PLATFORM_ROLE_HINT[r])}</dd>
+                </div>
+              ))}
+            </dl>
+          </Section>
+        )}
       </div>
     </>
   );
@@ -76,10 +79,10 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
       head: t("Operator"),
       cell: (o) => (
         <div className="flex min-w-0 flex-col">
-          <span className={`font-medium ${o.name ? "break-words" : "wrap-anywhere"}`}>{o.name ?? <EmailText email={o.email} />}</span>
+          <span className={`font-medium ${o.name ? "break-words" : "wrap-anywhere"}`}>{o.name ?? <LongText>{o.email}</LongText>}</span>
           {o.name ? (
             <span className="text-sm wrap-anywhere text-muted-foreground">
-              <EmailText email={o.email} />
+              <LongText>{o.email}</LongText>
             </span>
           ) : null}
         </div>
@@ -89,12 +92,17 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
     {
       head: t("Two-step verification"),
       stack: true,
+      // Two kinds by name are longer than half a row: under it, a line of their own.
+      line: true,
       glance: (o) =>
         o.secondFactors.length ? null : (
-          <Badge variant="attention">
-            <BadgeDot />
-            {t("Two-step verification")}: {t("Not set up")}
-          </Badge>
+          <>
+            {t("Two-step verification")}:{" "}
+            <Badge variant="attention">
+              <BadgeDot />
+              {t("Not set up")}
+            </Badge>
+          </>
         ),
       cell: (o) =>
         o.secondFactors.length ? (

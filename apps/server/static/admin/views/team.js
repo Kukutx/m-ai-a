@@ -2,7 +2,7 @@
 import { registering } from "../lib/alerts.js";
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, platformRoleName, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowAction, rowMenu } from "../lib/ui.js";
+import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, fmtDateTwoLines, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, platformRoleName, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowAction, rowMenu } from "../lib/ui.js";
 import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
@@ -40,7 +40,7 @@ function secondFactorCell(u) {
   const names = { totp: tx("authenticator app"), passkey: tx("passkey") };
   if (u.secondFactors?.length) return u.secondFactors.map((f) => names[f] ?? f).join(", ");
   if (!u.password) return "—";
-  if (u.secondFactorDueAt) return tx("due by {0}", fmtDate(u.secondFactorDueAt));
+  if (u.secondFactorDueAt) return tx("due by {0}", fmtDateTwoLines(u.secondFactorDueAt));
   return u.role === "owner" || u.role === "admin" ? tx("required at next sign-in") : tx("none");
 }
 
@@ -290,7 +290,7 @@ export async function team(main) {
           passwords && !u.password && !u.sso && !u.disabled && !signInReset ? h("div", { class: "muted", text: tx("An Owner sends the set-password link.") }) : null,
         ),
         h("td", { class: "small", "data-label": tx("Two-step verification"), text: secondFactorCell(u) }),
-        h("td", { class: "small", "data-label": tx("Last sign-in"), text: u.lastLoginAt ? fmtDate(u.lastLoginAt) : tx("never") }),
+        h("td", { class: "small", "data-label": tx("Last sign-in"), text: u.lastLoginAt ? fmtDateTwoLines(u.lastLoginAt) : tx("never") }),
         h(
           "td",
           { class: "row keep-line" },
