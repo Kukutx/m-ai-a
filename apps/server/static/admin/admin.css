@@ -1073,8 +1073,8 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   .cv-list .cv-title .clamp{-webkit-line-clamp:2}
   .cv-from{display:grid;min-width:0;max-width:16rem}
   .cv-from>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  /* A long title leaves the channel's name its room. */
-  table.cv-list>tbody>tr>td:nth-child(2){min-width:min(11rem,18cqi)}
+  /* A long title leaves the channel's name and its assistant's their room: on a computer both are read whole. */
+  table.cv-list>tbody>tr>td:nth-child(2){min-width:min(17rem,22cqi)}
   /* A heading on two lines makes the head taller than the rows need. */
   @container (min-width:50rem){table.cv-list>thead>tr>th{white-space:nowrap}}
 }
