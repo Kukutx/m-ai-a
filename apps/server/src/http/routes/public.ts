@@ -31,7 +31,7 @@ import { metrics } from "../../lib/metrics.js";
 import { anonymousWithoutOrigin } from "../../config.js";
 import { randomToken } from "../../lib/ids.js";
 import { tokensGone } from "../../platform/tokenCeiling.js";
-import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
+import { cannotBeRead, readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { chosenLists, loadChecks, loadItems } from "../../suggestions/lists.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -347,7 +347,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         // A secret saved under another SECRET_KEY verifies no token: every token is refused, as without one.
         const secret = readSecret(s.secretsKey, widget.identity_secret, { kind: "widget", id: widget.id, tenantId: widget.tenant_id }, s.log);
         if (secret === null) {
-          throw refused(SECRET_UNREADABLE, "the widget's identity secret cannot be read on the server (it was saved under another SECRET_KEY): an administrator must rotate it");
+          throw refused(SECRET_UNREADABLE, cannotBeRead("the widget's identity secret", "an administrator rotates it"));
         }
         const claims = await verifyUserToken(body.userToken, secret).catch((err: unknown) => {
           if (!(err instanceof UserTokenError)) throw err;

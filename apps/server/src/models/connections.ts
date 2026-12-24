@@ -26,7 +26,7 @@ import { maskSecrets } from "../lib/secrets.js";
 import { ANTHROPIC_API_URL, dataLocation } from "./location.js";
 import { euSettingUntrue, regionOf, serviceName, storedRegion } from "./region.js";
 import { AWS_BEDROCK } from "./endpointRegions.js";
-import { isUnreadable, readSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
+import { cannotBeRead, isUnreadable, readSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 import { PRIVATE_ALIAS } from "./registry.js";
 import { availabilityOf, dayOf } from "./expiry.js";
 import { cappedFetch, errorText, readText } from "./limits.js";
@@ -411,7 +411,7 @@ export const regionOutsideEu = (): ApiError =>
 /** A probe's details; `keyUnreadable` when the saved key it would use cannot be read. */
 export type ProbeTarget = ConnectionTarget & { keyUnreadable?: boolean };
 
-const KEY_UNREADABLE = "The saved API key cannot be read (it was saved under another SECRET_KEY): enter it again.";
+const KEY_UNREADABLE = `${cannotBeRead("The saved API key", "entering it again")}.`;
 
 /** The refusal of a model outside this network for `private` without the approval (400 `private_external` at `aliases`). */
 export const outsidePrivate = (): ApiError =>

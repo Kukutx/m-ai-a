@@ -568,7 +568,7 @@ function alertText(a, days) {
       return {
         title,
         meaning: tx("Saved with another server key, for example in a restored backup."),
-        action: tx("{0}, or have whoever manages the server add the previous key.", action),
+        action: tx("First ask whoever manages the server: after an upgrade or a restored backup they may make them readable again. If they cannot: {0}.", action),
         technical: "SECRET_KEY, SECRET_KEY_PREVIOUS",
         link: view && allowed(perm) ? [`#/${view}`, page] : null,
       };

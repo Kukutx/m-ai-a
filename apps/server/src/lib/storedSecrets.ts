@@ -9,6 +9,13 @@ import { badRequest, type ApiError } from "./errors.js";
 /** Stable `code` / `details.reason` of a stored secret that cannot be read. */
 export const SECRET_UNREADABLE = "secret_unreadable";
 
+/**
+ * `what` ("The saved API key") cannot be read, and what comes before entering or rotating it again (`before`): one last
+ * saved before 1.0.45 is readable again from 1.0.58, and the log says how (warnUnreadable).
+ */
+export const cannotBeRead = (what: string, before: string) =>
+  `${what} cannot be read (saved under another SECRET_KEY, or before 1.0.45): the server's log says what to do before ${before}`;
+
 /** Stable `details[].reason` of a change that would send a saved secret to another origin (or another kind of model server). */
 export const SECRET_ORIGIN_CHANGED = "secret_origin_changed";
 
@@ -75,7 +82,7 @@ export function warnUnreadable(payload: string, owner: SecretOwner, log: WarnLog
   warned.add(payload);
   log.warn(
     { secret: owner.kind, id: owner.id, ...(owner.name ? { name: owner.name } : {}), ...(owner.tenantId ? { tenantId: owner.tenantId } : {}) },
-    "a saved secret cannot be read: it was saved under another SECRET_KEY; enter it again in the console (or add the old key to SECRET_KEY_PREVIOUS)",
+    "a saved secret cannot be read. If it was last saved before 1.0.45, go back to 1.0.58, run rotate-secrets there (node dist/cli/rotateSecrets.js) and upgrade again: do not enter it again or rotate it. If it was saved under another SECRET_KEY, add that key to SECRET_KEY_PREVIOUS, or enter it again in the console",
   );
 }
 

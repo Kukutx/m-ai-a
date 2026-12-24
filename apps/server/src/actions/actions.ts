@@ -8,7 +8,7 @@ import { iso } from "../lib/time.js";
 import { safeFetch } from "../knowledge/safeFetch.js";
 import { shownAddress } from "../lib/addresses.js";
 import { badRequest, refuseOlderRevision } from "../lib/errors.js";
-import { isUnreadable, readSecret, SECRET_ORIGIN_CHANGED, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
+import { cannotBeRead, isUnreadable, readSecret, SECRET_ORIGIN_CHANGED, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -238,9 +238,9 @@ export async function callAction(
   if (argumentsMoveSite(a.url)) return placeholderRefused;
   // A secret saved under another SECRET_KEY (logged once where it was read): not called without it.
   const notCalled = (output: string): ActionOutcome => ({ status: 0, isError: true, output, durationMs: 0, code: SECRET_UNREADABLE });
-  if (o.signingUnreadable) return notCalled("The widget's identity secret cannot be read (it was saved under another SECRET_KEY): an administrator must rotate it.");
+  if (o.signingUnreadable) return notCalled(`${cannotBeRead("The widget's identity secret", "an administrator rotates it")}.`);
   const sealed = a.headers ? readSecret(o.key, a.headers, { kind: "action", id: a.id, tenantId: a.tenant_id }, o.log) : null;
-  if (a.headers && sealed === null) return notCalled("The action's saved headers cannot be read (they were saved under another SECRET_KEY): an administrator must enter them again.");
+  if (a.headers && sealed === null) return notCalled(`${cannotBeRead("The action's saved headers", "an administrator enters them again")}.`);
   const { url, body } = buildActionRequest(a.method, a.url, args);
   // Saved headers go only to the site of the saved address, whatever the arguments (a second guard to the one above).
   if (sealed && secretMoves(a.url, url)) {

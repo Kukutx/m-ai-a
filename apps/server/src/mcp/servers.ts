@@ -11,7 +11,7 @@ import { httpProblem, outboundProblem, type OutboundCode, type OutboundProblem }
 import { toolResultText } from "./protocol.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { shownAddress } from "../lib/addresses.js";
-import { isUnreadable, openSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged, UnreadableSecretError } from "../lib/storedSecrets.js";
+import { cannotBeRead, isUnreadable, openSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged, UnreadableSecretError } from "../lib/storedSecrets.js";
 import { approvedInUse, toolsShown, type StoredApproval } from "./approval.js";
 import { digestOf } from "../runs/inputs.js";
 import { unknownOutcome } from "../runs/outcome.js";
@@ -168,7 +168,7 @@ const CLIENT_TTL_MS = 10 * 60_000;
 export function mcpHeaders(d: Pick<McpDeps, "key" | "log">, row: McpServerRow): Record<string, string> {
   if (!row.headers) return {};
   const owner = { kind: "mcp_server", id: row.id, tenantId: row.tenant_id };
-  return JSON.parse(openSecret(d.key, row.headers, owner, d.log, "The saved headers cannot be read (they were saved under another SECRET_KEY): enter them again.")) as Record<string, string>;
+  return JSON.parse(openSecret(d.key, row.headers, owner, d.log, `${cannotBeRead("The saved headers", "entering them again")}.`)) as Record<string, string>;
 }
 
 function clientFor(d: McpDeps, row: McpServerRow): McpClient {

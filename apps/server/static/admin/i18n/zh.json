@@ -751,7 +751,7 @@
 "{0} and {1} more": "{0}，以及另外 {1} 个",
 "{0} and 1 more": "{0}，以及另外 1 个",
 "Saved with another server key, for example in a restored backup.": "用另一个服务器密钥保存，例如在恢复的备份中。",
-"{0}, or have whoever manages the server add the previous key.": "{0}，或者请服务器维护人员添加之前的密钥。",
+"First ask whoever manages the server: after an upgrade or a restored backup they may make them readable again. If they cannot: {0}.": "请先询问服务器维护人员：升级或恢复备份之后，他们可能可以让这些内容重新可读。如果不能：{0}。",
 "Rounded": "圆润",
 "Rules": "规则",
 "Run": "运行",

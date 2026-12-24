@@ -3,7 +3,7 @@ import type { ConsoleUser, OwnerAction, PlatformRole, Role, SsoConfig } from "@m
 import type { Sql } from "../db/pool.js";
 import { secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 import { encrypt, sha256 } from "../lib/crypto.js";
-import { isUnreadable, readSecret } from "../lib/storedSecrets.js";
+import { cannotBeRead, isUnreadable, readSecret } from "../lib/storedSecrets.js";
 import { OidcError, SSO_SETTINGS_CHANGED } from "./oidc.js";
 import { newId, randomToken } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
@@ -305,7 +305,7 @@ export function ssoClientSecret(key: Buffer, r: SsoRow, log?: { warn: (obj: obje
   if (!r.client_secret_enc) return null;
   const secret = readSecret(key, r.client_secret_enc, { kind: "sso", id: r.tenant_id, tenantId: r.tenant_id }, log);
   if (secret === null) {
-    throw new OidcError("single sign-on cannot be used until an administrator enters its client secret again (it was saved under another SECRET_KEY); admin API keys still sign in");
+    throw new OidcError(`single sign-on cannot be used: ${cannotBeRead("its client secret", "an administrator enters it again")}; admin API keys still sign in`);
   }
   return secret;
 }

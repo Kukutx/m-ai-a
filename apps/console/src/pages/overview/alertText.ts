@@ -253,7 +253,7 @@ export function alertText(w: Words, f: Formats, a: CapacityAlert, days: number):
       return {
         title,
         meaning: t("Saved with another server key, for example in a restored backup."),
-        action: t("{0}, or have whoever manages the server add the previous key.", action),
+        action: t("First ask whoever manages the server: after an upgrade or a restored backup they may make them readable again. If they cannot: {0}.", action),
         technical: "SECRET_KEY, SECRET_KEY_PREVIOUS",
         link,
       };

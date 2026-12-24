@@ -32,7 +32,7 @@
   "{0} visitors waiting for a person": "{0} visitatori in attesa di un operatore",
   "{0} widgets not ready ({1} items to complete)": "{0} widget non pronti ({1} punti da completare)",
   "{0} widgets not ready (1 item to complete)": "{0} widget non pronti (1 punto da completare)",
-  "{0}, or have whoever manages the server add the previous key.": "{0}, oppure chi gestisce il server aggiunge la chiave di prima.",
+  "First ask whoever manages the server: after an upgrade or a restored backup they may make them readable again. If they cannot: {0}.": "Chiedi prima a chi gestisce il server: dopo un aggiornamento o un backup ripristinato può renderli di nuovo leggibili. Se non può: {0}.",
   "{0}: conversations {1}, resolved by the assistant {2}, handed to a person {3}.": "{0}: conversazioni {1}, risolte dall'assistente {2}, passate a un operatore {3}.",
   "{0}% of answers failed ({1} of {2})": "Risposte non riuscite: {0}% ({1} su {2})",
   "{0}% of answers needed a backup ({1} of {2})": "Risposte date da un sistema di riserva: {0}% ({1} su {2})",

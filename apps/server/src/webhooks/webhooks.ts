@@ -8,7 +8,7 @@ import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { safeFetch } from "../knowledge/safeFetch.js";
-import { isUnreadable, openSecret } from "../lib/storedSecrets.js";
+import { cannotBeRead, isUnreadable, openSecret } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
 import { maskSecrets } from "../lib/secrets.js";
 
@@ -39,7 +39,7 @@ export const toWebhook = (r: WebhookRow, key: Buffer, whole = true): Webhook => 
 });
 
 /** Why a webhook signs nothing: its secret was saved under another SECRET_KEY. */
-export const WEBHOOK_SECRET_UNREADABLE = "The signing secret cannot be read (it was saved under another SECRET_KEY): rotate it.";
+export const WEBHOOK_SECRET_UNREADABLE = `${cannotBeRead("The signing secret", "rotating it")}.`;
 
 /** Standard Webhooks secret: `whsec_` + base64 of 32 random bytes. */
 export const newWebhookSecret = () => `whsec_${randomBytes(32).toString("base64")}`;

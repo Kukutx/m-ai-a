@@ -281,7 +281,7 @@ describe.skipIf(!DB)("stored secrets saved under another SECRET_KEY (postgres)",
     expect(await standard()).toEqual(["extractive"]);
     const before = hits.length;
     const probe = { provider: "openai-compatible", baseUrl: `${base}/v1`, model: "local-big", connectionId: ids.model };
-    expect(await now.admin("POST", "/model-connections/test", probe, 200)).toMatchObject({ ok: false, code: "secret_unreadable", error: expect.stringMatching(/enter it again/) });
+    expect(await now.admin("POST", "/model-connections/test", probe, 200)).toMatchObject({ ok: false, code: "secret_unreadable", error: expect.stringMatching(/the server's log says what to do before entering it again/) });
     expect((await now.admin("POST", "/model-connections/models", probe, 400)).error.details).toEqual({ reason: "secret_unreadable" });
     expect(hits.length).toBe(before);
     expect(warnsFor(ids.model!)).toBe(1);
@@ -296,7 +296,7 @@ describe.skipIf(!DB)("stored secrets saved under another SECRET_KEY (postgres)",
     // The sync runs every 15 seconds: three of them.
     for (let i = 0; i < 3; i++) await now.s.connections.refresh();
     expect(mine()).toHaveLength(1);
-    expect(mine()[0]).toMatchObject({ level: 40, secret: "model_connection", name: "Second GPU", msg: expect.stringMatching(/enter it again in the console .*SECRET_KEY_PREVIOUS/) });
+    expect(mine()[0]).toMatchObject({ level: 40, secret: "model_connection", name: "Second GPU", msg: expect.stringMatching(/last saved before 1\.0\.45, go back to 1\.0\.58, run rotate-secrets there .*do not enter it again or rotate it\. If .*another SECRET_KEY, add that key to SECRET_KEY_PREVIOUS, or enter it again/) });
     expect(mine()[0]).not.toHaveProperty("err");
     expect(JSON.stringify(lines)).not.toMatch(/cannot be decrypted|"stack"/);
     // Saved again, still under the other key: one more line, then quiet again.
@@ -320,13 +320,13 @@ describe.skipIf(!DB)("stored secrets saved under another SECRET_KEY (postgres)",
     const ask = await visitor(now, "restored-runs-abcdefghijklmnop");
     hits.length = 0;
     // The widget's identity secret signs every action: none goes out unsigned.
-    expect(await ask("Where is my order?")).toMatch(/^Done: ERR The widget's identity secret cannot be read .*rotate it/);
+    expect(await ask("Where is my order?")).toMatch(/^Done: ERR The widget's identity secret cannot be read .*the server's log says what to do before an administrator rotates it/);
     expect(await ask("What is in my cart?")).toMatch(/^Done: ERR The widget's identity secret cannot be read/);
     expect(hits).toHaveLength(0);
     expect(warnsFor(ids.widget!)).toBe(1);
     // Rotated: actions with readable headers run, signed; the one with unreadable headers still is not called.
     const rotated = await now.admin("POST", `/widgets/${ids.widget}/rotate-secret`, undefined, 200);
-    expect(await ask("Where is my order?")).toMatch(/^Done: ERR The action's saved headers cannot be read .*enter them again/);
+    expect(await ask("Where is my order?")).toMatch(/^Done: ERR The action's saved headers cannot be read .*the server's log says what to do before an administrator enters them again/);
     expect(hits).toHaveLength(0);
     expect(await ask("What is in my cart?")).toBe('Done: {"items":2}');
     expect(signedWith(hits.find((h) => h.url === "/cart")!, rotated.identitySecret)).toBe(true);
@@ -345,10 +345,10 @@ describe.skipIf(!DB)("stored secrets saved under another SECRET_KEY (postgres)",
 
   it("webhooks: the test and deliveries fail with a clear error until the secret is rotated", async () => {
     hits.length = 0;
-    expect(await now.admin("POST", `/webhooks/${ids.webhook}/test`, undefined, 200)).toMatchObject({ ok: false, status: 0, code: "secret_unreadable", error: expect.stringMatching(/rotate it/) });
+    expect(await now.admin("POST", `/webhooks/${ids.webhook}/test`, undefined, 200)).toMatchObject({ ok: false, status: 0, code: "secret_unreadable", error: expect.stringMatching(/the server's log says what to do before rotating it/) });
     const job = { id: "job_1", tenant_id: tenantId, type: "deliver_webhook" as const, attempts: 0, payload: { webhookId: ids.webhook, eventId: "evt_1", event: "conversation.created", body: "{}" } };
     const deps = { sql, key: now.s.secretsKey, log: captured, allowPrivate: true };
-    await expect(deliverWebhook(deps, job)).rejects.toThrow(/signing secret cannot be read .*rotate it/);
+    await expect(deliverWebhook(deps, job)).rejects.toThrow(/signing secret cannot be read .*before rotating it/);
     expect(hits).toHaveLength(0);
     expect(warnsFor(ids.webhook!)).toBe(1);
     const rotated = await now.admin("POST", `/webhooks/${ids.webhook}/rotate-secret`, undefined, 200);
@@ -359,13 +359,13 @@ describe.skipIf(!DB)("stored secrets saved under another SECRET_KEY (postgres)",
 
   it("MCP servers: refresh and tool tests report the stored headers, without calling the server", async () => {
     hits.length = 0;
-    expect(await now.admin("POST", `/mcp-servers/${ids.mcp}/refresh`, undefined, 200)).toMatchObject({ headersUnreadable: true, lastErrorCode: "secret_unreadable", lastError: expect.stringMatching(/enter them again/) });
+    expect(await now.admin("POST", `/mcp-servers/${ids.mcp}/refresh`, undefined, 200)).toMatchObject({ headersUnreadable: true, lastErrorCode: "secret_unreadable", lastError: expect.stringMatching(/the server's log says what to do before entering them again/) });
     expect(await now.admin("POST", `/mcp-servers/${ids.mcp}/test`, { tool: "search", arguments: {} }, 200)).toMatchObject({ isError: true, code: "secret_unreadable" });
     expect(hits).toHaveLength(0);
     expect(warnsFor(ids.mcp!)).toBe(1);
     // Overview gives the same reason, also when the last connection failed for another one (1.0.59).
     const attention = async (server: typeof now) => (await server.admin("GET", "/overview?days=7", undefined, 200)).attention.failedMcpServers;
-    expect(await attention(now)).toEqual([{ id: ids.mcp, name: "Our docs", error: expect.stringMatching(/enter them again/), code: "secret_unreadable" }]);
+    expect(await attention(now)).toEqual([{ id: ids.mcp, name: "Our docs", error: expect.stringMatching(/the server's log says what to do before entering them again/), code: "secret_unreadable" }]);
     await sql`UPDATE mcp_servers SET last_error_code = 'timeout' WHERE id = ${ids.mcp!}`;
     expect(await attention(now)).toMatchObject([{ id: ids.mcp, code: "secret_unreadable" }]);
     expect(await attention(both)).toMatchObject([{ id: ids.mcp, code: "timeout" }]);
@@ -380,7 +380,7 @@ describe.skipIf(!DB)("stored secrets saved under another SECRET_KEY (postgres)",
     expect(preview.error).toMatchObject({ code: "bad_request", details: { reason: "secret_unreadable" } });
     await expect(ingestSource(now.s.ingest, tenantId, ids.source!)).rejects.toThrow(/API headers cannot be read/);
     const src = (await now.admin("GET", "/sources", undefined, 200)).find((x: { id: string }) => x.id === ids.source);
-    expect(src).toMatchObject({ status: "failed", lastError: expect.stringMatching(/enter them again/) });
+    expect(src).toMatchObject({ status: "failed", lastError: expect.stringMatching(/the server's log says what to do before entering them again/) });
     expect(warnsFor(ids.source!)).toBe(1);
     // The old key as SECRET_KEY_PREVIOUS reads them.
     expect((await both.admin("POST", "/sources/test-api", { url: `${base}/catalog`, config: apiConfig, sourceId: ids.source }, 200)).itemCount).toBe(1);
@@ -390,7 +390,7 @@ describe.skipIf(!DB)("stored secrets saved under another SECRET_KEY (postgres)",
     hits.length = 0;
     const start = await now.app.request("/auth/oidc/start");
     expect(start.status).toBe(302);
-    expect(new URLSearchParams(start.headers.get("location")!.split("?")[1]).get("error")).toMatch(/enters its client secret again .*admin API keys still sign in/);
+    expect(new URLSearchParams(start.headers.get("location")!.split("?")[1]).get("error")).toMatch(/the server's log says what to do before an administrator enters it again; admin API keys still sign in/);
     expect(hits).toHaveLength(0);
   });
 
