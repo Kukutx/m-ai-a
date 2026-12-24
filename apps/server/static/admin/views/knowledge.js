@@ -1729,12 +1729,13 @@ function uploadDialog(s) {
    */
   const closedMeanwhile = (read, all, unused) => {
     const look = read < all || unused > 0;
+    const listAgain = () => /^#\/knowledge\b/.test(location.hash) && redrawLater(300);
     const said = plural(all, tx("Upload to “{0}”: {1} of 1 file read.", s.name, read), tx("Upload to “{0}”: {1} of {2} files read.", s.name, read, all));
     toast(unused ? `${said} ${plural(unused, tx("The answers do not use 1 of them."), tx("The answers do not use {0} of them.", fmtNumber(unused)))}` : said, {
       tone: look ? "warn" : "ok",
       until: look ? "closed" : "seen",
-      action: look ? { label: tx("See the results"), run: () => modal(tx("Upload to {0}", s.name), h("div", { style: "display:grid;gap:1rem" }, out, msg), { wide: true }) } : null,
+      action: look ? { label: tx("See the results"), run: () => modal(tx("Upload to {0}", s.name), h("div", { style: "display:grid;gap:1rem" }, out, msg), { wide: true }).addEventListener("close", listAgain) } : null,
     });
-    if (/^#\/knowledge\b/.test(location.hash)) redrawLater(300);
+    listAgain();
   };
 }

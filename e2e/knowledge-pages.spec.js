@@ -551,10 +551,14 @@ test("a file uploaded again after it was left out says that the answers do not u
       await expect(dialog).toHaveCount(0);
       answer();
       await expect(page.locator(".toast-text:visible")).toHaveText(`Upload to “${source.name}”: 2 of 2 files read. The answers do not use 1 of them.`);
+      await expect(rowOf(page, source).getByText("1 not used", { exact: true })).toBeVisible();
       await page.locator(".toast-action", { hasText: "See the results" }).click();
       await row.getByRole("button", { name: "Use again «hours.txt»" }).press("Enter");
       await expect(row.getByText("The answers use it again.")).toBeFocused();
       expect(await now()).toMatchObject({ leftOutPages: 0 });
+      // The list behind says it too.
+      await page.keyboard.press("Escape");
+      await expect(rowOf(page, source).getByText("1 not used", { exact: true })).toHaveCount(0);
     },
     { type: "manual" },
   );
