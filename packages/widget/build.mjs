@@ -429,7 +429,8 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 309 KB (2026-12-24, 1.0.59; measured 315,838 B, was 325,626 before), lowered so the saving is not used up unseen: `?.`
 // kept as written, as in the loader (see `chains`), 10,178 B less. 390 B more: a proxy's 404 told from the API's own, what
 // another tab asked before a person wrote, a text with many masked addresses compared at once.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 309 * 1024, look: 27.5 * 1024 };
+// App 310 KB (2026-12-24, 1.0.59; measured 316,441 B): a conversation opened while a new one is being made keeps its place and id.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 310 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

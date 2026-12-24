@@ -956,6 +956,7 @@ export class Client {
   takeUp(id: string): boolean {
     const h = this.held().find((x) => x.c === id);
     if (!h) return false;
+    this.taken++;
     this.prior = undefined;
     this.reread();
     this.set("anon", h.a);
@@ -964,6 +965,9 @@ export class Client {
     this.set("conversation", id);
     return true;
   }
+
+  /** Counts the conversations taken up: one being made for the id before is not made under theirs. */
+  private taken = 0;
 
   /** This tab's anonymous id is the one of a conversation kept on this device. */
   holdsKept(): boolean {
@@ -1410,22 +1414,33 @@ export class Client {
     // Asked for again after no answer: made all the same, it is the only one of its id, and that one is taken (an id with
     // two can keep neither).
     let made: Conversation | undefined;
+    const { taken } = this;
+    /** Not once another conversation was taken up: nothing is made under its id. */
+    const still = () => {
+      if (taken !== this.taken) throw new ApiError(0, "network", "left");
+    };
     if (this.newId && this.newId === this.get("anon")) made = (await this.listConversations()).items[0];
     else this.ownPerConversation();
+    still();
     this.newId = null;
     if (made) return made;
-    const body = ack ? { privacyAckVersion: ack } : {};
+    const make = async () => {
+      await this.ensureSession();
+      still();
+      return this.request<Conversation>("POST", "/v1/conversations", ack ? { privacyAckVersion: ack } : {});
+    };
     // Not an id that reaches another conversation, where a person was asked for: the next question would go there.
     const a = this.isolated && this.ownsOne() && this.anonymousId();
     try {
-      return await this.request<Conversation>("POST", "/v1/conversations", body);
+      return await make();
     } catch (err) {
       // Nor the id of one opened meanwhile.
       if (a && errIs(err, "timeout") && a === this.get("anon")) this.newId = a;
       // This visitor id is closed to the conversation kept with it (close-identity): the new one under a new id.
       if (reasonOf(err) !== "identity_closed") throw err;
+      still();
       this.newVisitor();
-      return this.request<Conversation>("POST", "/v1/conversations", body);
+      return make();
     }
   }
   listConversations(cursor?: string): Promise<ConversationList> {

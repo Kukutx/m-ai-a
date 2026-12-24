@@ -23,6 +23,8 @@
   the message before.
 - **A conversation whose creation got no answer can be kept on the device.** «Try again» made a second one under the same
   visitor id, and keeping either was refused (`other_conversations`): the first one is looked for before.
+- **A conversation opened from History while a new one is still being made stays.** On a slow server the new one took its
+  place out of sight, and the next question went there, not into the conversation on screen.
 - **A request for a person cancelled while the server was slow to answer it stays cancelled.** The late answer said again that
   the team was asked, and the chat waited.
 - **Two tabs open side by side show each other's questions.** The tab that asks tells the others of the same browser, which
@@ -44,6 +46,8 @@
 
 ### Correzioni
 
+- **Una conversazione riaperta dalla cronologia resta quella in uso.** Con un server lento la domanda successiva poteva finire in una
+  conversazione nuova.
 - **La risposta dell'ufficio non si perde più se arriva mentre la chat si sta collegando.** In rari casi compariva solo
   ricaricando la pagina.
 - **Tornando sulla pagina, o quando torna la connessione, la chat si ricollega subito.** Prima la risposta di un operatore poteva

@@ -588,6 +588,12 @@ export class ChatController {
     if (held !== null) this.d.view.unheld(id === held);
   }
 
+  /** The conversation just created is the one here, followed from its start: nothing is missed, however late its stream opens. */
+  private begin(id: string) {
+    this.human.at = { c: id, e: "0" };
+    this.setConversation(id);
+  }
+
   /**
    * The current conversation's id, created when there is none yet. A question and a handoff asked
    * at the same time get the same one; a failed creation is not kept, so the next try starts again.
@@ -603,8 +609,8 @@ export class ChatController {
     const resets = this.resets;
     if (this.creating?.resets !== resets) {
       const id = this.created().then((c) => {
-        // Not attached to a new chat started meanwhile.
-        if (this.resets === resets) this.setConversation(c.id);
+        // Not attached to a new chat started meanwhile, nor in the place of a conversation opened meanwhile.
+        if (this.resets === resets && !this.conversationId) this.begin(c.id);
         return c.id;
       });
       const done = () => {
@@ -689,8 +695,6 @@ export class ChatController {
   private async created(): Promise<Conversation> {
     const ack = this.d.view.ackVersion();
     const c = await this.d.client.createConversation(ack);
-    // Followed from its start: nothing is missed, however late its stream opens.
-    this.human.at = { c: c.id, e: "0" };
     if (ack && c.privacyAcknowledgedAt) this.acked.set(c.id, ack);
     return c;
   }
@@ -1002,7 +1006,7 @@ export class ChatController {
         // Conversation was deleted elsewhere: start a new one transparently.
         conversationId = (await this.created()).id;
         if (over()) return null;
-        this.setConversation(conversationId);
+        this.begin(conversationId);
         return asked(conversationId);
       }
     };
