@@ -8,6 +8,9 @@ if [ ! -f .env ]; then
   cp .env.example .env
   secret=$(head -c 48 /dev/urandom | base64 | tr -d '\n/+=' | cut -c1-48)
   sed -i.bak "s|^SECRET_KEY=.*|SECRET_KEY=${secret}|" .env && rm -f .env.bak
+  # As scripts/quickstart.sh: a database that is already there keeps its PostgreSQL.
+  project=$(docker compose config 2>/dev/null | sed -n 's/^name: //p' || true)
+  if docker volume inspect "${project}_db-data" >/dev/null 2>&1; then sed -i.bak '/^POSTGRES_IMAGE=/d' .env && rm -f .env.bak; fi
 fi
 set -a; . ./.env; set +a
 # The database as Docker Compose names it: a .env from before 1.0.45 has no POSTGRES_DB and keeps embed_assistant.
