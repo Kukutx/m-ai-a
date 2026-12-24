@@ -5,7 +5,7 @@ import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js"
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
-import { besideTitle, filterAddress, filterField, filterPanel } from "../lib/filters.js";
+import { besideTitle, filterAddress, filterField, filterPanel, onTyped } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 
@@ -62,6 +62,9 @@ const inboxTab = (c) => (c.waitingSince && c.mode !== "human" ? "waiting" : c.mo
 const PERIODS = () => [["", tx("Any time")], ["1", tx("Today")], ["7", tx("Last 7 days")], ["30", tx("Last 30 days")]];
 const DAY = 86_400_000;
 
+/** The wait before what is typed in the search is looked for: one, also across a list drawn again meanwhile. */
+let typing;
+
 export async function conversations(main) {
   // Read-only roles get no buttons that would be refused.
   const canDelete = allowed("conversations:delete");
@@ -82,14 +85,17 @@ export async function conversations(main) {
     clearTimeout(typing);
     location.hash = address(change);
   };
-  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people") });
-  let typing;
-  search.addEventListener("input", () => {
-    clearTimeout(typing);
-    // Who went to another page meanwhile is not brought back; a list drawn again meanwhile still gets the words.
-    typing = setTimeout(() => location.hash.startsWith("#/conversations") && go({}), 500);
+  // The words searched are part of the address: who goes on typing does so in the page drawn with them (admin.js keepSearch).
+  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people"), "data-searched": f.q || true });
+  onTyped(search, {
+    soon: () => {
+      clearTimeout(typing);
+      // Who went to another page meanwhile is not brought back; a list drawn again meanwhile still gets the words.
+      typing = setTimeout(() => location.hash.startsWith("#/conversations") && go({}), 500);
+    },
+    now: () => go({}),
+    stop: () => clearTimeout(typing),
   });
-  search.addEventListener("keydown", (e) => e.key === "Enter" && go({}));
   // A period filters what is loaded: nothing is read again, so the address follows without a new page. Not while another
   // list is being read or words wait to be searched: then the page drawn next has them all.
   const choosePeriod = () => {

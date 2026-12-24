@@ -9,6 +9,10 @@
 - Console: a «Filters» panel left with the keyboard closes instead of staying over the rows that have the focus.
 - Console: in Conversations, choosing a channel or an assistant, or searching, no longer drops the chosen period.
 - Console: in Conversations, Insights and the Inbox, filters chosen one after the other while the list is still being read are all kept, in the page and in its address.
+- Console: whoever pauses while typing in the search of Conversations goes on typing: the list drawn with the first words
+  took the focus away, and what was typed next went nowhere.
+- Console: the searches of Conversations and of the Inbox wait for an input method (Chinese, say) to put its characters
+  together; the list drawn meanwhile broke them off.
 - Console: «Clear filters» of Conversations and Insights keeps the «Filters» panel open on a phone, with the focus on the first filter.
 - Console on a phone: MCP servers with long names that begin alike are shown with their whole names.
 - Console: an alert that comes by itself no longer covers the buttons of an open window.
@@ -22,5 +26,6 @@
 ### Correzioni
 
 - Nelle Conversazioni il periodo scelto resta quando si sceglie un canale o un assistente, o si cerca; i filtri scelti in fretta, uno dopo l'altro, restano tutti, anche nelle Analisi e nelle Richieste all'operatore.
+- Nella ricerca delle Conversazioni si continua a scrivere anche dopo una pausa: l'elenco aggiornato toglieva il cursore dal campo.
 - Con la tastiera, il pannello dei filtri si chiude quando si passa oltre.
 - Sul telefono i server MCP mostrano il nome intero, gli orari con testo grande sono più ordinati e gli avvisi non coprono più i pulsanti di una finestra.

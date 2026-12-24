@@ -80,6 +80,7 @@ async function route() {
     const same = old.filter((child) => child.dataset.route === page.dataset.route);
     keepUnsaved(same, page);
     keepDrafts(same, page);
+    keepSearch(old, page);
     keepFocus(same, page);
     for (const child of old) child.remove();
     before = null;
@@ -197,6 +198,19 @@ function keepDrafts(oldPages, page) {
       if (field.selectionStart !== null) next.setSelectionRange(field.selectionStart, field.selectionEnd);
     }
   }
+}
+
+// A list whose search is part of its address (data-searched: the words it was drawn with) is another route with every new
+// word: who goes on typing does so in the new page's search, with what was typed since and the cursor. (The Inbox does this
+// by itself, views/inbox.js.)
+function keepSearch(oldPages, page) {
+  const el = document.activeElement;
+  const next = el?.matches("[data-searched]") && oldPages.some((old) => old.contains(el)) && page.querySelector("[data-searched]");
+  if (!next) return;
+  // Nothing typed since the old page was drawn (Back): the words are those of the new address.
+  if (el.value.trim() !== el.dataset.searched) next.value = el.value;
+  next.focus({ preventScroll: true });
+  next.setSelectionRange(el.selectionStart, el.selectionEnd, el.selectionDirection);
 }
 
 // Nor the keyboard focus: a dialog that refreshes its page when it closes (Quick setup, Answers) gives it back to the

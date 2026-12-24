@@ -217,6 +217,81 @@ async function held(page, url) {
   };
 }
 
+test("who goes on typing in the search of Conversations does so in the list drawn with the first words", async ({ page }) => {
+  await phone(page);
+  const waiting = await oneRequest();
+  const search = () => shown(page).getByRole("searchbox");
+  const asked = () => page.evaluate(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("q") ?? "");
+  const drawnWith = (q) => expect(shown(page)).toHaveAttribute("data-route", `#/conversations${q ? `?${new URLSearchParams({ q })}` : ""}`);
+  try {
+    await signIn(page);
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page, "overview");
+      await open(page, "conversations");
+      await search().click();
+      await page.keyboard.type("request");
+      await drawnWith("request");
+      await expect(search(), `${width} px`).toBeFocused();
+      // While the next list is read, and at the cursor, wherever that is.
+      const list = await held(page, "**/v1/admin/conversations?*");
+      await page.keyboard.type(" that");
+      await list.asked("request+that");
+      await page.keyboard.type(" waits");
+      for (let i = 0; i < "request that waits".length; i++) await page.keyboard.press("ArrowLeft");
+      await list.release();
+      await drawnWith("request that waits");
+      await expect(search()).toHaveValue("request that waits");
+      await page.keyboard.type("A ");
+      await drawnWith("A request that waits");
+      await expect(search()).toBeFocused();
+      await expect(shown(page).locator(".cv-list .cell-btn")).toHaveCount(1);
+      // Back shows the words of the list it goes back to.
+      await page.goBack();
+      await drawnWith("request that waits");
+      await expect(search()).toHaveValue("request that waits");
+      // Enter looks at once, once: the wait of what was typed ends with it.
+      await page.keyboard.press("End");
+      await page.keyboard.type(" long");
+      await page.keyboard.press("Enter");
+      await drawnWith("request that waits long");
+      await page.waitForTimeout(700);
+      expect(await asked()).toBe("request that waits long");
+      await expect(search()).toBeFocused();
+    }
+  } finally {
+    await waiting.remove();
+  }
+});
+
+test("characters still being put together by an input method are not searched before they are there", async ({ page }) => {
+  await phone(page);
+  const waiting = await oneRequest();
+  try {
+    await signIn(page);
+    const keys = await page.context().newCDPSession(page);
+    const asked = () => page.evaluate(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("q") ?? "");
+    for (const view of ["conversations", "inbox"]) {
+      await open(page, view);
+      const search = shown(page).getByRole("searchbox");
+      await search.click();
+      await page.keyboard.type("A");
+      await keys.send("Input.imeSetComposition", { text: "bei", selectionStart: 3, selectionEnd: 3 });
+      await expect(search).toHaveValue("Abei");
+      // Longer than the wait after the last key.
+      await page.waitForTimeout(900);
+      expect(await asked(), `${view}: still being put together`).toBe("");
+      await keys.send("Input.insertText", { text: "北" });
+      await expect.poll(asked, view).toBe("A北");
+      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      await expect(shown(page).getByRole("searchbox")).toHaveValue("A北");
+      await expect(shown(page).getByRole("searchbox"), view).toBeFocused();
+    }
+  } finally {
+    await waiting.remove();
+  }
+});
+
 test("filters chosen one after the other while the list is still being read are all kept, in the page and in its address", async ({ page }) => {
   await phone(page);
   await twoOfEach(page);

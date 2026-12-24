@@ -19,7 +19,7 @@ import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onCh
 import { INBOX_LAST, quickReplies } from "./replies.js";
 import { mailReplyButton, mailReplyMark } from "./inboxMailReply.js";
 import { onIdentityChange } from "../lib/session.js";
-import { filterPanel } from "../lib/filters.js";
+import { filterPanel, onTyped } from "../lib/filters.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
 import { loadMarkdown } from "../lib/markdown.js";
 import { followEvents } from "../lib/follow.js";
@@ -1086,8 +1086,7 @@ export async function inbox(main) {
     clearTimeout(typing);
     typing = setTimeout(() => search.isConnected && find(), 400);
   };
-  search.addEventListener("input", findSoon);
-  search.addEventListener("keydown", (e) => e.key === "Enter" && find());
+  onTyped(search, { soon: findSoon, now: find, stop: () => clearTimeout(typing) });
   const saveName = h("input", { placeholder: tx("Name of the view"), maxlength: 40, "aria-label": tx("Name of the view") });
   const saveView = h(
     "form",
