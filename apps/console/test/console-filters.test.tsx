@@ -138,7 +138,7 @@ describe("Conversations: the folded filters", () => {
     api.mockImplementation((path: unknown) => (path === "/v1/admin/widgets" || path === "/v1/admin/assistants" ? Promise.reject(new Error("down")) : (answers(path) as Promise<unknown>)));
     show(<ConversationsPage />, "/console/conversations?assistant=a9", "it");
     const site = (await screen.findByRole("combobox", { name: "Sito" })) as HTMLSelectElement;
-    expect([...site.options].map((o) => o.textContent)).toEqual(["Siti non disponibili"]);
+    expect([...site.options].map((o) => o.textContent)).toEqual(["Siti non caricati"]);
     expect(site.disabled).toBe(true);
     const assistant = screen.getByRole("combobox", { name: "Assistente" }) as HTMLSelectElement;
     expect([assistant.disabled, assistant.value, assistant.options.length]).toEqual([false, "a9", 2]);

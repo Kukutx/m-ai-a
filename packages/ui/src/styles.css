@@ -102,12 +102,12 @@
   overflow: auto hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  scroll-padding-inline: calc(var(--spacing) * 9);
+  scroll-padding-inline: calc(var(--spacing) * 11);
   &::-webkit-scrollbar {
     display: none;
   }
   @media (pointer: coarse) {
-    scroll-padding-inline: var(--target-touch);
+    scroll-padding-inline: max(var(--target-touch), calc(var(--spacing) * 11));
   }
   @media (prefers-reduced-motion: no-preference) {
     scroll-behavior: smooth;

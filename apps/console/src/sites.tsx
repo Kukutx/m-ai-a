@@ -89,7 +89,7 @@ export function useSourceFilters(sources: Sources, site: string, assistant: stri
   const filters: SelectFilter[] = [];
   if (sources.loading) return filters;
   const off = (key: string, label: string, words: string) => filters.push({ key, label, value: "", options: [["", words]], onChange: () => {}, off: true });
-  if (sources.failed.widgets && !site) off("site", t("Site"), t("Sites not available"));
+  if (sources.failed.widgets && !site) off("site", t("Site"), t("Sites not loaded"));
   else if (sources.widgets.length > 1 || site)
     filters.push({
       key: "site",
@@ -99,7 +99,7 @@ export function useSourceFilters(sources: Sources, site: string, assistant: stri
       onChange: (id) => onChange({ site: id }),
       chip: (name) => `${t("Site")}: ${name}`,
     });
-  if (sources.failed.assistants && !assistant) off("assistant", t("Assistant"), t("Assistants not available"));
+  if (sources.failed.assistants && !assistant) off("assistant", t("Assistant"), t("Assistants not loaded"));
   else if (sources.assistants.length > 1 || assistant)
     filters.push({
       key: "assistant",

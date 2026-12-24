@@ -73,8 +73,8 @@ function useEnds(ref: React.RefObject<HTMLElement | null>) {
 }
 
 /**
- * The end of a row of tabs that goes on: a shade over the tab it cuts, and an arrow that shows more of them. For the
- * pointer and the finger alone: the keyboard and screen readers have the tabs themselves.
+ * The end of a row of tabs that goes on: a shade over the tab it cuts, whose words are gone a little before the arrow that
+ * shows more of them. For the pointer and the finger alone: the keyboard and screen readers have the tabs themselves.
  */
 function TabsMore({ side, onPress }: { side: "start" | "end"; onPress: () => void }) {
   const Icon = side === "start" ? ChevronLeftIcon : ChevronRightIcon
@@ -83,7 +83,7 @@ function TabsMore({ side, onPress }: { side: "start" | "end"; onPress: () => voi
       aria-hidden="true"
       data-slot="tabs-more"
       data-side={side}
-      className="absolute inset-y-0 flex w-9 cursor-pointer items-center from-track from-60% to-transparent text-muted-foreground hover:text-heading data-[side=end]:end-0 data-[side=end]:justify-end data-[side=end]:rounded-e-xl data-[side=end]:bg-linear-to-l data-[side=end]:pe-1.5 data-[side=start]:start-0 data-[side=start]:rounded-s-xl data-[side=start]:bg-linear-to-r data-[side=start]:ps-1.5 pointer-coarse:w-(--target-touch) [&_svg]:size-4"
+      className="absolute inset-y-0 flex w-11 cursor-pointer items-center from-track from-65% to-transparent text-muted-foreground hover:text-heading data-[side=end]:end-0 data-[side=end]:justify-end data-[side=end]:rounded-e-xl data-[side=end]:bg-linear-to-l data-[side=end]:pe-1.5 data-[side=start]:start-0 data-[side=start]:rounded-s-xl data-[side=start]:bg-linear-to-r data-[side=start]:ps-1.5 pointer-coarse:min-w-(--target-touch) [&_svg]:size-4"
       // The focus stays on the tab that has it.
       onMouseDown={(e) => e.preventDefault()}
       onClick={onPress}

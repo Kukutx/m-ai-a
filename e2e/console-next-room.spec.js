@@ -376,7 +376,7 @@ test.describe("a read that fails or comes late moves nothing on the page", () =>
       await down(page, /\/v1\/admin\/(widgets|assistants)$/);
       expect(await moved(page, "/console/conversations", width, (p) => p.getByRole("combobox", { name: "Sito" }))).toEqual([]);
       await expect(page.getByRole("combobox", { name: "Sito" })).toBeDisabled();
-      await expect(page.getByRole("combobox", { name: "Sito" })).toHaveText("Siti non disponibili");
+      await expect(page.getByRole("combobox", { name: "Sito" })).toHaveText("Siti non caricati");
     });
 });
 

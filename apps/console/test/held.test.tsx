@@ -147,14 +147,14 @@ it("Conversations: a filter that could not be read keeps its place, and the rows
   server.widgets = down;
   const { client } = open(<ConversationsPage />, "conversations");
   const said = () => screen.queryAllByRole("combobox", { name: "Site" }).map((el) => el.textContent);
-  await waitFor(() => expect(said()).toEqual(["Sites not available"]));
+  await waitFor(() => expect(said()).toEqual(["Sites not loaded"]));
   await waitFor(() => expect(screen.queryAllByText("Opening hours")).not.toHaveLength(0));
   server.widgets = slow;
   // As once the network is back.
   void client.refetchQueries({ queryKey: ["t1", "u1", "widgets"] });
   await waitFor(() => expect(client.getQueryState(["t1", "u1", "widgets"])).toMatchObject({ status: "pending", fetchStatus: "fetching" }));
   await act(() => new Promise((ok) => setTimeout(ok, 50)));
-  expect(said()).toEqual(["Sites not available"]);
+  expect(said()).toEqual(["Sites not loaded"]);
   expect(screen.queryAllByText("Opening hours")).not.toHaveLength(0);
 });
 

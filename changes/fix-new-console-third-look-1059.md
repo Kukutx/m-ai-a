@@ -16,7 +16,7 @@
 - **The same figure has the same name on Overview and on Insights, in both consoles.** Insights now says **Questions without an answer** (it said **Answered from knowledge**, the other half of the same count), **Handed to a person** and **Helpful ratings** (it said **Satisfaction**), as Overview does. Under ten ratings both pages say how many were helpful («3 of 4») instead of a percentage, and Overview says they are too few to compare, not better or worse than before. The names in the API stay.
 - The new console (preview): on a touch screen the lines that open something answer over 44 pixels, as the buttons do: **Other ways to sign in**, **Technical details**, the lines of **Needs attention**, **Show all** under a list, the way back to the customers. They look as before.
 - The new console (preview): a state is no longer told by its colour alone. Overview says whether a figure is **better** or **worse than the previous days** beside the change, and among the customers of the provider console what is wrong and what is only worth a look have two different signs.
-- The new console (preview): pages stay still while they load, also when one of their reads fails or is asked again: Overview, Usage, the provider's settings, and the filters of Conversations and Insights, which keep their place and say **Sites not available** when the names of the sites cannot be read.
+- The new console (preview): pages stay still while they load, also when one of their reads fails or is asked again: Overview, Usage, the provider's settings, and the filters of Conversations and Insights, which keep their place and say **Sites not loaded** when the names of the sites cannot be read.
 
 ### Fixes
 

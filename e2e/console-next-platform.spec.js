@@ -898,6 +898,12 @@ test.describe("a customer's tabs on a phone, text at 125 %", () => {
     // The arrow shows the tabs that follow, and chooses none; it takes no focus.
     const [size, first] = [await more("end").boundingBox(), page.getByRole("tab", { name: "Panoramica" })];
     expect(Math.min(size.width, size.height), "a finger's room for the arrow").toBeGreaterThanOrEqual(44);
+    // The words the end cuts are gone a few pixels before the arrow.
+    const clear = await more("end").evaluate((el) => {
+      const [box, arrow] = [el.getBoundingClientRect(), el.querySelector("svg").getBoundingClientRect()];
+      return (box.width * parseFloat(getComputedStyle(el).getPropertyValue("--tw-gradient-from-position"))) / 100 - (box.right - arrow.left);
+    });
+    expect(clear, "from the arrow to where the shade begins to clear").toBeGreaterThanOrEqual(6);
     await first.focus();
     await more("end").click();
     await expect(more("start")).toBeVisible();
