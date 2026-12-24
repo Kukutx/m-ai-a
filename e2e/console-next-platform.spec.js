@@ -84,7 +84,8 @@ test("with CONSOLE_PREVIEW=platform, a customer's session left on this browser i
   await page.reload();
   await page.waitForURL(/\/admin\//);
   expect(ended).toEqual([expect.stringMatching(/^ses_/)]);
-  await expect.poll(async () => (await context.cookies()).map((c) => c.name)).not.toContain("ga_console");
+  // What is left of the cookie opens nothing.
+  await expect.poll(async () => (await context.request.get("/auth/console-session", { headers: { "x-m-ai-a-console": "1" } })).json()).toEqual({ session: null });
 });
 
 // --- The platform API's answers for an operator (example data only) ---
@@ -480,6 +481,33 @@ test.describe("an operator's way in", () => {
     await page.getByRole("menuitem", { name: "Il mio account" }).click();
     await expect.poll(async () => (await opened).url()).toMatch(/\/admin\/#\/account$/);
     await expect(page).toHaveURL(CUSTOMERS_URL);
+  });
+
+  test("the line under the provider's name is one, and the customers' filters never end a little before the customers, with the menu open and folded", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await expect(page.getByRole("searchbox", { name: "Cerca i clienti per nome" })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    // On a very wide page the search has its largest width, and the row ends well before the customers.
+    for (const [width, height, folded] of [[1366, 768, "with them"], [1526, 790, "with them"], [1920, 1080, "well before"]]) {
+      await page.setViewportSize({ width, height });
+      for (const [form, ends] of [["open", "with them"], ["folded", folded]]) {
+        const seen = () =>
+          page.evaluate(() => {
+            const right = (el) => el.getBoundingClientRect().right;
+            const line = [...document.querySelectorAll("[data-sidebar=header] [data-slot=sidebar-words]")].at(-1);
+            const bar = document.querySelector('#main [class*="@container/filters"]');
+            const fields = [...bar.querySelectorAll("[data-slot=input-group], [data-slot=native-select-wrapper]")].filter((el) => el.getClientRects().length);
+            const short = Math.round(right(bar) - Math.max(...fields.map(right)));
+            return { lines: Math.round(line.getBoundingClientRect().height / parseFloat(getComputedStyle(line).lineHeight)), ends: short === 0 ? "with them" : short >= 160 ? "well before" : `${short} px before` };
+          });
+        await expect.poll(seen, { message: `${width}x${height}, ${form}` }).toEqual({ lines: 1, ends });
+        await page.locator('[data-slot="sidebar-fold"]').click();
+        await expect(page.locator('[data-slot="sidebar"]:not([data-mobile])')).toHaveAttribute("data-state", form === "open" ? "collapsed" : "expanded");
+        // The menu and the page beside it have moved.
+        await page.waitForTimeout(300);
+      }
+    }
   });
 
   test("once shown, the menu stays on the screen: on the way to the customers, and when a page opens for the first time", async ({ page }) => {

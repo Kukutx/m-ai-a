@@ -128,6 +128,8 @@ MAiA.registerTool({
 
 `MAiA.on("error", ({ code, message, requestId }) => …)` reports failures; `requestId` matches the server logs.
 
+The same conversation open in two tabs side by side: each tab shows the answer and sends its `message`, `tool` and `handoff` events (1.0.59). A site that counts answers across tabs counts each `messageId` once.
+
 While an administrator pauses the widget, `MAiA.open()` and `MAiA.ask()` open the chat on its paused screen (no question is sent), and `MAiA.search()` rejects with an error whose `code` is `widget_paused` ([pausing a widget](docs/api.md#pausing-a-widget)).
 
 Single-page apps (React, Vue, Svelte, Angular…) can set `window.MAiAConfig = { widgetId: "wgt_…" }` and inject the script once. See [examples/](examples/). React apps such as admin panels can use the `@m-ai-a/react` package instead: a `<MAiA>` component, inline in a side panel or as the button, and a `useMAiA()` hook ([docs/react.md](docs/react.md)).

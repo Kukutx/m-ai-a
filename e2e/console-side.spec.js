@@ -2,7 +2,7 @@
 // button and with the keyboard; kept in the browser and there before the first paint; the page beside it never scrolls
 // sideways, with the installation's frame on and off.
 import { expect, expectAccessible, fromSources, openPage, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, expectNothingMoves, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames, wordsRoom } from "./menu-place.js";
+import { CLASSIC, expectCardGoesStraight, expectCardReached, expectFootStays, expectNextPressWorks, expectNoFocusOnEdge, expectNothingMoves, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectOneStep, expectPersonGoesFirst, expectPlaceAfterTurningBack, expectPlaceWhateverIsDone, expectRowsStay, expectSamePlaceInAnyOrder, expectStaysWhilePulled, expectStraightWhenBusy, expectWordsFade, finger, fingerFaults, livelyPage, longPage, menuRows, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
 
 const KEPT = "m-ai-a-admin-side";
 const [USUAL, NARROW, WIDE, RAIL] = [248, 210, 320, 60];
@@ -366,7 +366,8 @@ test("at the smallest width, in every language, no word of the menu breaks, and 
           const parts = [...range.getClientRects()].filter((r) => r.width > 0);
           if (new Set(parts.map((r) => Math.round(r.top))).size > 1) found.push(`${word}: broken`);
           if (parts.some((r) => r.right > menu.right - 4)) found.push(`${word}: past the edge`);
-          if (parts.some((r) => r.right > count.left && r.left < count.right && r.bottom > count.top && r.top < count.bottom)) found.push(`${word}: under the number`);
+          // A line has room over its letters, a fifth of its height.
+          if (parts.some((r) => r.right > count.left && r.left < count.right && r.bottom > count.top && r.top + r.height / 5 < count.bottom)) found.push(`${word}: under the number`);
         }
       }
       return found;
@@ -442,6 +443,39 @@ for (const long of [false, true]) {
   });
 }
 
+for (const text of [100, 110]) {
+  test(`in a narrowed menu the number of requests covers neither its entry's icon nor a word: text of ${text} %`, async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, false);
+    if (text > 100) await textAt(page, text / 100);
+    await withWaiting(page, 3);
+    await signIn(page, { lang: "it" });
+    for (const waiting of [3, 30, 150]) {
+      await withWaiting(page, waiting);
+      for (const wide of [210, 230, 245]) {
+        await page.evaluate(([k, width]) => localStorage.setItem(k, JSON.stringify({ width })), [KEPT, wide]);
+        await page.reload();
+        await expect(page.locator(".side .nav-count > [aria-hidden]")).toHaveText(waiting > 99 ? "99+" : String(waiting));
+        const seen = await page.evaluate(() => {
+          const item = document.querySelector('.side [data-view="inbox"]');
+          const n = item.querySelector(".nav-count").getBoundingClientRect();
+          const range = document.createRange();
+          // A line has room over its letters, a fifth of its height.
+          const words = (el) => {
+            range.selectNodeContents(el);
+            const { left, right, top, bottom, height } = range.getBoundingClientRect();
+            return { left, right, top: top + height / 5, bottom };
+          };
+          const parts = { icon: item.querySelector(".icon").getBoundingClientRect(), name: words(item.querySelector("span")), group: words(item.parentElement.querySelector(".nav-label")) };
+          const covered = Object.entries(parts).filter(([, r]) => r.right > n.left && r.left < n.right && r.bottom > n.top && r.top < n.bottom).map(([part]) => part);
+          return { covered, inside: n.right < document.querySelector(".side-col").getBoundingClientRect().right - 3 };
+        });
+        expect(seen, `${waiting} waiting, ${wide} px`).toEqual({ covered: [], inside: true });
+      }
+    }
+  });
+}
+
 test("a hand that trembles near the middle neither folds the menu nor opens it", async ({ page, request }) => {
   await setFrame(request, false);
   await signIn(page);
@@ -481,11 +515,204 @@ test("with the browser's text at 125 % the usual width is the smallest one: the 
   await edge(page).press("End");
   expect(Math.abs((await width(page)) - 1526 / 4)).toBeLessThanOrEqual(1);
   expect((await menuRows(page, CLASSIC)).broken).toEqual([]);
-  expect(await kept(page), "kept as at 100 %").toEqual({ width: Math.round(1526 / 4 / 1.25) });
+  expect(await kept(page), "as much wider than the usual width as at 100 %").toEqual({ width: USUAL + Math.round((1526 / 4 - USUAL) / 1.25) });
   await edge(page).press("Enter");
   expect(await width(page)).toBe(62.5);
   const [menu, count] = await Promise.all([".side-col", ".side .nav-count"].map((s) => page.locator(s).boundingBox()));
   expect(count.x + count.width, "the number, inside the rail").toBeLessThanOrEqual(menu.x + menu.width - 0.9);
+});
+
+test("with the browser's text at 125 % a narrow menu chosen at 100 % is not wider than the usual one, and nothing is kept that nobody sees", async ({ page, request }) => {
+  await setFrame(request, false);
+  await textAt(page, 1.25);
+  await signIn(page);
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await edge(page).press("Home");
+  await edge(page).press("ArrowLeft");
+  expect(await kept(page), "the usual width is the smallest one here").toBeNull();
+  await page.evaluate((k) => localStorage.setItem(k, '{"width":210}'), KEPT);
+  await page.reload();
+  await expect(button(page)).toBeVisible();
+  expect(await width(page)).toBe(USUAL);
+  await edge(page).press("Home");
+  expect(await kept(page), "nothing changed on the screen").toEqual({ width: NARROW });
+  await edge(page).press("ArrowRight");
+  expect(await width(page)).toBe(USUAL + 12.5);
+  await edge(page).press("Home");
+  expect(await width(page)).toBe(USUAL);
+  expect(await kept(page), "the usual width was seen").toEqual({ width: USUAL });
+});
+
+test("a key pressed while the menu is still moving starts from the width chosen", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page);
+  for (const [keys, to] of [[["ArrowRight", "ArrowRight"], 310], [["Enter", "ArrowLeft"], 290]]) {
+    await page.evaluate((k) => localStorage.setItem(k, '{"width":300,"rail":true}'), KEPT);
+    await page.reload();
+    await expect(button(page)).toBeVisible();
+    expect(await width(page)).toBe(RAIL);
+    await edge(page).evaluate((el, all) => all.forEach((key) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))), keys);
+    expect(await kept(page), keys.join()).toEqual({ width: to });
+    expect(await width(page), keys.join()).toBe(to);
+  }
+});
+
+/** How far down each window the picture's middle was on the rail before the card went straight there (1.0.57), with the usual names and with long ones. */
+const ON_RAIL = [
+  [[1526, 790], [763, 763]],
+  [[1366, 768], [741, 748.6]],
+  [[1280, 720], [711.7, 748.6]],
+];
+for (const [[w, h], places] of ON_RAIL)
+  test(`folded or opened, by its button or pulled at any speed, the menu takes the account's card straight to its place, and its picture is no lower than it was: ${w}x${h}`, async ({ page, request }) => {
+    test.setTimeout(90_000);
+    await setFrame(request, false);
+    await page.setViewportSize({ width: w, height: h });
+    // In Italian: the Inbox's name is as long as a narrow menu.
+    await signIn(page, { lang: "it" });
+    await width(page);
+    await expectCardGoesStraight(page, CLASSIC, { speeds: h === 790 ? [12, 24, 400] : [24], rail: places[0] });
+    // Beside a page that gets longer, or shorter, as the menu opens.
+    for (const as of ["longer", "shorter"]) {
+      await page.reload();
+      await width(page);
+      await livelyPage(page, CLASSIC, as);
+      await expectCardGoesStraight(page, CLASSIC, { speeds: [], rail: places[0], label: `a page that gets ${as}, ` });
+    }
+    // A line for the organization under the role: on the rail the picture is where it is with two lines.
+    await withPerson(page);
+    await page.reload();
+    await expect(page.locator(CLASSIC.card)).toContainText("Comune di Esempio");
+    await width(page);
+    await expectCardGoesStraight(page, CLASSIC, { rail: places[0] });
+    // A name on two lines, and the organization under the role.
+    await withLongNames(page);
+    await page.reload();
+    await expect(page.locator(CLASSIC.card)).toContainText("Unione dei Comuni della Val Lunga");
+    await width(page);
+    await expectCardGoesStraight(page, CLASSIC, { rail: places[1] });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expectCardGoesStraight(page, CLASSIC, { speeds: [], rail: places[1] });
+  });
+
+for (const text of [1, 1.25])
+  test(`the account's card is whole once the page has moved, with two lines, three and a long organization, the menu open and folded: text of ${text * 100} %`, async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, false);
+    await textAt(page, text);
+    await signIn(page, { lang: "it" });
+    let tall;
+    for (const person of [null, {}, { tenantName: "Unione dei Comuni della Val Lunga" }]) {
+      if (person) {
+        await withPerson(page, person);
+        await page.reload();
+        await expect(page.locator(CLASSIC.card)).toContainText(person.tenantName ?? "Comune di Esempio");
+      }
+      // (A page still loading is drawn anew under the person: it goes back up, and shows the menu's head.)
+      await expect(page.locator("section.page:not(.pending)")).toBeVisible();
+      await longPage(page, CLASSIC);
+      for (const [w, h] of [[1366, 768], [1280, 720]]) {
+        await page.setViewportSize({ width: w, height: h });
+        const label = `${w}x${h}, ${person ? (person.tenantName ?? "three lines") : "two lines"}`;
+        await expectCardReached(page, CLASSIC, { label: `${label}, open` });
+        await button(page).click();
+        await width(page);
+        tall = await expectCardReached(page, CLASSIC, { folded: true, tall, label: `${label}, folded` });
+        await button(page).click();
+        await width(page);
+      }
+    }
+  });
+
+test("a double click on the button folds the menu, or opens it, and presses nothing else", async ({ page, request }) => {
+  await setFrame(request, false);
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page, { lang: "it" });
+  await width(page);
+  await expectOnePressOfTwo(page, CLASSIC);
+});
+
+/** Entries at the menu's head, in its middle and at its foot, as `expectNextPressWorks` takes them. */
+const ENTRIES = ["knowledge", "overview", "settings", "conversations", "webhooks"].map((view) => [`.side .nav [data-view="${view}"]`, new RegExp(`#/${view}`)]);
+for (const [how, options] of [["the mouse", {}], ["the keyboard", { keys: true }]])
+  test(`the menu folded or opened, the next press works at once on any entry: ${how}`, async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, false);
+    await signIn(page, { lang: "it" });
+    await width(page);
+    await expectNextPressWorks(page, CLASSIC, ENTRIES, options);
+  });
+
+for (const as of [undefined, "longer", "shorter"])
+  test(`with less motion the menu folds and opens in one step, to where it goes with motion: the page ${as ?? "as it is"}`, async ({ page, request }) => {
+    test.setTimeout(120_000);
+    await setFrame(request, false);
+    await signIn(page, { lang: "it" });
+    await width(page);
+    await expectOneStep(page, CLASSIC, { as });
+  });
+
+test("the menu comes to rest where it was to go, whatever the browser tells of first and whatever the page beside it does", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  await setFrame(request, false);
+  await signIn(page, { lang: "it" });
+  await width(page);
+  await expectSamePlaceInAnyOrder(page, CLASSIC);
+});
+
+test("the menu turned back as it is about to arrive comes to rest where it has to be", async ({ page, request }) => {
+  test.setTimeout(60_000 + 1_500 * Number(process.env.E2E_TWICE ?? 12));
+  await setFrame(request, false);
+  await signIn(page, { lang: "it" });
+  await width(page);
+  await expectPlaceAfterTurningBack(page, CLASSIC);
+});
+
+test("the menu stays where it is while its edge is pulled beside a long text, also with the keys", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page, { lang: "it" });
+  await width(page);
+  await expectStaysWhilePulled(page, CLASSIC);
+});
+
+test("folded and opened beside a page that has moved, the menu keeps its foot where it is, and the account's card whole", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await setFrame(request, false);
+  await withPerson(page);
+  await signIn(page, { lang: "it" });
+  await width(page);
+  await expectFootStays(page, CLASSIC);
+});
+
+test("with a browser that is busy as the menu folds or opens, the account's card still goes straight to its place", async ({ page, request }) => {
+  await setFrame(request, false);
+  await withLongNames(page);
+  await signIn(page, { lang: "it" });
+  await width(page);
+  await expectStraightWhenBusy(page, CLASSIC);
+});
+
+test("while the menu folds or opens the person goes on: the wheel moves it with the page, an entry the keyboard comes to is in sight", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page, { lang: "it" });
+  await width(page);
+  await expectPersonGoesFirst(page, CLASSIC);
+});
+
+test("whatever is done with the menu and the page, however quickly, the menu comes to rest where it has to be", async ({ page, request }) => {
+  test.setTimeout(60_000 + 4_000 * Number(process.env.E2E_ROUNDS ?? 10));
+  await page.setViewportSize({ width: 1280, height: 768 });
+  await setFrame(request, false);
+  await signIn(page, { lang: "it" });
+  await width(page);
+  await expectPlaceWhateverIsDone(page, CLASSIC);
+});
+
+test("after a pull with the pointer the next key is not the edge's", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page);
+  await width(page);
+  await expectNoFocusOnEdge(page, CLASSIC);
 });
 
 test("Escape gives a pull up, and the console drawn again under a held edge lets go of it", async ({ page, request }) => {
@@ -523,6 +750,47 @@ test("Escape gives a pull up, and the console drawn again under a held edge lets
   expect(await kept(page)).toEqual({ rail: true });
 });
 
+test("the button's hint goes with the press, and no other shows while the menu folds under a pointer that rests", async ({ page, request }) => {
+  await setFrame(request, false);
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page, { lang: "it" });
+  const tip = page.locator(".tip:popover-open");
+  for (const hint of ["Riduci il menu", "Espandi il menu"]) {
+    await page.mouse.move(700, 20);
+    await button(page).hover();
+    await expect(tip).toHaveText(hint);
+    await page.evaluate(() => {
+      const seen = (window.hints = new Set());
+      addEventListener("click", () => requestAnimationFrame(function look() {
+        const now = document.querySelector(".tip:popover-open");
+        if (now) seen.add(now.textContent);
+        if (window.hints === seen) requestAnimationFrame(look);
+      }), { once: true });
+    });
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForTimeout(900);
+    expect(await page.evaluate(() => { const seen = [...window.hints]; window.hints = null; return seen; }), `after «${hint}»`).toEqual([]);
+  }
+  // The pointer moves: what is under it says its name, also when it was there before.
+  await button(page).click();
+  await width(page);
+  const help = await page.locator(CLASSIC.help).boundingBox();
+  await page.mouse.move(help.x + help.width / 2, help.y + help.height / 2);
+  await expect(tip).toHaveText("Aiuto");
+  // The keyboard's press too: the button says something else now, and stands elsewhere.
+  await page.mouse.move(700, 20);
+  for (const hint of ["Espandi il menu", "Riduci il menu"]) {
+    await page.locator(CLASSIC.help).focus();
+    await page.keyboard.press("Tab");
+    await expect(tip).toHaveText(hint);
+    await page.keyboard.press("Enter");
+    await width(page);
+    await expect(button(page), `after «${hint}»`).toBeFocused();
+    await expect(tip, `after «${hint}»`).toHaveCount(0);
+  }
+});
+
 test("two tabs: each keeps only what the person changes in it", async ({ page, request }) => {
   await setFrame(request, false);
   await signIn(page);
@@ -536,6 +804,13 @@ test("two tabs: each keeps only what the person changes in it", async ({ page, r
   expect(await kept(page)).toEqual({ width: USUAL + 10, rail: true });
   await button(other).click();
   expect(await kept(page)).toEqual({ width: USUAL + 10 });
+});
+
+test("as the button folds the menu its words fade", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page, { lang: "it" });
+  await width(page);
+  await expectWordsFade(page, CLASSIC);
 });
 
 test("folding takes about 180 ms, and none for a person who asked for less motion", async ({ page, request }) => {
@@ -639,6 +914,32 @@ test.describe("with a finger", () => {
     await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
     expect(await width(page)).toBe(280);
     expect(await kept(page)).toEqual({ width: 280 });
+  });
+
+  test("two taps on the button fold the menu, or open it, and press nothing else; the next tap works at once on any entry", async ({ page, request }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1024, height: 1366 });
+    await setFrame(request, false);
+    await signIn(page, { lang: "it" });
+    await width(page);
+    await expectOnePressOfTwo(page, CLASSIC, { touch: true });
+    await expectNextPressWorks(page, CLASSIC, ENTRIES, { touch: true });
+  });
+
+  test("the menu stays where it is while its edge is pulled beside a long text", async ({ page, request }) => {
+    await setFrame(request, false);
+    await signIn(page, { lang: "it" });
+    await width(page);
+    await expectStaysWhilePulled(page, CLASSIC, { touch: true });
+  });
+
+  test("whatever is done with taps, however quickly, the menu comes to rest where it has to be", async ({ page, request }) => {
+    test.setTimeout(60_000 + 4_000 * Number(process.env.E2E_ROUNDS ?? 10));
+    await page.setViewportSize({ width: 1280, height: 768 });
+    await setFrame(request, false);
+    await signIn(page, { lang: "it" });
+    await width(page);
+    await expectPlaceWhateverIsDone(page, CLASSIC, { touch: true });
   });
 
   test("everything in the menu is big enough, and the edge lies over no control, of the menu or of a page", async ({ page, request }) => {

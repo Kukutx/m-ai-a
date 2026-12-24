@@ -115,6 +115,26 @@ describe("tabProbe (1.0.50)", () => {
     expect(Date.now() - start).toBeLessThan(PROBE_MS);
   });
 
+  it("a question taken in another tab: heard for the conversation on screen here, and by nothing else (1.0.59)", async () => {
+    const added = vi.fn();
+    const asked = vi.fn();
+    let shown: string | null = "conv_1";
+    probe("m-ai-a:wgt_1:tabs", () => shown, asked, added);
+    const other = probe("m-ai-a:wgt_1:tabs", () => null);
+    other.adds("conv_2");
+    other.adds(null);
+    await wait(50);
+    expect(added).not.toHaveBeenCalled();
+    other.adds("conv_1");
+    await vi.waitFor(() => expect(added).toHaveBeenCalledOnce());
+    shown = null;
+    other.adds("conv_1");
+    other.adds(null);
+    await wait(50);
+    expect(added).toHaveBeenCalledOnce();
+    expect(asked).not.toHaveBeenCalled();
+  });
+
   it("closed: it no longer answers", async () => {
     const asker = probe("m-ai-a:wgt_1:tabs", () => null);
     probe("m-ai-a:wgt_1:tabs", () => "conv_1").close();

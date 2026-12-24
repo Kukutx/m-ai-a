@@ -162,7 +162,7 @@ describe("the code step", () => {
 });
 
 describe("too many wrong codes from this address", () => {
-  it.each([["540", "Wait 9 minutes"], ["61", "Wait 2 minutes"], [null, "Wait 1 minutes"]])("says how long to wait (Retry-After %s)", async (seconds, words) => {
+  it.each([["540", "Wait 9 minutes"], ["61", "Wait 2 minutes"], ["60", "Wait one minute and"], ["1", "Wait one minute and"], [null, "Wait one minute and"]])("says how long to wait (Retry-After %s)", async (seconds, words) => {
     server({
       "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp"] }),
       "/auth/second-factor": () => new Response(JSON.stringify({ error: { code: "rate_limited", message: "x", details: { reason: "held" } } }), { status: 429, headers: seconds ? { "retry-after": seconds } : {} }),
@@ -596,6 +596,17 @@ describe("an answer that comes late", () => {
     expect(endedSessions()).toEqual([SESSION.id]);
   });
 
+  it("the page that says how many recovery codes are left says why it cannot go on, and goes on when pressed again", async () => {
+    let up = false;
+    await toCodeStep({ "/auth/second-factor": () => json({ next: "done", session: SESSION, recoveryCodesLeft: 3 }), "/v1/admin/me": () => (up ? refused(401, "session_ended") : json({}, 500)) });
+    await press("Continue");
+    expect((await screen.findByRole("alert")).textContent).not.toBe("");
+    expect(endedSessions()).toEqual([]);
+    up = true;
+    await press("Continue");
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+  });
+
   it("over the page that says how many recovery codes are left, a session that is over leads back to the sign-in", async () => {
     await toCodeStep({ "/auth/second-factor": () => json({ next: "done", session: SESSION, recoveryCodesLeft: 3 }), "/v1/admin/me": () => refused(401, "session_ended") });
     await press("Continue");
@@ -645,6 +656,16 @@ describe("the first step", () => {
     await waitFor(() => expect(document.activeElement).toBe(key));
     expect(calls.filter((c) => c.path === "/auth/password")).toEqual([]);
     expect(calls.find((c) => c.path === "/auth/console-session/key")?.body).toEqual({ key: "ga_admin_wrong" });
+  });
+
+  it("does not call an admin key wrong when a page with 401 came in the place of the server's answer", async () => {
+    server({ "/auth/console-session/key": () => new Response("<h1>Not here</h1>", { status: 401 }) });
+    signIn();
+    const key = await screen.findByLabelText("Admin key");
+    key.closest("details")!.open = true;
+    fireEvent.change(key, { target: { value: "ga_admin_right" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with key" }));
+    expect((await screen.findByRole("alert")).textContent).not.toMatch(/wrong or has been revoked/);
   });
 
   it("offers the organizations one password opens, to choose by name", async () => {
