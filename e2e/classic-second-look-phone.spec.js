@@ -140,7 +140,8 @@ test("the actions beside an answer have a finger's 44 px in Chinese too, whose w
 });
 
 test("an assistant's save is said without a word or a number alone on its last line", async ({ page, request }) => {
-  await page.setViewportSize({ width: 390, height: 800 });
+  // Narrow enough for two lines at any time of the day: at 390 px «13:11», whose ones stand closer, leaves one.
+  await page.setViewportSize({ width: 360, height: 800 });
   await larger(page);
   const r = await request.post("/v1/admin/assistants", { headers: auth(), data: { name: `Desk ${Date.now()}` } });
   expect(r.ok(), await r.text()).toBe(true);
