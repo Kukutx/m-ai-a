@@ -218,6 +218,51 @@ describe.skipIf(!DB)("requests of people who may no longer answer (postgres)", (
     expect((await updates(v.conv)).at(-1)).not.toHaveProperty("handoffTransfer");
   });
 
+  /** The bus of a round, with `act` done just before the return of `conv` is told. */
+  const justBefore = (conv: string, act: () => Promise<unknown>) => {
+    let done = 0;
+    const appendConversation = async (...args: Parameters<typeof s.bus.appendConversation>) => {
+      if (args[0] === conv && !done++) await act();
+      return s.bus.appendConversation(...args);
+    };
+    return { appendConversation: appendConversation as typeof s.bus.appendConversation, times: () => done };
+  };
+
+  it("one a colleague takes as its return is about to be told is not told as waiting, also where nobody wrote for days", async () => {
+    const colleague = await person("Carla");
+    for (const quiet of [false, true]) {
+      const who = await person("Lea");
+      const v = await inCharge(who);
+      if (quiet) {
+        await sql`UPDATE messages SET created_at = now() - interval '80 hours' WHERE conversation_id = ${v.conv}`;
+        await sql`UPDATE conversations SET handoff_at = now() - interval '90 hours', handoff_asked_at = now() - interval '90 hours', assigned_at = now() - interval '85 hours' WHERE id = ${v.conv}`;
+      }
+      await sql`UPDATE console_users SET disabled = true WHERE id = ${who.id}`;
+      const before = (await updates(v.conv)).length;
+      const bus = justBefore(v.conv, () => admin("POST", `/conversations/${v.conv}/assign`, {}, 200, colleague.token));
+      expect(await returnLeftRequests({ sql, bus, log }), String(quiet)).toBe(1);
+      expect(bus.times(), String(quiet)).toBe(1);
+      expect(await row(v.conv), String(quiet)).toMatchObject({ mode: "human", assignee_id: colleague.id });
+      expect((await updates(v.conv)).slice(before).map((c) => c.mode), String(quiet)).toEqual(["human"]);
+    }
+  });
+
+  it("nor once it was moved, also by a server of the version before, which counts no change of a request that waits", async () => {
+    const who = await person("Lea");
+    const v = await inCharge(who);
+    const team = await admin("POST", "/teams", { name: "Tributi", description: "", hours: null, contacts: null, memberIds: [] }, 201);
+    try {
+      await sql`UPDATE console_users SET disabled = true WHERE id = ${who.id}`;
+      const before = (await updates(v.conv)).length;
+      const bus = justBefore(v.conv, () => sql`UPDATE conversations SET team_id = ${team.id}, handoff_transferred_at = now(), handoff_notified_at = now(), updated_at = now() WHERE id = ${v.conv}`);
+      expect(await returnLeftRequests({ sql, bus, log })).toBe(1);
+      expect(bus.times()).toBe(1);
+      expect((await updates(v.conv)).slice(before)).toEqual([]);
+    } finally {
+      await admin("DELETE", `/teams/${team.id}`, undefined, 204);
+    }
+  });
+
   it("a colleague taking it over at that moment keeps it; two servers return it once; a suspended organization's waits", async () => {
     const [who, colleague] = [await person("Lea"), await person("Carla")];
     const v = await inCharge(who);
