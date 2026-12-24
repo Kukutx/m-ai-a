@@ -9,7 +9,7 @@
  * for, so the gap goes to «Answered» and the rating says when it was corrected, to everyone who reads the page.
  */
 import * as React from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { AnswerWritten, Insights, VerifiedAnswerInput } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -26,6 +26,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { ChevronRight } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
+import { useLastShown, useSees } from "../../live/keep";
 import { DEFAULT_PERIOD, PERIODS, cleanSearch, type PageSearch, type Period } from "../../period";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
@@ -61,10 +62,11 @@ export function InsightsPage() {
   const sources = useSources();
   const sourceFilters = useSourceFilters(sources, filters.site, filters.assistant, (change) => go(change));
   // Another period or site keeps the figures shown until its own arrive, so the page does not jump.
+  const lastShown = useLastShown();
   const insights = useQuery({
     queryKey: key("insights", days, filters),
     queryFn: ({ signal }) => api<Insights>(`/v1/admin/insights?${insightsQuery(days, filters)}`, { signal }),
-    placeholderData: keepPreviousData,
+    placeholderData: lastShown,
   });
   const go = (change: PageSearch) =>
     void navigate({ to: "/$pageId", params: { pageId: "insights" }, search: (prev: PageSearch) => cleanSearch({ ...prev, days, ...change }) });
@@ -453,6 +455,13 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
   const { t, lang } = useI18n();
   const { can } = useSession();
   const [open, setOpen] = React.useState<Open>(null);
+  // A question read for other sites of the person's is not theirs to see any more: its dialog goes with the lists.
+  const sees = useSees();
+  const [seen, setSeen] = React.useState(sees);
+  if (seen !== sees) {
+    setSeen(sees);
+    setOpen(null);
+  }
   // What was done in this visit, by row and action, in words (with the verified answer saved): each row says so, so
   // nobody does it twice.
   const [done, setDone] = React.useState<ReadonlyMap<string, { words: string; written?: AnswerWritten }>>(new Map());

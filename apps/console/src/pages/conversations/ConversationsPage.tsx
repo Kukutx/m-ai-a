@@ -6,7 +6,7 @@
  * answer as a verified answer (VerifyAnswerDialog, design §9.2), with exactly the classic console's rules (correction).
  */
 import * as React from "react";
-import { keepPreviousData, useInfiniteQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { AdminConversation } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -27,7 +27,7 @@ import { cn } from "@m-ai-a/ui/lib/utils";
 import { ArrowUp, Download, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
 import { intoView } from "../../inView";
-import { standingOf } from "../../live/keep";
+import { standingOf, useLastShown } from "../../live/keep";
 import { cleanSearch, type PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
 import { useHeld } from "../../session/held";
@@ -84,12 +84,13 @@ export function ConversationsPage() {
   React.useEffect(() => setDeleted(false), [filters.site, filters.assistant, filters.q, days]);
 
   // Other filters keep the list shown until their own arrive, so the page does not jump while the person types.
+  const lastShown = useLastShown();
   const list = useInfiniteQuery({
     queryKey: key("conversations", filters),
     queryFn: ({ pageParam, signal }) => api<ConversationPage>(`/v1/admin/conversations?${listQuery(filters, pageParam)}`, { signal }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
-    placeholderData: keepPreviousData,
+    placeholderData: lastShown,
   });
 
   // What comes in, changes and goes shows by itself, and the list stays as the person left it.

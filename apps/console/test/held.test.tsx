@@ -133,6 +133,20 @@ it("Overview: the figures and the model types stay while the health report is as
   expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
 });
 
+it("Overview: the health report stays when it is read again and refused", async () => {
+  const { client } = open(<OverviewPage />, "overview");
+  await screen.findByRole("heading", { name: "Health and forecast" });
+  await waitFor(() => expect(client.getQueryState(["t1", "u1", "capacity", 7])).toMatchObject({ status: "success", fetchStatus: "idle" }));
+  const said = () => screen.getByRole("heading", { name: "Health and forecast" }).closest("section")!.textContent;
+  const before = said();
+  server.capacity = down;
+  // As when the network is back before the server.
+  await act(() => client.refetchQueries({ queryKey: ["t1", "u1", "capacity"] }));
+  expect(client.getQueryState(["t1", "u1", "capacity", 7])).toMatchObject({ status: "error" });
+  expect(screen.queryByText("The health report could not be loaded.")).toBeNull();
+  expect(said()).toBe(before);
+});
+
 it("Overview: the health report and the model types stay while the figures are asked again", async () => {
   server.overview = down;
   open(<OverviewPage />, "overview");

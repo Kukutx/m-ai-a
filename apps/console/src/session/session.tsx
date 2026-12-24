@@ -30,6 +30,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ConsoleSessionInfo, ConsoleSessionProbe, Me } from "@m-ai-a/protocol";
 import { abortDownloads, api, ApiError, endLeft, endThis, isSupportId, leaveSession, runOn, saidByServer, sessionId, wasLeft, watchSession, whoIs } from "./api";
 import { openInbox } from "../live/inbox";
+import { ANSWER_MS } from "../live/pace";
 import { seesOf } from "./sees";
 import { typedHere, watchDialogs } from "./typed";
 
@@ -208,7 +209,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
   /**
    * Between two people: stop what is running for the last one (files too) and forget every answer they got.
    * Every way to change person or organisation in place (someone else signed in in another tab, say) calls this first: a
-   * page that keeps its previous answer while the next loads (`keepPreviousData`, UsagePage) would otherwise show the
+   * page that keeps its previous answer while the next loads (`useLastShown`, UsagePage) would otherwise show the
    * last one's figures until the next one's arrive.
    */
   const forget = React.useCallback(async () => {
@@ -557,7 +558,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
   const live = state.status === "signed-in" && !state.expired && state.me.type !== "support";
   /**
    * What this person may see is something else now, or may be (their sites): who they are is asked, again after a while when
-   * no answer comes. Another role ends their session. The last one asked counts.
+   * it is refused or no answer comes. Another role ends their session. The last one asked counts.
    */
   const recheck = React.useCallback(async () => {
     const ask = ++asks.current.n;
@@ -568,7 +569,9 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     };
     for (let wait = 2_000; person(); wait = Math.min(2 * wait, 30_000)) {
       asks.current.at = Date.now();
-      const me = await whoIs().catch(() => null);
+      let late: ReturnType<typeof setTimeout> | undefined;
+      const me = await Promise.race([whoIs().catch(() => null), new Promise<null>((none) => void (late = setTimeout(none, ANSWER_MS, null)))]);
+      clearTimeout(late);
       const before = person();
       if (!before) return;
       if (me) {

@@ -3,7 +3,8 @@
 // at the list's; both pages choose their period in a select like their other filters; a figure at 0 or without data
 // has no ring; how «Resolved» is counted waits behind its «?»; a suggested article shows its first two points, the rest
 // behind «Show all». A request for a person says how it stands, a reply or a rating that was corrected says when, to
-// everyone who reads it, and an answer is saved with what it is written for. The layout at each width is measured in a
+// everyone who reads it, and an answer is saved with what it is written for. When the person's sites change, a dialog with a
+// visitor's words closes, and a conversation not read again yet says nothing of itself. The layout at each width is measured in a
 // browser: e2e/console-next-filters.spec.js, e2e/console-next-insights.spec.js.
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -18,21 +19,37 @@ import { pageSearch } from "../src/period";
 const api = vi.hoisted(() => vi.fn());
 const download = vi.hoisted(() => vi.fn());
 const can = vi.hoisted(() => vi.fn((_perm: string) => true));
+/** The person's sites, null for every one; who draws by them. */
+const sites = vi.hoisted(() => ({ now: null as string[] | null, drawn: new Set<() => void>() }));
 vi.mock("../src/session/api", async (original) => ({ ...(await original<typeof import("../src/session/api")>()), api, download }));
 vi.mock("../src/session/session", () => ({
-  useSession: () => ({ state: { status: "signed-in", me: { tenantId: "t1", type: "user", id: "u1" } }, can }),
+  useSession: () => {
+    const widgetScope = React.useSyncExternalStore(
+      (f) => (sites.drawn.add(f), () => void sites.drawn.delete(f)),
+      () => sites.now,
+    );
+    return { state: { status: "signed-in", me: { tenantId: "t1", type: "user", id: "u1", permissions: [], widgetScope } }, can };
+  },
   useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["t1", "u1", ...parts],
 }));
 const { ConversationsPage } = await import("../src/pages/conversations/ConversationsPage");
 const { InsightsPage } = await import("../src/pages/insights/InsightsPage");
 
+const otherSites = (now: string[]) =>
+  act(async () => {
+    sites.now = now;
+    for (const draw of sites.drawn) draw();
+  });
+
+/** What the page shown last keeps of its answers. */
+let kept: QueryClient;
 /** `ui` inside the console's router at `path`, in Italian; the router, for the address. */
 function show(ui: React.ReactNode, path: string) {
   const root = createRootRoute({ component: () => <Outlet /> });
   const page = createRoute({ getParentRoute: () => root, path: "$pageId", component: () => <>{ui}</>, validateSearch: pageSearch });
   const router = createRouter({ routeTree: root.addChildren([page]), basepath: "/console", history: createMemoryHistory({ initialEntries: [path] }) });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+  const client = (kept = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }));
   render(
     <I18nProvider initial="it" catalogs={CATALOGS}>
       <QueryClientProvider client={client}>
@@ -91,6 +108,7 @@ let sent: Record<string, unknown>[];
 let answers: Record<string, unknown>[];
 const conversation = (over: Record<string, unknown>) => ({ id: "c1", assistantId: "a1", widgetId: "w1", subjectId: "anon:7f3a", subjectKind: "anonymous", title: "Orari dello sportello?", messageCount: 2, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...over });
 beforeEach(() => {
+  sites.now = null;
   quoted = {};
   listed = [];
   thread = { items: [] };
@@ -265,6 +283,25 @@ describe("Conversations: a corrected reply", () => {
     await waitFor(() => expect(document.activeElement).toBe(said.closest("[data-done]")));
     expect(dialog.queryByRole("button", { name: /^Correggi/ })).toBeNull();
     expect(sent.at(-1)).toMatchObject({ question: "Orari?", answer: "Dalle 9.", fromVisitor: true, origin: { messageId: "m2" } });
+  });
+
+  it("goes when their sites changed and the conversation is not read again yet, with all that was said of it; read again, it is there", async () => {
+    thread = { items: [message("m1", "user", "Orari?"), message("m2", "assistant", "Dalle 9 alle 12.")] };
+    const dialog = await open();
+    await act(async () => void fireEvent.click(dialog.getByRole("button", { name: "Correggi questa risposta: Orari?" })));
+    await screen.findByLabelText("Risposta");
+    // Still what was read: nothing goes before the new answer, or before the wait for it is over (session.tsx).
+    await otherSites(["w2"]);
+    expect(screen.getByLabelText("Risposta")).toBeTruthy();
+    const server = api.getMockImplementation()!;
+    api.mockImplementation((path: unknown, ...rest: unknown[]) => (/\/messages/.test(String(path)) ? new Promise(() => undefined) : server(path, ...rest)));
+    await act(async () => void kept.resetQueries({ queryKey: ["t1", "u1", "conversation", "c1", "messages"] }));
+    expect(screen.queryByLabelText("Risposta")).toBeNull();
+    const window_ = await screen.findByRole("dialog", { name: "Conversazione" });
+    for (const word of ["Orari", "7f3a", "Sito del Comune"]) expect(window_.textContent).not.toContain(word);
+    api.mockImplementation(server);
+    await act(() => kept.refetchQueries({ queryKey: ["t1", "u1", "conversation", "c1", "messages"] }));
+    expect(await screen.findByRole("dialog", { name: "Orari dello sportello?" })).toBeTruthy();
   });
 });
 
@@ -470,6 +507,15 @@ describe("Insights: the lists", () => {
     cleanup();
     await write(true);
     expect(await screen.findByRole("button", { name: "Salvata come risposta verificata: Dove si paga la mensa?" })).toBeTruthy();
+  });
+
+  it("closes when the person's sites change: the visitor's words in it are not theirs to read any more", async () => {
+    quoted = { downvoted: [rated()] };
+    show(<InsightsPage />, "/console/insights");
+    await act(async () => void fireEvent.click(await screen.findByRole("button", { name: "Correggi questa risposta: Orari?" })));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    await otherSites(["w2"]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("ticks the assistant that gave a rated reply, and saves the correction for that reply", async () => {

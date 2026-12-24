@@ -87,6 +87,8 @@ export function Transcript({
   /** A correction being written stays when the conversation is deleted, not when its site is no longer theirs. */
   const sees = useSees();
   const [seen] = React.useState(sees);
+  /** Nothing is said of the conversation: it is gone, or the person's sites changed and nobody has said yet that it is still theirs. */
+  const unsaid = lost || (sees !== seen && !messages.data);
   const corrects = can("knowledge:write");
   const inboxClosed = useClosedPage("inbox");
   /** The reply being corrected, and what was saved for the others in this visit (each says so on its button). */
@@ -101,13 +103,13 @@ export function Transcript({
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent size="reader" className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle dir="auto">{c.title && !lost ? <LongText>{maskedText(t, c.title)}</LongText> : t("Conversation")}</DialogTitle>
+          <DialogTitle dir="auto">{c.title && !unsaid ? <LongText>{maskedText(t, c.title)}</LongText> : t("Conversation")}</DialogTitle>
           <DialogDescription role={lost ? "status" : undefined}>
-            <LongText>{lost ? t("This conversation is no longer here: it was deleted, or its site is not one of yours any more.") : [fromText(sources, c), visitor].filter(Boolean).join(" · ")}</LongText>
-            {wait && !lost ? <span className="block">{`${t("Request for a person")}: ${wait}`}</span> : null}
+            <LongText>{lost ? t("This conversation is no longer here: it was deleted, or its site is not one of yours any more.") : unsaid ? "" : [fromText(sources, c), visitor].filter(Boolean).join(" · ")}</LongText>
+            {wait && !unsaid ? <span className="block">{`${t("Request for a person")}: ${wait}`}</span> : null}
           </DialogDescription>
           {/* An open request is handled in the Inbox: one step there, on this request. */}
-          {tab && !inboxClosed && !lost ? (
+          {tab && !inboxClosed && !unsaid ? (
             <p className="text-sm">
               <PageLink pageId="inbox" query={{ tab, c: c.id }} className="text-primary underline underline-offset-4">
                 {t("Open in the Inbox")}
@@ -144,8 +146,8 @@ export function Transcript({
             })}
           </ol>
         )}
-        {details && !lost ? <AnswerDetails trace={details} onClose={() => setDetails(null)} /> : null}
-        {correcting && (!lost || sees === seen) ? (
+        {details && !unsaid ? <AnswerDetails trace={details} onClose={() => setDetails(null)} /> : null}
+        {correcting && (!unsaid || sees === seen) ? (
           <VerifyAnswerDialog
             question={correcting.question}
             answer={correcting.answer}

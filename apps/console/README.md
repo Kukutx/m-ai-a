@@ -91,10 +91,12 @@ while the server refuses. Conversations, an open conversation and Overview use i
 
 - Whether it is on is said by the data (`standingOf`), never by the query's status: a page left open goes on after a failure
   of any kind, and one that could not be read as it opened is asked again (`useAgain` for a card beside the page's own
-  reading). Only the server's own 401, 403 or 404 ends it.
+  reading, whenever it failed). Only the server's own 401, 403 or 404 ends it.
 - Between the answer and the drawing, the reading waits for `still()`: nothing moves under a press that began meanwhile.
 - When a person's sites change, `session.tsx` (`readAgain`) reads again or drops every query. What a page keeps in its own
-  state besides is the page's to drop: `useSees` changes with it.
+  state besides (a question in an open dialog) is the page's to drop: `useSees` changes with it. A page that goes on showing
+  its last answer while another period or other filters are read uses `useLastShown`, not the library's
+  `keepPreviousData`, which brings back what was dropped.
 - The tabs of a person share one stream (`src/live/inbox.ts`), those of the classic console too: the name of the lock and
   of the channel and what is said on it are the same as in `static/admin/lib/waiting.js`. Change them in both, and so that
   a tab of the version before still understands.

@@ -6,7 +6,7 @@
  * /capacity, /readiness, /mcp-servers, /models (and for getting started /sources, /assistants, /widgets, /usage).
  */
 import * as React from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { CapacityAlert, CapacityReport, McpServer, ModelAliasInfo, Overview, WidgetReadiness } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -20,7 +20,7 @@ import { ArrowDown, ArrowUp, CircleCheck, Minus } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { PageLink, type PageRef, useSupport } from "../../links";
 import { aiming, holdLine } from "../../live/hand";
-import { standingOf, useAgain, useKept, type Standing } from "../../live/keep";
+import { standingOf, useAgain, useKept, useLastShown, type Standing } from "../../live/keep";
 import type { Period } from "../../period";
 import { ReadinessList, useReadinessList } from "../../readiness/ReadinessList";
 import { api, ApiError } from "../../session/api";
@@ -53,14 +53,15 @@ export function OverviewPage() {
   const config = can("config:read");
 
   // Another period keeps the figures shown until its own arrive, so the page does not jump.
+  const lastShown = useLastShown();
   const readOverview = (signal: AbortSignal) => withZone((tz) => api<Overview>(`/v1/admin/overview?days=${days}&tz=${encodeURIComponent(tz)}`, { signal }));
-  const overview = useQuery({ queryKey: key("overview", days), queryFn: ({ signal }) => readOverview(signal), placeholderData: keepPreviousData });
+  const overview = useQuery({ queryKey: key("overview", days), queryFn: ({ signal }) => readOverview(signal), placeholderData: lastShown });
   useKeptFigures({ on: overview.isFetching ? null : standingOf(overview), days, askedAt: overview.data ? overview.dataUpdatedAt : overview.errorUpdatedAt, read: readOverview, data: overview.data });
   const readCapacity = ({ signal }: { signal: AbortSignal }) => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`, { signal }));
   const capacity = useQuery({
     queryKey: key("capacity", days),
     queryFn: readCapacity,
-    placeholderData: keepPreviousData,
+    placeholderData: lastShown,
     // An older server has no health report (404): the page works without it.
     retry: (n, err) => !(err instanceof ApiError && err.status === 404) && n < 2,
   });
@@ -87,7 +88,7 @@ export function OverviewPage() {
         <Section title={t("Health and forecast")} description={t("Last {0} days", days)}>
           <Skeleton className="h-6 w-full max-w-prose" />
         </Section>
-      ) : capacity.isError ? (
+      ) : !capacity.data ? (
         capacity.error instanceof ApiError && capacity.error.status === 404 ? null : (
           <Section title={t("Health and forecast")}>
             <ErrorNotice title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />

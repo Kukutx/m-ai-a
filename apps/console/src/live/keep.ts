@@ -56,6 +56,16 @@ export function useSees(): string | null {
 }
 
 /**
+ * For `placeholderData`: while another period or other filters are read, a page goes on showing its last answer, as long as
+ * that is still kept. One dropped when their sites changed (session.tsx, `readAgain`) does not come back, though the page
+ * had it last. A new function at each drawing, on purpose: what the same one gave before is not asked of it again.
+ */
+export function useLastShown(): <T>(was: T | undefined, of: { queryHash: string } | undefined) => T | undefined {
+  const cache = useQueryClient().getQueryCache();
+  return (was, of) => (of && cache.get(of.queryHash) === of ? was : undefined);
+}
+
+/**
  * Where a page's reading stands: "there" once it has its answer, whatever failed since (a page more, a reading after the
  * network came back); "failed" when it was refused as the page opened, and is asked again by itself; null otherwise.
  */
@@ -228,14 +238,15 @@ export function useKept(on: Standing, of: string, kept: Kept, from?: number): vo
 }
 
 /**
- * A reading beside the page's own (a card of its own) that failed as the page opened is asked again by itself until it is
- * there. What says that it could not be read stays meanwhile, and gives way to the answer. `parts`: its key's (useQueryKey).
+ * A reading beside the page's own (a card of its own) that failed, as the page opened or later, is asked again by itself
+ * until it is there. What it showed, or what says that it could not be read, stays meanwhile and gives way to the answer.
+ * `parts`: its key's (useQueryKey).
  */
 export function useAgain<T>(q: UseQueryResult<T>, parts: readonly unknown[], ask: (context: { signal: AbortSignal }) => Promise<T>): void {
   const client = useQueryClient();
   const key = useQueryKey();
   useKept(
-    standingOf(q) === "failed" ? "failed" : null,
+    q.isError && !q.isFetching && !refusedForGood(q.error) ? "failed" : null,
     JSON.stringify(parts),
     {
       read: async (_why, signal, still) => {

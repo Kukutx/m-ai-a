@@ -4,7 +4,7 @@
  * overview ("Usage and performance", "Health and forecast"), from GET /usage, /capacity and /usage/export.
  */
 import * as React from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { USAGE_EXPORT_MAX_DAYS, type CapacityBudget, type CapacityDeployment, type CapacityReport, type ModelKind, type UsageBucket, type UsageGroup, type UsageSummary } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -21,6 +21,7 @@ import { Download } from "lucide-react";
 import { compact, csvSemicolon, dayInZone, formats, type Formats } from "../../format";
 import { DEFAULT_PERIOD, type Period } from "../../period";
 import { useSupport } from "../../links";
+import { useLastShown } from "../../live/keep";
 import { api, download } from "../../session/api";
 import { coming, useHeld, useOnce } from "../../session/held";
 import { useQueryKey } from "../../session/session";
@@ -52,15 +53,16 @@ export function UsagePage() {
   const navigate = useNavigate();
   const key = useQueryKey();
   // Another period keeps the figures shown until its own arrive, so the page does not jump.
+  const lastShown = useLastShown();
   const usage = useQuery({
     queryKey: key("usage", days),
     queryFn: ({ signal }) => api<UsageSummary>(`/v1/admin/usage?days=${days}`, { signal }),
-    placeholderData: keepPreviousData,
+    placeholderData: lastShown,
   });
   const capacity = useQuery({
     queryKey: key("capacity", days),
     queryFn: ({ signal }) => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
-    placeholderData: keepPreviousData,
+    placeholderData: lastShown,
   });
   const updating = usage.isPlaceholderData || capacity.isPlaceholderData;
   // The cost, the last of the figures, is in the health report; and what follows the figures is drawn with them or after
