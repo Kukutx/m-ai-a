@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppHandle, MAiAApi, MountContext } from "../src/shared.js";
 import { STRINGS } from "../src/i18n/index.js";
@@ -8,6 +10,10 @@ import { withoutOldTokens } from "./old-tokens.js";
 const g = globalThis as unknown as Record<string, unknown>;
 g.__VERSION__ = "test";
 g.__APP_FILE__ = "assistant.test.js";
+
+/** What a front gives for a server that does not answer (deploy/unavailable), whole: the page, and the JSON for a program. */
+const FRONT = ["html", "json"].map((type) => [type, readFileSync(join(import.meta.dirname, `../../../deploy/unavailable/unavailable.${type}`), "utf8")] as const);
+const FRONT_SAYS = [404, 502, 503, 504, 508].flatMap((status) => FRONT.map(([type, body]) => [status, type, body] as const));
 
 let config: Record<string, unknown>;
 const fetchMock = vi.fn(async (url: string) => languageFile(new URL(url).pathname) ?? ({ ok: true, status: 200, json: async () => config } as unknown as Response));
@@ -697,6 +703,17 @@ describe("loader, a page opened while the server does not answer (1.0.59)", () =
     await waited();
     expect(button().hidden).toBe(false);
     expect(waits.map((w) => w.ms)).toEqual([5e3, 1e4, 2e4]);
+    expect(events).toEqual(["config_failed", "ready"]);
+  });
+
+  it.each(FRONT_SAYS)("a front's %s in %s shows nothing on the page: the button comes at the next question", async (status, type, body) => {
+    fetchMock.mockImplementationOnce(async () => new Response(body, { status, headers: { "content-type": type === "json" ? "application/json" : "text/html" } }) as never);
+    const events = said();
+    await load({ "data-widget-id": "wgt_1" });
+    expect(document.querySelector("[data-m-ai-a]")).not.toBeNull();
+    expect([button().hidden, waits.map((w) => w.ms)]).toEqual([true, [5e3]]);
+    await waited();
+    expect(button().hidden).toBe(false);
     expect(events).toEqual(["config_failed", "ready"]);
   });
 
