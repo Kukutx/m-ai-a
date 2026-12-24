@@ -193,7 +193,7 @@ function Budgets({ budgets, f }: { budgets: CapacityBudget[]; f: Formats }) {
       title={t("Daily token budget by widget")}
       description={limited.length ? t("The count starts again every day at {0}.", f.clock(limited[0]!.resetsAt)) : t("No daily limit.")}
     >
-      {limited.length ? <DataTable label={t("Daily token budget by widget")} rows={limited} rowKey={(b) => b.widgetId} columns={columns} fill /> : null}
+      {limited.length ? <DataTable label={t("Daily token budget by widget")} rows={limited} rowKey={(b) => b.widgetId} columns={columns} /> : null}
     </Section>
   );
 }
@@ -246,7 +246,7 @@ function WhoAnswered({ report, days, f }: { report: CapacityReport; days: Period
       }
     >
       {report.deployments.length ? (
-        <DataTable label={t("Who answered")} rows={report.deployments} rowKey={(d) => d.id} columns={columns} fill />
+        <DataTable label={t("Who answered")} rows={report.deployments} rowKey={(d) => d.id} columns={columns} />
       ) : (
         <p className="text-sm text-muted-foreground">{t("No answers in these {0} days.", days)}</p>
       )}

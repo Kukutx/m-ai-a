@@ -304,7 +304,7 @@ function SitesTab({ customer: c }: { customer: Customer }) {
   ];
   return (
     <Section title={t("Sites")} description={t("Each site's readiness check, as the customer's own Overview shows it, and its tokens today against its daily budget.")}>
-      <DataTable label={t("Sites")} rows={sites} rowKey={(s) => s.id} columns={columns} fill />
+      <DataTable label={t("Sites")} rows={sites} rowKey={(s) => s.id} columns={columns} />
     </Section>
   );
 }

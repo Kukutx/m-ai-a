@@ -323,10 +323,9 @@ fill a hole.
 
 **One left edge, one width.** The words of a notice, of a list of facts, of a table's first column and of a small card
 start at the same distance from their frame (`px-4`, `sm:px-4.5`), and a table is as wide as the other parts of its page
-(`DataTable`'s `fill`), unless its values would then stand more than 27rem from the name of their row (a few short columns
-on a very wide screen). The values that stand under a table's row start where a column of the table does, when one is
-near. A button that starts a line has an edge or a ground: a `ghost` one looks further in than the words above it. A
-window that asks nothing keeps no room for fields.
+at every width (`DataTable`); only one in a narrow card can be as wide as its content (`snug`). The values that stand under
+a table's row start where a column of the table does, when one is near. A button that starts a line has an edge or a
+ground: a `ghost` one looks further in than the words above it. A window that asks nothing keeps no room for fields.
 
 **An explanation has room for its words.** The «?» of a field opens it under the field, over the field's whole width; the
 «?» of a figure in a tile opens it over the page (`popover.tsx`), so the tile, its row and what follows stay where they

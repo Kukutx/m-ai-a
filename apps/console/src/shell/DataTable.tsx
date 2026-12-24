@@ -14,11 +14,9 @@
  *
  * The first column names the row. A short column (a figure, a date, a badge, the menu) is as wide as its heading or its
  * widest value, each on one line; a column of several parts (`stack`) shares the room with the name, as Linear's,
- * GitHub's and Polaris' tables and the classic console's `fit` tables. A table is as wide as its content, with the page's
- * room after it, so a short name stays near its values on a wide screen: the name and the `stack` columns wrap from
- * 24rem. On a page whose other parts are as wide as it, the table is too (`fill`, every page of the console): the room its
- * content leaves goes after each of its columns alike, but no more than FAR: on a very wide screen a table of a few short
- * columns ends earlier, so its values stay near the name they belong to.
+ * GitHub's and Polaris' tables and the classic console's `fit` tables. A table is as wide as its place, as the other parts
+ * of its page: the room its content leaves goes after each of its columns alike. One in a narrow card can be as wide as its
+ * content (`snug`): its name and `stack` columns then wrap from 24rem.
  */
 import * as React from "react";
 import { ChevronDown } from "lucide-react";
@@ -70,8 +68,6 @@ const PLACE = 14;
 const APART = 1.25;
 /** How much narrower than that a place may be, or the one after it, to stand under a column rather than just beside it. */
 const GIVES = 2;
-/** The most room after a column of a `fill` table, in rem: the eye still goes from a name to its value along the row. */
-const FAR = 27;
 /** Where the table's columns start (px, from the first one's words), where the row's content ends, and a rem. */
 interface Starts {
   at: number[];
@@ -109,13 +105,6 @@ function startsOf(table: HTMLTableElement): Starts {
   return { at: heads.map((x) => px(x - first)), end: px(box.right - first - (first - box.left)), rem: parseFloat(getComputedStyle(document.documentElement).fontSize) || 16 };
 }
 
-/** The room a `fill` table's content leaves, shared among the columns that have another after them. */
-export function share(left: number, columns: number) {
-  const most = FAR * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
-  const each = Math.max(0, Math.floor(left / Math.max(1, columns)));
-  return { px: Math.min(each, most), all: each <= most };
-}
-
 /** The widest name, up to 14rem, and what each part (the names' first) needs so that no word of it breaks. */
 interface Least {
   name: number;
@@ -124,10 +113,10 @@ interface Least {
 
 /**
  * How many columns do not fit beside the name, how wide the name is at least (once the table does not fit as it comes),
- * in a `fill` table the room to add after each column (px), and where the columns start, measured again when the box, the
- * rows, the columns or the fonts loaded change.
+ * the room to add after each column (px; none in a `snug` table), and where the columns start, measured again when the
+ * box, the rows, the columns or the fonts loaded change.
  */
-function useRoom(rows: readonly unknown[], keys: string, columns: number, most: number, fill: boolean) {
+function useRoom(rows: readonly unknown[], keys: string, columns: number, most: number, snug: boolean) {
   const box = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = React.useState(0);
   const [fonts, setFonts] = React.useState(0);
@@ -136,20 +125,22 @@ function useRoom(rows: readonly unknown[], keys: string, columns: number, most: 
   const [least, setLeast] = React.useState<Least | null>(null);
   // Whether the least widths hold: only once the table, drawn as it comes, breaks a word or passes its box. Then names wrap
   // at a few words, not at every one, before a column leaves the table.
-  const [tight, setTight] = React.useState(fill);
-  // null: not measured yet, the table is drawn as wide as its content. `all`: with it the table is as wide as its place.
-  const [spare, setSpare] = React.useState<{ px: number; all: boolean } | null>(null);
+  const [tight, setTight] = React.useState(!snug);
+  // null: not measured yet, the table is drawn as wide as its content.
+  const [spare, setSpare] = React.useState<number | null>(null);
   const [starts, setStarts] = React.useState<Starts | null>(null);
   const [measured, setMeasured] = React.useState({ width, fonts, rows, keys, columns });
   if (measured.width !== width || measured.fonts !== fonts || measured.rows !== rows || measured.columns !== columns) {
     setMeasured({ width, fonts, rows, keys, columns });
     setLeast(null);
     setSpare(null);
+    // Where the columns stood before would widen what is under the rows while it is measured.
+    setStarts(null);
     // The same rows read again (a sync under way): the columns under them stay there, so what is open or has the focus in
     // one is not drawn anew.
     if (measured.width !== width || measured.fonts !== fonts || measured.keys !== keys || measured.columns !== columns) {
       setUnder(0);
-      setTight(fill);
+      setTight(!snug);
     }
   }
   // The box is as wide as its place on the page whatever it holds (container-type: inline-size), so what is decided here
@@ -187,7 +178,7 @@ function useRoom(rows: readonly unknown[], keys: string, columns: number, most: 
       const widths = Array.from(table.querySelector("tbody tr")?.querySelectorAll<HTMLElement>(PARTS) ?? [], (el) => el.offsetWidth);
       if (past || widths.some((width, i) => width + 1 < (least.words[i] ?? 0))) setTight(true);
     } else if (under < most && past) setUnder(under + 1);
-    else if (fill && spare === null) setSpare(share(frame.clientWidth - table.offsetWidth, columns - under - 1));
+    else if (!snug && spare === null) setSpare(Math.max(0, Math.floor((frame.clientWidth - table.offsetWidth) / Math.max(1, columns - under - 1))));
     else if (under) {
       const seen = startsOf(table);
       if (JSON.stringify(seen) !== JSON.stringify(starts)) setStarts(seen);
@@ -201,42 +192,41 @@ export function DataTable<T>({
   rows,
   rowKey,
   columns,
-  fill = false,
+  snug = false,
 }: {
   label: string;
   rows: readonly T[];
   rowKey: (row: T) => string;
   columns: readonly Column<T>[];
-  /** The table takes the whole width of its place, as the page's other parts, instead of its content's. */
-  fill?: boolean;
+  /** The table is as wide as its content, not as its place: for one in a narrow card. */
+  snug?: boolean;
 }) {
   const [first, ...rest] = columns;
   const corner = rest.filter((c) => c.corner);
   const facts = rest.filter((c) => !c.corner);
   // The first to leave the table: what is not worth a glance, then the wide ones, each from the last.
   const leaving = [...facts].reverse().sort((a, b) => Number(Boolean(a.glance || a.wide)) - Number(Boolean(b.glance || b.wide)) || Number(Boolean(b.stack)) - Number(Boolean(a.stack)));
-  const { box, under, measured, name, spare, starts } = useRoom(rows, rows.map(rowKey).join("\n"), columns.length, leaving.length, fill);
+  const { box, under, measured, name, spare, starts } = useRoom(rows, rows.map(rowKey).join("\n"), columns.length, leaving.length, snug);
   if (!first) return null;
   const moved = new Set(leaving.slice(0, under));
   const beside = columns.filter((c) => !moved.has(c));
   const below = placed(facts.filter((c) => moved.has(c)), starts);
   const short = (c: Column<T>) => c !== first && !c.stack;
-  /** In a `fill` table, the room after a column: its share of what the content leaves. */
-  const room = (c: Column<T>) => (spare?.px && c !== beside.at(-1) ? "me-(--spare)" : undefined);
-  const wide = fill && (spare?.all ?? true);
-  const sizes = { ...(name ? { "--name": `${name}px` } : null), ...(spare?.px ? { "--spare": `${spare.px}px` } : null), "--places": below.columns } as React.CSSProperties;
+  /** The room after a column: its share of what the content leaves. */
+  const room = (c: Column<T>) => (spare && c !== beside.at(-1) ? "me-(--spare)" : undefined);
+  const sizes = { ...(name ? { "--name": `${name}px` } : null), ...(spare ? { "--spare": `${spare}px` } : null), "--places": below.columns } as React.CSSProperties;
   /** A cell's content: short ones on one line; the name and `stack` ones wrap at a reading width; where that leaves
    *  a `stack` one less than 10rem, a column leaves the table instead. */
   const content = (c: Column<T>, r: T) => {
     if (short(c)) return <div className={cn("whitespace-nowrap", room(c))}>{c.cell(r)}</div>;
     if (c !== first)
       return (
-        <div data-slot="row-part" className={cn(!measured ? cn(WORDS, "w-max max-w-40") : fill ? "max-w-xl" : "max-w-96", name && "min-w-40", room(c))}>
+        <div data-slot="row-part" className={cn(!measured ? cn(WORDS, "w-max max-w-40") : snug ? "max-w-96" : "max-w-xl", name && "min-w-40", room(c))}>
           {c.cell(r)}
         </div>
       );
     return (
-      <div data-slot="row-name" className={cn(!measured ? cn(WORDS, "w-max max-w-56") : fill ? "max-w-4xl" : "max-w-96", name && "min-w-(--name)", room(c))}>
+      <div data-slot="row-name" className={cn(!measured ? cn(WORDS, "w-max max-w-56") : snug ? "max-w-96" : "max-w-4xl", name && "min-w-(--name)", room(c))}>
         {c.cell(r)}
       </div>
     );
@@ -249,8 +239,8 @@ export function DataTable<T>({
         ))}
       </ul>
       <div className="hidden @lg/rows:block">
-        <div className={cn("rounded-lg border bg-card", !wide && "w-fit max-w-full")}>
-          <Table aria-label={label} style={sizes} className={wide && spare ? undefined : "w-auto"}>
+        <div className={cn("rounded-lg border bg-card", snug && "w-fit max-w-full")}>
+          <Table aria-label={label} style={sizes} className={spare === null ? "w-auto" : undefined}>
             <TableHeader>
               <TableRow>
                 {beside.map((c) => (

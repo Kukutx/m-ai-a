@@ -222,7 +222,7 @@ function Keys({ keys }: { keys: ApiKey[] }) {
   ];
   return (
     <Section title={t("API keys")}>
-      {keys.length ? <DataTable label={t("API keys")} rows={keys} rowKey={(k) => k.id} columns={columns} fill /> : <p className="text-sm text-muted-foreground">{t("No API keys yet.")}</p>}
+      {keys.length ? <DataTable label={t("API keys")} rows={keys} rowKey={(k) => k.id} columns={columns} /> : <p className="text-sm text-muted-foreground">{t("No API keys yet.")}</p>}
     </Section>
   );
 }

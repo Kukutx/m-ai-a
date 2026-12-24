@@ -243,7 +243,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
       cell: (c) => (c.health ? <SignalLines h={c.health} customerId={c.id} /> : "—"),
     },
   ];
-  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} fill />;
+  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} />;
 }
 
 /**

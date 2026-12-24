@@ -174,7 +174,6 @@ function Report({ report: r, days }: { report: TopicReport; days: number }) {
         <div id={list.id} className="w-full [&_td]:align-top">
           <DataTable
             label={t("Topics")}
-            fill
             rows={list.rows}
             rowKey={({ i }) => String(i)}
             columns={[

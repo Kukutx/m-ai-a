@@ -663,7 +663,6 @@ function ModelAliases({ held }: { held: boolean }) {
         <p className="max-w-prose text-sm text-muted-foreground">{t("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.")}</p>
         <DataTable
           label={t("Model types")}
-          fill
           rows={models.data}
           rowKey={(m) => m.alias}
           columns={[

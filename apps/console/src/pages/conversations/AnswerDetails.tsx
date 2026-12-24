@@ -158,7 +158,7 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
         </Part>
         <Part title={t("Tools")}>
           {tr.tools.length ? (
-            <DataTable label={t("Tools")} rows={tr.tools} rowKey={(x) => x.callId} columns={toolColumns} fill />
+            <DataTable label={t("Tools")} rows={tr.tools} rowKey={(x) => x.callId} columns={toolColumns} />
           ) : (
             <p className="text-sm text-muted-foreground">{t("No tools were called.")}</p>
           )}

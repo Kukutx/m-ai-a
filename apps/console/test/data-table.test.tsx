@@ -214,7 +214,7 @@ it("shares the room left in a table of long titles among its columns", () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1000);
   const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
-  const table = (rows: Row[]) => <DataTable label="Rows" rows={rows} rowKey={(r) => r.id} columns={COLUMNS} fill />;
+  const table = (rows: Row[]) => <DataTable label="Rows" rows={rows} rowKey={(r) => r.id} columns={COLUMNS} />;
   const { rerender } = render(table(ROWS));
   const spare = () => {
     const el = screen.getByRole("table", { name: "Rows" });
@@ -228,19 +228,43 @@ it("shares the room left in a table of long titles among its columns", () => {
   expect(spare()).toEqual(["", false, false, false, false, false]);
 });
 
-it("is as wide as its page until its values would stand too far from their names, then ends earlier", () => {
-  const place = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(2_100);
+it("is as wide as its page, also with a few short columns on a very wide screen", () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(3_600);
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
-  const table = (rows: Row[]) => <DataTable label="Rows" rows={rows} rowKey={(r) => r.id} columns={COLUMNS} fill />;
+  draw();
+  const el = screen.getByRole("table", { name: "Rows" });
+  expect([el.style.getPropertyValue("--spare"), el.matches(".w-auto"), el.closest(".rounded-lg")!.matches(".w-fit")]).toEqual(["800px", false, false]);
+});
+
+it("is as wide as its content in a narrow card (`snug`)", () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1_000);
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+  render(<DataTable label="Rows" rows={ROWS} rowKey={(r) => r.id} columns={COLUMNS} snug />);
+  const el = screen.getByRole("table", { name: "Rows" });
+  expect([el.style.getPropertyValue("--spare"), el.matches(".w-auto"), el.closest(".rounded-lg")!.matches(".w-fit")]).toEqual(["", true, true]);
+});
+
+it("forgets where the columns stood when it is measured again, so no more of them leave a narrower table than must", () => {
+  let room = 600;
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => room);
+  // Each column 100 px, and what stands under a row as wide as the places it was given.
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+    const places = this.querySelector("table")?.style.getPropertyValue("--places") ?? "";
+    return Math.max(this.querySelectorAll("th").length * 100, ...[...places.matchAll(/([\d.]+)px/g)].map((m) => Number(m[1])));
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const left = this.dataset.slot === "head-start" ? 100 * [...this.closest("tr")!.children].indexOf(this.closest("th")!) : 0;
+    return new DOMRect(left, 0, this.tagName === "TABLE" ? room : 0, 0);
+  });
+  const columns: Column<Row>[] = [COLUMNS[0]!, ...["One", "Two", "Three", "Four", "Five", "Six", "Seven"].map((head) => ({ head, cell: () => head.toLowerCase() }))];
+  const table = (rows: Row[]) => <DataTable label="Rows" rows={rows} rowKey={(r) => r.id} columns={columns} />;
   const { rerender } = render(table(ROWS));
-  const drawn = () => {
-    const el = screen.getByRole("table", { name: "Rows" });
-    return [el.style.getPropertyValue("--spare"), el.matches(".w-auto"), el.closest(".rounded-lg")!.matches(".w-fit")];
-  };
-  expect(drawn()).toEqual(["425px", false, false]);
-  // 450 px each on a wider screen: 27rem at most.
-  place.mockReturnValue(2_200);
-  rerender(table([...ROWS]));
-  expect(drawn()).toEqual(["432px", true, true]);
+  const el = () => screen.getByRole("table", { name: "Rows" });
+  expect(within(el()).getAllByRole("columnheader")).toHaveLength(6);
+  expect(el().style.getPropertyValue("--places")).toBe("300px minmax(0,1fr)");
+  room = 250;
+  rerender(table([{ ...ROWS[0]!, id: "c" }]));
+  expect(within(el()).getAllByRole("columnheader")).toHaveLength(2);
 });

@@ -424,8 +424,8 @@ for (const [width, height] of [
     await expect(page.getByRole("status").filter({ hasText: "Aggiornamento…" })).toHaveCount(0);
   });
 
+// Where the widgets are a table; narrower, each is a card.
 for (const [width, height] of [
-  [820, 1180],
   [950, 700],
   [1526, 780],
 ])
@@ -436,9 +436,10 @@ for (const [width, height] of [
     await open(page, "/console/widgets", { width, height, text: 1.25 });
     await expect(page.getByText(long.name).filter({ visible: true }).first()).toBeVisible();
     const table = page.getByRole("table");
-    if (!(await table.isVisible())) return expect(page.getByRole("list", { name: "Widget" })).toBeVisible();
+    await expect(table).toBeVisible();
     const column = await table.locator("tr > :nth-child(4)").evaluateAll((all) => all.map((cell) => ({ says: cell.textContent, lines: window.lines(cell) })));
-    expect(column[0].says).toBe("Chi può usarlo");
+    expect(column[0]?.says).toBe("Chi può usarlo");
+    expect(column.filter((c) => c.lines).length, "the heading and a widget at least").toBeGreaterThan(1);
     expect(column.filter((c) => c.lines > 1), JSON.stringify(column)).toEqual([]);
   });
 

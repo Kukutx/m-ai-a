@@ -214,7 +214,6 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
   return (
     <DataTable
       label={t("Knowledge sources")}
-      fill
       rows={sources}
       rowKey={(s) => s.id}
       columns={[
