@@ -29,7 +29,9 @@ export function focusOpener(): HTMLElement | null {
   return at instanceof HTMLElement && at !== document.body ? at : null
 }
 
-const lost = () => !document.activeElement || document.activeElement === document.body
+const nowhere = () => !document.activeElement || document.activeElement === document.body
+/** Also on a window's own box: the window behind takes it there when a button of its own goes while the dialog is busy. */
+const lost = () => nowhere() || document.activeElement!.matches("[role=dialog], [role=alertdialog]")
 
 /** The page's title, which takes the focus when nothing better is left (the console's titles have tabindex -1). */
 function pageTitle() {
@@ -49,7 +51,7 @@ function near(row: Element | null | undefined) {
       if (!lost()) return
       el.focus()
     }
-  if (lost()) pageTitle()?.focus({ preventScroll: true })
+  if (nowhere()) pageTitle()?.focus({ preventScroll: true })
 }
 
 function RecordOpener({ into, before }: { into: React.RefObject<Opener>; before: HTMLElement | null }) {
