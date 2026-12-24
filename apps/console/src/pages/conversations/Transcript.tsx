@@ -57,23 +57,19 @@ export function Transcript({
   const key = useQueryKey();
   const [c, setNow] = React.useState(conversation);
   const id = encodeURIComponent(c.id);
-  const messagesKey = key("conversation", c.id, "messages");
-  const runsKey = key("conversation", c.id, "runs");
   const messages = useQuery({
-    queryKey: messagesKey,
+    queryKey: key("conversation", c.id, "messages"),
     queryFn: ({ signal }) => api<AdminMessageList>(`/v1/admin/conversations/${id}/messages?limit=200`, { signal }),
   });
   // Without the details the messages still show, as in the classic console.
   const runs = useQuery({
-    queryKey: runsKey,
+    queryKey: key("conversation", c.id, "runs"),
     queryFn: ({ signal }) => api<{ items: RunTrace[] }>(`/v1/admin/conversations/${id}/runs`, { signal }).catch((err: Error) => (err.name === "AbortError" ? Promise.reject(err) : { items: [] })),
   });
   const list = useLiveTranscript({
     id: c.id,
     on: messages.isSuccess && !messages.isFetching && !runs.isPending,
     askedAt: messages.dataUpdatedAt,
-    messagesKey,
-    runsKey,
     data: messages.data,
     changed: (now) => {
       setNow(now);

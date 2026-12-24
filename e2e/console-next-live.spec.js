@@ -3,7 +3,7 @@
 // focus, a filter or an open window for it. The tabs of a person share one stream, a classic one's too; a tab nobody sees
 // asks for nothing, and what was a person's ends with them.
 import { randomUUID } from "node:crypto";
-import { clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.use({ viewport: { width: 1440, height: 800 } });
@@ -36,16 +36,25 @@ const admin = async (request, method, path, data) => {
   return res.status() === 204 ? null : res.json();
 };
 
-/** A new person of the team with this role, signed in in the browser (its cookie): every tab opened next is theirs. Returns their id. */
+/**
+ * Signed in in the browser (its cookie), so that every tab opened next is theirs: a new person of the team with this role,
+ * whose id it returns; "owner" with the seed's admin key, as an owner with a password needs a second factor.
+ */
 async function signedIn(context, request, baseURL, role = "agent") {
-  const email = `live-${randomUUID()}@example.com`;
-  const { id } = await admin(request, "POST", "/users", { email, name: "Ada Example", role });
-  const link = await admin(request, "POST", `/users/${id}/password-link`, { purpose: "invite", send: false });
-  const token = new URL(link.url.replace("#/set-password", "set-password")).searchParams.get("token");
-  expect((await request.post("/auth/password-link", { headers: { origin: baseURL }, data: { token, password: PW } })).status()).toBe(200);
-  const session = await (await context.request.post("/auth/password", { headers: { origin: baseURL }, data: { email, password: PW } })).json();
+  const enter = async () => {
+    if (role === "owner") return [null, seed(preview.state).adminKey];
+    const email = `live-${randomUUID()}@example.com`;
+    const { id } = await admin(request, "POST", "/users", { email, name: "Ada Example", role });
+    const link = await admin(request, "POST", `/users/${id}/password-link`, { purpose: "invite", send: false });
+    const token = new URL(link.url.replace("#/set-password", "set-password")).searchParams.get("token");
+    expect((await request.post("/auth/password-link", { headers: { origin: baseURL }, data: { token, password: PW } })).status()).toBe(200);
+    const entered = await context.request.post("/auth/password", { headers: { origin: baseURL }, data: { email, password: PW } });
+    expect(entered.status(), await entered.text()).toBe(200);
+    return [id, (await entered.json()).token];
+  };
+  const [id, credential] = await enter();
   const moved = await context.request.post("/auth/console-session/handover", {
-    headers: { authorization: `Bearer ${session.token}`, origin: baseURL, "x-m-ai-a-console": "1", "content-type": "application/json" },
+    headers: { authorization: `Bearer ${credential}`, origin: baseURL, "x-m-ai-a-console": "1", "content-type": "application/json" },
     data: {},
   });
   expect(moved.status(), await moved.text()).toBe(200);
@@ -190,6 +199,7 @@ test("rows stay under a resting pointer and around the focus, with what changed 
   const before = await titles();
   const mine = row(page, "The one that asks").getByRole("button", { name: "The one that asks" }).first();
   await mine.focus();
+  await db((sql) => sql`UPDATE conversations SET updated_at = now() WHERE id = ${v.id}`);
   await v.asks();
   await expect(row(page, "The one that asks")).toContainText("Handoff requested", { timeout: SOON });
   await expect(mine).toBeFocused();
@@ -318,7 +328,7 @@ test("a short conversation grows at its foot: what is in it stays where it is", 
 });
 
 test("a window that asks before a conversation is deleted is left alone, and the list under it", async ({ page, context, request, baseURL }) => {
-  await signedIn(context, request, baseURL, "admin");
+  await signedIn(context, request, baseURL, "owner");
   await already(6);
   await open(page);
   await row(page, "Listed 3").getByRole("button", { name: /^More actions/ }).click();
@@ -422,18 +432,43 @@ test("signed out in another tab: the stream ends, nothing more is asked and noth
   await expect(page.getByText("After they left")).toHaveCount(0);
 });
 
-test("another role: what the person may no longer see goes from the page by itself", async ({ page, context, request, baseURL }) => {
+test("another role ends the sign-in: the page asks for it by itself, and nothing more comes", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
   const id = await signedIn(context, request, baseURL);
   await already(6);
+  const asked = requests(page);
   await open(page);
   await admin(request, "PATCH", `/users/${id}`, { role: "viewer" });
   // The stream looks at who follows it at its next word, within 15 s.
-  await expect(row(page, "Listed 6")).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Conversations" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Sign in again" })).toBeVisible({ timeout: 30_000 });
+  const at = Date.now();
+  await (await visitor(request, baseURL, "After their role changed")).asks();
+  await page.waitForTimeout(SOON);
+  expect(asked.since(at).filter((p) => p.startsWith("conversations"))).toEqual([]);
+  await expect(page.locator("#main").getByText("After their role changed")).toHaveCount(0);
+});
+
+test("other sites: what the person may no longer see goes from the page by itself", async ({ page, context, request, baseURL }) => {
+  const id = await signedIn(context, request, baseURL);
+  const { assistantId } = (await admin(request, "GET", "/widgets")).find((w) => w.id === seed(preview.state).widgetId);
+  const site = (await admin(request, "POST", "/widgets", { assistantId, name: "The other site" })).widget.id;
+  try {
+    const [there] = await already(1, { name: "On the other site" });
+    await db((sql) => sql`UPDATE conversations SET widget_id = ${site} WHERE id = ${there}`);
+    await already(6, { ago: 5 });
+    await open(page);
+    await expect(row(page, "Listed 6")).toHaveCount(1);
+    await admin(request, "PATCH", `/users/${id}`, { widgetScope: [site] });
+    await expect(row(page, "Listed 6")).toHaveCount(0, { timeout: 30_000 });
+    await expect(row(page, "On the other site")).toHaveCount(1);
+  } finally {
+    await db((sql) => sql`DELETE FROM conversations WHERE widget_id = ${site}`);
+    await admin(request, "DELETE", `/widgets/${site}`);
+  }
 });
 
 test("Overview says at once that somebody waits, and what is read further down stays", async ({ page, context, request, baseURL }) => {
-  await signedIn(context, request, baseURL);
+  await signedIn(context, request, baseURL, "editor");
   await open(page, "overview");
   const waits = page.getByText(/(1 visitor is|\d+ visitors are) waiting for a person\./).first();
   const before = await waits.textContent({ timeout: 500 }).catch(() => "nobody");

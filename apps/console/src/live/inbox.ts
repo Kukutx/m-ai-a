@@ -144,6 +144,7 @@ export function openInbox(person: Follower): () => void {
     who = null;
     stop();
     place = newPlace();
+    toldAt = 0;
     forgetPace();
   };
 }

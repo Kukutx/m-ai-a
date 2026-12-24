@@ -71,7 +71,8 @@ export function ConversationsPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as PageSearch;
-  const filters = { site: search.site ?? "", assistant: search.assistant ?? "", q: search.q ?? "" };
+  const { site = "", assistant = "", q = "" } = search;
+  const filters = React.useMemo(() => ({ site, assistant, q }), [site, assistant, q]);
   const sources = useSources();
   const [days, setDays] = React.useState(0);
   const [reading, setReading] = React.useState<AdminConversation | null>(null);
@@ -82,9 +83,8 @@ export function ConversationsPage() {
   React.useEffect(() => setDeleted(false), [filters.site, filters.assistant, filters.q, days]);
 
   // Other filters keep the list shown until their own arrive, so the page does not jump while the person types.
-  const listKey = key("conversations", filters);
   const list = useInfiniteQuery({
-    queryKey: listKey,
+    queryKey: key("conversations", filters),
     queryFn: ({ pageParam, signal }) => api<ConversationPage>(`/v1/admin/conversations?${listQuery(filters, pageParam)}`, { signal }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
@@ -94,7 +94,7 @@ export function ConversationsPage() {
   // What comes in, changes and goes shows by itself, and the list stays as the person left it.
   const rowsAt = React.useRef<HTMLDivElement>(null);
   const live = useLiveList({
-    queryKey: listKey,
+    filters,
     data: list.data,
     on: list.isSuccess && !list.isPlaceholderData,
     askedAt: list.dataUpdatedAt,
@@ -281,10 +281,12 @@ export function ConversationsPage() {
                     (under the phone's bar). */}
                 <div className="sticky top-18 z-10 flex h-0 justify-center side-menu:top-4" role="status">
                   {comeIn ? (
-                    <Button type="button" variant="flat" size="sm" className="-mt-4 rounded-full shadow-md" onClick={live.bringIn}>
-                      <ArrowUp aria-hidden="true" />
-                      {comeIn}
-                    </Button>
+                    <span className="-mt-4 h-fit rounded-md shadow-md">
+                      <Button type="button" variant="flat" size="sm" onClick={live.bringIn}>
+                        <ArrowUp aria-hidden="true" />
+                        {comeIn}
+                      </Button>
+                    </span>
                   ) : null}
                 </div>
                 <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} titles />

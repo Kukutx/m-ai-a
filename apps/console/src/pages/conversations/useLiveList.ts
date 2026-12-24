@@ -4,9 +4,10 @@
  * (live/hand.ts, handAt). Until then a button says how many are new, and brings them in when it is pressed.
  */
 import * as React from "react";
-import { useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { handAt, holdLine, windowOpen } from "../../live/hand";
 import { useKept } from "../../live/keep";
+import { useQueryKey } from "../../session/session";
 import { freshIn, inPlace, joined, meets, placed, rowsOf, type ConversationPage, type Loaded, type Top } from "./listKeeps";
 
 /** How often what waits for the hand to go looks again. */
@@ -20,14 +21,15 @@ interface Latest {
 }
 
 export function useLiveList({
-  queryKey,
+  filters,
   data,
   on,
   askedAt,
   read,
   box,
 }: {
-  queryKey: QueryKey;
+  /** What the list is filtered by, as in its key; the same object while they are the same. */
+  filters: { site: string; assistant: string; q: string };
   /** What the list shows; `on`: it is its own answer, not another filter's kept meanwhile. */
   data: Loaded | undefined;
   on: boolean;
@@ -36,9 +38,8 @@ export function useLiveList({
   box: React.RefObject<HTMLElement | null>;
 }) {
   const client = useQueryClient();
-  const of = JSON.stringify(queryKey);
-  const key = React.useRef(queryKey);
-  key.current = queryKey;
+  const key = useQueryKey();
+  const of = JSON.stringify(filters);
   /** How many are new above, waiting for the hand to go; `more`: at least as many. */
   const [waiting, setWaiting] = React.useState<{ n: number; more: boolean } | null>(null);
   const top = React.useRef<Top>(null);
@@ -85,21 +86,21 @@ export function useLiveList({
     (next: Loaded, was: Loaded) => {
       if (next === was) return;
       if (box.current) line.current = holdLine(null, box.current.querySelectorAll<HTMLElement>("li, tbody tr"));
-      client.setQueryData<Loaded>(key.current, next);
-      mine.current = client.getQueryData<Loaded>(key.current);
+      client.setQueryData<Loaded>(key("conversations", filters), next);
+      mine.current = client.getQueryData<Loaded>(key("conversations", filters));
     },
-    [box, client],
+    [box, client, filters, key],
   );
 
   /** The latest first page takes its place, once nobody is at the list; `asked`: pressed. Returns whether anything changed. */
   const place = React.useCallback(
     (asked = false): boolean => {
       clearTimeout(looking.current);
-      const now = client.getQueryData<Loaded>(key.current);
+      const now = client.getQueryData<Loaded>(key("conversations", filters));
       if (!latest.current || !now) return false;
       const again = () => void (looking.current = setTimeout(place, LOOK_MS));
       // A page more is on its way: it would put back the list as it was when it was asked for.
-      if (client.isFetching({ queryKey: key.current, exact: true })) return again(), false;
+      if (client.isFetching({ queryKey: key("conversations", filters), exact: true })) return again(), false;
       const { page, whole } = latest.current;
       const next = placed(now, page, whole, forgotten.current);
       const still = inPlace(now, page.items);
@@ -118,7 +119,7 @@ export function useLiveList({
       setWaiting(null);
       return next !== now;
     },
-    [box, client, put],
+    [box, client, filters, key, put],
   );
 
   useKept(
@@ -146,15 +147,15 @@ export function useLiveList({
     /** Deleted here: it does not come back with a page asked for before. */
     forget: (id: string) => {
       forgotten.current.add(id);
-      mine.current = client.getQueryData<Loaded>(key.current);
+      mine.current = client.getQueryData<Loaded>(key("conversations", filters));
     },
     /** What another window read of one of them. */
     changed: React.useCallback(
       (c: ConversationPage["items"][number]) => {
-        const now = client.getQueryData<Loaded>(key.current);
+        const now = client.getQueryData<Loaded>(key("conversations", filters));
         if (now) put(inPlace(now, [c]), now);
       },
-      [client, put],
+      [client, filters, key, put],
     ),
   };
 }

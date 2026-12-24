@@ -53,10 +53,9 @@ export function OverviewPage() {
   const config = can("config:read");
 
   // Another period keeps the figures shown until its own arrive, so the page does not jump.
-  const overviewKey = key("overview", days);
   const readOverview = (signal: AbortSignal) => withZone((tz) => api<Overview>(`/v1/admin/overview?days=${days}&tz=${encodeURIComponent(tz)}`, { signal }));
-  const overview = useQuery({ queryKey: overviewKey, queryFn: ({ signal }) => readOverview(signal), placeholderData: keepPreviousData });
-  useKeptFigures({ on: overview.isSuccess && !overview.isPlaceholderData && !overview.isFetching, queryKey: overviewKey, askedAt: overview.dataUpdatedAt, read: readOverview, data: overview.data });
+  const overview = useQuery({ queryKey: key("overview", days), queryFn: ({ signal }) => readOverview(signal), placeholderData: keepPreviousData });
+  useKeptFigures({ on: overview.isSuccess && !overview.isPlaceholderData && !overview.isFetching, days, askedAt: overview.dataUpdatedAt, read: readOverview, data: overview.data });
   const capacity = useQuery({
     queryKey: key("capacity", days),
     queryFn: ({ signal }) => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
@@ -136,8 +135,9 @@ export function OverviewPage() {
  * Who waits for a person changes by itself: the figures are read again as a request changes, each minute besides, and
  * when the tab is looked at again (live/keep.ts). The other cards say what a person sets, and are read when the page opens.
  */
-function useKeptFigures({ on, queryKey, askedAt, read, data }: { on: boolean; queryKey: readonly unknown[]; askedAt: number; read: (signal: AbortSignal) => Promise<Overview>; data: Overview | undefined }) {
+function useKeptFigures({ on, days, askedAt, read, data }: { on: boolean; days: Period; askedAt: number; read: (signal: AbortSignal) => Promise<Overview>; data: Overview | undefined }) {
   const client = useQueryClient();
+  const key = useQueryKey();
   /** Puts the line being read back where it was: a line more in «Needs attention» moves what is under it. */
   const line = React.useRef<(() => void) | null>(null);
   React.useLayoutEffect(() => {
@@ -146,14 +146,14 @@ function useKeptFigures({ on, queryKey, askedAt, read, data }: { on: boolean; qu
   }, [data]);
   useKept(
     on,
-    JSON.stringify(queryKey),
+    String(days),
     {
       read: async (_why, signal) => {
         const next = await read(signal);
         signal.throwIfAborted();
-        if (JSON.stringify(next) === JSON.stringify(client.getQueryData(queryKey))) return false;
+        if (JSON.stringify(next) === JSON.stringify(client.getQueryData(key("overview", days)))) return false;
         line.current = holdLine(null, document.querySelectorAll<HTMLElement>('#main [data-slot="card"], #main section'));
-        client.setQueryData(queryKey, next);
+        client.setQueryData(key("overview", days), next);
         return false;
       },
       concerns: (event) => event.request !== false,

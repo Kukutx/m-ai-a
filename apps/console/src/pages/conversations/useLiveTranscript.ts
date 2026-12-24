@@ -4,12 +4,13 @@
  * the end of a long conversation is taken along to the new message.
  */
 import * as React from "react";
-import { useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { AdminConversation, AdminMessageList, RunTrace } from "@m-ai-a/protocol";
 import { holdLine } from "../../live/hand";
 import { inboxLive } from "../../live/inbox";
 import { useKept } from "../../live/keep";
 import { api } from "../../session/api";
+import { useQueryKey } from "../../session/session";
 
 /** While somebody writes, or an answer is on its way, which the stream does not tell; in quiet times. */
 const EVERY = [5_000, 30_000] as const;
@@ -43,7 +44,7 @@ const told = (list: AdminMessageList | undefined) => JSON.stringify(list?.items.
  * alone, and what is in it stays where it is.
  */
 function pinTop(box: HTMLElement): void {
-  if (box.style.top || getComputedStyle(box).top === "0px" || box.offsetHeight >= window.innerHeight) return;
+  if (box.style.top || parseFloat(getComputedStyle(box).top) === 0 || box.offsetHeight >= window.innerHeight) return;
   const top = Math.round((window.innerHeight - box.offsetHeight) / 2);
   box.style.top = `${top}px`;
   box.style.translate = "-50% 0";
@@ -57,20 +58,17 @@ export function useLiveTranscript({
   id,
   on,
   askedAt,
-  messagesKey,
-  runsKey,
   data,
   changed,
 }: {
   id: string;
   on: boolean;
   askedAt: number;
-  messagesKey: QueryKey;
-  runsKey: QueryKey;
   data: AdminMessageList | undefined;
   changed: (c: AdminConversation) => void;
 }): React.RefObject<HTMLOListElement | null> {
   const client = useQueryClient();
+  const key = useQueryKey();
   const list = React.useRef<HTMLOListElement>(null);
   /** Puts the line being read back in its place, once what was read is drawn. */
   const line = React.useRef<(() => void) | null>(null);
@@ -128,7 +126,7 @@ export function useLiveTranscript({
     {
       read: async (why, signal) => {
         const path = `/v1/admin/conversations/${encodeURIComponent(id)}`;
-        const was = client.getQueryData<AdminMessageList>(messagesKey);
+        const was = client.getQueryData<AdminMessageList>(key("conversation", id, "messages"));
         const whole = why.all || why.request || !inboxLive();
         const [answer, conversation] = await Promise.all([
           api<AdminMessageList>(`${path}/messages?limit=200`, { signal }),
@@ -141,8 +139,8 @@ export function useLiveTranscript({
         const runs = told(was) !== told(now) || open || why.all ? await api<{ items: RunTrace[] }>(`${path}/runs`, { signal }).catch(() => null) : null;
         signal.throwIfAborted();
         hold(now.items.length > (was?.items.length ?? 0));
-        if (runs) client.setQueryData(runsKey, runs);
-        client.setQueryData(messagesKey, now);
+        if (runs) client.setQueryData(key("conversation", id, "runs"), runs);
+        client.setQueryData(key("conversation", id, "messages"), now);
         // After the queries have told the page (in a task of their own): drawn in one go. Also when nothing changed, for what
         // was held is let go then.
         setTimeout(() => {
