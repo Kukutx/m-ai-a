@@ -466,6 +466,23 @@ describe("a request without an answer", () => {
       expect(p.chat.messages.map((m) => m.content)).toEqual(["Another matter", "Answer to Another matter"]);
     });
 
+  it("a conversation opened while a new one is being made stays: the next question goes there", async () => {
+    const p = page();
+    const first = await p.chat.ensureConversation();
+    p.chat.reset(false);
+    server.fate = (r) => (r.method === "POST" && r.path.endsWith("/conversations") ? wait(10) : undefined);
+    void p.chat.send("Q1");
+    await after(1000);
+    p.chat.stop();
+    void p.chat.load(first);
+    await after(20_000);
+    expect(p.chat.conversationId).toBe(first);
+    expect(p.client.get("conversation")).toBe(first);
+    void p.chat.send("Q2");
+    await after(1000);
+    expect(server.questions.map((q) => [q.conv, q.content])).toEqual([[first, "Q2"]]);
+  });
+
   describe("the new conversation looked for is never one the visitor had", () => {
     const making = (r: Seen) => r.method === "POST" && r.path.endsWith("/conversations");
     /** A client whose conversations are kept each on its own, with a first one. */
@@ -497,13 +514,33 @@ describe("a request without an answer", () => {
     it("opened from History while the session of the creation was still starting", async () => {
       const { c, first } = await withFirst();
       c.set("conversation", null);
-      server.fate = (r) => (making(r) ? "lost" : r.path.endsWith("/sessions") ? wait(20) : undefined);
-      const lost = c.createConversation().catch((err: unknown) => err);
+      server.fate = (r) => (r.path.endsWith("/sessions") ? wait(20) : undefined);
+      const left = c.createConversation().catch((err: unknown) => err);
       await after(10_000);
       expect(c.takeUp(first)).toBe(true);
-      await after(ANSWER_MS + 60_000);
-      expect(await lost).toMatchObject({ code: "timeout" });
+      await after(60_000);
+      expect(await left).toBeInstanceOf(ApiError);
       server.fate = () => undefined;
+      // Nothing was made under its id: with two it could not be kept.
+      expect((await c.listConversations()).items.map((x) => x.id)).toEqual([first]);
+      c.set("conversation", null);
+      expect((await c.createConversation()).id).not.toBe(first);
+    });
+
+    it("opened from History while the one asked for before is looked for", async () => {
+      const { c, first } = await withFirst();
+      c.set("conversation", null);
+      server.fate = (r) => (making(r) ? "lost" : undefined);
+      expect((await ends(c.createConversation()))?.err).toMatchObject({ code: "timeout" });
+      // Its session does not start either: nothing is looked for under its id later.
+      server.fate = (r) => (r.path.endsWith("/sessions") ? "lost" : r.method === "GET" && r.path.endsWith("/conversations") ? wait(10) : undefined);
+      const left = c.createConversation().catch((err: unknown) => err);
+      await after(5000);
+      expect(c.takeUp(first)).toBe(true);
+      await after(ANSWER_MS + 30_000);
+      expect(await left).toBeInstanceOf(ApiError);
+      server.fate = () => undefined;
+      expect((await c.listConversations()).items.map((x) => x.id)).toEqual([first]);
       c.set("conversation", null);
       expect((await c.createConversation()).id).not.toBe(first);
     });
