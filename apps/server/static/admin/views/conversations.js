@@ -56,14 +56,16 @@ export const waitedText = (c) => {
 export const waitedSince = (c) => (!c.handoffEnded && c.handoffExpiresAt && c.handoffAskedAt) || c.waitingSince;
 
 /** The wait of the latest request in words (1.0.47): how long so far and when it ends, else how it ended and how long it took. */
-export function waitState(c) {
+export const waitState = (c) => waitParts(c).join(" · ");
+/** The same, one thing after the other. */
+export function waitParts(c) {
   if (c.waitingSince && c.mode !== "human") {
     const ends = c.handoffExpiresAt ? tx("ends at {0} if nobody joins", new Date(c.handoffExpiresAt).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" })) : null;
-    return [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(waitedSince(c)))), ends].filter(Boolean).join(" · ");
+    return [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(waitedSince(c)))), ends].filter(Boolean);
   }
   // Taken over (1.0.55): who handles it, then after how long.
   const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", isMine(c) ? c.assignee.name : holderName(c)) : tx("handled by someone on the team")) : null;
-  return [by, endedText(c), waitedText(c)].filter(Boolean).join(" · ");
+  return [by, endedText(c), waitedText(c)].filter(Boolean);
 }
 /** The Inbox's view of an open request (waiting, or taken over and not ended); null for none or one that ended. */
 const inboxTab = (c) => (c.waitingSince && c.mode !== "human" ? "waiting" : c.mode === "human" && !c.handoffEnded ? "active" : null);

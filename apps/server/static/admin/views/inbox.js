@@ -14,7 +14,7 @@ import { alertSettings, checkWaitingNow, chime, countSince, saveAlertSettings, s
 import { alertsOn, alertsPanel, answers, blockedText, notificationsSupported, turnAlertsOn } from "../lib/alerts.js";
 import { readMarker, readPosition, readSince, reminderSwitch } from "../lib/reminders.js";
 import { correctButton } from "./answers.js";
-import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
+import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitParts, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
 import { passedNotes, teamEventsOf, teamHistory, teamWords, transferDialog } from "./teams.js";
 import { answerWait, holderName, isMine, noteCard, noteDialog, notesOf, readsNotes, rowMark } from "./inboxNotes.js";
@@ -2439,7 +2439,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const address = provider && !asker.includes(personAddress(state.channel)) ? personAddress(state.channel) : null;
   // The wait, then the reason in its own direction (an Arabic reason starts at the right and is cut at its end).
   const wait = waitState(state);
-  const waitPart = wait ? h("span", { class: "ib-head-wait", text: wait }) : null;
+  // Each thing it says in a part of its own: on one line a part is there whole or not at all (measureWhy).
+  const sayWait = (c) => waitPart.replaceChildren(...waitParts(c).map((text, i) => h("span", { text: i ? ` · ${text}` : text })));
+  const waitPart = wait ? h("span", { class: "ib-head-wait" }) : null;
+  if (waitPart) sayWait(state);
   const statusPart = h("span", { text: wait });
   const reasonPart = state?.handoffReason ? h("span", { class: "ib-head-reason", dir: "auto", text: maskedText(state.handoffReason) }) : null;
   const whyLine = waitPart || reasonPart ? h("div", { class: "ib-head-why" }, waitPart, waitPart && reasonPart ? " " : null, reasonPart) : null;
@@ -2619,7 +2622,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // Somebody else changed it meanwhile, and what is being written here keeps the page as it is (checkOnce): the header says
   // how it is now, and taking it over is no longer what one is asked to do.
   own.now = (latest) => {
-    for (const part of [waitPart, statusPart]) if (part && waitState(latest)) part.textContent = waitState(latest);
+    const now = waitState(latest);
+    if (now) statusPart.textContent = now;
+    if (now && waitPart && waitPart.textContent !== now) {
+      sayWait(latest);
+      measureWhy();
+    }
     whichPart.textContent = which(latest);
     taking?.classList.toggle("ib-taken", latest.mode === "human" && !isMine(latest));
   };
@@ -2926,6 +2934,27 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const cut = (el) => !!el && (el.scrollWidth > el.clientWidth + 1 || ((el === heading || el === lines) && el.scrollHeight > el.clientHeight + 1));
   const measureWhy = () => {
     const open = lines.classList.contains("open");
+    // On one line what the wait says is there whole, or left to «Show all» from its last part on: half a number would be
+    // another one. On a phone the line goes on over the room of «Show all», which stands beside the reason under it.
+    whyLine?.style.setProperty("--ib-all", `${Math.ceil(whyAll.getBoundingClientRect().width)}px`);
+    lines.classList.remove("ib-less");
+    const says = [...(waitPart?.children ?? [])];
+    for (const part of says) part.classList.remove("visually-hidden");
+    const width = () => waitPart.getBoundingClientRect().width;
+    // By any part of a pixel: its «…» is there from the first one.
+    const tight = () => {
+      const has = width();
+      waitPart.style.maxWidth = "none";
+      const takes = width();
+      waitPart.style.maxWidth = "";
+      return takes > has + 0.01;
+    };
+    let less = false;
+    for (let i = says.length - 1; i > 0 && !open && tight(); i--) {
+      says[i].classList.add("visually-hidden");
+      less = true;
+    }
+    lines.classList.toggle("ib-less", less);
     // The reason on a line of its own (a phone): the wait ends its line, without the «·» that would dangle there.
     // The same with no room for the reason beside it. Where they run on over some lines, the wait's last one counts.
     const waitEnd = [...(waitPart?.getClientRects() ?? [])].at(-1);
@@ -2935,7 +2964,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     reasonPart?.classList.toggle("ib-unseen", !open && noRoom(reasonPart));
     // In a narrow conversation some parts show only with it (inbox.css), never what one can do.
     const folded = [...header.querySelectorAll(".ib-as, .ib-team-history:not(:empty), .ib-head-from, .ib-head-meta")].some((el) => getComputedStyle(el).display === "none");
-    whyAll.hidden = !open && !folded && ![heading, lines, person, fromPart, waitPart, reasonPart].some(cut);
+    whyAll.hidden = !open && !folded && !less && ![heading, lines, person, fromPart, waitPart, reasonPart].some(cut);
   };
   if (typeof ResizeObserver === "function") {
     const measure = new ResizeObserver(measureWhy);

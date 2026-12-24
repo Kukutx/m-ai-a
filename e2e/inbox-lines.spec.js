@@ -199,6 +199,63 @@ test("the reason beside the wait is there with its first letter and its «…»,
   expect(Math.min(seen.drawn, seen.little), `with room and with too little: ${JSON.stringify(seen)}`).toBeGreaterThan(0);
 });
 
+test("over the conversation how long a person waited is there whole or left to «Mostra tutto», never a part of its number, on a computer and on a phone with larger text", async ({ page }) => {
+  test.setTimeout(150_000);
+  await signInAs(page, "admin", { lang: "it" });
+  const taken = new Date(Date.now() - 60 * 60_000);
+  const inCharge = (name, after, subject) => add("Tariffa della sala civica", 60 + after, { subject_id: subject, subject_kind: "user", handoff_reason: "Vorrei parlare con una persona dell'ufficio", mode: "human", assignee_id: made.colleague, assignee_name: name, assigned_at: taken, handoff_wait_ended_at: taken });
+  const all = [
+    [await inCharge("Maria", 10, "maria.antonietta.quattrocchi.della.valle"), "active", "presa dopo 10 min"],
+    [await inCharge("Marco", 5, "nome.cognome@example.org"), "active", "presa dopo 5 min"],
+    [await add("Orari", 12, { handoff_reason: "Vorrei parlare con una persona dell'ufficio" }), "waiting", "in attesa da 12 min"],
+  ];
+  const text = await page.context().newCDPSession(page);
+  const seen = { whole: 0, left: 0 };
+  for (const [width, height, size] of [[1366, 768, 16], [1280, 720, 16], [1100, 720, 16], [390, 844, 16], [360, 740, 20]]) {
+    await page.setViewportSize({ width, height });
+    await text.send("Page.setFontSizes", { fontSizes: { standard: size, fixed: 13 } });
+    for (const [cid, tab, words] of all) {
+      const what = `${width} px, text ${size}, «${words}»`;
+      const shown = await inboxAt(page, `#/inbox?tab=${tab}&groups=all&c=${cid}`);
+      const wait = shown.locator(".ib-head-wait");
+      await expect(wait).toContainText(words);
+      const look = () =>
+        wait.evaluate((el, words) => {
+          const box = (x) => x.getBoundingClientRect();
+          const lines = el.closest(".ib-head-lines");
+          const [person, button] = [lines.querySelector(".ib-head-person"), lines.parentElement.querySelector(".ib-head-all")];
+          const part = [...el.children].find((x) => x.textContent.endsWith(words));
+          const has = box(el).width;
+          el.style.maxWidth = "none";
+          const takes = box(el).width;
+          el.style.maxWidth = "";
+          const [w, b] = [box(el), box(button)];
+          return {
+            left: part.classList.contains("visually-hidden"),
+            cut: takes > has + 0.01,
+            button: button.checkVisibility({ visibilityProperty: true }),
+            over: w.left < b.right && b.left < w.right - 0.5 && w.top < b.bottom - 3 && b.top < w.bottom - 3,
+            // One line for all of it, on a computer: the room it leaves is the person's.
+            person: person.scrollWidth <= person.clientWidth + 1 || box(lines).right - box(el).right < 8,
+          };
+        }, words);
+      // The buttons and the words are measured with the frame after the page's own.
+      await expect.poll(async () => (await look()).cut, what).toBe(false);
+      const now = await look();
+      expect(now, what).toMatchObject({ cut: false, over: false, person: true });
+      if (now.left) expect(now.button, `${what}: «Mostra tutto»`).toBe(true);
+      // A phone's line has the room of «Mostra tutto» too: these are whole there.
+      if (width < 900) expect(now.left, what).toBe(false);
+      seen[now.left ? "left" : "whole"]++;
+      if (now.left) {
+        await shown.locator(".ib-head-all").click();
+        await expect(wait.locator("span", { hasText: words })).not.toHaveClass(/visually-hidden/);
+      }
+    }
+  }
+  expect(Math.min(seen.whole, seen.left), JSON.stringify(seen)).toBeGreaterThan(0);
+});
+
 test("beside a mark, what was asked is in a row with its first letter and its «…», or not at all", async ({ page }) => {
   const me = await signInAs(page, "agent", { lang: "it" });
   await page.setViewportSize({ width: 1280, height: 790 });

@@ -585,6 +585,11 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
     .ib-head-info>.ib-head-lines:not(.open){display:flex;gap:.3em}
     .ib-head-lines:not(.open):has(.ib-head-why)>.ib-head-meta{flex:none;max-width:50%}
     .ib-head-lines:not(.open)>.ib-head-why{flex:1 1 0;flex-wrap:nowrap}
+    /* With a part of the wait left to «Show all» (inbox.js), who asks has the room that is left, not the reason. */
+    .ib-head-lines.ib-less:not(.open)>.ib-head-meta{flex:0 1 auto;max-width:none}
+    .ib-head-lines.ib-less:not(.open)>.ib-head-why{flex:0 1 auto;max-width:50%}
+    .ib-head-lines.ib-less:not(.open) .ib-head-reason{flex:none;max-width:0;opacity:0}
+    .ib-head-lines.ib-less:not(.open) .ib-head-wait::after{content:none}
     /* One button (a request resolved), or none: it stands beside the title, and the row it does not need goes to the words:
        two lines for the title and three for who asked, how it ended and why. */
     .ib-head:not(:has(.ib-buttons>.btn+.btn)){
@@ -654,6 +659,8 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
      assistant are not cut for its sake (inbox.js measures the parts it holds). */
   .ib-head-lines{display:contents}
   .ib-head-info>.ib-head-lines>.ib-head-meta{grid-column:1/-1}
+  /* The wait too, with the reason on the line under it (inbox.js measures «Show all»). */
+  .ib-head-lines:not(.open) .ib-head-wait:not(:last-child){max-width:calc(100% + var(--ib-all,0px) + 10px)}
   .ib-head>.chan-bar-slot{padding:0 var(--ib-pad) 10px}
   .ib-thread{max-height:none;overflow:visible;border-top:1px solid var(--border)}
   .ib-msg{max-width:92%}
