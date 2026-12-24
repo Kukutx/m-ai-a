@@ -91,6 +91,8 @@ export async function conversations(main) {
   onTyped(search, {
     soon: () => {
       clearTimeout(typing);
+      // Looked for already: Android's keyboard also ends a word it only took up again, when the search is left (Back).
+      if (search.value === search.dataset.again) return;
       // Who went to another page meanwhile is not brought back; a list drawn again meanwhile still gets the words.
       typing = setTimeout(() => location.hash.startsWith("#/conversations") && go({}), 500);
     },

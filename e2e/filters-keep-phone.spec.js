@@ -320,6 +320,7 @@ test.describe("what an input method writes in a search", () => {
     await page.keyboard.type("A");
     return {
       together: (text) => keys.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length }),
+      again: (text) => keys.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length, replacementStart: 0, replacementEnd: text.length }),
       there: (text) => keys.send("Input.insertText", { text }),
     };
   };
@@ -341,6 +342,15 @@ test.describe("what an input method writes in a search", () => {
         const input = await start(page, view);
         await input.together("nna");
         await drawnWith(page, view, "Anna");
+        // The keyboard takes the word up again, as it does wherever the cursor stands in one; Back leaves it for good.
+        await input.again("Anna");
+        await page.waitForTimeout(700);
+        await page.goBack();
+        await expect.poll(() => asked(page), view).toBe("");
+        await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+        await page.waitForTimeout(900);
+        expect(await asked(page), `${view}: Back stays`).toBe("");
+        await expect(box(page)).toHaveValue("");
       }
     } finally {
       await waiting.remove();
