@@ -239,17 +239,14 @@ export function UpdateItem() {
     <>
       <DropdownMenuSeparator />
       <DropdownMenuItem
-        aria-label={`${there}. ${t("An updated version of the console is available.")} ${t("Reload")}.`}
+        // Its name begins with the words in sight, in their order: who speaks them presses it.
+        aria-label={`${there}. ${t("Reload")}. ${t("An updated version of the console is available.")}`}
         onSelect={() => {
           chosen.current = true;
         }}
       >
         <RefreshCw className="text-primary" aria-hidden="true" />
-        {there}
-        {/* The name has it, after the sentence. */}
-        <span aria-hidden="true" className="ms-auto text-muted-foreground">
-          {t("Reload")}
-        </span>
+        {there} <span className="ms-auto text-muted-foreground">{t("Reload")}</span>
       </DropdownMenuItem>
     </>
   );

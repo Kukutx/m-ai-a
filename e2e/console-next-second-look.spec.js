@@ -309,6 +309,13 @@ for (const [name, size, text, form] of [
     await expect(page.locator("main#main")).toBeFocused();
   });
 
+/** The control's name has the words it shows, together and in their order, for whoever speaks them (WCAG 2.5.3; as the classic console's namedAsSeen). */
+async function namedAsSeen(page, control) {
+  const { violations, passes } = await new AxeBuilder({ page }).withRules(["label-content-name-mismatch"]).include(control).analyze();
+  expect(violations.flatMap((v) => v.nodes.map((n) => n.html))).toEqual([]);
+  expect(passes.flatMap((v) => v.nodes)).toHaveLength(1);
+}
+
 /** The menu folded, the pointer off it. */
 async function fold(page) {
   await page.locator('[data-slot="sidebar-fold"]').click();
@@ -401,8 +408,9 @@ test("the account's menu, folded: its first entry reloads the console; one that 
   // With the keyboard: the first entry has the focus; Escape gives it back.
   await page.keyboard.press("Enter");
   await expect(entry).toBeFocused();
-  await expect(page.getByRole("menuitem").first()).toHaveAccessibleName("New version. An updated version of the console is available. Reload.");
+  await expect(page.getByRole("menuitem").first()).toHaveAccessibleName("New version. Reload. An updated version of the console is available.");
   expect((await new AxeBuilder({ page }).include("[role=menu]").analyze()).violations).toEqual([]);
+  await namedAsSeen(page, '[role=menuitem][aria-label^="New version"]');
   await page.keyboard.press("Escape");
   await expect(entry).toHaveCount(0);
   await expect(account(page)).toBeFocused();
