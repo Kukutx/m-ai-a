@@ -83,16 +83,16 @@ const fingerSize = (page) =>
 
 /**
  * The controls a finger has less than --target-touch for, across or down, counted from their middle on the screen. Left
- * out: links and disclosures written in a line of text (WCAG 2.5.8's exception).
+ * out: links and buttons written in a line of text (WCAG 2.5.8's exception); a line that is a link of its own is not.
  */
 async function tooSmall(page, window = null) {
   const need = (await fingerSize(page)) - 1;
   return page.evaluate(([window, need]) => {
-    const CONTROLS = "a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch]";
-    const IN_TEXT = '[data-size="inline"], [data-variant="link"], [data-variant="quiet"], a:not([data-slot], [data-sidebar])';
+    const CONTROLS = "a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch]";
+    const inText = (el) => el.matches('[data-size="inline"]') || (el.matches("a:not([data-slot], [data-sidebar])") && getComputedStyle(el).display === "inline");
     const small = [];
     for (const el of (window ? document.querySelector(window) : document).querySelectorAll(CONTROLS)) {
-      if (el.closest("[aria-hidden=true], [inert]") || el.matches(`:disabled, ${IN_TEXT}`) || !el.checkVisibility()) continue;
+      if (el.closest("[aria-hidden=true], [inert]") || el.matches(":disabled") || inText(el) || !el.checkVisibility()) continue;
       el.scrollIntoView({ block: "center", inline: "nearest" });
       const r = el.getBoundingClientRect();
       const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];

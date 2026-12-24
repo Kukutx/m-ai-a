@@ -30,7 +30,7 @@ export function ShowAll({ list, label }: { list: FirstRows<unknown>; label: stri
   const { t } = useI18n();
   if (!list.more) return null;
   return (
-    <Button type="button" variant="link" size="inline" aria-expanded={list.all} aria-controls={list.id} onClick={list.toggle}>
+    <Button type="button" variant="link" size="line" aria-expanded={list.all} aria-controls={list.id} onClick={list.toggle}>
       {list.all ? t("Show fewer") : label}
     </Button>
   );

@@ -11,7 +11,7 @@ import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { PERIODS, type Period } from "./period";
 import { useSession } from "./session/session";
 import { LongText } from "./shell/LongText";
-import { findPage, type Page } from "./shell/nav";
+import { closedToSupport, findPage, type Page } from "./shell/nav";
 
 export interface PageRef {
   pageId: string;
@@ -57,7 +57,12 @@ type PageLinkProps = PageRef & Omit<React.ComponentPropsWithoutRef<"a">, "href" 
 /** Inline link text to a page (in a sentence, a list, a card); a component's props (asChild) pass through. */
 export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(function PageLink({ pageId, open, query, children, ...rest }, ref) {
   const { t } = useI18n();
-  if (opensHere({ pageId, open, query })) {
+  const support = useSupport();
+  const here = opensHere({ pageId, open, query });
+  // Support access opens this console alone, and not all of it: its page without the item where there is one, else the
+  // words without a link; a button that would lead nowhere is not there.
+  if (useClosedPage(pageId)) return "data-slot" in rest ? null : <span>{children}</span>;
+  if (here || support) {
     const days = Number(query?.days);
     return (
       <Link ref={ref} {...rest} to="/$pageId" params={{ pageId }} search={PERIODS.includes(days as Period) ? { days: days as Period } : {}}>
@@ -84,10 +89,29 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
   );
 });
 
+/** Whether the console is open with the provider's support access (platform/SupportBanner.tsx). */
+export function useSupport(): boolean {
+  const { state } = useSession();
+  return state.status === "signed-in" && state.me.type === "support";
+}
+
+/** Whether the console is open with support access and that access does not open the page: a sentence that sends there is left out. */
+export function useClosedPage(pageId: string): boolean {
+  const support = useSupport();
+  const page = findPage(pageId)?.page;
+  return support && (!page || closedToSupport(page));
+}
+
+/** Whether the person may open a page: their permissions, and, inside a customer's console, what support access reads. */
+export function useOpens(): (page: Page) => boolean {
+  const { can } = useSession();
+  const support = useSupport();
+  return (page) => can(page.perm) && !(support && closedToSupport(page));
+}
+
 /** Whether an entry leaves for the classic console: a page not built here yet, but never inside a support session. */
 export function useLeaves(): (page: Page) => boolean {
-  const { state } = useSession();
-  const support = state.status === "signed-in" && state.me.type === "support";
+  const support = useSupport();
   return (page) => !page.built && !support;
 }
 /** What an entry that leaves says of it. */

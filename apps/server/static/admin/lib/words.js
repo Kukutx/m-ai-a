@@ -32,6 +32,18 @@ export function utcMidnightClock(lang, now = new Date(), timeZone = undefined) {
   return next.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}) });
 }
 
+/** Fewer ratings than these are said as counts: one more or one less would move a percentage by ten points and over. */
+const FEW_RATINGS = 10;
+
+/** Whether a period has some ratings, but too few to be compared with another's. */
+export const fewRatings = ({ feedbackUp, feedbackDown }) => feedbackUp + feedbackDown > 0 && feedbackUp + feedbackDown < FEW_RATINGS;
+
+/** The share of helpful ratings of a period; null when there are too few for a share to say anything. */
+export function helpfulShare({ feedbackUp, feedbackDown }) {
+  const rated = feedbackUp + feedbackDown;
+  return rated < FEW_RATINGS ? null : feedbackUp / rated;
+}
+
 /** A duration the API keeps in milliseconds, as a person types it: in seconds (2500 → "2.5"). */
 export const msToSeconds = (ms) => String(Number(ms) / 1000);
 
