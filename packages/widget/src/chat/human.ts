@@ -223,18 +223,19 @@ export class Human {
   /**
    * Sends a request for a person in conversation `id` (`send`), counted from now (began, requesting). The other tabs hear
    * it until it is answered; how it ended, also in vain, they read from the server. `late`: takes the answer of one given up
-   * (it rejected), when that comes after all and nothing was asked since.
+   * (it rejected), when that comes after all and nothing was asked since (`newest`, given to `send` too).
    */
-  async sent<T>(id: string, send: () => Promise<T>, late?: (r: T) => void): Promise<T> {
+  async sent<T>(id: string, send: (newest: () => boolean) => Promise<T>, late?: (r: T) => void): Promise<T> {
     const say = () => this.d.view.asks(id);
     const n = ++this.began;
+    const newest = () => n === this.began && id === this.chat.conversationId;
     this.asking.push(id);
     say();
     const again = setInterval(say, TAB_SAYS_MS);
     try {
-      return await send();
+      return await send(newest);
     } catch (err) {
-      void (err as ApiError).late?.then((r) => r && n === this.began && id === this.chat.conversationId && late?.(r as T));
+      void (err as ApiError).late?.then((r) => r && newest() && late?.(r as T));
       throw err;
     } finally {
       clearInterval(again);
@@ -907,7 +908,7 @@ export class Human {
     if (left()) return false;
     const { seen } = this;
     // It still holds: the server said nothing since, or that the visitor waits (not cancelled, nor ended meanwhile).
-    const holds = () => !left() && (seen === this.seen || this.waiting);
+    const holds = () => seen === this.seen || this.waiting;
     /** Asked: the page hears it, the card and the notice say it. `late`: the visitor was told that it failed. */
     const taken = (r: HandoffResult, late?: boolean) => {
       // The page hears it also when the visitor opened another chat meanwhile (then nothing shows there).
@@ -939,7 +940,7 @@ export class Human {
           ? null
           : this.sent(
               conversationId,
-              () => client.handoff(conversationId, offer?.id ?? undefined, team, offer ? undefined : this.d.env.cfg?.handoff?.auto, this.waiting || undefined, holds),
+              (newest) => client.handoff(conversationId, offer?.id ?? undefined, team, offer ? undefined : this.d.env.cfg?.handoff?.auto, this.waiting || undefined, () => newest() && holds()),
               (r) => holds() && taken(r, true),
             ),
       );

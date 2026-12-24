@@ -372,29 +372,40 @@ export class ChatController {
 
   /**
    * Load a conversation; `show` false keeps the current view (Home shows it as "continue"),
-   * a function decides once the conversation has loaded (the visitor may have moved meanwhile).
+   * a function decides once the conversation has loaded (the visitor may have moved meanwhile). `still`: the one on screen
+   * read again, unasked: asked just before it is drawn anew (false: nothing changes), and nothing is said when it fails.
    */
-  load(id: string, show: boolean | (() => boolean) = true): Promise<void> {
+  load(id: string, show: boolean | (() => boolean) = true, still?: () => boolean): Promise<void> {
     if (this.answering) return Promise.resolve();
-    const p = this.fetch(id, show);
+    const p = this.fetch(id, show, still);
     this.pendingLoad = p;
     void p.finally(() => {
-      if (this.pendingLoad === p) this.pendingLoad = null;
+      if (this.pendingLoad !== p) return;
+      this.pendingLoad = null;
+      this.free(this.running);
     });
     return p;
   }
 
-  private async fetch(id: string, show: boolean | (() => boolean)) {
+  private async fetch(id: string, show: boolean | (() => boolean), still?: () => boolean) {
     const { client, view } = this.d;
     const seq = ++this.loadSeq;
     try {
       // The session first: it may find the conversation kept is someone else's (then it is forgotten).
       await client.canStart();
       if (seq !== this.loadSeq) return;
-      const [read, conv] = await Promise.all([client.listMessages(id), client.getConversation(id)]);
-      // An answer under way that is not among the messages: its question may have been asked between the two readings.
-      const page = conv.activeRunId && last(read.items)?.status !== "streaming" ? await client.listMessages(id) : read;
-      if (seq !== this.loadSeq || this.answering) return; // superseded by a newer load or a new question
+      let [page, conv] = await Promise.all([client.listMessages(id), client.getConversation(id)]);
+      // An answer under way that is not among the messages: its question may have been asked between the two readings, and
+      // the answer under way be the one before, whose follow-up questions were still being written.
+      if (conv.activeRunId && last(page.items)?.status !== "streaming") {
+        page = await client.listMessages(id);
+        if (last(page.items)?.role === "user") {
+          conv = await client.getConversation(id);
+          // Answered meanwhile: read after this.
+          this.due ||= !conv.activeRunId;
+        }
+      }
+      if (seq !== this.loadSeq || this.answering || still?.() === false) return; // superseded by a newer load or a new question
       // An answer only checked now and then belongs to the list being replaced.
       if (this.running?.passive) this.disconnect();
       this.setConversation(id);
@@ -409,7 +420,7 @@ export class ChatController {
       if (seq !== this.loadSeq) return;
       // Slower than a request waits: shown all the same once it is here, if nothing else happened (only kept ready where the visitor opened another view).
       const place = view.place();
-      void (err as ApiError).late?.then((came) => came && seq === this.loadSeq && this.load(id, show === true ? () => view.place() === place || view.inChat() : show));
+      void (err as ApiError).late?.then((came) => came && seq === this.loadSeq && this.load(id, show === true ? () => view.place() === place || view.inChat() : show, still));
       if (errIs(err, 404)) {
         // Gone (deleted, or past the server's retention): nothing on this device leads to it any more. Said when the
         // visitor opened it.
@@ -418,7 +429,7 @@ export class ChatController {
         view.refreshHistory();
         if (show === true) view.banner(this.d.env.t.conversationGone);
       } else if (needsSignIn(err)) view.signIn();
-      else view.banner(errorText(this.d.env.t, err));
+      else if (!still) view.banner(errorText(this.d.env.t, err));
     }
   }
 
@@ -468,7 +479,7 @@ export class ChatController {
    * What another tab added to the conversation meanwhile (1.0.58), read when the page is shown again: at its end, moving
    * nothing. Not while something is under way here, a person answers, or the fate of the latest question here is not known.
    * What a person wrote comes with their stream, in its place between its notices; what came after it once they are done
-   * (Human.updated).
+   * (Human.updated). While an answer is followed or the conversation loads: right after (free).
    */
   async catchUp(): Promise<void> {
     const id = this.conversationId;
@@ -476,6 +487,7 @@ export class ChatController {
     const say = (n: number) => view.announce(n > 1 ? env.t.newMessages.replace("{n}", `${n}`) : env.t.newMessage);
     const talk = () => this.messages.filter((m) => m.role !== "notice");
     const busy = () => this.running || this.sendWaiting || this.pendingLoad || this.human.mode === "human" || last(talk().filter((m) => m.role === "user"))?.id === null;
+    if (this.running || this.pendingLoad) this.due = true;
     if (!id || !talk().length || busy()) return;
     const seq = this.loadSeq;
     const stale = () => seq !== this.loadSeq || id !== this.conversationId || busy();
@@ -501,10 +513,12 @@ export class ChatController {
     // Asked in another tab before a person wrote, whose words came first, with their stream: read again as a reload does. Not
     // while the visitor reads further up, who would be moved: the next time.
     const missed = items.filter((m, i) => i < at && !talk().some((x) => x.id === m.id));
-    if (missed.some((m) => m.role === "user") && view.atEnd()) {
-      say(missed.length);
-      return this.load(id, () => view.inChat());
-    }
+    // Said once it is there.
+    if (missed.some((m) => m.role === "user") && view.atEnd())
+      return this.load(id, () => view.inChat(), () => {
+        if (view.atEnd()) queueMicrotask(() => say(missed.length));
+        return view.atEnd();
+      });
     // An answer given up here (its stream was lost, a phone asleep) that the server has: that one, in its place.
     const given = last(talk())!;
     const theirs = given.status === "failed" && items.find((m, i) => m.role === "assistant" && (given.id ? m.id === given.id : i > 0 && items[i - 1]!.id === talk().slice(-2)[0]!.id));
@@ -531,14 +545,22 @@ export class ChatController {
       // Its answer has not begun, or its run ended without one.
       active = (await this.d.client.getConversation(id).catch(() => null))?.activeRunId ?? null;
       if (stale() || last(talk()) !== latest) return;
-      if (active) {
-        // Asked in another tab since the messages were read: that question is not here yet, and comes first.
-        const now = await this.d.client.listMessages(id).catch(() => null);
-        if (!now || stale() || last(talk()) !== latest) return;
-        if (last(now.items)?.id !== latest.id) return this.catchUp();
-      }
+      // Asked in another tab since the messages were read (that question is not here yet, and comes first), or answered.
+      const now = await this.d.client.listMessages(id).catch(() => null);
+      if (!now || stale() || last(talk()) !== latest) return;
+      if (last(now.items)?.id !== latest.id) return this.catchUp();
     }
     this.resumeLatest(active, (vm) => this.append(vm, undefined, "kept"));
+  }
+
+  /** What another tab added was to be read (catchUp) while an answer was followed here, or the conversation loaded. */
+  private due = false;
+  /** That has ended; `next`: the answer followed now, if any. */
+  private free(next: Running | null) {
+    this.running = next;
+    if (next || !this.due) return;
+    this.due = false;
+    void this.catchUp();
   }
 
   /**
@@ -1105,7 +1127,7 @@ export class ChatController {
       run.open = false;
       end();
       if (run.cancelTimer) clearTimeout(run.cancelTimer);
-      if (this.running === run) this.running = handBack();
+      if (this.running === run) this.free(handBack());
       if (!left()) {
         if (vm.status === "streaming") vm.status = "failed";
         vm.offline = false;
@@ -1260,7 +1282,7 @@ export class ChatController {
       } finally {
         run.open = false;
         end();
-        if (this.running === run) this.running = null;
+        if (this.running === run) this.free(null);
         if (!left()) {
           if (vm.status === "streaming" && !abort.signal.aborted) vm.status = "failed";
           vm.offline = false;
