@@ -8,6 +8,9 @@
 - **The new console (preview): Usage says its tokens in one short figure** (111.1M), as a customer's page of the provider's
   area, with the whole numbers in and out under it. Two long numbers took three lines and made every figure of the row
   smaller.
+- **The new console (preview): how a figure of Insights is counted opens over the page.** The «?» opened its words inside
+  the narrow figure, in six short lines, and the whole row grew. Now nothing else moves; Escape or a press elsewhere
+  closes them.
 
 ## Per i clienti
 
@@ -17,3 +20,5 @@
   molte voci, il riquadro del grafico finisce con il grafico e lo stato del servizio sale sotto, accanto all'elenco.
 - **Nuova console (anteprima): in Consumi i token sono una cifra sola e breve** (111,1 Mln), con i numeri interi in entrata
   e in uscita sotto. Prima due numeri lunghi andavano a capo e rimpicciolivano le altre cifre della riga.
+- **Nuova console (anteprima): in Analisi la spiegazione di una cifra si apre sopra la pagina.** Il «?» la apriva dentro il
+  riquadro stretto e tutta la riga si allungava. Ora non si sposta nulla; si chiude con Esc o toccando altrove.

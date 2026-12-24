@@ -136,3 +136,35 @@ for (const [width, height, text] of [
     expect(await figures.evaluateAll((all) => all.filter((el) => el.dataset.fit).map((el) => el.textContent))).toEqual([]);
   });
 }
+
+for (const [width, height, text] of [
+  [390, 844, 1.25],
+  [1366, 768, 1.25],
+  [1526, 780, 1],
+]) {
+  test(`${width} × ${height}, text at ${text * 100} %: how a figure of Insights is counted opens over the page, and nothing under it moves`, async ({ page }) => {
+    await answered(page, /\/v1\/admin\/insights\?/, (ins) => ({ ...ins, conversations: 12_480, questions: 31_204, unanswered: 1_406, resolution: { engaged: 9_800, resolved: 7_340, rate: 0.749, handedOff: 712, downvoted: 238, noKnowledge: 1_406 } }));
+    await open(page, "/console/insights", { width, height, text });
+    const tiles = page.getByRole("region", { name: "I dati del periodo" }).locator("[data-slot=card]");
+    await expect(tiles).toHaveCount(6);
+    const places = () => tiles.evaluateAll((all) => all.map((el) => Object.values(el.getBoundingClientRect().toJSON()).map(Math.round).join(" ")));
+    const before = await places();
+    const help = page.getByRole("button", { name: "Maggiori informazioni su Risolte dall'assistente" });
+    await help.click();
+    const words = page.getByRole("dialog", { name: "Risolte dall'assistente" });
+    await expect(words).toContainText("nessuna risposta è stata valutata non utile");
+    await words.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
+    expect(await places()).toEqual(before);
+    // A sentence in a few lines, all of it on the screen.
+    const place = await words.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const p = el.querySelector("p");
+      return { inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, lines: Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)) };
+    });
+    expect(place.inside).toBe(true);
+    expect(place.lines).toBeLessThanOrEqual(5);
+    await page.keyboard.press("Escape");
+    await expect(words).toHaveCount(0);
+    await expect(help).toBeFocused();
+  });
+}

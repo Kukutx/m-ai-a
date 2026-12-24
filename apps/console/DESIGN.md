@@ -315,6 +315,10 @@ each other; else each ends with its own content, and what follows them on the pa
 (Overview's chart and «Needs attention», `useTaller`; Insights' two columns, `CardColumns`). A chart is not stretched to
 fill a hole.
 
+**An explanation has room for its words.** The «?» of a field opens it under the field, over the field's whole width; the
+«?» of a figure in a tile opens it over the page (`popover.tsx`), so the tile, its row and what follows stay where they
+are; what is said of a table's row (an update that failed) goes on a line of its own under the row, as wide as the row.
+
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
 Where the place can be narrower than the two together (a figure, a narrow row, a phone with the text at 200 %) the words

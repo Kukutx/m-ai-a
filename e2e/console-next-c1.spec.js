@@ -719,11 +719,13 @@ test.describe("Insights in the new console", () => {
       await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", /^Resolved by the assistant/, "Questions", "Answered from knowledge", "Handoffs to people", "Satisfaction"]);
       await expect(figures).toContainText(/Helpful: \d+ · not helpful: [1-9]\d*/);
       // How «Resolved» is counted, behind its «?».
-      const counted = figures.getByText(/^Resolved: the last question got an answer/);
+      const counted = page.getByRole("dialog", { name: "Resolved by the assistant" });
       await expect(counted).toBeHidden();
       await figures.getByRole("button", { name: "More about Resolved by the assistant" }).click();
-      await expect(counted).toBeVisible();
+      await expect(counted).toContainText(/^Resolved: the last question got an answer/);
       await expectScreenOk(page);
+      await page.keyboard.press("Escape");
+      await expect(counted).toBeHidden();
 
       // A knowledge gap becomes a case of a test set; Escape asks before the typed phrases go.
       const gap = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: question });

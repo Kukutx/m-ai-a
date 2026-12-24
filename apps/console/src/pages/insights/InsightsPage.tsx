@@ -18,6 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai
 import { ProgressRing } from "@m-ai-a/ui/components/chart";
 import { FieldHelp } from "@m-ai-a/ui/components/field";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
+import { Popover, PopoverContent, PopoverTrigger } from "@m-ai-a/ui/components/popover";
 import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
@@ -135,12 +136,11 @@ function Loading() {
 
 /**
  * One figure of the period: its name, the value, a ring for a share, and a line that explains it. `help`: how it is
- * counted, behind «?» after the name (as every «?» of the console, it opens in place).
+ * counted, behind «?» after the name. It opens over the page, not in the tile: a tile is too narrow for a sentence, and
+ * its row and all that follows would move.
  */
 function Figure({ title, value, ring, detail, help }: { title: string; value: string; ring?: number | null; detail?: string; help?: string }) {
   const { t } = useI18n();
-  const [open, setOpen] = React.useState(false);
-  const id = React.useId();
   // The tile is the grid's cell, stretched to its row's height; the card fills it, as Overview's and Usage's.
   return (
     <div className="@container/figure">
@@ -154,7 +154,14 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
             <span className={help ? "pe-6.5 narrow-figure:pe-0" : undefined}>{title}</span>
             {help ? (
               <span className="-ms-5 narrow-figure:absolute narrow-figure:end-0 narrow-figure:top-0 narrow-figure:ms-0 narrow-figure:flex">
-                <FieldHelp label={t("More about {0}", title)} aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)} />
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <FieldHelp data-slot="field-help" label={t("More about {0}", title)} />
+                  </PopoverTrigger>
+                  <PopoverContent align="start" aria-label={title}>
+                    <p>{help}</p>
+                  </PopoverContent>
+                </Popover>
               </span>
             ) : null}
           </CardDescription>
@@ -172,11 +179,6 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
                   <span className="inline-block">{i < all.length - 1 ? `${part} ·` : part}</span>{" "}
                 </React.Fragment>
               ))}
-            </p>
-          ) : null}
-          {help ? (
-            <p id={id} hidden={!open} className="text-sm text-muted-foreground">
-              {help}
             </p>
           ) : null}
         </CardHeader>

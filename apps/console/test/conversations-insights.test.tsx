@@ -331,14 +331,17 @@ describe("Insights: the figures", () => {
     show(<InsightsPage />, "/console/insights");
     const card = await tile(/^Risolte/);
     const help = within(card).getByRole("button", { name: "Maggiori informazioni su Risolte dall'assistente" });
-    const text = document.getElementById(help.getAttribute("aria-controls")!)!;
     expect(help.getAttribute("aria-expanded")).toBe("false");
-    expect(text.hidden).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(help);
     expect(help.getAttribute("aria-expanded")).toBe("true");
-    expect(text.hidden).toBe(false);
-    expect(text.textContent).toBe("Risolta: l'ultima domanda ha avuto risposta, nessuno ha chiesto un operatore e nessuna risposta è stata valutata non utile.");
+    const words = screen.getByRole("dialog", { name: "Risolte dall'assistente" });
+    expect(words.textContent).toBe("Risolta: l'ultima domanda ha avuto risposta, nessuno ha chiesto un operatore e nessuna risposta è stata valutata non utile.");
+    // Over the page: the tile holds what it held.
+    expect(card.contains(words)).toBe(false);
     expect(document.body.textContent!.match(/3 su 4/g)).toHaveLength(1);
+    fireEvent.keyDown(words, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
