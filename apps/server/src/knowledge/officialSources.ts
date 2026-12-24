@@ -228,21 +228,48 @@ export function embeddingScorer(model: EmbeddingModel | null): MeaningScorer | u
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")}…` : s);
 
-const LIST_ITEM = /^\s*(?:[-*+•]|\d{1,3}[.)])\s+\S/u;
-/** A longer line ending in ":" is not carried: a passage grows by at most this. */
+/** A list item's first line: «- », «– », «* », «+ », «• », «1. », «1) » or «a) », then its text. */
+const LIST_ITEM = /^\s*(?:[-–*+•]|\d{1,3}[.)]|[a-z]\))[^\S\n]+\S/u;
+/** A longer lead-in is not carried: a passage grows by at most this and a line end. */
 const LEAD_IN_CHARS = 200;
+/** A line that ends a sentence or a list item: the lines of a lead-in come after it. */
+const ENDS_SENTENCE = /[.!?;:]$/u;
+
+/** A passage of a page as chunkText cuts it (`section`: its section's place, as two sections can share a heading). */
+type Piece = { heading: string | null; content: string; section?: number | undefined };
 
 /**
- * The line that introduces a list («Per chi lavora all'estero, la domanda deve essere:») when the cut between two
- * passages of one section of a page left it at the end of the first and the list at the start of the next: carried to
- * the top of the next, so its items keep who or what they are for. Null for anything else.
+ * The sentence that introduces a list («Per chi lavora all'estero, la domanda deve essere:») when the cut between two
+ * passages of one section of a page left it in the first, after nothing but the list's first items if any, and the
+ * list going on at the start of the next: carried to the top of the next, so its items keep who or what they are for.
+ * Its last line ends in ":"; text with hard line breaks (a PDF's) has the sentence over several lines, and as many of
+ * them as fit are taken. A list longer than a passage keeps it in each passage it goes on in: `carried` is the lead-in
+ * of the previous passage, kept while that holds nothing but list. Null for anything else.
  */
-export function leadInOf(previous: { heading: string | null; content: string } | undefined, passage: { heading: string | null; content: string }): string | null {
-  if (!previous || previous.heading !== passage.heading) return null;
-  const first = passage.content.split("\n").find((l) => l.trim());
-  if (!first || !LIST_ITEM.test(first)) return null;
-  const last = previous.content.trimEnd().split("\n").at(-1)?.trim() ?? "";
-  return last.length > 1 && last.length <= LEAD_IN_CHARS && last.endsWith(":") ? last : null;
+export function leadInOf(previous: Piece | undefined, passage: Piece, carried: string | null = null): string | null {
+  if (!previous || previous.heading !== passage.heading || previous.section !== passage.section || !LIST_ITEM.test(passage.content)) return null;
+  const lines = previous.content.trimEnd().split("\n").map((l) => l.trim());
+  let end = lines.length - 1;
+  // An item that ends in ":" introduces the items under it.
+  while (end >= 0 && (!lines[end] || (LIST_ITEM.test(lines[end]!) && !lines[end]!.endsWith(":")))) end--;
+  let lead = lines[end] ?? "";
+  if (lead.length > 1 && lead.length <= LEAD_IN_CHARS && lead.endsWith(":")) {
+    for (let i = end - 1; i >= 0; i--) {
+      const line = lines[i]!;
+      if (!line || ENDS_SENTENCE.test(line) || LIST_ITEM.test(line) || line.length + 1 + lead.length > LEAD_IN_CHARS) break;
+      lead = `${line}\n${lead}`;
+    }
+    return lead;
+  }
+  return carried && previous.content.split(/\n{2,}/).every((p) => LIST_ITEM.test(p)) ? carried : null;
+}
+
+/**
+ * A passage as given, with its list's lead-in (if any) at the top: cut from its end at the passage's length plus the
+ * lead-in's, so the lead-in never pushes the list's last item out and is never cut itself.
+ */
+export function withLeadIn(leadIn: string | null, content: string): string {
+  return leadIn ? clip(`${leadIn}\n${content}`, OFFICIAL_LIMITS.passageChars + leadIn.length + 1) : clip(content, OFFICIAL_LIMITS.passageChars);
 }
 
 /**
@@ -286,7 +313,8 @@ export async function officialPassages(
     // Short or long by its whole text: a long page with many small sections is not given as a short one.
     const whole = doc.text.length <= OFFICIAL_LIMITS.wholePage;
     const chunks = chunkText(doc.text, title);
-    const all = chunks.map((c, at) => ({ c, at, leadIn: leadInOf(chunks[at - 1], c), fit: fit(query, title, c.heading, c.content) }));
+    let lead: string | null = null;
+    const all = chunks.map((c, at) => ({ c, at, leadIn: (lead = leadInOf(chunks[at - 1], c, lead)), fit: fit(query, title, c.heading, c.content) }));
     const kept = whole ? all : [...all].sort((a, b) => b.fit - a.fit || a.at - b.at).slice(0, OFFICIAL_LIMITS.compared).sort((a, b) => a.at - b.at);
     for (const { c, leadIn, fit: f } of kept) candidates.push({ url, title, doc, heading: c.heading, content: c.content, leadIn, fit: f, whole });
   });
@@ -329,8 +357,8 @@ export async function officialPassages(
     }
     for (const x of chosen) {
       const c = candidates[x.i]!;
-      // A list's lead-in left in the passage before goes first; the passage is cut from its end, never the lead-in.
-      const content = clip(c.leadIn ? `${c.leadIn}\n${x.content}` : x.content, OFFICIAL_LIMITS.passageChars);
+      // A list's lead-in left in the passage before goes first (the total of all passages counts it).
+      const content = withLeadIn(c.leadIn, x.content);
       if (found.length >= OFFICIAL_LIMITS.passages || chars + content.length > OFFICIAL_LIMITS.chars) break;
       chars += content.length;
       found.push({

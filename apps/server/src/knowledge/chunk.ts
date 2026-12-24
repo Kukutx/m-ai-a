@@ -1,6 +1,8 @@
 export interface Chunk {
   heading: string | null;
   content: string;
+  /** Its section's place in the document (not stored): two sections can have the same heading path. */
+  section: number;
 }
 
 /**
@@ -116,7 +118,7 @@ export function chunkText(text: string, title: string): Chunk[] {
   const sections = placeSections(heads, parent, intro, path, title);
 
   const chunks: Chunk[] = [];
-  for (const s of sections) {
+  for (const [section, s] of sections.entries()) {
     const paragraphs = s.parts
       .join("\n\n")
       .split(/\n{2,}/)
@@ -126,12 +128,12 @@ export function chunkText(text: string, title: string): Chunk[] {
     let buf = "";
     for (const p of paragraphs) {
       if (buf && buf.length + p.length + 2 > TARGET) {
-        chunks.push({ heading: s.heading ?? title, content: buf });
+        chunks.push({ heading: s.heading ?? title, content: buf, section });
         buf = "";
       }
       buf = buf ? `${buf}\n\n${p}` : p;
     }
-    if (buf) chunks.push({ heading: s.heading ?? title, content: buf });
+    if (buf) chunks.push({ heading: s.heading ?? title, content: buf, section });
   }
   return chunks;
 }
