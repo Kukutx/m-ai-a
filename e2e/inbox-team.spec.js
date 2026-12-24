@@ -509,17 +509,19 @@ test("of two colleagues with the same first name, the one who took the request I
 });
 
 test("beside the number a long name ends where the words after it begin, on a computer and on a phone with larger text", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const me = await operator(page, "Ottavia Serra");
-  const long = "maria.antonietta.quattrocchi.della.valle";
   const named = { ...has(me, "Ottavia", 10), subject_kind: "user" };
-  const [cut, whole] = [await add("Iscrizione alla mensa scolastica e al trasporto per due bambini", 20, { ...named, subject_id: long }), await add("Cambio del medico", 21, { ...named, subject_id: "anna.example" })];
+  const asked = "Iscrizione alla mensa scolastica e al trasporto per due bambini";
+  const long = await add(asked, 20, { ...named, subject_id: "maria.antonietta.quattrocchi.della.valle" });
+  const address = await add(asked, 21, { ...named, subject_id: "nome.cognome@example.org" });
+  const short = await add("Cambio del medico", 22, { ...named, subject_id: "anna.example" });
   const text = await page.context().newCDPSession(page);
-  for (const [width, height, size] of [[1920, 1000, 16], [1526, 790, 16], [1366, 768, 16], [1280, 720, 16], [390, 844, 16], [360, 740, 20]]) {
+  for (const [width, height, size] of [[1920, 1000, 16], [1526, 790, 16], [1366, 768, 16], [1280, 720, 16], [1100, 720, 16], [390, 844, 16], [360, 740, 20]]) {
     const what = `${width} px, text ${size}`;
     await page.setViewportSize({ width, height });
     await text.send("Page.setFontSizes", { fontSizes: { standard: size, fixed: 13 } });
-    for (const cid of [cut, whole]) {
+    for (const cid of [long, address, short]) {
       await open(page, `#/inbox?tab=mine&c=${cid}`);
       const line = await shownAt(page).locator(".ib-head-lines").evaluate((lines) => {
         const box = (el) => el.getBoundingClientRect();
@@ -540,7 +542,7 @@ test("beside the number a long name ends where the words after it begin, on a co
       expect(line.number, `${what}: the number is whole`).toBe(false);
       expect(line.person, `${what}: the name is there`).toBeGreaterThan(40);
       // Where from gives way first: a name that fits is whole.
-      if (cid === whole || width === 1920) expect(line.personCut, `${what}: a name that fits`).toBe(false);
+      if (cid === short || width === 1920) expect(line.personCut, `${what}: a name that fits`).toBe(false);
     }
   }
 });

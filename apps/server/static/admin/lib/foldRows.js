@@ -157,13 +157,13 @@ function glance(row, cells, nameCell, name, kinds) {
     add(figure, `${figure.label}: ${short ?? textOf(figure.cell)}`, "row-head-fact");
     if (!short) said.add(figure.cell);
   } else if (time) {
-    // A date stays among the row's values too, whole and with its label; «3 steps» says it all, and so does a day or an hour
-    // in a list that needs no more (data-once).
+    // A date stays among the row's values too, whole and with its label, unless its list needs no more than the day or the
+    // hour (data-once); «3 steps» says it all.
     const own = time.label === tx("When");
     const when = shortDate(textOf(time.cell), own);
-    const all = "once" in time.cell.dataset || /^\d+ \p{L}{3}/u.test(when);
+    const all = /^\d+ \p{L}{3}/u.test(when);
     add(time, own || all ? when : `${time.label}: ${when}`, "row-head-fact");
-    if (all) once(time.cell, time.cell);
+    if (all || "once" in time.cell.dataset) once(time.cell, time.cell);
   }
   // Short figures of a list without headings («3×», a day): they need no label, so they show here.
   for (const c of others) {

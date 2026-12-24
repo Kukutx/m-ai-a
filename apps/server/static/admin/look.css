@@ -518,12 +518,14 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .ks-form>input+input{flex:0 1 18rem}
 }
 /* Knowledge's sources (1.0.59): a read that ends by itself moves no column, whatever the state then says, and a row that is
-   being read stays as tall as it was (views/knowledge.js). */
+   being read stays as tall as it was (views/knowledge.js). The widths give way where there is no room: least ones
+   would make the list scroll sideways on a tablet. */
 @media (min-width:761px){
   .ks-list>tbody>tr{height:var(--row-was,auto)}
-  table.ks-list>*>tr>:nth-child(3){width:28%;min-width:12.5rem;white-space:normal}
-  .ks-list>*>tr>:nth-child(4){min-width:7.5rem}
-  .ks-list>*>tr>:nth-child(5){min-width:8.5rem}
+  table.ks-list>*>tr>:nth-child(3){width:12.5rem;white-space:normal}
+  table.ks-list>*>tr>:nth-child(4){width:7.5rem}
+  table.ks-list>*>tr>:nth-child(5){width:8.5rem}
+  @container (min-width:50rem){table.ks-list>*>tr>:nth-child(3){width:28%}}
   @container (min-width:60rem){table.ks-list>thead>tr>th{white-space:nowrap}}
 }
 /* A help line's «?» right after its last word, not at the end of its longest line, and never alone on a line of its own

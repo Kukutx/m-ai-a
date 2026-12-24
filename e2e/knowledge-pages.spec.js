@@ -1293,6 +1293,7 @@ test("the list of sources keeps a long reason in its card, and the actions in vi
               if (source === one) expect(await rowOf(page, one).getByText("1,234 not used", { exact: true }).evaluate((el) => { const text = document.createRange(); text.selectNodeContents(el); return text.getClientRects().length; }), said).toBe(1);
               expect(seen.lines, said).toBeGreaterThan(1);
               expect(seen.wide, said).toBeLessThan(560);
+              expect(seen.wide, said).toBeGreaterThan(240);
               expect(seen.under, said).toBeGreaterThanOrEqual(0);
               if (width > 1600) expect(seen.name, said).toBeGreaterThan(240);
             }
