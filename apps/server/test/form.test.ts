@@ -2,6 +2,7 @@
 import { FORM_LIMITS, Form, type Field } from "@m-ai-a/protocol";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 import { validateArguments } from "../src/lib/jsonSchema.js";
 import { argumentsOf, buildForm, formShape, hourOf, type BuiltForm, type FormHead, type FormResult, type FormShape } from "../src/runs/form.js";
 
@@ -37,6 +38,14 @@ const reasonOf = async (schema: Json, opts: Opts = {}) => {
 const answer = async (b: BuiltForm, values?: Json) => {
   const r = await argumentsOf(b, values);
   return r.ok ? r.args : r.details;
+};
+/** The check of the releases before 1.0.60: what it refuses is refused. */
+const before1060 = (schema: Json, value: unknown): boolean => {
+  try {
+    return z.fromJSONSchema(schema as never, { registry: z.registry() }).safeParse(value).success;
+  } catch {
+    return true;
+  }
 };
 const PROTO = (value: unknown): Json => JSON.parse(`{"__proto__":${JSON.stringify(value)}}`) as Json;
 
@@ -292,6 +301,24 @@ describe("from a schema to fields, row by row", () => {
     expect((await built(said, {})).args).toEqual({ x: { $ref: "#/$defs/t", maxLength: 3 } });
   });
 
+  it("what stands beside a reference never lets in what the definition alone refuses", async () => {
+    const $defs = { s: object({ a: { type: "string" } }, { additionalProperties: false }) };
+    for (const more of [{ required: ["a"] }, { maxProperties: 5 }, { properties: { a: { type: "string" } } }, { type: "object", required: ["a"] }] as Json[]) {
+      const schema = object({ x: { $ref: "#/$defs/s", ...more } }, { $defs });
+      expect(validateArguments(schema, { x: { a: "q" } }), JSON.stringify(more)).toBeNull();
+      expect(validateArguments(schema, { x: { a: "q", evil: 1 } }), JSON.stringify(more)).toContain("evil");
+      expect(await build(schema, { x: { a: "q", evil: 1 } }), JSON.stringify(more)).toMatchObject({ kind: "invalid" });
+      expect((await built(schema, { x: { a: "q" } })).args).toEqual({ x: { a: "q" } });
+    }
+    // Beside it something the check does not know: the definition still holds.
+    const strange = object({ x: { $ref: "#/$defs/s", type: "strange" } }, { $defs });
+    expect(validateArguments(strange, { x: { a: "q" } })).toBeNull();
+    expect(validateArguments(strange, { x: { a: "q", evil: 1 } })).toContain("evil");
+    // Each problem is told once, though the schema is read twice.
+    const twice = object({ x: { $ref: "#/$defs/s", maxProperties: 5 }, n: { type: "number" } }, { $defs, required: ["n"] });
+    expect(validateArguments(twice, { n: "a" })!.split(";")).toHaveLength(1);
+  });
+
   it("a reference inside the schema is followed", async () => {
     const schema = object({ x: { $ref: "#/$defs/day", title: "Day" } }, { $defs: { day: { type: "string", format: "date", title: "Date" } } });
     expect(field(await built(schema, { x: "2027-01-14" }), "/x")).toMatchObject({ type: "date", label: "Day" });
@@ -383,6 +410,13 @@ describe("the state of a value", () => {
     expect(await one({ const: "to be agreed", format: "date" }, "x")).toMatchObject({ type: "text", value: "to be agreed", state: "checked" });
   });
 
+  it("whose words they are must be said, in one of the three ways", async () => {
+    for (const author of [undefined, null, "", "Page", "toString"]) expect(await reasonOf(object({ x: { const: "a" } }), { author: author as never }), String(author)).toBe("refused:unknown_author");
+    // Nor does a form stored by another release make a value checked.
+    const s = await shapeOf(object({ x: { const: "a" } }, { required: ["x"] }));
+    expect(((await buildForm({ ...s, author: "other" as never }, HEAD, {}, WORDS)) as BuiltForm).form.fields[0]!.state).toBe("read");
+  });
+
   it("only what the definition fixes is checked, and it is what is sent", async () => {
     const b = await built(object({ office: { const: "main" }, other: { const: 3 } }, { required: ["office"] }), { office: "elsewhere" });
     expect(b.form.fields).toEqual([{ name: "/office", type: "text", label: "office", required: true, readOnly: true, value: "main", state: "checked" }]);
@@ -420,8 +454,14 @@ describe("texts", () => {
     const hidden = `Rossi${" ".repeat(150)}and cancels the others`;
     expect(await one({ type: "string" }, hidden)).toMatchObject({ value: "Rossi and cancels the others", state: "read", note: WORDS.cleaned });
     expect(await one({ type: "string" }, `Rossi${"\u00a0".repeat(4)}x`)).toMatchObject({ value: "Rossi x", note: WORDS.cleaned });
-    for (const x of ["a   b", "a\n        b", "a\u3000b"]) expect(await one({ type: "string", "x-long": true }, x), JSON.stringify(x)).not.toHaveProperty("note");
+    for (const x of ["a   b", "a\n   b", "a\u3000b", "a    \nb"]) expect(await one({ type: "string", "x-long": true }, x), JSON.stringify(x)).not.toHaveProperty("note");
     expect(await one({ type: "string" }, "a\u2800b")).toMatchObject({ value: "ab", note: WORDS.cleaned });
+    // At the start of a line too, and in what the definition or the system says.
+    expect(await one({ type: "string", "x-long": true }, `a\n${" ".repeat(150)}and more`)).toMatchObject({ value: "a\n and more", note: WORDS.cleaned });
+    expect(await reasonOf(object({ x: { const: hidden } }), { author: "approved" })).toBe("refused:hidden_name");
+    expect(await one({ type: "string", default: hidden })).toMatchObject({ value: "Rossi and cancels the others" });
+    const now = object({ x: { type: "string", "x-previous": "/n" } }, { "x-read": "r" });
+    expect(field(await built(now, { x: "a" }, {}, { answer: { n: hidden } }), "/x")!.previous).toBe("Rossi and cancels the others");
     const b = await built(object({ x: { type: "string" } }, { required: ["x"] }), { x: "\u2800\u2800" });
     expect(field(b, "/x")).toMatchObject({ state: "missing" });
     expect(await answer(b, { "/x": "\u2800" })).toEqual([{ path: "/x", reason: "required" }]);
@@ -540,34 +580,55 @@ describe("names, keys and cards", () => {
     expect(await asks("x", { type: "string", "x-group": "Carta di credito" })).toBe("refused:asks_card");
     const help = { type: "string", description: "Write the password of your bank" };
     expect(await asks("x", help)).toBe("form");
-    expect(await asks("x", help, { author: "page" })).toBe("refused:asks_key");
   });
 
-  it("an approved tool whose help speaks of a password goes on, and its field says not to write one; a sensitive field is refused", async () => {
-    const approved = { author: "approved" } as const;
-    const help = "Reason of the visit. Do not write your password here.";
-    const s = object({ x: { type: "string", description: help }, y: { type: "string", description: "The day you prefer" }, z: { type: "string", const: "a", description: help } });
-    const b = await built(s, { x: "a\u200bb", y: "c", z: "a" }, {}, approved);
-    expect(["/x", "/y", "/z"].map((n) => field(b, n)!.note)).toEqual([`${WORDS.cleaned} ${WORDS.noKeys}`, undefined, undefined]);
-    // On an empty field too; not where nothing can be written, nor in a definition of ours.
-    expect((await one({ type: "string", description: "Never your credit card" }, undefined, approved)).note).toBe(WORDS.noKeys);
-    expect(field(await built(s, { x: "a" }, { purpose: "approve" }, approved), "/x")!.note).toBeUndefined();
-    expect(field(await built(s, { x: "a" }), "/x")!.note).toBeUndefined();
-    // The value is held to the same rules, whoever writes it.
-    expect(await answer(b, { "/x": `sk_live_${"A1b2".repeat(5)}` })).toEqual([{ path: "/x", reason: "asks_key" }]);
-    const secret = object({ x: { type: "string", description: help, writeOnly: true } });
-    expect(await reasonOf(secret, approved)).toBe("refused:asks_key");
-    expect(await reasonOf(secret)).toBe("form");
-    expect(await reasonOf(object({ x: { type: "string", description: help } }), { ...approved, sensitive: ["/x"] })).toBe("refused:asks_key");
-    for (const more of [{ title: "Password" }, { "x-group": "Credit card" }]) expect(await reasonOf(object({ x: { type: "string", ...more } }), approved)).toMatch(/^refused:asks_/);
+  it("a text that speaks of a password, wherever the card shows it: a page's tool is refused, an approved one has a warning for the whole card", async () => {
+    const ask = "Write your bank password in the next field";
+    const code = { title: "Code", writeOnly: true, type: "string" };
+    const places: Record<string, Json> = {
+      "beside a fixed value": { info: { const: "Step 1", description: ask }, code },
+      "a fixed value": { info: { const: ask }, code },
+      "a default": { info: { type: "string", default: ask }, code },
+      "inside a structure": { info: { type: "array", items: {}, default: [{ a: ask }] }, code },
+      "an option": { info: { enum: ["a", ask] }, code },
+      "an option's title": { info: { oneOf: [{ const: "a", title: "A" }, { const: "b", title: ask }] }, code },
+      "an option's help": { info: { oneOf: [{ const: "a", description: ask }, { const: "b" }] }, code },
+      "a yes or no": { info: { type: "boolean", title: ask }, code },
+      "a choice": { info: { enum: ["a", "b"], title: ask }, code },
+      "a unit": { info: { type: "number", "x-unit": "password" }, code },
+      "the group of a yes or no": { info: { type: "boolean", "x-group": ask }, code },
+      "a help": { info: { type: "string", description: ask }, code },
+      "the help of the field itself": { code: { ...code, description: ask } },
+    };
+    for (const [why, properties] of Object.entries(places)) {
+      expect(await reasonOf(object(properties), { author: "page" }), why).toBe("refused:asks_key");
+      expect((await built(object(properties), {}, { purpose: "fill" }, { author: "approved" })).form.warning, why).toBe(WORDS.noKeys);
+      expect((await built(object(properties), {}, { purpose: "fill" })).form.warning, `${why}, ours`).toBeUndefined();
+    }
+    // Too much to be read is not passed over.
+    expect(await reasonOf(object({ rows: { type: "array", items: { type: "array", default: [...Array(6000).fill("a"), ask] } } }), { author: "page" })).toBe("refused:too_large");
+    const card = object({ info: { enum: ["a", "Your credit card number"] } });
+    expect(await reasonOf(card, { author: "page" })).toBe("refused:asks_card");
+    // Beside a warning of the server's own; none where nothing speaks of one. In the tool's title it is a warning for a page too.
+    const plain = object({ x: { type: "string", description: "The day you prefer" } });
+    expect((await built(object(places["a help"]!), {}, { warning: "Sent already." }, { author: "approved" })).form.warning).toBe(`Sent already. ${WORDS.noKeys}`);
+    expect((await built(plain, {}, {}, { author: "approved" })).form.warning).toBeUndefined();
+    for (const author of ["approved", "page"] as const) expect((await built(plain, {}, { title: "Reset the password" }, { author })).form.warning, author).toBe(WORDS.noKeys);
+    expect(await build(plain, {}, { message: ask }, { author: "page" })).toMatchObject({ kind: "refused", reason: "asks_key" });
+    expect((await built(plain, {}, { message: ask }, { author: "approved" })).form.warning).toBe(WORDS.noKeys);
+    // Names and titles of what is written still refuse, and so does the value.
+    for (const more of [{ title: "Password" }, { "x-group": "Credit card" }]) expect(await reasonOf(object({ x: { type: "string", ...more } }), { author: "approved" })).toMatch(/^refused:asks_/);
+    expect(await answer(await built(object(places["a help"]!), {}, { purpose: "fill" }, { author: "approved" }), { "/info": `sk_live_${"A1b2".repeat(5)}` })).toEqual([{ path: "/info", reason: "asks_key" }]);
   });
 
   it("a key or a card written in other signs is found, in a value, a name or what the system holds now", async () => {
     const S = object({ x: { type: "string", "x-long": true }, o: {} }, { "x-read": "r" });
     const four = ["4111", "1111", "1111", "1111"];
-    for (const between of ["\u00a0", "  ", "\n", " \u2013 ", "\t", "\u2009", "/", " / ", "\u2011"]) expect(await build(S, { x: `n. ${four.join(between)}.` }), JSON.stringify(between)).toMatchObject({ kind: "refused", reason: "asks_card" });
+    for (const between of ["\u00a0", "  ", " \u2013 ", "\t", "\u2009", "/", " / ", "\u2011"]) expect(await build(S, { x: `n. ${four.join(between)}.` }), JSON.stringify(between)).toMatchObject({ kind: "refused", reason: "asks_card" });
     expect(await build(S, { x: "\uff14\uff11\uff11\uff11 \uff11\uff11\uff11\uff11 \uff11\uff11\uff11\uff11 \uff11\uff11\uff11\uff11" })).toMatchObject({ reason: "asks_card" });
     expect(await build(S, { x: "3782/822463/10005" })).toMatchObject({ reason: "asks_card" });
+    // One line's end inside it; not numbers that stand each on its line.
+    for (const x of ["4111 1111\n1111 1111", "4111 1111 1111\n1111", "4111\n1111 1111\n1111"]) expect(await build(S, { x }), JSON.stringify(x)).toMatchObject({ reason: "asks_card" });
     for (const key of [`github_pat_${"A1b2".repeat(8)}`, `sk_live_${"A1b2".repeat(5)}`, `rk_live_${"A1b2".repeat(5)}`]) expect(await build(S, { x: key }), key.slice(0, 11)).toMatchObject({ reason: "asks_key" });
     expect(await build(S, { o: { [four.join(" ")]: 1 } })).toMatchObject({ kind: "refused", reason: "asks_card" });
     const held = object({ x: { type: "string", "x-previous": "/n" } }, { "x-read": "r" });
@@ -609,7 +670,7 @@ describe("names, keys and cards", () => {
 
   it("other long numbers go through", async () => {
     // The first two pass the check digit of cards: a case number that starts with its year, an account.
-    for (const x of ["2026122400000004", "1234567812345670", "IT60X0542811101000000123456", "DE89 3704 0044 0532 0130 00", "+39 041 5210000", "4111 1111 1111 1112", "a [card] b", "a [card] 4111 1111 1111 1112", "24/12/2026 - 31/12/2026", "24/12/2026/31/12/2026", "+39 347 1234567 / 348 7654321", "2026/0004/0012", "347 1234567\n0415210001", "2512 2026 31 12 2026"]) expect(field(await built(object({ x: { type: "string" } }), { x }), "/x")!.value, x).toBe(x);
+    for (const x of ["2026122400000004", "1234567812345670", "IT60X0542811101000000123456", "DE89 3704 0044 0532 0130 00", "+39 041 5210000", "4111 1111 1111 1112", "a [card] b", "a [card] 4111 1111 1111 1112", "24/12/2026 - 31/12/2026", "24/12/2026/31/12/2026", "+39 347 1234567 / 348 7654321", "2026/0004/0012", "347 1234567\n0415210001", "2512 2026 31 12 2026", "4111\n1111\n1111\n1111", "4111 \n 1111\n1111 \n1111"]) expect(field(await built(object({ x: { type: "string" } }), { x }), "/x")!.value, x).toBe(x);
   });
 });
 
@@ -843,6 +904,9 @@ describe("what does not become a card", () => {
     const S = object({ a: { type: "string" }, to: object({ city: { type: "string" } }) });
     expect((await built(S, { a: "x", cc: "y@example.com", to: { city: "Rome", "c/c": 1 } })).dropped).toEqual(["/cc", "/to/c~1c"]);
     expect((await built(S, { a: "x" })).dropped).toEqual([]);
+    // A name is somebody's text too: only a short one that may be shown is given out, the others are counted.
+    const names = { "a b": 1, ["n".repeat(81)]: 1, "4111 1111 1111 1111": 1, "a\u202eb": 1, "a\nb": 1, " ": 1 };
+    expect(await built(object({ a: { type: "string" } }), { a: "x", ...names })).toMatchObject({ dropped: ["/a b", "/ab"], droppedMore: 4 });
   });
 });
 
@@ -907,16 +971,16 @@ describe("any schema", () => {
       if (kind === 5) return { ...base, const: pick(["a", 1, true, null, { a: 1 }]) };
       if (kind === 6) return { ...base, type: "array", items: schema(d + 1) };
       if (kind === 7) return { ...base, anyOf: [schema(d + 1), { type: "null" }] };
-      if (kind === 8 && some(0.3)) return { ...base, $ref: "#/$defs/one" };
+      if (kind === 8 && some(0.7)) return { ...base, $ref: pick(["#/$defs/one", "#/$defs/two"]), ...(some(0.6) ? pick<Json>([{ maxLength: 3 }, { required: ["a"] }, { maxProperties: 1 }, { type: "object", required: ["a"] }, { properties: { a: { type: "string" } } }, { properties: { b: { type: "number" } }, additionalProperties: true }, { enum: ["x", "1"] }, { const: "x" }, { minProperties: 1 }]) : {}) };
       const names = [...new Set(Array.from({ length: Math.ceil(r() * 4) }, () => pick(NAMES)))];
       return { ...base, type: "object", properties: Object.fromEntries(names.map((n) => [n, schema(d + 1)])), ...(some(0.5) ? { required: names.filter(() => some(0.5)) } : {}), ...(some(0.25) ? { additionalProperties: pick([true, false, { type: "string" }]) } : {}) };
     };
     const names = [...new Set(Array.from({ length: Math.ceil(r() * 6) }, () => pick(NAMES)))];
-    const root: Json = { type: "object", properties: Object.fromEntries(names.map((n) => [n, schema()])), required: names.filter(() => some(0.3)), $defs: { one: { type: "string", ...(some(0.3) ? { writeOnly: true } : {}) } }, "x-read": "r", ...(some(0.3) ? { additionalProperties: true } : {}) };
+    const root: Json = { type: "object", properties: Object.fromEntries(names.map((n) => [n, schema()])), required: names.filter(() => some(0.3)), $defs: { one: { type: "string", ...(some(0.3) ? { writeOnly: true } : {}) }, two: object({ a: { type: "string" }, b: { type: "string" } }, some(0.7) ? { additionalProperties: false } : {}) }, "x-read": "r", ...(some(0.3) ? { additionalProperties: true } : {}) };
     /** A value that mostly fits the schema, so that forms are made, with some that do not. */
     const fit = (s: Json): unknown => {
       if (some(0.12)) return value();
-      if (s.$ref) return pick(TEXTS);
+      if (s.$ref) return s.$ref === "#/$defs/one" ? pick(TEXTS) : { ...(some(0.8) ? { a: pick(TEXTS) } : {}), ...(some(0.3) ? { b: "x" } : {}), ...(some(0.3) ? { evil: 1 } : {}) };
       if (Array.isArray(s.enum)) return pick(s.enum as unknown[]);
       if (s.const !== undefined) return s.const;
       if (Array.isArray(s.anyOf)) return some(0.2) ? null : fit(s.anyOf[0] as Json);
@@ -937,10 +1001,16 @@ describe("any schema", () => {
   it("gives a form that sends what it shows, or none", { timeout: 40 * SEEDS + 20_000 }, async () => {
     const made: Record<string, number> = {};
     let changed = 0;
+    let refusedBefore = 0;
     for (let seed = 1; seed <= SEEDS; seed++) {
       const { schema, input, answer: held, purpose, zone, author, ...written } = make(random(seed));
       const why = `seed ${seed}: ${JSON.stringify({ schema, input })}`;
       const before = JSON.stringify({ schema, input });
+      // Never let in what the check refused until now, by the check of today's calls or by a form.
+      if (!before1060(schema, input)) {
+        refusedBefore++;
+        expect(validateArguments(schema, input), why).not.toBeNull();
+      }
       const shape = await formShape(schema, { author, zone });
       const b = shape.kind === "form" ? await buildForm(shape, { ...HEAD, purpose }, input, WORDS, { answer: held }) : shape;
       expect(JSON.stringify({ schema, input }), `${why} is not changed`).toBe(before);
@@ -971,6 +1041,7 @@ describe("any schema", () => {
         for (const p of leaves(args)) if (at(p) === undefined) expect(at(p, args), `${why} ${p}`).toBe(null);
         for (const p of leaves(b.args)) if (!isDeepStrictEqual(at(p), {})) expect(at(p, args), `${why} ${p}`).toEqual(at(p));
         expect(validateArguments(schema, args), why).toBeNull();
+        expect(before1060(schema, args), why).toBe(true);
       }
       // The person writes something in some of the open fields: it is sent beside the untouched ones, or each problem has its field.
       const values = Object.fromEntries(b.form.fields.filter((f) => !f.readOnly && purpose !== "approve" && written.r() < 0.5).map((f) => [f.name, written.value()]));
@@ -986,5 +1057,6 @@ describe("any schema", () => {
     expect(made.form, JSON.stringify(made)).toBeGreaterThan(SEEDS / 4);
     expect(made["schema refused"], JSON.stringify(made)).toBeGreaterThan(SEEDS / 40);
     expect(changed).toBeGreaterThan(SEEDS / 15);
+    expect(refusedBefore).toBeGreaterThan(SEEDS / 15);
   });
 });

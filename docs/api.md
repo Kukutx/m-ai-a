@@ -65,7 +65,7 @@ They are different pages when the path's letter case, the query (its order too),
 
 A client will say what it can draw when it asks (`accepts: { form: 1 }` with the question); its confirmations may then carry `form`, with `input` and `labels` empty. The server never sends a form of a later version than the client named. This server reads `accepts` and does nothing with it; an older one ignores it.
 
-**What the person sees is what is sent.** Every value that will leave has a field; an argument the tool's schema does not declare is dropped, and the model is told its name. Each field has a `state`: `checked` (the person's own words, a record its author cannot write, or fixed in a definition written in the console or approved by an administrator), `read` (any other value: to verify), `conflict` (two sources differ, the person chooses), `missing` (the person writes it). A value without a state is one to verify. A `sensitive` field never carries its value, the present one, a source or a note.
+**What the person sees is what is sent.** Every value that will leave has a field; an argument the tool's schema does not declare is dropped, and the model is told of it. Each field has a `state`: `checked` (the person's own words, a record its author cannot write, or fixed in a definition written in the console or approved by an administrator), `read` (any other value: to verify), `conflict` (two sources differ, the person chooses), `missing` (the person writes it). A value without a state is one to verify. A `sensitive` field never carries its value, the present one, a source or a note.
 
 The fields come from the tool's JSON Schema:
 
@@ -84,10 +84,10 @@ The fields come from the tool's JSON Schema:
 | `x-read` (on the schema), `x-previous` (on a field) | the tool whose answer holds the present values, and where in it (a JSON pointer): `previous` |
 | any other list, a deeper object | shown whole, read only |
 | a name let in by `additionalProperties` | shown whole, read only, in a `group` of its own for what the tool does not declare |
-| limits beside a `$ref` | hold together with those of the definition it names; the value is shown whole, read only |
+| limits beside a `$ref` | hold together with those of the definition it names: type, lengths, amounts, pattern, `enum`, `const` (not yet `required` for a name it does not describe, or a list's size without `items`). The value is shown whole, read only |
 | `pattern` | checked by the server only |
 | `if`, `not`, `dependentRequired` and the like, a `$ref` to another document; `allOf`, `anyOf`, `oneOf` or `patternProperties` on the arguments themselves; `anyOf` with `oneOf` in one place; limits without a `type` | no form: the confirmation without fields. Refused with a sensitive field in the schema |
-| `format: password`, a name, title or group that asks for a password, a key or a payment card (in a page's definition a description too, and in an approved one that of a sensitive field; that of any other field there gets a `note` that says not to write one); a name `__proto__`, `prototype` or `constructor`, or with characters nobody sees; two fields that would read the same | refused |
+| `format: password`, a name, title or group that asks for a password, a key or a payment card (in the definition of a page's tool any text the card shows: a description, a value, an option; in an approved one such a text goes on, and the form has a `warning` not to write one); a name `__proto__`, `prototype` or `constructor`, or with characters nobody sees; two fields that would read the same | refused |
 
 Values are held to the same rules when they arrive, whoever wrote them: a key or a payment card number is refused, and invisible and text-direction characters, and runs of more than three spaces inside a line, are taken out before the value is shown, with a `note` that says so. Pictographs and check marks are taken out of the words of a definition not written in the console.
 

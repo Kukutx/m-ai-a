@@ -38,6 +38,8 @@ export type FormRefusal =
   | "same_label"
   | "too_deep"
   | "too_large"
+  /** The caller did not say whose words the definition holds. */
+  | "unknown_author"
   /** Reading the schema did not end in time. */
   | "slow";
 export interface Refused {
@@ -52,6 +54,8 @@ export interface Refused {
  * page tool's, which nobody approved. What an outside party writes cannot fold a datum away, nor look like our words.
  */
 export type Author = "console" | "approved" | "page";
+/** Whose fixed values a person need not verify. Any other word, from a later release or a mistake, is not one of them. */
+const TRUSTED: ReadonlySet<string> = new Set<Author>(["console", "approved"]);
 
 /** A field as the tool defines it, before a call. */
 interface FieldShape {
@@ -70,8 +74,6 @@ interface FieldShape {
   initial?: unknown;
   /** It has one that is not shown, being sensitive. */
   hasDefault?: true;
-  /** Its help speaks of a password, a key or a payment card, and is not the console's: a note says not to write one. */
-  warned?: true;
   /** Where the present value stands in the answer of the tool's reading call. */
   previousAt?: string;
 }
@@ -85,6 +87,8 @@ export interface FormShape {
    * whether the schema has a value of its own for the whole.
    */
   objects: { at: string[]; group?: string; required: boolean; open: boolean; hasDefault?: true }[];
+  /** An approved server's: a text of it speaks of a password, a key or a payment card. The card warns not to write one. */
+  warned?: true;
   /** Helps too long to be shown, by their field: left out, for the console to say. */
   longHelp: string[];
   zone?: string;
@@ -105,8 +109,8 @@ const NODES_MAX = 5_000;
 const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2800]/g;
 const cleanText = (s: string): string => toStorableText(withoutHidden(s.replace(/\r\n?/g, "\n")).replace(UNSEEN, ""));
 const cleanLine = (s: string): string => cleanText(s).replace(/\s+/g, " ").trim();
-/** A text somebody else wrote: a long run of spaces inside a line hides what follows it, so it is one space. */
-const cleanProposed = (s: string): string => cleanText(s).replace(/(?<=\S)[^\S\n]{4,}(?=\S)/g, " ");
+/** A text the person did not write: a long run of spaces before something hides it, so it is one space. */
+const cleanProposed = (s: string): string => cleanText(s).replace(/(?<![^\S\n])[^\S\n]{4,}(?=\S)/g, " ");
 /** The value without characters nobody sees, in every text and name: what is shown is what is sent. */
 function clean(v: unknown, texts: (s: string) => string = cleanText): unknown {
   if (typeof v === "string") return texts(v);
@@ -153,13 +157,13 @@ const KEY =
 const CARD_START = /(?<!\d)(?:4|5[0-8]|2[2-7]|3[04-9]|6)(?:[ .-]?\d){12,18}(?!\d)/;
 /** Digits in groups as a card has them, whatever is between them: a date or a list of numbers has other groups. */
 const CARD_GROUPS = /(?<!\d)\d{4}(?:(?:[\s./-]{1,4}\d{4}){3}(?:[\s./-]{1,4}\d{3})?|[\s./-]{1,4}\d{6}[\s./-]{1,4}\d{4,5})(?!\d)/g;
-/** The text with one sign for each kind of digit, space and dash, and a card's groups one space apart. */
+/** The text with one sign for each kind of digit, space and dash, and a card's groups one space apart: not numbers that stand each on its line. */
 const plainly = (s: string): string =>
   s
     .normalize("NFKC")
     .replace(/[\p{Pd}\u2212]/gu, "-")
     .replace(/[^\S\n]/g, " ")
-    .replace(CARD_GROUPS, (m) => m.replace(/\D+/g, " "));
+    .replace(CARD_GROUPS, (m) => (m.match(/\D+/g)!.every((x) => x.includes("\n")) ? m : m.replace(/\D+/g, " ")));
 /** What a value holds that no form may send: a key, or a payment card (its check digit right). */
 function forbiddenText(value: string): FormRefusal | null {
   const s = plainly(value);
@@ -242,12 +246,13 @@ const within = (n: number, max: number, reason: FormRefusal, at: readonly string
 
 /**
  * Reads every part of a schema once: refuses what no form may ask, and tells whether it has conditions, limits that the
- * check would pass over (`loose`), or sensitive parts.
+ * check would pass over (`loose`), sensitive parts, or texts that speak of a password in an approved server's (`warned`).
  */
-function survey(root: Json, author: Author): { condition?: string; loose?: string; sensitive: boolean } {
+function survey(root: Json, author: Author): { condition?: string; loose?: string; sensitive: boolean; warned: boolean } {
   let condition: string | undefined;
   let loose: string | undefined;
   let sensitive = false;
+  let warned = false;
   let nodes = 0;
   const open: { s: unknown; at: string[]; depth: number; name?: boolean }[] = [{ s: root, at: [], depth: 0 }];
   for (let next = open.pop(); next; next = open.pop()) {
@@ -255,13 +260,16 @@ function survey(root: Json, author: Author): { condition?: string; loose?: strin
     if (!isObject(s)) continue;
     if (++nodes > NODES_MAX) stop("too_large", at);
     within(depth, DEPTH_MAX, "too_deep", at);
-    // The tool's own title asks nothing, nor does a yes or no, a choice or one of its options. A help written in the
-    // console may say «do not write your password here»; a page's may ask for it. An approved one's gets a note
-    // (`warned`): today such a tool works, and its help may be as honest.
+    // The name of what is written asks for it; that of the tool, a yes or no, a choice or an option does not.
     const written = s !== root && s.type !== "boolean" && s.const === undefined && !Array.isArray(s.enum);
     const format = text(s.format);
-    const asks = (Object.hasOwn(KEY_FORMATS, format) ? KEY_FORMATS[format]! : null) ?? (written ? forbiddenAsk(text(s.title), text(s["x-group"]), at.at(-1) ?? "", author === "page" ? text(s.description) : "") : null);
+    const asks = (Object.hasOwn(KEY_FORMATS, format) ? KEY_FORMATS[format]! : null) ?? (written ? forbiddenAsk(text(s.title), text(s["x-group"]), at.at(-1) ?? "") : null);
     if (asks) stop(asks, at);
+    // Any other text may ask too, for what the next field takes. The console's are ours. A page's tool is refused; an
+    // approved one works today, and its words may be as honest as «do not write your password here»: the card warns.
+    const says = author !== "console" && s !== root ? forbiddenAsk(...textsOf(s, at)) : null;
+    if (says && author === "page") stop(says, at);
+    if (says) warned = true;
     if (s.writeOnly === true) sensitive = true;
     condition ??= CONDITIONS.find((k) => s[k] !== undefined);
     if (s.$ref !== undefined && (typeof s.$ref !== "string" || !LOCAL_REF.test(s.$ref))) condition ??= "$ref";
@@ -280,8 +288,14 @@ function survey(root: Json, author: Author): { condition?: string; loose?: strin
       }
     }
   }
-  return { condition, loose, sensitive };
+  return { condition, loose, sensitive, warned };
 }
+/** Every text of a part of a schema that a card may show: its words, and the values it holds. */
+const textsOf = (s: Json, at: readonly string[]): string[] => [
+  at.at(-1) ?? "",
+  ...["title", "description", "x-group", "x-unit"].map((k) => text(s[k])),
+  ...(parts([s.const, s.default, s.enum]) ?? stop("too_large", at)).flatMap((x) => [x.at.at(-1) ?? "", text(x.v)]),
+];
 function checkName(name: string, at: readonly string[]): void {
   if (FORBIDDEN.has(name)) stop("forbidden_name", [...at, name]);
   if (cleanText(name) !== name || !isVisibleLine(name)) stop("hidden_name", [...at, cleanText(name)]);
@@ -428,7 +442,8 @@ function readShape(schema: Json, marks: ReadonlySet<string>, author: Author, zon
     if (found.sensitive || marks.size) stop("sensitive_place", []);
     throw new Stop({ kind: "none", reason: elsewhere });
   }
-  const shape: FormShape = { kind: "form", author, schema: root, fields: [], objects: [], longHelp: [], ...(zone ? { zone } : {}), ...(typeof root["x-read"] === "string" ? { read: root["x-read"] } : {}) };
+  // The schema as it came: the check reads it both ways, and what is let in must pass both.
+  const shape: FormShape = { kind: "form", author, schema, fields: [], objects: [], longHelp: [], ...(found.warned ? { warned: true as const } : {}), ...(zone ? { zone } : {}), ...(typeof root["x-read"] === "string" ? { read: root["x-read"] } : {}) };
   const say = wordsOf(author);
   const line = (v: unknown, at: string[]): string | undefined => {
     const s = say(v);
@@ -469,16 +484,13 @@ function readShape(schema: Json, marks: ReadonlySet<string>, author: Author, zon
       const kind = fixed ? kindOfFixed(s, fixed.value) : kindOf(s, here, w);
       // Marked further in than the field itself (an option, an item, a part): it would be shown.
       if (hidden ? !kind || fixed : sensitiveInside(raw, root, here, marks)) stop("sensitive_place", here);
-      if (fixed && !same(clean(fixed.value), fixed.value)) stop("hidden_name", here);
-      const initial = clean(s.default);
+      if (fixed && !same(clean(fixed.value, cleanProposed), fixed.value)) stop("hidden_name", here);
+      const initial = clean(s.default, cleanProposed);
       const bad = refusedNames([s.const, s.default], here) ?? refusedNames([initial], here) ?? refusedValues([s.const, hidden ? undefined : initial], here);
       if (bad) stop(bad.reason, here);
       const title = line(s.title, here) ?? line(name, here);
       if (!title) stop("hidden_name", here);
       const help = w.help(s.description);
-      const asks = author === "approved" ? forbiddenAsk(text(s.description)) : null;
-      // A sensitive field has no note, and one that speaks of a password asks for it.
-      if (asks && hidden) stop(asks, here);
       const type = kind?.type ?? "long";
       const unit = type === "number" ? line(s["x-unit"], here) : undefined;
       // Only the console may say that a datum can be folded away.
@@ -507,7 +519,6 @@ function readShape(schema: Json, marks: ReadonlySet<string>, author: Author, zon
         whole: !kind,
         ...(fixed ? { fixed } : {}),
         ...(isEmpty(initial) ? {} : hidden ? { hasDefault: true as const } : { initial }),
-        ...(asks ? { warned: true as const } : {}),
         ...(typeof s["x-previous"] === "string" && s["x-previous"].startsWith("/") ? { previousAt: s["x-previous"] } : {}),
       });
     }
@@ -559,6 +570,7 @@ interface ShapeOptions {
   left?: TimeLeft;
 }
 function shapeNow(schema: Json, opts: ShapeOptions): ShapeResult {
+  if (opts.author !== "page" && !TRUSTED.has(opts.author)) return refused("unknown_author", []);
   const marks = new Set(opts.sensitive);
   const read = checkInTime(
     schema,
@@ -710,7 +722,7 @@ export interface FormWords {
   cleaned: string;
   /** Said where the schema has a value the card does not show: what is left out may get one of the system's own. */
   ownValue: string;
-  /** Beside a field whose help speaks of a password or a payment card: not to write one there. */
+  /** The card's warning where a text of an outside party speaks of a password or a payment card: not to write one here. */
   noKeys: string;
   /** Above the arguments the schema lets in without naming them: «not declared by the tool». */
   undeclared: string;
@@ -726,8 +738,10 @@ export interface BuiltForm {
   shape: FormShape;
   /** What is sent as it stands: the proposed values, cleaned, with the definition's own. */
   args: Json;
-  /** Arguments the schema does not declare, as JSON pointers: not sent, for the model to be told. */
+  /** Arguments the schema does not declare, as JSON pointers: not sent, for the model to be told. Only names fit to show. */
   dropped: string[];
+  /** How many more there were: a name is anybody's text, and may be long, hidden, or a card number. */
+  droppedMore: number;
 }
 /** `invalid`: the arguments do not fit and nothing on the form could mend them: the model is told, as without a form. */
 export type FormResult = BuiltForm | Refused | { kind: "invalid"; issues: FieldIssue[] };
@@ -775,7 +789,7 @@ function leavesOut(raw: unknown, value: unknown, root: Json): boolean {
 }
 
 /**
- * The form of one call. An argument the schema does not declare is dropped (`args` never has it, `dropped` names it). Each
+ * The form of one call. An argument the schema does not declare is dropped (`args` never has it, `dropped` names it or `droppedMore` counts it). Each
  * proposed value is `read`, from the assistant: nothing here can tell that it is the person's own. One fixed in a definition
  * of ours, or an approved one, is `checked`; one that is needed and absent, or does not pass, is `missing`. An optional
  * field without a value is on a form to fill in and not on a confirmation. A field whose schema has a value of its own is
@@ -808,6 +822,7 @@ function buildNow(shape: FormShape, head: FormHead, input: unknown, words: FormW
   /** The fields that show the schema's own value, and whether the tool needs them. */
   const schemas = new Map<string, boolean>();
   const dropped: string[] = [];
+  let droppedMore = 0;
   const say = wordsOf(shape.author);
 
   /** The objects that are sent: proposed, or needed. */
@@ -829,7 +844,8 @@ function buildNow(shape: FormShape, head: FormHead, input: unknown, words: FormW
       const at = [...o.at, name];
       if (declared.has(pointer(at)) || v === undefined) continue;
       if (!o.open) {
-        dropped.push(pointer(at));
+        if (isVisibleLine(name) && name.length <= FORM_LIMITS.label && !forbiddenText(name)) dropped.push(pointer(at));
+        else droppedMore++;
         continue;
       }
       const bare = cleanLine(name.replace(SIGNS, ""));
@@ -880,7 +896,7 @@ function buildNow(shape: FormShape, head: FormHead, input: unknown, words: FormW
     const held = shape.read !== undefined && f.previousAt !== undefined ? valueAt(opts.answer, steps(f.previousAt)) : undefined;
     if (typeof held === "string" && held.length > FORM_LIMITS.long) return refused("too_large", f.at);
     // A structure has no field that would show it (and is not gone through: it may be of any depth).
-    const previous = held === undefined || (held !== null && typeof held === "object") ? undefined : (clean(held) as FieldValue);
+    const previous = held === undefined || (held !== null && typeof held === "object") ? undefined : (clean(held, cleanProposed) as FieldValue);
     if (f.field.sensitive) {
       // Never looked at: neither what the model wrote nor what the system holds goes any further than here.
       fields.push({ ...f.field, required, ...(required ? { state: "missing" as const } : {}), ...(isBlank(previous) ? {} : { replaces: true as const }) });
@@ -917,7 +933,7 @@ function buildNow(shape: FormShape, head: FormHead, input: unknown, words: FormW
         put(args, f.at, v.sent);
         field.value = v.shown;
         // Fixed in a definition nobody approved, it is one more value to verify.
-        field.state = f.fixed && shape.author !== "page" ? "checked" : "read";
+        field.state = f.fixed && TRUSTED.has(shape.author) ? "checked" : "read";
         if (field.state === "read") field.source = nothing || f.fixed ? { kind: "system", label: cleanLine(head.party.name) } : { kind: "conversation", label: words.assistant };
         const notes = [
           ...(!nothing && !f.fixed && !same(plainEnds(valueAt(input, f.at) ?? null), plainEnds(proposed)) ? [words.cleaned] : []),
@@ -958,17 +974,18 @@ function buildNow(shape: FormShape, head: FormHead, input: unknown, words: FormW
     }
     field.state = "missing";
   }
-  const warned = new Set(shape.fields.flatMap((f) => (f.warned ? [f.field.name] : [])));
-  if (head.purpose !== "approve")
-    for (const field of fields) if (warned.has(field.name) && !field.readOnly) field.note = [field.note, words.noKeys].filter(Boolean).join(" ");
   dropEmpty(shape, args);
   if (fields.length > FORM_LIMITS.fields) return refused("too_many_fields", []);
   const ours = cleanHead(head) as FormHead;
+  // The definition's texts above the fields. A tool may well be called «Reset the password»: its title only warns.
+  const asked = shape.author === "console" ? null : forbiddenAsk(text(head.message), text(head.submit));
+  if (asked && shape.author !== "approved") return refused(asked, []);
+  if (shape.warned || asked || (shape.author !== "console" && forbiddenAsk(text(head.title)))) ours.warning = [ours.warning, words.noKeys].filter(Boolean).join(" ");
   // The definition's words among them, as its fields' are.
   for (const k of ["title", "message", "submit"] as const) if (ours[k] !== undefined) ours[k] = say(ours[k]);
   const form: Form = { ...ours, v: FORM_VERSION, fields };
   if (Buffer.byteLength(JSON.stringify(form)) > FORM_LIMITS.questionBytes) return refused("too_large", []);
-  return { kind: "form", version: BUILT_VERSION, form, shape, args, dropped };
+  return { kind: "form", version: BUILT_VERSION, form, shape, args, dropped, droppedMore };
 }
 /** An object left empty is not sent, unless the tool needs it: no field shows it. */
 function dropEmpty(shape: FormShape, args: Json): void {

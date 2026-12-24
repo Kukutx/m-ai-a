@@ -98,17 +98,24 @@ export function limitsBesideRefs(root: Json): Json {
   return copy;
 }
 
-const cache = new WeakMap<object, z.ZodType | null>();
+const cache = new WeakMap<object, z.ZodType[] | null>();
 
-/** Compile a JSON Schema into a validator; null when the schema uses unsupported features. */
-function compileSchema(schema: Record<string, unknown>): z.ZodType | null {
+/**
+ * Compile a JSON Schema into validators, all of which a value must pass; null when the schema uses unsupported features.
+ * One, of the schema as it came; with limits beside a reference, also one of the schema as `limitsBesideRefs` writes it:
+ * that reading alone may let in what the first refuses (a definition's `additionalProperties: false`, say).
+ */
+function compileSchema(schema: Record<string, unknown>): z.ZodType[] | null {
   if (cache.has(schema)) return cache.get(schema)!;
-  let v: z.ZodType | null = null;
+  // A registry of its own: zod's global one keeps every schema with an `id` for as long as the server runs.
+  const read = (s: Record<string, unknown>): z.ZodType[] => [z.fromJSONSchema(s as never, { registry: z.registry() })];
+  let v: z.ZodType[] | null = null;
   try {
-    // A registry of its own: zod's global one keeps every schema with an `id` for as long as the server runs.
-    v = z.fromJSONSchema(limitsBesideRefs(schema) as never, { registry: z.registry() });
+    v = read(schema);
+    const limited = limitsBesideRefs(schema);
+    if (limited !== schema) v = [...v, ...read(limited)];
   } catch {
-    v = null;
+    // Unsupported; or only what stands beside a reference is, and the first reading holds alone.
   }
   cache.set(schema, v);
   return v;
@@ -176,9 +183,9 @@ export function argumentIssues(schema: Record<string, unknown>, input: unknown, 
     schema,
     () => {
       try {
-        const checked = compileSchema(schema)?.safeParse(input);
-        // The list of problems is made when it is first read: here, within the limit.
-        return { issues: !checked || checked.success ? null : checked.error.issues.slice(0, most) };
+        // The list of problems is made when it is first read: here, within the limit. Each once, whoever finds it.
+        const issues = new Map((compileSchema(schema) ?? []).flatMap((c) => c.safeParse(input).error?.issues ?? []).map((i) => [JSON.stringify([i.path, i.message]), i]));
+        return { issues: issues.size ? [...issues.values()].slice(0, most) : null };
       } catch {
         // Out of stack, when the schema leads back to itself without reading any more of the value; two parts of it that
         // hold together and put different values where one is left out; a value of it that cannot be named in a message.
