@@ -1426,6 +1426,20 @@ describe("answer language", () => {
     expect(await run("it", [page])).toContain("**Regolamento › Pagina 4** [1]");
   });
 
+  it("ends as stopped, not as a whole answer, when the visitor stops it", async () => {
+    const stop = new AbortController();
+    const sources = [{ index: 1, documentId: "d1", title: "Resi", url: null, heading: null, content: "I resi sono gratuiti entro 30 giorni." }];
+    let text = "";
+    const read = async () => {
+      for await (const c of new ExtractiveChat().stream({ system: "", messages: [], question: "", sources, maxOutputTokens: 100, signal: stop.signal, language: "it" })) {
+        if (c.type === "text") text += c.text;
+        if (text) stop.abort(new Error("cancelled"));
+      }
+    };
+    await expect(read()).rejects.toThrow("cancelled");
+    expect(text).toBe("Ecco ");
+  });
+
   it("quotes a table's rows as sentences, and a verified answer further down without the other ways its question is asked", async () => {
     const table = [
       "Gli uffici ricevono il pubblico in questi orari:",

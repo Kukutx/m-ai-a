@@ -158,7 +158,11 @@ export async function overview(main) {
   // (health, usage, what is still to set up) is drawn again now and then, when nobody is at it.
   let drawn = from;
   const drawWhole = () => {
-    const inUse = document.activeElement !== document.body || main.querySelector("details[open]") || getSelection()?.toString();
+    // The menu's button one came by keeps the focus, and the page takes it from a phone's menu: nobody is at them, once that
+    // menu is closed.
+    const at = document.activeElement;
+    const rests = at === document.body || at?.matches("main, .nav [aria-current=page]");
+    const inUse = !rests || document.body.classList.contains("nav-open") || main.querySelector("details[open]") || getSelection()?.toString();
     // Not while the server refuses: the page stays as it is.
     if (inUse || pausedUntil() || Date.now() - drawn < WHOLE_EVERY) return;
     drawn = Date.now();
@@ -764,19 +768,22 @@ function healthDetails(cap) {
 /** Technical numbers, folded away: tokens, speed and which models answer, and the usage export with its choices. */
 function usageDetails(usage, models, days, exportFrom) {
   const stat = (k, v) => h("div", { class: "card stat" }, h("div", { class: "v", text: String(v) }), h("div", { class: "k", text: k }));
+  // Another number of days draws the page again: this part stays open, with the choices made in it.
+  const before = document.querySelector(".page:not(.pending) .usage-part");
+  const chosen = (name, first) => before?.querySelector(`[name=${name}]`).value ?? first;
   const bucket = h(
     "select",
     { name: "bucket" },
-    [["hour", tx("One row per hour")], ["day", tx("One row per day")], ["month", tx("One row per month")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === "day" })),
+    [["hour", tx("One row per hour")], ["day", tx("One row per day")], ["month", tx("One row per month")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === chosen("bucket", "day") })),
   );
   const by = h(
     "select",
     { name: "by" },
-    [["organisation", tx("For the whole organization")], ["assistant", tx("Per assistant")], ["widget", tx("Per widget")], ["connection", tx("Per AI model")]].map(([v, t]) => h("option", { value: v, text: t })),
+    [["organisation", tx("For the whole organization")], ["assistant", tx("Per assistant")], ["widget", tx("Per widget")], ["connection", tx("Per AI model")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === chosen("by", "organisation") })),
   );
   return h(
     "details",
-    { class: "card fold" },
+    { class: "card fold usage-part", open: before?.open },
     h("summary", {}, h("h2", { text: tx("Usage and performance") })),
     h("p", { class: "muted small", text: tx("Last {0} days", days) }),
     h(
@@ -856,7 +863,7 @@ async function setupCard(models) {
           { class: "row", style: "margin:4px 0 12px" },
           // One Quick setup at a time, also on a double click during a slow read (see opener).
           h("button", { class: "btn primary", type: "button", onclick: opener((e, signal) => quickStart(signal)), text: tx("Quick setup") }),
-          h("span", { class: "muted small", text: tx("Template, website and embed code in one step.") }),
+          h("span", { class: "muted small", text: tx("Website, assistant and embed code in one step.") }),
         ),
     h(
       "ol",

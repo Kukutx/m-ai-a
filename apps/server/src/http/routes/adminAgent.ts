@@ -540,7 +540,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (platformApi) throw forbidden("the platform operator manages the theme of this installation", { reason: "platform_operator" });
       const saved = await writeConsoleTheme(sql, body, { name: actorName(c), tenantId: tid(c) });
       if (!saved) throw forbidden("the theme is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
-      forgetConsoleTheme();
+      forgetConsoleTheme(saved.name);
       return c.json(consoleThemeView(saved, true, tid(c)));
     });
 
@@ -879,7 +879,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const to = new Date();
       const from = new Date(to.getTime() - query.days * 86400_000);
       const norm = sql`lower(regexp_replace(btrim(m.content), '\\s+', ' ', 'g'))`;
-      const searchNorm = sql`lower(regexp_replace(btrim(x.query), '\s+', ' ', 'g'))`;
+      const searchNorm = sql`lower(regexp_replace(btrim(x.query), '\\s+', ' ', 'g'))`;
       // One site or assistant, and never more than the person's sites: every count and list below goes through these.
       const scope = c.get("actor").widgetScope ?? null;
       const sites = query.widgetId ? (scope && !scope.includes(query.widgetId) ? [] : [query.widgetId]) : scope;
