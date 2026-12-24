@@ -4106,8 +4106,8 @@
 "1 document deleted from “{0}”.": "1 documento eliminato da «{0}».",
 "{0} documents deleted from “{1}”.": "{0} documenti eliminati da «{1}».",
 "No document was deleted from “{0}”: the source says why.": "Nessun documento eliminato da «{0}»: il motivo è accanto alla fonte.",
-"1 document is outside the new address: it stays in use, and is deleted only if you confirm it here after the read.": "1 documento è fuori dal nuovo indirizzo: resta in uso, e viene eliminato solo se lo confermi qui dopo la lettura.",
-"{0} documents are outside the new address: they stay in use, and are deleted only if you confirm it here after the read.": "{0} documenti sono fuori dal nuovo indirizzo: restano in uso, e vengono eliminati solo se lo confermi qui dopo la lettura.",
+"1 document is outside the new address: it stays as it is, and is deleted only if you confirm it here after the read.": "1 documento è fuori dal nuovo indirizzo: resta com'è, e viene eliminato solo se lo confermi qui dopo la lettura.",
+"{0} documents are outside the new address: they stay as they are, and are deleted only if you confirm it here after the read.": "{0} documenti sono fuori dal nuovo indirizzo: restano come sono, e vengono eliminati solo se lo confermi qui dopo la lettura.",
 "In Knowledge, delete them only if the new address is right; otherwise correct it.": "In Base di conoscenza eliminali solo se il nuovo indirizzo è giusto; altrimenti correggilo.",
 "“{0}” was added: its first read has started.": "«{0}» è stata aggiunta: la prima lettura è iniziata.",
 "It is used by {0}.": "È usata da {0}."

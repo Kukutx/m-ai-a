@@ -635,11 +635,7 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
               saved();
               touched = true;
               await reload();
-              const save = form.querySelector("button[type=submit]");
-              if (!r.leftOut) {
-                toast(tx("Saved at {0}", clock()));
-                return void uncover(save);
-              }
+              if (!r.leftOut) return void toast(tx("Saved at {0}", clock()));
               // Left out earlier, or new at the address of a page left out: said, with the way back, in its row too.
               const use = async () => {
                 const p = items.find((x) => x.id === r.id);
@@ -648,7 +644,6 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
                 toast(tx("The answers use “{0}” again.", short(title)));
               };
               toast(tx("Saved, but the answers do not use it."), { tone: "warn", action: { label: tx("Use again"), run: () => safely(use)({}) } });
-              uncover(save);
             } catch (err) {
               msg.replaceChildren(errorNotice(err, form));
             }

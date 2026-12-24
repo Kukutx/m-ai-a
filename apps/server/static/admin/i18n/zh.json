@@ -4106,8 +4106,8 @@
 "1 document deleted from “{0}”.": "已从“{0}”删除 1 个文档。",
 "{0} documents deleted from “{1}”.": "已从“{1}”删除 {0} 个文档。",
 "No document was deleted from “{0}”: the source says why.": "未从“{0}”删除任何文档：原因见该来源。",
-"1 document is outside the new address: it stays in use, and is deleted only if you confirm it here after the read.": "有 1 个文档不在新地址范围内：它仍会使用，只有读取后您在此确认才会删除。",
-"{0} documents are outside the new address: they stay in use, and are deleted only if you confirm it here after the read.": "有 {0} 个文档不在新地址范围内：它们仍会使用，只有读取后您在此确认才会删除。",
+"1 document is outside the new address: it stays as it is, and is deleted only if you confirm it here after the read.": "有 1 个文档不在新地址范围内：它会保持原样，只有读取后您在此确认才会删除。",
+"{0} documents are outside the new address: they stay as they are, and are deleted only if you confirm it here after the read.": "有 {0} 个文档不在新地址范围内：它们会保持原样，只有读取后您在此确认才会删除。",
 "In Knowledge, delete them only if the new address is right; otherwise correct it.": "仅当新地址正确时，才在知识库中删除它们；否则请更正地址。",
 "“{0}” was added: its first read has started.": "已添加“{0}”：首次读取已开始。",
 "It is used by {0}.": "使用它的助手：{0}。"

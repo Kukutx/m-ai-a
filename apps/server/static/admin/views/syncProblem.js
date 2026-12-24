@@ -6,6 +6,12 @@ import { sentences } from "../lib/readiness.js";
 /** What to ask for when a site's robots.txt closes it, with the name to write there (`reader`, from the server). */
 export const allowReader = (reader) => (reader ? tx("Ask whoever runs the site to allow this assistant in that file, where its name is {0}.", reader) : tx("Ask whoever runs the site to allow this assistant in that file."));
 
+/** What is wrong and what to do (`said`, `todo`), with the reader's name in one piece: somebody copies it into a file. */
+export const problemText = ({ said, todo, reader }) => {
+  const text = sentences(said, todo);
+  return reader ? text.split(reader).flatMap((part, i) => (i ? [h("span", { class: "in-one", text: reader }), part] : [part])) : [text];
+};
+
 /**
  * Why a sync failed (a source's `syncError`), or would fail (`checking`: an address looked at before it is saved, which
  * has no Edit and no Sync yet): `said`, `todo` and the address it is about. Null without a code, or for a later one.
@@ -59,6 +65,7 @@ export function syncProblem(e, type, { checking = false } = {}) {
       return {
         said: tx("The site asks automatic programs not to read its pages (its robots.txt file), and this assistant follows it: nothing was read."),
         todo: allowReader(p.reader),
+        reader: p.reader,
         url,
       };
     case "needs_javascript":
@@ -123,5 +130,5 @@ export function syncProblem(e, type, { checking = false } = {}) {
 /** The same as an element: the sentences, and the address under them. Null when there are no words for it. */
 export function problemLines(e, type, options) {
   const p = syncProblem(e, type, options);
-  return p ? h("div", { class: "small" }, sentences(p.said, p.todo), p.url ? h("div", { class: "muted" }, address(p.url)) : null) : null;
+  return p ? h("div", { class: "small" }, ...problemText(p), p.url ? h("div", { class: "muted" }, address(p.url)) : null) : null;
 }

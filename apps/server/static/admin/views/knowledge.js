@@ -11,7 +11,7 @@ import { answersDialog } from "./answers.js";
 import { sourcePagesDialog } from "./sourcePages.js";
 import { assistantPicker, assistantsToAsk, givenToast, giveSource, unusedSource, usedBy } from "./sourceUse.js";
 import { siteCheck } from "./siteCheck.js";
-import { allowReader, problemLines } from "./syncProblem.js";
+import { allowReader, problemLines, problemText } from "./syncProblem.js";
 import { outboundProblem } from "./webhooks.js";
 
 /** The source just added: its row is brought in sight, once. */
@@ -203,6 +203,7 @@ export function partialRead(code, type, params = {}, goneRemoved = false) {
         tx("The site asks automatic programs not to read the {0} pages its start page leads to (its robots.txt file): only the start page was read. The pages read before stay.", fmtNumber(params.count)),
       ),
       todo: allowReader(params.reader),
+      reader: params.reader,
       url: params.url,
     };
   }
@@ -282,7 +283,7 @@ function syncNotes(s) {
   const goneRemoved = notes.some((n) => n.code === "gone_removed");
   const lines = notes.map((n) => partialRead(n.code, s.type, n.params, goneRemoved)).filter(Boolean);
   return lines.length
-    ? h("div", { class: "status-line" }, lines.map((l) => h("div", { class: "small" }, sentences(l.said, l.todo), l.url ? h("div", { class: "muted" }, addressLabel(l.urlLabel), address(l.url)) : null)))
+    ? h("div", { class: "status-line" }, lines.map((l) => h("div", { class: "small" }, ...problemText(l), l.url ? h("div", { class: "muted" }, addressLabel(l.urlLabel), address(l.url)) : null)))
     : null;
 }
 
@@ -1148,8 +1149,8 @@ function savedWords(saved, name) {
   const outside = saved.outside
     ? plural(
         saved.outside,
-        tx("1 document is outside the new address: it stays in use, and is deleted only if you confirm it here after the read."),
-        tx("{0} documents are outside the new address: they stay in use, and are deleted only if you confirm it here after the read.", fmtNumber(saved.outside)),
+        tx("1 document is outside the new address: it stays as it is, and is deleted only if you confirm it here after the read."),
+        tx("{0} documents are outside the new address: they stay as they are, and are deleted only if you confirm it here after the read.", fmtNumber(saved.outside)),
       )
     : null;
   if (saved.reread === "queued") return sentences(tx("Saved. The source is being read again."), outside);
@@ -1574,9 +1575,14 @@ function leftOutFile(s, r, used) {
   const use = safely(async () => {
     await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ documentId: r.documentId })}`);
     // As tall as with its button: the next file does not come up under the hand.
-    cell.style.height = `${cell.offsetHeight}px`;
+    const [row, height] = [cell.parentElement, cell.offsetHeight];
+    const tall = row.offsetHeight;
+    cell.style.height = `${height}px`;
     cell.replaceChildren(h("span", { class: "badge ok", text: tx("saved") }), h("div", { class: "small", tabindex: "-1", text: tx("The answers use it again.") }));
     cell.lastChild.focus();
+    // On a phone its head says less now too (lib/foldRows.js, as soon as this code ends).
+    await null;
+    cell.style.height = `${height + tall - row.offsetHeight}px`;
     used();
   });
   cell.append(

@@ -1392,7 +1392,8 @@ dialog.sp-dialog{height:min(54rem,calc(100vh - 48px))}
 .sc-within:focus{outline:none}
 .sc-out>.sc-limit:not(:last-child){margin-bottom:var(--space-3)}
 .sc-folders>p{margin:0}
-.sc-list{display:grid;gap:var(--space-1);max-height:15rem;overflow-y:auto}
+.sc-list{display:grid;gap:var(--space-1);max-height:15rem;overflow-y:auto;margin:-3px;padding:3px} /* The boxes and their focus ring are not cut at its edge. */
+.in-one{white-space:nowrap}
 /* Knowledge's sources in a narrow card on a tablet or a small laptop (phones have their own cards): the last update under
    the status instead of a column of its own, so the list does not scroll sideways. */
 .ks-when{display:none}
@@ -1574,7 +1575,7 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
 @media (max-width:640px){
   .toast-host{inset:auto var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--space-3);width:auto;max-width:none}
   body:has(dialog[open]) .toast-host{bottom:calc(5rem + env(safe-area-inset-bottom))}
-  body:has(dialog[open] .sp>:not([hidden]) form>.row.end) .toast-host{bottom:calc(6rem + env(safe-area-inset-bottom))}
+  body:has(dialog[open] .sp>:not([hidden]) form>.row.end) .toast-host{bottom:calc(8rem + env(safe-area-inset-bottom))}
 }
 @media (pointer:coarse){.toast-close,.toast-action{min-width:44px;min-height:44px}}
 /* A larger text on a small phone: the action goes under the words, which would have the width of one of them beside it. */
