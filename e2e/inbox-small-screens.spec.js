@@ -1,5 +1,5 @@
-// The rows of the Inbox on every screen (1.0.56): a request's title takes two lines before «…», and the rows of a list
-// keep one height whatever their titles' length. The choice of offices and the views on a small screen:
+// The rows of the Inbox on every screen (1.0.56): a request's title takes two lines before «…», and a row
+// is as tall as what it says, whatever the titles of the others. The choice of offices and the views on a small screen:
 // inbox-window.spec.js.
 import { randomBytes } from "node:crypto";
 import { expect, seed, signIn, test, withTestDatabase } from "./helpers.js";
@@ -75,7 +75,7 @@ for (const [w, h] of [
   [1093, 614],
   [390, 844],
 ]) {
-  test(`at ${w} × ${h} a long title takes two lines before «…» and the rows keep one height`, async ({ page }) => {
+  test(`at ${w} × ${h} a long title takes two lines before «…» and a row is as tall as what it says`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await signIn(page, { lang: "it" });
     const list = async (widget, count) => {
@@ -88,11 +88,10 @@ for (const [w, h] of [
     await expect.poll(async () => (await rows(mixed)).find((r) => r.title === LONG)).toMatchObject({ lines: 2, cut: true });
     const seen = await rows(mixed);
     expect(seen.filter((r) => r.title !== LONG).map((r) => r.lines)).toEqual([1, 1]);
-    const heights = seen.map((r) => r.height);
-    expect(Math.max(...heights) - Math.min(...heights), JSON.stringify(seen)).toBeLessThanOrEqual(1);
-    // Where no text needs the room the rows do not take it.
+    // No row takes the room another's title needs: one is as tall in this list as in one of short titles.
+    const height = (list, title) => list.find((r) => r.title === title).height;
     const short = await rows(await list(made.widgets[1], 2));
-    expect(new Set(short.map((r) => r.height)).size, JSON.stringify(short)).toBe(1);
-    expect(short[0].height).toBeLessThan(Math.min(...heights));
+    expect(height(seen, "Pratica SCIA"), JSON.stringify([seen, short])).toBe(height(short, "Pratica SCIA"));
+    expect(height(seen, LONG), JSON.stringify(seen)).toBeGreaterThan(height(seen, "Pratica SCIA"));
   });
 }

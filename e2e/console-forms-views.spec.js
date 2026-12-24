@@ -260,6 +260,26 @@ for (const [width, height] of [
   });
 }
 
+// On a phone the label has the footer's width to itself, the box and Save share the row under it.
+test("on a phone the change note's label is on one line, its box beside Save", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await signIn(page, { lang: "it" });
+  await page.goto("/admin/#/assistants");
+  await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+  await openRow(page.locator("main tbody tr").first());
+  await page.locator("main tr").getByRole("button", { name: "Modifica" }).first().click();
+  const foot = page.locator("dialog[open] .sf-foot");
+  const note = foot.getByRole("textbox", { name: "Nota per la cronologia (facoltativa)", exact: true });
+  const [label, box, save, all] = [await foot.locator(".fm-label").boundingBox(), await note.boundingBox(), await foot.locator("button[type=submit]").boundingBox(), await foot.boundingBox()];
+  expect(label.height).toBeLessThan(28);
+  expect(Math.abs(box.y + box.height - save.y - save.height)).toBeLessThanOrEqual(1);
+  expect(box.width).toBeGreaterThanOrEqual(140);
+  expect(box.y).toBeGreaterThanOrEqual(label.y + label.height);
+  expect(all.height).toBeLessThan(110);
+  await foot.locator(".fm-label").click();
+  await expect(note).toBeFocused();
+});
+
 // A phone with larger text (390 px wide at 125 %), as in console-revisions.spec.js.
 test.describe("the assistant editor on a phone with larger text", () => {
   test.use({ viewport: { width: 312, height: 675 } });
@@ -831,8 +851,11 @@ for (const width of [312, 768, 1366, 1600])
       ["assistants", ["Edit", "History", "Delete"], null],
     ]) {
       await page.goto(`/admin/#/${view}`);
-      await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"] .loading`)).toHaveCount(0);
-      const rows = page.locator("main tbody tr");
+      // The page left stays on screen until the new one has its content: its rows are not the ones to read.
+      const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route^="#/${view}"]`);
+      await expect(shown).toBeVisible();
+      await expect(shown.locator(".loading")).toHaveCount(0);
+      const rows = shown.locator("tbody tr");
       await expect(rows).not.toHaveCount(0);
       for (const row of await rows.all()) {
         await openRow(row);

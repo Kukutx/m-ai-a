@@ -20,7 +20,7 @@ const EDGE = 8;
 /** After a button took the focus, the page may scroll to show it: the name goes with it. */
 const SCROLLS = 500;
 
-const WITH_TIP = ".row-act,.icon-btn,[data-tip],:root[data-side=rail] .side :is(.nav-item,.who)";
+const WITH_TIP = ".row-act,.icon-btn,.help-open,.ib-bell,.ib-pick,.ib-x,.ib-bulk-x,.ib-tool[data-bare],[data-tip],:root[data-side=rail] .side :is(.nav-item,.who)";
 /** Its name for a screen reader, where that is not shown: an action's, an entry's of the side menu folded to its icons. */
 const NAME = ".row-act-name,.nav-item>span:not(.nav-count)";
 /** What a pointer presses. */

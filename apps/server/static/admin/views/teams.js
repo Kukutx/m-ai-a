@@ -10,7 +10,7 @@ import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice,
 import { check, field, narrow, row } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { DAY_KEYS, savedRanges, stateOf, weekBox, whenText, zoneSelect } from "./hours.js";
-import { colleagueOption, colleaguesOf, noteLost } from "./inboxNotes.js";
+import { colleagueOption, colleaguesOf, guardNote } from "./inboxNotes.js";
 
 /** The console's words for groups, by the organization's choice: offices or groups. */
 export function teamWords(label = me?.teams?.label) {
@@ -27,7 +27,7 @@ export function teamWords(label = me?.teams?.label) {
         all: tx("All offices"),
         none: tx("No office (general queue)"),
         transfer: tx("Transfer to…"),
-        intro: tx("Each request for a person goes to one office and reaches its people. Without offices everything works as it does now."),
+        intro: tx("Each request for a person goes to one office and reaches its people. Without offices every request reaches everyone who can answer."),
         choice: tx("Who chooses the office"),
         visitor: tx("The assistant shows the list of offices and marks one only when it clearly fits."),
         auto: tx("The request goes to the office it clearly concerns. When it is not clear, the person who writes chooses; with an assistant that does not ask first, it goes to the general queue."),
@@ -44,7 +44,7 @@ export function teamWords(label = me?.teams?.label) {
         all: tx("All groups"),
         none: tx("No group (general queue)"),
         transfer: tx("Transfer to…"),
-        intro: tx("Each request for a person goes to one group and reaches its people. Without groups everything works as it does now."),
+        intro: tx("Each request for a person goes to one group and reaches its people. Without groups every request reaches everyone who can answer."),
         choice: tx("Who chooses the group"),
         visitor: tx("The assistant shows the list of groups and marks one only when it clearly fits."),
         auto: tx("The request goes to the group it clearly concerns. When it is not clear, the person who writes chooses; with an assistant that does not ask first, it goes to the general queue."),
@@ -449,7 +449,7 @@ export async function transferDialog(conv, done, move = (send) => send(), until 
   const say = () => what.replaceChildren(h("div", { class: "notice", "aria-hidden": "true", text: longest }), notice(words(picked())));
   form.addEventListener("change", say);
   say();
-  const saved = guardUnsaved(form, noteLost());
+  const saved = guardNote(form);
   const dlg = modal(tx("Transfer the request"), form);
 }
 

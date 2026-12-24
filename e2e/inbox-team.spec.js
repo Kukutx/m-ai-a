@@ -23,7 +23,7 @@ async function add(title, minutes, row = {}) {
   return cid;
 }
 const change = (cid, to) => withTestDatabase((sql) => sql`UPDATE conversations SET ${sql(to)} WHERE id = ${cid}`);
-const has = (user, name, minutes) => ({ mode: "human", assignee_id: user, assignee_name: name, assigned_at: ago(minutes) });
+const has = (user, name, minutes) => ({ mode: "human", assignee_id: user, assignee_name: name, assigned_at: ago(minutes), handoff_wait_ended_at: ago(minutes) });
 /** A colleague who may answer, not at the console. The names are of nobody else in these tests: a namesake changes a row. */
 async function colleague(name) {
   const user = id("usr");
@@ -115,10 +115,10 @@ for (const lang of ["it", "en"]) {
         expect({ ...seen, height: 0 }, what).toEqual({ lines: 0, end: 0, over: 0, out: 0, inForm: true, height: 0 });
         if (width === 1526) expect(seen.height, `${what}: the box keeps its height`).toBeLessThanOrEqual(136);
         const [hint, names] = [await row.locator(".ib-hint").isVisible(), await row.locator(".ib-tool-text").evaluateAll((els) => els.filter((el) => el.checkVisibility()).map((el) => el.textContent))];
-        // The names go together, and never before the shortcut.
-        expect([0, tools.length], what).toContain(names.length);
-        if (!names.length) expect(hint, `${what}: the shortcut goes first`).toBe(false);
-        said[what] = `${hint ? "shortcut" : ""} ${names.length ? "names" : ""}`.trim();
+        // The names go from the last tool on, and never before the shortcut.
+        expect(names, what).toEqual(tools.slice(0, names.length));
+        if (names.length < tools.length) expect(hint, `${what}: the shortcut goes first`).toBe(false);
+        said[what] = `${hint ? "shortcut " : ""}${names.length}`;
         // As an icon alone, a tool still says its name, in its tip and to a screen reader.
         for (const name of tools) {
           await expect(row.getByRole("button", { name, exact: true }), what).toHaveCount(1);
@@ -127,28 +127,34 @@ for (const lang of ["it", "en"]) {
       }
     }
     // Room for everything: nothing goes. No room for the names: the icons.
-    expect(said["1920 px, 3 tools"]).toBe("shortcut names");
-    expect(said["360 px, 4 tools"]).toBe("");
-    expect(Object.values(said), "somewhere the shortcut alone goes").toContain("names");
+    expect(said["1920 px, 3 tools"]).toBe("shortcut 3");
+    expect(said["360 px, 4 tools"]).toBe("0");
+    expect(Object.values(said), "somewhere the shortcut alone goes").toContain("3");
+    // On a laptop the first two read the same whether a tool more stands after them or not.
+    for (const width of [1366, 1440, 1526]) for (const n of [3, 4]) expect(said[`${width} px, ${n} tools`], `${width} px, ${n} tools`).toMatch(/[2-4]$/);
     // A sentence that says something to whoever writes stays longer than the names, on two lines at most.
-    await page.setViewportSize({ width: 1366, height: 790 });
+    await page.setViewportSize({ width: 1526, height: 790 });
     await open(page, `#/inbox?tab=mine&c=${plain}`);
     const row = shownAt(page).locator(".ib-tools");
     await row.locator(".ib-hint").evaluate((el) => {
       el.textContent = "Ctrl+Invio per inviare. La persona riceve la tua risposta su WhatsApp.";
       el.classList.add("ib-sentence");
     });
-    await expect(row.locator(".ib-tool-text").first()).toBeHidden();
+    await expect(row.locator(".ib-tool-text").last()).toBeHidden();
     await expect(row.locator(".ib-hint")).toBeVisible();
+    // Its name comes as every icon's does.
+    await row.locator(".ib-tool").last().hover();
+    await expect(page.locator(".tip:popover-open")).toHaveText(new RegExp(`^${words.tools[2]}`));
     expect(await row.evaluate((r) => ({ out: r.scrollWidth - r.clientWidth, lines: Math.round(r.querySelector(".ib-hint").getBoundingClientRect().height / parseFloat(getComputedStyle(r.querySelector(".ib-hint")).lineHeight)) }))).toEqual({ out: 0, lines: 2 });
   });
 }
 
 test("how long a person has waited stands whole at the end of the row's first line, and grows without moving anything", async ({ page }) => {
   const me = await operator(page, "Iride Verdi");
-  // One who waits, one answered; both with a title long enough to wrap.
+  // One who waits, one answered; both with a title long enough to wrap. And two of a usual length, who wait too.
   const long = "Quali documenti servono per il rinnovo della carta d'identità di un minore residente all'estero";
   const [waits, answered] = [await add(long, 9, has(me, "Iride", 8)), await add(long, 30, has(me, "Iride", 20))];
+  const usual = [await add("Permesso di sosta per residenti", 64, has(me, "Iride", 60)), await add("Rinnovo della carta d'identità", 65, has(me, "Iride", 60))];
   await withTestDatabase((sql) => sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: answered, role: "assistant", author_name: "Iride", content: "Un momento, guardo.", status: "complete", created_at: ago(18) })}`);
   await withTestDatabase((sql) => sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: waits, role: "user", content: "C'è qualcuno?", status: "complete", created_at: ago(9) })}`);
   /** The time of a row: what it says, whether it is whole, and the places of what is beside and under it. */
@@ -165,17 +171,22 @@ test("how long a person has waited stands whole at the end of the row's first li
     await open(page, "#/inbox?tab=active");
     const row = rowOf(page, waits);
     await expect(row, what).toContainText("Attende da 9 min");
-    await expect(row.locator(".ib-time"), what).toHaveAttribute("title", /^Attende una risposta dal \d.* · Ultima attività: \d/);
+    await expect(row.locator(".ib-time"), what).toHaveAttribute("title", /^Attende una risposta da 9 min, dal \d.* · Ultima attività: \d/);
     await expect(rowOf(page, answered), what).not.toContainText("Attende da");
+    // A clock tells a wait from a time of day.
+    await expect(row.locator(".ib-time .icon"), what).toBeVisible();
+    await expect(rowOf(page, answered).locator(".ib-time .icon"), what).toHaveCount(0);
     const [before, other] = [await read(waits), await read(answered)];
     expect(before, what).toMatchObject({ says: "9 min", whole: true, end: 0 });
     // As much room as where nothing waits: an answer, or a new message, wraps no title anew.
     expect({ ...before, says: "" }, what).toEqual({ ...other, says: "", whole: true });
-    // Hours later the row is as it was, but for what it says.
+    if (width === 1526) for (const cid of usual) expect(await rowOf(page, cid).locator(".ib-title").evaluate((el) => el.offsetHeight < 1.5 * parseFloat(getComputedStyle(el).lineHeight)), `${what}: a title of a usual length on one line`).toBe(true);
+    // Hours later the row is as it was, but for what it says: whole hours, the minutes in the tip and for a screen reader.
     await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = ${ago(23 * 60 + 58)}, handoff_asked_at = ${ago(23 * 60 + 58)} WHERE id = ${waits}`);
     await readAgain(page);
     await expect(row, what).toContainText("Attende da 23 h 58 min");
-    expect(await read(waits), what).toEqual({ ...before, says: "23 h 58 min" });
+    await expect(row.locator(".ib-time"), what).toHaveAttribute("title", /^Attende una risposta da 23 h 58 min, dal \d/);
+    expect(await read(waits), what).toEqual({ ...before, says: "23 h" });
   }
   await expectAccessible(page, { include: ".ib-page" });
 });
@@ -208,11 +219,13 @@ test("among everybody's requests one's own stand out, two colleagues of the same
   const listed = () => shownAt(page).locator(".ib-item").evaluateAll((els) => els.map((el) => el.dataset.id));
   expect(await listed()).toEqual(rows);
   await expectAccessible(page, { include: ".ib-page" });
-  const longest = shownAt(page).getByRole("link", { name: "Apri quella in attesa da più tempo" });
+  const longest = shownAt(page).locator(".ib-none").getByRole("link", { name: "Apri quella in attesa da più tempo" });
   await expect(longest).toHaveAttribute("href", new RegExp(`tab=active.*c=${rows[2]}`));
   await longest.click();
   await expect(shownAt(page).locator(".ib-head h2")).toHaveText("Rimborso di un doppio pagamento");
-  await expect(shownAt(page).locator(".ib-head")).toContainText("in carico a Ottavio R.");
+  await expect(shownAt(page).locator(".ib-head")).toContainText(/in carico a Ottavio R\. · presa dopo \S/);
+  // «Waited» is of those that ended: here the person waits again, and the row says for how long.
+  await expect(shownAt(page).locator(".ib-head")).not.toContainText("ha atteso");
   // In one's own list too, and only while somebody waits.
   await open(page, "#/inbox?tab=mine");
   await expect(rowOf(page, rows[0])).toBeVisible();
@@ -223,11 +236,95 @@ test("among everybody's requests one's own stand out, two colleagues of the same
   await expect(longest).toBeHidden();
 });
 
+test("the one waiting longest is a press away also with a request open and on a phone, and nothing beside the button moves", async ({ page }) => {
+  await page.setViewportSize({ width: 1526, height: 790 });
+  const me = await operator(page, "Iride Verdi");
+  const answer = (cid) => withTestDatabase((sql) => sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: "assistant", author_name: "Iride", content: "Fatto.", status: "complete", created_at: new Date() })}`);
+  // By their last change, newest first.
+  const [recent, longest, answered] = [await add("Avviso della mensa", 5, has(me, "Iride", 4)), await add("Passo carrabile", 30, has(me, "Iride", 29)), await add("Cambio di residenza", 40, has(me, "Iride", 39))];
+  await answer(answered);
+  const shown = shownAt(page);
+  const head = shown.locator(".ib-listhead").getByRole("link", { name: "Apri quella in attesa da più tempo" });
+  const title = shown.locator(".ib-head h2");
+  /** The view's name whole, every button of the head in the list's column (on a phone none past the bell, whose picture ends with the cards) and none over another. */
+  const inPlace = () =>
+    shown.locator(".ib-listhead").evaluate((el) => {
+      const name = el.querySelector("h2");
+      const box = el.getBoundingClientRect();
+      const end = Math.max(box.right, el.querySelector(".ib-bell").getBoundingClientRect().right);
+      const all = [...el.querySelectorAll(".ib-listtitle>.btn,.ib-search")].map((b) => b.getBoundingClientRect()).filter((r) => r.width);
+      return {
+        name: name.scrollWidth <= name.clientWidth + 1,
+        inside: all.every((r) => r.left >= box.left && r.right <= end + 1),
+        apart: all.every((a, i) => all.every((b, j) => i === j || a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1)),
+      };
+    });
+  await open(page, `#/inbox?tab=mine&c=${answered}`);
+  await expect(head).toHaveAttribute("href", new RegExp(`tab=mine.*c=${longest}`));
+  await expect(head).toHaveAttribute("title", "Apri quella in attesa da più tempo");
+  for (const width of [1526, 1366, 1280, 1100]) {
+    await page.setViewportSize({ width, height: 790 });
+    expect(await inPlace(), `${width} px`).toEqual({ name: true, inside: true, apart: true });
+  }
+  await page.setViewportSize({ width: 1526, height: 790 });
+  const others = [shown.locator(".ib-bell"), shown.locator(".ib-filters-btn"), shown.locator(".ib-search"), shown.locator(".ib-listhead h2")];
+  const before = await place(...others);
+  await head.click();
+  await expect(title).toHaveText("Passo carrabile");
+  await expect(title).toBeFocused();
+  // The one already open is passed over: the next press goes to who has waited longest after it.
+  await expect(head).toHaveAttribute("href", new RegExp(`tab=mine.*c=${recent}`));
+  await head.click();
+  await expect(title).toHaveText("Avviso della mensa");
+  await expect(head).toHaveAttribute("href", new RegExp(`tab=mine.*c=${longest}`));
+  // Nobody else waits: gone, and what stood beside it is where it was.
+  await answer(longest);
+  await readAgain(page);
+  await expect(head).toBeHidden();
+  expect(await place(...others), "nothing beside it moved").toEqual(before);
+  // On a phone the pane with the button is not there: the list's head has it, large enough for a finger.
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 740 });
+    await open(page, "#/inbox?tab=mine");
+    await expect(shown.locator(".ib-none")).toBeHidden();
+    await expect(head).toBeVisible();
+    const size = await head.boundingBox();
+    expect(Math.min(size.width, size.height), `${width} px`).toBeGreaterThanOrEqual(44);
+    expect(await inPlace(), `${width} px`).toEqual({ name: true, inside: true, apart: true });
+  }
+  await expectAccessible(page, { include: ".ib-page" });
+  await head.click();
+  await expect(title).toHaveText("Avviso della mensa");
+  // Not where the first of the list is the one.
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await open(page, "#/inbox?tab=waiting");
+  await expect(head).toHaveCount(0);
+});
+
+test("with nothing to handle the list says so and nothing else does, until a colleague passes one", async ({ page }) => {
+  await page.setViewportSize({ width: 1526, height: 790 });
+  const me = await operator(page, "Iride Verdi");
+  await open(page, "#/inbox?tab=mine");
+  const [none, empty] = [shownAt(page).locator(".ib-none"), shownAt(page).locator(".ib-empty")];
+  await expect(empty).toBeVisible();
+  await expect(none).toBeHidden();
+  const cid = await add("Passo carrabile", 5, has(me, "Iride", 1));
+  await readAgain(page);
+  await expect(rowOf(page, cid)).toBeVisible();
+  await expect(none).toContainText("Scegli una richiesta a sinistra.");
+  await expect(empty).toHaveCount(0);
+  await expect(none.getByRole("link", { name: "Apri quella in attesa da più tempo" })).toHaveAttribute("href", new RegExp(`c=${cid}`));
+  await change(cid, { mode: "assistant", assignee_id: null, assignee_name: null, assigned_at: null, handoff_resolved_at: new Date(), handoff_resolved_by: "Iride Verdi" });
+  await readAgain(page);
+  await expect(empty).toBeVisible();
+  await expect(none).toBeHidden();
+});
+
 test("with more requests in charge than the list has read, none is called the one waiting longest", async ({ page }) => {
   const me = await operator(page, "Ginevra Ferri");
   const one = await add("Avviso della mensa", 3, has(me, "Ginevra", 2));
   await open(page, "#/inbox?tab=mine");
-  const longest = shownAt(page).getByRole("link", { name: "Apri quella in attesa da più tempo" });
+  const longest = shownAt(page).locator(".ib-none").getByRole("link", { name: "Apri quella in attesa da più tempo" });
   await expect(longest).toBeVisible();
   await withTestDatabase((sql) => sql`
     INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, title, created_at, updated_at, handoff_at, handoff_asked_at, handoff_notified_at, mode, assignee_id, assignee_name, assigned_at)
@@ -251,6 +348,8 @@ test("passing a request on: nobody is chosen beforehand, the window keeps its pl
     const [note, submit, says] = [dialog.getByLabel("Nota (facoltativa)"), dialog.getByRole("button", { name: "Trasferisci" }), dialog.getByRole("status")];
     await expect(says).toHaveText("Scegli a chi passarla.");
     expect(await dialog.getByRole("radio").evaluateAll((els) => els.filter((el) => el.checked).length)).toBe(0);
+    // The room of the longest sentence is kept, and the ground is only as tall as the one it says.
+    expect((await says.boundingBox()).height).toBeLessThan((await dialog.locator(".ib-outcome").boundingBox()).height);
     const before = await place(dialog, note, submit);
     await dialog.getByRole("radio", { name: group.name }).check();
     await expect(says).toContainText("La richiesta non è più tua");
@@ -385,5 +484,32 @@ test("a colleague takes the request while I write: said by name, the header as i
   await change(cid, { mode: "assistant", assignee_id: null, assignee_name: null, assigned_at: null, handoff_resolved_at: new Date(), handoff_resolved_by: "Ginevra Ferri" });
   await readAgain(page);
   await expect(notice).toContainText("Nel frattempo Ginevra Ferri ha risolto la richiesta.", { timeout: 20_000 });
+  await shown.locator(".ib-input").fill("");
+});
+
+test("of two colleagues with the same first name, the one who took the request I have open is named as in the other rows: on its row and in the question", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await operator(page, "Ottavio Rinaldi");
+  const [rossi] = [await colleague("Zelinda Rossi"), await colleague("Zelinda Bianchi")];
+  const cid = await add("Rimborso di un doppio pagamento", 6);
+  await open(page, `#/inbox?tab=waiting&c=${cid}`);
+  const shown = shownAt(page);
+  const row = rowOf(page, cid);
+  await expect(row.locator(".ib-by")).toHaveCount(0);
+  const before = await place(row);
+  await shown.locator(".ib-input").fill("Buongiorno, controllo");
+  await change(cid, has(rossi, "Zelinda", 0));
+  // No longer among those waiting, its row stays while I have it open, and says whose it is now.
+  await expect(shown.locator(".ib-stale")).toContainText("Zelinda", { timeout: 20_000 });
+  await expect(row.locator(".ib-by")).toHaveText("Zelinda R.");
+  await readAgain(page);
+  await expect(row.locator(".ib-by")).toHaveText("Zelinda R.");
+  expect(await place(row)).toEqual(before);
+  allowConsoleError(page, /status of 409 .*\/reply/);
+  await shown.locator(".ib-composer").getByRole("button", { name: "Invia", exact: true }).click();
+  const question = page.getByRole("dialog", { name: "Vuoi prenderla in carico comunque?" });
+  await expect(question).toContainText("Zelinda R. sta già seguendo questa conversazione.");
+  await question.getByRole("button", { name: "Annulla" }).click();
   await shown.locator(".ib-input").fill("");
 });

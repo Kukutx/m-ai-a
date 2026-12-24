@@ -255,7 +255,7 @@ function toSignInPage(error) {
 /** The browser's session this tab was signed out of on purpose. */
 let signedOutOf = null;
 export async function signOut() {
-  if (!(await mayLeave())) return;
+  if (!(await mayLeave(document, { end: true }))) return;
   signedOutOf = cookieSession()?.id ?? null;
   // This browser keeps no push subscription of theirs (the server forgets its computer with the sign-in).
   await alertsSignedOut();
@@ -283,7 +283,7 @@ export async function newConsoleOffered() {
 
 /** Hands this tab's sign-in over to the browser's console session, remembers the choice and opens the new console. */
 export async function tryNewConsole() {
-  if (!(await mayLeave())) return;
+  if (!(await mayLeave(document, { end: true }))) return;
   const key = getKey();
   if (key) {
     // The requests still on their way carry the credential the hand-over ends: cancelled first.
@@ -306,7 +306,7 @@ export async function tryNewConsole() {
  * why, and its menu has the way of a sign-in that cannot move (a link to another tab, admin.js).
  */
 export async function openProviderConsole() {
-  if (!(await mayLeave())) return;
+  if (!(await mayLeave(document, { end: true }))) return;
   const key = getKey();
   if (key) {
     // As in tryNewConsole: nothing still on its way carries the credential the hand-over ends.

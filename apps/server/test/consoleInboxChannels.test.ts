@@ -1,8 +1,8 @@
 /**
  * Console: where the Inbox's requests come from (1.0.54). A website's widget and a messaging channel are both a
- * «channel» in the Inbox: its column of views lists them with those waiting first, shows eight and counts the others
- * behind «More channels»; the channel chosen is always among those shown. Its texts name no website. The
- * console modules run on a small stand-in for the browser's DOM, in English.
+ * «channel» in the Inbox: its column of views lists them all when they are eight or fewer, those waiting first; when they
+ * are more, only those with requests waiting and the one chosen, and the rest in the list of every channel, which has a
+ * search. Its texts name no website. The console modules run on a small stand-in for the browser's DOM, in English.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,7 +40,8 @@ class El {
 }
 
 type Widget = { id: string; name: string };
-let channelRail: (widgets: Widget[], waitingBy?: Record<string, number>, current?: string, shown?: number) => { shown: Widget[]; hidden: Widget[] };
+let channelRail: (widgets: Widget[], waitingBy?: Record<string, number>, current?: string, few?: number) => { shown: Widget[]; hidden: Widget[] };
+let sitesNamed: (widgets: Widget[], text: string) => Widget[];
 let sourceSelects: (src: unknown, current: { site: string; assistant: string }, onChange: () => void, opts?: { channels?: boolean }) => El[];
 
 beforeAll(async () => {
@@ -72,7 +73,7 @@ beforeAll(async () => {
   g.history = { replaceState() {} };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   // @ts-expect-error plain browser module without types
-  ({ channelRail, sourceSelects } = await import("../static/admin/lib/sites.js"));
+  ({ channelRail, sitesNamed, sourceSelects } = await import("../static/admin/lib/sites.js"));
 });
 
 /** Channels named «Channel 01» … in their name order, with ids that sort the other way round. */
@@ -92,30 +93,36 @@ describe("console: the Inbox's channels", () => {
     expect(names(channelRail([c3!, c1!, c2!], {}).shown)).toEqual(["Channel 01", "Channel 02", "Channel 03"]);
   });
 
-  it("shows eight and puts only the others behind «More channels», counted", () => {
+  it("names only those with requests waiting when there are more than eight, and none when nothing waits", () => {
     const all = channels(17);
-    const rail = channelRail([...all].reverse(), { [all[16]!.id]: 1 });
-    expect(rail.shown).toHaveLength(8);
-    // The one waiting came first, so the last by name is in sight and the eighth by name is not.
-    expect(names(rail.shown)).toEqual(["Channel 17", ...names(all.slice(0, 7))]);
-    expect(rail.hidden).toHaveLength(9);
-    expect(names(rail.hidden)).toEqual(names(all.slice(7, 16)));
-    // Each channel exactly once, in sight or behind the expander.
+    const rail = channelRail([...all].reverse(), { [all[16]!.id]: 1, [all[3]!.id]: 4 });
+    expect(names(rail.shown)).toEqual(["Channel 04", "Channel 17"]);
+    expect(rail.hidden).toHaveLength(15);
+    // Each channel exactly once, in sight or only in the list of all of them.
     expect(new Set([...rail.shown, ...rail.hidden].map((w) => w.id)).size).toBe(17);
-    // Eight or fewer: nothing to expand.
+    // Nothing waiting: one line, with every channel in its list.
+    expect(channelRail(all).shown).toEqual([]);
+    expect(channelRail(all).hidden).toHaveLength(17);
+    // Eight or fewer: all in sight, waiting or not.
     expect(channelRail(channels(8)).hidden).toEqual([]);
-    expect(channelRail(channels(9)).hidden).toHaveLength(1);
+    expect(channelRail(channels(9)).hidden).toHaveLength(9);
   });
 
-  it("keeps the channel chosen in sight, after the first eight, also when nothing waits there", () => {
+  it("keeps the channel chosen in sight, also when nothing waits there", () => {
     const all = channels(12);
-    const rail = channelRail(all, {}, all[10]!.id);
-    expect(names(rail.shown)).toEqual([...names(all.slice(0, 8)), "Channel 11"]);
-    expect(names(rail.hidden)).toEqual(["Channel 09", "Channel 10", "Channel 12"]);
-    // One of the first eight keeps its place.
-    expect(names(channelRail(all, {}, all[2]!.id).shown)).toEqual(names(all.slice(0, 8)));
+    expect(names(channelRail(all, {}, all[10]!.id).shown)).toEqual(["Channel 11"]);
+    expect(names(channelRail(all, { [all[1]!.id]: 1 }, all[10]!.id).shown)).toEqual(["Channel 02", "Channel 11"]);
     // A channel that is not in the list (another organization's, deleted) changes nothing.
-    expect(names(channelRail(all, {}, "wgt_gone").shown)).toEqual(names(all.slice(0, 8)));
+    expect(channelRail(all, {}, "wgt_gone").shown).toEqual([]);
+  });
+
+  it("finds a channel by any part of its name, whatever its accents and capitals", () => {
+    const list = ["Università di Borgosereno", "Città di Valfiorita", "Citizens' portal", "Ufficio tributi"].map((name, i) => ({ id: `wgt_${i}`, name }));
+    expect(names(sitesNamed(list, "universita"))).toEqual(["Università di Borgosereno"]);
+    expect(names(sitesNamed(list, "CIT"))).toEqual(["Città di Valfiorita", "Citizens' portal"]);
+    expect(names(sitesNamed(list, " Città "))).toEqual(["Città di Valfiorita"]);
+    expect(sitesNamed(list, "")).toEqual(list);
+    expect(sitesNamed(list, "scuola")).toEqual([]);
   });
 
   it("names the filter by channel, on the Inbox, Conversations and Insights alike", () => {
@@ -153,7 +160,8 @@ describe("console: the Inbox's words fit every channel", () => {
     const zh = catalog("zh");
     const want: [string, string, string][] = [
       ["Channels", "Canali", "渠道"],
-      ["More channels ({0})", "Altri canali ({0})", "更多渠道（{0}）"],
+      ["Channels ({0})", "Canali ({0})", "渠道（{0}）"],
+      ["Search channels", "Cerca un canale", "搜索渠道"],
       ["Show every channel", "Mostra tutti i canali", "显示所有渠道"],
       ["All channels", "Tutti i canali", "所有渠道"],
       ["Anonymous person", "Persona anonima", "匿名用户"],
@@ -167,7 +175,7 @@ describe("console: the Inbox's words fit every channel", () => {
       expect(zh[en], en).toBe(zhText);
     }
     // The website-only words are gone from the catalogs, not left beside the new ones.
-    for (const old of ["Sites", "All sites ({0})", "Show every site", "Anonymous visitor ({0})", "Visitors see you as {0}"]) {
+    for (const old of ["Sites", "All sites ({0})", "Show every site", "Anonymous visitor ({0})", "Visitors see you as {0}", "More channels ({0})"]) {
       expect(it[old], old).toBeUndefined();
       expect(zh[old], old).toBeUndefined();
     }

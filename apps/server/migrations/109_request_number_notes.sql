@@ -11,8 +11,10 @@
 -- Locks: conversations is read and numbered first, while everybody goes on writing; its writes (never its reads) are
 --   held from the trigger to the commit, for the requests made meanwhile, the key and the index: on 200,000
 --   conversations 1.2 s at most when all are requests and 0.6 s when a quarter are, of a migration of 1 to 8 s
---   (PostgreSQL 18.7, a busy machine). team_events is held at the end, its reads too: the Inbox's lists read it. Each
---   lock is waited for at most 5 s, then nothing changes and the server stops, to be started again.
+--   (PostgreSQL 18.7, a busy machine). team_events is held at the end, its reads too: the Inbox's lists read it.
+--   Writes to tenants are held from the first table's key to the commit, so saving an organization's settings waits for
+--   the whole migration; those to console_users as long as those to conversations. Each lock is waited for at most 5 s,
+--   then nothing changes and the server stops, to be started again.
 -- On a large table, create the index by hand first with CREATE INDEX CONCURRENTLY under this name
 --   (conversations_in_charge): IF NOT EXISTS then leaves it as it is.
 SET LOCAL lock_timeout = '5s';

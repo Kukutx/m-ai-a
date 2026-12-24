@@ -1,18 +1,13 @@
 // Where a conversation comes from (1.0.51): its site (widget; a channel in the Inbox's words since 1.0.54) and assistant,
-// as a name and a small mark of its own, and the filters by site and assistant of the Inbox, Conversations and Insights.
+// as a name with a small mark before it, and the filters by site and assistant of the Inbox, Conversations and Insights.
 // People limited to some sites get only those from the server.
 import { allowed } from "./auth.js";
 import { filterField } from "./filters.js";
 import { tx } from "./i18n.js";
 import { api, h } from "./ui.js";
 
-/** A site's colour, from its id: the same on every screen and every visit. */
-export function siteHue(id) {
-  let n = 0;
-  for (const ch of String(id)) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
-  return n % 360;
-}
-export const siteDot = (id) => h("span", { class: "ib-dot", style: `--hue:${siteHue(id)}`, "aria-hidden": "true" });
+/** The mark before a site's name: one colour for all, since with a few sites colours made from their ids already look alike. */
+export const siteDot = () => h("span", { class: "ib-dot", "aria-hidden": "true" });
 
 /** The sites and assistants the person may see, with their names by id; none for roles that cannot read them. */
 export async function sources() {
@@ -42,21 +37,27 @@ export function channelOrder(widgets, waitingBy = {}, before = null) {
   return [...before, ...widgets.filter((w) => !known.has(w.id)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map((w) => w.id)];
 }
 
+/** More channels than this, and the Inbox names only those with work; the list of all of them has a search. */
+export const CHANNELS_FEW = 8;
+
 /**
- * The Inbox's channels as its views list them, in `order` (see channelOrder): the first `shown` in sight, and any other
- * with requests waiting or chosen now, so waiting work and the filter in use are never out of sight; only idle ones go
- * behind «More channels».
+ * The Inbox's channels as its views list them, in `order` (see channelOrder): all of them when they are `few`, else those
+ * with requests waiting, the one chosen and those `kept` (they had requests waiting a moment ago), so waiting work and the
+ * filter in use are never out of sight; the idle ones are only in the list of every channel. Those kept come first, in the
+ * order they came in: a channel that joins them moves none.
  */
-export function channelRail(widgets, waitingBy = {}, current = "", shown = 8, order = channelOrder(widgets, waitingBy)) {
+export function channelRail(widgets, waitingBy = {}, current = "", few = CHANNELS_FEW, order = channelOrder(widgets, waitingBy), kept = new Set()) {
   const byId = new Map(widgets.map((w) => [w.id, w]));
-  const inSight = [];
+  const shown = [];
   const hidden = [];
-  order
-    .map((id) => byId.get(id))
-    .filter(Boolean)
-    .forEach((w, i) => (i < shown || (waitingBy[w.id] ?? 0) > 0 || w.id === current ? inSight : hidden).push(w));
-  return { shown: inSight, hidden };
+  const all = widgets.length <= few;
+  for (const w of [...new Set([...(all ? [] : kept), ...order])].map((id) => byId.get(id)).filter(Boolean)) (all || waitingBy[w.id] > 0 || w.id === current || kept.has(w.id) ? shown : hidden).push(w);
+  return { shown, hidden };
 }
+
+const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+/** The sites whose name has `text` in it, whatever its accents and capitals. */
+export const sitesNamed = (widgets, text) => widgets.filter((w) => plain(w.name).includes(plain(text)));
 
 /**
  * The site and assistant filters, each only when there is more than one to choose from. `channels`: the Inbox's words,

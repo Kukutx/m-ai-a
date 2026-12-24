@@ -1323,9 +1323,11 @@ test("a click on a notification leaves a reply to that very request alone; with 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe(hash);
   await expect(reply).toHaveValue(text);
-  // Another request: asked first, as any other way out.
+  // Another request: opened, as from the list; the reply waits in its own request and is there on the way back.
   await clicked(other.id, "waiting");
-  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page.locator(`section.page:not(.pending):not([aria-busy])[data-route$="c=${other.id}"] .ib-thread`)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
   await expect(reply).toHaveValue(text);
 
   // The sign-in ends, the dialog is closed with Esc; a click on the other request's notification asks again, and opens it

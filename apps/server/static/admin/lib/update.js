@@ -52,7 +52,7 @@ function paint() {
 
 /** Reloads the page once nothing unsaved would be lost, or the person agrees to lose it (lib/ui.js mayLeave). */
 async function reload() {
-  if (await mayLeave()) location.reload();
+  if (await mayLeave(document, { end: true })) location.reload();
 }
 
 /** Closes the line for this version; a later one shows it again. */

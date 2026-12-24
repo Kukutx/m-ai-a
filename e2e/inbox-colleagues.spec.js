@@ -240,7 +240,7 @@ test("a request in charge says how long the person has waited for an answer, and
   const row = rowOf(page, "Iscrizione all'asilo nido");
   await expect(row).toContainText("Da leggere");
   await expect(row).toContainText("Attende da 9 min");
-  await expect(row.locator(".ib-time")).toHaveAttribute("title", /^Attende una risposta dal \d/);
+  await expect(row.locator(".ib-time")).toHaveAttribute("title", /^Attende una risposta da \d.*, dal \d/);
   await expect(rowOf(page, "Cambio del medico")).not.toContainText("Attende da");
   await expect(rowOf(page, "Cambio del medico")).not.toContainText("Da leggere");
   // The marks make no row taller.
