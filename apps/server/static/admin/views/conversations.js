@@ -112,6 +112,12 @@ export async function conversations(main) {
     // Said again to a screen reader only when it changes.
     if (status.textContent !== text) status.textContent = text;
   };
+  /** A deleted row left: when it was the last of those loaded and there are more, these are read at once. */
+  const afterDelete = async () => {
+    if (!cursor || loaded.some((x) => table.contains(x.row))) return filter();
+    more.hidden = true;
+    await load().finally(() => (more.hidden = !cursor));
+  };
   const row = (x, c = x.c) =>
     h(
       "tr",
@@ -147,7 +153,7 @@ export async function conversations(main) {
       h(
         "td",
         { class: "row" },
-        // Delete behind «⋯», asking first; once the row is gone the focus goes to the next one (else the previous, else the search).
+        // Delete behind «⋯», asking first; once the row is gone the focus goes to the next one (else the previous, else the first, else the search).
         canDelete
           ? rowMenu(tx("More actions for {0}", c.title ? maskedText(c.title).slice(0, 80) : tx("(untitled)")), [
               {
@@ -163,8 +169,8 @@ export async function conversations(main) {
                       deleted.add(c.id);
                       const next = [tr.nextElementSibling, tr.previousElementSibling].find((x) => x && !x.hidden && x.querySelector(".cell-btn"));
                       tr.remove();
-                      filter();
-                      (next?.querySelector(".cell-btn") ?? search).focus();
+                      await afterDelete();
+                      (next?.querySelector(".cell-btn") ?? table.querySelector("tr:not([hidden]) .cell-btn") ?? search).focus();
                     } catch (err) {
                       showError(errorText(err));
                     }
@@ -289,9 +295,9 @@ export async function conversations(main) {
       if (tr === at) at = at.nextElementSibling;
       else table.insertBefore(tr, at);
     }
-    // The older ones go on after the last row.
-    if (!latest.meets) cursor = latest.nextCursor;
-    else if (cursor) cursor = loaded.at(-1)?.c.id ?? null;
+    // The older ones go on from the end of what was read: from the first page's when nothing older than it is here. A cursor
+    // is a place in the list, so it holds also when the row it came with is gone or has moved.
+    if (!latest.meets || !others.length) cursor = latest.nextCursor;
     top = latest.items[0] ?? null;
     more.hidden = !cursor;
     latest = null;
@@ -711,7 +717,8 @@ async function exportCsv() {
       rows.push([title, c.subjectId, fmtDateText(m.createdAt), by, maskedText(m.content), rating, m.feedbackComment ?? ""]);
     }
   }
-  saveFile(`conversations-${new Date().toISOString().slice(0, 10)}.csv`, csvFile(rows), "text/csv;charset=utf-8");
+  // The day where the reader is, as the times in the file.
+  saveFile(`conversations-${new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}.csv`, csvFile(rows), "text/csv;charset=utf-8");
 }
 
 /**

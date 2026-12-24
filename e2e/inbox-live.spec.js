@@ -1030,4 +1030,24 @@ test.describe("Conversations", () => {
     expect(new Set(listed).size).toBe(70);
     expect(listed).toHaveLength(70);
   });
+
+  test("«Load more» goes on when somebody else deleted the last row, after the list kept up by itself", async ({ page, request }) => {
+    const ids = await waitingAlready(70, { handoff: false });
+    await signInAs(page, "agent");
+    await open(page);
+    const v = await visitor(request, "Arrivata prima di altre");
+    await v.asks();
+    await expect(rows(page).first()).toContainText("Arrivata prima di altre", { timeout: SOON + 4000 });
+    const number = (text) => Number(/^Richiesta in lista (\d+)/.exec(text)?.[1]);
+    const last = number(await rows(page).last().locator(".cv-title").textContent());
+    expect(last).toBeGreaterThan(1);
+    // In the database, so that no event tells of it.
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${ids[last - 1]}`);
+    await shownIn(page).getByRole("button", { name: "Load more" }).click();
+    const missing = async () => {
+      const here = new Set((await rows(page).locator(".cv-title").allTextContents()).map(number));
+      return ids.map((_, i) => i + 1).filter((n) => n !== last && !here.has(n));
+    };
+    await expect.poll(missing).toEqual([]);
+  });
 });

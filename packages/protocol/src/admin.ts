@@ -2709,6 +2709,8 @@ export const ModelConnection = z.object({
    * address or key is changed (1.0.55). Absent when they allow it.
    */
   addressRefused: z.enum(["bedrock_address_required", "bedrock_address_path", "bedrock_address_https"]).optional(),
+  /** The server could not load it, so it answers no calls until it is changed or connected again (1.0.59). Absent when it could. */
+  loadFailed: z.boolean().optional(),
   /**
    * The stored key's version: the random IV of its encryption (nothing of the key), drawn anew whenever a key is saved;
    * null without one. Sent back as `expectedApiKeyVersion` with a change (1.0.55).
