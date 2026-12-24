@@ -237,7 +237,6 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     const adm = await t.user("admin", "admin-es@customer.example.org", customer);
     await t.sql`INSERT INTO assistants (id, tenant_id, name, greeting) VALUES ('ast_es', ${customer}, 'A', 'Hola')`;
     await t.sql`INSERT INTO widgets (id, tenant_id, assistant_id, name, identity_secret, features, theme, default_locale) VALUES ('wgt_es', ${customer}, 'ast_es', 'W', 'x', '{}', '{}', 'es-ES')`;
-    const subjects = () => t.mail.to(own.email).map((m) => m.subject);
 
     // Never managed, SUPPORT_ACCESS off: its page and history answer (never a 404), with support access not available.
     const never = await t.call(own.token, "GET", "/support");
@@ -252,8 +251,7 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     expect(page.body).toMatchObject({ available: true, management: { mode: "managed", setBy: expect.stringMatching(/^Operator \d+$/), setAt: expect.any(String), paused: null } });
     expect(page.body.operators.map((o: { name: string }) => o.name)).toContain(`Operator ${n}`);
     const setting = { setBy: page.body.management.setBy as string, setAt: page.body.management.setAt as string };
-    await vi.waitFor(() => expect(subjects().some((x) => x.includes("gestiona ahora la consola de Customer in Spanish"))).toBe(true));
-    const told = t.mail.to(own.email).find((m) => m.subject.includes("gestiona ahora"))!;
+    const told = await t.mail.arrived(own.email, "gestiona ahora la consola de Customer in Spanish");
     expect(told.text).toContain(setting.setBy);
     expect(t.mail.to(adm.email)).toEqual([]);
 
@@ -289,10 +287,9 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     expect((await t.call(adm.token, "POST", `/support/${second.body.grant.id}/revoke`)).status).toBe(200);
     expect(reasonOf(await enter(support, customer))).toBe("management_paused");
     expect((await setMode(ops, customer, "status_only", false)).status).toBe(200);
-    await vi.waitFor(() => expect(subjects().some((x) => x.includes("ya no gestiona la consola de Customer in Spanish"))).toBe(true));
+    await t.mail.arrived(own.email, "ya no gestiona la consola de Customer in Spanish");
     expect((await setMode(ops, customer, "managed")).status).toBe(200);
-    await vi.waitFor(() => expect(subjects().filter((x) => x.includes("gestiona ahora la consola")).length).toBe(2));
-    const resumed = t.mail.to(own.email).filter((m) => m.subject.includes("gestiona ahora")).at(-1)!;
+    const resumed = await t.mail.arrived(own.email, "gestiona ahora la consola", 2);
     expect(resumed.text).toMatch(/^Por ahora, las entradas sin pedir permiso siguen detenidas: se revocó una entrada el \d{4}-\d\d-\d\d /);
     expect(told.text).not.toContain("siguen detenidas");
     expect((await t.call(own.token, "GET", "/support")).body.management).toMatchObject({ mode: "managed", paused: { at: expect.any(String), by: adm.email } });

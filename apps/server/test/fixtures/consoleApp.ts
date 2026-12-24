@@ -26,11 +26,13 @@ export class TestMailer implements Mailer {
   fail = false;
   holding = false;
   private waiting: (() => void)[] = [];
+  private readonly looks = new Set<() => void>();
   constructor(readonly configured = true) {}
   async send(m: MailMessage): Promise<void> {
     if (this.holding) await new Promise<void>((r) => this.waiting.push(r));
     if (this.fail) throw new Error("mail server refused the message");
     this.sent.push(m);
+    for (const look of [...this.looks]) look();
   }
   release(): void {
     this.holding = false;
@@ -38,6 +40,26 @@ export class TestMailer implements Mailer {
   }
   to(address: string): MailMessage[] {
     return this.sent.filter((m) => m.to === address);
+  }
+  /**
+   * The message to `address` that makes `n` with `words` in their subject, as soon as it is sent. The server sends some
+   * after it has answered, so when is not known: only a message that never comes ends the wait (`ms`, saying what came).
+   */
+  async arrived(address: string, words: string, n = 1, ms = 15_000): Promise<MailMessage> {
+    const found = () => this.to(address).filter((m) => m.subject.includes(words))[n - 1];
+    let look = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await new Promise<MailMessage>((resolve, reject) => {
+        look = () => void (found() && resolve(found()!));
+        this.looks.add(look);
+        timer = setTimeout(() => reject(new Error(`no message ${n} with "${words}" to ${address}; sent: ${JSON.stringify(this.to(address).map((m) => m.subject))}`)), ms);
+        look();
+      });
+    } finally {
+      clearTimeout(timer);
+      this.looks.delete(look);
+    }
   }
 }
 
