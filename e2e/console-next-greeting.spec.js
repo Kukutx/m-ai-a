@@ -31,9 +31,6 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
-/** No Getting started card, as once every step is done (the fresh test database has steps to do). */
-const allDone = (page) => setupAs(page, () => true, false);
-
 /** What is wrong with the page's blocks: the greeting in a card, a card mostly empty, gutters that differ. */
 const layout = (page) =>
   page.evaluate(() => {
@@ -89,7 +86,7 @@ for (const [width, height] of [
     test(`${width} px, ${done ? "every step done" : "steps to do"}: the greeting is page text, no card mostly empty, one gutter`, async ({ page }) => {
       test.setTimeout(120_000);
       await page.setViewportSize({ width, height });
-      if (done) await allDone(page);
+      await setupAs(page, () => done, !done);
       await signIn(page);
       await openFromMenu(page, "overview");
       const steps = page.getByRole("heading", { name: /Getting started|Primi passi/ });

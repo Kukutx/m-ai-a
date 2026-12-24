@@ -86,15 +86,17 @@ test("the first page after the first sign-in counts nothing as done, offers Quic
   await expect(rows.first()).toContainText("Crea il tuo account");
   for (const row of await rows.all()) await expect(row).toContainText("da fare");
   await expect(shown(page).getByText(/widget da completare prima/)).toHaveCount(0);
-  // Two by two on a laptop; on a phone, where eight explanations fill more than a screen, only the next step's.
+  // Two by two on a laptop; what to do is said for the next step only, there and on a phone.
   await page.setViewportSize({ width: 1366, height: 768 });
   const top = async (i) => (await rows.nth(i).boundingBox()).y;
   expect(await top(1)).toBe(await top(0));
   expect(await top(2)).toBeGreaterThan(await top(0));
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(rows.nth(0).locator("div")).toBeVisible();
-  await expect(rows.nth(1).locator("a")).toBeVisible();
-  await expect(rows.nth(1).locator("div")).toBeHidden();
+  for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await expect(rows.nth(0).locator("div")).toBeVisible();
+    await expect(rows.nth(1).locator("a")).toBeVisible();
+    await expect(rows.nth(1).locator("div")).toBeHidden();
+  }
   await page.setViewportSize({ width: 1366, height: 768 });
   // A short list: the whole of it stands above the buttons.
   await shown(page).getByRole("button", { name: "Elimina gli esempi" }).click();
@@ -128,6 +130,53 @@ test("the new console reads the same", async ({ page }) => {
     await expect(page.getByRole("main").getByText("Esempio", { exact: true }).filter({ visible: true })).toHaveCount(1);
   }
 });
+
+for (const [width, height, text] of [[1526, 790, 1], [390, 844, 1.25]])
+  test(`the new console draws the first page once, ${width} px, and says what was done meanwhile in another tab`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height });
+    if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
+    await page.goto("/console/overview");
+    const field = await nextKeyField(page);
+    await field.fill(seed(installed.state).adminKey);
+    await field.press("Enter");
+    await expect(page.getByRole("heading", { name: NOTHING_DONE })).toBeVisible();
+    // The answers come one after another, the steps' last.
+    let done = [];
+    for (const [path, ms] of [["setup", 900], ["readiness", 300], ["mcp-servers", 400], ["capacity", 700]])
+      await page.route(new RegExp(`/v1/admin/${path}(\\?|$)`), async (route) => {
+        await new Promise((r) => setTimeout(r, ms));
+        if (path !== "setup") return route.continue();
+        const json = await call(request, "GET", "/setup");
+        await route.fulfill({ json: { ...json, steps: json.steps.map((s) => ({ ...s, done: done.includes(s.id) })), quickSetup: !done.length } });
+      });
+    // Where the first figure stands in every frame, from the first one it is in.
+    await page.addInitScript(() => {
+      window.stood = [];
+      const look = () => {
+        const figure = document.querySelector("main .tile-grid [data-slot=card]");
+        if (figure) {
+          const y = Math.round(figure.getBoundingClientRect().top + window.scrollY);
+          if (window.stood.at(-1) !== y) window.stood.push(y);
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.reload();
+    await expect(page.getByRole("heading", { name: NOTHING_DONE })).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => window.stood)).toHaveLength(1);
+    // The greeting does not say that all is in order right above eight steps to do.
+    await expect(page.locator("main p").filter({ hasText: "Nessuna conversazione negli ultimi 7 giorni." })).toHaveText("Nessuna conversazione negli ultimi 7 giorni.");
+
+    const titles = () => page.locator("main .setup-steps > li").evaluateAll((all) => all.map((li) => Math.round(li.querySelector("a, strong").getBoundingClientRect().left)));
+    const before = await titles();
+    done = ["assistant", "website", "questions"];
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.getByRole("heading", { name: /^Primi passi · 3 su \d+ completati$/ })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: /^Configurazione rapida/ })).toHaveCount(0);
+    expect(await titles()).toEqual(before);
+  });
 
 test("the example sites added later are examples too; a list that changed under the question deletes nothing", async ({ page, request }) => {
   test.setTimeout(120_000);
