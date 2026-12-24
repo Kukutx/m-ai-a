@@ -10,6 +10,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readF
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ErrorBody, ErrorCode } from "@m-ai-a/protocol";
+import { Window } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 180_000 });
@@ -19,14 +20,20 @@ const SINGLE = join(DEPLOY, "single-server");
 const read = (...path: string[]) => readFileSync(join(DEPLOY, ...path), "utf8");
 const html = read("unavailable", "unavailable.html");
 const json = read("unavailable", "unavailable.json");
+/** The page as a browser reads it: its comments, which show an example of a logo, are no part of it. */
+const page = new new Window().DOMParser().parseFromString(html, "text/html");
 
 describe("what is read while the server does not answer", () => {
   it("the page is whole in its file: it loads nothing, asks only whether the service is ready, and is small", () => {
-    const shown = html.replace(/<!--[\s\S]*?-->/g, "");
-    expect(shown).not.toMatch(/https?:|\/\/[a-z]|url\(|@import|<link|<img|<script[^>]+src/i);
-    expect([...shown.matchAll(/(?<!\[)(?:href|src)="([^"]*)"/g)].map((m) => m[1])).toEqual(["", ""]);
-    expect(shown).toContain(`content="default-src 'none'; connect-src 'self'; img-src data:;`);
-    expect(shown).toContain('data-ready="/readyz"');
+    const attributes = [...page.querySelectorAll("*")].flatMap((el) => [...el.attributes].map((a) => ({ of: `${el.localName} ${a.name}`, value: a.value })));
+    // Its only addresses are the two links to where the reader already is.
+    expect(attributes.filter((a) => /^(?:link|img|image|iframe|frame|object|embed|audio|video|source|track|base|form|use) | (?:href|src|srcset|action|poster|style|on\w+)$/.test(a.of))).toEqual([{ of: "a href", value: "" }, { of: "a href", value: "" }]);
+    const own = [...page.querySelectorAll("style, script")].map((el) => el.textContent).join("\n");
+    expect(own).toContain("--accent");
+    expect(own).toContain("location.reload()");
+    expect(attributes.map((a) => a.value).join("\n") + own).not.toMatch(/https?:|\/\/[a-z]|url\(|@import/i);
+    expect(page.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content")).toMatch(/^default-src 'none'; connect-src 'self'; img-src data:;/);
+    expect(page.body.getAttribute("data-ready")).toBe("/readyz");
     // Within the 16 KB an HAProxy takes for the whole answer of an error file.
     expect(Buffer.byteLength(html)).toBeLessThan(8 * 1024);
   });
