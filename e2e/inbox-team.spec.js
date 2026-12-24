@@ -115,10 +115,10 @@ for (const lang of ["it", "en"]) {
         expect({ ...seen, height: 0 }, what).toEqual({ lines: 0, end: 0, over: 0, out: 0, inForm: true, height: 0 });
         if (width === 1526) expect(seen.height, `${what}: the box keeps its height`).toBeLessThanOrEqual(136);
         const [hint, names] = [await row.locator(".ib-hint").isVisible(), await row.locator(".ib-tool-text").evaluateAll((els) => els.filter((el) => el.checkVisibility()).map((el) => el.textContent))];
-        // The names go together, and never before the shortcut.
-        expect([0, tools.length], what).toContain(names.length);
-        if (!names.length) expect(hint, `${what}: the shortcut goes first`).toBe(false);
-        said[what] = `${hint ? "shortcut" : ""} ${names.length ? "names" : ""}`.trim();
+        // The names go from the last tool on, and never before the shortcut.
+        expect(names, what).toEqual(tools.slice(0, names.length));
+        if (names.length < tools.length) expect(hint, `${what}: the shortcut goes first`).toBe(false);
+        said[what] = `${hint ? "shortcut " : ""}${names.length}`;
         // As an icon alone, a tool still says its name, in its tip and to a screen reader.
         for (const name of tools) {
           await expect(row.getByRole("button", { name, exact: true }), what).toHaveCount(1);
@@ -127,11 +127,12 @@ for (const lang of ["it", "en"]) {
       }
     }
     // Room for everything: nothing goes. No room for the names: the icons.
-    expect(said["1920 px, 3 tools"]).toBe("shortcut names");
-    expect(said["360 px, 4 tools"]).toBe("");
-    expect(Object.values(said), "somewhere the shortcut alone goes").toContain("names");
-    // A sentence that says something to whoever writes stays longer than the names, on two lines at most (a narrower box,
-    // as at 1366, has neither the sentence nor the shortcut).
+    expect(said["1920 px, 3 tools"]).toBe("shortcut 3");
+    expect(said["360 px, 4 tools"]).toBe("0");
+    expect(Object.values(said), "somewhere the shortcut alone goes").toContain("3");
+    // On a laptop the first two read the same whether a tool more stands after them or not.
+    for (const width of [1366, 1440, 1526]) for (const n of [3, 4]) expect(said[`${width} px, ${n} tools`], `${width} px, ${n} tools`).toMatch(/[2-4]$/);
+    // A sentence that says something to whoever writes stays longer than the names, on two lines at most.
     await page.setViewportSize({ width: 1526, height: 790 });
     await open(page, `#/inbox?tab=mine&c=${plain}`);
     const row = shownAt(page).locator(".ib-tools");
@@ -139,7 +140,7 @@ for (const lang of ["it", "en"]) {
       el.textContent = "Ctrl+Invio per inviare. La persona riceve la tua risposta su WhatsApp.";
       el.classList.add("ib-sentence");
     });
-    await expect(row.locator(".ib-tool-text").first()).toBeHidden();
+    await expect(row.locator(".ib-tool-text").last()).toBeHidden();
     await expect(row.locator(".ib-hint")).toBeVisible();
     expect(await row.evaluate((r) => ({ out: r.scrollWidth - r.clientWidth, lines: Math.round(r.querySelector(".ib-hint").getBoundingClientRect().height / parseFloat(getComputedStyle(r.querySelector(".ib-hint")).lineHeight)) }))).toEqual({ out: 0, lines: 2 });
   });

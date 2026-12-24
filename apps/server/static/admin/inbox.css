@@ -714,8 +714,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-tools{min-width:0}
 .ib-hint:not(.ib-sentence){flex:1 0 auto;white-space:nowrap}
 .ib-hint.ib-sentence{min-width:15rem}
-.ib-tools[data-gone~=hint]>.ib-hint,.ib-tools[data-gone~=words] .ib-tool-text{display:none}
-.ib-tools[data-gone~=words]>.ib-tool{padding:6px 10px}
+.ib-tools[data-gone=hint]>.ib-hint,.ib-tool[data-bare]>.ib-tool-text{display:none}
+.ib-tools>.ib-tool[data-bare]{padding:6px 10px}
 .ib-tools>[type=submit]{margin-inline-start:auto}
 /* A team that answers. The request's number, before what was asked and before who asks: a name, never cut. */
 .ib-no{margin-inline-end:2px;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
