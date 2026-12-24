@@ -242,15 +242,16 @@ test("the one waiting longest is a press away also with a request open and on a 
   const shown = shownAt(page);
   const head = shown.locator(".ib-listhead").getByRole("link", { name: "Apri quella in attesa da più tempo" });
   const title = shown.locator(".ib-head h2");
-  /** The view's name whole, every button of the head in the list's column and none over another. */
+  /** The view's name whole, every button of the head in the list's column (on a phone none past the bell, whose picture ends with the cards) and none over another. */
   const inPlace = () =>
     shown.locator(".ib-listhead").evaluate((el) => {
       const name = el.querySelector("h2");
       const box = el.getBoundingClientRect();
+      const end = Math.max(box.right, el.querySelector(".ib-bell").getBoundingClientRect().right);
       const all = [...el.querySelectorAll(".ib-listtitle>.btn,.ib-search")].map((b) => b.getBoundingClientRect()).filter((r) => r.width);
       return {
         name: name.scrollWidth <= name.clientWidth + 1,
-        inside: all.every((r) => r.left >= box.left && r.right <= box.right + 1),
+        inside: all.every((r) => r.left >= box.left && r.right <= end + 1),
         apart: all.every((a, i) => all.every((b, j) => i === j || a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1)),
       };
     });

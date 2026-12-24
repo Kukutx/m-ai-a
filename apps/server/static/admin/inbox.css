@@ -240,12 +240,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .ib-time.waits{color:var(--fg)}
 .ib-time.late{color:var(--warn);font-weight:600}
-.ib-time.waits .icon{width:.9em;height:.9em;margin-inline-end:.15em;vertical-align:-.1em}
+.ib-time.waits .icon{width:.85em;height:.85em;margin-inline-end:.1em;vertical-align:-.08em}
 /* The room of the longest wait with its clock, kept whatever it says now (views/inbox.js LONGEST_WAIT), and no more: a
    title of a usual length stays on one line. */
-.ib-line1:has(>.ib-time[data-widest]){gap:6px}
+.ib-line1:has(>.ib-time[data-widest]){gap:3px}
 .ib-time[data-widest]{display:grid;justify-items:end;white-space:nowrap}
-.ib-time[data-widest]::after{content:attr(data-widest);height:0;overflow:hidden;visibility:hidden;padding-inline-start:1.05em}
+.ib-time[data-widest]::after{content:attr(data-widest);height:0;overflow:hidden;visibility:hidden;padding-inline-start:.95em}
 .ib-line2{display:flex;align-items:flex-end;font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden}
 /* Wraps rather than running past the column (1.0.54): the channel, its mark and name never apart, has a line of its
    own, with the request's group beside it (1.0.56), so a row with a group is as tall as one without; who handles it, how
