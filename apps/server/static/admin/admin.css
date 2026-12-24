@@ -1071,7 +1071,8 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   .cv-title{min-height:calc(1.05rem + 4px)}
   /* A row of two lines at most (1.0.60): the title, and the channel over its assistant, each cut at the column's end. */
   .cv-list .cv-title .clamp{-webkit-line-clamp:2}
-  .cv-from{display:grid;min-width:0;max-width:16rem}
+  /* Its name on the line of the title and of the numbers. */
+  .cv-from{display:grid;min-width:0;max-width:16rem;padding-top:1px}
   .cv-from>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* A long title leaves the channel's name and its assistant's their room: on a computer both are read whole. */
   table.cv-list>tbody>tr>td:nth-child(2){min-width:min(17rem,22cqi)}
