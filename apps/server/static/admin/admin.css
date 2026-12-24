@@ -1408,7 +1408,7 @@ dialog.sp-dialog{height:min(54rem,calc(100vh - 48px));--sp-under:max(24px,(100vh
 @media (max-width:20em){.sp{padding-bottom:10rem}}
 .sp:has(>:not([hidden]) form>.row.end){padding-bottom:0}
 /* What the list holds: one line, two on a phone, as tall with nothing to say. */
-.sp-line{margin:0 0 var(--space-2);line-height:1.5;min-height:1.5em}
+.sp-line{margin:0 0 var(--space-2);line-height:1.5}
 .sp-line:focus{outline:none}
 .sp-line .link-btn{position:relative;min-height:0;padding:0}
 @media (pointer:coarse){.sp-line .link-btn::after{content:"";position:absolute;inset:-12px 0}}

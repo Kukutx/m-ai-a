@@ -806,7 +806,15 @@ test("documents that cannot be read say why, with the way to try again", async (
     broken = false;
     await again.press("Enter");
     await expect(dialog.getByRole("row", { name: /Home/ })).toBeVisible();
-    const line = () => dialog.locator(".sp-line").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    const size = page.viewportSize();
+    const line = async () => {
+      const heights = [];
+      for (const at of [{ width: 390, height: 844 }, size]) {
+        await page.setViewportSize(at);
+        heights.push(await dialog.locator(".sp-line").evaluate((el) => Math.round(el.getBoundingClientRect().height)));
+      }
+      return heights.join(" ");
+    };
     const withList = await line();
     // A search that fails: no second window, and no old list under the new words.
     broken = true;
@@ -1206,7 +1214,7 @@ test("a read that ends by itself moves neither the columns of the sources nor th
             const response = await route.fetch();
             const list = await response.json();
             const says = { type: "website", url, shorterList: { id: "list-7", items: 40, lastComplete: 47, held: true, listedBy: "website", toRemove: 7, outside: 7, oldUrl: "https://www.servizi.example.com/", titles: ["Avviso"] } };
-            Object.assign(list.find((s) => s.id === one.id), says, ended ? { status: "succeeded", lastIngestedAt: new Date().toISOString(), leftOutPages: 12 } : { status: "running", lastIngestedAt: null });
+            Object.assign(list.find((s) => s.id === one.id), says, ended ? { status: "succeeded", lastIngestedAt: new Date().toISOString(), leftOutPages: 1234 } : { status: "running", lastIngestedAt: null });
             await route.fulfill({ response, json: list });
           });
           await page.route(`**/v1/admin/sources/${one.id}/sync`, (route) => {
@@ -1285,6 +1293,14 @@ test("the list of sources keeps a long reason in its card, and the actions in vi
               expect(seen.under, said).toBeGreaterThanOrEqual(0);
               if (width > 1600) expect(seen.name, said).toBeGreaterThan(240);
             }
+            // The longest of its columns' names, the Italian one, stays on one line.
+            const lines = await page.locator("section.page:not(.pending) .ks-list th").nth(4).evaluate((el) => {
+              el.textContent = "Ultimo aggiornamento";
+              const text = document.createRange();
+              text.selectNodeContents(el);
+              return new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size;
+            });
+            expect(lines, `lines of a column's name at ${width}`).toBe(1);
           }
         },
         { type: "manual", name: `Sportello polifunzionale ${Date.now().toString(36)}` },
