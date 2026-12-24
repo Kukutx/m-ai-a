@@ -631,6 +631,20 @@ test("a press on a view counts also when its number changes before the button is
   await expect(row(page, id)).toBeVisible();
 });
 
+for (const [what, asks, left] of [["changes", true, "2"], ["goes, nobody waiting any more", false, ""]])
+  test(`a press on the menu's number counts also when it ${what} before the button is let go`, async ({ page, request }) => {
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE handoff_at IS NOT NULL`);
+    const [id] = await waitingAlready(1);
+    await signInAs(page, "agent");
+    await page.goto("/admin/#/conversations");
+    const number = page.locator('.nav [data-view="inbox"] .nav-count > [aria-hidden]');
+    await expect(number).toHaveText("1");
+    await page.waitForTimeout(2200);
+    await pressedMeanwhile(page, number, /\/v1\/admin\/conversations\?.*limit=200/, async () => (asks ? (await visitor(request)).asks() : takenBy(request, id)));
+    await expect(page).toHaveURL(/#\/inbox/);
+    await expect(number).toHaveText(left);
+  });
+
 test("a press on a figure of Overview counts also when it changes before the button is let go", async ({ page, request }) => {
   await waitingAlready(1, { minutes: 90 });
   await signInAs(page, "analyst");
@@ -984,11 +998,14 @@ test.describe("Conversations", () => {
     // Read again once its stream is open; and what was read less than two seconds ago is not read again when looked at.
     await page.waitForTimeout(2200);
     await waitingAlready(120, { handoff: false, minutes: 200 });
-    await page.waitForTimeout(2200);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     const more = shownIn(page).getByRole("button", { name: "Load more" });
     const listed = async () => (await rows(page).locator(".cv-title").allTextContents()).filter((t) => t.startsWith("Richiesta in lista")).length;
-    await expect.poll(listed, { timeout: SOON }).toBeGreaterThan(120);
+    // Looked at until it has read: on a slow machine the reading before may have ended less than two seconds ago.
+    const looked = async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      return listed();
+    };
+    await expect.poll(looked, { timeout: SOON + 6000, intervals: [2200] }).toBeGreaterThan(120);
     while (await more.isVisible()) {
       const n = await rows(page).count();
       await more.click();
