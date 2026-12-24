@@ -287,6 +287,22 @@ test.describe("on a phone", () => {
     expect((await page.getByRole("button", { name: "Export" }).boundingBox()).y).toBeGreaterThan((await heading.boundingBox()).y);
   });
 
+  test.describe("in Italian, 360 px wide", () => {
+    test.use({ locale: "it-IT" });
+    for (const path of ["overview", "conversations", "usage"])
+      test(`the line above the title is one line beside the icon: ${path}`, async ({ page }) => {
+        await open(page, `/console/${path}`, { width: 360, height: 740 }, 1.25);
+        const above = page.locator("h1").locator("xpath=preceding-sibling::p");
+        const words = await above.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return { lines: range.getClientRects().length, end: range.getBoundingClientRect().right };
+        });
+        expect(words.lines).toBe(1);
+        expect(words.end).toBeLessThanOrEqual((await page.getByRole("button", { name: "Esporta" }).boundingBox()).x - 4);
+      });
+  });
+
   test("Knowledge: the title is not broken for an icon, and Test search is one beside Add knowledge", async ({ page }) => {
     await open(page, "/console/knowledge", PHONE, 1.25);
     await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("padding-inline-end", "0px");
