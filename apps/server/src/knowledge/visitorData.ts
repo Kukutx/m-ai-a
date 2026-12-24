@@ -332,9 +332,13 @@ function read(written: string): Read {
   }
   const hours: Span[] = [];
   const textOf = (row: readonly Digits[]) => t.slice(row[0]!.start, row.at(-1)!.end);
+  let passed = 0;
   for (const row of digitRows(t, others)) {
     const [first, last] = [row[0]!.start, row.at(-1)!.end];
-    const there = numbers.filter((s) => s.start < last && first < s.end);
+    // Rows and numbers are both in order.
+    while (passed < numbers.length && numbers[passed]!.end <= first) passed++;
+    const there: Span[] = [];
+    for (let i = passed; i < numbers.length && numbers[i]!.start < last; i++) there.push(numbers[i]!);
     // Any other the masking takes for a detail is one, whatever it looks like.
     if (holdsHours(textOf(row)) || (!there.length && isMadeOf(textOf(row), "any"))) {
       hours.push(...there);
@@ -342,21 +346,27 @@ function read(written: string): Read {
       if (digits.length >= 8 && digits.length <= 11 && isMadeOf(textOf(row), "hours")) details.push({ start: first, end: last, kind: "phone", found: false, keys: numberKeys(digits), hours: true });
       continue;
     }
+    let k = 0;
     for (const n of numbersIn(t, row)) {
-      const whole = numbers.find((s) => s.start <= n.start && n.end <= s.end && digitsOf(t.slice(s.start, s.end)) === n.digits);
+      while (k < there.length && there[k]!.end <= n.start) k++;
+      const around = there[k];
+      const whole = around && around.start <= n.start && n.end <= around.end && digitsOf(t.slice(around.start, around.end)) === n.digits ? around : undefined;
       // "+" or "(+" before a number goes with it.
       const start = n.start - /\(?\+?$/.exec(t.slice(Math.max(0, n.start - 2), n.start))![0].length;
       details.push({ ...(whole ?? { start, end: n.end, kind: "phone" as const }), found: !!whole, keys: numberKeys(n.digits) });
     }
   }
   const sure = spans.filter((s) => !hours.includes(s));
-  const items: Read["items"] = [...sure, ...loose].map((s) => ({ weight: 1, detail: details.find((d) => d.start === s.start && d.end === s.end) }));
+  /** The details by where they end: a long list has many. */
+  const endingAt = new Map<number, Detail[]>();
+  for (const d of details) endingAt.set(d.end, [...(endingAt.get(d.end) ?? []), d]);
+  const items: Read["items"] = [...sure, ...loose].map((s) => ({ weight: 1, detail: endingAt.get(s.end)?.find((d) => d.start === s.start) }));
   for (const row of digitRows(t, sure)) {
     const [start, end] = [row[0]!.start, row.at(-1)!.end];
     const n = digitsOf(t.slice(start, end)).length;
     if (n < MIN_DIGITS || isMadeOf(textOf(row), "any")) continue;
     // A long row holds more than one guess.
-    items.push({ weight: Math.max(1, Math.floor(n / 12)), detail: details.find((d) => d.start <= start && start - d.start <= 2 && d.end === end) });
+    items.push({ weight: Math.max(1, Math.floor(n / 12)), detail: endingAt.get(end)?.find((d) => d.start <= start && start - d.start <= 2) });
   }
   return { written, plain: p, spans, sure, details, loose, items };
 }
