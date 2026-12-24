@@ -56,12 +56,15 @@ function labelsOf(sections: readonly GuideSection[]): Labels {
 /**
  * The thing a question names and asks nothing else about, with the parts that speak of it; null for any other question.
  * `unsure`: nothing else says surely what is asked; then the name alone counts too, of what has a capital, and what to do with it.
+ * `meanings`: the parts that only say what each word means, which say nothing of what to do with a thing.
  */
-export function thingAsked(sections: readonly GuideSection[], question: string, unsure: boolean): Thing | null {
+export function thingAsked(sections: readonly GuideSection[], question: string, unsure: boolean, meanings: readonly (string | undefined)[]): Thing | null {
   const labels = labelsOf(sections);
   const asked = question.trim();
   const bare = asked.replace(NAMED_THING, "").trim();
   if (!unsure && (bare === asked || TO_DO.test(asked))) return null;
   const name = [asked, bare, bare.replace(THING, "")].map(nameOf).find((x) => (bare === asked ? labels.capital : labels.parts).has(x));
-  return name === undefined ? null : { name, parts: labels.parts.get(name)! };
+  if (name === undefined) return null;
+  const parts = [...labels.parts.get(name)!].filter(([id]) => !TO_DO.test(asked) || !meanings.includes(id));
+  return parts.length ? { name, parts: new Map(parts) } : null;
 }

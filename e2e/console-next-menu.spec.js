@@ -2,7 +2,7 @@
 // same places; a landmark of its own whose lists have their group's name; names that wrap; a drawer that opens on the page
 // open now.
 import AxeBuilder from "@axe-core/playwright";
-import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
 import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, pageBeside, titlePlaces, watchBack } from "./menu-place.js";
 import { preview } from "./preview.js";
 
@@ -298,6 +298,8 @@ for (const [frame, lines] of [[true, 2], [false, 2], [false, 3]]) {
     };
     await setFrame(request, frame);
     if (lines === 3) for (const where of [APP, CLASSIC]) await asPersonAnswering(page, where, "admin");
+    // A key has no sign-in of its own to tell of.
+    if (lines === 3) allowConsoleError(page, /status of 400 .*\/v1\/admin\/me\/security/);
     await signIn(page);
     await expectClosedAgain(APP, "new console");
     await page.goto(`${origin}/admin/`);

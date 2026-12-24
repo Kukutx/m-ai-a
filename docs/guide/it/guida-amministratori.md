@@ -273,6 +273,8 @@ Non esiste un pulsante «pubblica»: la chat funziona appena il codice è nel si
 
 In **Canali** l'assistente risponde anche su un servizio di messaggistica: le persone scrivono al bot Telegram o al numero WhatsApp dell'ente, l'assistente risponde lì con la stessa base di conoscenza, e chi chiede di parlare con una persona arriva in **Richieste all'operatore**, come dal sito. Ogni canale è **spento** finché non lo accendi.
 
+Per modificare un canale premi **Configura** (l'ingranaggio) nella sua riga. Per eliminarlo premi **Elimina** (il cestino): può farlo solo il **Proprietario**, e spariscono anche le sue conversazioni.
+
 ### Creare un canale
 
 1. **Canali → Nuovo canale**: nome, **Assistente**, lingua e **Canale** (Telegram, WhatsApp o il **Simulatore**, che non richiede nessun account esterno). **Crea** apre il modulo del canale.
@@ -325,6 +327,8 @@ Le richieste da un canale mostrano il canale (per esempio **Telegram**) e, per c
 ## Base di conoscenza
 
 **A che cosa serve.** Raccoglie le fonti da cui nascono le risposte: siti web, file, dati di altri sistemi e risposte scritte da voi. Qui le aggiungi, le aggiorni e controlli che cosa è stato letto.
+
+Per modificare una fonte premi **Modifica** (la matita) nella sua riga: puoi cambiare il nome, la descrizione e, per un sito, l'indirizzo e ogni quanto si aggiorna.
 
 Ogni fonte ha un tipo:
 
@@ -448,6 +452,8 @@ La pagina ha due tabelle:
 
 - **Collegati qui**: **Nome**, **Modello**, **Usato per** (i tipi di modello), **Stato** (**Attivo** o **Disattivato**, «supporta le immagini», le ultime cifre della chiave API, i prezzi), con **Prova**, **Modifica** e **Scollega**.
 - **Ordine dei modelli**: per ogni **Tipo**, i modelli in **Ordine**, contrassegnati come «collegato qui», «configurazione del server», «non configurato» o «non chiamabile» (questo server rifiuta il suo indirizzo: la Panoramica dice cosa fare). Con le frecce **↑** e **↓** cambi l'ordine; togliendo la spunta a **Usa per questo tipo** escludi da quel tipo un modello della configurazione del server (per uno collegato qui, cambia il suo **Usato per**); **Torna all'ordine predefinito** annulla l'ordine salvato. Ogni modifica viene salvata subito.
+
+Per modificare un modello collegato premi **Modifica** (la matita) nella sua riga di **Collegati qui**; per eliminarlo premi **Scollega** (la catena spezzata).
 
 ### Collegare un modello con una chiave API
 
@@ -575,6 +581,8 @@ Se la pagina dice che il server non invia e-mail, gli indirizzi vengono salvati 
 
 **Uffici** (o **Gruppi**, in **Attività**) divide le richieste all'operatore tra gli uffici della tua organizzazione. Finché non ne crei uno, tutto funziona come prima: una sola coda per tutti. Il nome della pagina si sceglie in fondo (**Chiamali**: **Uffici** per un ente pubblico, **Gruppi** per ogni altro team); l'impostazione rapida con il modello per i servizi pubblici sceglie **Uffici**.
 
+Per modificare un ufficio premi **Modifica** (la matita) nella sua riga; per eliminarlo premi ⋯, poi **Elimina**.
+
 Per ogni ufficio (**Nuovo ufficio**):
 
 - **Nome**, come lo vedono i visitatori, e **Di cosa si occupa**: una frase (per esempio «TARI, IMU e tasse locali») che mette in cima all'elenco gli uffici più probabili. Da sola non assegna una richiesta e non segna un ufficio come **Consigliato**: servono gli argomenti. I visitatori non la vedono, ma viene inviata al modello di IA insieme alle parole del visitatore, quindi non scriverci nulla di riservato;
@@ -603,6 +611,8 @@ Sui canali di messaggistica gli uffici sono scelte numerate. Ogni suggerimento, 
 ## Test di qualità
 
 **A che cosa serve.** Serie di test con domande reali e ciò che una buona risposta deve contenere. Eseguile dopo ogni modifica di istruzioni, contenuti o modello, per capire se la qualità è migliorata o peggiorata prima che se ne accorgano i visitatori. L'elenco mostra **Serie di test**, **Assistente**, **Domande**, **Ultima esecuzione** e **Punteggio**, con il pulsante **Apri**.
+
+Per modificare o eliminare una serie di test premi **Apri** nella sua riga: lì cambi le domande, e **Elimina la serie di test** la toglie.
 
 ### Creare una serie di test e aggiungere le domande
 
@@ -780,6 +790,8 @@ Chi fornisce e gestisce questa installazione, per i documenti che chiedono il DP
 
 Chiavi per le integrazioni tecniche. **Nuova chiave** apre il modulo. In **Ambito** scegli **Contenuti per strumenti di IA (MCP)**, proposto per primo (permette ad altri strumenti di IA di leggere i tuoi contenuti; **Contenuti che la chiave può leggere** limita che cosa possono leggere), oppure **Accesso completo di amministrazione** (tutta l'interfaccia di amministrazione). Una chiave creata qui legge sempre i contenuti per tutti e, se lo scegli, anche quelli per chi ha effettuato l'accesso o di gruppi indicati; una chiave limitata a un solo gruppo si crea tramite API (`POST /v1/admin/keys`). **Crea la chiave** la mostra una sola volta, nella stessa finestra, finché non la chiudi; se la chiudi prima di **Copia**, ti viene chiesta conferma. **Rinomina** cambia solo il nome (che compare in fondo al menu quando qualcuno accede con quella chiave); la chiave continua a funzionare. **Revoca** la disattiva subito; la chiave con cui hai effettuato l'accesso non si può revocare (accedi prima in un altro modo). Solo un **Proprietario** può creare, rinominare o revocare una chiave con **Accesso completo di amministrazione**; un **Amministratore** vede accanto la scritta «Solo un Proprietario può modificare questa chiave.». Crea chiavi solo su richiesta dell'assistenza tecnica e revoca quelle inutilizzate (controlla **Ultimo utilizzo**).
 
+Per eliminare una chiave API premi **Revoca** (il cestino) nella sua riga; per modificarne il nome premi **Rinomina** (la matita).
+
 Le chiavi create prima della versione 1.0.45 iniziano con `ea_admin_` o `ea_mcp_` invece che con `ga_admin_` o `ga_mcp_`: funzionano ancora, ma dalla versione 1.0.48 possono smettere di funzionare. Crea una chiave nuova, passala all'integrazione, poi **Revoca** quella vecchia.
 
 ### Cancellare i dati di un visitatore
@@ -809,6 +821,8 @@ Quando il servizio è gestito per voi da un fornitore, anche ciò che il suo per
 ## Altre pagine
 
 Queste pagine collegano l'assistente ad altri sistemi. Con le **Azioni** consulta, per esempio, lo stato di una pratica o apre una segnalazione; con le **Procedure** segue una procedura passo per passo; un **Server MCP** gli offre gli strumenti di un altro sistema; un **Webhook** invia un evento, per esempio a un helpdesk. Si configurano con l'assistenza tecnica.
+
+Per modificare un'azione, una procedura o un webhook premi **Modifica** (la matita) nella sua riga; per eliminarli premi **Elimina** (il cestino).
 
 La documentazione tecnica, in inglese, è in [tools](../../tools.md) e [MCP](../../mcp.md).
 

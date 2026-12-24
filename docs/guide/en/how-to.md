@@ -130,7 +130,7 @@ A quick reply is a text written beforehand, put in with one click while you answ
 2. Press **New quick reply**.
 3. Write its **Title** and **Text**, then press **Add**.
 
-Admins add those for the whole team; yours are seen only by you.
+Admins add those for the whole team; yours are seen only by you. To edit or delete one, press **Edit** (the pencil) or **Delete** (the bin) on its row.
 
 ### Change the name people see
 
@@ -230,6 +230,17 @@ A few fields are enough; the rest can be changed later.
 4. Press **Create**.
 
 To show it on the website it then needs a widget, created in **Widgets** with **New widget**.
+
+### Edit an assistant
+
+An assistant's instructions, texts, sources, tone and limits are all changed in the same form.
+
+1. In **Assistants**, press **Edit** (the pencil) on the assistant's row.
+2. Choose the section you need: the instructions are in **General**, the chat's texts in **Texts for visitors**, the sources in **Knowledge**, the tone in **Answers**.
+3. Ask a question in the **Test** box to hear how it answers.
+4. Press **Save**.
+
+It applies at once in every chat that uses that assistant.
 
 ### Change the assistant's name
 
@@ -339,6 +350,16 @@ Each chat on a website is a widget: it uses one assistant and has a look of its 
 4. Copy the code and send it to whoever runs the website.
 
 You can create more than one, for example one for each website, with the same assistant too.
+
+### Edit the chat of a website (widget)
+
+A chat's assistant, websites, look and texts are changed in its widget's form.
+
+1. In **Widgets**, press **Edit** (the pencil) on the chat's row.
+2. Choose the section you need: the assistant and the websites are in **General**, colors and style in **Appearance**, the button in **Button and hint**, the texts in **Texts for visitors**.
+3. Look at the **Preview** and press **Save**.
+
+The code on the website stays the same: there is no need to change it.
 
 ### Change the chat's colors
 

@@ -273,6 +273,8 @@ There is no "publish" button: the chat works as soon as the site has the code. S
 
 In **Channels** the assistant also answers on a messaging service: people write to your organization's Telegram bot or WhatsApp number, the assistant answers there from the same knowledge, and a request for a person reaches the **Inbox**, as from the website. Every channel is **off** until you switch it on.
 
+To edit a channel, press **Set up** (the gear) in its row. To delete it, press **Delete** (the bin): only the **Owner** can, and its conversations go too.
+
 ### Create a channel
 
 1. **Channels → New channel**: name, **Assistant**, language and **Channel** (Telegram, WhatsApp, or the **Simulator**, which needs no outside account). **Create** opens the channel's form.
@@ -325,6 +327,8 @@ Requests from a channel show the channel (for example **Telegram**) and, to thos
 ## Knowledge
 
 **What it is for.** It holds the sources answers come from: websites, files, data of other systems and answers your team wrote. Here you add them, update them and check what was read.
+
+To edit a source, press **Edit** (the pencil) in its row: you can change its name, its description and, for a website, its address and how often it is updated.
 
 Each source has a type:
 
@@ -448,6 +452,8 @@ The page has two tables:
 
 - **Connected here**: **Name**, **Model**, **Used for** (model types), **Status** (**On** or **Off**, "sees images", the last characters of the API key, the prices), with **Test**, **Edit** and **Disconnect**.
 - **Model order**: for each **Type**, the models in **Order**, marked "connected here", "server configuration", "not configured" or "cannot be called" (this server refuses its address: the Overview says what helps). The **↑** and **↓** arrows change the order; unticking **Use for this type** leaves a model of the server's configuration out of that type (for one connected here, change its **Used for**); **Back to the usual order** drops the saved order. Each change is saved at once.
+
+To edit a connected model, press **Edit** (the pencil) in its row under **Connected here**; to delete it, press **Disconnect** (the broken chain).
 
 ### Connect a model with an API key
 
@@ -575,6 +581,8 @@ When the page says this server does not send e-mail, the addresses are saved but
 
 **Groups** (or **Offices**, under **Activity**) splits requests for a person between the teams of your organization. Until you add one, everything works as before: one queue for everyone. The page's name is chosen at its bottom (**Call them**: **Offices** for a public body, **Groups** for any other team); Quick setup with the public services template chooses **Offices**.
 
+To edit a group or an office, press **Edit** (the pencil) in its row; to delete it, press ⋯, then **Delete**.
+
 For each group (**New group**):
 
 - **Name**, as visitors see it, and **What it handles**: one sentence (for example "local taxes and payments") that puts the likelier groups at the top of the list. Alone it neither assigns a request nor marks a group as **Suggested**: that takes topics. Visitors do not see it, but it is sent to the AI model with the visitor's words, so write nothing confidential in it;
@@ -603,6 +611,8 @@ On messaging channels the groups are numbered choices. Every suggestion, assignm
 ## Quality tests
 
 **What it is for.** Test sets of real questions with what a good answer must contain. Run them after every change of instructions, knowledge or model, to see whether quality went up or down before visitors notice. The list shows **Test set**, **Assistant**, **Questions**, **Last run** and **Score**, with **Open**.
+
+To edit or delete a test set, press **Open** in its row: there you change the questions, and **Delete test set** removes it.
 
 ### Create a test set and add questions
 
@@ -780,6 +790,8 @@ Who supplies and runs this installation, for the documents a data-protection off
 
 Keys for technical integrations. **New key** opens its form. Under **Scope** choose **Knowledge for AI tools (MCP)**, offered first (lets other AI tools read your knowledge; **Knowledge the key may read** limits what they read), or **Full admin access** (the whole admin interface). A key made here always reads the knowledge for everyone, and also, if you choose, the knowledge for anyone signed in or for named groups; a key limited to one group only is made through the API (`POST /v1/admin/keys`). **Create key** shows the key only once, in the same dialog, until you close it; closing it before **Copy** asks first. **Rename** changes only the name (shown at the bottom of the menu while someone is signed in with that key); the key keeps working. **Revoke** stops it at once; the key you are signed in with cannot be revoked (sign in another way first). Only an **Owner** can create, rename or revoke a key with **Full admin access**; an **Admin** reads "Only an Owner can change this key." next to it. Create keys only when technical support asks, and revoke the ones nobody uses (see **Last used**).
 
+To delete an API key, press **Revoke** (the bin) in its row; to edit its name, press **Rename** (the pencil).
+
 Keys made before version 1.0.45 start with `ea_admin_` or `ea_mcp_` instead of `ga_admin_` or `ga_mcp_`: they still work, but may stop from version 1.0.48. Create a new key, switch the integration to it, then **Revoke** the old one.
 
 ### Erase a visitor's data
@@ -809,6 +821,8 @@ When the service is run for you by a provider, what its staff do to your organiz
 ## Other pages
 
 These pages connect the assistant to other systems. With **Actions** it looks up an order, for example, or opens a ticket; with **Playbooks** it follows a procedure step by step; **MCP servers** offer it the tools of another system; **Webhooks** send an event, for example to a help desk. Set them up with technical support.
+
+To edit an action, a playbook or a webhook, press **Edit** (the pencil) in its row; to delete it, press **Delete** (the bin).
 
 The technical documentation is in [tools](../../tools.md) and [MCP](../../mcp.md).
 

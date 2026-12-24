@@ -130,7 +130,7 @@ Una risposta pronta è un testo già scritto, che inserisci con un clic mentre r
 2. Premi **Nuova risposta rapida**.
 3. Scrivi **Titolo** e **Testo**, poi premi **Aggiungi**.
 
-Quelle per tutto il team le aggiungono gli amministratori; le tue le vedi solo tu.
+Quelle per tutto il team le aggiungono gli amministratori; le tue le vedi solo tu. Per modificarne o eliminarne una, premi **Modifica** (la matita) o **Elimina** (il cestino) sulla sua riga.
 
 ### Cambiare il nome che vedono le persone
 
@@ -230,6 +230,17 @@ Bastano pochi campi; il resto si può cambiare dopo.
 4. Premi **Crea**.
 
 Per farlo comparire sul sito serve poi un widget, che si crea in **Widget** con **Nuovo widget**.
+
+### Modificare un assistente
+
+Istruzioni, testi, fonti, tono e limiti di un assistente si cambiano tutti nello stesso modulo.
+
+1. In **Assistenti** premi **Modifica** (la matita) sulla riga dell'assistente.
+2. Scegli la sezione che ti serve: le istruzioni sono in **Generale**, i testi della chat in **Testi per i visitatori**, le fonti in **Base di conoscenza**, il tono in **Risposte**.
+3. Fai una domanda nel riquadro **Prova** per sentire come risponde.
+4. Premi **Salva**.
+
+Vale subito in tutte le chat che usano quell'assistente.
 
 ### Cambiare il nome dell'assistente
 
@@ -339,6 +350,16 @@ Ogni chat che compare su un sito è un widget: usa un assistente e ha un aspetto
 4. Copia il codice e invialo a chi gestisce il sito.
 
 Puoi crearne più di uno, per esempio uno per sito, anche con lo stesso assistente.
+
+### Modificare la chat di un sito (widget)
+
+Assistente, siti, aspetto e testi di una chat si cambiano nel modulo del suo widget.
+
+1. In **Widget** premi **Modifica** (la matita) sulla riga della chat.
+2. Scegli la sezione che ti serve: l'assistente e i siti sono in **Generale**, i colori e lo stile in **Aspetto**, il pulsante in **Pulsante e invito**, i testi in **Testi per i visitatori**.
+3. Guarda l'**Anteprima** e premi **Salva**.
+
+Il codice sul sito resta lo stesso: non serve cambiarlo.
 
 ### Cambiare i colori della chat
 

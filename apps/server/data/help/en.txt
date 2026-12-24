@@ -134,6 +134,9 @@ end the chat with the person
 mark a request as done
 end a conversation
 close a conversation with a visitor
+how do I delete a request
+delete a request
+remove a request
 
 [alert]
 how do I turn on notifications
@@ -475,13 +478,10 @@ who belongs to the maintenance crew, where do I set it
 rename the customer care office
 a colleague is listed under the wrong department, move them
 define areas of responsibility so requests go to the right people
-delete a department that no longer exists
 create an office
 add a new office
 new team
 how do I add people to an office
-change the name of an office
-delete an office
 assign topics to each office
 set up departments
 which office gets which requests
@@ -784,6 +784,37 @@ I want to make a new assistant without touching the old one
 make another bot
 add another bot
 a second assistant
+I want to create an assistant
+how is an assistant created
+
+[edit]
+how do I edit an assistant
+edit an assistant
+how do I change an assistant
+edit the assistant
+change the assistant
+where do I edit the assistant
+change the assistant's settings
+open an assistant's settings
+how do I open an assistant I already made
+I made the assistant, now I want to change it
+update the assistant
+modify an assistant
+adjust an assistant that is already there
+edit the bot
+change the assistant's instructions
+rewrite the instructions
+correct the instructions we gave the bot
+I would like to change how the assistant works
+where are the assistant's settings
+configure an existing assistant
+choose which sources an assistant uses
+give the assistant one more source
+can I change an assistant without starting over
+does a change to the assistant apply as soon as I save
+how do I see the assistants
+see an assistant
+list of the assistants
 
 [rename]
 how do I change the name
@@ -855,6 +886,9 @@ a link to try the chat
 can I see how it looks on a phone
 look at the finished chat
 where does the preview open
+how do I see a widget
+see a widget
+see the widget
 
 [welcome]
 how do I change the welcome message
@@ -1015,6 +1049,9 @@ use claude
 add an ai model
 the model in use now
 what AI is connected
+how do I create a model
+create a model
+how do I add an ai model
 
 [new-key]
 our key has expired
@@ -1081,6 +1118,9 @@ try the assistant
 check the answers
 try the answers
 see if it answers well
+how do I create a test set
+how do I create a test
+create a test
 
 [website]
 how do I add a website
@@ -1121,6 +1161,9 @@ add web pages
 add a page of our site
 let it read our site
 add website
+how do I create a source
+how do I add a source
+add a source
 
 [file]
 how do I upload a file
@@ -1162,6 +1205,11 @@ upload a word document
 upload file
 word
 word file
+how do I create a source
+how do I add a source
+add a source
+how do I create a document
+create a document
 
 [update]
 how do I update the information
@@ -1200,6 +1248,9 @@ I corrected the page on our site but customers still get the previous answer
 update a page
 update a document
 replace a file with the new one
+how do I edit a document
+edit a document
+change a document already uploaded
 
 [remove]
 how do I remove a page
@@ -1263,6 +1314,32 @@ where do I create the widget
 create the chat
 make the chat to put on our website
 a second chat with another assistant
+
+[edit-chat]
+how do I edit a widget
+edit a widget
+how do I change a widget
+edit the widget
+change the widget
+how do I edit the chat
+edit the website's chat
+change the chat
+where do I edit the chat
+change the widget's settings
+open the chat's settings
+how do I open a widget I already made
+the chat is already on the website, how do I edit it
+update the widget
+modify a widget
+configure an existing widget
+change the assistant that answers in a widget
+give the website's chat another assistant
+the widget uses the wrong assistant
+add an allowed website to the widget
+where do I write the websites the chat may appear on
+do I have to put the code on the website again after a change
+where are the chat's settings
+customize the chat
 
 [colors]
 make the chat another color
@@ -1508,6 +1585,8 @@ we are closed for two weeks, no chat please
 switch off the assistant during the closure
 close the chat for a while
 no chat while the office is shut
+turn the assistant off
+how do I turn off the assistant
 
 [channel]
 how do I connect whatsapp
@@ -1546,6 +1625,25 @@ new channel
 add whatsapp
 messaging
 add a messaging app
+how do I create a channel
+create a channel
+how do I add a channel
+add a channel
+
+[channels]
+how do I edit a channel
+edit a channel
+how do I delete a channel
+delete a channel
+remove a channel
+how do I see the channels
+see a channel
+list of the channels
+which channels are connected
+what is a channel for
+what is a channel
+change a channel that is already connected
+see whether a channel is on or off
 
 [colleague]
 how do I add a colleague
@@ -1590,6 +1688,8 @@ invite someone
 new account for a colleague
 add user
 new user
+how do I create a user
+how do I create a colleague
 
 [role]
 how do I change a role
@@ -1781,6 +1881,8 @@ who switched the chat off
 who hid that page
 something was changed yesterday, by whom
 see which colleague edited the hours
+who edits the assistant
+who changes the settings
 
 [logo]
 how do I change the logo
@@ -1864,6 +1966,8 @@ how long are chats kept
 delete conversations automatically
 change how long we keep conversations
 keep the chats for less time
+how do I delete a conversation
+delete a conversation
 
 [erase]
 how do I erase a person's data
@@ -1903,6 +2007,8 @@ delete a visitor
 erase a visitor's data
 delete everything a person wrote
 remove someone's personal data
+how do I delete a conversation
+delete a conversation
 
 [password]
 how do I change my password
@@ -2247,7 +2353,6 @@ no more texts for a while
 stop telegram only
 turn off whatsapp
 disconnect telegram
-remove a channel
 
 [read]
 test search
@@ -2272,6 +2377,8 @@ try the search alone, without an answer
 what's inside the source called regulations
 check what it read
 did it read the pdf well
+how do I see a document
+see an uploaded document
 
 [readers]
 who can read this source
@@ -2456,6 +2563,21 @@ how do I read the test results
 what does got worse mean
 when is a test result good
 
+[quality]
+how do I delete a test set
+delete a test set
+how do I delete a test
+delete a test
+how do I see the tests
+see the tests
+see a test
+how do I edit a test
+edit a test
+list of the test sets
+what are quality tests for
+when should we run the tests again
+what is a test set
+
 [results]
 how many questions should a test set have
 do test runs end up among the real conversations
@@ -2586,6 +2708,10 @@ what does api mean
 what is an api key
 create an api key
 revoke a key
+how do I edit an api key
+how do I delete an api key
+delete an api key
+how do I see the api keys
 
 [others]
 what are webhooks
@@ -2608,6 +2734,17 @@ tell another program when something happens in the chat
 walk a resident through a procedure one step after the other
 connect the assistant to other software we use
 the visitor is asked to confirm before it opens a ticket
+how do I create an action
+create an action
+how do I edit an action
+edit an action
+how do I delete an action
+delete an action
+how do I see the actions
+see an action
+what is an action for
+create a playbook
+delete a webhook
 
 [weekly]
 weekly routine
@@ -3676,6 +3813,14 @@ I messed up the order of the models
 models that come with the server's own settings
 how is a model type different from a model
 private type for sensitive matters
+how do I edit a model
+edit a model
+how do I delete a model
+delete a model
+how do I see the models
+see the connected models
+see a model
+disconnect a model
 
 [offices]
 who gets the requests
@@ -3706,6 +3851,18 @@ departments marked not available now
 we have one queue for everybody, do we need seperate groups at all
 remove an office that no longer exists
 who is in my office
+how do I delete an office
+how do I see the offices
+list of the offices
+how do I edit an office
+edit an office
+remove an office
+how do I remove an office
+we want to delete an office we no longer have
+I want to delete a group
+delete a department that no longer exists
+change the name of an office
+delete an office
 
 [shifts]
 lunch break in the timetable
@@ -3812,6 +3969,10 @@ the filters button says 1, what is it hiding
 extra column with details on a big monitor
 what is each part of the inbox for
 keep my choice of channel as a view of my own
+how do I see a request
+how do I see the requests
+see the requests
+list of the requests
 
 [before-work]
 number in the tab title
@@ -3865,6 +4026,16 @@ made him owner, what else has to happen
 blocked for fifteen minutes after wrong passwords
 see who has access
 list of users
+how do I edit a user
+edit a user
+how do I see the users
+see a user
+list of the users
+how do I edit a colleague
+where do I see my colleagues
+see a colleague
+find a user
+find a colleague
 
 [invite]
 invitation expired
@@ -4171,6 +4342,19 @@ the source says ready, does that mean it has been read
 html page saved from the browser, can I load that
 rename a source
 change the name of a source
+how do I edit a source
+change a source's settings
+change the address of a source that is already there
+I typed the wrong address for the source
+how do I see a source
+see a source
+list of the sources
+new source
+create a new source
+how is a source created
+add another source
+create a source
+add a source of information
 
 [crawl]
 maximum number of pages

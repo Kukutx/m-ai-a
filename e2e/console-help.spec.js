@@ -174,8 +174,9 @@ test("between a phone and a computer the page stands in the room beside Help, no
       await page.evaluate((to) => (location.hash = `#/${to}`), view);
       await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"]`)).toBeVisible();
       const label = `${view}, ${width}`;
-      const from = (await panel.boundingBox()).x;
-      expect(from, label).toBe((await page.evaluate(() => document.documentElement.clientWidth)) - 340);
+      // Both read at once: a page still being filled may gain or lose its scrollbar.
+      const { from, room } = await panel.evaluate((el) => ({ from: el.getBoundingClientRect().x, room: document.documentElement.clientWidth - 340 }));
+      expect(from, label).toBe(room);
       expect(await pageBeside(page, "main", from), label).toEqual({ wider: false, under: false, past: [] });
     }
     await page.locator(".mobilebar .help-open").click();
@@ -293,7 +294,7 @@ test.describe("on a small phone with larger text", () => {
       for (const what of parts) expect((await panel.locator(what).first().boundingBox()).height, what).toBeGreaterThanOrEqual(44);
     };
     await expectTall([".help-back", ".help-new", ".help-close", ".help-ask .btn"]);
-    await ask(page, "come cambio i colori della chat");
+    await ask(page, "Come aggiungo un sito web alla base di conoscenza?");
     await expect(panel.locator(".help-from > summary")).toBeVisible();
     await expectTall([".help-from > summary"]);
   });

@@ -100,7 +100,9 @@ export interface Asker {
 
 /** What a person must be allowed to be given a part: to open the page it is about, or to do the task it explains. Null: nothing. */
 export function neededFor(language: GuideLanguage, s: Pick<GuideSection, "id" | "under">): Permission | "provider" | null {
-  return KEPT[placesOf(s).at(-1)!] ?? taskOf(s.id)?.need ?? pageOfPart(language, s)?.open ?? null;
+  const task = taskOf(s.id);
+  // A task for everyone is, also about a page not everyone opens.
+  return KEPT[placesOf(s).at(-1)!] ?? (task ? task.need : pageOfPart(language, s)?.open) ?? null;
 }
 
 /** Whether a person may be given a part: not one about a page they cannot open or a task they cannot do, nor a guide for others. */

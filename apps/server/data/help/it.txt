@@ -220,6 +220,9 @@ concludere la conversazione con il cittadino
 segnare una richiesta come finita
 chiudo la chat con la persona
 richiesta risolta, la chiudo
+come elimino una richiesta
+eliminare una richiesta
+cancellare una richiesta
 
 [alert]
 come ricevo le notifiche
@@ -783,13 +786,11 @@ creare un gruppo per la biblioteca
 fare in modo che le domande sulle mense arrivino solo a chi se ne occupa
 aggiungere il reparto assistenza clienti
 mettere due colleghi nello stesso gruppo
-cambiare i componenti di un ufficio
 ci arrivano tutte le domande mischiate, vorrei separarle per servizio
 definire di che cosa si occupa ogni squadra
 rinominare l'ufficio scuola
 abbiamo unito due servizi, come sistemo i gruppi
 riorganizzazione interna, nuovi uffici da settembre
-eliminare un ufficio che non esiste più
 ognuno deve ricevere solo ciò che rientra nel suo ambito
 un collega deve stare in due reparti
 configurare le competenze della polizia locale
@@ -810,11 +811,7 @@ creare un ufficio
 aggiungere un ufficio
 nuovo gruppo
 nuovo reparto
-modificare un ufficio
-cancellare un ufficio
-elenco degli uffici
 uffici e gruppi
-cambiare nome all'ufficio
 gruppo di operatori
 come si crea un nuovo ufficio
 dove aggiungo un reparto
@@ -1322,6 +1319,42 @@ creare un assistente nuovo
 un nuovo assistente
 creare un secondo chatbot
 fare un assistente per un altro ufficio
+vorrei creare un assistente
+come si crea un assistente
+come faccio a fare un assistente
+
+[edit]
+come modifico un assistente
+modificare un assistente
+come cambio un assistente
+modificare l'assistente
+cambiare l'assistente
+dove modifico l'assistente
+cambiare le impostazioni dell'assistente
+aprire le impostazioni di un assistente
+come apro un assistente che ho già creato
+ho creato l'assistente, adesso voglio cambiarlo
+aggiornare l'assistente
+ritoccare un assistente già fatto
+sistemare l'assistente
+modificare il bot
+cambiare le istruzioni dell'assistente
+riscrivere le istruzioni
+correggere le istruzioni che abbiamo dato al bot
+vorrei cambiare come lavora l'assistente
+l'assistente c'è già, devo solo modificarlo
+dove sono le impostazioni dell'assistente
+configurare un assistente esistente
+scegliere quali fonti usa un assistente
+dare un'altra fonte all'assistente
+mettere mano alla configurazione del bot
+modificare quello che c'è scritto nell'assistente
+posso cambiare un assistente senza rifarlo da capo
+dopo il salvataggio la modifica all'assistente vale subito?
+come vedo gli assistenti
+vedere un assistente
+elenco degli assistenti
+come vedo un assistente
 
 [rename]
 come cambio il nome
@@ -1411,6 +1444,9 @@ simulare la chat come un visitatore
 avere un link per provare la chat
 posso vedere come viene sul telefono
 guardare la chat finita
+come vedo un widget
+vedere un widget
+vedere il widget
 
 [welcome]
 come cambio le domande suggerite
@@ -1684,6 +1720,9 @@ aggiungere un modello di intelligenza artificiale
 che modello usiamo
 quale modello è attivo
 che modello di intelligenza artificiale usiamo
+come creo un modello
+creare un modello
+come aggiungo un modello di ia
 
 [new-key]
 la chiave è scaduta, metterne una nuova
@@ -1826,6 +1865,11 @@ provare le risposte dell'assistente
 testare le risposte
 fare delle prove
 verificare la qualità dell'assistente
+come creo una serie di test
+creare una serie di test
+come creo un test
+creare un test
+come faccio un test
 
 [test-results]
 capire quali domande non passano
@@ -1855,6 +1899,21 @@ quante risposte sono giuste
 come leggo i risultati del test
 che cosa vuol dire peggiorata
 quando un test va bene
+
+[quality]
+come elimino una serie di test
+eliminare una serie di test
+come elimino un test
+eliminare un test
+cancellare un test che non serve più
+come vedo i test
+vedere i test
+come modifico un test
+modificare un test
+elenco delle serie di test
+a che cosa servono i test di qualità
+quando conviene ripetere i test
+che cos'è una serie di test
 
 [website]
 come aggiungo un sito
@@ -1927,6 +1986,9 @@ aggiungere una pagina web
 mettere un sito tra le fonti
 inserire un sito come fonte
 aggiungi sito
+come creo una fonte
+come aggiungo una fonte
+aggiungere una fonte
 
 [file]
 come carico un file
@@ -2006,6 +2068,12 @@ ho un pdf da mettere
 devo inserire il bando
 mettere un file excel
 aggiungere una tabella
+come creo una fonte
+come aggiungo una fonte
+aggiungere una fonte
+come creo un documento
+creare un documento
+inserire un documento
 
 [update]
 come aggiorno le informazioni
@@ -2075,6 +2143,9 @@ le informazioni sono vecchie
 ho cambiato una pagina del sito
 sostituire un file con quello nuovo
 rileggere il sito
+come modifico un documento
+modificare un documento
+cambiare un documento già caricato
 
 [remove]
 come tolgo una pagina
@@ -2171,6 +2242,33 @@ fare la chat da mettere sul sito
 creare la chat
 partire con una chat nuova
 aprire una seconda chat
+
+[edit-chat]
+come modifico un widget
+modificare un widget
+come cambio un widget
+modificare il widget
+cambiare il widget
+come modifico la chat
+modificare la chat del sito
+cambiare la chat
+dove modifico la chat
+cambiare le impostazioni del widget
+aprire le impostazioni della chat
+come apro un widget che ho già creato
+la chat è già sul sito, come la modifico
+aggiornare il widget
+ritoccare la chat già pubblicata
+configurare un widget esistente
+cambiare l'assistente che risponde in un widget
+dare un altro assistente alla chat del sito
+il widget usa l'assistente sbagliato
+aggiungere un sito autorizzato al widget
+dove si scrivono i siti in cui la chat può comparire
+dopo una modifica alla chat devo rimettere il codice sul sito?
+se cambio il widget devo ridare il codice al webmaster?
+dove sono le impostazioni della chat
+personalizzare la chat
 
 [colors]
 chat di un altro colore
@@ -2577,6 +2675,9 @@ riattivare il bot
 riaccendere il bot
 nascondere il bot
 rimettere in funzione la chat
+spegnere l'assistente
+come spengo l'assistente
+spegnere l'assistente per qualche giorno
 
 [channel]
 come collego whatsapp
@@ -2652,6 +2753,25 @@ wathsapp
 whats app
 uotsap
 collegare telegramm
+come creo un canale
+creare un canale
+come aggiungo un canale
+aggiungere un canale
+
+[channels]
+come modifico un canale
+modificare un canale
+come elimino un canale
+eliminare un canale
+cancellare un canale
+come vedo i canali
+vedere un canale
+elenco dei canali
+quali canali abbiamo collegato
+a che cosa serve un canale
+che cos'è un canale
+cambiare un canale già collegato
+vedere se un canale è acceso o spento
 
 [colleague]
 come invito una persona
@@ -2724,6 +2844,10 @@ aggiungere una persona alla console
 creare un account per un collega
 invitare qualcuno
 aggiungi utente
+come creo un utente
+come creo un operatore
+come inserisco un utente
+come creo un collega
 
 [role]
 come cambio il ruolo
@@ -3050,6 +3174,9 @@ chi ha spento la chat
 chi ha nascosto quella pagina
 ieri è cambiato qualcosa, da parte di chi
 vedere quale collega ha modificato gli orari
+chi modifica l'assistente
+chi cambia le impostazioni
+chi sta modificando la chat
 
 [logo]
 come cambio il logo
@@ -3194,6 +3321,9 @@ cancellare le conversazioni dopo un po'
 cambiare la durata di conservazione
 cancellazione automatica delle conversazioni
 tenere le conversazioni meno tempo
+come elimino una conversazione
+eliminare una conversazione
+cancellare una conversazione
 
 [erase]
 come cancello i dati di una persona
@@ -3266,6 +3396,8 @@ cancellare il messaggio del cittadino
 eliminare quello che ha scritto una persona
 togliere un messaggio scritto dal visitatore
 il cittadino ha scritto dati che non doveva, cancellarli
+come elimino una conversazione
+cancellare una conversazione
 
 [password]
 come cambio la password
@@ -3842,6 +3974,8 @@ verifica del contenuto importato
 vedere cosa ha letto di una pagina
 controllare le pagine lette
 ha letto bene il pdf
+come vedo un documento
+vedere un documento caricato
 
 [readers]
 fonte riservata
@@ -4249,6 +4383,10 @@ cosa vuol dire api
 cos'è una chiave api
 creare una chiave api
 chiavi api
+come modifico una chiave api
+come elimino una chiave api
+eliminare una chiave api
+come vedo le chiavi api
 
 [others]
 cosa sono i webhook
@@ -4282,6 +4420,16 @@ nome dello strumento che esce nella chat
 compiti che l'assistente esegue su altri programmi
 scrivere una procedura con più passaggi
 il lettore vuole prorogare un prestito direttamente in chat
+come creo un'azione
+creare un'azione
+come modifico un'azione
+modificare un'azione
+come elimino un'azione
+eliminare un'azione
+come vedo le azioni
+a che cosa serve un'azione
+creare una procedura
+eliminare un webhook
 
 [weekly]
 routine settimanale
@@ -5833,6 +5981,12 @@ elenco delle ia collegate
 colonna usato per
 a cosa servono i modelli
 tipi di modello
+come modifico un modello
+modificare un modello
+come elimino un modello
+eliminare un modello
+come vedo i modelli
+vedere i modelli collegati
 
 [offices]
 a chi arrivano le richieste
@@ -5877,6 +6031,15 @@ togliere un gruppo
 chiudere un ufficio e spostare le sue richieste
 chi c'è nel mio ufficio
 quali persone fanno parte di questo ufficio
+come elimino un ufficio
+come vedo gli uffici
+come modifico un ufficio
+eliminare un ufficio che non esiste più
+modificare un ufficio
+cancellare un ufficio
+elenco degli uffici
+cambiare i componenti di un ufficio
+cambiare nome all'ufficio
 
 [shifts]
 fuso orario degli operatori
@@ -6026,6 +6189,10 @@ la finestra è stretta e non trovo più l'elenco dei canali
 altri canali
 com'è fatta la pagina delle richieste
 cosa vuol dire in attesa
+come vedo una richiesta
+come vedo le richieste
+vedere le richieste
+elenco delle richieste
 
 [before-work]
 ricevere notifiche a console chiusa
@@ -6104,6 +6271,17 @@ obbligare tutti alla verifica in due passaggi
 colleghi
 i colleghi
 elenco dei colleghi
+come modifico un utente
+modificare un utente
+come vedo gli utenti
+vedere un utente
+come modifico un collega
+dove vedo i colleghi
+vedere un collega
+come vedo un collega
+trovare un collega
+dove trovo i miei colleghi
+trovare una persona dell'ufficio
 
 [invite]
 quante ore vale l'invito
@@ -6445,7 +6623,6 @@ cercare una persona dal numero di telefono
 accendi rifiutato
 il fornitore chiama solo indirizzi https
 whatsapp non verifica l'indirizzo
-eliminare un canale
 cancellare i dati di chi ci ha scritto su whatsapp
 richiesta lasciata su un canale
 ho mandato il token per mail a un collega, è un problema?
@@ -6512,6 +6689,23 @@ tipi di fonti
 cambiare il nome della fonte
 modificare il nome di una fonte
 la fonte ha un nome sbagliato
+come modifico una fonte
+come cambio il nome a una fonte?
+rinominare una fonte
+cambiare una fonte
+cambiare le impostazioni di una fonte
+modificare l'indirizzo di una fonte che c'è già
+ho scritto male l'indirizzo della fonte, come lo correggo
+come vedo una fonte
+vedere una fonte
+elenco delle fonti
+come vedo le fonti
+nuova fonte
+creare una nuova fonte
+come si crea una fonte
+aggiungere un'altra fonte
+creare una fonte
+aggiungere una fonte di informazioni
 
 [crawl]
 quante pagine legge al massimo se non tocco niente

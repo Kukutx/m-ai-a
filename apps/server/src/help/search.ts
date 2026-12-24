@@ -254,6 +254,8 @@ const LABEL = /^\*\*(?:A che cosa serve|What it is for)\.\*\* /;
 /** A passage stands out from this much more than the next, in a part whose heading says less than this of the question. */
 const STANDS_OUT = 1.3;
 const HEADING_SAYS = 0.5;
+/** Where the heading says more, only the shortest of the passages that hold all of it: «how do I delete a channel?» in «Channels». */
+const SAYS_ALL = 0.95;
 /** It holds at least this much of the question (one word of several is no sign: «how do I change the font?»), and a row of a table this much: one cause among several. */
 const PASSAGE_SAYS = 0.25;
 const ROW_SAYS = 0.55;
@@ -269,7 +271,9 @@ export function leadOf(section: GuideSection, fits: { score: number; holds: numb
   const says = (sentence: string) => name !== null && hasName(sentence, name);
   const named = name === null ? undefined : passages.find((x) => opensWith(x.text, name));
   if (named) return named.lead ? rowOf(named) : opening(named.text, says);
-  const [first, second] = (fits ?? []).map(({ score, holds }, at) => ({ passage: passages[at]!, score, holds })).sort((x, y) => y.score - x.score);
+  // Of a name, what has it as the screen writes it: «Note» is not every note.
+  const its = mentions && passages.some((x) => says(x.text));
+  const [first, second] = (fits ?? []).map(({ score, holds }, at) => ({ passage: passages[at]!, score, holds })).filter((x) => !its || says(x.passage.text)).sort((x, y) => y.score - x.score);
   if (first && first.score > (second?.score ?? 0) * STANDS_OUT && first.holds >= (first.passage.lead ? ROW_SAYS : PASSAGE_SAYS)) {
     return first.passage.lead ? rowOf(first.passage) : opening(first.passage.text, says);
   }
@@ -419,7 +423,10 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     if (!section || list.length >= limit || !readable(section) || list.some((h) => h.section === section)) return;
     const s = wordsOf.get(index.byId.get(section.id)!)!;
     const fits = s.score ? s.passages : null;
-    const said = s.headed < HEADING_SAYS && s.score ? s.passages.map((score, i) => ({ score, holds: s.holds[i]! })) : null;
+    const headed = s.headed >= HEADING_SAYS;
+    const { sizes } = s.entry;
+    const all = headed && s.headed < SAYS_ALL && name === null ? sizes.map((_, i) => i).filter((i) => s.holds[i]! >= SAYS_ALL).sort((x, y) => sizes[x]! - sizes[y]!)[0] : undefined;
+    const said = s.score && (!headed || all !== undefined) ? s.passages.map((score, i) => ({ score: !headed || i === all ? score : 0, holds: s.holds[i]! })) : null;
     list.push({ section, p, excerpt: excerptOf(section, fits, EXCERPT_CHARS[list.length ? 1 : 0]), lead: leadOf(section, said, name, !whatIs) });
   };
   /** The thing on the screen the question names, once known. */
@@ -472,7 +479,7 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   const likely = goesOn && !(alone[0] && alone[0].p >= SURE) ? both(ways(`${opts.before} ${question}`), terms.length ? alone : []) : alone;
   const top = likely[0];
   // A thing on the screen, by the name it has there («what is History for?»): the parts that speak of it, those that explain it first.
-  const thing = goesOn || clock ? null : thingAsked(guide.sections[language], question, !top?.section || top.p < SURE);
+  const thing = goesOn || clock ? null : thingAsked(guide.sections[language], question, !top?.section || top.p < SURE, [PARTS[language].get("together"), PARTS[language].get("words")]);
   name = thing?.name ?? null;
   whatIs = Boolean(top?.whole) && WHAT_IS.test(question);
   // What people surely mean is one of those parts; of what a thing is, only when that part explains it.
@@ -489,7 +496,8 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
       const meant = likely.find((x) => x.section && readable(x.section) && x.p >= (many ? LEAST : KNOWN));
       if (many && meant && meant.p >= KNOWN) add(meant.section, meant.p);
       add(close[0]!.entry.section, one ? 1 : KNOWN);
-      if (one && !meant) return found("clear");
+      // What it is, is asked of the one part that says it, whatever else the words are near to.
+      if (one && (!meant || WHAT_IS.test(question))) return found("clear");
       if (!one) add(close[1]?.entry.section, MAY_BE);
       add(meant?.section ?? close[2]?.entry.section, MAY_BE);
       return found("near");

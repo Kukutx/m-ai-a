@@ -306,6 +306,8 @@ for (const frame of [true, false]) {
 
     // Help and the account's menu work from the rail; the account says who and that they are away.
     const card = page.locator(CLASSIC.card);
+    // From elsewhere: the page moved with the focus, and may have brought the card under the pointer at rest.
+    await page.mouse.move(700, 10);
     await card.hover();
     await expect(tip).toContainText("Admin Example");
     await expect(tip).toContainText("Assente");

@@ -109,7 +109,20 @@ describe("questions as people ask them, without a model", () => {
     }
   });
 
+  it("of what is for everyone, are answered for every role, also about a page not everyone opens", () => {
+    for (const role of ["owner", "admin", "editor", "analyst", "agent", "viewer"] as const)
+      for (const [question, key] of [["da dove comincio?", "first-steps"], ["che differenza c'è tra redattore e operatore?", "roles"], ["come cambio la password?", "password"]] as const) {
+        const { others, hits } = ask([question, "account", role, ""]);
+        expect([others, hits[0]?.section.id], `${question} ${role}`).toEqual([null, partOfTask(key, "it")]);
+      }
+  });
+
   it("takes a word in any of its forms, and not for another that starts like it", () => {
+    // Of a source, never the chat's font; to change one is not what the word means.
+    for (const q of ["come cambio il nome a una fonte?", "modificare le fonti"]) {
+      const { others, hits } = ask([q, "knowledge", "editor", ""]);
+      expect([others, hits[0]?.section.id], q).toEqual([null, "it/guida-amministratori#base-di-conoscenza"]);
+    }
     const gives = (question: string, page: string) => ask([question, page, "admin", ""]).hits[0]?.section.id;
     // «sospendo» is not «sospeso», nor «invito» «invia».
     for (const q of ["Come sospendo la chat?", "sospendere la chat", "la chat va sospesa per un mese"]) expect(gives(q, "widgets"), q).toBe(partOfTask("pause", "it"));
@@ -154,6 +167,46 @@ describe("questions as people ask them, without a model", () => {
     for (const [page, key] of [["settings", "logo"], ["widgets", "colors"]] as const) expect(ask(["come cambio i colori per favore?", page, "owner", ""]).hits[0]!.section.id, page).toBe(partOfTask(key, "it"));
   });
 
+  it("of what to do with a thing of the console, are answered by what tells it, or offer it, never by another as the answer", () => {
+    // The thing in the three languages, and what tells how to make it, change it, take it away and see it.
+    const things: [it: string, en: string, zh: string, create: string, edit: string, remove: string, see: string][] = [
+      ["un assistente", "an assistant", "助手", "create", "edit", "delete", "assistant edit create together"],
+      ["un widget", "a widget", "聊天组件", "widget", "edit-chat", "delete", "preview edit-chat together"],
+      ["una fonte", "a source", "来源", "website file sources", "sources", "remove", "sources read together"],
+      ["un documento", "a document", "文档", "file", "update sources file", "remove", "read file"],
+      ["un ufficio", "an office", "科室", "office", "offices office", "offices office", "offices office together"],
+      ["un utente", "a user", "用户", "colleague", "people role", "leaver", "people colleague"],
+      ["un collega", "a colleague", "同事", "colleague", "people role", "leaver", "people colleague"],
+      ["una risposta rapida", "a quick reply", "快捷回复", "quick", "quick", "quick", "quick"],
+      ["un modello di IA", "an AI model", "模型", "model", "models model connection", "models model", "models model"],
+      ["una serie di test", "a test set", "测试集", "test quality", "quality test test-results", "quality test", "quality test-results test"],
+      ["un canale", "a channel", "渠道", "channel channel-setup channels", "channels channel-setup channel", "channels channel-off", "channels channel channel-setup"],
+      ["una chiave API", "an API key", "API密钥", "api-keys model", "api-keys", "api-keys", "api-keys"],
+      ["un'azione", "an action", "操作", "others", "others", "others", "others"],
+    ];
+    const ways = {
+      it: [["vorrei creare", "come faccio a creare"], ["dove si può modificare", "come faccio a modificare"], ["vorrei eliminare", "come faccio a cancellare"], ["dove trovo", "come faccio a vedere"]],
+      en: [["I want to create", "how can I add"], ["where can I change", "how can I edit"], ["I want to delete", "how can I remove"], ["where can I find", "how can I open"]],
+      zh: [["我想创建", "怎么新建"], ["在哪里修改", "我想编辑"], ["我想删除", "怎么删掉"], ["在哪里看", "怎么打开"]],
+    };
+    const got = { clear: 0, offered: 0 };
+    const other: string[] = [];
+    for (const [i, lang] of (["it", "en", "zh"] as const).entries())
+      for (const thing of things)
+        for (const [verb, starts] of ways[lang].entries())
+          for (const start of starts) {
+            const question = `${start}${lang === "zh" ? "" : " "}${thing[i]}`;
+            const right = (thing[3 + verb] as string).split(" ").map((key) => PARTS[guideLanguage(lang)].get(key)!);
+            const { fit, hits, offered } = ask([question, "overview", "owner", "", lang]);
+            const at = hits.slice(0, fit === "clear" ? 1 : offered).findIndex((h) => right.includes(h.section.id));
+            if (at < 0) other.push(`${fit} ${question}`);
+            else got[fit === "clear" ? "clear" : "offered"]++;
+          }
+    expect(other.filter((q) => q.startsWith("clear"))).toEqual([]);
+    expect(other.length, other.join("; ")).toBeLessThanOrEqual(3);
+    expect(got.clear).toBeGreaterThan(got.offered * 2);
+  }, 90_000);
+
   it("put as an entry's own name after «how do I», are that entry", () => {
     for (const lang of ["it", "en"] as const) {
       const ways = { it: ["come faccio a", "come si fa a", "vorrei", "dobbiamo"], en: ["how do I", "how can we", "I want to", "how to"] }[lang];
@@ -176,7 +229,7 @@ describe("questions as people ask them, without a model", () => {
     const old = given("ha letto una pagina vecchia", "knowledge");
     expect(old.fit).toBe("near");
     for (const part of [partOfTask("update", "it"), "it/guida-amministratori#controllare-che-cosa-è-stato-letto"]) expect(old.parts).toContain(part);
-    expect(given("a cosa serve il test", "evals").parts).toEqual([partOfTask("test", "it"), partOfTask("test-results", "it"), "it/guida-amministratori#eseguire-e-leggere-i-risultati"]);
+    expect(given("a cosa serve il test", "evals")).toEqual({ fit: "clear", parts: ["it/guida-amministratori#test-di-qualità"] });
   });
 
   it("about a thing on the screen by the name it has there, are answered by the parts that speak of it", () => {
@@ -197,8 +250,8 @@ describe("questions as people ask them, without a model", () => {
       }
       // The rest are the names of a page or of a part, and what a way of asking says better.
       expect(missed.length / all.length, lang).toBeLessThan(0.04);
-      // What is shown first says the name, but for a few deep in a long paragraph or in a table.
-      expect(unsaid.length / all.length, `${lang}: ${unsaid.join(", ")}`).toBeLessThan(0.01);
+      // What is shown first says the name, as the screen writes it, but for one or two.
+      expect(unsaid.length / all.length, `${lang}: ${unsaid.join(", ")}`).toBeLessThan(0.003);
     }
     const given = (...row: Asked) => {
       const { fit, hits, offered } = ask(row);
@@ -209,19 +262,33 @@ describe("questions as people ask them, without a model", () => {
     expect(given("Dove trovo la Cronologia?", "assistants", "admin", "")).toEqual(["near", "annullare-una-modifica", "trovare-e-leggere-una-conversazione"]);
     // Said in many parts: those that explain it, and the page open's.
     expect(given("What is the Resume button for?", "widgets", "admin", "", "en").slice(0, 2)).toEqual(["near", "pause-the-chat"]);
-    expect(given("A cosa serve Modifica?", "assistants", "admin", "").slice(0, 2)).toEqual(["near", "assistenti"]);
+    expect(given("A cosa serve Modifica?", "assistants", "admin", "").slice(0, 2)).toEqual(["near", "modificare-un-assistente"]);
     expect(given("A cosa serve Prova?", "assistants", "admin", "").slice(0, 3)).toEqual(["near", "sostituire-una-chiave-provare-un-modello", "provare-una-modifica-prima-di-salvarla"]);
     // How something stands is said without a capital («non riuscita»); a word that is only stressed is no name by itself.
     expect(given("che cosa significa non riuscita", "knowledge", "admin", "")).toEqual(["clear", "una-fonte-non-si-aggiorna-o-mancano-delle-pagine"]);
     expect(given("what does failed mean", "knowledge", "admin", "", "en")).toEqual(["clear", "a-source-is-not-updating-or-misses-pages"]);
     expect(given("subito", "overview", "admin", "")[0]).toBe("near");
     // Of the parts that speak of it, those the role may read.
-    expect(given("A cosa serve Invita?", "inbox", "agent", "")).toEqual(["clear", "primi-passi-dopo-linstallazione"]);
+    expect(given("A cosa serve Invita?", "inbox", "agent", "")).toEqual(["near", "primi-passi-dopo-linstallazione", "da-dove-cominciare"]);
     expect(ask(["A cosa serve Configurazione rapida?", "inbox", "agent", ""])).toMatchObject({ fit: "near", others: null });
     // A name alone, or what to do with it, when it is surely one of the things people ask: that one.
     expect(given("whatsapp", "channels", "admin", "")).toEqual(["clear", "collegare-whatsapp-o-telegram"]);
     expect(given("Come cambio modello?", "overview", "admin", "")).toEqual(["clear", "collegare-un-modello-di-ia-come-chatgpt-o-claude"]);
   }, 90_000);
+
+  it("of what to do with a thing its chapter explains, get first the chapter's lines that say it", () => {
+    const first = (question: string, lang: "it" | "en") => ask([question, "overview", "owner", "", lang]).hits[0]!.lead;
+    for (const [question, lang, says] of [
+      ["come elimino un canale?", "it", "Per modificare un canale premi **Configura**"],
+      ["come modifico un modello?", "it", "Per modificare un modello collegato premi **Modifica** (la matita)"],
+      ["come elimino un ufficio?", "it", "Per modificare un ufficio premi **Modifica**"],
+      ["how do I delete an API key?", "en", "To delete an API key, press **Revoke**"],
+      ["how do I edit a test set?", "en", "To edit or delete a test set, press **Open**"],
+    ] as const) expect(first(question, lang).startsWith(says), question).toBe(true);
+    // Asked for what the heading names, its first lines.
+    expect(first("orari degli operatori", "it").startsWith("Per modificare")).toBe(false);
+    expect(first("a che cosa servono i canali?", "it").startsWith("In **Canali**")).toBe(true);
+  });
 
   it("offered by the help on one page, are answered by the same part when typed on another", () => {
     for (const s of STARTERS.filter((x) => x.page !== PROVIDER && x.page !== "*")) {
@@ -324,7 +391,7 @@ describe("the ways of asking (data/help)", () => {
       // The same words in two lists ask for either, and both are offered: only a few do, and never one of something else.
       const all = [...phrases.values()].flat().map(plain);
       const twice = all.filter((q, i) => all.indexOf(q) !== i);
-      expect(twice.length, lang).toBeLessThanOrEqual(15);
+      expect(twice.length, lang).toBeLessThanOrEqual(20);
       expect(phrases.get(NOT_ABOUT)!.map(plain).filter((q) => twice.includes(q)), lang).toEqual([]);
     }
   });

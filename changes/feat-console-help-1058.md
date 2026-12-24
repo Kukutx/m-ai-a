@@ -7,7 +7,7 @@
 - **All the topics are one click away**: the titles of what the person's role can do, grouped as in the guide, before
   anything is asked and whenever an answer is not sure. From a topic, one press goes back to where it is in the list.
 - **Help gives the steps first.** The guide has a new chapter, **How to**, with a sentence and two to four steps for each
-  of 48 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
+  of 50 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
   own, with a button to the page they are done on and the guide's chapter one click away.
 - **The questions Help offers have the whole answer.** Where to start, what each role can do, what the numbers on
   **Overview** and **Insights** show and how to read a test's results have entries of their own, a line for each step,
@@ -23,8 +23,11 @@
 - **Help finds what people mean by the words they use, without a model too.** A question is compared with thousands of
   ways of asking, in Italian, English and Chinese (`apps/server/data/help`), for the tasks and the parts of the guide and
   for what is not about the console; the page open only settles a tie. The plainest questions are among
-  them: one that may mean two things, «how do I change the logo», offers both, unless the page open says which. Inflected
+  them, such as how to create, edit, delete or see each thing of the console: one that may mean two things, «how do I
+  change the logo», offers both, unless the page open says which. Inflected
   forms, typing mistakes, the name of a page alone and the names pages had before are understood.
+- **The guide says how to edit an assistant and a website's chat**, and in the chapters on sources, channels, models, offices,
+  test sets, API keys and actions which button of a row edits or deletes one.
 - **Help explains what is on the screen by its name.** «What is History for?», «where is the Preview?»: a button, a field
   or a column the guide speaks of is answered by the parts that explain it.
 - **Help says when it is not sure, and when the guide has no answer.** It shows up to three parts to choose from, or
