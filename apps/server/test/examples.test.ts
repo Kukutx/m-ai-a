@@ -816,11 +816,17 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     await a.sql`UPDATE widgets SET kind = 'channel', allowed_origins = '{}', paused_at = now() WHERE id = ${site.widget.id}`;
     await a.sql`INSERT INTO channel_connections (widget_id, tenant_id, provider) VALUES (${site.widget.id}, ${a.tenant}, 'telegram')`;
     await a.admin("DELETE", `/widgets/${any.widget.id}`);
+    await a.sql`DELETE FROM instance_settings WHERE key = 'first-steps'`;
     expect(await some("website", "privacy")).toEqual([{ id: "website", done: false }, { id: "privacy", done: false }]);
     await a.sql`UPDATE widgets SET paused_at = NULL WHERE id = ${site.widget.id}`;
     expect(await some("website", "privacy")).toEqual([{ id: "website", done: true, channel: true }, { id: "privacy", done: false, channel: true, widgetId: site.widget.id }]);
     await a.sql`UPDATE widgets SET theme = theme || '{"privacyUrl": "https://www.example.org/privacy"}' WHERE id = ${site.widget.id}`;
     expect(await some("website", "privacy")).toEqual([{ id: "website", done: true, channel: true }, { id: "privacy", done: true, channel: true }]);
+    // Whoever writes there ends the first steps, as on a site.
+    expect((await setup()).inUse).toBe(false);
+    await chat(site.widget.id, own.id);
+    await a.sql`UPDATE conversations SET handoff_at = now()`;
+    expect((await setup()).inUse).toBe(true);
     // With a site too, the site is what the steps are about.
     const { body: two } = await a.admin("POST", "/widgets", { assistantId: own.id, name: "Sito", allowedOrigins: ["https://www.example.org"] });
     expect(await some("privacy")).toEqual([{ id: "privacy", done: false, widgetId: two.widget.id }]);
