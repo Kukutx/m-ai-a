@@ -267,11 +267,19 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                 last = rows.length === 200 ? Number(rows.at(-1)!.id) : upTo;
                 if (rows.length === 200 || more) continue;
               }
-              if (opened.length && !(await may(true))) break;
-              for (const o of opened.splice(0)) {
-                const data = { id: `opened_${o.key}`, conversationId: o.id, widgetId: o.widgetId, request: false, kind: "update" };
-                await stream.writeSSE({ id: ids.position(tenantId, last), event: "changed", data: JSON.stringify(data) });
-                lastWrite = Date.now();
+              if (opened.length > 0) {
+                if (!(await may(true))) break;
+                let ended = false;
+                for (const o of opened.splice(0)) {
+                  if (!(await may())) {
+                    ended = true;
+                    break;
+                  }
+                  const data = { id: `opened_${o.key}`, conversationId: o.id, widgetId: o.widgetId, request: false, kind: "update" };
+                  await stream.writeSSE({ id: ids.position(tenantId, last), event: "changed", data: JSON.stringify(data) });
+                  lastWrite = Date.now();
+                }
+                if (ended) break;
               }
               if (Date.now() - lastWrite >= STREAM_KEEPALIVE_MS) {
                 await stream.write(": keepalive\n\n");

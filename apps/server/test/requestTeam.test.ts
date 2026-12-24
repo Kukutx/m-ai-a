@@ -1021,6 +1021,28 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         expect(await outside.heard()).toEqual([]);
       });
 
+      it("nothing more of a batch once access changed while one of its writes waited for a slow connection", async () => {
+        const anna = await person("Anna");
+        const res = await req("GET", "/v1/admin/conversations/events", anna.token);
+        const reader = res.body!.getReader();
+        open.push(() => reader.cancel().catch(() => {}));
+        const decoder = new TextDecoder();
+        let text = "";
+        const read = async () => {
+          const { done, value } = await reader.read();
+          if (value) text += decoder.decode(value, { stream: true });
+          return !done;
+        };
+        while (!text.includes(": ready")) await read();
+        await Promise.all(Array.from({ length: 30 }, (_, i) => s.bus.requestOpened({ id: `conv_slow${i}`, tenantId: org.id, widgetId: org.widgetId })));
+        // The first has come; the page takes nothing more, and the next ones wait.
+        while (!text.includes("opened_")) await read();
+        await sql`UPDATE console_users SET disabled = true WHERE id = ${anna.id}`;
+        await new Promise((r) => setTimeout(r, 600));
+        while (await read());
+        expect(text.split("opened_").length - 1).toBeLessThan(10);
+      });
+
       it("also at a list open on another server", async () => {
         const [anna, bruno] = [await person("Anna"), await person("Bruno")];
         const v = await passed(anna, bruno);
