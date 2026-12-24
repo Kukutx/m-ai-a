@@ -379,6 +379,11 @@ export async function decide(
       UPDATE support_grants SET hours = hours + ${add}, expires_at = expires_at + make_interval(hours => ${add}),
         extension_hours = NULL, extension_reason = NULL, extension_requested_at = NULL
       WHERE id = ${g.id}`;
+    // The sessions open on it go on as long as one opened now would (session.ts openSession).
+    await tx`
+      UPDATE support_sessions s SET expires_at = LEAST(g.expires_at, os.expires_at)
+      FROM support_grants g, console_sessions os
+      WHERE s.grant_id = ${g.id} AND s.expires_at > now() AND g.id = s.grant_id AND os.token_hash = s.operator_session`;
     return { grant: (await getGrant(tx, g.id))!, what: "extension", decision: "approve" };
   }
   throw conflictBecause("nothing waits for a decision on this grant", "nothing_pending", { status });

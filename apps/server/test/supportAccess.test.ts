@@ -376,6 +376,38 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     }
   });
 
+  it("more time approved reaches the session that is open, never past the operator's own", async () => {
+    const op = await operator();
+    // The operator's own session lasts longer than the grant: the grant's end counts.
+    await t.sql`UPDATE console_sessions SET expires_at = now() + interval '40 hours' WHERE user_id = ${op.id}`;
+    const { grantId, token } = await session(op);
+    const more = async (hours: number) => {
+      expect((await platform(op.token, "POST", `/support-grants/${grantId}/extension`, { hours, reason: "The import is still running" }, await code(op))).status).toBe(200);
+      const ok = await t.call(owner.token, "POST", `/support/${grantId}/approve`, {});
+      expect(ok.status).toBe(200);
+      return ok.body.expiresAt as string;
+    };
+    const until = async () => (await t.call(token, "GET", "/me/support-session")).body.expiresAt as string;
+    const first = await until();
+    const longer = await more(2);
+    expect(await until()).toBe(longer);
+    expect(Date.parse(longer) - Date.parse(first)).toBe(2 * 3_600_000);
+    // Past the first end, the same session goes on.
+    await t.sql`UPDATE support_grants SET expires_at = expires_at - interval '25 hours' WHERE id = ${grantId}`;
+    await t.sql`UPDATE support_sessions SET expires_at = expires_at - interval '25 hours' WHERE grant_id = ${grantId}`;
+    expect((await t.call(token, "GET", "/assistants")).status).toBe(200);
+    // The operator's own session ends before the grant's new end: that counts.
+    await t.sql`UPDATE console_sessions SET expires_at = now() + interval '3 hours' WHERE user_id = ${op.id}`;
+    const end = await more(20);
+    const [own] = await t.sql<{ expires_at: Date }[]>`SELECT expires_at FROM console_sessions WHERE user_id = ${op.id}`;
+    expect(await until()).toBe(own!.expires_at.toISOString());
+    expect(own!.expires_at.getTime()).toBeLessThan(Date.parse(end));
+    // One already over does not come back.
+    await t.sql`UPDATE support_sessions SET expires_at = now() - interval '1 second' WHERE grant_id = ${grantId}`;
+    await more(1);
+    expect((await t.call(token, "GET", "/assistants")).status).toBe(401);
+  });
+
   it("SUPPORT_GRANT_MAX_HOURS below SUPPORT_GRANT_HOURS: no grant lasts longer, also one asked for before it was lowered", async () => {
     const early = await operator();
     const waiting = await ask(early);
