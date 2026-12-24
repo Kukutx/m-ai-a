@@ -6,12 +6,14 @@
  * name the session this tab is on by its public id, which opens nothing by itself. So a reload and a new tab find the
  * session again, and a tab left on one person never writes into another's.
  */
-import type { ConsoleSessionInfo } from "@m-ai-a/protocol";
+import type { ConsoleSessionInfo, Me } from "@m-ai-a/protocol";
 
 /** The console's own header (protocol CONSOLE_HEADER; written here so the page does not load every schema for it). */
 export const CONSOLE_HEADER = "X-M-AI-A-Console";
 /** The public id of the session this tab is on (protocol CONSOLE_SESSION_HEADER). */
 export const SESSION_HEADER = "X-M-AI-A-Session";
+/** A sign-out whose answer leaves the browser's cookie alone (protocol CONSOLE_KEEP_COOKIE_HEADER). */
+export const KEEP_COOKIE_HEADER = "X-M-AI-A-Keep-Cookie";
 
 /** One sign-in as this tab knows it. A new sign-in is a new object; the same person's session replaced in another tab changes its id. */
 let current: { id: string } | null = null;
@@ -43,10 +45,21 @@ export class ApiError extends Error {
   }
 }
 
+/** The code of an answer that names no error of the server's: it came from something in front of it. */
+const UNNAMED = "unknown";
+
+/** Of a 401, 403 or 404, by its error: the server's own refusal, which names its code, and not a page in the place of its answer (a proxy's, a firewall's). Nothing else ends a session. */
+export const saidByServer = (error: { code?: string } | null | undefined): boolean => !!error?.code && error.code !== UNNAMED;
+/** A page with 200 in the place of the answer. */
+const notAnAnswer = (status: number) => new ApiError(status, UNNAMED, undefined, undefined, "not an answer");
+
 /** What the session module does when a request learns that this tab's session is over, or that the browser is on another one. */
 export interface SessionWatch {
-  /** Refused as unauthenticated: the session ended. Called once. */
-  ended: () => void;
+  /**
+   * Refused as unauthenticated: the session ended. Called once. `between`: a support session's request came without a live
+   * operator's session; the operator may be signing in again, and the browser not have the new cookie yet.
+   */
+  ended: (between: boolean) => void;
   /**
    * Signed in again in another tab: true when it is the same person, who goes on with that session here; false when it is
    * someone else, and this tab starts over with them; "kept" when it is someone else and something is typed here: the
@@ -89,8 +102,8 @@ const sessionOver = () => new ApiError(401, "session_ended", "session_ended", un
 /** The answer of a call whose page is going away: it never comes, so nothing is drawn after it. */
 const never = () => new Promise<never>(() => undefined);
 
-/** One request, refused or not: the response when the server agreed, else an ApiError with its code. */
-async function request(path: string, opts: CallOptions, accept: string): Promise<Response> {
+/** One request, refused or not: the response when the server agreed, else an ApiError with its code. `again`: sent a second time. */
+async function request(path: string, opts: CallOptions, accept: string, again = false): Promise<Response> {
   // The sign-in this request is sent for: a refusal ends that sign-in only, never one made since.
   const sentFor = opts.session !== undefined ? { id: opts.session } : path.startsWith("/v1/") ? current : null;
   const named = sentFor?.id;
@@ -118,12 +131,12 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
   const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
   // A proxy or gateway in front of the server answers without the server's error: its status says what happened. 503 and
   // 508 (a shared host's limit of requests at once) are a busy server's, as in the classic console.
-  const gateway = res.status === 504 ? "timeout" : res.status === 502 ? "unreachable" : res.status === 503 || res.status === 508 ? "busy" : "unknown";
+  const gateway = res.status === 504 ? "timeout" : res.status === 502 ? "unreachable" : res.status === 503 || res.status === 508 ? "busy" : UNNAMED;
   const err = new ApiError(res.status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText, Number(res.headers.get("retry-after")) || undefined);
   if (sentFor !== null && sentFor === current) {
     const replaced = res.status === 409 && err.reason === "session_changed" && !isSupportId(named);
     // A mistyped code (setting up the authenticator app in My account) is a 401 too, and the session is still there.
-    const over = res.status === 401 && !MISTYPED.has(err.reason ?? "");
+    const over = res.status === 401 && saidByServer(err) && !MISTYPED.has(err.reason ?? "");
     if (over || replaced) {
       // Refused before the server did anything. For the session this tab has since moved from: once more, on the one it is on.
       if (named !== current.id) return request(path, opts, accept);
@@ -136,8 +149,11 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
         return request(path, opts, accept);
       }
       if (!replaced) {
+        const between = isSupportId(named) && err.reason === "session_ended";
+        // Refused before the server did anything: once more, on the cookie the browser may have by now.
+        if (between && !again) return request(path, opts, accept, true);
         current = null;
-        watch?.ended();
+        watch?.ended(between);
       }
     }
   } else if (sentFor !== null && opts.session === undefined && err.reason === "session_changed") throw sessionOver(); // another request found it first
@@ -153,9 +169,79 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
   throw err;
 }
 
-/** Ends the browser's session of this public id, even as the page leaves (the server lets this call through for whoever it does not serve). */
+/**
+ * The sessions of this browser that somebody left and the server has not confirmed as ended, by public id: kept for the
+ * pages opened next too, so that none of them opens the console on one (session.tsx, `find`).
+ */
+const LEFT_KEY = "m-ai-a-console-left";
+function leftIds(): string[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(LEFT_KEY) ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function keepLeft(ids: string[]): void {
+  try {
+    if (ids.length) localStorage.setItem(LEFT_KEY, JSON.stringify(ids.slice(-5)));
+    else localStorage.removeItem(LEFT_KEY);
+  } catch {
+    // Storage refused: this page goes on trying, the next one does not know.
+  }
+}
+/** Somebody left this session: it is to be ended, by this page or by the next one opened. */
+export const leaveSession = (id: string): void => keepLeft([...leftIds().filter((other) => other !== id), id]);
+/**
+ * Whether somebody left the browser's session of now ("now"; `id`, null: it has none), or one that is over since ("over":
+ * the server ended it, and its answer never came). Every one left but that of now is gone from this browser, and forgotten.
+ */
+export function wasLeft(id: string | null): "now" | "over" | false {
+  const left = leftIds();
+  if (!left.length) return false;
+  if (id !== null && left.includes(id)) return "now";
+  keepLeft([]);
+  return id === null && "over";
+}
+/**
+ * Asks the server to end it: "ended" (204, or over already: 401), "gone" when it names another one, in this browser by
+ * now (409), or false: everything else says nothing of the session, whatever its status, and it is asked again.
+ * The cookie stays as it is (it opens nothing any more): a late answer that cleared it would take the session of whoever
+ * signed in meanwhile.
+ */
+export async function endLeft(id: string): Promise<"ended" | "gone" | false> {
+  const headers = { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id, [KEEP_COOKIE_HEADER]: "1" };
+  const res = await fetch("/v1/admin/logout", { method: "POST", headers, credentials: "same-origin", keepalive: true }).catch(() => null);
+  const body: unknown = res && res.status !== 204 ? await res.json().catch(() => null) : null;
+  const error = (body as { error?: { code?: string; details?: { session?: ConsoleSessionInfo } } } | null)?.error;
+  const now = error?.details?.session?.id;
+  const ended = res?.status === 204 || (res?.status === 401 && saidByServer(error));
+  if (!ended && !(res?.status === 409 && now !== undefined && now !== id)) return false;
+  keepLeft(leftIds().filter((other) => other !== id));
+  return ended ? "ended" : "gone";
+}
+/** Ends the session this tab is on. Anything but the server's 204 is an error, a page answered in its place (200) included. */
+export async function endThis(): Promise<void> {
+  const res = await request("/v1/admin/logout", { method: "POST" }, "application/json");
+  if (res.status !== 204) throw notAnAnswer(res.status);
+}
+
+/** Ends the browser's session of this public id, even as the page leaves (the server lets this call through for whoever it does not serve); asked again until the server answers. */
 export function endSession(id: string): void {
-  void fetch("/v1/admin/logout", { method: "POST", headers: { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id }, credentials: "same-origin", keepalive: true }).catch(() => undefined);
+  leaveSession(id);
+  let wait = 2_000;
+  const ask = async () => {
+    if (await endLeft(id)) return;
+    const again = () => {
+      clearTimeout(timer);
+      removeEventListener("online", again);
+      void ask();
+    };
+    const timer = setTimeout(again, wait);
+    wait = Math.min(wait * 2, 60_000);
+    addEventListener("online", again);
+  };
+  void ask();
 }
 
 export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
@@ -163,6 +249,13 @@ export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
   // 202 answers carry what was started (a sync's source, an eval run): only 204 has no body.
   if (res.status === 204) return undefined as T;
   return (await res.json().catch(() => null)) as T;
+}
+
+/** Who is signed in: on this tab's session, or on another one (`session`). A page in the place of the answer is nobody. */
+export async function whoIs(session?: string): Promise<Me> {
+  const me = await api<Me | null>("/v1/admin/me", { session });
+  if (!me?.id) throw notAnAnswer(200);
+  return me;
 }
 
 /**

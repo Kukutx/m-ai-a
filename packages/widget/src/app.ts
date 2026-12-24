@@ -12,7 +12,7 @@
  *   views/paused.ts                     paused screen (the widget is paused)
  */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
-import { ApiError, Client, notTheirs } from "./client.js";
+import { Client, errIs, notTheirs } from "./client.js";
 import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
 import { availability, handoffTexts } from "./chat/human.js";
@@ -452,6 +452,7 @@ class App {
       },
       busy: () => this.composer.syncSendButton(),
       follow: (itself) => this.list.follow(itself),
+      atEnd: () => this.built && !this.list.away,
       earlier: (n) => this.built && this.list.earlier(n),
       restore: (text) => this.composer.restore(text),
       sendDraft: () => this.composer.sendDraft(),
@@ -487,6 +488,7 @@ class App {
       pausedOnScreen: () => this.nav.view === "paused",
       taken: () => {
         if (this.raw?.paused && this.raw.paused === this.assumedPause) this.raw = { ...this.raw, paused: null };
+        this.tabs?.adds(this.chat.conversationId);
       },
       ackNeeded: () => this.built && this.ack.needed(),
       ackGiven: (version, days) => this.built && this.ack.given(version, days),
@@ -1044,6 +1046,8 @@ class App {
       client.key("tabs"),
       () => (this.opened && !this.deciding && nav.view === "chat" && chat.messages.length > 0 && !chat.isHeld ? chat.conversationId : null),
       (id) => chat.human.heard(id),
+      // Side by side with this one; hidden, it reads once it is shown (onVisibility).
+      () => document.hidden || void chat.catchUp(),
     );
     // First, so the theme's sheets override its defaults. Constructed stylesheets also work under a strict CSP.
     setStyle(ctx.root, "base", STYLES, true);
@@ -2424,11 +2428,11 @@ class App {
       return await this.chat.human.request(offer, team, quiet);
     } catch (err) {
       // Paused, and no conversation to ask in yet (the server takes a request in one already started).
-      if (err instanceof ApiError && err.code === "widget_paused") this.pausedByServer();
+      if (errIs(err, "widget_paused")) this.pausedByServer();
       // Asked in another tab meanwhile: nothing to try again.
       else if (!this.chat.ackRefused(err) && !this.chat.human.pending) {
         const t = this.env.t;
-        const limited = err instanceof ApiError && err.code === "rate_limited";
+        const limited = errIs(err, "rate_limited");
         this.failed = this.showBanner(limited ? t.handoffLimited : t.handoffFailed);
         // Past the limits (up to an hour): the contact page the site set, when it set one.
         const href = limited && this.env.cfg?.handoff?.url ? webUrl(this.env.cfg.handoff.url) : null;
