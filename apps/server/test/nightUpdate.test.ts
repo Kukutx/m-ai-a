@@ -5,6 +5,9 @@
  * (again after an interrupted run), never on a shared installation; the outcome reaches owners and admins by e-mail,
  * with versions and nothing of a log. The database part (routes, the host's commands) needs TEST_DATABASE_URL.
  */
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
@@ -15,7 +18,7 @@ import { createApp } from "../src/http/app.js";
 import { createLogger } from "../src/lib/log.js";
 import type { Mailer, MailMessage } from "../src/lib/mail.js";
 import { createServices } from "../src/services.js";
-import { claimNightRun, closeNightRunInterrupted, inWindow, readNightRun, nightCommand, nightDue, nightMail, nightSetting, type NightSetting } from "../src/updates/night.js";
+import { claimNightRun, closeNightRunInterrupted, inWindow, readNightRun, nightCommand, nightDue, nightMail, nightSetting, nightWaiting, type NightSetting } from "../src/updates/night.js";
 import type { UpdateCheck } from "../src/updates/releases.js";
 
 const at = (iso: string) => new Date(iso);
@@ -58,6 +61,24 @@ describe("the nightly update's window and decision", () => {
     expect(due({ check: check("1.0.56", "1.0.55", { notes: [{ ...before, sections: [{ heading: "Prima di aggiornare", items: [] }] }] }) })).toEqual({ due: true, version: "1.0.56" });
     expect(due({ check: check("1.0.56", "1.0.55", { notes: [], notesFailed: true }) })).toEqual({ due: false, reason: "needs_person" });
     expect(due({ check: check("1.0.56", "1.0.55", { notes: [] }) })).toEqual({ due: false, reason: "needs_person" });
+  });
+
+  it("says which version waits for its age and until when, and nothing when something else holds it back", () => {
+    const young = { publishedAt: "2026-12-21T12:30:00.000Z" };
+    const waits = (over: Partial<Parameters<typeof nightDue>[0]> = {}) =>
+      nightWaiting({ allowed: true, minAgeDays: 2, setting: ON, shared: false, checking: true, check: check("1.0.56", "1.0.55", young), version: "1.0.55", lastRun: null, now: at("2026-12-22T12:00:00Z"), ...over });
+    // Whatever the hour, in the window or not.
+    for (const now of ["2026-12-22T12:00:00Z", "2026-12-22T02:30:00Z"]) expect(waits({ now: at(now) })).toEqual({ version: "1.0.56", until: "2026-12-23T12:30:00.000Z" });
+    // A newer one takes its place, and its own days count.
+    expect(waits({ check: check("1.0.57", "1.0.55", { publishedAt: "2026-12-22T08:00:00.000Z" }) })).toEqual({ version: "1.0.57", until: "2026-12-24T08:00:00.000Z" });
+    expect(waits({ check: check("1.0.56", "1.0.55", { publishedAt: null }) })).toEqual({ version: "1.0.56", until: null });
+    // Old enough, or not to be installed at night on any day.
+    expect(waits({ check: check("1.0.56") })).toBeNull();
+    expect(waits({ minAgeDays: 0 })).toBeNull();
+    expect(waits({ check: check("1.0.55", "1.0.55", young) })).toBeNull();
+    expect(waits({ check: check("1.0.56", "1.0.55", { ...young, notes: [{ version: "1.0.56", sections: [{ heading: "Prima di aggiornare", items: ["Copiare la chiave."] }] }] }) })).toBeNull();
+    expect(waits({ check: check("1.0.56", "1.0.55", { ...young, notesFailed: true }) })).toBeNull();
+    for (const off of [{ allowed: false }, { setting: { ...ON, enabled: false } }, { shared: true }, { checking: false }, { check: null }]) expect(waits(off)).toBeNull();
   });
 
   it("reads the window on its time zone's clock, start included and end not, also across midnight", () => {
@@ -159,6 +180,7 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
       allowed: o.allowed ?? true,
       minAgeDays: 2,
       platformApi: o.shared ?? false,
+      language: "en",
       mailer,
       log: createLogger("silent"),
       print: (l) => printed.push(l),
@@ -191,7 +213,7 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
 
   it("is off until an owner or admin turns it on with a window and a time zone", async () => {
     const first = await call("GET", tokens.owner!);
-    expect(first.body.night).toEqual({ enabled: false, from: "02:00", to: "05:00", timeZone: null, editable: true, allowed: true, lastRun: null, hostAskedAt: null });
+    expect(first.body.night).toEqual({ enabled: false, from: "02:00", to: "05:00", timeZone: null, editable: true, allowed: true, lastRun: null, hostAskedAt: null, waiting: null });
     const refused = async (body: unknown, reason: string) => {
       const r = await call("PATCH", tokens.owner!, body);
       expect(r.status).toBe(400);
@@ -284,6 +306,38 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     expect(printed.at(-1)).toBe("not due: host_off");
   });
 
+  it("gives the console the version that waits for its age", async () => {
+    const checks = createApp(createServices(loadConfig({ ...ALLOWED, UPDATE_CHECK: "true", NIGHT_UPDATE_MIN_AGE_DAYS: "3" }), { sql, log: createLogger("silent") }));
+    const publishedAt = new Date(Date.now() - 86_400_000).toISOString();
+    await storeCheck(next);
+    expect((await call("GET", tokens.owner!, undefined, checks)).body.night.waiting).toBeNull();
+    const later = next.replace(/\d+$/, (n) => String(Number(n) + 3));
+    await storeCheck(later);
+    await sql`UPDATE instance_settings SET value = value || ${sql.json({ publishedAt })} WHERE key = 'update-check'`;
+    const waiting = { version: later, until: new Date(Date.parse(publishedAt) + 3 * 86_400_000).toISOString() };
+    expect((await call("GET", tokens.owner!, undefined, checks)).body.night.waiting).toEqual(waiting);
+    // Told as soon as it is turned on.
+    expect((await call("PATCH", tokens.owner!, { enabled: false }, checks)).body.night.waiting).toBeNull();
+    expect((await call("PATCH", tokens.owner!, { enabled: true }, checks)).body.night.waiting).toEqual(waiting);
+  });
+
+  it("e-mails in the language chosen in the console, and in the configured one until then", async () => {
+    const outcome = async () => {
+      sent.length = 0;
+      await sql`UPDATE instance_settings SET value = ${sql.json({ version: next, from: version, startedAt: "2026-12-24T01:00:00.000Z", finishedAt: null, outcome: "running", step: null } as never)} WHERE key = 'night-update-run'`;
+      expect(await host(["report", "--outcome", "failed", "--step", "backup"])).toBe(0);
+      return sent[0]!.subject;
+    };
+    try {
+      expect(await outcome()).toContain("the nightly update did not succeed");
+      await sql`INSERT INTO instance_settings (key, value) VALUES ('installation', '{"language": "it"}') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+      expect(await outcome()).toContain("aggiornamento notturno non riuscito");
+    } finally {
+      await sql`DELETE FROM instance_settings WHERE key = 'installation'`;
+    }
+    expect(await outcome()).toContain("the nightly update did not succeed");
+  });
+
   it("counts a run that told no outcome within two hours as interrupted, e-mails it and tries the version again", async () => {
     sent.length = 0;
     const later = next.replace(/\d+$/, (n) => String(Number(n) + 5));
@@ -317,6 +371,18 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     expect(both.filter(Boolean)).toHaveLength(1);
     expect(both.find(Boolean)).toMatchObject({ outcome: "failed", step: "interrupted" });
   });
+
+  it("is the operator's where the platform API is on, as the host's script is told: PLATFORM_API, and the platform token only while that is unset", async () => {
+    await sql`UPDATE instance_settings SET value = value || '{"enabled": true}' WHERE key = 'night-update'`;
+    const asked = (env: Record<string, string>) =>
+      spawnSync(process.execPath, [createRequire(import.meta.url).resolve("tsx/cli"), "src/cli/updates.ts", "due"], {
+        cwd: fileURLToPath(new URL("..", import.meta.url)),
+        encoding: "utf8",
+        env: { ...process.env, ...ALLOWED, DATABASE_URL: DB!, PLATFORM_API: "", PLATFORM_ADMIN_TOKEN: "", ...env },
+      }).stdout.trim();
+    expect(asked({ PLATFORM_API: "on" })).toBe("not due: shared");
+    expect(asked({ PLATFORM_API: "off", PLATFORM_ADMIN_TOKEN: "platform-token-0123456789abcdefghijklmnop" })).toMatch(/^not due: (?!shared)/);
+  }, 60_000);
 
   it("is the operator's on a shared installation", async () => {
     await createTenant(sql, "Seconda organizzazione");

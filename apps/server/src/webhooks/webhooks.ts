@@ -6,7 +6,7 @@ import type { Sql } from "../db/pool.js";
 import { encrypt } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
-import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
+import { enqueueJob, NotAgain, type JobRow } from "../knowledge/jobs.js";
 import { safeFetch } from "../knowledge/safeFetch.js";
 import { cannotBeRead, isUnreadable, openSecret } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
@@ -145,6 +145,9 @@ export function shownDeliveryError(stored: string | null): string | null {
   return old ? deliveryError(Number(old[1])) : stored;
 }
 
+/** What a delivery that was still to be sent says once its webhook is switched off. */
+export const WEBHOOK_DISABLED = "not sent: the webhook is disabled";
+
 /** `webhook-signature` value per the Standard Webhooks specification. */
 export function signWebhook(secret: string, id: string, timestamp: number, body: string): string {
   const key = Buffer.from(secret.startsWith("whsec_") ? secret.slice(6) : secret, "base64");
@@ -154,7 +157,9 @@ export function signWebhook(secret: string, id: string, timestamp: number, body:
 export async function deliverWebhook(deps: { sql: Sql; key: Buffer; log: Logger; allowPrivate: boolean }, job: JobRow): Promise<void> {
   const p = job.payload as { webhookId: string; eventId: string; event: string; body: string };
   const hook = await getWebhook(deps.sql, job.tenant_id, p.webhookId);
-  if (!hook || !hook.enabled) return; // deleted or disabled since: drop silently
+  if (!hook) return; // deleted since, and its list of deliveries with it
+  // Switched off since: not sent, and the list says so.
+  if (!hook.enabled) throw new NotAgain(WEBHOOK_DISABLED);
   // Never sent unsigned: it fails (and is retried, so a rotated secret still delivers it).
   const secret = openSecret(deps.key, hook.secret, { kind: "webhook", id: hook.id, tenantId: hook.tenant_id }, deps.log, WEBHOOK_SECRET_UNREADABLE);
   const ts = Math.floor(Date.now() / 1000);
@@ -164,6 +169,7 @@ export async function deliverWebhook(deps: { sql: Sql; key: Buffer; log: Logger;
     body: p.body,
     timeoutMs: 15_000,
     maxBytes: 64 * 1024,
+    statusOnly: true,
     accept: "*/*",
     userAgent: "m-ai-a-webhooks/1.0",
     headers: {

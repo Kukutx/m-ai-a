@@ -259,7 +259,7 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/usage/ceiling", tag: "Admin: usage", summary: "The daily token ceiling the provider set",
-      description: "Tokens per UTC day for the whole organization, every site together, set by the provider (`null`: none).",
+      description: "Tokens per UTC day for the whole organization, every site together, set by the provider (`null`: none). People limited to some sites get 403 `site_scope`.",
       auth: "admin", response: { status: 200, schema: TokenCeilingView },
     },
     async (c) => {

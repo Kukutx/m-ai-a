@@ -376,6 +376,75 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     }
   });
 
+  it("more time approved reaches the session that is open, never past the operator's own", async () => {
+    const op = await operator();
+    // The operator's own session lasts longer than the grant: the grant's end counts.
+    await t.sql`UPDATE console_sessions SET expires_at = now() + interval '40 hours' WHERE user_id = ${op.id}`;
+    const { grantId, token } = await session(op);
+    const more = async (hours: number) => {
+      expect((await platform(op.token, "POST", `/support-grants/${grantId}/extension`, { hours, reason: "The import is still running" }, await code(op))).status).toBe(200);
+      const ok = await t.call(owner.token, "POST", `/support/${grantId}/approve`, {});
+      expect(ok.status).toBe(200);
+      return ok.body.expiresAt as string;
+    };
+    const until = async () => (await t.call(token, "GET", "/me/support-session")).body.expiresAt as string;
+    const first = await until();
+    const longer = await more(2);
+    expect(await until()).toBe(longer);
+    expect(Date.parse(longer) - Date.parse(first)).toBe(2 * 3_600_000);
+    // Past the first end, the same session goes on.
+    await t.sql`UPDATE support_grants SET expires_at = expires_at - interval '25 hours' WHERE id = ${grantId}`;
+    await t.sql`UPDATE support_sessions SET expires_at = expires_at - interval '25 hours' WHERE grant_id = ${grantId}`;
+    expect((await t.call(token, "GET", "/assistants")).status).toBe(200);
+    // The operator's own session ends before the grant's new end: that counts.
+    await t.sql`UPDATE console_sessions SET expires_at = now() + interval '3 hours' WHERE user_id = ${op.id}`;
+    const end = await more(20);
+    const [own] = await t.sql<{ expires_at: Date }[]>`SELECT expires_at FROM console_sessions WHERE user_id = ${op.id}`;
+    expect(await until()).toBe(own!.expires_at.toISOString());
+    expect(own!.expires_at.getTime()).toBeLessThan(Date.parse(end));
+    // One already over does not come back.
+    await t.sql`UPDATE support_sessions SET expires_at = now() - interval '1 second' WHERE grant_id = ${grantId}`;
+    await more(1);
+    expect((await t.call(token, "GET", "/assistants")).status).toBe(401);
+  });
+
+  it("SUPPORT_GRANT_MAX_HOURS below SUPPORT_GRANT_HOURS: no grant lasts longer, also one asked for before it was lowered", async () => {
+    const early = await operator();
+    const waiting = await ask(early);
+    expect(waiting.body.hours).toBe(24);
+    // The same installation, started again with a shorter maximum.
+    const short = await consoleApp(DB!, { SUPPORT_ACCESS: "true", PLATFORM_API: "on", SUPPORT_GRANT_MAX_HOURS: "8" }, { keepSchema: true });
+    const askShort = async (op: Operator, body: Record<string, unknown>) =>
+      parse(
+        await short.app.request(`/v1/platform/tenants/${t.tenantId}/support-grants`, {
+          method: "POST", headers: { authorization: `Bearer ${op.token}`, "content-type": "application/json", "x-m-ai-a-code": await code(op) }, body: JSON.stringify({ reason: REASON, ...body }),
+        }),
+      );
+    const lasts = (g: { startsAt: string; expiresAt: string }) => (Date.parse(g.expiresAt) - Date.parse(g.startsAt)) / 3_600_000;
+    try {
+      const page = await short.call(owner.token, "GET", "/support");
+      expect(page.body.rules).toMatchObject({ grantHours: 8, maxHours: 8 });
+      // What the owner is asked to approve is what an approval gives.
+      expect(page.body.pending.find((g: { id: string }) => g.id === waiting.body.id)).toMatchObject({ hours: 8, requested: { hours: 24 } });
+      const approved = await short.call(owner.token, "POST", `/support/${waiting.body.id}/approve`, {});
+      expect([approved.status, approved.body.hours, lasts(approved.body)]).toEqual([200, 8, 8]);
+
+      const op = await operator();
+      const tooLong = await askShort(op, { hours: 9 });
+      expect([tooLong.status, reasonOf(tooLong), tooLong.body.error.details.maximum]).toEqual([400, "hours_too_many", 8]);
+      // Approved at once by the standing rule, for the hours of a request that names none.
+      await t.call(owner.token, "PATCH", "/support", { mode: "standing_configuration", standingMonths: 1 });
+      try {
+        const standing = await askShort(op, {});
+        expect([standing.status, standing.body.approvedBy, standing.body.hours, lasts(standing.body)]).toEqual([201, "standing", 8, 8]);
+      } finally {
+        await t.call(owner.token, "PATCH", "/support", { mode: "owner_approves" });
+      }
+    } finally {
+      await short.close();
+    }
+  });
+
   it("support access is a named operator's: the shared token and platform keys hold none of it", async () => {
     const { key } = await createPlatformKey(t.sql, { name: "Automation", role: "operations", days: 1, createdBy: null });
     const op = await operator();

@@ -17,6 +17,8 @@ import { forModel } from "../runs/visitorText.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { countedRun, unansweredRun } from "./unanswered.js";
 
+type Tx = Sql | import("postgres").TransactionSql<{}>;
+
 /** Distinct questions the model groups (the most frequent); the rest count only in totals. */
 export const MAX_MODEL_QUESTIONS = 300;
 const MAX_ROWS = 5000;
@@ -310,6 +312,26 @@ const isOther = (t: QuestionTopic) => /^other$/i.test(t.name);
 /** Topics that most need a better document first: problems weighted by volume. */
 const urgency = (t: QuestionTopic) => t.problemRate * t.questions;
 
+/**
+ * How far each source's text may go in an analysis: as far as the strictest of the assistants that read it
+ * (ModelRegistry.dataLimit), as one of them may be on a private model for this very source. One that no assistant reads
+ * (being written, taken off its assistants) goes to no visitor and no model yet: it stays in, as a question whose
+ * assistant is gone.
+ */
+export function sourceLimits(
+  models: Pick<ModelRegistry, "dataLimit">,
+  sourceIds: string[],
+  assistants: { source_ids: string[]; model_alias: string }[],
+): Map<string, PrivacyClass> {
+  const readers = assistants.map((a) => ({ sources: new Set(a.source_ids), limit: models.dataLimit(a.model_alias) }));
+  return new Map(
+    sourceIds.map((id) => {
+      const own = readers.filter((x) => x.sources.has(id)).map((x) => x.limit);
+      return [id, own.length ? own.reduce(mostPrivate) : "network"];
+    }),
+  );
+}
+
 /** Characters of the organisation's scope (its sources' names and descriptions) a suggestion is judged against. */
 const SCOPE_MAX = 3000;
 
@@ -424,7 +446,8 @@ export async function analyzeTopicsJob(deps: TopicDeps, job: JobRow): Promise<vo
     const aux = plan.alias ?? "standard";
     const modelOk = plan.alias !== null;
     // Each call keeps within the strictest question it carries, also if the alias changes models meanwhile.
-    const calls = deps.models.callsWithin(questions.reduce<PrivacyClass>((c, q) => mostPrivate(c, q.privacy), "external"));
+    const limit = questions.reduce<PrivacyClass>((c, q) => mostPrivate(c, q.privacy), "external");
+    const calls = deps.models.callsWithin(limit);
     // Search models no less private than the strictest question they may get.
     const search = deps.models.searchWithin(collected.questions.reduce<PrivacyClass>((c, q) => mostPrivate(c, q.privacy), "external"));
     let method: "model" | "keywords" = "keywords";
@@ -440,19 +463,37 @@ export async function analyzeTopicsJob(deps: TopicDeps, job: JobRow): Promise<vo
       .slice(0, MAX_TOPICS);
 
     // Closest existing documents for every topic; a suggested article for the ones that go worst.
-    const sources = await sql<{ id: string; access: string[]; name: string; description: string | null; type: string }[]>`
-      SELECT id, access, name, description, type FROM knowledge_sources WHERE tenant_id = ${r.tenant_id}
-        ${r.assistant_id ? sql`AND id = ANY(SELECT unnest(source_ids) FROM assistants WHERE id = ${r.assistant_id})` : sql``}
-      ORDER BY lower(name), id`;
-    const sourceIds = sources.map((x) => x.id);
-    const access = [...new Set(["public", ...sources.flatMap((x) => x.access)])];
-    // What the organisation answers about: a topic outside it gets no article (suggested questions are not knowledge).
-    const scope = scopeOf(sources.filter((x) => x.type !== "suggestions"));
+    /** The sources as they are now, with what may leave them. */
+    const readSources = async (db: Tx) => {
+      const sources = await db<{ id: string; access: string[]; name: string; description: string | null; type: string }[]>`
+        SELECT id, access, name, description, type FROM knowledge_sources WHERE tenant_id = ${r.tenant_id}
+          ${r.assistant_id ? db`AND id = ANY(SELECT unnest(source_ids) FROM assistants WHERE id = ${r.assistant_id})` : db``}
+        ORDER BY lower(name), id`;
+      const readers = await db<{ source_ids: string[]; model_alias: string }[]>`SELECT source_ids, model_alias FROM assistants WHERE tenant_id = ${r.tenant_id}`;
+      /** How far the text of each may go. */
+      const limits = sourceLimits(deps.models, sources.map((x) => x.id), readers);
+      /** For every visitor, and read by no assistant that keeps its data in. */
+      const open = new Set(sources.filter((x) => x.access.includes("public") && limits.get(x.id) === "external").map((x) => x.id));
+      // The reranker reads the passages found: the sources whose text it may not get are not searched.
+      const sourceIds = sources.map((x) => x.id).filter((id) => !search.reranker || !!search.searchWithin(limits.get(id)!).reranker);
+      const access = [...new Set(["public", ...sources.flatMap((x) => x.access)])];
+      // The sources the model that suggests may get.
+      const known = new Map(sources.filter((x) => deps.models.canCarry(aux, limits.get(x.id)!)).map((x) => [x.id, x]));
+      // What the organisation answers about: a topic outside it gets no article (suggested questions are not knowledge).
+      // What is written from a source that is not open stays in the console, its name and description too: they are told
+      // only for a suggestion that is kept there anyway, as one of its passages is from such a source.
+      const described = [...known.values()].filter((x) => x.type !== "suggestions");
+      return { limits, open, sourceIds, access, known, inScope: { open: described.filter((x) => open.has(x.id)), all: described } };
+    };
+    /** What each suggestion for the webhook was written from: its passages' sources and those its scope names. */
+    const writtenFrom = new Map<QuestionTopic, string[]>();
     let suggested = 0;
     /** Model calls for suggestions: a topic that gets none (outside the scope) does not take a suggestion's place, up to twice as many calls. */
     let asked = 0;
     for (const t of topics) {
       if (isOther(t) || !t.examples.length) continue;
+      // Read again for each topic, as the models take minutes: a source reserved meanwhile goes to them no more.
+      const { limits, open, sourceIds, access, known, inScope } = await readSources(sql);
       // The closest passages for the three most frequent questions, best first.
       const passages: Awaited<ReturnType<typeof retrieve>> = [];
       if (sourceIds.length) {
@@ -471,14 +512,29 @@ export async function analyzeTopicsJob(deps: TopicDeps, job: JobRow): Promise<vo
         .map((p) => ({ title: p.title, url: p.url }));
       if (modelOk && !noModel.has(t) && suggested < MAX_SUGGESTIONS && asked < MAX_SUGGESTIONS * 2 && t.problemRate > 0) {
         asked++;
-        t.suggestion = await suggest({ ...deps, models: calls }, aux, t, passages.slice(0, 4).map((p) => ({ title: p.heading ? `${p.title} › ${p.heading}` : p.title, content: p.content })), scope).catch(() => null);
-        if (t.suggestion) suggested++;
+        const given = passages.filter((p) => !!p.sourceId && known.has(p.sourceId)).slice(0, 4);
+        const kept = given.some((p) => !open.has(p.sourceId!));
+        const scope = kept ? inScope.all : inScope.open;
+        const from = [...given.map((p) => p.sourceId!), ...scope.map((x) => x.id)];
+        // Its call stays within the strictest of what it holds.
+        const models = deps.models.callsWithin(from.reduce<PrivacyClass>((c, id) => mostPrivate(c, limits.get(id)!), limit));
+        t.suggestion = await suggest({ ...deps, models }, aux, t, given.map((p) => ({ title: p.heading ? `${p.title} › ${p.heading}` : p.title, content: p.content })), scopeOf(scope)).catch(() => null);
+        if (t.suggestion) {
+          suggested++;
+          if (kept) t.suggestion.reserved = true;
+          else writtenFrom.set(t, from);
+        }
       }
     }
     const summary = { ...(await summaryOf(sql, r)), ...(plan.leftOut ? { leftOutQuestions: plan.leftOut } : {}) };
     // The digest is queued in the transaction of the write that completed the report: once, and not lost when queuing
     // fails (the report is then left to the next attempt).
     await sql.begin(async (tx) => {
+      // A source reserved or deleted meanwhile keeps what was written from it in the console.
+      if (writtenFrom.size) {
+        const { open } = await readSources(tx);
+        for (const [t, ids] of writtenFrom) if (ids.some((id) => !open.has(id))) t.suggestion!.reserved = true;
+      }
       const [done] = await tx<ReportRow[]>`
         UPDATE topic_reports SET status = 'completed', method = ${method}, question_count = ${collected.questions.length},
           topics = ${tx.json(topics as never)}, summary = ${tx.json(summary as never)}, completed_at = now(), error = NULL
@@ -495,7 +551,8 @@ export async function analyzeTopicsJob(deps: TopicDeps, job: JobRow): Promise<vo
 
 /**
  * The `insights.digest` webhook body: compact, readable in a chat tool, with a link to the console.
- * Private topics keep only their counts: their words stay in the console.
+ * Private topics keep only their counts: their words stay in the console, as does a suggestion written from sources
+ * that not every visitor may read.
  */
 export function digestPayload(r: ReportRow, publicBaseUrl: string) {
   return {
@@ -507,8 +564,8 @@ export function digestPayload(r: ReportRow, publicBaseUrl: string) {
       questions: t.questions,
       problemRate: Math.round(t.problemRate * 100) / 100,
       examples: t.private ? [] : t.examples.slice(0, 3),
-      suggestion: t.private ? null : t.suggestion,
-      ...(t.private ? { private: true } : {}),
+      suggestion: t.private || t.suggestion?.reserved ? null : t.suggestion,
+      ...(t.private ? { private: true } : t.suggestion?.reserved ? { suggestionWithheld: true } : {}),
     })),
     url: `${publicBaseUrl.replace(/\/$/, "")}/admin/#/insights`,
   };

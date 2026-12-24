@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTenant } from "../src/db/store.js";
+import { setDefaultLanguage } from "../src/i18n/messages.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { signIns } from "../src/http/routes/signIn.js";
 import { consoleAccess, type AccessIO } from "../src/ops/consoleAccess.js";
@@ -115,6 +116,18 @@ describe.skipIf(!DB)("console-access (postgres)", () => {
     expect(await t.sql`SELECT 1 FROM console_sessions WHERE user_id = ${owner.id}`).toHaveLength(0);
     expect(t.mail.to(owner.email).map((m) => m.text).join("\n")).toMatch(/command line/);
     expect((await runs()).at(-1)).toMatchObject({ target_id: owner.id, changes: { command: "reset-second-factor", email: owner.email } });
+  });
+
+  it("writes to the person in the language chosen in the console", async () => {
+    const owner = await secured("owner");
+    await t.sql`INSERT INTO instance_settings (key, value) VALUES ('installation', '{"language": "it"}') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+    try {
+      expect((await run(["reset-second-factor", "--tenant", t.tenantId, "--email", owner.email], [owner.email])).code).toBe(0);
+      expect(t.mail.to(owner.email).map((m) => m.text).join("\n")).toContain("ha rimosso i secondi fattori");
+    } finally {
+      await t.sql`DELETE FROM instance_settings WHERE key = 'installation'`;
+      setDefaultLanguage("en");
+    }
   });
 
   it("unlocks an e-mail, also one shared with another organization", async () => {
