@@ -16,6 +16,7 @@ const perms = vi.hoisted(() => ({ list: [] as string[] }));
 vi.mock("../src/session/api", async (original) => ({ ...(await original<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
   useSession: () => ({ state: { status: "signed-in", me: { tenantId: "t0", type: "user", id: "op1" } }, can: () => true }),
+  useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["t0", "op1", ...parts],
 }));
 vi.mock("../src/platform/platformSession", () => ({
