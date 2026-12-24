@@ -2,8 +2,8 @@
  * Inside a support session (an operator of the provider in a customer's console): a line across the top that says
  * whose console this is, who is acting, until when, that every page and change is in the customer's audit log, and a
  * way out (POST /v1/admin/logout ends the support session only; the tab closes when it can). On a phone, where that took
- * a fifth of the screen on every page, one row: the customer's name, the time where there is room, and the way out; the
- * whole sentence over the page when the row is pressed, and to a screen reader always.
+ * a fifth of the screen on every page: the customer's name, under it that this is support and until when, and the way out;
+ * the whole sentence over the page when they are pressed, and to a screen reader always.
  */
 import { useQuery } from "@tanstack/react-query";
 import type { SupportSessionInfo } from "@m-ai-a/protocol";
@@ -14,6 +14,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { ChevronDown, LogOut, ShieldCheck } from "lucide-react";
 import { api } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
+import { DOT } from "../shell/AccountCard";
 
 export function SupportBanner() {
   const { t, lang } = useI18n();
@@ -43,19 +44,20 @@ export function SupportBanner() {
     </>
   );
   return (
-    <div role="region" aria-label={t("Support access")} className="flex items-center gap-x-4 border-b bg-warning-soft px-3 text-sm sm:px-6 md:px-8 md:py-2.5">
+    <div role="region" aria-label={t("Support access")} className="flex items-center gap-x-1 border-b bg-warning-soft px-3 text-sm sm:px-6 md:gap-x-4 md:px-8 md:py-2.5">
       <ShieldCheck aria-hidden="true" className="hidden size-4 shrink-0 text-warning md:block" />
       <p className="max-md:sr-only md:min-w-0 md:grow">{words}</p>
       <Popover>
         <PopoverTrigger asChild>
-          <Button type="button" variant="ghost" className="-ms-3 min-w-0 flex-1 justify-start md:hidden">
-            <ShieldCheck aria-hidden="true" className="text-warning" />
-            {/* One line: what does not fit beside the name goes to a second one, out of sight. */}
-            <span className="flex h-[1lh] min-w-0 flex-wrap gap-x-2 overflow-hidden text-start">
-              <span dir="auto" className="max-w-full truncate">
+          <Button type="button" variant="ghost" className="-ms-3 h-auto min-w-0 flex-1 justify-start md:hidden">
+            {/* A long name is cut; the line under it never: it wraps. It has its room before the time is known. */}
+            <span className="flex min-w-0 flex-col text-start leading-tight">
+              <span dir="auto" className="truncate">
                 {info.data?.tenantName ?? t("Support access")}
               </span>
-              {until ? <span className="font-normal">{t("ends at {0}", until)}</span> : null}
+              <span data-slot="support-until" className="text-xs leading-tight font-normal whitespace-normal">
+                {until ? `${t("Support")}${DOT}${t("ends at {0}", until)}` : "\u00a0"}
+              </span>
             </span>
             <ChevronDown aria-hidden="true" />
           </Button>

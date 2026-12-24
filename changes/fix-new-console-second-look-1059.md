@@ -8,9 +8,9 @@
   «New version», which reloads, with × to put it off; on a phone, and where the menu has no room to spare, an icon with
   a dot opens a small panel with «Reload» and «Later». In the folded menu it is a badge on the account's picture, and the
   first entry of the account's menu reloads. On the sign-in it stays a line.
-- **The new console (preview): on a phone the line of the provider's support access is one row,** with the customer's
-  name and the way out; a press shows the whole sentence, which screen readers always read. It took a fifth of the
-  screen.
+- **The new console (preview): on a phone the line of the provider's support access is short:** the customer's
+  name, under it that this is support and until when, and the way out. A press shows the whole sentence, which screen
+  readers always read. It took a fifth of the screen.
 - **The new console (preview): on a phone «Export» and «Test search» are icons beside the page's title,** no longer on a
   row of their own; the page's main action keeps its words.
 - **The new console (preview): on a phone the whole card of a conversation opens it,** not only its title.

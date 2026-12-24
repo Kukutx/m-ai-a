@@ -1,5 +1,5 @@
 // The second look at the new console (1.0.59), on a phone and on a laptop: nothing moves under the finger (the filters
-// open over the list, a newer version is said in the frame), the support line is one row, an answer reads as in the chat,
+// open over the list, a newer version is said in the frame), the support line is two short ones, an answer reads as in the chat,
 // what support access cannot open says so, and what is not a page's main act is an icon beside its title.
 import { randomBytes } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
@@ -118,7 +118,7 @@ test.describe("on a phone", () => {
     await expect(period).toHaveValue(await period.locator("option").first().getAttribute("value"));
   });
 
-  test("the support line is one row: whose console, the way out, and the whole sentence on a press", async ({ page }) => {
+  test("the support line is short: whose console, until when, the way out, and the whole sentence on a press", async ({ page }) => {
     await asSupport(page);
     await open(page, "/console/overview", PHONE, 1.25);
     const line = page.getByRole("region", { name: "Support access" });
@@ -141,6 +141,24 @@ test.describe("on a phone", () => {
     await expect(more).toBeFocused();
     expect(await heading.boundingBox()).toEqual(before);
   });
+
+  for (const width of [320, 360, 390])
+    for (const text of [1, 1.25, 2])
+      test(`the support line says it is support and until when, ${width} px wide with the text at ${text * 100} %`, async ({ page }) => {
+        await asSupport(page);
+        await open(page, "/console/overview", { width, height: 740 }, text);
+        const line = page.getByRole("region", { name: "Support access" });
+        const until = line.locator("[data-slot=support-until]");
+        await expect(until).toHaveText(/^Support ·\sends at \d.*\d/);
+        await expect(until).toBeInViewport({ ratio: 1 });
+        // Whole: none of its words is cut, and it stands under the name, inside the line and off its edge.
+        expect(await until.evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).textOverflow !== "ellipsis")).toBe(true);
+        const [name, time, row] = [await line.getByText(CUSTOMER, { exact: true }).boundingBox(), await until.boundingBox(), await line.boundingBox()];
+        expect(time.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
+        expect(row.y + row.height - (time.y + time.height)).toBeGreaterThanOrEqual(6);
+        expect((await line.getByRole("button", { name: "Leave" }).boundingBox()).x).toBeGreaterThanOrEqual(time.x + time.width);
+        expect(await noSideScroll(page)).toBe(true);
+      });
 
   test("a newer version: an icon in the bar, a panel with the two choices, and nothing already there moves", async ({ page }) => {
     const server = await upgradable(page);
