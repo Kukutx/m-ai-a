@@ -3,6 +3,9 @@ import { plural, tx } from "../lib/i18n.js";
 import { address, fmtNumber, h } from "../lib/ui.js";
 import { sentences } from "../lib/readiness.js";
 
+/** What to ask for when a site's robots.txt closes it, with the name to write there (`reader`, from the server). */
+export const allowReader = (reader) => (reader ? tx("Ask whoever runs the site to allow this assistant in that file, where its name is {0}.", reader) : tx("Ask whoever runs the site to allow this assistant in that file."));
+
 /**
  * Why a sync failed (a source's `syncError`), or would fail (`checking`: an address looked at before it is saved, which
  * has no Edit and no Sync yet): `said`, `todo` and the address it is about. Null without a code, or for a later one.
@@ -55,7 +58,7 @@ export function syncProblem(e, type, { checking = false } = {}) {
     case "robots_closed":
       return {
         said: tx("The site asks automatic programs not to read its pages (its robots.txt file), and this assistant follows it: nothing was read."),
-        todo: tx("Ask whoever runs the site to allow this assistant in that file."),
+        todo: allowReader(p.reader),
         url,
       };
     case "needs_javascript":

@@ -201,6 +201,10 @@ onIdentityChange(() => {
 export function leaveToast() {
   if (host && !host.hidden && !host.querySelector(".toast-action")) hide();
 }
+/** What a message says is over (another view of the same window, the next step of what it was about): it goes, with its button. An alert stays. */
+export function dropToast() {
+  if (host && !host.hidden && !shown?.options.onGone) hide();
+}
 /** The message shown now, if any (tests). */
 export const toastText = () => (host && !host.hidden ? (host.querySelector(".toast-text")?.textContent ?? "") : "");
 

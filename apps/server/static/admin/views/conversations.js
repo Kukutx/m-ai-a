@@ -1,9 +1,10 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
+import { api, ApiError, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, opener, requestFile, rowMenu, safely, showError, srOnly } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
+import { sourcePagesDialog } from "./sourcePages.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
 import { besideTitle, filterField, filterPanel } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
@@ -434,6 +435,31 @@ function modelValue(t) {
   return [m.name, where ? h("div", { class: "small muted", dir: "auto", text: where }) : null];
 }
 
+/**
+ * Beside a passage an answer used: «Read the text» of its document as the assistant has it, in the window of its source.
+ * The server names the source only to who may read it there, and decides again when the text is asked for.
+ */
+function passageText(x, t) {
+  if (x.sourceId === undefined) return null;
+  const words = (text) => h("div", { class: "muted passage-text", tabindex: "-1", text });
+  if (x.sourceId === null) return words(tx("This document is no longer in the knowledge: it was deleted or replaced since."));
+  const button = h("button", { class: "btn small", type: "button" }, tx("Read the text"), srOnly(` «${x.title}»`));
+  const place = h("div", { class: "passage-text" }, button);
+  button.onclick = opener(async (_, signal) => {
+    const path = `/sources/${x.sourceId}`;
+    try {
+      const [source, text] = await Promise.all([api("GET", path), api("GET", `${path}/documents/${x.documentId}`)]);
+      if (!signal.aborted) await sourcePagesDialog(source, { text, answeredAt: t.createdAt });
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 404)) throw err;
+      const gone = words(tx("This document was deleted meanwhile, or is no longer for you to read."));
+      place.replaceWith(gone);
+      gone.focus();
+    }
+  });
+  return place;
+}
+
 /** How one answer was produced: model, timings, tokens, passages, tools and the event timeline. */
 function traceDialog(t) {
   // Values start under their labels, so they line up when one card holds more (a second line, a detail).
@@ -480,7 +506,7 @@ function traceDialog(t) {
           {},
           t.retrievalQuery ? h("p", { class: "small muted" }, tx("Searched for "), h("code", { text: t.retrievalQuery })) : "",
           t.sources.length
-            ? h("ol", { class: "small" }, t.sources.map((x) => h("li", {}, h("strong", { text: x.title }), x.url ? h("div", {}, h("a", { href: x.url, target: "_blank", rel: "noopener", text: x.url })) : "", h("div", { class: "muted", text: x.snippet }))))
+            ? h("ol", { class: "small" }, t.sources.map((x) => h("li", {}, h("strong", { text: x.title }), x.url ? h("div", {}, h("a", { href: x.url, target: "_blank", rel: "noopener", text: x.url })) : "", h("div", { class: "muted", text: x.snippet }), passageText(x, t))))
             : h("p", { class: "muted small", text: tx("No passages were given to the model.") }),
         ),
       ),

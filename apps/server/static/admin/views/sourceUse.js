@@ -28,6 +28,9 @@ export async function giveSource(source, assistants) {
   for (const a of assistants) await api("POST", `/assistants/${a.id}/sources`, { sourceId: source.id });
 }
 
+/** Who uses a source from now on, beside what else is said of it. */
+export const usedBy = (assistants) => tx("It is used by {0}.", listOf(assistants.map((a) => a.name)));
+
 /** Said once a source was given to assistants. */
 export const givenToast = (source, assistants) => toast(tx("“{0}” is now used by {1}.", source.name, listOf(assistants.map((a) => a.name))));
 

@@ -1328,18 +1328,32 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    (1024 and 768 px), and moves up with a larger browser text size. */
 .row-narrow{display:none}
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
-/* A source's documents (views/sourcePages.js): the list, a document's text and the folders of its site in one dialog. */
-.sp{padding-bottom:3rem}
+/* A source's documents (views/sourcePages.js): the list, a document's text and the folders of its site in one dialog, which
+   keeps its place and its size from opening to closing, whatever it holds. */
+dialog.sp-dialog{height:min(54rem,calc(100vh - 48px))}
+.sp-dialog>.dlg-body{scrollbar-gutter:stable}
+.sp{padding-bottom:4rem}
 .sp-top{margin-bottom:var(--space-2)}
 @media (min-width:761px){.sp-filters{display:contents}.sp-filters input[type=search]{flex:1 1 14rem;width:auto;min-width:0}}
-/* «Filters» is as wide as the list; its panel, over it, needs room in a window with a short list. */
-@media (max-width:760px){.sp{padding-bottom:5rem}.sp-filters{flex:1 1 100%;min-width:0}.sp-addr a{display:block;padding:3px 0}tr.row-fold .sp-state>.badge{display:none}}
-/* A larger text on a small phone: the notice is as tall as five lines. */
-@media (max-width:20em){.sp{padding-bottom:7rem}}
+/* «Filters» is as wide as the list. A phone's bars come and go: the window takes the height left. */
+@media (max-width:760px){dialog.sp-dialog{height:calc(100vh - 48px);height:calc(100dvh - 48px);margin-block:var(--space-6) auto}.sp{padding-bottom:8rem}.sp-filters{flex:1 1 100%;min-width:0}.sp-addr a{display:block;padding:3px 0}tr.row-fold .sp-state>.badge{display:none}}
+/* A larger text on a small phone: the notice is as tall as six lines. */
+@media (max-width:20em){.sp{padding-bottom:10rem}}
 .sp:has(>:not([hidden]) form>.row.end){padding-bottom:0}
-@media (max-width:600px){.sp:has(.filter-panel.open){min-height:18rem}}
-.sp-count{margin:0 0 var(--space-2)}
+/* What the list holds: one line, two on a phone, as tall with nothing to say. */
+.sp-line{margin:0 0 var(--space-2);line-height:1.5;min-height:1.5em}
+.sp-line:focus{outline:none}
+.sp-line .link-btn{position:relative;min-height:0;padding:0}
+@media (pointer:coarse){.sp-line .link-btn::after{content:"";position:absolute;inset:-12px 0}}
+.sp-line>.hint-more{vertical-align:middle;margin:-2px 0 0 6px}
+@media (min-width:761px){.sp-line>span:not(:empty)+.sp-beside:not(:empty)::before{content:"· ";margin-inline-start:.35em}}
+@media (max-width:760px){.sp-line:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto}.sp-line>span{grid-column:1;min-height:1.5em}.sp-line>.hint-more{grid-area:1/2}}
+.sp-help{margin:0 0 var(--space-3)}
+.sp-help p{margin:0 0 var(--space-1);max-width:70ch}
 .sp-title{overflow-wrap:anywhere;font-weight:600}
+@media (min-width:761px){.sp-opens{cursor:pointer}.sp-opens:hover{text-decoration:underline;text-underline-offset:3px}}
+/* «Do not use» and «Use again» are as wide as each other: the columns stay where they are. */
+.sp td [data-use]{min-width:7rem}
 .sp-addr{overflow-wrap:anywhere}
 .sp-state{display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--space-2);margin-top:4px}
 .sp-back{margin-bottom:var(--space-3)}
@@ -1358,6 +1372,9 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sp-another input{flex:1 1 8rem;min-width:0}
 /* What is wrong with the folder, under the box and its button. */
 .sp-another .hint{order:1;flex-basis:100%}
+/* The way from an answer's details to the text of a document it used (views/conversations.js). */
+.passage-text{margin:var(--space-1) 0 var(--space-3)}
+.passage-text:focus{outline:none}
 /* A site looked at before it is added (views/siteCheck.js). */
 .sc-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-3)}
 .sc-ask .btn{flex:none}
@@ -1365,6 +1382,14 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sc-out>:last-child{margin-bottom:0}
 .sc-out ul{margin:var(--space-1) 0 0;padding-inline-start:20px}
 .sc-out .notice .btn{margin-top:var(--space-2)}
+/* How many pages would be read: the two sentences share one place, so a folder ticked moves nothing under it. */
+.sc-limit{display:grid}
+.sc-limit>*{grid-area:1/1;margin-block:0}
+.sc-limit>.sc-within{display:grid;align-content:center}
+.sc-limit>.sc-off{visibility:hidden}
+.dlg-body .sc-out .notice{margin-inline:0} /* As wide as the fields above it, on a phone too. */
+.sc-within:focus{outline:none}
+.sc-out>.sc-limit:not(:last-child){margin-bottom:var(--space-3)}
 .sc-folders>p{margin:0}
 .sc-list{display:grid;gap:var(--space-1);max-height:15rem;overflow-y:auto}
 /* Knowledge's sources in a narrow card on a tablet or a small laptop (phones have their own cards): the last update under
@@ -1533,8 +1558,17 @@ tbody tr td{transition:background-color .1s}
 /* Clear of a dialog's footer (its Save); on a page with a save bar, above the bar's place at the bottom of the window also
    while no bar is there, so it does not move when one comes or goes. A bar elsewhere: lib/saving.js keepOffBars. */
 body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
-/* The documents window has no footer, but where a document is typed: the notice stands at the foot of the screen, and the list's end scrolls clear of it. */
+/* The documents window has no footer, but where a document is typed: the notice stands at the foot of the screen, and the list's end scrolls clear of it.
+   On a wide screen it stands at the window's start, away from the rows' buttons at its end. */
 body:has(dialog[open] .sp):not(:has(dialog[open] .sp>:not([hidden]) form>.row.end)) .toast-host{bottom:calc(var(--space-6) + env(safe-area-inset-bottom))}
+@media (min-width:641px){body:has(dialog[open] .sp) .toast-host{inset-inline:calc((100vw - min(900px,100vw - 32px)) / 2 + var(--space-5)) auto;max-width:min(27rem,50vw)}}
+/* The question before documents are deleted: a long list scrolls, the buttons under it stay in sight. */
+.al-dialog>.dlg-body{display:flex;flex-direction:column}
+.al-dialog .confirm{display:flex;flex-direction:column;min-height:0}
+.al-dialog .al-details{display:contents}
+.al-dialog :is(.confirm,.al-details)>*{flex:none}
+.al-dialog .al-details>.al-list{flex:0 1 auto;min-height:4.5rem;overflow-y:auto;margin:0 0 var(--space-3);padding-block:2px}
+.al-dialog .confirm p{margin:0 0 var(--space-3)}
 body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-3))}
 @media (max-width:640px){
   .toast-host{inset:auto var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--space-3);width:auto;max-width:none}

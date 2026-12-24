@@ -542,7 +542,7 @@ function alertText(a, days) {
         title: p.outside ? tx("The knowledge source \"{0}\" has a new address, and documents outside it", p.source) : tx("The knowledge source \"{0}\" lists much less than before", p.source),
         meaning: listWords(list).lists(list),
         action: p.outside
-          ? tx("In Knowledge, confirm that they are removed only if the new address is right; otherwise correct it.")
+          ? tx("In Knowledge, delete them only if the new address is right; otherwise correct it.")
           : tx("Accept the shorter list only if the source really lists less now, for example after pages were taken down on purpose; otherwise there is nothing to do."),
         link: ["#/knowledge", tx("Knowledge")],
       };

@@ -108,32 +108,55 @@ export function siteCheck({ type, url, maxPages }) {
       ),
     );
     boxes = r.sections.map((section) => ({ section, box: h("input", { type: "checkbox", value: section.folder }) }));
-    /** More pages than the limit, once the folders ticked are taken off: said with the way out, beside the figures. */
-    const over = h("div");
+    /**
+     * How many pages would be read once the folders ticked are taken off: within the limit, or more, with the way out.
+     * Both stand in one place, as tall as the taller one, and one of them is shown: a tick moves nothing under it.
+     */
+    const within = h("div", { class: "notice sc-within", tabindex: "-1" });
+    const over = h("div", { class: "notice warn" });
+    const reads = h("div", { class: "sc-limit", hidden: true }, within);
     limit = () => {
       const left = Math.max(0, r.pages - ticked().reduce((sum, s) => sum + s.pages, 0));
       const max = Number(maxPages.value) || 0;
-      if (left <= max) return over.replaceChildren();
-      const wanted = Math.min(MOST, Math.ceil(left / 100) * 100);
-      over.replaceChildren(
-        h(
-          "div",
-          { class: "notice warn" },
-          h("div", { text: sentences(tx("More than the {0} pages this source may read (Max pages): the others would be missing from the answers.", fmtNumber(max)), boxes.length ? tx("Leave out the folders you do not need, or raise the limit.") : null) }),
-          wanted > max
-            ? h("button", {
-                class: "btn small",
-                type: "button",
-                text: tx("Read up to {0} pages", fmtNumber(wanted)),
-                onclick: () => {
-                  maxPages.value = String(wanted);
-                  over.replaceChildren(h("p", { class: "muted small", text: tx("This source will read up to {0} pages.", fmtNumber(wanted)) }));
-                  button.focus();
-                },
-              })
-            : null,
-        ),
-      );
+      const tooMany = left > max;
+      const figures = [fmtNumber(left), fmtNumber(max)];
+      // Never less tall than it was.
+      if (reads.offsetHeight) reads.style.minHeight = `${reads.offsetHeight}px`;
+      within.textContent = tooMany
+        ? ""
+        : r.more
+          ? tx("At least {0} pages will be read: the limit is {1} (Max pages).", ...figures)
+          : plural(left, tx("About 1 page will be read, within the limit of {0} (Max pages).", figures[1]), tx("About {0} pages will be read, within the limit of {1} (Max pages).", ...figures));
+      if (tooMany) {
+        const wanted = Math.min(MOST, Math.ceil(left / 100) * 100);
+        over.replaceChildren(
+          ...present(
+            h("div", {
+              text: boxes.length
+                ? tx("{0} pages are more than the {1} this source may read (Max pages): the others would be missing from the answers. Tick the folders the answers do not need, or raise the limit.", ...figures)
+                : tx("{0} pages are more than the {1} this source may read (Max pages): the others would be missing from the answers.", ...figures),
+            }),
+            wanted > max
+              ? h("button", {
+                  class: "btn small",
+                  type: "button",
+                  text: tx("Read up to {0} pages", fmtNumber(wanted)),
+                  onclick: () => {
+                    maxPages.value = String(wanted);
+                    limit();
+                    within.focus({ preventScroll: true });
+                  },
+                })
+              : null,
+          ),
+        );
+        if (!over.isConnected) reads.append(over);
+        reads.hidden = false;
+      }
+      // Few pages and nothing to choose: the number found says it all.
+      if (boxes.length) reads.hidden = false;
+      within.classList.toggle("sc-off", tooMany);
+      over.classList.toggle("sc-off", !tooMany);
     };
     for (const { box } of boxes) box.addEventListener("change", limit);
     limit();
@@ -147,13 +170,19 @@ export function siteCheck({ type, url, maxPages }) {
           single ? h("div", { class: "small", text: tx("The start page leads to no other page. If the site has a sitemap, choose “Sitemap or llms.txt” as the type and enter its address.") }) : null,
           without.length ? h("ul", { class: "small" }, without) : null,
         ),
-        over,
+        reads,
         boxes.length
           ? h(
               "fieldset",
               { class: "box sc-folders" },
               h("legend", { text: tx("Folders to leave out") }),
-              h("p", { class: "muted small", text: tx("Tick what the answers do not need, such as the news of years ago. You can change it later, under Documents.") }),
+              h("p", {
+                class: "muted small",
+                text: sentences(
+                  plural(boxes.length, tx("1 folder found."), tx("{0} folders found.", fmtNumber(boxes.length))),
+                  tx("Tick what the answers do not need. One that is not here, such as one year of the news ({0}), can be typed later under Documents.", tx("/news/2019/")),
+                ),
+              }),
               h("div", { class: "sc-list" }, boxes.map(({ section, box }) => check(box, h("span", {}, h("span", { class: "sp-folder", text: section.folder }), " ", h("span", { class: "muted small", text: plural(section.pages, tx("1 page"), tx("{0} pages", fmtNumber(section.pages))) }))))),
             )
           : null,

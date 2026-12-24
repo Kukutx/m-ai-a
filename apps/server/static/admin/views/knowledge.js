@@ -1,21 +1,25 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, srOnly } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, srOnly, whenShown } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
-import { clock, toast } from "../lib/saving.js";
+import { clock, dropToast, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { installation, questionLanguages } from "../lib/languages.js";
 import { answersDialog } from "./answers.js";
 import { sourcePagesDialog } from "./sourcePages.js";
-import { assistantPicker, assistantsToAsk, givenToast, giveSource, unusedSource } from "./sourceUse.js";
+import { assistantPicker, assistantsToAsk, givenToast, giveSource, unusedSource, usedBy } from "./sourceUse.js";
 import { siteCheck } from "./siteCheck.js";
-import { problemLines } from "./syncProblem.js";
+import { allowReader, problemLines } from "./syncProblem.js";
 import { outboundProblem } from "./webhooks.js";
+
+/** The source just added: its row is brought in sight, once. */
+let added = null;
 
 export async function knowledge(main) {
   const list = await api("GET", "/sources");
+  sayDeleted(list);
   // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
   // Cancel the advice «close this window and open it again» shows it. Deleted meanwhile, it says so and the list is
   // drawn again.
@@ -133,6 +137,9 @@ export async function knowledge(main) {
     tools.childElementCount ? tools : null,
   ));
   cardColumns(tools);
+  const newRow = added && main.querySelector(`.ks-list tr[data-id="${CSS.escape(added)}"]`);
+  added = null;
+  if (newRow) whenShown(newRow, () => newRow.scrollIntoView({ block: "center" }));
   if (list.some((s) => s.status === "queued" || s.status === "running")) {
     // Not while the search glossary has unsaved changes or is saving: the redraw would show the saved one instead.
     const again = () => (glossaryHeld() ? refreshLater(again, 3000) : route());
@@ -195,7 +202,7 @@ export function partialRead(code, type, params = {}, goneRemoved = false) {
         tx("The site asks automatic programs not to read the page its start page leads to (its robots.txt file): only the start page was read. The pages read before stay."),
         tx("The site asks automatic programs not to read the {0} pages its start page leads to (its robots.txt file): only the start page was read. The pages read before stay.", fmtNumber(params.count)),
       ),
-      todo: tx("Ask whoever runs the site to allow this assistant in that file."),
+      todo: allowReader(params.reader),
       url: params.url,
     };
   }
@@ -287,8 +294,7 @@ export function listWords(l) {
     // Its address was corrected: what is outside the new one goes only when somebody says so.
     if (l.outside) {
       const lists = (l) => plural(l.outside, tx("The address was changed and 1 document is outside it: nothing was removed."), tx("The address was changed and {0} documents are outside it: nothing was removed.", n(l.outside)));
-      const now = (l) => plural(l.outside, tx("The address was changed and 1 document is outside it. The next sync removes the documents of the pages it no longer finds."), tx("The address was changed and {0} documents are outside it. The next sync removes the documents of the pages it no longer finds.", n(l.outside)));
-      return { lists, none: lists, now, nowNone: now, why: () => tx("Confirm only if the new address is right. If it is wrong or covers too little, correct it with Edit: the documents stay."), exactly };
+      return { lists, none: lists };
     }
     // Always measured against the documents the source holds, and never empty: a site without pages is a failed sync.
     const lists = (l) => plural(l.items, tx("1 page was found on the site; the source holds {0} documents: nothing was removed.", n(l.lastComplete)), tx("{0} pages were found on the site; the source holds {1} documents: nothing was removed.", n(l.items), n(l.lastComplete)));
@@ -371,6 +377,9 @@ export function listWords(l) {
   };
 }
 
+/** The one name of deleting the documents outside a corrected address, on the row and in the question. */
+const deleteWords = (n) => plural(n, tx("Delete 1 document"), tx("Delete {0} documents", fmtNumber(n)));
+
 /**
  * Under a list the last sync refused (much shorter, or empty): what it listed and what it was measured against
  * (the items of the last complete sync, or the documents the source holds), since the status alone reads as up to
@@ -385,38 +394,78 @@ function shorterList(s) {
     "div",
     { class: "status-line" },
     h("div", { class: "small", text: said }),
-    canEdit() ? h("button", { class: "btn small status-line", type: "button", text: l.outside ? tx("Confirm the removal") : tx("Accept the shorter list"), onclick: () => acceptShorterList(s) }) : null,
+    canEdit() ? h("button", { class: "btn small status-line", type: "button", text: l.outside ? deleteWords(l.toRemove) : tx("Accept the shorter list"), onclick: () => acceptShorterList(s) }) : null,
   );
 }
 
 /** Ties each acceptance dialog to its headline (aria-describedby). */
 let acceptDialogs = 0;
 
+/** The deletions confirmed here whose sync was not seen to end, by source: how many documents went is said once it has. */
+const confirmed = new Map();
+/** Past it, nobody waits for the answer any more. */
+const SAY_WITHIN_MS = 15 * 60_000;
+function sayDeleted(list) {
+  for (const [id, at] of confirmed) {
+    const s = list.find((x) => x.id === id);
+    if (s?.status === "queued" || s?.status === "running") continue;
+    confirmed.delete(id);
+    if (!s || Date.now() - at > SAY_WITHIN_MS) continue;
+    const n = s.status === "succeeded" ? s.acceptedRemoved : 0;
+    if (n) toast(plural(n, tx("1 document deleted from “{0}”.", s.name), tx("{0} documents deleted from “{1}”.", fmtNumber(n), s.name)));
+    else toast(tx("No document was deleted from “{0}”: the source says why.", s.name), { tone: "warn" });
+  }
+}
+
 /**
  * Asks with the numbers the refused sync saw, then syncs once with that list accepted, by its id: that sync removes
  * exactly the documents counted here, or none (the server checks it). When another sync refused another list
  * meanwhile, or is under way, this acceptance is not sent: the dialog says so calmly and shows the list as it is now.
+ * After a corrected address the question is how many documents to delete, with both addresses (docs/console-texts.md, 9).
  * A sync under way may be someone else's accepted one, which removes these documents: it never says none were.
  */
 function acceptShorterList(s) {
   let shown = s.shorterList;
   let reload = false;
+  // What the save said of these documents is asked here.
+  dropToast();
   const id = `accept-list-${++acceptDialogs}`;
   const headline = h("p", { id });
-  const details = h("div");
+  const details = h("div", { class: "al-details" });
   const msg = h("div", { "aria-live": "polite" });
   const more = (n) => plural(n, tx("and 1 more"), tx("and {0} more", fmtNumber(n)));
-  const show = (l) => {
+  const show = ({ shorterList: l, url }) => {
     shown = l;
-    const w = listWords(l);
-    headline.textContent = l.items ? w.now(l) : w.nowNone(l);
-    act.textContent = l.outside ? tx("Remove and sync") : tx("Accept and sync");
-    details.replaceChildren(
-      h("p", { text: plural(l.toRemove, tx("1 document will be removed."), tx("{0} documents will be removed.", fmtNumber(l.toRemove))) }),
-      l.titles.length ? h("ul", { class: "small" }, l.titles.map((t) => h("li", { dir: "auto", text: t })), l.toRemove > l.titles.length ? h("li", { class: "muted", text: more(l.toRemove - l.titles.length) }) : null) : "",
-      h("p", { class: "small", text: w.why() }),
-      h("p", { class: "small muted", text: w.exactly() }),
-    );
+    // A long list scrolls by itself: the buttons stay in sight.
+    const titles = l.titles.length ? h("ul", { class: "small al-list", tabindex: "0", "aria-label": tx("Documents") }, l.titles.map((t) => h("li", { dir: "auto", text: t })), l.toRemove > l.titles.length ? h("li", { class: "muted", text: more(l.toRemove - l.titles.length) }) : null) : null;
+    if (l.outside) {
+      // The addresses keep their line breaks (address), so they are put in the sentence as elements.
+      const [before, between, after = ""] = tx("The address was changed from {0} to {1}", "\u0001", "\u0001").split("\u0001");
+      headline.replaceChildren(...(l.oldUrl ? [before, address(l.oldUrl), between, address(url), after] : [listWords(l).lists(l)]));
+      const inside = l.toRemove - l.outside;
+      details.replaceChildren(
+        ...present(
+          titles,
+          inside > 0 ? h("p", { class: "small", text: plural(inside, tx("1 of them is inside the new address too, but the last read did not find it."), tx("{0} of them are inside the new address too, but the last read did not find them.", fmtNumber(inside))) }) : null,
+          h("p", { class: "small", text: tx("If the new address is wrong, correct it with Edit: the documents stay.") }),
+        ),
+      );
+    } else {
+      const w = listWords(l);
+      headline.textContent = l.items ? w.now(l) : w.nowNone(l);
+      details.replaceChildren(
+        ...present(
+          h("p", { text: plural(l.toRemove, tx("1 document will be removed."), tx("{0} documents will be removed.", fmtNumber(l.toRemove))) }),
+          titles,
+          h("p", { class: "small", text: w.why() }),
+          h("p", { class: "small muted", text: w.exactly() }),
+        ),
+      );
+    }
+    act.textContent = l.outside ? deleteWords(l.toRemove) : tx("Accept and sync");
+    const title = l.outside ? plural(l.toRemove, tx("Delete 1 document?"), tx("Delete {0} documents?", fmtNumber(l.toRemove))) : tx("Please confirm");
+    dlg.querySelector(".top h2").textContent = title;
+    dlg.setAttribute("aria-label", title);
   };
   const accept = async () => {
     try {
@@ -431,7 +480,7 @@ function acceptShorterList(s) {
       const running = err.details?.reason === "already_running" || now.status === "queued" || now.status === "running";
       if (!running && now.shorterList) {
         // Another list now: shown instead, to read before accepting it.
-        show(now.shorterList);
+        show(now);
         msg.replaceChildren(notice(tx("The list changed meanwhile: your acceptance was not sent. Check the new one.")));
         cancel.focus();
         return;
@@ -453,17 +502,18 @@ function acceptShorterList(s) {
       return;
     }
     reload = true;
+    if (shown.outside) confirmed.set(s.id, Date.now());
     dlg.close();
   };
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
   const act = h("button", { class: "btn danger-solid", type: "button", onclick: safely(accept) });
   const buttons = h("div", { class: "row end" }, cancel, act);
   msg.id = `${id}-msg`;
-  show(shown);
   const dlg = modal(tx("Please confirm"), h("div", { class: "confirm" }, headline, details, msg, buttons));
+  show(s);
   // Screen readers read the headline with the dialog's name when focus lands on Cancel, which has it (Enter does not act).
   dlg.setAttribute("aria-describedby", id);
-  dlg.classList.add("narrow");
+  dlg.classList.add("narrow", "al-dialog");
   // The list behind shows what happened (a sync queued, or the list as it is now).
   dlg.addEventListener("close", () => reload && route());
   cancel.focus();
@@ -1043,8 +1093,12 @@ function sourceForm(done, assistants) {
             // Verified answers and files are what such a source is for: their dialog opens by itself, on an empty source.
             if (created.type === "answers") answersDialog(created);
             else if (created.type === "manual") uploadDialog(created);
-            else done();
+            else {
+              added = created.id;
+              done();
+            }
             if (!given) toast(tx("“{0}” was added, but an assistant could not be given it: choose the assistant beside the source.", created.name), { tone: "warn" });
+            else if (!pushed) toast(sentences(tx("“{0}” was added: its first read has started.", created.name), chosen.length ? usedBy(chosen) : null));
             else if (chosen.length) givenToast(created, chosen);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
@@ -1094,8 +1148,8 @@ function savedWords(saved, name) {
   const outside = saved.outside
     ? plural(
         saved.outside,
-        tx("1 document is outside the new address: it stays in use, and is removed only if you confirm it here after the read."),
-        tx("{0} documents are outside the new address: they stay in use, and are removed only if you confirm it here after the read.", fmtNumber(saved.outside)),
+        tx("1 document is outside the new address: it stays in use, and is deleted only if you confirm it here after the read."),
+        tx("{0} documents are outside the new address: they stay in use, and are deleted only if you confirm it here after the read.", fmtNumber(saved.outside)),
       )
     : null;
   if (saved.reread === "queued") return sentences(tx("Saved. The source is being read again."), outside);
