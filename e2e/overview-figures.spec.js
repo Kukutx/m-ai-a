@@ -76,7 +76,9 @@ for (const [width, height, text, columns] of [
             }
           }
           const parts = [...tile.children].map((el) => el.getBoundingClientRect());
-          parts.forEach((r, i) => { if (i && r.top < parts[i - 1].bottom - 0.5) out.push(`«${tile.children[i].textContent}» lies on what stands above it`); });
+          // Every pair, not neighbours only: on a phone the number stands at the side of its name and of its explanation.
+          const over = (a, b) => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+          parts.forEach((r, i) => parts.slice(0, i).forEach((q, j) => { if (over(q, r)) out.push(`«${tile.children[j].textContent}» and «${tile.children[i].textContent}» lie on each other`); }));
           if (tile.scrollWidth > tile.clientWidth) out.push(`«${tile.querySelector(".k").textContent}» is wider than its tile`);
         }
         return out;

@@ -68,6 +68,12 @@ export async function pressInRow(row, name, action) {
   await row.page().getByRole("menuitem", { name: action, exact: true }).click();
 }
 
+/** Presses one of a row's actions that are under its «⋯» on every screen, in the console's language of the moment. */
+export async function pressInMenu(row, action) {
+  await row.getByRole("button", { name: /^(More actions for|Altre azioni per) / }).click();
+  await row.page().getByRole("menuitem", { name: action, exact: true }).click();
+}
+
 /** Opens `d` and returns the dialog; `sources` from rowSources. */
 async function openDialog(page, d, sources) {
   await goTo(page, d.view);
