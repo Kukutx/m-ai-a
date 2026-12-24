@@ -1,8 +1,9 @@
 import { allowed } from "../lib/auth.js";
-import { LANG, plural, tx } from "../lib/i18n.js";
+import { LANG, numberText, plural, tx } from "../lib/i18n.js";
 import { announce, api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
+import { holderName, isMine, noteCard, notesOf, readsNotes } from "./inboxNotes.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
 import { besideTitle, filterField, filterPanel } from "../lib/filters.js";
@@ -54,7 +55,7 @@ export function waitState(c) {
     return [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(waitedSince(c)))), ends].filter(Boolean).join(" · ");
   }
   // Taken over (1.0.55): who handles it, before how long the person waited.
-  const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", c.assignee.name) : tx("handled by someone on the team")) : null;
+  const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", isMine(c) ? c.assignee.name : holderName(c)) : tx("handled by someone on the team")) : null;
   return [by, endedText(c), waitedText(c)].filter(Boolean).join(" · ");
 }
 /** The Inbox's view of an open request (waiting, or taken over and not ended); null for none or one that ended. */
@@ -131,6 +132,7 @@ export async function conversations(main) {
           "div",
           { class: "cv-title" },
           h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(x.c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
+          c.requestNumber ? [" ", h("span", { class: "cv-no small muted", text: numberText(c.requestNumber) })] : null,
           c.handoffRequestedAt ? [" ", h("span", { class: endedText(c) || c.mode !== "human" ? endedBadge(c) : "badge", text: requestText(c) })] : null,
         ),
         // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
@@ -407,7 +409,7 @@ async function transcript(c) {
   modal(c.title ? maskedText(c.title) : tx("Conversation"), body, { wide: true });
   try {
     // On a channel (1.0.52), what became of each text sent: a reply withdrawn or not delivered does not read as sent.
-    const [page, traces, chan] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null, loadMarkdown()]);
+    const [page, traces, chan, beside] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null, readsNotes() ? notesOf(c.id) : null, loadMarkdown()]);
     const stopped = !!chan?.thread?.optedOutAt;
     const wait = waitState(c);
     const message = (m, i) => {
@@ -443,6 +445,16 @@ async function transcript(c) {
       while (lines.length && before(lines[0][0])) out.push(eventLine(lines.shift(), "msg-event", { stopped }));
       return out;
     };
+    // What colleagues wrote to each other beside it, by time among the messages.
+    const notes = [...(beside ?? [])];
+    const notesBefore = (m) => {
+      const out = [];
+      while (notes.length && (m === null || notes[0].createdAt < m.createdAt)) {
+        const card = noteCard(c.id, notes.shift(), () => card.remove());
+        out.push(card);
+      }
+      return out;
+    };
     // Who asked and an open request for a person come first, also in a conversation without messages (a person asked
     // for at once).
     body.replaceChildren(
@@ -454,13 +466,14 @@ async function transcript(c) {
         ? h(
             "p",
             { class: "small muted cv-request" },
-            h("span", { text: `${tx("Request for a person")}: ${wait}` }),
+            h("span", { text: `${c.requestNumber ? `${numberText(c.requestNumber)} · ` : ""}${tx("Request for a person")}: ${wait}` }),
             // An open request is handled in the Inbox: one step there, on this request.
             inboxTab(c) ? h("a", { href: `#/inbox?${new URLSearchParams({ tab: inboxTab(c), c: c.id })}`, text: tx("Open in the Inbox") }) : null,
           )
         : "",
-      ...(page.items.length ? page.items.flatMap((m, i) => [...linesBefore(m), message(m, i)]) : [h("p", { class: "muted", text: tx("This conversation has no messages.") })]),
+      ...(page.items.length ? page.items.flatMap((m, i) => [...linesBefore(m), ...notesBefore(m), message(m, i)]) : [h("p", { class: "muted", text: tx("This conversation has no messages.") })]),
       ...linesBefore(null),
+      ...notesBefore(null),
     );
   } catch (err) {
     body.replaceChildren(notice(errorText(err), true));

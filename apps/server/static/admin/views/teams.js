@@ -10,6 +10,7 @@ import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice,
 import { check, field, narrow, row } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { DAY_KEYS, savedRanges, stateOf, weekBox, whenText, zoneSelect } from "./hours.js";
+import { colleagueOption, colleaguesOf, noteLost } from "./inboxNotes.js";
 
 /** The console's words for groups, by the organization's choice: offices or groups. */
 export function teamWords(label = me?.teams?.label) {
@@ -364,17 +365,42 @@ export async function teams(main) {
 }
 
 /**
- * «Transfer to…» in the Inbox: another group (or the general queue) and a note for the people who get it. A request a
- * person handles leaves them and waits in that group's queue; the visitor reads that it moved. `done` after it moved.
- * `move` runs the request to the server, sent by a button of the dialog, for a page that follows what changes it.
+ * «Transfer to…» in the Inbox: another group (or the general queue) or a colleague, and a note for who gets it. In
+ * a group's queue a request a person handles leaves them and waits; a colleague has it at once, so that it is always
+ * somebody's. The visitor reads that it moved. `done(person)` after it moved, `person`: to a colleague. `move` runs the
+ * request to the server, sent by a button of the dialog, for a page that follows what changes it. `until`: by when a reply
+ * still reaches the person, where the channel has a limit: whoever gets it must be there before.
  */
-export async function transferDialog(conv, done, move = (send) => send()) {
-  const list = await api("GET", "/teams");
+export async function transferDialog(conv, done, move = (send) => send(), until = null) {
+  const [list, people] = await Promise.all([api("GET", "/teams"), colleaguesOf(conv.id)]);
   const current = conv.team?.id ?? null;
-  const options = [...list.teams.map((t) => [t.id, t.name, t.status.open]), [null, tx("General queue"), true]].filter(([id]) => id !== current);
-  const radios = options.map(([id], i) => h("input", { type: "radio", name: "teamId", value: id ?? "", checked: i === 0 }));
+  const queues = [...list.teams.map((t) => ({ id: t.id, name: t.name, open: t.status.open })), { id: null, name: tx("General queue"), open: true }].filter((t) => t.id !== current);
+  const colleagues = people.filter((p) => p.id !== conv.assignee?.id);
+  const options = [...queues.map((t) => ({ ...t, body: { teamId: t.id } })), ...colleagues.map((p) => ({ ...p, person: true, body: { userId: p.id } }))];
+  // None chosen for one: a press too many would send it to the first.
+  const radios = options.map((o, i) => h("input", { type: "radio", name: "to", value: String(i), required: true }));
+  const picked = () => options[radios.findIndex((r) => r.checked)];
   const note = h("textarea", { name: "note", rows: 3, maxlength: 500, dir: "auto" });
   const msg = h("div");
+  /** What becomes of the request with the choice made; until then, what to do. */
+  const words = (to) =>
+    !to
+      ? tx("Choose who gets it.")
+      : !to.person
+        ? conv.mode === "human"
+          ? tx("The request leaves you and waits in that queue. The person who wrote is told it was passed on.")
+          : tx("The request moves to that queue and goes on waiting.")
+        : present(
+            tx("The request goes to {0} at once. The person who wrote sees their name.", to.name),
+            to.state === "away"
+              ? tx("They show as away now: until they open it, the list says that they have not.")
+              : to.state === "available"
+                ? null
+                : tx("They are not connected now: until they open it, the list says that they have not."),
+          ).join(" ");
+  // The place of the longest one from the start, so that a choice moves neither the note nor the buttons.
+  const longest = [null, ...options].map(words).reduce((a, b) => (b.length > a.length ? b : a));
+  const what = h("div", { class: "ib-outcome" });
   const form = h(
     "form",
     {
@@ -382,22 +408,22 @@ export async function transferDialog(conv, done, move = (send) => send()) {
       onsubmit: (e) =>
         busySubmit(e, async () => {
           msg.replaceChildren();
-          const picked = radios.find((r) => r.checked);
+          const to = picked();
+          if (!to) return;
           const body = {
-            teamId: picked?.value || null,
+            ...to.body,
+            fromTeamId: current,
             ...(note.value.trim() ? { note: note.value.trim() } : {}),
             // As the caller saw it: nobody (waiting) or the person handling it; an API key's request is not checked. And the
             // group it was in: a colleague's move meanwhile stands.
             ...(conv.mode !== "human" ? { ifHandledBy: null } : conv.assignee?.id ? { ifHandledBy: conv.assignee.id } : {}),
-            fromTeamId: current,
           };
           try {
             await move(() => api("POST", `/conversations/${encodeURIComponent(conv.id)}/transfer`, body), e.submitter);
             saved();
             dlg.close();
-            const name = options.find(([id]) => (id ?? "") === (picked?.value ?? ""))?.[1] ?? "";
-            announce(tx("Transferred to {0}.", name));
-            done();
+            announce(tx("Transferred to {0}.", to.name));
+            done(!!to.person);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
             // Moved or taken by a colleague meanwhile: the list behind shows it as it is now.
@@ -405,25 +431,63 @@ export async function transferDialog(conv, done, move = (send) => send()) {
           }
         }),
     },
-    h(
-      "fieldset",
-      { class: "box" },
-      h("legend", { text: tx("Pass it to") }),
-      options.map(([, name, isOpen], i) => h("label", { class: "check" }, radios[i], h("span", {}, h("span", { dir: "auto", text: name }), isOpen ? null : h("span", { class: "muted small", text: ` · ${tx("Not available now")}` })))),
-    ),
+    options.length
+      ? h(
+          "fieldset",
+          { class: "box", "data-unsaved": "ignore" },
+          h("legend", { text: tx("Pass it to") }),
+          queues.map((t, i) => h("label", { class: "check" }, radios[i], h("span", {}, h("span", { dir: "auto", text: t.name }), t.open ? null : h("span", { class: "muted small", text: ` · ${tx("Not available now")}` })))),
+          // Named only beside groups: alone they need no heading.
+          colleagues.length ? h("div", { class: "ib-people", role: "group", "aria-label": tx("Colleagues") }, queues.length ? h("p", { class: "small muted ib-people-of", text: tx("Colleagues") }) : null, colleagues.map((p, i) => colleagueOption(radios[queues.length + i], p))) : null,
+        )
+      : notice(tx("Nobody else can answer requests of this channel.")),
     field(tx("Note (optional)"), note, tx("For the people who get it, e.g. what was already checked. People who write do not see it.")),
-    conv.mode === "human" ? notice(tx("The request leaves you and waits in that queue. The person who wrote is told it was passed on.")) : null,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Transfer") }), { msg }),
+    options.length ? what : null,
+    until ? h("p", { class: "hint", text: until }) : null,
+    formActions(h("button", { class: "btn primary", type: "submit", disabled: !options.length, text: tx("Transfer") }), { msg, saves: false }),
   );
-  const saved = guardUnsaved(form);
+  const say = () => what.replaceChildren(h("div", { class: "notice", "aria-hidden": "true", text: longest }), notice(words(picked())));
+  form.addEventListener("change", say);
+  say();
+  const saved = guardUnsaved(form, noteLost());
   const dlg = modal(tx("Transfer the request"), form);
 }
 
 /** What happened to a request's group, read once for both places that show it (the header and the details beside it). */
 export const teamEventsOf = (id) => api("GET", `/conversations/${encodeURIComponent(id)}/teams`).catch(() => []);
 
+/** A request passed on, to a group or to a colleague. */
+const handed = (e) => e.kind === "transferred" || e.kind === "passed";
+
+/** What happened to a request, in a line. */
+function eventLine(e) {
+  const to = e.team?.name ?? tx("the general queue");
+  if (e.kind === "passed") return tx("{0} passed it to {1}", e.actor?.name ?? "—", e.to?.name ?? "—");
+  if (e.kind === "returned") return tx("{0} can no longer answer: it is waiting again", e.to?.name || "—");
+  if (e.kind === "proposed") return tx("The assistant suggested {0}", to);
+  if (e.kind === "assigned") return e.note ? tx("It went to {0} by itself, for the topic “{1}”", to, e.note) : tx("It went to {0} by itself", to);
+  if (e.kind === "chosen" && e.from) return tx("The person who wrote moved it from {0} to {1}", e.from.name, to);
+  if (e.kind === "chosen") return e.team ? tx("The person who wrote chose {0}", to) : tx("The person who wrote chose the general queue");
+  return e.from ? tx("{0} moved it from {1} to {2}", e.actor?.name ?? "—", e.from.name, to) : tx("{0} moved it to {1}", e.actor?.name ?? "—", to);
+}
+
+/** The notes a request was passed on with, for its thread: when each was written, and its card (inboxNotes.js noteCard's look). */
+export const passedNotes = (events) =>
+  (events ?? [])
+    .filter((e) => handed(e) && e.note)
+    .map((e) => ({
+      createdAt: e.at,
+      card: (when) =>
+        h(
+          "div",
+          { class: "ib-internal ib-passed", role: "note", "aria-label": eventLine(e), "data-at": e.at },
+          h("div", { class: "ib-msg-who" }, h("b", { dir: "auto", text: eventLine(e) }), h("time", { datetime: e.at, title: fmtDate(e.at), text: when })),
+          h("div", { class: "ib-internal-text", dir: "auto", text: e.note }),
+        ),
+    }));
+
 /**
- * A request's group and what happened to it (proposed, chosen, gone there by itself, moved with a note), once `events` (teamEventsOf) is read:
+ * A request's group and what happened to it (proposed, chosen, gone there by itself, moved or passed to a colleague with a note), once `events` (teamEventsOf) is read:
  * the latest note for the people who get it, then the history, folded. `team`: also a line naming its group (the header
  * on a narrower screen, which has no details column).
  */
@@ -433,23 +497,15 @@ export function teamHistory(events, team) {
   if (team !== undefined) box.append(h("div", { class: "ib-team-line" }, h("span", { class: "muted", text: `${W.one}: ` }), h("span", { dir: "auto", text: team?.name ?? W.none })));
   events.then((list) => {
     if (!list.length) return;
-    const line = (e) => {
-      const to = e.team?.name ?? tx("the general queue");
-      if (e.kind === "proposed") return tx("The assistant suggested {0}", to);
-      if (e.kind === "assigned") return e.note ? tx("It went to {0} by itself, for the topic “{1}”", to, e.note) : tx("It went to {0} by itself", to);
-      if (e.kind === "chosen" && e.from) return tx("The person who wrote moved it from {0} to {1}", e.from.name, to);
-      if (e.kind === "chosen") return e.team ? tx("The person who wrote chose {0}", to) : tx("The person who wrote chose the general queue");
-      return e.from ? tx("{0} moved it from {1} to {2}", e.actor?.name ?? "—", e.from.name, to) : tx("{0} moved it to {1}", e.actor?.name ?? "—", to);
-    };
-    const last = [...list].reverse().find((e) => e.kind === "transferred");
+    const last = [...list].reverse().find(handed);
     box.append(
       ...present(
         last?.note ? h("div", { class: "ib-team-note", role: "note" }, h("b", { text: tx("Note from {0}:", last.actor?.name ?? "—") }), " ", h("span", { dir: "auto", text: last.note })) : null,
         h(
           "details",
           { class: "ib-team-events" },
-          h("summary", { text: W.history }),
-          h("ol", {}, list.map((e) => h("li", {}, h("span", { dir: "auto", text: line(e) }), e.kind === "transferred" && e.note && e !== last ? h("q", { dir: "auto", text: e.note }) : null, h("span", { class: "muted", text: ` · ${fmtDate(e.at)}` })))),
+          h("summary", { text: me?.teams?.count ? W.history : tx("What happened to it") }),
+          h("ol", {}, list.map((e) => h("li", {}, h("span", { dir: "auto", text: eventLine(e) }), handed(e) && e.note && e !== last ? h("q", { dir: "auto", text: e.note }) : null, h("span", { class: "muted", text: ` · ${fmtDate(e.at)}` })))),
         ),
       ),
     );
