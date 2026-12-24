@@ -282,6 +282,34 @@ test("a document is left out, found among those not used, and used again", async
   });
 });
 
+test("two documents of a source that are the same page change together, and the notice says so", async ({ page, request }) => {
+  await withSite(
+    request,
+    async (source, now) => {
+      for (const [externalId, title, path] of [["home", "Home", "/"], ["a", "Opening hours", "/hours"], ["b", "Opening hours", "/hours/"], ["c", "Closing days", "/hours/"]]) {
+        const res = await request.put(`/v1/admin/sources/${source.id}/documents`, { headers: headers(), data: { externalId, title, url: at(path), content: `${title}. ${words}` } });
+        expect(res.ok(), await res.text()).toBe(true);
+      }
+      await signIn(page);
+      const dialog = await openDocuments(page, source);
+      const same = dialog.locator("tbody tr", { hasText: "Opening hours" });
+      const marked = dialog.getByText("not used", { exact: true }).filter({ visible: true });
+      await expect(same).toHaveCount(2);
+      await same.first().getByRole("button", { name: /^Do not use/ }).click();
+      await expect(dialog.locator(".toast-text")).toHaveText("The answers no longer use “Opening hours”. Another document of this source has the same address: changed too.");
+      await expect(marked).toHaveCount(2);
+      await expect(same.getByRole("button", { name: /^Use again/ })).toHaveCount(2);
+      await expect(dialog.getByText("4 documents · 2 not used", { exact: true })).toBeVisible();
+      expect(await now()).toMatchObject({ leftOutPages: 2 });
+      await dialog.getByRole("button", { name: "Undo" }).click();
+      await expect(marked).toHaveCount(0);
+      await expect(dialog.getByText("4 documents", { exact: true })).toBeVisible();
+      expect(await now()).toMatchObject({ leftOutPages: 0 });
+    },
+    { type: "manual" },
+  );
+});
+
 test("the documents say how often answers cite them, and which ones are never cited", async ({ page, request }) => {
   await withSite(request, async (source) => {
     const said = `e2e${Date.now().toString(36)}`;
