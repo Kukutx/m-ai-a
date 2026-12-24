@@ -120,6 +120,25 @@ for (const width of [360, 390]) {
   });
 }
 
+test("the actions beside an answer have a finger's 44 px in Chinese too, whose words are short", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await signIn(page, { lang: "zh" });
+  const question = `Where is the office? ${Date.now()}`;
+  await conversation(page, question);
+  await goTo(page, "conversations");
+  await page.getByRole("button", { name: question }).first().click();
+  const acts = page.getByRole("dialog").locator(".msg-acts .btn");
+  await expect(acts).toHaveText(["详情", "改正这个回答"]);
+  const areas = await acts.evaluateAll((all) =>
+    all.map((el) => {
+      const [r, s] = [el.getBoundingClientRect(), getComputedStyle(el, "::after")];
+      return { left: r.left + parseFloat(s.left), right: r.right - parseFloat(s.right), height: r.height - parseFloat(s.top) - parseFloat(s.bottom) };
+    }),
+  );
+  for (const a of areas) expect(Math.min(a.right - a.left, a.height)).toBeGreaterThanOrEqual(43.9);
+  expect(areas[0].right).toBeLessThanOrEqual(areas[1].left + 0.5);
+});
+
 test("an assistant's save is said without a word or a number alone on its last line", async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await larger(page);

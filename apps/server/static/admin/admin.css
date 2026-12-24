@@ -376,7 +376,7 @@ table.model-types td .badge{white-space:normal;max-width:100%;overflow-wrap:anyw
    answer begins; side by side or one under the other, each area ends where the next begins. */
 @media (pointer:coarse){
   .msg-acts{gap:20px 14px}
-  .msg .who .btn{position:relative;min-height:24px;margin-inline-start:0;padding:0}
+  .msg .who .btn{position:relative;min-width:30px;min-height:24px;margin-inline-start:0;padding:0;justify-content:flex-start}
   .msg .who .btn::after{content:"";position:absolute;inset:-16px -7px -4px}
 }
 /* A code without spaces (a visitor's, a tool's) goes on to the next line at the window's edge. */
