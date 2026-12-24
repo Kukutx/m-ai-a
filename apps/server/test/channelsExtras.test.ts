@@ -2382,6 +2382,9 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
 
     it("says that nothing was deleted with the line of a STOP, when the line about it could not go before", async () => {
       const w = await channelWidget("Line not gone desk", { dataCommands: true });
+      // The photo is read together with the Yes. While it waited for words, the end of that wait sent what had been kept,
+      // when it came before the STOP.
+      const { timing } = s.channels!;
       for (const [address, failure] of [
         ["+391329", { ok: false, retry: true, retryAfterMs: 600_000, error: "HTTP 503" }],
         ["+391378", { ok: false, retry: false, windowClosed: true, error: "outside the window" }],
@@ -2389,9 +2392,15 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
         const { t, yes } = await askToErase(w, address);
         await s.channels!.idle();
         simulatorLog.failNext(w.id, failure);
-        await play(w, [press(address, yes, ago(2)), msg(address, null, { kind: "image", ...ago(1) })]);
-        await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t.id} AND source LIKE 'kept:%' AND error = ${failure.error}`).length === 1, 10_000, "the line not gone");
-        await s.channels!.idle();
+        s.channels!.timing = { ...timing, quietMs: 0 };
+        try {
+          await play(w, [press(address, yes, ago(2)), msg(address, null, { kind: "image", ...ago(1) })]);
+          await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t.id} AND source LIKE 'kept:%' AND error = ${failure.error}`).length === 1, 10_000, "the line not gone");
+          await s.channels!.idle();
+        } finally {
+          s.channels!.timing = timing;
+        }
+        expect(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${t.id} AND state = 'waiting'`, address).toHaveLength(0);
         expect(sentTo(w, address), address).toHaveLength(2);
         await play(w, [msg(address, "STOP")]);
         expect(await lines(w, address, 1), address).toEqual([`${T.more.eraseKept}\n\n${T.stopped}`]);
