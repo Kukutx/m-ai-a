@@ -43,8 +43,8 @@ export const BUDGET_CHECK_MS = 30_000;
 
 /**
  * The acknowledgement as the public config sends it: the address per language travels in `texts[L].privacyUrl`; the
- * version of each language shown another notice than the main one in `versions` (1.0.50), and until 1.1 the languages
- * for which 1.0.49's version still counts in `earlier`.
+ * version of each language shown another notice than the main one in `versions` (1.0.50), and the languages for which
+ * 1.0.49's version still counts in `earlier` (to be removed in 1.1.0).
  */
 const publicAck = (a: ReturnType<typeof privacyAckOf>): PublicWidgetConfig["privacyAck"] =>
   a && {

@@ -37,7 +37,7 @@ interface Notice {
   text: string;
   url: string;
   reaskDays: number | null;
-  /** Until 1.1: 1.0.49's version, where it still counts for this visitor (the config's `earlier`). */
+  /** To be removed in 1.1.0: 1.0.49's version, where it still counts for this visitor (the config's `earlier`). */
   earlier?: string | null;
 }
 
@@ -80,9 +80,9 @@ export function configNotice(env: Env, asked: string): (Notice & { asked: boolea
 }
 
 /**
- * The browser keeps an acknowledgement of this notice ("version,time"), recently enough. Until 1.1 one of 1.0.49's
- * version counts where the config says it still holds for this visitor (they are shown the same notice): `renew` is
- * then called with "version,time" of the current version and the same time, to keep it as that from then on.
+ * The browser keeps an acknowledgement of this notice ("version,time"), recently enough. One of 1.0.49's version counts
+ * where the config says it still holds for this visitor (they are shown the same notice; to be removed in 1.1.0): `renew`
+ * is then called with "version,time" of the current version and the same time, to keep it as that from then on.
  */
 export function keptNotice(kept: string | null, n: Pick<Notice, "version" | "reaskDays" | "earlier">, renew?: (v: string) => void): boolean {
   if (keptAck(kept, n.version, n.reaskDays)) return true;

@@ -20,8 +20,9 @@ export interface PrivacyAck {
   /** The version of each other language whose visitors are shown another notice than the main one (1.0.50). */
   versions: Record<string, string>;
   /**
-   * Until 1.1: the one version 1.0.49 gave these settings (from every text of every language), and the languages whose
-   * visitors are still shown the notice it covered, so an acknowledgement given then still counts for them (ackAccepts).
+   * To be removed in 1.1.0: the one version 1.0.49 gave these settings (from every text of every language), and the
+   * languages whose visitors are still shown the notice it covered, so an acknowledgement given then still counts for
+   * them (ackAccepts).
    */
   earlier: { version: string; languages: string[] } | null;
   url: string;
@@ -39,7 +40,7 @@ export interface PrivacyAck {
 
 /**
  * The built-in texts of 1.0.49, as it shipped them, and the languages its chat had: only to recognise an acknowledgement
- * given before 1.0.50 (see PrivacyAck.earlier). Remove with it in 1.1.
+ * given before 1.0.50 (see PrivacyAck.earlier). To be removed in 1.1.0 with it.
  */
 const BUILT_IN_1049: Readonly<Record<string, string>> = {
   it: "Ho letto l'[informativa privacy]",
@@ -134,9 +135,9 @@ function earlierShown(ack: PrivacyAck, locale: string | null | undefined): boole
 }
 
 /**
- * A version the visitor may hold: the one of what they are shown, or (until 1.1) the one 1.0.49 gave the same
- * settings, where 1.0.49 showed them the same notice (an acknowledgement given then, kept by the browser or on a
- * conversation).
+ * A version the visitor may hold: the one of what they are shown, or the one 1.0.49 gave the same settings, where 1.0.49
+ * showed them the same notice (an acknowledgement given then, kept by the browser or on a conversation; to be removed in
+ * 1.1.0).
  */
 export function ackAccepts(ack: PrivacyAck, locale: string | null | undefined, version: string | null | undefined): boolean {
   if (!version) return false;
