@@ -451,6 +451,16 @@ describe.skipIf(!DB)("a call whose arguments cannot be checked in time (postgres
     expect(logged.filter((l) => l.msg.includes("not checked in time"))).toEqual([expect.objectContaining({ level: 40, tool: name })]);
   });
 
+  it("a schema that leads back to itself: the call is refused, and the answer is written", async () => {
+    reached.length = 0;
+    const either = (to: string) => ({ anyOf: [{ $ref: `#/$defs/${to}` }, { type: "number" }] });
+    const parameters = { type: "object", properties: { code: { $ref: "#/$defs/a" } }, $defs: { a: either("b"), b: either("a") } };
+    const { runId, text } = await ask("call open_case with aaa", [{ ...pageTool, parameters }]);
+    expect(text).toMatch(/^Result: Invalid arguments: /);
+    expect(text).toContain("cannot be checked against the tool's parameters");
+    expect(await sql`SELECT 1 FROM run_inputs WHERE run_id = ${runId}`, "the page was asked").toHaveLength(0);
+  });
+
   it("fifteen calls of page tools in one step: refused within their time, one warning, and the action after them is called", async () => {
     reached.length = 0;
     logged.length = 0;
