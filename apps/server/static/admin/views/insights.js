@@ -256,7 +256,7 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
     h("h2", { text: tx("Knowledge gaps") }),
     helpLine(
       tx("Questions your knowledge does not answer: write or fix these documents."),
-      tx("Nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these documents improves answers the most. A question with a verified answer saved since moves to Answered; asked again without an answer, it comes back."),
+      tx("Nothing was found, nothing could be cited, or the answer itself says that the sources do not have it. Write or fix these documents: it is what improves answers the most. A question with a verified answer saved since moves to Answered; asked again without an answer, it comes back."),
     ),
     empty,
     allDone,

@@ -69,6 +69,21 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
   ],
 };
 
+/**
+ * Earlier wordings of `extractiveNothing` (1.0.55–1.0.58; not those that some languages had before): a conversation
+ * begun before an upgrade holds them, and its next question is read with them (runs/assist.ts).
+ */
+export const EARLIER_NOTHING: readonly string[] = [
+  "I couldn't find anything about that in the documentation I have access to. Try rephrasing your question, or contact the support team.",
+  "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Eine andere Formulierung der Frage oder das Support-Team kann weiterhelfen.",
+  "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Il est possible de reformuler la question ou de contacter l'équipe d'assistance.",
+  "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Puede servir reformular la pregunta o contactar con el equipo de soporte.",
+  "Não encontrei nada sobre isso na documentação que posso consultar. Pode ajudar reformular a pergunta ou entrar em contato com a equipe de atendimento.",
+  "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、運営元に直接お問い合わせください。",
+  "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。",
+  "在我能查阅的文档中没有找到相关内容。请换一种方式提问，或联系客服团队。",
+];
+
 const { groups: TEMPLATE_TEXTS, defaults: TEMPLATE_DEFAULTS } = templateTexts();
 
 /**

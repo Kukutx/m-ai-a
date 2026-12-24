@@ -11,7 +11,7 @@ import { ADAPTERS, adapterInfo } from "../src/channels/adapters/index.js";
 import { simulator } from "../src/channels/adapters/simulator.js";
 import { htmlToPlain, telegram, TELEGRAM_SECRET_HEADER } from "../src/channels/adapters/telegram.js";
 import { whatsapp } from "../src/channels/adapters/whatsapp.js";
-import { isStopWord, optionByWords } from "../src/channels/core.js";
+import { isExportWord, isStopWord, optionByWords } from "../src/channels/core.js";
 import { messages } from "../src/i18n/messages.js";
 import { composeForChannel, plainForMarkup, sourceLines, toChannelText } from "../src/channels/text.js";
 
@@ -133,6 +133,15 @@ describe("channel text", () => {
   it("reads a whole message asking for nothing more as a stop, in any language, and nothing else", () => {
     for (const w of ["STOP", "stop.", " Stop! ", "退订", "Stopp"]) expect(isStopWord(w), w).toBe(true);
     for (const w of ["stop the noise", "please stop", "", null, "bus stop times?"]) expect(isStopWord(w), String(w)).toBe(false);
+  });
+
+  it("a long message is compared with the words of a request quickly", () => {
+    const t = process.cpuUsage();
+    expect(isStopWord(`stop${" ".repeat(80_000)}x`)).toBe(false);
+    expect(isStopWord(`stop${".".repeat(80_000)}`)).toBe(true);
+    expect(isExportWord(`stop${" ".repeat(80_000)}x`)).toBe(false);
+    const used = process.cpuUsage(t);
+    expect((used.user + used.system) / 1000).toBeLessThan(500);
   });
 
   it("picks the option whose words a person types, in the label's earlier wording too (1.0.55)", () => {

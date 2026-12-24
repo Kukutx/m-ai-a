@@ -1848,7 +1848,7 @@
 "By model": "按模型",
 "Daily token budget by widget": "各聊天组件的每日 token 上限",
 "The count starts again every day at {0}.": "每天 {0} 重新计数。",
-"Support team": "人工客服",
+"Operator": "人工客服",
 "\"{0}\" allows {1}, which lets no site in": "“{0}”允许 {1}，但它不会放行任何网站",
 "A * on a shared ending such as .co.uk or .github.io would cover anyone's site, so it is ignored.": "在 .co.uk 或 .github.io 这类公共后缀上使用 * 会涵盖任何人的网站，因此该条目被忽略。",
 "A model outside your network can answer for Private only when it is approved for confidential data.": "你网络之外的模型只有获准处理机密数据后，才能为“私有”类型回答。",
@@ -3558,7 +3558,7 @@
 "Assistant “{0}” created.": "助手“{0}”已创建。",
 "Every gap of this period has an answer.": "本期间的所有知识缺口都已有答案。",
 "Answered ({0})": "已解决（{0}）",
-"Nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these documents improves answers the most. A question with a verified answer saved since moves to Answered; asked again without an answer, it comes back.": "没有找到相关内容，或者助手再次搜索后仍无可引用的内容。撰写或修改这些文档最能提升回答质量。之后保存了核定答案的问题会移到“已解决”；如果再次被问到却仍无答案，会回到这里。",
+"Nothing was found, nothing could be cited, or the answer itself says that the sources do not have it. Write or fix these documents: it is what improves answers the most. A question with a verified answer saved since moves to Answered; asked again without an answer, it comes back.": "没有找到内容、没有可引用的内容，或者回答本身说明来源中没有。请撰写或修改这些文档，这最能提升回答质量。之后保存了核定答案的问题会移到“已解决”；如果再次被问到却仍无答案，会回到这里。",
 "Source “{0}” saved at {1}.": "来源“{0}”已于 {1} 保存。",
 "Model connected": "模型已连接",
 "Single sign-on removed.": "单点登录已移除。",
@@ -3902,5 +3902,6 @@
 "Not answered: it refused.": "未作答：助手拒绝了。",
 "Not answered: it handed over to a person.": "未作答：已转交给人工。",
 "Not answered: no answer.": "未作答：没有回答。",
+"Not answered: it cites a page, but says that the sources do not have what was asked, a question without an answer as Insights count one.": "未作答：引用了页面，但说明来源中没有所问内容，按「洞察」的算法属于未回答的问题。",
 "Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "未作答：没有找到内容，或没有引用任何来源，按「洞察」的算法属于未回答的问题。"
 }

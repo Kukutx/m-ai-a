@@ -66,6 +66,22 @@ The console keeps event streams open (the Inbox and the request open); over
 HTTP/1.1 a browser opens only six connections to one server, and with several
 console tabs open its other requests wait.
 
+### Idle connections
+
+A proxy keeps connections to the server open and reuses them. The proxy must be
+the one that closes an idle connection: when it sends a request on one the
+server is just closing, it answers 502, and it does not send a request that
+changes something again. The server keeps an idle connection open for
+`KEEP_ALIVE_TIMEOUT_MS` (130 seconds, 1.0.59; 5 seconds before), longer than
+the defaults of Caddy (2 minutes) and ingress-nginx (60 seconds): nothing to
+set with the installation files of this repository. Raise it for a proxy that
+waits longer: Google Cloud's application load balancers keep connections for
+10 minutes and [ask for 620 seconds](https://docs.cloud.google.com/load-balancing/docs/https/request-distribution)
+(`620000`). It counts between requests only: an answer still streaming is not
+idle. Each idle connection holds a socket and a file descriptor for that long:
+behind a proxy the proxy keeps their number down, on a server that browsers
+reach directly nothing does; a lower value (`5000`) suits it.
+
 ### Images of the sign-in page
 
 The sign-in page's logos, picture and background (*Settings → Sign-in page*,
@@ -240,7 +256,8 @@ On SIGTERM (a rolling update, `docker compose stop`, a node drain) an instance:
 
 1. stops taking questions at once: `/readyz` answers 503 and a new question
    gets 503 `model_unavailable` with `Retry-After`, so the load balancer and
-   the widget move to another instance;
+   the widget move to another instance. Idle connections are closed, the others
+   with the answer they carry;
 2. lets the answers in progress finish for up to `SHUTDOWN_GRACE_MS`
    (default 25 seconds);
 3. stops the rest: they end with `run.failed` and the code `executor_lost`

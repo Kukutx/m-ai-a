@@ -81,7 +81,7 @@ export default {
   handoffClosed: "お問い合わせは終了しました。引き続きアシスタントにご質問いただけます。",
   messagePerson: "メッセージを入力…",
   memoryUpdated: "記憶を更新しました",
-  stepSearch: "ナレッジベースを検索中",
+  stepSearch: "サイトの情報を検索中",
   stepHandoff: "担当者に連絡中",
   stepPlaybook: "手順を確認中",
   stepPage: "ページを確認中",
