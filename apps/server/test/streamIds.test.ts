@@ -2,8 +2,7 @@
  * What the conversation event streams send as ids (1.0.55, lib/streamIds.ts): the visitor's stream, a request's stream
  * in the console and the inbox's stream send positions and event ids of the organization, never the installation's
  * event numbers; they resume from a position they wrote (also before SECRET_KEY changed), refuse one of another
- * organization, and the visitor's stream still resumes from the number a widget before 1.0.55 kept, but only as one of
- * the conversation's own events an earlier version could have given (migration 102 records up to which).
+ * organization, and take no event number of a version before 1.0.55.
  */
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -260,40 +259,25 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
     expect(eventIds(await frames(after, (f) => f.filter((x) => x.event).length >= 2, 5000))).toEqual([ids.event(here.tenant, first), ids.event(here.tenant, second)]);
   });
 
-  it("goes on from the number a widget before 1.0.55 kept, only as one of the conversation's own events an earlier version could have given", async () => {
+  it("takes no event number, not even one of the conversation's own events: new events only; 0 is its start", async () => {
     const c = await visitor(here);
-    const elsewhere = await visitor(there);
-    const sibling = await visitor(here);
-    // One of another conversation first: the number just below this conversation's first is never 0 (a widget's start),
-    // also when this test runs alone.
-    await event(sibling.id);
     const first = await event(c.id);
-    const theirs = await event(elsewhere.id);
-    const neighbour = await event(sibling.id);
     const second = await event(c.id);
-    // This version first started here, over half an hour ago: the numbers so far are the only ones an older server
-    // could have given.
-    await sql`INSERT INTO instance_settings (key, value) VALUES ('stream-numbers-until', jsonb_build_object('id', ${second}::bigint, 'at', now() - interval '1 hour'))
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
-    const third = await event(c.id);
-    const fourth = await event(c.id);
     const E = (n: number) => ids.event(here.tenant, n);
-    const visitorFrom = async (from: string, ms: number, events = 1) =>
-      eventIds(await frames(await req("GET", `/v1/conversations/${c.id}/events`, { token: c.token, headers: { "last-event-id": from } }), (f) => f.filter((x) => x.event).length >= events, ms));
-    expect(await visitorFrom(String(first), 5000, 3)).toEqual([E(second), E(third), E(fourth)]);
-    expect(await visitorFrom(String(second), 5000, 2)).toEqual([E(third), E(fourth)]);
-    // Its start, as a widget kept it for a conversation without events.
-    expect(await visitorFrom("0", 5000, 4)).toEqual([E(first), E(second), E(third), E(fourth)]);
-    // Any other number is no position, new events only: another organization's event, one of another conversation of
-    // the same organization, none, and the conversation's own written after the upgrade (no older server gave it).
-    for (const n of [theirs, neighbour, first - 1, first + 1, third, fourth + 1000]) expect(await visitorFrom(String(n), 1200), String(n)).toEqual([]);
-    // A process of the earlier version may still serve the conversation for a while after this version first ran (a
-    // rolling update): what it numbered within half an hour of that is taken too, again only the conversation's own.
-    // Here this version first ran 10 minutes before the third and fourth events were written.
-    await sql`UPDATE instance_settings SET value = jsonb_set(value, '{at}', to_jsonb(now() - interval '10 minutes')) WHERE key = 'stream-numbers-until'`;
-    expect(await visitorFrom(String(third), 5000)).toEqual([E(fourth)]);
-    for (const n of [theirs, neighbour, fourth + 1000]) expect(await visitorFrom(String(n), 1200), String(n)).toEqual([]);
-    // The console's streams came with 1.0.55: no number at all.
+    const visitorFrom = async (from: { header?: string; after?: string }, ms: number, events = 1) =>
+      eventIds(
+        await frames(
+          await req("GET", `/v1/conversations/${c.id}/events${from.after === undefined ? "" : `?after=${from.after}`}`, { token: c.token, headers: from.header === undefined ? {} : { "last-event-id": from.header } }),
+          (f) => f.filter((x) => x.event).length >= events,
+          ms,
+        ),
+      );
+    // As a widget sends it for a conversation it has just begun.
+    expect(await visitorFrom({ header: "0" }, 5000, 2)).toEqual([E(first), E(second)]);
+    expect(await visitorFrom({ after: "0" }, 5000, 2)).toEqual([E(first), E(second)]);
+    for (const n of [first, first - 1, second, second + 1000]) expect(await visitorFrom({ header: String(n) }, 1200), String(n)).toEqual([]);
+    expect(await visitorFrom({ after: String(first) }, 1200)).toEqual([]);
+    // The console's streams take none either.
     const got = await sent(
       {
         request: req("GET", `/v1/admin/conversations/${c.id}/events`, { token: here.key, headers: { "last-event-id": String(first) } }),
@@ -363,6 +347,7 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
     expect(first).toBeLessThan(second);
   });
 
+  // Read by 1.0.55 to 1.0.58 only, whose servers may still run beside this one or after going back.
   describe("the bound of the numbers an earlier version gave (migration 102)", () => {
     const MIGRATION = "102_stream_numbers_until.sql";
     const bound = async () => (await sql<{ value: { id: number; at: string } }[]>`SELECT value FROM instance_settings WHERE key = 'stream-numbers-until'`)[0]?.value ?? null;

@@ -75,7 +75,7 @@ import {
 import { ImageRefused, MAX_IMAGE_PIXELS, withoutMetadata } from "../../attachments/metadata.js";
 import { emitWebhook } from "../../webhooks/webhooks.js";
 import { iso } from "../../lib/time.js";
-import { streamIds, takesOldNumber } from "../../lib/streamIds.js";
+import { streamIds } from "../../lib/streamIds.js";
 import { param, route } from "../define.js";
 import { eventStream } from "../eventStream.js";
 import type { AppEnv, Services } from "../env.js";
@@ -135,18 +135,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
   const { sql } = s;
   const ids = streamIds(s.cfg.SECRET_KEY, s.cfg.SECRET_KEY_PREVIOUS);
 
-  /**
-   * Where a conversation's stream goes on from: a position it sent (streamIds.ts), or the number a widget before 1.0.55
-   * kept (until 1.0.58), taken only as the id of one of this conversation's own events that a server of the earlier
-   * version could have given (takesOldNumber), or 0, its start; any other number is none. Null: none.
-   */
-  async function resumeFrom(tenantId: string, conversationId: string, given: string | undefined): Promise<number | null> {
-    if (!given) return null;
-    if (!/^\d{1,15}$/.test(given)) return ids.read(tenantId, given);
-    const n = Number(given);
-    if (n === 0) return 0;
-    return (await takesOldNumber(sql, conversationId, n)) ? n : null;
-  }
+  /** Where a conversation's stream goes on from: a position it sent (streamIds.ts), or 0, its start. Null: none (any other number too). */
+  const resumeFrom = (tenantId: string, given: string | undefined): number | null => (given === "0" ? 0 : ids.read(tenantId, given));
 
   /**
    * For an open event stream: whether the visitor may still use the widget, checked as sessionAuth does
@@ -1126,8 +1116,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const conv = await ownedConversationOr404(c, param(c, "id"));
       const tenantId = owner(c).tenantId;
       let last =
-        (await resumeFrom(tenantId, conv.id, c.req.header("last-event-id"))) ??
-        (await resumeFrom(tenantId, conv.id, query.after)) ??
+        resumeFrom(tenantId, c.req.header("last-event-id")) ??
+        resumeFrom(tenantId, query.after) ??
         (await s.bus.lastConversationEventId(conv.id));
       const close = openStream(c, "follow");
       c.header("Cache-Control", "no-store");
