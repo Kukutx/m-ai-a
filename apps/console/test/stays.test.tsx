@@ -200,7 +200,7 @@ describe("the server's own word takes it away", () => {
   it("a page in its place, with the same number, takes nothing", async () => {
     show(<CustomerPage />, "x/ten_1/overview");
     await screen.findAllByText("Example Org");
-    server["/v1/platform/tenants/ten_1"] = () => Promise.reject(new ApiError(404, "request_failed", undefined, undefined, "a proxy"));
+    server["/v1/platform/tenants/ten_1"] = () => Promise.reject(new ApiError(404, "unknown", undefined, undefined, "a proxy"));
     await readAgain();
     expect(seen("Example Org")).toBe(true);
     expect(seen("Customer not found")).toBe(false);
