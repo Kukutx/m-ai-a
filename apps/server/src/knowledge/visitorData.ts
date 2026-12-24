@@ -5,7 +5,8 @@
  * visitor, whoever asks: what limits a person is which conversations they may open, never what is masked.
  *
  * - Masked: each detail of the texts (e-mail, phone, IBAN, VAT number) the visitor gave, or the team wrote to them: also
- *   with other spaces, dots or dashes, look-alike or invisible characters, the digits of any script, with or without +39.
+ *   with other spaces, dots or dashes, look-alike or invisible characters, the digits of any script, with or without +39,
+ *   or a word written against it.
  * - Always masked: a tax code or a card number. No office publishes one about itself, and the assistant may have read it
  *   in a picture or an action's result, which are not kept to compare with.
  * - Kept: the organisation's own public details, also when the visitor wrote them (a town's form prints the office's
@@ -226,6 +227,8 @@ interface Address {
   end: number;
   /** What it is compared by, each with its place when that is less than the whole. */
   keys: ReadonlyMap<string, Place>;
+  /** The least of it that may be the address: what is outside was written against it. */
+  core: { start: number; end: number };
 }
 /**
  * The e-mail address around the "@" at `at`, and its keys: lower case, an accent one with its letter, without a "+tag",
@@ -267,7 +270,8 @@ function emailAt(p: Plain, at: number): Address | null {
       if (n.text && d.text.includes(".") && !keys.has(key)) keys.set(key, { start: n.place, end: d.place });
     }
   }
-  return keys.size ? { start, end, keys } : null;
+  const core = { start: Math.max(start, ...names.map((n) => n.place ?? start)), end: Math.min(end, ...domains.map((d) => d.place ?? end)) };
+  return keys.size ? { start, end, keys, core } : null;
 }
 /** Every e-mail address of a text, by its "@". */
 function* emailsIn(p: Plain): Generator<Address & { at: number }> {
@@ -342,36 +346,32 @@ interface Read {
   /** The addresses the masking does not take for one. */
   loose: Span[];
   /** What counts towards MAX_COMPARED: every detail and every other number of six or more digits. */
-  items: { weight: number; detail: Detail | undefined }[];
+  items: Item[];
+}
+interface Item {
+  start: number;
+  end: number;
+  weight: number;
+  detail: Detail | undefined;
 }
 /** An IBAN written with dots or slashes between its groups ("IT60/X/05428/…"): spaces for redactPii, which checks it. */
 const IBAN_GROUPS = /\b[A-Z]{2}\d{2}(?:[./][A-Z0-9]{1,12}){2,8}\b/gi;
 /** Fewer digits than any IBAN has: such a match is something else, as an address ("ab12.anna.rossi@…"). */
 const IBAN_DIGITS = 10;
 
-function read(written: string): Read {
-  const p = plain(written);
-  const t = p.text;
+const rowIn = (t: string) => (row: readonly Digits[]) => t.slice(row[0]!.start, row.at(-1)!.end);
+/** What redactPii masks in a plain text, the same less the hours it takes for a number, and the numbers and IBANs. */
+function numbersOf(t: string): Pick<Read, "spans" | "sure" | "details"> {
   // The one call for the whole text: what it costs grows with the text.
   const spans = piiSpans(t.replace(IBAN_GROUPS, (m) => (digitsOf(m).length < IBAN_DIGITS ? m : m.replace(/[./]/g, " "))));
   const numbers = spans.filter(isNumber);
   const others = spans.filter((s) => !isNumber(s));
   const details: Detail[] = [];
-  const loose: Span[] = [];
   for (const s of others) {
     if (s.kind === "iban") details.push({ ...s, found: true, keys: [t.slice(s.start, s.end).replace(/[^\p{L}\p{N}]/gu, "").toUpperCase()] });
   }
-  for (const e of emailsIn(p)) {
-    const span = spans.find((s) => s.start <= e.at && e.at < s.end);
-    if (span?.kind === "email") details.push({ ...span, found: true, keys: [...e.keys.keys()], places: e.keys });
-    if (span) continue;
-    // An address the masking does not take for one.
-    const address: Span = { start: e.start, end: e.end, kind: "email" };
-    details.push({ ...address, found: true, keys: [...e.keys.keys()], places: e.keys });
-    loose.push(address);
-  }
   const hours: Span[] = [];
-  const textOf = (row: readonly Digits[]) => t.slice(row[0]!.start, row.at(-1)!.end);
+  const textOf = rowIn(t);
   let passed = 0;
   for (const row of digitRows(t, others)) {
     const [first, last] = [row[0]!.start, row.at(-1)!.end];
@@ -396,17 +396,57 @@ function read(written: string): Read {
       details.push({ ...(whole ?? { start, end: n.end, kind: "phone" as const }), found: !!whole, keys: numberKeys(n.digits) });
     }
   }
-  const sure = spans.filter((s) => !hours.includes(s));
+  return { spans, sure: spans.filter((s) => !hours.includes(s)), details };
+}
+/** What of a plain text counts towards MAX_COMPARED. */
+function itemsOf(t: string, sure: readonly Span[], details: readonly Detail[]): Item[] {
+  const textOf = rowIn(t);
   /** The details by where they end: a long list has many. */
   const endingAt = new Map<number, Detail[]>();
   for (const d of details) endingAt.set(d.end, [...(endingAt.get(d.end) ?? []), d]);
-  const items: Read["items"] = [...sure, ...loose].map((s) => ({ weight: 1, detail: endingAt.get(s.end)?.find((d) => d.start === s.start) }));
+  const items: Item[] = sure.map((s) => ({ start: s.start, end: s.end, weight: 1, detail: endingAt.get(s.end)?.find((d) => d.start === s.start) }));
   for (const row of digitRows(t, sure)) {
     const [start, end] = [row[0]!.start, row.at(-1)!.end];
     const n = digitsOf(t.slice(start, end)).length;
     if (n < MIN_DIGITS || isMadeOf(textOf(row), "any")) continue;
     // A long row holds more than one guess.
-    items.push({ weight: Math.max(1, Math.floor(n / 12)), detail: endingAt.get(end)?.find((d) => d.start <= start && start - d.start <= 2) });
+    items.push({ start, end, weight: Math.max(1, Math.floor(n / 12)), detail: endingAt.get(end)?.find((d) => d.start <= start && start - d.start <= 2) });
+  }
+  return items;
+}
+
+function read(written: string): Read {
+  const p = plain(written);
+  const t = p.text;
+  const { spans, sure, details } = numbersOf(t);
+  const loose: Span[] = [];
+  /** What stands against an address and holds a digit. */
+  const against: Digits[] = [];
+  /** The text without its addresses, up to the last one read. */
+  let apart = "";
+  for (const e of emailsIn(p)) {
+    const { start, end, core } = e;
+    apart += t.slice(apart.length, core.start);
+    apart += ",".repeat(Math.max(0, core.end - apart.length));
+    against.push(...[{ start, end: core.start }, { start: core.end, end }].filter((s) => /\d/.test(t.slice(s.start, s.end))));
+    const span = spans.find((s) => s.start <= e.at && e.at < s.end);
+    if (span?.kind === "email") details.push({ ...span, found: true, keys: [...e.keys.keys()], places: e.keys });
+    if (span) continue;
+    // An address the masking does not take for one.
+    const address: Span = { start, end, kind: "email" };
+    details.push({ ...address, found: true, keys: [...e.keys.keys()], places: e.keys });
+    loose.push(address);
+  }
+  const items = [...itemsOf(t, sure, details), ...loose.map((s) => ({ ...s, weight: 1, detail: details.find((d) => d.start === s.start && d.end === s.end) }))];
+  if (against.length) {
+    // The masking takes a word against an address, and a number in it, for a part of it: read apart, and added to the rest.
+    apart += t.slice(apart.length);
+    const more = numbersOf(apart);
+    const isNew = (s: Digits, there: readonly Digits[]) => against.some((a) => s.start < a.end && a.start < s.end) && !there.some((x) => x.start === s.start && x.end === s.end);
+    details.push(...more.details.filter((s) => isNew(s, details)));
+    items.push(...itemsOf(apart, more.sure, details).filter((s) => isNew(s, items)));
+    spans.push(...more.spans.filter((s) => isNew(s, spans)));
+    sure.push(...more.sure.filter((s) => isNew(s, sure)));
   }
   return { written, plain: p, spans, sure, details, loose, items };
 }

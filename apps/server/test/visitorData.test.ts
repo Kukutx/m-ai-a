@@ -358,6 +358,45 @@ describe("details in other characters", () => {
     expect(one(`我们会写信到${two}。`, said("bea@example.org")).text).toBe("我们会写信到luca@example.com或[email]。");
   });
 
+  it("finds a number, an IBAN or a tax code against the word before or after an address", () => {
+    const [mail, phone, iban, taxCode] = ["luca@example.com", "+390000000000", "IT60X0542811101000000123456", "RSSMRA80A00H501U"];
+    for (const [text, given, expected] of [
+      [`电话${phone}邮箱${mail}。`, [mail, "000 000 0000"], "电话[phone]邮箱[email]。"],
+      [`电话+39 000 000 0000邮箱${mail}。`, [mail, phone], "电话[phone]邮箱[email]。"],
+      [`电话${phone}邮箱${mail}。`, [phone], `电话[phone]邮箱${mail}。`],
+      [`电话${phone}邮箱${mail}。`, [`我的电话${phone}邮箱${mail}`], "电话[phone]邮箱[email]。"],
+      [`账号${iban}邮箱${mail}。`, [mail, iban], "账号[iban]邮箱[email]。"],
+      [`Tel ${phone}—${mail}`, [mail, phone], "Tel [phone]—[email]"],
+      // Always masked, whoever's it is.
+      [`税号${taxCode}邮箱${mail}。`, ["Hello"], `税号[tax id]邮箱${mail}。`],
+      [`邮箱${mail}税号${taxCode}。`, [mail], "邮箱[email]税号[tax id]。"],
+      // Another person's.
+      [`电话${phone}邮箱${mail}。`, [mail], `电话${phone}邮箱[email]。`],
+      [`电话${phone}邮箱${mail}。`, ["+39 000 111 2222", "bea@example.com"], `电话${phone}邮箱${mail}。`],
+      [`账号${iban}邮箱${mail}。`, [mail], `账号${iban}邮箱[email]。`],
+    ] as const) {
+      expect(one(text, said(...given)).text, `${text} ${given.join(" ")}`).toBe(expected);
+    }
+    // A question in a visitor's words.
+    expect(masked(compare([`税号${taxCode}邮箱${mail}`], said("Hello")), { fromVisitor: true }).texts).toEqual(["[email]"]);
+    // Two that overlap are named by the longer.
+    expect(masked(compare([`电话+39 000 000 0000邮箱${mail}`], said("Hello")), { fromVisitor: true })).toEqual({ texts: ["电话[email]"], masked: ["email"], everyDetail: false });
+    // The organisation's own contacts stay, though the visitor wrote them.
+    const reads = readTexts([`电话${phone}邮箱${mail}—ok`]);
+    const own = (key: string) => new Set(reads[0]!.details.filter((d) => d.keys.includes(key)));
+    const visitorsToo = compareRead(reads, said(phone, mail));
+    expect(masked(visitorsToo, { own: own("0000000000") }).texts).toEqual([`电话${phone}邮箱[email]—ok`]);
+    expect(masked(visitorsToo, { own: own(mail) }).texts).toEqual([`电话[phone]邮箱${mail}—ok`]);
+    // Each counts towards how many are compared.
+    const many = Array.from({ length: MAX_COMPARED }, (_, i) => `电话+3900000000${10 + i}邮箱a${i}@example.com，`);
+    expect(all(many.slice(0, MAX_COMPARED / 2), said("Hello")).everyDetail).toBe(false);
+    expect(all(many.slice(0, MAX_COMPARED / 2 + 1), said("Hello")).everyDetail).toBe(true);
+    // With too many, every one is masked but the organisation's own.
+    const full = readTexts([`电话${phone}邮箱${mail}。${many.join("")}`]);
+    const ownMail = new Set(full[0]!.details.filter((d) => d.keys.includes(mail)));
+    expect(masked(compareRead(full, said("Hello")), { own: ownMail }).texts[0]!.startsWith(`电话[phone]邮箱${mail}。`)).toBe(true);
+  });
+
   it("reads a control character inside a detail as if it were not there, both ways, and a tab or a line break as a space", () => {
     for (const c of ["\u0002", "\u007f", "\u0090"]) {
       for (const [whole, broken, kind] of [
