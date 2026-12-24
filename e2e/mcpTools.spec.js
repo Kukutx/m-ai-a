@@ -404,7 +404,8 @@ test("approving all waiting tools works past the most one request may name", asy
   try {
     await signInAs(page, "admin");
     await openPage(page, "mcp");
-    await page.getByRole("row", { name: /Help desk/ }).getByRole("button", { name: "Tools" }).click();
+    // By its whole name: with this many tools the row has «200 more · Tools of Help desk» as well.
+    await page.getByRole("row", { name: /Help desk/ }).getByRole("button", { name: "Tools", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Tools of Help desk" });
     await dialog.getByRole("button", { name: "Approve all 205 waiting" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Approve all", exact: true }).click();

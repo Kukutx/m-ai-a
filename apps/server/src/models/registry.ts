@@ -492,6 +492,8 @@ export interface RegistryOptions {
   quotesMinRelevance?: number;
   /** Answers that only quote passages: vector hits at least this similar are quoted whatever their words (0 = never on that alone). */
   quotesMinSimilarity?: number;
+  /** DEFAULT_DAILY_TOKEN_BUDGET, for helper calls that check a site's budget themselves (0 or unset = no limit). */
+  dailyTokenBudget?: number;
   /** Retrieval: HNSW search settings (defaults in knowledge/retrieve.ts). */
   vectorSearch?: VectorSearchOptions;
 }
@@ -562,6 +564,7 @@ export class ModelRegistry {
   readonly minSimilarity: number;
   readonly quotesMinRelevance: number;
   readonly quotesMinSimilarity: number;
+  readonly dailyTokenBudget: number;
   readonly vectorSearch: VectorSearchOptions | undefined;
 
   constructor(
@@ -573,6 +576,7 @@ export class ModelRegistry {
     this.minSimilarity = opts.minSimilarity ?? 0;
     this.quotesMinRelevance = opts.quotesMinRelevance ?? 0;
     this.quotesMinSimilarity = opts.quotesMinSimilarity ?? 0;
+    this.dailyTokenBudget = opts.dailyTokenBudget ?? 0;
     this.vectorSearch = opts.vectorSearch;
     for (const d of file.deployments) {
       if (this.deployments.has(d.id)) throw new Error(`duplicate deployment id ${d.id}`);
@@ -634,10 +638,15 @@ export class ModelRegistry {
     return Object.create(this, { callLimit: { value: limit } }) as ModelRegistry;
   }
 
+  /** Whether the server's own configuration has a deployment with this id: no console connection may take it. */
+  configuredId(id: string): boolean {
+    return this.file.deployments.some((x) => x.id === id);
+  }
+
   /** Replace one tenant's console connections (in the order to try them). */
   setTenantDeployments(tenantId: string, list: TenantDeployment[]): void {
     // Checked before anything changes: a model left out of tenantDeploymentIds would pass for the server's own.
-    const taken = list.find((d) => this.file.deployments.some((x) => x.id === d.model.id));
+    const taken = list.find((d) => this.configuredId(d.model.id));
     if (taken) throw new Error(`deployment id ${taken.model.id} is taken`);
     for (const id of this.tenantDeploymentIds.get(tenantId) ?? []) this.deployments.delete(id);
     const aliases: Record<string, string[]> = Object.create(null) as Record<string, string[]>;

@@ -428,8 +428,9 @@ function SearchBox({ value, busy, onSearch }: { value: string; busy: boolean; on
   return (
     // On a phone the filter button stands beside it, or with large text under it: by the room there is, not by the
     // number the button may show, so choosing a filter moves nothing. Where the two filters do not fit beside it, it has
-    // a row of its own.
-    <InputGroup icon={busy ? <Spinner aria-hidden="true" /> : <Search />} className="min-w-0 grow-8 basis-full @3xs/filters:basis-0 @lg/filters:basis-full @2xl/filters:basis-40 @4xl/filters:max-w-3xl">
+    // a row of its own. It takes the room they leave, so the row ends where the customers under it do; its largest width
+    // shows on a very wide page alone, where the row ends well before them.
+    <InputGroup icon={busy ? <Spinner aria-hidden="true" /> : <Search />} className="min-w-0 grow-8 basis-full @3xs/filters:basis-0 @lg/filters:basis-full @2xl/filters:basis-40 @4xl/filters:max-w-5xl">
       <Input
         type="search"
         value={text}

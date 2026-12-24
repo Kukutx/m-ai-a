@@ -4,6 +4,7 @@ import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
 import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, identityClosure, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow, type Owner } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
+import { tokensGone } from "../platform/tokenCeiling.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
 import { queueEscalation } from "../inbox/escalation.js";
@@ -479,9 +480,14 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   // A paused widget sends nothing to a model: the team gets the request and the transcript, without a summary
   // (also when it is paused while the summary is written: no other model is tried after a failure).
   const paused = () => widgetPausedNow(sql, p.tenantId, open.widget_id);
+  // Nor does a site with no model tokens left today, as for its answers; not known (the check failed): none is spent.
+  const spent = async () => {
+    const [w] = await sql<{ budget: number | null }[]>`SELECT daily_token_budget AS budget FROM widgets WHERE tenant_id = ${p.tenantId} AND id = ${open.widget_id}`;
+    return tokensGone(sql, deps.models.dailyTokenBudget, { tenantId: p.tenantId, widgetId: open.widget_id, budget: w?.budget ?? null });
+  };
   const models = deps.models.forTenant(p.tenantId);
   const aux = auxAlias(models, p.assistant.model_alias);
-  const summary = (await paused()) ? null : await summarizeForHandoff(helperModels(models, p.assistant.model_alias, aux), {
+  const summary = (await paused()) || (await spent().catch(() => true)) ? null : await summarizeForHandoff(helperModels(models, p.assistant.model_alias, aux), {
     alias: aux,
     // The team's replies are masked like the visitor's messages.
     transcript: visitorTurns(p.assistant, messages.map((m) => ({ role: m.role, content: m.content, author_name: m.author_name }))),

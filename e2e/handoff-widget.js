@@ -48,6 +48,8 @@ export async function openChat(page, widgetId, { goto = true } = {}) {
   await page.getByRole("button", { name: "Assistente virtuale" }).click();
   const panel = page.locator(".ga-panel");
   await expect(panel).toHaveClass(/ga-open/);
+  // Come to rest: what is measured from here on does not move with the panel as it opens.
+  await panel.evaluate((p) => Promise.allSettled(p.getAnimations().map((a) => a.finished)));
   // Its name says whether a person was asked for already.
   const person = panel.locator('button[aria-label="Parla con un operatore"], button[aria-label="Richiesta inviata"]');
   await expect(person).toBeVisible();

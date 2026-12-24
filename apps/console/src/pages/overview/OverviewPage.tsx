@@ -46,14 +46,18 @@ export function OverviewPage() {
   const days: Period = useSearch({ strict: false }).days ?? OVERVIEW_PERIOD;
   const navigate = useNavigate();
   const key = useQueryKey();
-  const { can } = useSession();
+  const { state, can } = useSession();
   const config = can("config:read");
+  const signedIn = state.status === "signed-in" && !state.expired;
 
   // Another period keeps the figures shown until its own arrive, so the page does not jump.
   const overview = useQuery({
     queryKey: key("overview", days),
     queryFn: ({ signal }) => withZone((tz) => api<Overview>(`/v1/admin/overview?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
     placeholderData: keepPreviousData,
+    // Who waits for a person changes by itself: read again each minute while in view, and when the tab is looked at again.
+    refetchInterval: signedIn && 60_000,
+    refetchOnWindowFocus: signedIn,
   });
   const capacity = useQuery({
     queryKey: key("capacity", days),
@@ -74,7 +78,7 @@ export function OverviewPage() {
       <div className="flex flex-col gap-8">
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />
 
-        {overview.isError ? (
+        {overview.isError && !overview.data ? (
           <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
         ) : overview.isPending || setup.waiting ? (
           <Loading />

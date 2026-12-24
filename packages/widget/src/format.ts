@@ -66,6 +66,7 @@ export function firstSentence(text: string, max = 240): string {
  */
 export function errorText(t: Strings, err: unknown, retry = false): string {
   if (err instanceof ApiError) {
+    if (err.code === "timeout") return t.errorNoAnswer;
     if (err.status === 0) return t.errorNetwork;
     if (err.code === "busy") return t.errorBusy;
     if (err.code === "rate_limited") return t.errorRateLimited;
