@@ -43,7 +43,7 @@ type Kind =
   | "assistant" | "widget" | "channelWidget" | "source" | "answersSource" | "document" | "answer" | "suggestion" | "action"
   | "webhook" | "key" | "user" | "passkey" | "topic" | "mcp" | "connection" | "reply" | "eval" | "evalCase" | "evalRun"
   | "playbook" | "conversation" | "channelConversation" | "attachment" | "outgoing" | "run" | "message" | "memory"
-  | "team" | "supportGrant" | "recovery" | "tenant" | "platformObject"
+  | "team" | "note" | "supportGrant" | "recovery" | "tenant" | "platformObject"
   | "subject" | "version" | "alias";
 
 /** The kind of a path parameter, by the collection before it. */
@@ -54,7 +54,7 @@ const OF: Record<string, Kind> = {
   conversations: "conversation", attachments: "attachment", outgoing: "outgoing", runs: "run", messages: "message", memories: "memory",
   articles: "document", channels: "channelWidget", subjects: "subject", versions: "version", "model-orders": "alias",
   teams: "team", support: "supportGrant", "support-grants": "supportGrant", tenants: "tenant", operators: "platformObject",
-  recoveries: "recovery",
+  recoveries: "recovery", notes: "note",
 };
 
 /** Routes whose id must be of a narrower kind than its collection says (a channel widget, an answers source). */
@@ -84,7 +84,7 @@ const NOT_AN_ORGANISATIONS: Partial<Record<Kind, string>> = {
 const FIELD: Record<string, Kind> = {
   assistantId: "assistant", widgetId: "widget", sourceId: "source", sourceIds: "source", feedSourceId: "source", actionIds: "action",
   mcpServerIds: "mcp", playbookIds: "playbook", documentId: "document", attachmentIds: "attachment", connectionId: "connection", targetId: "assistant", actorId: "user",
-  teamId: "team", teamIds: "team", proposedTeamId: "team", fromTeamId: "team", memberIds: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
+  teamId: "team", teamIds: "team", proposedTeamId: "team", fromTeamId: "team", memberIds: "user", mentionIds: "user", userId: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
   "PUT /v1/admin/saved-replies/order ids": "reply",
   "PUT /v1/admin/team-order ids": "team",
   "PUT /v1/admin/sources/{id}/answers id": "answer",
@@ -179,7 +179,10 @@ const BODY: Record<string, unknown> = {
   "POST /v1/admin/widgets/{id}/channel/simulate": { from: "+390000000001", text: "Hello" },
   // Exactly one of a page (by either id) and a folder.
   "POST /v1/admin/sources/{id}/left-out": { documentId: "x" },
+  "POST /v1/admin/conversations/{id}/transfer": { teamId: null },
 };
+/** Fields of which a body holds exactly one: each is tried alone, or the call would be refused for the other. */
+const ONE_OF: Record<string, string[]> = { "POST /v1/admin/conversations/{id}/transfer": ["teamId", "userId"] };
 const QUERY: Record<string, Record<string, string>> = {
   "GET /v1/admin/usage/export": { from: "2026-01-01", to: "2026-01-31" },
 };
@@ -385,6 +388,8 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     const conv = await send(side, "visitor", "POST", "/v1/conversations", { body: {} });
     expect(conv.status, conv.text).toBe(201);
     ids.conversation = JSON.parse(conv.text).id;
+    // A note among colleagues beside it, where the app has them.
+    if (hasRoute("POST /v1/admin/conversations/{id}/notes")) ids.note = (await ok(side, "POST", `/conversations/${ids.conversation}/notes`, { content: `Called ${M} back` })).id;
     // A file in the conversation, as an upload leaves it (the extractive model reads none, so it is stored directly).
     ids.attachment = made("att");
     await c.sql`INSERT INTO attachments (id, tenant_id, conversation_id, media_type, name, size, data)
@@ -566,6 +571,8 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     const has = (v: unknown, at: string[]): boolean => !at.length || (!!v && typeof v === "object" && !Array.isArray(v) && at[0] !== "*" && has((v as Record<string, unknown>)[at[0]!], at.slice(1)));
     for (const f of r.bodyIds) {
       const k = fieldKind(r, f);
+      // Of fields that exclude each other, the one its body has.
+      if (ONE_OF[r.key]?.includes(f.name) && !(f.name in ((body ?? {}) as object))) continue;
       if (k && ofAnOrganisation(k) && has(body, f.at)) body = withIds(body, f, [idOf(side, k)]);
     }
     for (const f of r.queryIds) {
@@ -639,7 +646,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     // Every route of the admin API, the widget's API, the channels and the platform is declared with route(), so it is walked here.
     expect(outsideRoutes(c.app).filter((k) => /\s\/v1\//.test(k))).toEqual([]);
     for (const key of [...Object.keys(NO_CONTROL), ...Object.keys(PUBLIC)]) expect(routes.some((r) => r.key === key), `${key} no longer exists`).toBe(true);
-    for (const key of [...Object.keys(BODY), ...Object.keys(QUERY)]) expect(routes.some((r) => r.key === key), `${key} no longer exists`).toBe(true);
+    for (const key of [...Object.keys(BODY), ...Object.keys(ONE_OF), ...Object.keys(QUERY)]) expect(routes.some((r) => r.key === key), `${key} no longer exists`).toBe(true);
     // Each of A's ways in is walked.
     expect(creds.map((x) => x.name).slice(0, 3)).toEqual(["A's console session", "A's admin key", "A's visitor"]);
   });
@@ -746,7 +753,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
           const path = fillPath(r.path, values);
           let body = bodyOf(r);
           let query = queryOf(r);
-          if (where === "body") body = withIds(body ?? {}, f, ids);
+          if (where === "body") body = withIds(ONE_OF[r.key]?.includes(f.name) ? {} : (body ?? {}), f, ids);
           else query = { ...(query ?? {}), [f.name]: f.many ? ids : ids[0] };
           // A widget's public routes are called from A's site, which B's widget does not allow.
           for (const as of r.auth === "none" ? (["none"] as const) : credsFor(r)) {
@@ -791,14 +798,14 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     const walked = routes.filter((r) => !isPlatform(r) && namesAnObject(r));
     // The visitor's calls first, then the console's, then what deletes, the deepest first; after a delete, what it
     // removed is not asked for again.
-    const LAST: Kind[] = ["document", "answer", "attachment", "evalCase", "passkey", "memory", "conversation", "evalRun", "eval", "team", "widget", "channelWidget", "assistant"];
+    const LAST: Kind[] = ["document", "answer", "attachment", "evalCase", "passkey", "memory", "note", "conversation", "evalRun", "eval", "team", "widget", "channelWidget", "assistant"];
     const order = (r: WalkedRoute) => {
       if (r.method !== "delete") return r.auth === "session" ? 0 : 1;
       const k = paramKind(r, r.params.at(-1)!.name, r.params.at(-1)!.of)!;
       return 1000 + (r.auth === "session" ? 0 : 100) + (LAST.includes(k) ? LAST.indexOf(k) * 10 : 500);
     };
     const gone = new Set<string>();
-    const KIDS: Record<string, Kind[]> = { conversations: ["run", "message", "attachment"], sources: ["document", "answer"], assistants: ["suggestion", "eval", "evalCase", "evalRun"], evals: ["evalCase", "evalRun"], widgets: ["conversation", "run", "message", "attachment"] };
+    const KIDS: Record<string, Kind[]> = { conversations: ["run", "message", "attachment", "note"], sources: ["document", "answer"], assistants: ["suggestion", "eval", "evalCase", "evalRun"], evals: ["evalCase", "evalRun"], widgets: ["conversation", "run", "message", "attachment"] };
     let resumed = false;
     // Within one kind, the longer path first: `/sources/{id}/documents` before `/sources/{id}`.
     for (const r of [...walked].sort((x, y) => order(x) - order(y) || y.path.length - x.path.length)) {

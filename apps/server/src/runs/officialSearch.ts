@@ -349,10 +349,13 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
       ...(meaning ? { meaning } : {}),
       onSkip: (url, why) => deps.log.debug?.({ url, why: (why as Error)?.message ?? String(why) }, "official page not read"),
     });
-    const given = new Set(run.sources.map((s) => `${s.url ?? s.documentId}\n${s.content.slice(0, 200)}`));
+    // A passage given already is the same page's same text, all of it: two passages of a page can start alike (one
+    // lead-in carried to two lists).
+    const key = (s: SourcePassage) => `${s.url ?? s.documentId}\n${s.heading ?? ""}\n${s.content}`;
+    const given = new Set(run.sources.map(key));
     const fresh: SourcePassage[] = [];
     for (const f of found) {
-      const k = `${f.url ?? f.documentId}\n${f.content.slice(0, 200)}`;
+      const k = key(f);
       if (given.has(k) || run.sources.length + fresh.length >= max) continue;
       given.add(k);
       fresh.push({ ...f, index: run.sources.length + fresh.length + 1 });

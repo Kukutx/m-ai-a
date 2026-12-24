@@ -30,6 +30,9 @@ const GONE = Symbol("gone");
 const GONE_BATCH = 40;
 /** Local event for a run whose answer is complete or that ended (channels send the answer). */
 const ANSWER_DONE = Symbol("answer-done");
+/** A colleague opened a request passed to them: on every instance, and the local event for it. */
+const OPENED_CHANNEL = "ga_requests_opened";
+const OPENED = Symbol("opened");
 /** Most announcements sent in one statement. */
 const ANNOUNCE_BATCH = 500;
 /** Longest wait for the last announcements when the server stops. */
@@ -56,6 +59,14 @@ export interface RunAnnouncement {
   runId: string;
   seq: number | null;
   event: RunEvent | null;
+}
+
+/** A request opened for the first time by the person a colleague passed it to; `key` tells one opening from another. */
+export interface RequestOpened {
+  key: string;
+  id: string;
+  tenantId: string;
+  widgetId: string;
 }
 
 export interface RunEventBusOptions {
@@ -100,6 +111,7 @@ export class RunEventBus {
     this.listening ??= Promise.all([
       this.sql.listen(CHANNEL, (payload) => this.received(payload), () => this.local.emit(RESYNC)),
       this.sql.listen(CONV_CHANNEL, (payload) => this.conversationHeard(payload)),
+      this.sql.listen(OPENED_CHANNEL, (payload) => this.openedHeard(payload)),
       this.sql.listen(OLD_CHANNEL, (payload) => this.received(payload, true)),
       // A conversation notice heard twice only reads the table once more.
       this.sql.listen(OLD_CONV_CHANNEL, (payload) => this.conversationHeard(payload)),
@@ -297,16 +309,30 @@ export class RunEventBus {
 
   // ---------------------------------------------------------------- conversation events
 
+  /**
+   * `still`: what has to hold of the conversation's row as the event is stored, with that row held; 0 when it does not. One
+   * statement either way, outside a transaction: the event shows as soon as it has its number, since a visitor's stream
+   * that read a later one never looks back. A conversation deleted meanwhile has nobody left to tell: 0, and what was
+   * stored before it answers as usual.
+   */
   async appendConversation<T extends ConversationEventType>(
     conversationId: string,
     type: T,
     data: Extract<ConversationEvent, { type: T }>["data"],
+    still?: import("postgres").PendingQuery<import("postgres").Row[]>,
   ): Promise<number> {
-    const [row] = await this.sql<{ id: string }[]>`
-      INSERT INTO conversation_events (conversation_id, type, data) VALUES (${conversationId}, ${type}, ${this.sql.json(data as never)}) RETURNING id`;
+    const json = this.sql.json(data as never);
+    const source = still
+      ? this.sql`SELECT id, ${type}::text, ${json}::jsonb FROM conversations WHERE id = ${conversationId} AND ${still} FOR SHARE`
+      : this.sql`VALUES (${conversationId}, ${type}, ${json})`;
+    const [row] = await this.sql<{ id: string }[]>`INSERT INTO conversation_events (conversation_id, type, data) ${source} RETURNING id`.catch((err: { code?: string }) => {
+      if (err.code === "23503") return [];
+      throw err;
+    });
+    if (!row) return 0;
     this.conversationHeard(conversationId);
     await this.sql`SELECT pg_notify(${CONV_CHANNEL}, ${conversationId}), pg_notify(${OLD_CONV_CHANNEL}, ${conversationId})`;
-    return Number(row!.id);
+    return Number(row.id);
   }
 
   async conversationSince(conversationId: string, afterId: number): Promise<StoredConversationEvent[]> {
@@ -363,6 +389,31 @@ export class RunEventBus {
     const key = `conv:${conversationId}`;
     this.local.on(key, fn);
     return () => this.local.off(key, fn);
+  }
+
+  /**
+   * The person a request was passed to opened it: told to the inbox's streams only. No conversation event, which the
+   * visitor and the channels would hear too: nothing of the conversation changed. Nothing is stored, and a failure is
+   * nobody's error: a page that did not hear reads its list again anyway.
+   */
+  async requestOpened(r: Omit<RequestOpened, "key">): Promise<void> {
+    const opened: RequestOpened = { key: randomUUID(), id: r.id, tenantId: r.tenantId, widgetId: r.widgetId };
+    this.local.emit(OPENED, opened);
+    await this.sql`SELECT pg_notify(${OPENED_CHANNEL}, ${JSON.stringify({ i: this.instanceId, o: opened })})`.catch(() => {});
+  }
+
+  private openedHeard(payload: string): void {
+    try {
+      const m = JSON.parse(payload) as { i: string; o: RequestOpened };
+      if (m.i !== this.instanceId) this.local.emit(OPENED, m.o);
+    } catch {
+      // Not one of ours.
+    }
+  }
+
+  onRequestOpened(fn: (opened: RequestOpened) => void): () => void {
+    this.local.on(OPENED, fn);
+    return () => this.local.off(OPENED, fn);
   }
 }
 

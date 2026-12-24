@@ -95,6 +95,16 @@
   .help-entry{flex-wrap:wrap}
   .side-fold{display:flex}
   .help-entry>.nav-item:not(.help-open,.side-fold){flex:1 0 100%}
+  /* A newer console (lib/update.js): a row over «Help» with its ×; where that would push the menu's foot down, its icon
+     alone on the line of «Help». Folded: see the rail below. */
+  .help-entry[data-update="row"]>.update-row{display:flex;align-items:center;flex:1 0 100%}
+  .update-row>.update-now{flex:1;width:auto;min-width:0;color:var(--accent)}
+  .update-row>.update-now>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  :is(.update-now,.update-later) .icon,.help-entry>.update-open .icon{width:1.125rem;height:1.125rem;color:inherit}
+  .help-entry>.update-open{color:var(--accent)}
+  .update-row>.update-later{flex:none;padding:4px 7px}
+  .help-entry[data-update="icon"]>.nav-item.update-open{display:flex;flex:none}
+  .update-gone>:is(.update-row,.update-open){visibility:hidden}
   .nav{container-type:inline-size}
   @container (width<calc(246.5px - 1rem)){
     .nav-item[data-view="inbox"]{padding-inline-end:8px}
@@ -137,6 +147,18 @@
   [data-side="rail"] .side .brand{gap:0;padding-inline:calc((var(--rail-w) - 1px - var(--mark)) / 2)}
   [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap}
   [data-side="rail"] .side .help-entry>.nav-item{flex:none;width:100%}
+  /* A newer console takes no place in the rail: a badge on the account's picture, at the corner «Away» leaves free, and the
+     first entry of the account's menu. Like the picture it does not grow with the text: it would cover the letter. */
+  [data-side="rail"] .side .help-entry>:is(.update-row,.nav-item.update-open){display:none}
+  [data-side="rail"] .side .avatar:has(>.update-badge){position:relative}
+  [data-side="rail"] .side .update-badge{position:absolute;inset-block-start:-4px;inset-inline-end:-4px;display:grid;place-items:center;width:min(1rem,16px);height:min(1rem,16px);border-radius:50%;background:var(--accent);color:var(--accent-fg);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
+  /* The rings of both marks have the tint (--menu-hover) the picture stands on when pressed or under the pointer. */
+  [data-side="rail"] .side :is(.account>.who:hover,.account[open]>.who){--dot-ring:color-mix(in srgb,var(--fg) 6%,var(--menu-ground))}
+  .update-badge .icon{width:min(.625rem,10px);height:min(.625rem,10px);stroke-width:2.5}
+  [data-side="rail"] .side .update-words{display:block}
+  [data-side="rail"] .side .update-entry{display:grid;padding-bottom:var(--space-2);border-bottom:1px solid var(--border)}
+  .update-entry .icon{color:var(--accent)}
+  .update-entry .muted{margin-inline:auto 2px}
   [data-side="rail"] .side .account>.who{gap:0;padding-inline:calc((var(--rail-in) - 2px - 32px) / 2);border-color:transparent;background:none;box-shadow:none}
   /* As tall as the picture; its words fade around the middle, where they were. */
   [data-side="rail"] .side .account>.who{overflow-y:clip}
@@ -144,7 +166,7 @@
   [data-side="rail"] .side .account>.who:hover>.avatar,[data-side="rail"] .side .account[open]>.who>.avatar{box-shadow:0 0 0 5px var(--menu-hover)}
   /* Away, on the picture: the word is in the name beside it. */
   [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar{position:relative}
-  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{content:"";position:absolute;inset:auto -1px -1px auto;width:.625rem;height:.625rem;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--menu-ground)}
+  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{content:"";position:absolute;inset:auto -1px -1px auto;width:min(.625rem,10px);height:min(.625rem,10px);border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
   [data-side="rail"] .side .account-menu{left:calc(100% + var(--space-1));bottom:var(--space-2)}
   [data-side="rail"] .side .account-who{display:grid}
 }
@@ -161,10 +183,12 @@
   .side-edge:is(:hover,:has(:focus-visible))>[role=separator]::before,[data-pulling] .side-edge>[role=separator]::before{background:Highlight!important}
   /* The dot of who is away on the rail is a fill with a ring, which the theme drops: in the words' colour, and its ground. */
   [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{forced-color-adjust:none;background:CanvasText;box-shadow:0 0 0 2px Canvas}
+  /* So is the badge of a newer console. */
+  [data-side="rail"] .side .update-badge{forced-color-adjust:none;background:CanvasText;color:Canvas;box-shadow:0 0 0 2px Canvas}
 }
 @media (min-width:901px) and (prefers-reduced-motion:no-preference){
   [data-resize~="alone"]{transition:grid-template-columns .18s cubic-bezier(.2,.7,.3,1)}
-  [data-resize~="alone"] :is(.page,.update-slot){transition:max-width .18s cubic-bezier(.2,.7,.3,1)}
+  [data-resize~="alone"] .page{transition:max-width .18s cubic-bezier(.2,.7,.3,1)}
   [data-resize] .side :is(.nav-item,.nav-item>span,.nav-label,.brand,.brand-text,.who,.who-text){transition:padding .18s ease-out,gap .18s ease-out,height .18s ease-out,margin .18s ease-out,opacity .15s,background-color .12s}
   [data-resize="pulled"] .side :is(.nav-item>span,.brand-text,.who-text){transition:none}
   [data-resize="pulled"] .side .nav-label{transition:height .18s ease-out,margin .18s ease-out}
@@ -198,7 +222,7 @@ main:has(>.page.ib-page:not(.pending)){padding-top:var(--main-pad-top)}
      menu's column, and it is held in it at its own place. In the frame the footer, after the box, then moves it up. */
   .layout>div:has(>main>.page.ib-page:not(.pending)){display:flex;flex-direction:column}
   .layout>div>main:has(>.page.ib-page:not(.pending)){flex:1 0 auto}
-  .page.ib-page:not(.pending){position:sticky;top:calc(var(--ib-top) + var(--cf-top,0px) + var(--update-h,0px))}
+  .page.ib-page:not(.pending){position:sticky;top:calc(var(--ib-top) + var(--cf-top,0px))}
 }
 @media (min-width:901px) and (max-width:1100px){main{--ib-top:24px}}
 .ib-page>.page-head{position:static;z-index:auto;padding:0;background:none}
@@ -409,14 +433,14 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 }
 /* ---------------------------------------------------------------- every screen */
 /* The bar at the top of a phone or a tablet is solid: the text scrolling under it does not show through. */
+/* A request open on a phone starts right under the console's bar, when nothing is said over it (inbox.css has the pane). */
+@media (max-width:900px){.page.ib-page:not([aria-busy])>.content>.ib.has-open:first-child>.ib-pane{margin-top:calc(-1*var(--main-pad-top));border-top:0}}
 @media (max-width:900px){.mobilebar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
 /* A box of fields shrinks with its card (a fieldset keeps its content's width otherwise): Operator hours on a phone. */
 fieldset.box{min-width:0;margin-inline:0}
 /* So does what is in it: a long word at a large text size breaks instead of widening the fields past the box. */
 :where(fieldset.box){grid-template-columns:minmax(0,1fr)}
 .choices .choice>span{overflow-wrap:anywhere}
-/* Conversations' export on a phone: its words and buttons wrap instead of widening the page. */
-@media (max-width:760px){[role=group][aria-labelledby="cv-export-label"]{flex-wrap:wrap!important;white-space:normal!important}}
 
 /* A row's actions sit on the line of its first text, as GitHub's and Linear's lists put them: the actions' cell starts
    higher by half a button less half a line of the page's text, so a button's middle is on that line's middle, but never

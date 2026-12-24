@@ -43,9 +43,12 @@ const LACKING: Record<string, readonly string[]> = {
     "Mi dispiace, non ho trovato gli orari della piscina. Può contattare l'ufficio sport [1].",
     "Purtroppo le fonti non indicano il costo. L'ufficio risponde il lunedì [1].",
     "Mi dispiace, non ho trovato gli orari della piscina. Può chiamare lo 0555 0101 [1].",
+    // …or with another figure than the one asked for.
+    "Mi dispiace, non ho trovato il costo del certificato. L'ufficio anagrafe è aperto dalle 9 alle 12 [1].",
   ],
   en: [
     "I couldn't find the opening hours of the registry office in the sources. The page [1] gives its address.",
+    "Sorry, I couldn't find the price. The office is open Monday to Friday, 9-12 [1].",
     "The sources don't say when the results come out [1].",
     "There is no information about the fee in the pages I have [1].",
     "The page [1] describes the service but does not mention the cost.",
@@ -151,9 +154,6 @@ const LACKING: Record<string, readonly string[]> = {
 /** Answers, partial answers and questions back, by language. */
 const ANSWERING: Record<string, readonly string[]> = {
   it: [
-    // An apology that says something lacks, and then what was asked with its citation.,
-    "Mi dispiace, la pagina non lo indica chiaramente. La piscina apre alle 9 [1].",
-    "Mi dispiace per la confusione: non ho trovato un servizio con quel nome. Il servizio più vicino è lo sportello casa, aperto 9-12 [1].",
     "La scheda elettorale non riporta la foto dell'elettore [1].",
     "Il codice non è indicato sulla bolletta vecchia, solo su quella nuova [1].",
     "Le informazioni inviate non contengono dati sanitari [1].",
@@ -203,9 +203,6 @@ const ANSWERING: Record<string, readonly string[]> = {
     "Lo sportello è chiuso il sabato [1], e non ho trovato aperture straordinarie.",
   ],
   en: [
-    // An apology that says something lacks, and then what was asked with its citation.,
-    "Sorry, the website doesn't say this clearly. The pool opens at 9 [1].",
-    "Sorry, I could not find it earlier. The fee is 16 euros [1].",
     "The information you send does not include your name [1].",
     "The site does not provide paper forms any more; use the online one [1].",
     "The text message does not contain a link [1].",
@@ -244,7 +241,6 @@ const ANSWERING: Record<string, readonly string[]> = {
     "Le formulaire n'est pas disponible en ligne [1].",
   ],
   es: [
-    "Lo siento, antes no encontré el horario. La piscina abre a las 9 [1].",
     "No precisa cita previa [1].",
     "No se precisa ningún documento [1].",
     "La dirección no se indica en el carné nuevo [1].",

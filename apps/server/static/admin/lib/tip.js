@@ -53,9 +53,10 @@ function textOf(el) {
     el.dataset.tip = el.title;
     el.removeAttribute("title");
   }
-  // (On the account card also that the person is away: folded, it has no room for the word.)
+  // (On the account card also that the person is away, and that a newer console is there: folded, it has no room for them.)
   const said = el.dataset.tip || el.querySelector(NAME)?.textContent || "";
-  return said + (el.querySelector(".who-away")?.textContent ?? "");
+  const newer = el.querySelector(".update-words>span");
+  return said + (el.querySelector(".who-away")?.textContent ?? "") + (newer ? `\n${newer.textContent}` : "");
 }
 
 /** What it opened is there, and says more. (The side menu's own button says what it does in both states.) */

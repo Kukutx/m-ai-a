@@ -116,6 +116,7 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 select{text-overflow:ellipsis;max-width:100%}
 .account-menu select{font-size:.8125rem;padding:5px 8px;min-width:0}
 /* The buttons' icons start where the menu's other lines do; their ground on hover is 8 px wider on each side. */
+.account-menu .btn:focus-visible{outline-offset:-2px}
 .account-menu .btn{justify-content:flex-start;margin-inline:-11px;padding:6px 8px;font-size:.8125rem;white-space:normal;text-align:start}
 .account-menu .support{border-top:1px solid var(--border);padding:8px 0 0;font-size:.75rem}
 main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x) var(--space-10)}
@@ -124,12 +125,18 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 .page{max-width:calc(1200px + max(0px,var(--side-usual) - var(--side-w)))}
 .page.pending{position:absolute;inset:var(--main-pad-top) var(--main-pad-x) auto;visibility:hidden;pointer-events:none}
 .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-5)}
-/* A newer console on the server (lib/update.js): a calm line above the page with Reload and ×. Its place takes no room
-   while empty; flow-root keeps the line's margins in its height, which the Inbox takes off its own (inbox.css). */
-.update-slot{display:flow-root;max-width:calc(1200px + max(0px,var(--side-usual) - var(--side-w)))}
-.update{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-3);margin-top:var(--space-3);padding:var(--space-2) var(--space-2) var(--space-2) var(--space-4);border-radius:var(--radius-control);background:var(--tint);box-shadow:inset 3px 0 0 var(--accent);overflow-wrap:anywhere}
-.update-text{flex:1 1 16rem;min-width:0}
-.update-actions{display:flex;align-items:center;gap:var(--space-1);margin-left:auto}
+/* A newer console on the server (lib/update.js), in the frame: a row in the menu's foot (look.css) or, there and in a
+   phone's bar, an icon with a dot, and the small panel it opens; in the menu folded, a badge on the account's picture. */
+.update-row,.help-entry>.update-open,.update-badge,.update-words,.update-entry{display:none}
+.update-mark{position:relative;display:grid;flex:none}
+/* Small and off the icon's corner, so that the arrows stay whole: no ring between them. */
+.update-mark::after{content:"";position:absolute;inset:-3px -3px auto auto;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.update-panel{position:fixed;inset:0 auto auto 0;margin:0;width:min(20rem,calc(100vw - 16px));padding:var(--space-4);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
+.update-panel>p{margin:0 0 var(--space-3)}
+@media (prefers-reduced-motion:no-preference){.update-panel:popover-open{animation:update-in .2s ease-out}}
+@keyframes update-in{from{opacity:0}}
+/* A contrast theme drops the fills: the dot in the words' colour. */
+@media (forced-colors:active){.update-mark::after{forced-color-adjust:none;background:CanvasText}}
 .eyebrow{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);margin-bottom:2px}
 .loading{display:flex;align-items:center;gap:10px;color:var(--muted);padding:24px 4px}
 .spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-strong);border-top-color:var(--accent);animation:spin .8s linear infinite}
@@ -362,7 +369,20 @@ table.model-types td .badge{white-space:normal;max-width:100%;overflow-wrap:anyw
   :is(.cv-request a,.lone-link)::after{content:"";position:absolute;inset:-12px -8px}
 }
 .msg .who:has(.btn){margin-bottom:4px}
-.msg .who{flex-wrap:wrap;row-gap:4px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
+/* Its buttons read as words beside the name, as in the Inbox (inbox.css .ib-msg-who): a finger still gets its 44 px. */
+.msg-acts{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.msg .who .btn{margin-inline-start:-6px;padding:0 6px;font-size:.75rem;border:0;background:transparent;color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+.msg .who .btn:hover{background:var(--hover);color:var(--fg)}
+/* Under a finger a low line of words, each with 44 px around it: more above, where only the name is, than below, where the
+   answer begins; side by side or one under the other, each area ends where the next begins. */
+@media (pointer:coarse){
+  .msg-acts{gap:20px 14px}
+  .msg .who .btn{position:relative;min-width:30px;min-height:24px;margin-inline-start:0;padding:0;justify-content:flex-start}
+  .msg .who .btn::after{content:"";position:absolute;inset:-16px -7px -4px}
+}
+/* A code without spaces (a visitor's, a tool's) goes on to the next line at the window's edge. */
+.dlg-body :is(p .mono,div.mono){overflow-wrap:anywhere}
+.msg .who{flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
 /* A reply's «Corrected on …» in its speaker's line reads as a sentence, not as the speaker's name. */
 .msg .who .written-mark{text-transform:none;font-size:.8125rem}
 .msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -658,11 +678,12 @@ label.password-field>input{grid-row:2;grid-column:1;padding-right:5.25rem}
 /* Messages on the sign-in steps: an icon in front in the text's colour; information on the primary colour's tint, a
    warning with a bar at its start. */
 :is(.login,.sign-in-again) .notice{--notice-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 8h.01'/%3E%3C/svg%3E");position:relative;padding:.75rem .875rem .75rem 2.5rem;border-radius:var(--radius-control);font-size:.875rem;line-height:1.45}
-:is(.login,.sign-in-again) .notice::before{content:"";position:absolute;left:.875rem;top:.8125rem;width:1.125rem;height:1.125rem;background:currentColor;-webkit-mask:var(--notice-icon) center/contain no-repeat;mask:var(--notice-icon) center/contain no-repeat}
+:is(.login,.sign-in-again) .notice::before{content:"";position:absolute;left:.875rem;top:.8125rem;width:1.125rem;height:1.125rem;width:round(1.125rem,1px);height:round(1.125rem,1px);background:currentColor;-webkit-mask:var(--notice-icon) center/contain no-repeat;mask:var(--notice-icon) center/contain no-repeat}
 :is(.login,.sign-in-again) .notice:not(.error):not(.warn){background:var(--tint);color:var(--accent)}
 :is(.login,.sign-in-again) .notice.error{--notice-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5M12 16h.01'/%3E%3C/svg%3E")}
 :is(.login,.sign-in-again) .notice.warn{--notice-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");box-shadow:inset .25rem 0 0 color-mix(in srgb,var(--warn) 45%,var(--warn-soft))}
 .login-card>.notice{margin:0 0 1.25rem}
+:is(.login,.sign-in-again) .notice{text-wrap:balance}
 .login .or{display:flex;align-items:center;gap:.625rem;color:var(--muted);font-size:.8125rem;margin:1rem 0 .5rem}
 .login .or::before,.login .or::after{content:"";flex:1;border-top:1px solid var(--border)}
 .other-ways{margin-top:1.25rem}
@@ -1143,6 +1164,8 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .rd-later-group{display:grid;gap:4px;margin-top:8px}
 .rd-later-group>p{margin:0}
 .rd-later-group>.rd-list{margin-top:4px}
+.rd-said{display:flex;align-items:flex-start;gap:var(--space-2);margin:0 0 var(--space-2);color:var(--ink);font-weight:600}
+.rd-said>.toast-mark{height:1lh;color:var(--ok)}
 .rd-widget+.rd-widget{margin-top:18px}
 .rd-widget h3{margin:0 0 8px;font-size:.9375rem}
 .rd-box{margin-top:8px}
@@ -1485,9 +1508,9 @@ table.mcp-list td .more-names{margin-inline-start:-2px}
     table.mcp-list>tbody>tr>td.row>:first-child{margin-inline-start:-10px}
   }
 }
-.row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(20rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
+.row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(24rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .row-menu:popover-open{display:grid}
-.row-menu-item{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:32px;padding:6px 12px;border-radius:var(--radius-small);cursor:pointer;font-size:.875rem;line-height:1.35;white-space:normal;text-align:start;overflow-wrap:anywhere}
+.row-menu-item{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:32px;padding:6px 12px;border-radius:var(--radius-small);cursor:pointer;font-size:.875rem;line-height:1.35;white-space:normal;text-align:start;text-wrap:balance;overflow-wrap:anywhere}
 .row-menu-item:hover,.row-menu-item:focus-visible{background:var(--hover)}
 .row-menu-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .row-menu-item.danger{color:var(--danger)}
@@ -1582,7 +1605,7 @@ tbody tr td{transition:background-color .1s}
    the card's right half, or the page's, empty. Texts keep a readable line (about 85
    characters), and the editors in categories give their preview more room. Below 1600 px nothing changes. */
 @media (min-width:1600px){
-  .page,.update-slot{max-width:2400px;margin-inline:auto}
+  .page{max-width:2400px;margin-inline:auto}
   .page[data-route^="#/account"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
   .page[data-route^="#/account"]>.content>:is(:not(.card),.card:has(table),.card:only-child){grid-column:1/-1}
   /* The e-mail to the office puts its words beside its two fields, not above them with the card's right half empty. */
@@ -1609,7 +1632,12 @@ tbody tr td{transition:background-color .1s}
    bar above the page keeps its height with the taller menu button. */
 @media (pointer:coarse){
   .btn,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.sf-tab,.account>.who,label.check{min-height:44px}
-  .btn.icon-btn{min-width:44px;justify-content:center}
+  .btn.icon-btn,.mobilebar .btn{min-width:44px;justify-content:center}
+  /* In a phone's bar the icons stay where 32 px put them: the rest reaches into the gaps, and ends where the next begins. */
+  .mobilebar .btn{margin-inline:-6px}
+  /* The ring within the bar: its top would go out of the window. */
+  .mobilebar .btn:focus-visible{outline-offset:-2px}
+  .mobilebar .update-open{margin-inline-end:-2px}
   .row-menu-item{min-height:44px}
   input[type=checkbox],input[type=radio]{width:20px;height:20px}
   .hint-more{position:relative}
@@ -1631,7 +1659,7 @@ tbody tr td{transition:background-color .1s}
 .toast-mark{flex:none;width:18px;height:18px;background:currentColor;-webkit-mask:var(--save-check) center/contain no-repeat;mask:var(--save-check) center/contain no-repeat}
 .toast.warn .toast-mark,.toast.info .toast-mark{-webkit-mask-image:var(--save-note);mask-image:var(--save-note)}
 :root{--save-note:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 8h.01'/%3E%3C/svg%3E")}
-.toast-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.toast-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;text-wrap:balance}
 .toast-action{flex:none;font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:6px 8px;border-radius:var(--radius-control);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .toast-close{flex:none;font:inherit;font-size:1.25rem;line-height:1;color:inherit;opacity:.75;background:none;border:0;width:32px;height:32px;border-radius:var(--radius-control);cursor:pointer}
 .toast-action:hover,.toast-close:hover{background:color-mix(in srgb,var(--bg) 16%,transparent);opacity:1}

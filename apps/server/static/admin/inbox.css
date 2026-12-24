@@ -109,6 +109,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-listtitle h2{margin:0;font-size:.96875rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ib-listtitle>.btn{margin-left:auto;padding:4px 10px}
 .ib-listtitle>.btn.on{color:var(--active-fg);background:var(--fill-active)}
+/* «Open the one waiting longest»: the bell and «Filters» stay where they are with it and without it. */
+.ib-listtitle>.ib-next{padding:4px 6px;margin-inline-end:-4px}
+@media (width>=1280px) and (width>=75em){.ib-listtitle>.ib-next[hidden]+.btn{margin-left:auto}}
 /* The channel chosen, removable, where the column of views cannot show it (narrower screens, below). */
 .ib-chips{display:none;flex-wrap:wrap;gap:6px}
 .ib-chip{display:inline-flex;align-items:center;gap:2px;max-width:100%;padding:2px 2px 2px 10px;border-radius:var(--radius-pill);background:var(--fill-active);color:var(--active-fg);font-size:.8125rem}
@@ -212,13 +215,38 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-list.tall{--row-text:max(2.7em + 5px + 1.5 * .8125rem,1.35em + 5px + 3 * .8125rem)}
 .ib-list .ib-open{min-height:calc(var(--row-text) + var(--row-under,0px))}
 .ib-list.tall .ib-text.short>.ib-line2{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
-/* Who handles it, before what was asked: no taller than the line it is on, cut with «…» (whole in its tip). */
-.ib-line2>.ib-by{display:inline-block;max-width:60%;margin-inline-end:6px;padding:0 7px;font-size:.6875rem;line-height:1.5;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Who handles it and what is to read, before what was asked: no taller than the line they are on, cut with «…» (whole in
+   the tip). */
+.ib-line2>:is(.ib-by,.ib-mark){display:inline-block;max-width:60%;margin-inline-end:6px;padding:0 7px;font-size:.6875rem;line-height:1.5;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* On one line the text gives way first, then the name of who handles it, a mark last: it is there to be seen, also on a
+   phone with larger text. */
+.ib-line2>*{flex:none}
+.ib-line2>.ib-no{margin-inline-end:calc(2px + .25em)}
+.ib-line2>.ib-said{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ib-line2>.ib-by:not(.ib-own){flex-shrink:1000;min-width:0}
+.ib-line2>.ib-mark{flex-shrink:1;max-width:none;min-width:0}
+/* On two lines side by side after the number, else the mark begins the second. */
+.ib-list.tall .ib-text.short>.ib-line2>.ib-no{margin-inline-end:2px}
+.ib-list.tall .ib-text.short>.ib-line2>.ib-by:has(~.ib-mark){max-width:34%}
+.ib-list.tall .ib-text.short>.ib-line2>.ib-mark{max-width:calc(100% - 4.5rem)}
+/* One's own request, filled as the main action is: found among the colleagues' without reading. */
+.ib-line2>.ib-own{background:var(--accent);color:var(--accent-fg)}
+/* A colleague who has not opened what was passed to them: their name gives way, not what is said. */
+.ib-line2>.ib-unopened{display:inline-flex;white-space:pre}
+.ib-unopened>span{flex:none}
+.ib-unopened>.ib-who{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* A person on a channel (1.0.52): the channel's mark before what they asked. */
 .ib-chan{display:inline-block;margin-inline-end:6px;font-size:.6875rem;font-weight:600;line-height:1.5;padding:0 6px;border-radius:var(--radius-pill);background:var(--code);color:var(--muted)}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.ib-time.waits{color:var(--fg)}
 .ib-time.late{color:var(--warn);font-weight:600}
-.ib-line2{font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-time.waits .icon{width:.85em;height:.85em;margin-inline-end:.1em;vertical-align:-.08em}
+/* The room of the longest wait with its clock, kept whatever it says now (views/inbox.js LONGEST_WAIT), and no more: a
+   title of a usual length stays on one line. */
+.ib-line1:has(>.ib-time[data-widest]){gap:3px}
+.ib-time[data-widest]{display:grid;justify-items:end;white-space:nowrap}
+.ib-time[data-widest]::after{content:attr(data-widest);height:0;overflow:hidden;visibility:hidden;padding-inline-start:.95em}
+.ib-line2{display:flex;align-items:flex-end;font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden}
 /* Wraps rather than running past the column (1.0.54): the channel, its mark and name never apart, has a line of its
    own, with the request's group beside it (1.0.56), so a row with a group is as tall as one without; who handles it, how
    it ended and the wait follow below, each whole or cut with «…» (whole in its tip). */
@@ -262,6 +290,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
    zoom), never over it. */
 .ib-head-top{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 12px;min-width:0;margin-bottom:2px}
 .ib-head-top h2{flex:1 0 12em;min-width:0;margin:4px 0 0;font-size:1rem;overflow-wrap:anywhere}
+.ib-head-title{display:contents}
+.ib-head-which{display:none}
 /* Who asks, then where from (the channel's mark with its name), then the wait and the reason (1.0.54): a line each,
    where from cut before the person; «Show all», beside them, opens both whole. Whole, the «·» ends the person's part,
    so a line that wraps starts with the channel, never with it. */
@@ -360,9 +390,11 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-note{font-size:.78125rem;color:var(--muted)}
 .ib-note:empty{display:none}
 .ib-note .notice{margin:0}
-.ib-tools{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ib-tools{display:flex;align-items:center;gap:4px}
+.ib-tools>.btn{flex:none}
 .ib-tool .icon{width:17px;height:17px}
-.ib-hint{margin-left:auto;font-size:.75rem;color:var(--muted);padding:0 6px}
+/* It takes the room the buttons leave, on two lines when it needs them, and «Send» stays at the row's end. */
+.ib-hint{flex:1 1 0;min-width:0;font-size:.75rem;line-height:1.35;color:var(--muted);padding:0 6px;text-align:end}
 /* A narrow reply box: the actions as icons (their names stay for screen readers and as tips), Send on the same row. */
 @container (max-width:420px){.ib-hint,.ib-tool-text{display:none}.ib-tools{flex-wrap:nowrap}.ib-tool{padding:6px 10px}.ib-tools>[type=submit]{margin-left:auto}}
 .ib-pane{container:ib-pane / inline-size}
@@ -424,6 +456,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* ------------------------------------------------------------ narrower screens */
 @media (max-width:1440px){.ib{grid-template-columns:max(var(--rail-word),188px) 312px minmax(0,1fr)}}
 @media (max-width:1320px){.ib{grid-template-columns:max(var(--rail-word),184px) 288px minmax(0,1fr)}}
+/* The narrowest list with the buttons beside its name: the name whole, the bell where it is. */
+@media (max-width:1320px) and (width>=1280px) and (width>=75em){.ib-listtitle:has(>.ib-next){gap:4px}.ib-listtitle:has(>.ib-next)>:is(.ib-next,.ib-filters-btn){padding-inline:4px}.ib-listtitle:has(>.ib-next)>.ib-bell{padding-inline-start:4px}}
 /* A lower window (a laptop; the heights are in em, so larger text in the browser counts too): closer rows, as in the side menu (look.css), so the views, the channels with requests waiting
    and the foot are all in sight. */
 @media (width>=1280px) and (width>=75em) and (max-height:51.25em){
@@ -458,6 +492,11 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-listtitle>.ib-bell{grid-area:1/3;justify-self:end}
   .ib-listtop>.ib-search{grid-area:2/1/auto/3}
   .ib-listtitle>.ib-filters-btn{grid-area:2/3;margin:0}
+  /* «Open the one waiting longest» at the end of the search's row, before «Filters»: the view's name keeps its room. */
+  .ib-listtitle>.ib-next{grid-area:2/3;justify-self:end;justify-content:flex-end;padding-inline:10px;margin:0;margin-inline-end:-10px}
+  .ib-listtop:has(.ib-next:not([hidden])):not(:has(.ib-filters-btn))>.ib-search{grid-column:1/3}
+  .ib-listtop:has(.ib-next:not([hidden])):has(.ib-filters-btn)>.ib-search{grid-column:1}
+  .ib-listtop:has(.ib-filters-btn)>.ib-listtitle>.ib-next{grid-column:2;justify-content:center;padding-inline:6px;margin:0}
   .ib-bare .ib-listtop{row-gap:0}
   .ib-bare .ib-filters-btn{height:0;min-height:0;padding-block:0;border-block:0}
   /* The bell and «Filters» end where the fields and the cards do: what shows of them, not the room around it («Filters»
@@ -493,8 +532,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   @container ib-pane (max-width:44rem){
     .ib-head{position:relative;padding-block:10px;gap:4px}
     .ib-head>.ib-head-top{gap:6px}
-    .ib-head>.ib-head-top>h2{flex:1 0 100%;box-sizing:border-box;margin:0;padding-inline-end:6.75rem;-webkit-line-clamp:1;line-clamp:1}
-    .ib-head:has(.ib-head-lines.open)>.ib-head-top>h2{display:block;overflow:visible}
+    .ib-head .ib-head-title>h2{flex:1 0 100%;box-sizing:border-box;margin:0;padding-inline-end:6.75rem;-webkit-line-clamp:1;line-clamp:1}
+    .ib-head:has(.ib-head-lines.open) .ib-head-title>h2{display:block;overflow:visible}
     .ib-head .ib-head-whole{display:none}
     .ib-head-info>.ib-head-all{position:absolute;top:12px;inset-inline-end:var(--ib-pad,18px)}
     .ib-head-top>.ib-actions{flex:1 0 100%;max-width:none;align-items:flex-start}
@@ -507,6 +546,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
     .ib-buttons>.btn.primary[data-other]::after{font-weight:500}
     .ib-head .ib-as{text-align:start}
     .ib-head:not(:has(.ib-head-lines.open)) :is(.ib-as,.ib-team-history,.ib-head-from){display:none}
+    .ib-head .ib-team-note{display:none}
+    .ib-thread .ib-passed{display:grid}
     .ib-head-info{align-items:baseline}
     .ib-head-info>.ib-head-lines:not(.open){display:flex;gap:.3em}
     .ib-head-lines:not(.open)>.ib-head-meta{flex:none;max-width:50%}
@@ -552,6 +593,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-back{display:inline-flex;flex:none;gap:2px;margin:0 0 0 -4px;padding:4px 8px 4px 4px}
   .ib-back>.icon{width:20px;height:20px}
   .ib-head-top h2{flex:1 1 0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+  .ib-head-title{display:block;flex:1 1 0;min-width:0}
+  .ib-head-which{display:block;margin:0;font-size:.75rem;line-height:1.35;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ib-head-which:empty{display:none}
   .ib-head-top>.ib-actions{flex:none}
   .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px var(--ib-pad) 0}
   .ib-head-rest .ib-buttons{justify-content:flex-start}
@@ -581,6 +625,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
    scrolls away with the rest, and the reply box is one line beside its actions, a few lines once written in. */
 @media (max-height:500px){
   .ib-head-top{position:static}
+  .ib-head-which{display:none}
   .ib-composer{grid-template-columns:minmax(0,1fr) auto;grid-auto-flow:row dense;align-items:end;column-gap:8px}
   .ib-composer>*{grid-column:1/-1}
   .ib-composer>.ib-input{grid-column:1;height:calc(1lh + 16px + 2 * var(--control-border));min-height:0;padding:8px 10px;resize:none}
@@ -614,6 +659,45 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* Groups (1.0.55): a request's group on its row, its latest note and its history in the header or the details; the
    groups page reuses the quick replies' list. The note is for the people who get the request: the console's notice. */
 .ib-line3 .ib-team{color:var(--fg);background:var(--fill-active)}
+/* The row of tools when it is full (views/inboxTools.js): the shortcut is there whole or not at all, a sentence on two lines. */
+.ib-tools{min-width:0}
+.ib-hint:not(.ib-sentence){flex:1 0 auto;white-space:nowrap}
+.ib-hint.ib-sentence{min-width:15rem}
+.ib-tools[data-gone~=hint]>.ib-hint,.ib-tools[data-gone~=words] .ib-tool-text{display:none}
+.ib-tools[data-gone~=words]>.ib-tool{padding:6px 10px}
+.ib-tools>[type=submit]{margin-inline-start:auto}
+/* A team that answers. The request's number, before what was asked and before who asks: a name, never cut. */
+.ib-no{margin-inline-end:2px;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
+.ib-head-meta>.ib-head-no{flex:none;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
+.ib-head-no::after{content:"\00a0\00b7";font-weight:400;color:var(--muted)}
+/* What is for me to read stands out with an outline and a dot, how long the person has waited is the row's time, above it:
+   two things told apart by their words and by their shape, never by colour alone. */
+.ib-line2>:is(.ib-unread,.ib-mention,.ib-handed){color:var(--fg);background:transparent;box-shadow:inset 0 0 0 1px var(--border-strong)}
+.badge:is(.ib-unread,.ib-mention,.ib-handed)::before{content:"";display:inline-block;width:.5em;height:.5em;margin-inline-end:.45em;border-radius:50%;background:var(--accent);vertical-align:.08em}
+/* A note among colleagues in the thread: across it, dashed, neither the person's side nor the team's, so that nobody takes
+   it for something that was sent. */
+.ib-internal{align-self:stretch;display:grid;gap:4px;padding:8px 12px;border:1px dashed var(--border-strong);border-radius:var(--radius-base);background:color-mix(in srgb,var(--warn) 7%,var(--panel))}
+.ib-internal .ib-msg-who b{color:var(--fg)}
+/* As tall as a finger, in the room around it: the note keeps its height. */
+@media (hover:none),(max-width:760px){.ib-internal .ib-msg-acts>.btn{min-width:44px;min-height:44px;margin-block:-10px}}
+/* The note a request was passed on with: among the messages where the header is short or goes by with them (a laptop, a
+   phone), so that whoever gets it reads it at once; else only in the header. */
+.ib-passed{display:none}
+@media (max-width:900px){.ib-passed{display:grid}.ib-head .ib-team-note{display:none}}
+.ib-internal-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.ib-internal-for{color:var(--muted)}
+/* The colleagues to choose from: many of them scroll in their own box, each as tall as its text. */
+.ib-people{display:grid;grid-auto-rows:max-content;gap:2px;max-height:min(16rem,40vh);overflow:auto;overscroll-behavior:contain}
+/* On a phone the window scrolls, not a box in it that hides names with no sign of more. */
+@media (max-width:34rem){.ib-people{max-height:none;overflow:visible}}
+.ib-people-of{margin:8px 0 2px}
+/* What becomes of the request once passed on: the place of the longest sentence from the start (views/teams.js), the
+   ground only under the one it says. */
+.ib-outcome{display:grid;align-items:start}
+.ib-outcome>.notice{grid-area:1/1;margin-bottom:0}
+.ib-outcome>[aria-hidden]{visibility:hidden}
+/* Somebody else has the request now: taking it over is still possible, no longer what one is asked to do. */
+.ib-buttons>.btn.primary.ib-taken{background:var(--panel);border-color:var(--border-strong);color:var(--fg);box-shadow:none}
 .ib-team-history{grid-column:1/-1;display:grid;gap:6px;margin-top:4px;font-size:.8125rem;min-width:0}
 .ib-team-history:empty{display:none}
 .ib-details .ib-team-history{margin-top:12px}
@@ -632,14 +716,14 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-listtitle>.btn~.btn{margin-left:0}
 .ib-listtitle>.ib-bell{padding:4px 8px;color:var(--muted)}
 .ib-listtitle>.ib-bell.on{background:none;color:var(--accent)}
-:is(.ib-bell,.ib-pick) .icon{width:18px;height:18px}
+:is(.ib-bell,.ib-pick,.ib-next) .icon{width:18px;height:18px}
 .ib-alerts-offer{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:0 var(--space-1);padding:4px 4px 4px var(--space-3)}
 .ib-alerts-offer>.btn{padding:4px 12px}
 .ib-alerts-offer>.ib-x{opacity:1;width:32px;height:32px;font-size:1.25rem;line-height:1}
 .ib-offer-note{grid-column:1/-1;padding-block:4px 6px;padding-inline-end:8px}
 .ib-offer-note:empty{display:none}
 @media (hover:none),(max-width:760px){.ib-alerts-offer>.btn{min-height:44px}.ib-alerts-offer>.ib-x{width:44px;height:44px}}
-@media (max-width:760px){.ib-listtitle>.ib-bell{min-height:44px;min-width:44px}}
+@media (max-width:760px){.ib-listtitle>:is(.ib-bell,.ib-next){min-height:44px;min-width:44px}}
 /* The struck bell beside the offer of alerts asked the same thing twice on a phone's first lines. */
 @media (max-width:760px){
   .ib-listhead:has(>.ib-alerts-offer:not([hidden])) .ib-bell{display:none}

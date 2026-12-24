@@ -60,6 +60,19 @@ test("a save that could not be marked keeps the dialog open with the reason, and
     const sizes = await reply.locator(".who .btn").evaluateAll((all) => all.map((el) => { const box = el.getBoundingClientRect(); return `${box.top.toFixed(1)} ${box.height.toFixed(1)}`; }));
     expect(sizes).toHaveLength(2);
     expect(new Set(sizes).size, sizes.join(" | ")).toBe(1);
+    // Underlined with a mouse too, on one line with the name beside them.
+    expect(await reply.locator(".who .btn").evaluateAll((all) => all.map((el) => getComputedStyle(el).textDecorationLine))).toEqual(["underline", "underline"]);
+    const feet = await reply.locator(".who").evaluate((el) => {
+      const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT));
+      const found = [];
+      while (texts.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(texts.currentNode);
+        found.push(range.getBoundingClientRect().bottom);
+      }
+      return found;
+    });
+    expect(Math.max(...feet) - Math.min(...feet), feet.join(" ")).toBeLessThanOrEqual(0.5);
     await reply.getByRole("button", { name: "Correct this answer" }).click();
     const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
     await dialog.getByLabel("Save in").selectOption({ label: source.name });

@@ -13,7 +13,7 @@ import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { useI18n } from "@m-ai-a/ui/i18n";
+import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
@@ -185,7 +185,7 @@ export function SourceDialog({
               )}
               {editing || rights.editApi ? null : (
                 <p id="source-api-note" className="text-sm text-muted-foreground">
-                  {t("API sources and feeds: only Owners and Admins can add, change or test them.")}
+                  {t(rights.apiReason(msg("API sources and feeds: only Owners and Admins can add, change or test them.")))}
                 </p>
               )}
               {pushed ? null : (

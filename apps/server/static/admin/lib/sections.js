@@ -2,7 +2,7 @@
 // a list of categories beside one category at a time, an optional live preview, one Save for the whole form.
 import { tx } from "./i18n.js";
 import { trackSave } from "./saving.js";
-import { clearOfFooter, h, placeMenu } from "./ui.js";
+import { clearOfFooter, focusBack, h, placeMenu } from "./ui.js";
 
 let sectionIds = 0;
 
@@ -167,8 +167,8 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
   }
   const el = h("div", { class: `sf${aside ? " with-aside" : ""}` }, side, main, drawer);
 
-  // On a phone the list opens from the button in a panel over the form (a popover: a tap elsewhere or Escape closes it
-  // and the focus goes back to the button), as the Inbox's views. A choice in it closes it. The same limit as admin.css.
+  // On a phone the list opens from the button in a panel over the form (a popover: Escape, or a tap on the form's text,
+  // closes it with the focus back on the button). A choice in it closes it. The same limit as admin.css.
   const phone = matchMedia("(max-width:760px)");
   const placeList = () => {
     const at = document.activeElement;
@@ -203,7 +203,7 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
     const open = e.newState === "open";
     pressed = false;
     pick.setAttribute("aria-expanded", String(open));
-    if (!open) return;
+    if (!open) return focusBack(list, pick);
     placeMenu(list, pick.getBoundingClientRect());
     list.style.visibility = "";
     list.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });

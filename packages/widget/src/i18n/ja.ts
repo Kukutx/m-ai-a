@@ -45,6 +45,7 @@ export default {
   thinking: "考えています…",
   searching: "検索しています…",
   noConversations: "まだ会話はありません。",
+  olderConversations: "以前の会話を表示",
   deleteConversation: "会話を削除",
   errorGeneric: "問題が発生しました。",
   errorTryAgain: "問題が発生しました。もう一度お試しください。",

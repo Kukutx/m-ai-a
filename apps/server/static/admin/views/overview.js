@@ -13,6 +13,7 @@ import { quickStart } from "./quickstart.js";
 import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
+import { fewRatings, helpfulShare } from "../lib/words.js";
 import { connectProblem } from "./mcp.js";
 
 /** How often the whole page is drawn again while it stays open. */
@@ -80,6 +81,9 @@ export async function overview(main) {
     const tone = !d || !better ? "" : d * better > 0 ? " up" : " down";
     return h("div", { class: `delta${tone}` }, h("span", { class: "arrow", "aria-hidden": "true", text: d > 0 ? "▲" : d < 0 ? "▼" : "●" }), " ", tx("{0} vs previous {1} days", label, days));
   };
+  // Out of a few ratings, now or then: no better and no worse, and it says why.
+  const ratingsDelta = (cur, prev) =>
+    [cur, prev].some(fewRatings) ? h("div", { class: "delta muted", text: tx("too few ratings to compare") }) : delta(helpfulShare(cur), helpfulShare(prev), { points: true, better: 1 });
   const kpi = (title, value, detail, change, href) =>
     h(
       href ? "a" : "div",
@@ -89,7 +93,6 @@ export async function overview(main) {
       h("div", { class: "small muted", text: detail }),
       change,
     );
-  const sat = (p) => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
   const can = (perm) => allowed(perm);
   let shown = ov.attention;
   let unheard = !!shown.nobodyAlerted && !joining;
@@ -130,7 +133,7 @@ export async function overview(main) {
       delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
       `#/insights?days=${days}`,
     ),
-    kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
+    kpi(tx("Helpful ratings"), helpfulText(cur, pct), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), ratingsDelta(cur, prev), `#/insights?days=${days}`),
   ];
   const tiles = tilesOf(ov);
   const chart = livePart(dailyChart(ov.daily), { hold: true });
@@ -184,6 +187,14 @@ export async function overview(main) {
     history.replaceState(null, "", days === 7 ? "#/overview" : `#/overview?days=${days}`);
     if (allowed("config:write")) opener((e, signal) => quickStart(signal))();
   }
+}
+
+/** The ratings as a figure, the same here and in Insights: a share (written by `pct`), "3 of 4" for a few, a dash for none. */
+export function helpfulText(p, pct) {
+  const share = helpfulShare(p);
+  if (share !== null) return pct(share);
+  const rated = p.feedbackUp + p.feedbackDown;
+  return rated ? tx("{0} of {1}", fmtNumber(p.feedbackUp), fmtNumber(rated)) : "—";
 }
 
 /** Figures side by side, their numbers on one line whatever the length of their names (admin.css .figures). */

@@ -1223,6 +1223,8 @@ document.addEventListener(
   true,
 );
 
+/** Asks the question of a form that has one of its own (guardUnsaved `losing`): resolves true to lose what it holds. */
+const losings = new WeakMap();
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
  * language, signing out, closing the tab. Returns a function to call once the form is saved.
@@ -1231,8 +1233,10 @@ document.addEventListener(
  * sent by a part of the form that is no field (a row or a language added or removed), or by a file field (a file chosen,
  * which the page may read and empty the field), counts as a change until saved.
  * A field that only drives a one-off action (a test's recipient) carries `data-unsaved="ignore"`: typing in it is no change.
+ * `losing`: what the question says where nothing is being edited but a text would be lost: { ask, act, stay }.
  */
-export function guardUnsaved(form) {
+export function guardUnsaved(form, losing = null) {
+  if (losing) losings.set(form, () => confirmAction(losing.ask, losing.act, { cancelLabel: losing.stay }));
   if (!touched.has(form)) {
     touched.set(form, new Set());
     remember(form, form, "all");
@@ -1441,8 +1445,9 @@ export async function mayLeave(within = document) {
   if (!during) return false;
   const dirty = dirtyForms(within);
   if (dirty.length && during !== "leave") {
-    const button = dirty.length === 1 ? saveButtonOf(dirty[0]) : null;
-    const choice = await leaveChoice(!!button);
+    const lose = dirty.length === 1 ? losings.get(dirty[0]) : null;
+    const button = dirty.length === 1 && !lose ? saveButtonOf(dirty[0]) : null;
+    const choice = lose ? (await lose()) && "leave" : await leaveChoice(!!button);
     if (!choice) return false;
     if (choice === "save" && !(await saveBeforeLeaving(dirty[0], button))) return false;
   }
@@ -1525,12 +1530,22 @@ export function modal(title, content, { wide = false, full = false, subtitle = n
 /** Fields a person can type in or change, as opposed to buttons and read-only text. */
 const EDITABLE = "input:not([type=hidden],[type=button],[type=submit],[type=reset],[type=image],[readonly],:disabled), textarea:not([readonly],:disabled), select:not(:disabled)";
 /**
- * Where a dialog starts (WAI-ARIA dialog pattern): its first field shown that can be changed, or else its title, so a
- * form is ready to type in and the rest is read from the top. The caller may move it on (confirmAction: Cancel).
+ * Where a dialog starts (WAI-ARIA dialog pattern), as in the new console (packages/ui open-focus.ts): its first field
+ * shown that can be changed, so a form is ready to type in; its title when it has none, when that field is further down
+ * than the dialog shows (what stands before it is read first: a tool's text before its approval), and, for a field to
+ * type in, on a touch screen, whose keyboard would cover the dialog before it is read. The caller may move it on
+ * (confirmAction: Cancel).
  */
 function focusStart(dlg) {
-  const first = [...dlg.querySelector(".dlg-body").querySelectorAll(EDITABLE)].find((el) => el.getClientRects().length > 0);
-  if (first) return first.focus();
+  const body = dlg.querySelector(".dlg-body");
+  const first = [...body.querySelectorAll(EDITABLE)].find((el) => el.getClientRects().length > 0);
+  if (first && !(first.matches(TYPED) && matchMedia("(pointer: coarse)").matches)) {
+    first.focus();
+    // The cursor waits after the text there is, for whoever goes on typing; a long one still shows from its start.
+    first.scrollLeft = 0;
+    if (!body.scrollTop) return;
+    body.scrollTop = 0;
+  }
   const title = dlg.querySelector(".top h2");
   title.tabIndex = -1;
   title.focus();
@@ -1607,6 +1622,20 @@ export function rowAction(glyph, text, { class: cls = "", danger = false, ...pro
 }
 
 /**
+ * `panel`, a popover, has just closed (its `toggle`): the focus goes back to `to`, unless something else has taken it; the
+ * page itself (a press on its text, on a dialog's or on that of a form's category) does not count. A precaution: should the
+ * press that closed it still be on, it is looked at again at its end; the next press, or a key, is another matter.
+ */
+export function focusBack(panel, to) {
+  const give = () => (panel.contains(document.activeElement) || document.activeElement?.matches("body,main,dialog,[role=tabpanel]")) && to?.focus({ preventScroll: true });
+  const over = new AbortController();
+  const once = { capture: true, signal: over.signal };
+  addEventListener("mouseup", () => (over.abort(), give()), once);
+  for (const next of ["pointerdown", "keydown"]) addEventListener(next, () => over.abort(), once);
+  give();
+}
+
+/**
  * The same menu behind a button with a text (`text`, e.g. «Export»; with `glyph` an icon named so), else behind «⋯» named
  * `label`. `head`: a line at the menu's top that says what its items share (read with the menu's name, `label`).
  */
@@ -1665,7 +1694,7 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
     } else {
       removeEventListener("scroll", pageScrolled, { capture: true });
       removeEventListener("resize", close);
-      if (menu.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
+      focusBack(menu, trigger);
     }
   });
   trigger.addEventListener("keydown", (e) => {
@@ -1693,12 +1722,13 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
  * blocks the page and cannot be styled or translated). Resolves true only when the action button
  * is pressed; Cancel, Escape, Close and leaving the page resolve false. Cancel has the focus, so Enter does not act.
  * `details` (elements) go under the message. `message`: a text, or ask(template, …values) when values fill it.
+ * `advised: false`: what is asked is possible, not what one usually wants (taking a colleague's request): Cancel is the main button.
  */
-export function confirmAction(message, actionLabel, { danger = true, details = null, cancelLabel = tx("Cancel") } = {}) {
+export function confirmAction(message, actionLabel, { danger = true, details = null, cancelLabel = tx("Cancel"), advised = true } = {}) {
   return new Promise((resolve) => {
     let ok = false;
-    const cancel = h("button", { class: "btn", type: "button", text: cancelLabel, onclick: () => dlg.close() });
-    const act = h("button", { class: `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
+    const cancel = h("button", { class: advised ? "btn" : "btn primary", type: "button", text: cancelLabel, onclick: () => dlg.close() });
+    const act = h("button", { class: !advised ? "btn" : `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
     const id = `dlg-msg-${++dialogMessages}`;
     // The question is the title, what follows from it the line under it (docs/console-texts.md, rule 9). A message
     // with values comes from ask(), split before they were filled in.
@@ -1857,7 +1887,7 @@ document.addEventListener(
   true,
 );
 
-/** Text fields a dialog's form makes read-only while it saves; its other controls ignore clicks and keys then. */
+/** Fields to type in: a dialog's form makes them read-only while it saves (its other controls ignore clicks and keys then), and on a touch screen they raise the keyboard (focusStart). */
 const TYPED = 'textarea, input:is([type=text],[type=url],[type=email],[type=number],[type=search],[type=tel],[type=password],:not([type]))';
 /** What can change a form, besides typing: what readOnly() turns off, as it lets tabs, help and Copy work. */
 const CHANGES = 'input:not([type=hidden]), select, [contenteditable="true"], [contenteditable=""], button:not([type=submit]):not([role=tab]):not(.sf-peek):not(.sf-aside-close):not(.hint-more):not([data-reads])';
@@ -2118,12 +2148,13 @@ export function helpLine(line, more, cls = "muted small", id = undefined) {
 /**
  * The buttons at the foot of a dialog's form: «Cancel» (it closes the dialog, asking first about unsaved changes)
  * and the primary button, bottom-right. `msg`: the element where the form writes what Save answers; it stands above them,
- * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer).
+ * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer). `saves`: false for
+ * a form that sends something and saves no change: no «Unsaved changes» beside its buttons.
  */
-export function formActions(primary, { msg = null } = {}) {
+export function formActions(primary, { msg = null, saves = true } = {}) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
   // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
-  const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
+  const unsaved = saves ? h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") }) : null;
   if (msg) formAnswer(msg, ".form-actions");
   return keepClear(h("div", { class: "row end form-actions" }, msg, unsaved, cancel, primary));
 }

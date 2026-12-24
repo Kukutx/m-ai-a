@@ -31,9 +31,9 @@ async function openFromMenu(page, id) {
 }
 
 const WORDS = {
-  en: { ringed: ["Resolved by the assistant", "Answered from knowledge"], empty: "Satisfaction" },
+  en: { ringed: ["Resolved by the assistant", "Questions without an answer"], empty: "Helpful ratings" },
   // The longest word of a name («dall'assistente») is on its second line, with the «?» after it.
-  it: { ringed: ["Risolte dall'assistente", "Risposte basate sulle fonti"], empty: "Soddisfazione" },
+  it: { ringed: ["Risolte dall'assistente", "Domande senza risposta"], empty: "Valutazioni positive" },
 };
 
 /** The period's figures, whatever the database holds: two shares above 0, and one of 0. */
@@ -42,7 +42,7 @@ const shares = (page) =>
     const res = await route.fetch();
     const body = await res.json();
     const resolution = { engaged: 10, resolved: 7, rate: 0.7, handedOff: 1, downvoted: 2, noKnowledge: 0 };
-    await route.fulfill({ response: res, json: { ...body, conversations: 10, questions: 20, unanswered: 8, satisfaction: 0, feedbackUp: 0, feedbackDown: 2, resolution } });
+    await route.fulfill({ response: res, json: { ...body, conversations: 10, questions: 20, unanswered: 8, satisfaction: 0, feedbackUp: 0, feedbackDown: 12, resolution } });
   });
 
 /** What is off with each ringed figure's ring, and with the «?» after its name. */

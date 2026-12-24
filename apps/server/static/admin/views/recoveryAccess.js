@@ -58,7 +58,7 @@ function row(r, reload) {
         type: "button",
         text: tx("Cancel the recovery"),
         onclick: async () => {
-          if (!(await confirmAction(ask(tx("Cancel the recovery of access to {0}? No link is sent."), r.email), tx("Cancel the recovery")))) return;
+          if (!(await confirmAction(ask(tx("Cancel the recovery of access to {0}? No link is sent."), r.email), tx("Cancel the recovery"), { cancelLabel: tx("Close") }))) return;
           try {
             await api("POST", `/settings/recoveries/${encodeURIComponent(r.id)}/cancel`);
             announce(tx("Recovery of access cancelled."));

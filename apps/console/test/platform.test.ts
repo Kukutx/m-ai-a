@@ -12,6 +12,7 @@ import { ApiError } from "../src/session/api";
 import { awaitSession, sessionFrom, type EntryHost } from "../src/platform/SupportEntry";
 import { customersSearch, grantsSearch, logSearch, LOG_KINDS } from "../src/platform/search";
 import { vendorPatch } from "../src/platform/SettingsPage";
+import { logAction } from "../src/platform/logWords";
 import { LOG_ACTION, PLATFORM_ROLE } from "../src/platform/words";
 
 const menuOf = (role: PlatformRole) =>
@@ -74,6 +75,15 @@ describe("filters read from an address", () => {
 
   it("group the log by the prefixes of the actions it labels", () => {
     for (const kind of LOG_KINDS) expect(Object.keys(LOG_ACTION).some((a) => a.startsWith(kind)), kind).toBe(true);
+  });
+
+  // Every action the server can write: apps/server/test/consoleAuditLabels.test.ts.
+  it("says an action in words, never its code", () => {
+    const say = (action: string) => logAction((s) => s, action);
+    expect(say("tenant.create")).toBe("Customer created");
+    expect(say("auth.login")).toBe("Console sign-in");
+    expect(say("sources.create")).toBe("Knowledge source: create");
+    for (const a of ["something.new", "constructor", "users.create.extra", "users."]) expect(say(a), a).toBe("Other change");
   });
 });
 

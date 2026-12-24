@@ -27,7 +27,7 @@ const VERBS = {
   suggestions: tx("add suggested question"), "hide-suggestion": tx("hide or show a suggested question"),
   approve: tx("approve"), check: tx("check"), connect: tx("connect"), register: tx("register"), reveal: tx("show the values to copy"),
   simulate: tx("simulate a message"), confirm: tx("confirm"), withdraw: tx("withdraw the confirmation"), retry: tx("send again"),
-  suspend: tx("suspend"), reactivate: tx("reactivate"), transfer: tx("move to another group"),
+  suspend: tx("suspend"), reactivate: tx("reactivate"), transfer: tx("pass to a group or a colleague"),
   request: tx("request"), deny: tx("deny"), end: tx("end"), enter: tx("enter"), "extension-request": tx("more time asked"),
   invite: tx("invite"), remove: tx("remove"),
 };
@@ -87,6 +87,8 @@ const NAMED = {
   // How the provider looks after the organization (1.0.55).
   "tenant.management": tx("Management by the provider changed"),
   "support.management-allow": tx("Entries by the provider's management allowed again"),
+  "conversations.notes": `${tx("Conversation")}: ${tx("internal note")}`,
+  "notes.delete": `${tx("Internal note")}: ${tx("delete")}`,
   "conversations.reply-email": `${tx("Conversation")}: ${tx("reply by e-mail")}`,
 };
 /** A dictionary's own entry ("constructor" is no action), else undefined. */

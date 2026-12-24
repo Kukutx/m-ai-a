@@ -28,6 +28,7 @@ import { expireWaits } from "./runs/handoffWaits.js";
 import { lifecycleRound } from "./platform/lifecycleJobs.js";
 import { INSTALLATION_REFRESH_MS, useInstallationLanguage } from "./lib/installation.js";
 import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
+import { LEAVERS_INTERVAL_MS, returnLeftRequests } from "./inbox/leavers.js";
 
 // A setting that cannot work stops the server with one line per problem.
 const cfg = loadConfigOrExit();
@@ -148,11 +149,23 @@ const mailDue = () => {
     .finally(() => (mailing = false));
 };
 
+/** Requests of people who may no longer answer: back in their queue, at start and then every 30 s; one round at a time here. */
+let returning = false;
+const returnLeft = () => {
+  if (returning) return;
+  returning = true;
+  void returnLeftRequests({ sql, bus: s.bus, log })
+    .catch((err) => log.warn({ err }, "requests of people who may no longer answer: the round failed"))
+    .finally(() => (returning = false));
+};
+returnLeft();
+
 const timers = [
   // Every instance looks for lost runs: each run is ended by one UPDATE, so they never clash.
   setInterval(() => void s.executor.reapStale(cfg.RUN_REAPER_STALE_MS).catch((err) => log.warn({ err }, "reaper failed")), cfg.RUN_REAPER_INTERVAL_MS),
   // Every instance ends waits past their limit: each under its conversation's row lock, skipped when another holds it.
   setInterval(expireDue, cfg.HANDOFF_EXPIRY_INTERVAL_MS),
+  setInterval(returnLeft, LEAVERS_INTERVAL_MS),
   setInterval(() => void readLanguage(), INSTALLATION_REFRESH_MS),
   // Every instance mails the office about waiting requests: each organization under its settings row, skipped when held.
   setInterval(mailDue, HANDOFF_MAIL_INTERVAL_MS),

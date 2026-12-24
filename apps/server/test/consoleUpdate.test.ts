@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 /**
  * Console: a tab opened before a server upgrade notices the new version (GET /readyz, never from a cache) when it comes
- * back (shown again or focused, at most once a minute) and every 5 minutes while in view, and offers a reload in a calm
- * line at the top of the page. It never reloads by itself: its Reload asks first about unsaved changes, as leaving a page
- * does, and its × closes the line for that version. Errors are quiet. The console's lib/update.js and lib/version.js run
+ * back (shown again or focused, at most once a minute) and every 5 minutes while in view, and offers a reload in the
+ * console's frame: a row over «Help» in the menu, an icon that opens a small panel in the folded menu and in a phone's bar.
+ * It never reloads by itself: its Reload asks first about unsaved changes, as leaving a page does, and its × puts it off
+ * for that version. Errors are quiet. The console's lib/update.js and lib/version.js run
  * on happy-dom, in English, with fake timers.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -21,9 +22,19 @@ let shown = "visible";
 const MINUTE = 60_000;
 const settle = () => vi.advanceTimersByTimeAsync(0);
 const later = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-const slot = () => document.querySelector<HTMLElement>(".update-slot")!;
-const line = () => slot().querySelector(".update");
-const button = (name: string) => [...slot().querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name)!;
+const line = () => document.querySelector<HTMLElement>(".help-entry .update-row");
+const reloads = () => line()!.querySelector<HTMLElement>(".update-now")!;
+const putsOff = () => line()!.querySelector<HTMLElement>(".update-later")!;
+const said = () => [...document.querySelectorAll("[role=status]")].map((el) => el.textContent).join("");
+const SENTENCE = "An updated version of the console is available.";
+/** The console's shell, as much of it as the offer stands in: the menu's foot, a phone's bar, the page. */
+const shell = () => {
+  const help = () => ui.h("button", { class: "help-open" });
+  document.body.replaceChildren(
+    ui.h("div", { class: "layout" }, ui.h("div", { class: "side" }, ui.h("div", { class: "help-entry" }, help())), ui.h("div", { class: "mobilebar" }, ui.h("span", { class: "brand" }), help()), ui.h("main", { id: "main", tabindex: "-1" })),
+  );
+  update.mountUpdate();
+};
 const backToTab = () => document.dispatchEvent(new Event("visibilitychange"));
 const focusTab = () => window.dispatchEvent(new Event("focus"));
 
@@ -32,7 +43,7 @@ beforeAll(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => shown });
 });
 
-/** The console opened while the server runs `version` (answering `status`), on a page that names `named`: the shell's main with its slot, and the checks started. */
+/** The console opened while the server runs `version` (answering `status`), on a page that names `named`: its shell, and the checks started. */
 async function open(version = "1.0.54", status = 200, named: string | null = null) {
   if (named) document.documentElement.dataset.consoleVersion = named;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
@@ -58,7 +69,7 @@ async function open(version = "1.0.54", status = 200, named: string | null = nul
   own = await import("../static/admin/lib/version.js");
   reload = vi.fn();
   vi.spyOn(window.location, "reload").mockImplementation(reload);
-  document.body.replaceChildren(ui.h("main", { id: "main", tabindex: "-1" }, update.updateSlot()));
+  shell();
   stop = update.watchVersion();
   await settle();
 }
@@ -73,7 +84,7 @@ afterEach(() => {
 });
 
 describe("a newer console on the server", () => {
-  it("shows one calm line with Reload and Close when the version changed, nothing while it is the same", async () => {
+  it("offers a reload in the menu and in the bar, said once, when the version changed, nothing while it is the same", async () => {
     await open("1.0.54");
     expect(asked).toHaveLength(1);
     expect(await own.consoleVersion()).toBe("1.0.54");
@@ -84,15 +95,26 @@ describe("a newer console on the server", () => {
     served = { version: "1.0.55" };
     await later(5 * MINUTE);
     expect(asked).toHaveLength(3);
-    expect(slot().getAttribute("role")).toBe("status");
-    expect(line()!.textContent).toContain("An updated version of the console is available.");
-    expect(button("Reload").tagName).toBe("BUTTON");
-    expect(button("Close").getAttribute("type")).toBe("button");
+    expect(reloads().textContent).toBe("New version");
+    expect(reloads().getAttribute("aria-label")).toBe(`New version. ${SENTENCE} Reload.`);
+    expect(putsOff().getAttribute("aria-label")).toBe("Later");
+    // The icons, before «Help» in the bar, open the same panel.
+    const [folded, phone] = [...document.querySelectorAll(".update-open")] as HTMLElement[];
+    expect(folded!.parentElement!.className).toBe("help-entry");
+    expect([...document.querySelector(".mobilebar")!.children].map((el) => el.className)).toEqual(["brand", "btn ghost update-open", "help-open"]);
+    const panel = document.querySelector(".update-panel")!;
+    for (const el of [folded!, phone!]) expect([el.getAttribute("popovertarget"), el.getAttribute("aria-haspopup"), el.getAttribute("aria-label")]).toEqual([panel.id, "dialog", `New version. ${SENTENCE}`]);
+    expect([...panel.querySelectorAll("p,button")].map((el) => el.textContent)).toEqual([SENTENCE, "Reload", "Later"]);
+    // Heard once, a moment after it comes.
+    await later(100);
+    expect(said()).toBe(SENTENCE);
+    ui.quietAnnouncements();
     // Asked again with the same newer version: still one line, the same one (a focus inside it stays).
     const first = line();
     await later(5 * MINUTE);
-    expect(slot().querySelectorAll(".update")).toHaveLength(1);
+    expect(document.querySelectorAll(".update-row")).toHaveLength(1);
     expect(line()).toBe(first);
+    expect(said()).toBe("");
     // Every request goes past the browser's cache, and the page never reloads by itself.
     for (const init of asked) expect(init.cache).toBe("no-store");
     expect(reload).not.toHaveBeenCalled();
@@ -112,7 +134,7 @@ describe("a newer console on the server", () => {
     name.dispatchEvent(new Event("input", { bubbles: true }));
     expect(ui.hasUnsaved()).toBe(true);
 
-    button("Reload").click();
+    reloads().click();
     await settle();
     const ask = document.querySelector("dialog[open]")!;
     expect(ask.textContent).toContain("Leave without saving your changes?");
@@ -122,7 +144,7 @@ describe("a newer console on the server", () => {
     expect(ui.hasUnsaved()).toBe(true);
     expect(line()).not.toBeNull();
 
-    button("Reload").click();
+    reloads().click();
     await settle();
     const again = [...document.querySelectorAll("dialog[open]")].at(-1)!;
     [...again.querySelectorAll("button")].find((b) => b.textContent === "Leave without saving")!.click();
@@ -133,7 +155,7 @@ describe("a newer console on the server", () => {
     reload.mockClear();
     await later(1000);
     expect(ui.hasUnsaved()).toBe(false);
-    button("Reload").click();
+    reloads().click();
     await settle();
     expect(document.querySelector("dialog[open]")).toBeNull();
     expect(reload).toHaveBeenCalledTimes(1);
@@ -188,19 +210,18 @@ describe("a newer console on the server", () => {
     served = { version: "1.0.55" };
     await later(5 * MINUTE);
     const first = line();
-    button("Reload").focus();
+    reloads().focus();
     served = { version: "1.0.56" };
     await later(5 * MINUTE);
     expect(line()).toBe(first);
-    expect(document.activeElement).toBe(button("Reload"));
-    expect(slot().dataset.version).toBe("1.0.56");
+    expect(document.activeElement).toBe(reloads());
   });
 
-  it("× closes the line for that version; a later version shows it again, and a shell drawn again keeps it", async () => {
+  it("× puts it off for that version; a later version shows it again, and a shell drawn again keeps it", async () => {
     await open("1.0.54");
     served = { version: "1.0.55" };
     await later(5 * MINUTE);
-    const close = button("Close");
+    const close = putsOff();
     close.focus();
     close.click();
     expect(line()).toBeNull();
@@ -212,12 +233,14 @@ describe("a newer console on the server", () => {
     served = { version: "1.0.56" };
     await later(5 * MINUTE);
     expect(line()).not.toBeNull();
-    // The shell drawn again (signed in again, another organization): the line is in the new slot.
-    document.body.replaceChildren(ui.h("main", { id: "main", tabindex: "-1" }, update.updateSlot()));
-    // Read out as a change: the region is on the page first, empty.
-    expect(line()).toBeNull();
+    // The shell drawn again (signed in again, another organization): it is in the new one, once, and not said again.
     await later(100);
-    expect(line()!.textContent).toContain("An updated version of the console is available.");
+    ui.quietAnnouncements();
+    shell();
+    expect(document.querySelectorAll(".update-row")).toHaveLength(1);
+    expect(document.querySelectorAll(".update-panel")).toHaveLength(1);
+    await later(100);
+    expect(said()).toBe("");
   });
 
   it("is quiet when the server cannot answer, and reads the version a server not ready names", async () => {
@@ -257,7 +280,7 @@ describe("a newer console on the server", () => {
     await later(5 * MINUTE);
     expect(line()).not.toBeNull();
     // The focus that was in it goes to the page.
-    button("Reload").focus();
+    reloads().focus();
     served = { version: "1.0.54" };
     await later(5 * MINUTE);
     expect(line()).toBeNull();
@@ -308,7 +331,7 @@ describe("a newer console on the server", () => {
     served = { offline: true };
     update = await import("../static/admin/lib/update.js");
     own = await import("../static/admin/lib/version.js");
-    document.body.replaceChildren(ui.h("main", { id: "main", tabindex: "-1" }, update.updateSlot()));
+    shell();
     stop = update.watchVersion();
     await settle();
     expect(await own.consoleVersion()).toBeNull();

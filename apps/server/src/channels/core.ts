@@ -44,7 +44,7 @@ import type { FailureCode, Messages } from "../i18n/languages/types.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { ChannelMessages } from "../i18n/languages/types.js";
 import { publicTextsOf, urlLabelIn } from "../i18n/versions.js";
-import { recordAudit } from "../lib/audit.js";
+import { eraseWords, recordAudit } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
@@ -182,17 +182,30 @@ const UNREAD_GROUP: Record<UnreadKind, "audio" | "image" | "file" | "other"> = {
   other: "other",
 };
 
-const STOP_WORDS = new Set(LANGUAGES.flatMap((l) => LANGUAGE_FILES[l].messages.channel.stopWords.map((w: string) => w.toLowerCase())));
-/** A whole message that asks to receive nothing more ("STOP", "Stop."). */
-export const isStopWord = (text: string | null) => !!text && STOP_WORDS.has(text.trim().toLowerCase().replace(/(?<![\s.!?。！？])[\s.!?。！？]+$/u, "").trim());
+/**
+ * The words of a whole message: in small letters, full-width or composed any way, without characters nobody sees, and
+ * without what stands around them (the quotes, stars or slash of «write "STOP"», a full stop, an emoji, with the marks
+ * that make a sign an emoji: ❤️, ⚠️). Read once from the start, so a long row of signs costs its length and no more.
+ */
+export function asWords(text: string | null): string {
+  const s = (text ?? "").normalize("NFKC").replace(/[\p{Cf}\p{Variation_Selector}\u20e3]/gu, "").toLowerCase();
+  const from = s.search(/[\p{L}\p{N}]/u);
+  if (from < 0) return "";
+  let to = from;
+  for (const m of s.slice(from).matchAll(/[\p{L}\p{N}\p{M}]+/gu)) to = from + m.index + m[0].length;
+  return s.slice(from, to).replace(/\s+/g, " ");
+}
+
+const STOP_WORDS = new Set(LANGUAGES.flatMap((l) => LANGUAGE_FILES[l].messages.channel.stopWords.map((w: string) => asWords(w))));
+/** A whole message that asks to receive nothing more ("STOP", "Stop.", «STOP»). */
+export const isStopWord = (text: string | null) => !!text && STOP_WORDS.has(asWords(text));
 
 /** Whole messages asking for a copy of the person's conversations, or their erasure, in any language (1.0.55). */
 const wordsOf = (pick: (m: ChannelMessages["more"]) => string[]) =>
-  new Set(LANGUAGES.flatMap((l) => pick(LANGUAGE_FILES[l].messages.channel.more).map((w: string) => w.toLowerCase())));
+  new Set(LANGUAGES.flatMap((l) => pick(LANGUAGE_FILES[l].messages.channel.more).map((w: string) => asWords(w))));
 const EXPORT_WORDS = wordsOf((m) => m.exportWords);
 const ERASE_WORDS = wordsOf((m) => m.eraseWords);
 const NO_WORDS = wordsOf((m) => m.noWords);
-const asWords = (text: string | null) => (text ?? "").trim().toLowerCase().replace(/^\//, "").replace(/(?<![\s.!?。！？])[\s.!?。！？]+$/u, "").replace(/\s+/g, " ").trim();
 export const isExportWord = (text: string | null) => !!text && EXPORT_WORDS.has(asWords(text));
 export const isEraseWord = (text: string | null) => !!text && ERASE_WORDS.has(asWords(text));
 /** A no longer than this, or with a question, says something else too. */
@@ -317,6 +330,10 @@ interface Ctx {
 
 /** The chat is another pass's (this one outlived its lease), or ended: this pass writes nothing more of it, and stops. */
 class ChatLost extends Error {}
+
+/** The person of the team left as a message for them was being stored (postVisitorMessage): nothing was stored. */
+const personLeft = (err: unknown): boolean =>
+  err instanceof ApiError && (err.details as { reason?: string } | undefined)?.reason === "assistant_mode";
 
 /** What ask() answers when the organization was suspended since the pass read it. */
 const SUSPENDED = Symbol("suspended");
@@ -624,6 +641,11 @@ export class ChannelService {
     } catch (err) {
       // What it had not done yet still waits, for the pass that has the chat now or the next one.
       if (err instanceof ChatLost) return false;
+      // The message still waits, with those after it: the next pass, at once, asks the assistant.
+      if (personLeft(err)) {
+        this.wake(threadId);
+        return true;
+      }
       throw err;
     } finally {
       await sql`UPDATE channel_threads SET lease_until = NULL, lease_token = NULL WHERE id = ${threadId} AND lease_token = ${token}`;
@@ -1848,6 +1870,7 @@ export class ChannelService {
         trace_id: null,
         changes: { by: "the person, by chat command", widgetId: ctx.widget.id, deletedConversations: conversations.length },
       });
+      await eraseWords(tx, ctx.t.tenant_id, conversations.map((r) => r.id as string));
       await emitSubjectErased(tx, ctx.t.tenant_id, {
         subjectId: subject,
         conversationIds: conversations.map((r) => r.id as string),

@@ -26,7 +26,6 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import {
   Sidebar,
   SidebarContent,
-  SidebarFold,
   SidebarFooter,
   SidebarHeader,
   SidebarInset,
@@ -53,7 +52,7 @@ import { AppShell } from "../shell/AppShell";
 import { MENU_KEPT, MenuPages } from "../shell/menu";
 import { ACCOUNT_PAGE, PLATFORM_GROUPS, platformPageOf } from "../shell/nav";
 import { PrefsItems } from "../shell/PrefsMenu";
-import { UpdateLine } from "../shell/UpdateLine";
+import { MenuFoot, UpdateInBar, UpdateItem, UpdateSaid, useUpdateBadge } from "../shell/UpdateNotice";
 import { BrandMark } from "../signin/AuthLayout";
 import { ACCOUNT_IN_CLASSIC } from "./account";
 import { PlatformProvider, usePlatformMe } from "./platformSession";
@@ -228,14 +227,18 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
       </a>
       <PlatformSidebar me={me} platform={platform} />
       <SidebarInset>
+        <UpdateSaid />
         {/* The organisation's bar (AppShell's PhoneBar), as tall as its words need: with large text they take a line more. */}
-        <header className="sticky top-0 z-10 flex min-h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 py-1 sm:px-6 side-menu:hidden">
-          <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-1" aria-label={t("Open the menu")} />
+        <header className="sticky top-0 z-20 flex min-h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 py-1 sm:px-6 side-menu:hidden">
+          <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-0.5" aria-label={t("Open the menu")} />
           <PlatformBrand me={me} compact />
+          {/* Its place is there before it: with large text the brand's words wrap for it, and the bar would grow as it comes. */}
+          <div className="-me-1.5 size-8.5 shrink-0 pointer-coarse:size-(--target-touch)">
+            <UpdateInBar />
+          </div>
         </header>
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           <div className="mx-auto w-full max-w-[calc(var(--container-7xl)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
-            <UpdateLine closable className="mb-6" />
             {children}
           </div>
         </main>
@@ -254,8 +257,8 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const name = brandName({ page: me.brand.page ?? null });
   const subtitle = t("Provider console");
   return (
-    <div className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start [--words-room:calc(var(--sidebar-usual)-(--spacing(16.75)))]"}`}>
-      <BrandMark sources={brandMarks({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
+    <div className={`flex min-w-0 gap-2 ${compact ? "me-auto items-center" : "items-start [--words-room:calc(var(--sidebar-usual)-(--spacing(16.75)))]"}`}>
+      <BrandMark sources={brandMarks({ page: me.brand.page ?? null })} className={`size-8.5 shrink-0 ${compact ? "narrow-bar:hidden" : ""}`} />
       <div className={`grid min-w-0 leading-tight ${compact ? "" : MENU_WORDS}`}>
         <span className={`${compact ? "truncate" : "wrap-anywhere"} font-heading text-lg font-bold text-heading`} title={name}>
           {compact ? name : <SidebarWords>{name}</SidebarWords>}
@@ -284,9 +287,7 @@ function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe | null
         />
       </SidebarContent>
       <SidebarFooter>
-        <SidebarMenu className="items-end">
-          <SidebarFold />
-        </SidebarMenu>
+        <MenuFoot className="flex-row justify-end group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-end" />
         <OperatorMenu me={me} role={platform?.role ?? null} />
       </SidebarFooter>
     </Sidebar>
@@ -304,17 +305,19 @@ function OperatorMenu({ me, role }: { me: Me; role: PlatformRole | null }) {
   const { isMobile, setOpenMobile } = useSidebar();
   const label = me.name?.trim() || (me.email ?? "");
   const account = React.useId();
+  const update = useUpdateBadge();
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <AccountCard name={label} role={role ? t(PLATFORM_ROLE[role]) : null} />
+            <AccountCard name={label} role={role ? t(PLATFORM_ROLE[role]) : null} notice={update} />
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>
               <AccountDetails name={label} email={me.email} />
             </DropdownMenuLabel>
+            <UpdateItem />
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
               {/* Where it leads is said before the click: another console, with a sign-in of its own. */}

@@ -6,7 +6,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AdminConversation, Message, RunTrace } from "@m-ai-a/protocol";
+import type { AdminConversation, ConversationNote, Message, RunTrace } from "@m-ai-a/protocol";
 import { I18nProvider, makeT } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { blob, isPicture } from "../src/session/api";
@@ -14,7 +14,7 @@ import { Attachments } from "../src/pages/conversations/Attachments";
 import { tracesByMessage } from "../src/pages/conversations/Transcript";
 import { forgetConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
 import { formats } from "../src/format";
-import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, answerState, attachmentName, correction, exportDays, handedOver, inboxTab, loadedText, offeredPerson, requestState, visitorKind, waitState } from "../src/pages/conversations/conversationText";
+import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, answerState, attachmentName, correction, exportDays, handedOver, inboxTab, loadedText, numberText, offeredPerson, requestState, visitorKind, waitState, withNotes } from "../src/pages/conversations/conversationText";
 import { actionName } from "../src/words";
 
 const t = (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i: string) => String(a[Number(i)]));
@@ -197,6 +197,17 @@ describe("conversations in words", () => {
     expect(attachmentName({ name: "foto.JPEG", mediaType: "image/jpeg" })).toBe("foto.JPEG");
     expect(attachmentName({ name: "a/b\\c.txt.", mediaType: "text/plain" })).toBe("a_b_c.txt");
     expect(attachmentName({ name: null, mediaType: "image/png" })).toBe("");
+  });
+
+  it("puts the colleagues' notes among the messages by their time, and says a request's number", () => {
+    const at = (minute: number) => new Date(Date.UTC(2026, 11, 23, 10, minute)).toISOString();
+    const message = (id: string, minute: number) => ({ id, role: "user", createdAt: at(minute) }) as Message;
+    const note = (id: string, minute: number) => ({ id, createdAt: at(minute) }) as ConversationNote;
+    const ids = (messages: Message[], notes: ConversationNote[]) => withNotes(messages, notes).map((x) => x.id);
+    expect(ids([message("m1", 1), message("m2", 5)], [note("n0", 0), note("n1", 2), note("n2", 3), note("n3", 9)])).toEqual(["n0", "m1", "n1", "n2", "m2", "n3"]);
+    expect(ids([], [note("n1", 2)])).toEqual(["n1"]);
+    expect(numberText(t, { requestNumber: 1280 })).toBe("#1280");
+    expect(numberText(t, { requestNumber: null })).toBeNull();
   });
 
   it("counts the last activity from midnight for Today, else whole days back", () => {

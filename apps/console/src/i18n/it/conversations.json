@@ -90,6 +90,8 @@
   "Timeline": "Cronologia degli eventi",
   "{0} text chunks streamed · run {1}": "{0} blocchi di testo trasmessi · esecuzione {1}",
   "All sites": "Tutti i siti",
+  "Sites not loaded": "Siti non caricati",
+  "Assistants not loaded": "Assistenti non caricati",
   "All assistants": "Tutti gli assistenti",
   "Attachments": "Allegati",
   "What visitors and your assistants said, with the details of each answer.": "Cosa si sono detti i visitatori e i tuoi assistenti, con i dettagli di ogni risposta.",
@@ -102,5 +104,8 @@
   "One row per message, for a spreadsheet.": "Una riga per messaggio, per un foglio di calcolo.",
   "(opens in a new tab)": "(si apre in una nuova scheda)",
   "Filters on": "Filtri attivi",
-  "Remove the filter “{0}”": "Rimuovi il filtro «{0}»"
+  "Remove the filter “{0}”": "Rimuovi il filtro «{0}»",
+  "#{0}": "n. {0}",
+  "Internal note": "Nota interna",
+  "For {0}": "Per {0}"
 }

@@ -32,8 +32,10 @@ import { csvSemicolon, formats } from "../../../format";
 import { intoView } from "../../../inView";
 import { firstQuestion, NOT_TEXT, rowPlace, skipReason } from "../../../knowledge/answers";
 import { VisitorWords } from "../../../knowledge/VisitorWords";
+import { useSupport } from "../../../links";
 import { api, ApiError, download } from "../../../session/api";
 import { useQueryKey } from "../../../session/session";
+import { AnswerLines } from "../../../shell/AnswerText";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { ListRow } from "../../../shell/ListRow";
 import { useUnsavedGuard } from "../../../shell/unsaved";
@@ -325,7 +327,7 @@ function AnswerList({
                 ) : null}
                 {/* Beside the actions if it fits there, else as wide as the row: its two lines never show less of it. */}
                 <p className="line-clamp-2 w-max max-w-full text-sm wrap-anywhere" dir="auto">
-                  <LongText>{a.answer}</LongText>
+                  <AnswerLines>{a.answer}</AnswerLines>
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {a.updatedBy ? t("Updated {0} by {1}", dateTime(lang, a.updatedAt), a.updatedBy) : t("Updated {0}", dateTime(lang, a.updatedAt))}
@@ -366,8 +368,10 @@ function useExport(s: KnowledgeSource, disabled: boolean): { button: React.React
       return download(`/v1/admin/sources/${s.id}/answers/export?${query}`, "answers.csv");
     },
   });
+  // The provider's support access saves no file.
+  const support = useSupport();
   return {
-    button: (
+    button: support ? null : (
       <Button variant="outline" disabled={disabled || save.isPending} onClick={() => save.mutate()}>
         {save.isPending ? <Spinner aria-hidden="true" /> : <Download aria-hidden="true" />}
         {t("Export CSV")}

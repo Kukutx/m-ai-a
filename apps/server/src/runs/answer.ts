@@ -20,7 +20,7 @@ import type { ChatTurn, SourcePassage, TextTurn, ToolCall, ToolResult } from "..
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, turnPassages } from "./assist.js";
 import { AnswerWatch, checkQuestion, TermMatcher } from "./guardrails.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, citedPassages, relativeDay, sourcesBlock, todayOf, trimHistory, withAnswerLanguage, withoutCitationMarks, type PromptClock } from "./prompt.js";
-import { HANDOFF_TOOL, handoffResult, handoffToolFor, SEARCH_TOOL, searchToolDef, toolFacts } from "./tools.js";
+import { HANDOFF_TOOL, handoffResult, handoffToolFor, PAST_STEP_CALLS, SEARCH_TOOL, searchToolDef, STEP_CALLS, toolFacts } from "./tools.js";
 import { cachedSector } from "../lib/sector.js";
 import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
@@ -428,7 +428,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     const lastStep = step === MAX_STEPS - 1;
     let stepText = "";
     const calls: ToolCall[] = [];
-    let raw: { provider: string; content: unknown } | undefined;
+    let raw: { provider: string; deployment: string; content: unknown } | undefined;
     for await (const { deploymentId: dep, model: by, builtin, chunk } of deps.models.stream(a.model_alias, {
       system,
       messages: transcript,
@@ -458,7 +458,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         usage.outputTokens += chunk.outputTokens;
       } else if (chunk.type === "refusal") refused = true;
       else if (chunk.type === "tool_call") calls.push(chunk.call);
-      else if (chunk.type === "raw") raw = { provider: chunk.provider, content: chunk.content };
+      else if (chunk.type === "raw") raw = { provider: chunk.provider, deployment: dep, content: chunk.content };
       else if (chunk.type === "sources") cited = chunk.sources;
     }
     // A provider that calls a tool all the same on the last step: no tool runs, the answer is what it wrote.
@@ -466,7 +466,12 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     if (!calls.length || refused || answerTerm || lastStep) break;
     transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
     const results: ToolResult[] = [];
-    for (const call of calls) {
+    if (calls.length > STEP_CALLS) deps.log.warn({ deployment: deploymentId, calls: calls.length }, "more tool calls in one step than are run");
+    for (const [n, call] of calls.entries()) {
+      if (n >= STEP_CALLS) {
+        results.push({ callId: call.id, name: call.name, content: PAST_STEP_CALLS, isError: true });
+        continue;
+      }
       called.add(call.name);
       let content: string;
       if (call.name === SEARCH_TOOL) {
