@@ -1302,6 +1302,73 @@ for (const [what, place, format] of [
   });
 }
 
+test("an export still on its way when «Sign in again» opens: its refusal is not said a second time over it, another failure is, and signed in again the export is there to press", async ({ page, request, baseURL }) => {
+  test.setTimeout(240_000);
+  allowConsoleError(page, /status of (401|500)/);
+  await clearSignInLimits();
+  await prepare(page);
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-admin-lang", "en"));
+  const p = await withPassword(request, baseURL);
+  await page.goto("/admin/");
+  await page.locator(".login input[type=email]").first().fill(p.email);
+  await passwordAndCode(page.locator(".login"), p);
+  await expect(title(page)).toBeVisible();
+  await page.goto("about:blank");
+  await page.goto("/admin/#/conversations");
+  const exporter = page.locator('section.page:not(.pending):not([aria-busy])[data-route="#/conversations"]').getByRole("button", { name: "Export", exact: true }).first();
+  await expect(exporter).toBeVisible();
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  // Three answers held until the page has asked to sign in again, for a read of its own: the server's refusal, a failure
+  // that is not one, and the file.
+  let go = null;
+  let answer = (route) => route.continue();
+  await page.route(/\/conversations\/export/, async (route) => {
+    if (go) await go.held;
+    await answer(route);
+  });
+  const hold = () => {
+    let release;
+    go = { held: new Promise((r) => (release = r)), release: () => release() };
+  };
+  for (const [what, status] of [["refused", 401], ["failed", 500]]) {
+    hold();
+    if (status === 500) answer = (route) => route.fulfill({ status: 500, json: { error: { code: "internal_error", message: "no" } } });
+    await exporter.click();
+    await page.getByRole("menuitem", { name: /^CSV/ }).click();
+    await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(again, what).toBeVisible({ timeout: 15_000 });
+    await again.locator('input[autocomplete="current-password"]').fill("half");
+    const said = page.waitForResponse((r) => r.url().includes("/conversations/export"));
+    go.release();
+    expect((await said).status(), what).toBe(status);
+    if (status === 500) {
+      const failed = page.getByRole("dialog", { name: "Something went wrong" });
+      await expect(failed).toBeVisible();
+      await failed.getByRole("button", { name: "Close" }).last().click();
+      await expect(failed).toHaveCount(0);
+    } else {
+      // Long enough for a window to open after the answer.
+      await page.waitForTimeout(500);
+      await expect(page.locator("dialog[open]")).toHaveCount(1);
+    }
+    // What was typed there, and the place in it, are as they were.
+    await expect(again.locator('input[autocomplete="current-password"]')).toHaveValue("half");
+    await expect(again.locator('input[autocomplete="current-password"]')).toBeFocused();
+    await passwordAndCode(again, p);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(exporter).toBeEnabled();
+  }
+  // Nothing was lost silently: the page is as it was, and the export is made when it is asked for again.
+  go = null;
+  answer = (route) => route.continue();
+  expect(new URL(page.url()).hash).toBe("#/conversations");
+  const file = page.waitForEvent("download");
+  await exporter.click();
+  await page.getByRole("menuitem", { name: /^CSV/ }).click();
+  expect((await file).suggestedFilename()).toMatch(/^conversations-.*\.csv$/);
+});
+
 test("a click on a notification leaves a reply to that very request alone; with the sign-in ended, it opens its request once signed in again", async ({ page, context, request, baseURL }) => {
   test.setTimeout(150_000);
   allowConsoleError(page, /status of 401/);

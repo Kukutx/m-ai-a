@@ -1835,6 +1835,9 @@ export function showError(what) {
   );
   dlg.setAttribute("aria-describedby", id);
   dlg.classList.add("narrow", "shown-error");
+  // Only that the sign-in ended, for a request that was still on its way when «Sign in again» opened (lib/auth.js): said
+  // there already, so nothing opens over it. Whoever waits for this window to close goes on.
+  if (body.textContent === ERROR_TEXTS().session_ended && document.querySelector("dialog.sign-in-again[open]")) dlg.close();
   // The page is drawn again without the item once the notice is read, unless the person went to another page meanwhile.
   const page = location.hash;
   if (deleted) dlg.addEventListener("close", () => location.hash === page && route());

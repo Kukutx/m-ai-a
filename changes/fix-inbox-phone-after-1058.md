@@ -34,6 +34,7 @@
   its name over it and is as wide as the panel.
 - **The tick box of a request shows at the end of its last line**, with no empty column kept for it at the left. «Select» ends
   where the search does when there is no bell beside it.
+- **When the sign-in ends during a download, the console says it once.**
 - **«Groups» says what happens without any**: every request reaches everyone who can answer.
 - **The head of a conversation that waits for nobody says its channel** after who asks. On a phone no line runs between its
   buttons: one shows under the row in sight once the messages go under it.
