@@ -449,7 +449,7 @@ test("another role ends the sign-in: the page asks for it by itself, and nothing
 });
 
 test("other sites: what the person may no longer see goes from the page by itself", async ({ page, context, request, baseURL }) => {
-  const id = await signedIn(context, request, baseURL);
+  const id = await signedIn(context, request, baseURL, "analyst");
   const { assistantId } = (await admin(request, "GET", "/widgets")).find((w) => w.id === seed(preview.state).widgetId);
   const site = (await admin(request, "POST", "/widgets", { assistantId, name: "The other site" })).widget.id;
   try {
@@ -461,6 +461,9 @@ test("other sites: what the person may no longer see goes from the page by itsel
     await admin(request, "PATCH", `/users/${id}`, { widgetScope: [site] });
     await expect(row(page, "Listed 6")).toHaveCount(0, { timeout: 30_000 });
     await expect(row(page, "On the other site")).toHaveCount(1);
+    // So do the other pages know, without a reload.
+    await page.getByRole("navigation").getByRole("link", { name: "Insights" }).click();
+    await expect(page.getByText("The topics of the questions cover every site")).toBeVisible();
   } finally {
     await db((sql) => sql`DELETE FROM conversations WHERE widget_id = ${site}`);
     await admin(request, "DELETE", `/widgets/${site}`);
