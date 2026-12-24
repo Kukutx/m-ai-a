@@ -8,7 +8,7 @@ import { isTimeZone, type Overview, type OverviewPeriod } from "@m-ai-a/protocol
 import type { Sql } from "../db/pool.js";
 import { pauseOf, type WidgetRow } from "../db/store.js";
 import { examplesOf } from "../examples/marks.js";
-import { inSiteConversations, inSites, type Sites } from "../lib/siteFilter.js";
+import { inSiteConversations, inSites, without, type Sites } from "../lib/siteFilter.js";
 import { iso } from "../lib/time.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "./fewAtATime.js";
 import { availabilityOf, dayOf } from "../models/expiry.js";
@@ -96,13 +96,16 @@ export async function periodBounds(sql: Sql, days: number, tz: string): Promise<
   return { from: b!.from, to: b!.to, prevFrom: b!.prev_from, prevTo: b!.prev_to };
 }
 
-/** `warnDays`: MODEL_EXPIRY_WARNING_DAYS, from when a model connection's end date is shown. */
-/** For a person limited to some sites (`sites`), the figures and paused sites are theirs; shared settings (sources, tools, models) stay. */
-export async function overview(sql: Sql, tenantId: string, days: number, timeZone: string, warnDays = 60, sites: Sites = null): Promise<Overview> {
+/**
+ * `warnDays`: MODEL_EXPIRY_WARNING_DAYS, from when a model connection's end date is shown. For a person limited to some
+ * sites (`of`), the figures and paused sites are theirs; shared settings (sources, tools, models) stay. The
+ * installation's examples (examples/marks.ts) are in none of it: a try is not the organization's work.
+ */
+export async function overview(sql: Sql, tenantId: string, days: number, timeZone: string, warnDays = 60, of: readonly string[] | null = null): Promise<Overview> {
   const tz = validTimeZone(timeZone) ? timeZone : "UTC";
   const { from, to, prevFrom, prevTo } = await periodBounds(sql, days, tz);
-  // An example paused is nothing to look at.
-  const examples = [...(await examplesOf(sql, tenantId)).ids];
+  const examples = (await examplesOf(sql, tenantId)).ids;
+  const sites = without(of, examples);
   const [current, previous, daily, [attention], failedSources, failedMcpServers, ending, paused, gapRows] = await fewAtATime(REPORT_QUERY_WIDTH, [
     () => period(sql, tenantId, from, to, sites),
     () => period(sql, tenantId, prevFrom, prevTo, sites),
@@ -127,7 +130,7 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
         (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'down'${inSiteConversations(sql, tenantId, sites, sql`conversation_id`)})::int AS down,
         (SELECT count(*) FROM runs WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND status = 'failed'${inSites(sql, sites, sql`widget_id`)})::int AS failed`,
     () => sql<{ id: string; name: string; error: string | null }[]>`
-      SELECT id, name, last_error AS error FROM knowledge_sources WHERE tenant_id = ${tenantId} AND status = 'failed' ORDER BY name`,
+      SELECT id, name, last_error AS error FROM knowledge_sources WHERE tenant_id = ${tenantId} AND status = 'failed' AND id <> ALL(${[...examples]}::text[]) ORDER BY name`,
     () => sql<{ id: string; name: string; error: string | null }[]>`
       SELECT id, title AS name, last_error AS error FROM mcp_servers
       WHERE tenant_id = ${tenantId} AND enabled AND last_error IS NOT NULL ORDER BY title`,
@@ -135,7 +138,7 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
       SELECT id, name, model, available_until FROM model_connections
       WHERE tenant_id = ${tenantId} AND enabled AND available_until IS NOT NULL ORDER BY available_until, name`,
     () => sql<Pick<WidgetRow, "id" | "name" | "kind" | "paused_at" | "paused_by" | "pause_mode">[]>`
-      SELECT id, name, kind, paused_at, paused_by, pause_mode FROM widgets WHERE tenant_id = ${tenantId} AND paused_at IS NOT NULL AND id <> ALL(${examples}::text[])${inSites(sql, sites, sql`id`)} ORDER BY paused_at, name`,
+      SELECT id, name, kind, paused_at, paused_by, pause_mode FROM widgets WHERE tenant_id = ${tenantId} AND paused_at IS NOT NULL${inSites(sql, sites, sql`id`)} ORDER BY paused_at, name`,
     // The gaps most asked, to leave out those a verified answer was saved for since (1.0.55), as Insights does.
     () => sql<{ question: string; last: Date; assistants: string[] }[]>`
       SELECT min(m.content) AS question, max(m.created_at) AS last, array_agg(DISTINCT cv.assistant_id) AS assistants
