@@ -249,8 +249,9 @@ export function capacityAlerts(i: AlertInput, t: CapacityThresholds): CapacityAl
   for (const src of i.refusedSources ?? []) {
     // What lists it, its items and what they were measured against (`measure`: the documents held, or the last
     // complete sync), for the console to word; the list itself is accepted in Knowledge.
-    const { listedBy, items, lastComplete, held } = src.list;
-    const params = { source: src.name, listedBy, items, lastComplete, measure: held ? "held" : "last_sync" };
+    // `outside`: how many documents are outside the address a person corrected, when that is why it asks.
+    const { listedBy, items, lastComplete, held, outside } = src.list;
+    const params = { source: src.name, listedBy, items, lastComplete, measure: held ? "held" : "last_sync", ...(outside ? { outside } : {}) };
     out.push({ code: "source_list_refused", severity: "warning", params, target: { type: "source", id: src.id, name: src.name } });
   }
   for (const p of i.aliasProblems ?? []) {
@@ -433,8 +434,8 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
     () => (d.key ? unreadableSecrets(sql, d.key, tenantId) : Promise.resolve([])),
     // Sources whose last sync noted a partial read or refused a list (see syncNotes and refusedList: only under the
     // settings it read with). A refused empty list fails the sync: its alert is the failed one.
-    () => sql<Pick<SourceRow, "id" | "name" | "type" | "status" | "url" | "config" | "max_pages" | "sync_state">[]>`
-      SELECT id, name, type, status, url, config, max_pages, sync_state FROM knowledge_sources
+    () => sql<Pick<SourceRow, "id" | "name" | "type" | "status" | "url" | "config" | "max_pages" | "left_out_folders" | "sync_state">[]>`
+      SELECT id, name, type, status, url, config, max_pages, left_out_folders, sync_state FROM knowledge_sources
       WHERE tenant_id = ${tenantId} AND status = 'succeeded' AND (sync_state ? 'partial' OR sync_state ? 'refused') ORDER BY name`,
     () => invalidVectorIndexes(sql, { tenantId }),
   ]);

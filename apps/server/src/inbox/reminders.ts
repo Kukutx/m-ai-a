@@ -17,7 +17,7 @@
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
-import { INBOX_WAITING, operatorHoursOf, tenantOperatorHours } from "../db/store.js";
+import { INBOX_WAITING, notOpenedYet, operatorHoursOf, tenantOperatorHours } from "../db/store.js";
 import { mailText, type MailLanguage } from "../auth/mailTexts.js";
 import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { sendFailure, sendOrError, type Mailer } from "../lib/mail.js";
@@ -250,15 +250,19 @@ export async function claimReminder(sql: Tx, userId: string, req: Pick<DueReques
 /**
  * Records what a person has seen of a conversation: `at`, the time of the newest thing the console showed them (never
  * later than now). Only for a conversation of their organization on a site they work on; a position only moves forward.
- * False when there is no such conversation for them.
+ * Null when there is no such conversation for them; else `opened`, the conversation's site when this is the first they see
+ * of a request a colleague passed to them (as `passed.opened` says it), null for any other reading.
  */
-export async function markRead(sql: Tx, who: { tenantId: string; userId: string; widgetScope: string[] | null }, conversationId: string, at: Date): Promise<boolean> {
-  const rows = await sql`
+export async function markRead(sql: Tx, who: { tenantId: string; userId: string; widgetScope: string[] | null }, conversationId: string, at: Date): Promise<{ opened: string | null } | null> {
+  // What RETURNING reads is as it was before this statement: not opened yet. Two tabs at the same instant may both be the
+  // first, and the lists are then told twice.
+  const rows = await sql<{ opened: string | null }[]>`
     INSERT INTO operator_reads AS o (user_id, conversation_id, tenant_id, read_at)
     SELECT ${who.userId}, c.id, c.tenant_id, LEAST(${at}::timestamptz, now()) FROM conversations c
     WHERE c.id = ${conversationId} AND c.tenant_id = ${who.tenantId}
       ${who.widgetScope ? sql`AND c.widget_id = ANY(${who.widgetScope})` : sql``}
     ON CONFLICT (user_id, conversation_id) DO UPDATE SET read_at = GREATEST(o.read_at, excluded.read_at)
-    RETURNING o.conversation_id`;
-  return rows.length > 0;
+    RETURNING (SELECT c.widget_id FROM conversations c
+      WHERE c.id = o.conversation_id AND c.assignee_id = o.user_id AND o.read_at >= date_trunc('milliseconds', c.assigned_at) AND ${sql.unsafe(notOpenedYet("c"))}) AS opened`;
+  return rows[0] ?? null;
 }

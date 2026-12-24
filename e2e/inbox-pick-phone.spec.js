@@ -305,7 +305,7 @@ test("two requests with the same title say who asked, one of a kind says why", a
   await page.setViewportSize({ width: 360, height: 640 });
   const shown = await inboxAt(page, "waiting");
   const second = shown.locator(".ib-item .ib-line2");
-  await expect(second.nth(0)).toHaveText(/^maria\.example · Vorrei parlare/);
-  await expect(second.nth(1)).toHaveText(/^luca\.example · Vorrei parlare/);
-  await expect(second.nth(2)).toHaveText(/^Vorrei parlare/);
+  await expect(second.nth(0)).toHaveText(/^n\. \d+ maria\.example · Vorrei parlare/);
+  await expect(second.nth(1)).toHaveText(/^n\. \d+ luca\.example · Vorrei parlare/);
+  await expect(second.nth(2)).toHaveText(/^n\. \d+ Vorrei parlare/);
 });

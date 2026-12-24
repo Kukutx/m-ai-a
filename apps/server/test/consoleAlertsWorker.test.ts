@@ -136,7 +136,7 @@ interface Shown {
   tag: string;
   silent: boolean;
   renotify?: boolean;
-  data?: { kind?: string; at?: number; event?: string; who?: string };
+  data?: { kind?: string; view?: string; at?: number; event?: string; who?: string };
 }
 /** What the worker handed to a tab to say. */
 let handed: { tab: string; alert: unknown }[] = [];
@@ -283,7 +283,7 @@ describe("a push with a console tab in front", () => {
     c.tabs.push({ name: "anna, behind", says: "mine" }, { name: "anna", says: "mine", focused: true });
     await c.push({ event: A, title: "Request still waiting" });
     expect([c.shown, asked]).toEqual([[], [ANNA]]);
-    expect(handed).toEqual([{ tab: "anna", alert: { kind: "request", conversationId: "cnv_1", event: A, who: ANNA, title: "Request still waiting", body: "Site" } }]);
+    expect(handed).toEqual([{ tab: "anna", alert: { kind: "request", conversationId: "cnv_1", event: A, who: ANNA, title: "Request still waiting", body: "Site", view: "waiting" } }]);
     // An alert queued before 1.0.56 has no name: the tab could not tell whether it said it.
     handed = [];
     await c.push({});
@@ -297,6 +297,18 @@ describe("a push with a console tab in front", () => {
     await c.push({ kind: "test", title: "Test notification", conversationId: "" });
     expect(c.rings()).toBe(1);
     expect(handed).toHaveLength(1);
+  });
+
+  it("an alert among colleagues keeps its kind and the list it opens in; one of a later version is a request", async () => {
+    const c = computer();
+    for (const [kind, view] of [["passed", "mine"], ["taken", "active"], ["mention", "waiting"]] as const) {
+      await c.push({ kind, view, event: `${kind}:cnv_1:a2`, conversationId: `cnv_${kind}` });
+      expect(c.shown.at(-1)).toMatchObject({ silent: false, tag: `m-ai-a-cnv_${kind}`, data: { kind, view } });
+    }
+    await c.push({ kind: "later", view: "elsewhere", conversationId: "cnv_later" });
+    expect(c.shown.at(-1)).toMatchObject({ data: { kind: "request", view: "waiting" } });
+    await click([{ name: "a", says: "mine" }], { conversationId: "cnv_1", view: "active", kind: "taken", who: ANNA });
+    expect(did[1]).toBe("a goes to #/inbox?tab=active&c=cnv_1");
   });
 
   it.each<[string, Tab["says"]]>([["someone else is signed in there", "other"], ["it shows the sign-in page", "out"], ["it does not answer in time", undefined]])("is told when %s, also with the person's own tab behind it", async (_, says) => {

@@ -5,9 +5,10 @@
  */
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
-import { answerLanguagesOf, styleOf, type AssistantRow, type ConversationRow } from "../db/store.js";
+import { answerLanguagesOf, styleOf, TEAM_ANSWER, type AssistantRow, type ConversationRow } from "../db/store.js";
 import { chooseLanguage, englishName } from "../i18n/answerLanguages.js";
 import { listedLanguages, withoutServerLines } from "./runLanguage.js";
+import { answersCitingLeftOut, LEFT_OUT_ANSWER } from "../knowledge/leftOut.js";
 import { retrieve } from "../knowledge/retrieve.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { latestLanguage, messages as texts } from "../i18n/messages.js";
@@ -66,17 +67,19 @@ export async function draftReply(
   if (!models.hasLanguageModel(a.model_alias)) throw new DraftUnavailable(operator.draftNeedsModel, "no_model");
   // An answer cut short after it did something elsewhere is there as what it did (1.0.59), so that the draft neither
   // promises it again nor says that it was not done.
-  const rows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; cut: ToolLogEntry[] | null }[]>`
-    SELECT role, content, author_name, CASE WHEN status <> 'complete' THEN tool_calls END AS cut FROM messages
-    WHERE tenant_id = ${p.conversation.tenant_id} AND conversation_id = ${p.conversation.id} AND (status = 'complete' OR ${cutAfterSteps(sql)})
-    ORDER BY created_at DESC, id DESC LIMIT 30`;
+  const rows = await sql<{ id: string; role: "user" | "assistant"; content: string; author_name: string | null; team_answer: boolean; cut: ToolLogEntry[] | null }[]>`
+    SELECT m.id, m.role, m.content, m.author_name, ${sql.unsafe(TEAM_ANSWER)} AS team_answer, CASE WHEN m.status <> 'complete' THEN m.tool_calls END AS cut FROM messages m
+    WHERE m.tenant_id = ${p.conversation.tenant_id} AND m.conversation_id = ${p.conversation.id} AND (m.status = 'complete' OR ${cutAfterSteps(sql)})
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 30`;
   // What the model sees of what people wrote (the visitor, the team): masked when the assistant masks personal data.
   const messages = visitorTurns(p.assistant, rows.reverse().map((m) => (m.cut ? { ...m, content: interruptedNote(m.cut) } : m)));
+  // Answers that cite a page left out since: the model does not get their words, nor does the reply repeat them.
+  const leftOut = await answersCitingLeftOut(sql, p.conversation.tenant_id, a.source_ids, rows.filter((m) => m.role === "assistant" && !m.author_name && !m.cut).map((m) => m.id));
   const visitor = messages.filter((m) => m.role === "user");
   if (!visitor.length) throw new DraftUnavailable(operator.draftNoVisitor, "no_visitor_message");
-  // The team wrote last: a new draft would answer the same message again, unless a follow-up is asked for.
-  const last = messages.at(-1);
-  const teamLast = !!last && last.role !== "user" && !!last.author_name;
+  // The team wrote last: a new draft would answer the same message again, unless a follow-up is asked for. The greeting
+  // of a take-over is passed over: the visitor's question before it still waits.
+  const teamLast = !!messages.findLast((m) => m.team_answer || !m.author_name)?.team_answer;
   if (teamLast && !p.followUp) throw new DraftUnavailable(operator.draftNothingNew, "no_new_visitor_message");
   // The draft (and its placeholders) is in the conversation's language.
   // A widget that answers only in its listed languages (1.0.47): the draft is in the one chosen for the conversation.
@@ -106,7 +109,7 @@ export async function draftReply(
   const style = styleOf(a);
   const who = (m: (typeof messages)[number]) => (m.role === "user" ? "Visitor" : m.author_name ? `Team (${m.author_name})` : "Assistant (AI)");
   // The AI's answers without the lines the server added to them (the language note, «Official text in …»).
-  const said = (m: (typeof messages)[number]) => (m.role === "assistant" && !m.author_name ? withoutServerLines(m.content) : m.content);
+  const said = (m: (typeof messages)[number]) => (leftOut.has(m.id) ? LEFT_OUT_ANSWER : m.role === "assistant" && !m.author_name ? withoutServerLines(m.content) : m.content);
   const transcript = messages.map((m) => `${who(m)}: ${clip(said(m), 1500)}`).join("\n\n");
   const docs = passages
     .map((d, i) => `<document index="${i + 1}" title="${d.title.replace(/"/g, "'")}"${d.verified ? ' verified="true"' : ""}>\n${clip(d.content, 1500)}\n</document>`)

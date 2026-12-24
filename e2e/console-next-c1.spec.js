@@ -515,7 +515,7 @@ test.describe("Conversations in the new console", () => {
       const bytes = readFileSync(await csv.path());
       expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
       const lines = bytes.subarray(3).toString("utf8").split("\r\n");
-      expect(lines[0]).toBe("conversation_id,conversation_title,conversation_started_at,widget_id,assistant_id,visitor,visitor_kind,message_id,message_at,written_by,team_member,message,status,rating,rating_comment,offered_person");
+      expect(lines[0]).toBe("conversation_id,conversation_title,conversation_started_at,widget_id,assistant_id,visitor,visitor_kind,message_id,message_at,written_by,team_member,message,status,rating,rating_comment,offered_person,request_number");
       // Each text quoted; the reply of the person of the team by name.
       expect(lines.some((l) => l.startsWith(`"${c.id}",`) && l.includes(`"anon:${visitorId}","anonymous"`) && l.includes(`"team","Maria Rossi","Thank you, the reading is registered."`))).toBe(true);
       await expect(exporting).toBeHidden();

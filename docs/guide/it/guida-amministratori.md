@@ -331,31 +331,62 @@ Le richieste da un canale mostrano il canale (per esempio **Telegram**) e, per c
 | **Pagina singola** | Una sola pagina | Come sopra |
 | **API (JSON)** | Un elenco pubblicato da un vostro sistema (notizie, eventi, servizi, prodotti): ogni elemento diventa un documento | Come sopra |
 | **Domande suggerite (feed)** | Un elenco di domande suggerite pubblicato da un vostro sistema, come i contenuti più ricercati di un portale. Non viene mai cercato: gli assistenti ne mostrano gli elementi come domande suggerite | Come sopra (ogni giorno, per impostazione predefinita) |
-| **Testi aggiunti a mano o da un altro sistema** | I file che carichi (PDF, Word `.docx`, Markdown, HTML, testo, CSV o JSON; fino a 25 file e 100 MB alla volta, 20 MB ciascuno, una pagina HTML o un file Word fino a 8.388.608 caratteri di HTML (script, stili, commenti e noscript esclusi), 100.000 elementi o 200.000 testi tra i tag) e i documenti inviati dai vostri sistemi | Quando carichi |
+| **Documenti caricati** | I file che carichi (PDF, Word `.docx`, Markdown, HTML, testo, CSV o JSON; fino a 25 file e 100 MB alla volta, 20 MB ciascuno, una pagina HTML o un file Word fino a 8.388.608 caratteri di HTML (script, stili, commenti e noscript esclusi), 100.000 elementi o 200.000 testi tra i tag) e i documenti inviati dai vostri sistemi | Quando carichi |
 | **Risposte verificate** | Domande con la risposta scritta dalla redazione | Quando salvi |
 
-L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta**, **in coda**, **aggiornamento in corso**, **aggiornata**, **aggiornata in parte** o **elenco da accettare** in arancione quando l'ultimo aggiornamento ha tenuto ciò che non ha potuto leggere o un elenco molto più corto attende te (la riga sotto dice perché, vedi [Sitemap, llms.txt e siti grandi](#sitemap-llmstxt-e-siti-grandi)), **aggiornamento non riuscito** con l'ultimo errore), **Documenti** e **Ultimo aggiornamento**, con i pulsanti **Documenti** (o **Risposte**), **Carica file**, **Modifica**, **Aggiorna ora** ed **Elimina**. In fondo alla pagina c'è **Prova la ricerca**.
+L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta**, **in coda**, **aggiornamento in corso**, **aggiornata**, **aggiornata in parte**, **elenco da accettare** o **da confermare** in arancione quando l'ultimo aggiornamento ha tenuto ciò che non ha potuto leggere, o quando un elenco molto più corto o un indirizzo cambiato attende te (la riga sotto dice perché, vedi [Sitemap, llms.txt e siti grandi](#sitemap-llmstxt-e-siti-grandi)), **aggiornamento non riuscito**, con il motivo e che cosa fare; le parole del server sono in **Dettagli tecnici**), **Documenti** e **Ultimo aggiornamento**, con i pulsanti **Documenti** (o **Risposte**), **Carica file**, **Modifica**, **Aggiorna ora** ed **Elimina**. In fondo alla pagina c'è **Prova la ricerca**.
 
 ### Aggiungere un sito web
 
 1. Premi **Aggiungi una fonte**.
 2. **Nome** (ad esempio «Pagine dei servizi») e **Tipo**: **Sito web (segue i link)**.
 3. **URL**: la pagina di partenza della sezione da coprire, ad esempio `https://www.example.com/servizi/`. Vengono lette solo le pagine contenute in quella cartella. Non inserire mai una chiave o un token: gli indirizzi delle sue pagine vengono mostrati ai visitatori come fonti.
+   **Controlla il sito**, sotto l'indirizzo, dice prima di aggiungerlo che cosa si può leggere (richiede al massimo un minuto): quante pagine ha, quante non vengono lette perché il sito le chiude ai programmi automatici (file `robots.txt`) o perché mostrano i contenuti solo con JavaScript, e se sono più del **Numero massimo di pagine**. Mostra anche le cartelle più grandi del sito: spunta quelle che non servono alle risposte, e dice quante pagine restano da leggere. Una cartella che non è in elenco, ad esempio un solo anno delle notizie (`/notizie/2019/`), si scrive dopo, in **Documenti**. Il controllo non salva nulla, e si può saltare. Per una **Sitemap** o una **Pagina singola** funziona allo stesso modo; se l'indirizzo è quello di una sitemap e il tipo è un altro, il controllo lo dice e propone il tipo giusto.
 4. **Chi può leggerla**: lascia **Tutti** per i contenuti che chiunque può leggere.
 5. **Numero massimo di pagine** (200 per impostazione predefinita) e **Aggiornamento automatico**: **Solo manualmente**, **Ogni 6 ore**, **Ogni giorno** oppure **Ogni settimana**. **Ogni giorno**, già selezionato, va bene per la maggior parte dei siti.
-6. Premi **Aggiungi**. La lettura avviene in background; la pagina si aggiorna da sola finché lo stato non diventa **aggiornata**.
-7. Seleziona la nuova fonte in ogni assistente che deve usarla (**Assistenti → Modifica → Fonti**). Possono farlo solo il **Proprietario** e l'**Amministratore**: il **Redattore** lo chiede a uno di loro.
+6. **Quale assistente deve usarla?** Una fonte cambia le risposte solo quando un assistente la usa: scegli quali. Se c'è un solo assistente, è già scelto. Possono farlo solo il **Proprietario** e l'**Amministratore**: il **Redattore** lo chiede a uno di loro.
+7. Premi **Aggiungi**. Un messaggio dice che la prima lettura è iniziata. La lettura avviene in background; la pagina si aggiorna da sola finché lo stato non diventa **aggiornata**.
+
+Finché nessun assistente la usa, la riga della fonte dice in arancione **Nessun assistente la usa**. **Scegli l'assistente**, lì accanto, rimedia subito; lo stesso elenco è in **Assistenti → Modifica → Fonti**.
+
+Se poi correggi l'indirizzo o il numero di pagine con **Modifica**, la rilettura parte da sola: «Salvato. Rilettura in corso.» Se la fonte si sta già aggiornando, parte alla fine. Fino ad allora le risposte usano le pagine lette prima, e se il nuovo indirizzo non si può leggere restano quelle. Se alcuni documenti sono fuori dal nuovo indirizzo di un sito, ad esempio perché comprende solo una cartella, il messaggio dice quanti: restano come sono, e dopo la lettura lo stato è **da confermare**. Se l'indirizzo è giusto, premi **Elimina 5 documenti** (il pulsante dice quanti): la domanda mostra il vecchio e il nuovo indirizzo e i primi titoli, e alla fine un messaggio dice quanti ne sono stati eliminati. Se è sbagliato, correggilo con **Modifica**: non si perde nulla. Cambiare solo il nome, la descrizione o chi può leggerla non fa rileggere nulla.
 
 ### Caricare file
 
-1. **Aggiungi una fonte**, tipo **Testi aggiunti a mano o da un altro sistema**, **Aggiungi**.
-2. Sulla riga della fonte premi **Carica file**, scegli i file e premi **Carica**. Per ogni file compare «salvato», «invariato» oppure un errore.
-3. Un file con lo stesso nome sostituisce la versione precedente. I PDF scansionati vanno prima elaborati con il riconoscimento del testo (OCR). I file caricati esistono solo nel database dell'assistente: conserva gli originali.
+1. **Aggiungi una fonte**, tipo **Documenti caricati**, scegli l'assistente che deve usarla e premi **Aggiungi**. Si apre subito il caricamento.
+2. Scegli i file e premi **Carica**. Per ogni file compare «salvato», «invariato» oppure un errore. Per aggiungerne altri in seguito, premi **Carica file** sulla riga della fonte.
+3. Un file con lo stesso nome sostituisce la versione precedente. Se per quel documento avevi scelto **Non usare**, le risposte non usano nemmeno il nuovo file: l'elenco lo segna **salvato, non usato**, con **Usa di nuovo** lì accanto. I PDF scansionati vanno prima elaborati con il riconoscimento del testo (OCR). I file caricati esistono solo nel database dell'assistente: conserva gli originali.
 
 ### Controllare che cosa è stato letto
 
-- **Documenti** elenca i documenti della fonte, con collegamento e data. Per una fonte manuale puoi anche incollare un testo in **Aggiungi o sostituisci un documento**.
+- **Documenti** elenca i documenti della fonte, con indirizzo e data; si cercano con le parole del titolo o dell'indirizzo, in qualsiasi ordine. Per una fonte manuale puoi anche incollare un testo in **Aggiungi o sostituisci un documento**.
+- **Leggi**, accanto a un documento, mostra il testo da cui l'assistente risponde, senza immagini, menu e grafica, e il giorno in cui è stato letto. Quello che lì manca, l'assistente non lo sa: se una pagina si vede bene sul sito ma qui è vuota o incompleta, probabilmente il contenuto compare solo con JavaScript. **Apri la pagina originale** la apre sul sito, per confrontare. Anche il titolo di un documento ne apre il testo.
+- **Da una risposta sbagliata al suo testo**: in **Conversazioni** e in **Richieste all'operatore**, **Dettagli** accanto a una risposta elenca prima i documenti che la risposta cita (**Citate nella risposta**), poi quelli che la ricerca ha solo trovato. **Leggi il testo** apre ciascuno come lo ha l'assistente, per chi può leggere quella fonte; lì si può scegliere **Non usare questo documento**. Se il testo è cambiato dopo la risposta, lo dice.
+- Mentre una fonte viene letta, i suoi **Documenti** dicono **Lettura in corso…**; alla fine **Aggiorna l'elenco** mostra le novità.
 - **Prova la ricerca** (in fondo alla pagina): scegli un assistente, scrivi una domanda come la scriverebbe un visitatore, aggiungi se serve dei gruppi di accesso e premi **Cerca**. Vedi gli estratti che l'assistente leggerebbe. Se tra questi non c'è la pagina giusta, l'assistente non potrà rispondere bene: correggi prima la fonte.
+
+### Vedere quali documenti sono citati
+
+In **Documenti**, la colonna **Citato** dice in quante risposte ai visitatori l'assistente ha citato ogni documento, e quando è successo l'ultima volta. Con **Risposte** scegli il periodo (ultimi 30 giorni, 90 giorni o 12 mesi); la riga sopra l'elenco dice in quante risposte, e su quante, la fonte è citata; il suo «?» dice da quale giorno a quale si è contato. Sul telefono **Mostra** e **Risposte** sono dietro **Filtri**, accanto alla ricerca.
+
+- **Mostra: Citati, dal più citato** elenca le pagine su cui si reggono le risposte: sono le prime da tenere corrette e aggiornate.
+- **Mostra: Mai citati** elenca quelle che nessuna risposta del periodo ha citato. Possono essere pagine superate, per cui scegliere **Non usare**, pagine lette male (controlla con **Leggi**), o pagine buone di cui nessuno ha ancora chiesto. Un documento aggiunto da poco ha avuto meno tempo: accanto a «mai» c'è il giorno in cui è stato aggiunto.
+
+Contano solo le risposte complete dell'assistente ai visitatori: non le anteprime, le prove, né i messaggi degli operatori. Una risposta che cita due volte lo stesso documento conta una volta. Le conversazioni cancellate non si contano più: se la tua organizzazione le conserva per 30 giorni, il periodo è di 30 giorni. Chi lavora solo su alcuni siti vede i numeri di quei siti.
+
+### Non usare una pagina o una cartella
+
+Una fonte legge anche pagine che non servono o che confondono: notizie di anni fa, un regolamento superato, pagine di prova. In **Documenti** scegli che le risposte non le usino.
+
+- **Non usare**, accanto a un documento: le risposte smettono subito di usarlo, anche nelle conversazioni già aperte, nella ricerca del widget e nel centro assistenza. Vale per sempre: anche dopo ogni aggiornamento, quando il testo della pagina cambia, e quando la pagina passa a un altro indirizzo dello stesso sito con lo stesso titolo e lo stesso testo. Se la stessa pagina è in altre fonti che puoi modificare, non viene più usata nemmeno lì, e il messaggio dice quali. Se lavori su tutti i siti, vale anche per le fonti aggiunte in seguito: il loro elenco dice **La pagina a questo indirizzo era già «non usata».** Un altro documento della stessa fonte con lo stesso indirizzo cambia insieme a lei. Anche **Usa di nuovo** vale per sempre.
+- Un indirizzo che cambia dopo il «?» è un'altra pagina: se scegli **Non usare** per `…/tari`, la versione inglese `…/tari?lang=en` resta in uso. Se non serve alle risposte, scegli **Non usare** anche per quella.
+- Con **Usa di nuovo** le risposte la usano ancora, subito e con il testo più recente: una pagina non usata **resta aggiornata, ma non è usata nelle risposte**.
+- **Non usare una cartella** (fonti sito web e sitemap) vale per tutte le pagine che stanno sotto un percorso, ad esempio `/notizie/2019/`: scegli tra le cartelle del sito o scrivi l'indirizzo. Se nella cartella che hai scritto non c'è nessun documento, il messaggio lo dice: controlla che sia scritta bene. Le risposte smettono subito di usare le sue pagine, che non vengono più lette, e il prossimo aggiornamento le elimina dall'elenco; non contano nel **Numero massimo di pagine**. Non si trovano più nemmeno le pagine raggiungibili **solo** da lì: se ne serve una, aggiungila come fonte **Pagina singola**. Con **Usa di nuovo** un aggiornamento la rilegge subito.
+- Una pagina per cui hai scelto **Non usare** resta non usata anche quando la sua cartella torna in uso. Finché una cartella non è usata, le sue pagine non si possono usare una per una: va usata di nuovo la cartella.
+
+**Non usare non è cancellare.** Il testo di una pagina non usata resta nel sistema e si vede in **Documenti**. Se una pagina va tolta davvero, per esempio perché contiene dati personali, falla togliere dal sito e poi **eliminala** in **Documenti**. Le risposte già date restano nelle conversazioni dei visitatori, ma l'assistente non le riprende più se citavano quella pagina. Una risposta verificata che rimanda alla pagina resta in uso: **Leggi** dice quante sono. Il **Registro delle attività** dice chi ha scelto **Non usare** o **Usa di nuovo**, e per che cosa.
+
+Chi lavora solo su alcuni siti può scegliere **Non usare** soltanto nelle fonti usate esclusivamente dagli assistenti di quei siti. Chi ha il ruolo **Operatore**, **Analista** o **Visualizzatore** legge i documenti delle fonti che possono leggere **Tutti**, non quelli delle altre.
 
 ### Chi può leggerla
 
@@ -382,6 +413,10 @@ Quando l'elenco è davvero più corto (per esempio dati da eliminare per legge a
 
 Una fonte **Sitemap o llms.txt** protegge le sue pagine allo stesso modo: se il file elenca all'improvviso meno della metà delle pagine dell'ultimo aggiornamento completo (un sito che invia un elenco troncato appare uguale), non viene eliminato nulla, lo stato è **elenco da accettare**, la riga sotto dice quante pagine elenca ora e quante prima, e la **Panoramica** lo mostra in **Stato e previsioni**. Se il sito ha davvero meno pagine, **Accetta l'elenco più corto** funziona come per le fonti API (sopra).
 
+Anche un **sito web** tiene le sue pagine finché qualcuno conferma, quando all'improvviso ne ha meno della metà o la pagina di partenza non porta più a nessun'altra: succede quando il sito è in manutenzione, o quando per un po' mostra un avviso come «stiamo controllando il tuo browser». Apri il sito: se è tornato normale, premi **Aggiorna ora**; se ha davvero meno pagine, premi **Accetta l'elenco più corto**. Le pagine che il sito dichiara tolte, e quelle o le cartelle che hai scelto di non usare, non contano.
+
+Lo stesso vale quando in **Modifica** cambi l'indirizzo di un sito e alcuni documenti ne sono fuori: lo stato è **da confermare**, e la riga sotto dice quanti sono. Premi **Elimina … documenti** solo se il nuovo indirizzo è giusto. Fino ad allora le risposte usano sia le pagine vecchie sia quelle nuove. Vengono eliminati esattamente i documenti contati nella domanda, oppure nessuno: nessuno se a quel punto l'aggiornamento ne eliminerebbe altri, o non riesce a leggere il sito per intero. In quel caso la fonte lo chiede di nuovo, con il nuovo numero.
+
 Anche un aggiornamento che non è riuscito a leggere tutta la fonte non elimina nulla, tranne le pagine che ha trovato tolte dal sito (hanno risposto che non esistono più, o ora chiedono l'accesso): quelle vengono eliminate come in ogni aggiornamento, così una pagina ritirata per legge non aspetta una lettura completa. In quel caso la riga sotto lo **Stato** dice prima quante pagine sono state eliminate, e i motivi sotto dicono che non è stato eliminato nient'altro. Lo stato è **aggiornata in parte**, la riga sotto dice perché la lettura è stata parziale e cosa fare, e la **Panoramica** lo mostra in **Stato e previsioni**:
 
 - **L'ultimo aggiornamento si è fermato al numero massimo di pagine (200) e ne ha trovate altre**: il sito ha più pagine del **Numero massimo di pagine**. Ogni aggiornamento legge le stesse pagine (prima le più vicine alla pagina di partenza); le altre mancano nelle risposte, e le pagine tolte dal sito restano finché un aggiornamento non legge tutto il sito. Aumenta il **Numero massimo di pagine** (**Modifica**, fino a 5000) o usa la pagina di partenza di una sezione più piccola.
@@ -392,7 +427,7 @@ Anche un aggiornamento che non è riuscito a leggere tutta la fonte non elimina 
 - **Non è stato possibile leggere la pagina di partenza** (una fonte sito web; il suo indirizzo è sotto la riga): non viene eliminato nulla. Controlla l'indirizzo con **Modifica**; se il sito ha spostato la pagina, inserisci il nuovo indirizzo.
 - **Una pagina è troppo grande per essere letta per intero: nella base di conoscenza c'è solo la parte iniziale. Le pagine collegate solo dal resto della pagina non sono state raggiunte, quindi non è stato eliminato nulla.** (una fonte sito web; l'indirizzo della pagina, o di una di esse, è sotto la riga): una pagina contiene più di quanto legga un aggiornamento (8.388.608 caratteri di HTML, script, stili, commenti e noscript esclusi, 100.000 elementi o 200.000 testi tra i tag, molto più delle pagine reali: Google ne legge 2 MB), quindi nella base di conoscenza c'è solo la parte iniziale e le pagine sotto il resto restano. Se serve anche il resto, chiedi a chi gestisce il sito di dividere la pagina. Per una fonte sitemap o llms.txt, o per una pagina di un sito web che chiede di non seguire i suoi link, la riga ha solo la prima frase, **Una pagina è troppo grande per essere letta per intero: nella base di conoscenza c'è solo la parte iniziale.**, e le pagine tolte dall'elenco o non più collegate vengono eliminate come sempre.
 
-Una fonte sito web legge prima il file `robots.txt` del sito, dove il sito dice cosa si può leggere. Finché quel file risponde con un errore, le regole del sito non sono note: l'aggiornamento non legge nessuna pagina, non riesce e non cambia nulla; riprova da solo. Quando il sito non risponde affatto, l'aggiornamento non riesce allo stesso modo e il suo errore dice **the site does not answer at …**, con la causa: controlla l'indirizzo.
+Una fonte sito web legge prima il file `robots.txt` del sito, dove il sito dice cosa si può leggere. Finché quel file risponde con un errore, le regole del sito non sono note: l'aggiornamento non legge nessuna pagina, non riesce e non cambia nulla; riprova da solo. Quando il sito non risponde affatto, l'aggiornamento non riesce allo stesso modo e la riga sotto lo **Stato** dice perché: controlla l'indirizzo. Quando quel file chiede ai programmi automatici di non leggere le pagine, l'assistente rispetta la richiesta: legge al massimo la pagina di partenza e lo dice; solo chi gestisce il sito può consentire la lettura.
 
 Una fonte API che elenca più elementi del **Numero massimo di elementi** lo dice allo stesso modo: **L'ultimo aggiornamento si è fermato al numero massimo di elementi (200) e l'API ne elenca altri**. Aumenta il **Numero massimo di elementi**.
 
@@ -431,7 +466,7 @@ Puoi anche cercare, modificare ed eliminare le risposte (**Filtra**, **Modifica*
 **Che cosa non fare.**
 
 - **Eliminare** una fonte. **Non si può annullare**: spariscono tutti i suoi documenti e, per una fonte di risposte verificate, tutte le risposte. File caricati e risposte verificate esistono solo qui: conserva gli originali, oppure usa prima **Esporta CSV**.
-- **Eliminare** con leggerezza un documento in **Documenti**. Un file caricato non si può recuperare: bisogna caricarlo di nuovo. Una pagina ancora presente sul sito potrebbe tornare con un aggiornamento successivo.
+- **Eliminare** con leggerezza un documento in **Documenti**. Un file caricato non si può recuperare: bisogna caricarlo di nuovo. Una pagina ancora presente sul sito torna con un aggiornamento successivo: per tenerla fuori dalle risposte usa **Non usare**.
 - Inserire password o chiavi in un URL: in una fonte API usa le **Intestazioni**.
 
 ## Modelli di IA
@@ -516,7 +551,7 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 ### Capire una risposta
 
-**Dettagli**, accanto a una risposta, apre **Dettagli della risposta**: tempo totale, tempo alla prima parola, token, modello che ha risposto, versione dell'assistente, estratti letti dal modello (**Fonti usate**), strumenti usati e cronologia degli eventi. Se gli estratti erano sbagliati, correggi la base di conoscenza; se erano giusti ma la risposta no, scrivi una risposta verificata o chiarisci le istruzioni.
+**Dettagli**, accanto a una risposta, apre **Dettagli della risposta**: estratti letti dal modello (**Fonti**), strumenti usati, tempo totale, tempo alla prima parola, token, modello che ha risposto, versione dell'assistente e cronologia degli eventi. Se gli estratti erano sbagliati, correggi la base di conoscenza; se erano giusti ma la risposta no, scrivi una risposta verificata o chiarisci le istruzioni.
 
 ### Correggere una risposta
 
@@ -545,6 +580,8 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dalla persona** e con il tempo di attesa. Nella chat di un sito una risposta arriva comunque alla persona finché ha la chat aperta, e il campo di risposta lo ricorda; su un canale di messaggistica la risposta parte su quel canale, come indica la riga sopra il campo di risposta.
 
+Quando rispondono più persone ogni richiesta ha un numero, uguale per tutti, e chi la segue può passarla a un collega con una nota, anche se non hai creato uffici. I colleghi possono anche scriversi **note interne** accanto alla conversazione, che il visitatore e l'assistente non leggono mai. Vedi [Tra colleghi](guida-operatori.md#tra-colleghi-passare-una-richiesta-e-scriversi) nella guida per gli operatori; per le richieste di accesso ai dati, [Privacy e dati](privacy-e-dati.md).
+
 ### Orari degli operatori
 
 **Orari degli operatori** (in **Attività**) indica quando le persone della tua organizzazione rispondono alle richieste di un operatore, per tutti gli assistenti con l'inoltro attivo. Con **In qualsiasi momento** (l'impostazione di base) ogni richiesta viene accettata, come prima. Con **Secondo un orario settimanale**:
@@ -560,7 +597,7 @@ In fondo a **Orari degli operatori**, **E-mail all'ufficio** avvisa la casella d
 
 - **Indirizzi (facoltativi)**: uno per riga, fino a dieci (per esempio la casella dell'ufficio). Vuoto: nessuna e-mail.
 - Parte un'e-mail quando una persona attende da 30 secondi e nessuno che può rispondere a quella richiesta sul suo sito è collegato e disponibile (console aperta e **Disponibile** acceso; la regola degli avvisi: chi risponde solo su un altro sito non conta), e quando una persona lascia un contatto, anche se qualcuno è collegato.
-- **Promemoria se nessuno prende in carico la richiesta**: un'altra e-mail, una sola volta, se la richiesta aspetta ancora (di base 15 minuti dopo l'inizio dell'attesa; da 5 minuti a 4 ore, oppure **Nessun promemoria**). Non per le richieste lasciate fuori orario.
+- **Promemoria se nessuno prende in carico la richiesta**: un'altra e-mail, una sola volta, se la richiesta aspetta ancora (di base 15 minuti dopo l'inizio dell'attesa; da 5 minuti a 4 ore, oppure **Nessun promemoria**). Non per le richieste lasciate fuori orario. Lo stesso tempo vale per una richiesta passata a un collega che non la apre: riceve un avviso chi gliel'ha passata e chi può rispondere, senza e-mail.
 - Le richieste ravvicinate arrivano in un'unica e-mail, al massimo una ogni 2 minuti. Una richiesta presa in carico, chiusa, restituita all'assistente o annullata prima dell'e-mail non ne fa partire nessuna. Le richieste già in attesa quando inserisci il primo indirizzo non vengono segnalate.
 - L'e-mail indica il canale, l'ora e un link alla richiesta in **Richieste all'operatore**. **Non contiene mai** quello che la persona ha scritto né i suoi dati, neppure il contatto lasciato: si leggono solo nella console. È nella lingua delle altre e-mail della console.
 - **Invia un'e-mail di prova** la manda agli indirizzi salvati.
@@ -677,7 +714,7 @@ Solo il **Proprietario** invia il link a un Proprietario o a un Amministratore: 
 ### Gestire le persone
 
 1. Per cambiare ruolo, sceglilo nella riga della persona: vale subito e chiude le sue sessioni aperte. Chi diventa Proprietario o Amministratore senza verifica in due passaggi può rimandarla per 7 giorni (**Più tardi (scadenza …)**), poi deve attivarla. Se la sua password era stata impostata con il link di un Amministratore, viene cancellata insieme alla verifica in due passaggi: invia un nuovo link.
-2. **Disattiva** blocca temporaneamente l'accesso (un'assenza lunga); **Attiva** lo ripristina. **Rimuovi** elimina l'account; le risposte già date restano nelle conversazioni.
+2. **Disattiva** blocca temporaneamente l'accesso (un'assenza lunga); **Attiva** lo ripristina. **Rimuovi** elimina l'account; le risposte già date restano nelle conversazioni. Le richieste che la persona aveva in carico tornano da sole in **In attesa** entro mezzo minuto, nella coda del loro ufficio, e chi può rispondere riceve l'avviso; succede anche se il nuovo ruolo non risponde ai visitatori o se le togli il sito della richiesta.
 3. **Invia link per la password** (se il server non invia e-mail: **Nuovo link**, con una conferma, per chi non ha ancora una password, **Nuova password** per chi ce l'ha): una nuova password per chi non può usare **Password dimenticata?**, oppure un nuovo invito. Per chi ha già una password il link vale 30 minuti. Un nuovo link annulla quelli precedenti.
 4. **Azzera verifica**: per chi ha perso il telefono o la passkey e non ha più codici di recupero. Chiede conferma; app di autenticazione, passkey e codici di recupero vengono rimossi e la persona esce dalla console; un Proprietario o un Amministratore riattiva la verifica in due passaggi al prossimo accesso. La persona riceve un'e-mail.
 5. **Sblocca** compare quando la riga mostra **accesso sospeso** (molte password o codici sbagliati). Lascia passare subito i tentativi della persona; altrimenti la sospensione finisce da sola dopo 15 minuti (di più dopo codici sbagliati ripetuti).

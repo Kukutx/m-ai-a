@@ -11,7 +11,7 @@ import { alertsOn, answers, onScreen, openAlert, requestHash, showAlert, whose }
 import { allowed, me } from "./auth.js";
 import { titleCount } from "./brand.js";
 import { followEvents, signedInAgain } from "./follow.js";
-import { plural, tx } from "./i18n.js";
+import { numberText, plural, tx } from "./i18n.js";
 import { answerWithin, answered, askedFor, forgetPause, moment, pausedUntil, refused } from "./pause.js";
 import { toast } from "./saving.js";
 import { identitySignal, onIdentityChange } from "./session.js";
@@ -194,16 +194,16 @@ const messageSaid = new Map();
  * that opens the request; several together are one message with their number, that opens the list. `isNew`: a request
  * new to the list.
  */
-function sayHere({ kind, conversationId, isNew, text }) {
+function sayHere({ kind, conversationId, isNew, text, view = kind === "message" ? "mine" : "waiting" }) {
   const now = Date.now();
   if (kind === "message") {
     if (now - (messageSaid.get(conversationId) ?? 0) < MESSAGE_QUIET_MS) return;
     messageSaid.set(conversationId, now);
   }
-  together.set(conversationId, { kind, isNew });
+  together.set(conversationId, { isNew, view });
   const all = [...together.values()];
   const n = all.length;
-  const view = all.every((x) => x.kind === "message") ? "mine" : "waiting";
+  const tab = all.every((x) => x.view === view) ? view : "waiting";
   toast(n === 1 ? text : all.every((x) => x.isNew) ? tx("{0} new requests", fmtNumber(n)) : tx("{0} requests to look at", fmtNumber(n)), {
     tone: "info",
     onGone: () => together.clear(),
@@ -211,7 +211,7 @@ function sayHere({ kind, conversationId, isNew, text }) {
       label: tx("Open"),
       run: () => {
         messageSaid.clear();
-        openAlert(n === 1 ? requestHash(conversationId, view) : `#/inbox?tab=${view}`);
+        openAlert(n === 1 ? requestHash(conversationId, tab) : `#/inbox?tab=${tab}`);
       },
     },
   });
@@ -228,7 +228,7 @@ function sayHere({ kind, conversationId, isNew, text }) {
  * notification is not said again by the tab in front.
  */
 async function alertHere(alert, asked = false) {
-  const { kind, conversationId, widgetId, key, words = null, counted = false } = alert;
+  const { kind, conversationId, widgetId, key, number = null, words = null, counted = false } = alert;
   if (!answers()) return;
   const signedIn = identitySignal();
   if (!asked && !inFront() && !showing(conversationId) && (await saidElsewhere(alert))) return;
@@ -238,12 +238,14 @@ async function alertHere(alert, asked = false) {
   if (alertSettings().sound && !counted) chime();
   const title = words?.title ?? (kind === "message" ? tx("New message in a request") : tx("New request"));
   // Without the name when the list of sites is late: nothing else would say this alert, which counts as said by now.
-  const site = words ? words.body : widgetId ? await Promise.race([siteName(widgetId), new Promise((late) => setTimeout(late, 1500, ""))]) : "";
+  const name = !words && widgetId ? await Promise.race([siteName(widgetId), new Promise((late) => setTimeout(late, 1500, ""))]) : "";
+  // As the push says it (inbox/alerts.ts): the request's number, then where from.
+  const site = words ? words.body : [number ? numberText(number) : "", name].filter(Boolean).join(" · ");
   const text = [title, site].filter(Boolean).join(": ");
   // Someone else signed in meanwhile: it is not theirs.
   if (signedIn.aborted) return;
   if (inFront()) {
-    if (alertsOn() && !showing(conversationId) && (words || !onInbox())) sayHere({ kind, conversationId, isNew: kind === "request" && !words, text });
+    if (alertsOn() && !showing(conversationId) && (words || !onInbox())) sayHere({ kind, conversationId, isNew: kind === "request" && !words, text, view: words?.view });
     else announce(text);
     return;
   }
@@ -258,8 +260,8 @@ const HANDED_MS = 2000;
  * says a message, and a request new to its list; not one asked again, a contact left on it, or the reminder to the
  * administrators.
  */
-function handed({ kind, conversationId, event, who, title, body }) {
-  setTimeout(() => whose(who) === "mine" && void alertHere({ kind, conversationId, key: event, words: { title, body } }, true), HANDED_MS);
+function handed({ kind, conversationId, event, who, title, body, view }) {
+  setTimeout(() => whose(who) === "mine" && void alertHere({ kind, conversationId, key: event, words: { title, body, view } }, true), HANDED_MS);
 }
 
 /** A waiting request as alerts tell it apart (1.0.55): moved to another group, it is new to that group's people. */
@@ -278,7 +280,7 @@ export const freshRequests = (items, prev) => {
 /** Three notifications at most for those that come together; the tab in front says how many they are. */
 function announceNew(fresh) {
   for (const [i, c] of fresh.slice(0, 50).entries())
-    void alertHere({ kind: "request", conversationId: c.id, widgetId: c.widgetId, key: `request:${requestKey(c)}:${c.assignment ?? ""}:${c.handoffNotifiedAt ?? ""}`, counted: i >= 3 });
+    void alertHere({ kind: "request", conversationId: c.id, widgetId: c.widgetId, number: c.requestNumber, key: `request:${requestKey(c)}:${c.assignment ?? ""}:${c.handoffNotifiedAt ?? ""}`, counted: i >= 3 });
 }
 
 /** The check on its way: when what it shows was asked for (`at`), and its end (`done`). */
@@ -434,7 +436,7 @@ let countedAt = 0;
  * leaves the count as it is.
  */
 function changed(e, told = false) {
-  if (e?.kind === "message" && e.conversationId) void alertHere({ kind: "message", conversationId: e.conversationId, widgetId: e.widgetId, key: `message:${e.messageId ?? `${e.conversationId}:${e.id ?? Date.now()}`}` });
+  if (e?.kind === "message" && e.conversationId) void alertHere({ kind: "message", conversationId: e.conversationId, widgetId: e.widgetId, number: e.requestNumber, key: `message:${e.messageId ?? `${e.conversationId}:${e.id ?? Date.now()}`}` });
   changedAt = Date.now();
   if (tellPages(e) || e?.request === false) return;
   soon ??= setTimeout(() => {

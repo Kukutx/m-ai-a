@@ -38,6 +38,9 @@ test("a source's readers: chosen, refused when unclear, saved unchanged, switche
     const created = sent(page, "POST", "/sources");
     await add.getByRole("button", { name: "Add", exact: true }).click();
     expect((await created).access).toEqual(["staff", "hr"]);
+    // The upload of its files opens by itself.
+    await expect(page.getByRole("dialog", { name: `Upload to ${name}` })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.locator("dialog[open]")).toHaveCount(0);
 
     // Opened again: the same choice. Saved unchanged, and after switching away and back, it sends the same tags.

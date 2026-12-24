@@ -84,6 +84,8 @@ let quoted: Record<string, unknown>;
 /** The conversations listed, and what each one's messages answer. */
 let listed: Record<string, unknown>[];
 let thread: Record<string, unknown>;
+/** The colleagues' notes on it; an Error: the server refuses them. */
+let beside: Record<string, unknown>[] | Error;
 /** What the server answers to a verified answer's save, and what each save sent. */
 let saves: Record<string, unknown>;
 let sent: Record<string, unknown>[];
@@ -94,6 +96,7 @@ beforeEach(() => {
   quoted = {};
   listed = [];
   thread = { items: [] };
+  beside = [];
   saves = {};
   sent = [];
   answers = [];
@@ -104,6 +107,7 @@ beforeEach(() => {
   api.mockImplementation((path: unknown, opts: { method?: string; body?: Record<string, unknown> } = {}) => {
     if (typeof path !== "string") return Promise.resolve({});
     if (/^\/v1\/admin\/conversations\/[^/]+\/messages/.test(path)) return Promise.resolve({ nextCursor: null, ...thread });
+    if (/^\/v1\/admin\/conversations\/[^/]+\/notes$/.test(path)) return beside instanceof Error ? Promise.reject(beside) : Promise.resolve(beside);
     if (/^\/v1\/admin\/conversations\/[^/]+\/runs/.test(path)) return Promise.resolve({ items: [] });
     if (path.startsWith("/v1/admin/conversations")) return Promise.resolve({ items: listed, nextCursor: null });
     if (path === "/v1/admin/sources") return Promise.resolve([{ id: "s1", name: "Risposte verificate", type: "answers" }]);
@@ -224,6 +228,36 @@ describe("Conversations: a request for a person", () => {
     listed = [conversation({ title })];
     show(<ConversationsPage />, "/console/conversations");
     expect((await screen.findAllByRole("button", { name: title }))[0]!.title).toBe(title);
+  });
+});
+
+describe("Conversations: a team that answers", () => {
+  const message = (id: string, role: string, content: string, createdAt: string) => ({ id, role, content, status: "complete", author: null, citations: [], attachments: [], feedback: null, createdAt });
+  const open = async () => {
+    listed = [conversation({ requestNumber: 128, handoffRequestedAt: "2026-12-20T10:01:00Z", waitingSince: "2026-12-20T10:01:00Z", mode: "assistant" })];
+    show(<ConversationsPage />, "/console/conversations");
+    await act(async () => void fireEvent.click((await screen.findAllByRole("button", { name: "Orari dello sportello?" }))[0]!));
+    await screen.findByText("Grazie.");
+    return screen.getByRole("dialog");
+  };
+  beforeEach(() => void (thread = { items: [message("m1", "user", "Orari?", "2026-12-20T10:00:00Z"), message("m2", "user", "Grazie.", "2026-12-20T10:05:00Z")] }));
+
+  it("shows the request's number in the list and in the conversation, and the colleagues' notes among the messages, named as such", async () => {
+    beside = [{ id: "n1", author: { id: "u2", name: "Marco Rinaldi" }, content: "Aspetta la circolare, chiama [phone].", mentions: [{ id: "u3", name: "Sara Conti" }], deletable: false, createdAt: "2026-12-20T10:02:00Z" }];
+    const dialog = await open();
+    expect(screen.getAllByText("n. 128").length).toBeGreaterThan(0);
+    expect(dialog.querySelector('[data-slot="dialog-description"]')!.textContent).toContain("n. 128 · ");
+    const items = [...dialog.querySelectorAll('ol[aria-label="Messaggi"] > li')].map((li) => li.textContent);
+    expect(items).toHaveLength(3);
+    expect(items[1]).toContain("Nota interna · Marco Rinaldi");
+    expect(items[1]).toContain("Aspetta la circolare, chiama [numero di telefono oscurato].");
+    expect(items[1]).toContain("Per Sara Conti");
+    expect(items[2]).toContain("Grazie.");
+  });
+
+  it("shows the messages also where the notes are refused", async () => {
+    beside = new Error("refused");
+    expect((await open()).querySelectorAll('ol[aria-label="Messaggi"] > li')).toHaveLength(2);
   });
 });
 

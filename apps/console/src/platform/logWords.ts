@@ -83,6 +83,10 @@ const VERBS: Record<string, string> = {
   resume: msg("resume"),
   "shorter-list-applied": msg("shorter list applied"),
   "shorter-list-not-applied": msg("shorter list not applied"),
+  "leave-out": msg("leave out of the answers"),
+  "put-back": msg("use again"),
+  "leave-out-moved": msg("left out at its new address"),
+  "leave-out-by-address": msg("left out as its address already was"),
   suggestions: msg("add suggested question"),
   "hide-suggestion": msg("hide or show a suggested question"),
   approve: msg("approve"),
@@ -96,7 +100,7 @@ const VERBS: Record<string, string> = {
   retry: msg("send again"),
   suspend: msg("suspend"),
   reactivate: msg("reactivate"),
-  transfer: msg("move to another group"),
+  transfer: msg("pass to a group or a colleague"),
   request: msg("request"),
   deny: msg("deny"),
   end: msg("end"),
@@ -148,6 +152,8 @@ const NAMED: Record<string, string | readonly [string, string]> = {
   "test.create": [msg("AI model"), msg("test")],
   "test-api.create": [msg("Knowledge source"), msg("test")],
   "support.management-allow": msg("Entries by the provider's management allowed again"),
+  "conversations.notes": [msg("Conversation"), msg("internal note")],
+  "notes.delete": [msg("Internal note"), msg("delete")],
   "conversations.reply-email": [msg("Conversation"), msg("reply by e-mail")],
 };
 

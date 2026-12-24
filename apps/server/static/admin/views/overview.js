@@ -586,9 +586,11 @@ function alertText(a, days) {
       // The words of the source's own list (its shorterList), which is accepted in Knowledge.
       const list = { ...p, held: p.measure === "held" };
       return {
-        title: tx("The knowledge source \"{0}\" lists much less than before", p.source),
+        title: p.outside ? tx("The knowledge source \"{0}\" has a new address, and documents outside it", p.source) : tx("The knowledge source \"{0}\" lists much less than before", p.source),
         meaning: listWords(list).lists(list),
-        action: tx("Accept the shorter list only if the source really lists less now, for example after pages were taken down on purpose; otherwise there is nothing to do."),
+        action: p.outside
+          ? tx("In Knowledge, delete them only if the new address is right; otherwise correct it.")
+          : tx("Accept the shorter list only if the source really lists less now, for example after pages were taken down on purpose; otherwise there is nothing to do."),
         link: ["#/knowledge", tx("Knowledge")],
       };
     }

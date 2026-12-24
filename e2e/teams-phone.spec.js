@@ -89,8 +89,10 @@ test("the card's offices and the move with a note fit a phone with larger text",
     await aldoPage.goto("/admin/#/inbox?tab=waiting&team=mine");
     const his = aldoPage.locator(".ib-item", { has: aldoPage.locator(".ib-team", { hasText: "Anagrafe e stato civile" }) });
     await his.locator(".ib-open").click();
-    const note = aldoPage.locator(".ib-pane .ib-team-note").first();
-    await expect(note).toContainText(NOTE);
+    // Among the messages, in sight where the request opens; not also in the header that goes by with them.
+    await expect(aldoPage.locator(".ib-pane .ib-passed")).toContainText(NOTE);
+    await expect(aldoPage.locator(".ib-pane .ib-passed")).toBeInViewport({ ratio: 1 });
+    await expect(aldoPage.locator(".ib-pane .ib-team-note:visible")).toHaveCount(0);
     expect(await fitsWidth(aldoPage)).toBe(true);
   } finally {
     await other.close();

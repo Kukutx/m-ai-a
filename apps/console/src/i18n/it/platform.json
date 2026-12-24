@@ -436,6 +436,10 @@
   "resume": "ripresa",
   "shorter list applied": "elenco più corto applicato",
   "shorter list not applied": "elenco più corto non applicato",
+  "leave out of the answers": "non usare nelle risposte",
+  "use again": "usa di nuovo",
+  "left out at its new address": "non usato nemmeno al nuovo indirizzo",
+  "left out as its address already was": "non usato, come già il suo indirizzo",
   "add suggested question": "aggiungi domanda suggerita",
   "hide or show a suggested question": "nascondi o mostra una domanda suggerita",
   "approve": "approvazione",
@@ -449,7 +453,7 @@
   "send again": "nuovo invio",
   "suspend": "sospensione",
   "reactivate": "riattivazione",
-  "move to another group": "sposta in un altro gruppo",
+  "pass to a group or a colleague": "passaggio a un gruppo o a un collega",
   "request": "richiesta",
   "deny": "rifiuto",
   "end": "fine",
@@ -490,6 +494,7 @@
   "Quick replies put in order": "Risposte rapide riordinate",
   "E-mail reminder": "Promemoria via e-mail",
   "Entries by the provider's management allowed again": "Ingressi della gestione del fornitore consentiti di nuovo",
+  "internal note": "nota interna",
   "reply by e-mail": "risposta per e-mail",
   "Other change": "Altra modifica"
 }

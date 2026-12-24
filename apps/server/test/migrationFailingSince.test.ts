@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
-import { createSource, createTenant, getSource, setSourceStatus } from "../src/db/store.js";
+import { createTenant, setSourceStatus } from "../src/db/store.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ADDED = "044_source_failing_since.sql";
@@ -30,8 +30,11 @@ describe.skipIf(!DB)("migration 044: when a source's reads started failing, on d
   };
   const fresh = () => sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
   const hasColumn = async () => (await sql`SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'knowledge_sources' AND column_name = 'failing_since'`).length === 1;
-  const feed = async (tenantId: string) => (await createSource(sql, tenantId, { name: "Feed", type: "suggestions", url: "https://www.example.org/feed", access: ["public"], maxPages: 100, syncIntervalHours: 24 })).id;
-  const since = async (tenantId: string, id: string) => (await getSource(sql, tenantId, id))!.failing_since;
+  // Written and read as that version did: createSource and getSource also use columns of later migrations.
+  let feeds = 0;
+  const feed = async (tenantId: string) =>
+    (await sql<{ id: string }[]>`INSERT INTO knowledge_sources (id, tenant_id, name, type, url, access, max_pages, sync_interval_hours) VALUES (${`src_feed_${++feeds}`}, ${tenantId}, 'Feed', 'suggestions', 'https://www.example.org/feed', '{public}', 100, 24) RETURNING id`)[0]!.id;
+  const since = async (tenantId: string, id: string) => (await sql<{ failing_since: Date | null }[]>`SELECT failing_since FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ${id}`)[0]!.failing_since;
 
   beforeAll(() => {
     sql = createSql(DB!, 2);
