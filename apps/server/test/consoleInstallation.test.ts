@@ -213,9 +213,20 @@ describe("console: the installation's language and the organization's name", () 
     expect(await firstRunCard()).toBeNull();
   });
 
+  it("proposes the language the console is read in, unless the server's own is one the console has not", () => {
+    const proposed = (language: string, firstRun = true) => select(card({ ...VIEW, language }, { firstRun })).all("option").filter((o) => "selected" in o.attrs).map((o) => o.value);
+    // This console is in English.
+    expect(proposed("it")).toEqual(["en"]);
+    expect(proposed("de")).toEqual(["de"]);
+    expect(proposed("it", false)).toEqual(["it"]);
+  });
+
   it("sends the choice, then opens the console in the language chosen when it has it", async () => {
     view = { ...VIEW };
     const c = card(view, { firstRun: true });
+    // The first setup's name says nothing of the organization: asked, not proposed.
+    expect(input(c, "organization").value).toBe("");
+    expect("required" in input(c, "organization").attrs).toBe(true);
     select(c).value = "it";
     input(c, "organization").value = "  Ente di esempio  ";
     const form = c.all("form")[0]!;
