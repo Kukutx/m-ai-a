@@ -128,7 +128,7 @@ function Outline({ points, title }: { points: readonly string[]; title: string }
         ))}
       </ul>
       {points.length > FIRST_POINTS ? (
-        <Button type="button" variant="link" size="inline" className="self-start" aria-expanded={all} aria-controls={id} aria-label={actionName(words, title)} onClick={() => setAll((was) => !was)}>
+        <Button type="button" variant="link" size="line" className="self-start" aria-expanded={all} aria-controls={id} aria-label={actionName(words, title)} onClick={() => setAll((was) => !was)}>
           {words}
         </Button>
       ) : null}

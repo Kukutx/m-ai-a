@@ -59,7 +59,7 @@ export function CustomerPage() {
   const tabs = CUSTOMER_TABS.filter((x) => (x === "audit" ? can("platform:log.read") : x === "access" ? can("platform:support") : true));
   const current: CustomerTab = isCustomerTab(tab) && tabs.includes(tab) ? tab : "overview";
   const back = (
-    <Link to="/platform" className="flex w-fit items-center gap-1 text-2xs font-semibold tracking-label text-primary uppercase underline-offset-4 hover:underline">
+    <Link to="/platform" className="relative touch-target touch-icon flex w-fit items-center gap-1 text-2xs font-semibold tracking-label text-primary uppercase underline-offset-4 hover:underline">
       <ArrowLeft aria-hidden="true" className="size-3.5" />
       {t("Customers")}
     </Link>

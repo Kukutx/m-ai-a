@@ -289,7 +289,7 @@ html:has(.signin-page) body[data-scroll-locked] {
     background: var(--muted);
     opacity: 1;
   }
-  & [data-slot="button"][data-size="inline"] {
+  & [data-slot="button"]:is([data-size="inline"], [data-size="line"]) {
     font-size: 0.875rem;
     font-weight: 500;
     line-height: 1.5;

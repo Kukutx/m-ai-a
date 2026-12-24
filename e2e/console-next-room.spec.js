@@ -228,3 +228,48 @@ test("Overview and Insights say the same figures by the same names, and a few ra
   await expect(ratings).not.toContainText("%");
   expect(await read()).toMatchObject(said);
 });
+
+test.describe("a finger", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  /** How many pixels, up and down from its middle, answer for a line of text. */
+  const tall = (line) =>
+    line.evaluate((el) => {
+      el.scrollIntoView({ block: "center" });
+      const r = el.getBoundingClientRect();
+      const [x, y] = [r.left + Math.min(r.width, 60) / 2, r.top + r.height / 2];
+      const mine = (dy) => el.contains(document.elementFromPoint(x, y + dy));
+      let [up, down] = [0, 0];
+      while (up < 60 && mine(-up - 1)) up++;
+      while (down < 60 && mine(down + 1)) down++;
+      return up + down + 1;
+    });
+
+  for (const text of [1, 1.25])
+    test(`each line that opens something answers over 44 px, its neighbours' with it: text at ${text * 100} %`, async ({ page }) => {
+      await overview(page, true);
+      await health(page);
+      // One widget with something to do: its line is a button, the others' are links.
+      await page.route(/\/v1\/admin\/readiness\?/, async (route) => {
+        const response = await route.fetch();
+        const items = [{ widgetId: "wgt_room", widgetName: "Sito del Comune", assistantId: "ast_room", assistantName: "Assistente", ready: false, open: { blocking: 1, advice: 0 }, items: [], checkedAt: "2026-12-15T10:00:00Z" }];
+        await route.fulfill({ response, json: { items } });
+      });
+      await open(page, "/console/overview", { width: 390, height: 844, text });
+      const attention = card(page, "Da controllare");
+      await expect(attention.getByRole("button", { name: /^1 widget non pronto/ })).toBeVisible();
+      const lines = await attention.locator("li :is(a, button, summary)").all();
+      expect(lines.length).toBeGreaterThan(8);
+      const small = [];
+      for (const line of lines) {
+        const px = await tall(line);
+        if (px < 43) small.push(`${(await line.textContent()).slice(0, 40)}: ${px}`);
+      }
+      // The sign-in page, as the gallery shows it with every way.
+      await page.goto("/console/gallery/sign-in?screen=signin&poweredByName=Gallery");
+      await expect(page.locator(".signin-powered", { hasText: "Gallery" })).toBeVisible();
+      const ways = page.locator("summary").filter({ hasText: "Altri modi per accedere" });
+      const px = await tall(ways);
+      if (px < 43) small.push(`«Altri modi per accedere»: ${px}`);
+      expect(small).toEqual([]);
+    });
+});

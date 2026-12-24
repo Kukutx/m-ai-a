@@ -209,7 +209,9 @@ organisation if it works with any accent; the contrast test runs every pair with
   words, a field, a menu's entry, a tab and a row of choice are that tall (the sign-in's «Later» only answers over that
   much: it is drawn as tall as the classic console's); an icon, and the button inside a field («Show»), keep their look and
   answer over 44 × 44 px round their middle (`touch-icon`), so their neighbours leave them that room, and so does what folds
-  a part away and stands alone («Advanced settings»); a tick box, a radio or a switch answers over
+  a part away and stands alone («Advanced settings», «Technical details», «Other ways to sign in») and a line of text that
+  is a control of its own («Show all», a line of «Needs attention»: the button's size `line`; `inline` is for a link in a
+  sentence); a tick box, a radio or a switch answers over
   its whole row (`touch-option` on the row that holds it and its label). `e2e/console-next-touch.spec.js` counts the
   pixels of each control and sees that no two areas meet.
 - **Light, dark and the system's choice,** chosen by each person.

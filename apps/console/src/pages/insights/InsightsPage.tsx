@@ -412,8 +412,9 @@ function Answered({ gaps, f }: { gaps: Insights["knowledgeGaps"]; f: Formats }) 
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
   return (
-    <div className="flex w-full flex-col items-start gap-4">
-      <Button type="button" variant="link" size="inline" aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)}>
+    // «Show all» may be right above: on a touch screen each keeps a finger's room.
+    <div className="flex w-full flex-col items-start gap-4 pointer-coarse:pt-2">
+      <Button type="button" variant="link" size="line" aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)}>
         <ChevronRight aria-hidden="true" className={cn("transition-transform", open && "rotate-90")} />
         {t("Answered ({0})", f.num(gaps.length))}
       </Button>

@@ -448,7 +448,7 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
                   {l.readiness ? (
                     <button
                       type="button"
-                      className="cursor-pointer text-start font-medium text-primary underline-offset-4 hover:underline"
+                      className="relative touch-target touch-icon cursor-pointer text-start font-medium text-primary underline-offset-4 hover:underline"
                       aria-haspopup="dialog"
                       onClick={(e) => {
                         // The line that opened it (widgets or channels) gets the focus back.
@@ -461,7 +461,7 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
                     </button>
                   ) : l.link ? (
                     <span className="font-medium">
-                      <PageLink {...l.link} className="text-primary underline-offset-4 hover:underline">
+                      <PageLink {...l.link} className="relative touch-target touch-icon text-primary underline-offset-4 hover:underline">
                         {l.text}
                       </PageLink>
                     </span>
@@ -469,7 +469,12 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
                     <span className="font-medium"><LongText>{l.text}</LongText></span>
                   )}
                   {l.detail ? <p className="text-sm text-muted-foreground"><LongText>{l.detail}</LongText></p> : null}
-                  <TechnicalDetails text={l.technical} />
+                  {/* Right under a link, on a touch screen, each keeps a finger's room. */}
+                  {l.technical ? (
+                    <div className={l.detail ? undefined : "pointer-coarse:pt-3.5"}>
+                      <TechnicalDetails text={l.technical} />
+                    </div>
+                  ) : null}
                 </div>
               </li>
             ))}

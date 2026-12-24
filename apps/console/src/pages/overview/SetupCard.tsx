@@ -173,7 +173,7 @@ function Steps({ steps }: { steps: SetupStep[] }) {
               {s.done ? (
                 t(s.title)
               ) : (
-                <PageLink pageId={s.pageId} className="text-primary underline-offset-4 hover:underline">
+                <PageLink pageId={s.pageId} className="relative touch-target touch-icon text-primary underline-offset-4 hover:underline">
                   {t(s.title)}
                 </PageLink>
               )}
