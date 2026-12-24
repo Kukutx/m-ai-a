@@ -394,9 +394,12 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   folded, and how wide it is, stay in the browser's storage (`packages/ui/src/lib/menu-width.ts`), one choice for both
   consoles.
 - `sidebar.tsx`: the menu's edge (`SidebarEdge`, in place of `SidebarRail`) is pulled, or moved with the arrow keys, from
-  12.5 to 20rem; well under the smallest it folds to a rail of icons, as `SidebarFold`, the button beside Help, does
+  13.125 to 20rem; well under the smallest it folds to a rail of icons, as `SidebarFold`, the button beside Help, does
   without any pulling. On the rail the rows keep their height and their name (for screen readers, and in a tooltip beside
-  the icon), a group's name is a line, a counter stands at its icon's corner. As the classic console's (`lib/side.js`).
+  the icon), a group's name is a line, a counter stands at its icon's corner. From one form to the other Help and the
+  account's card go straight to their new places (`packages/ui/src/lib/menu-foot.ts`); beside a page that has moved the
+  menu keeps its foot where it is in the window and its top goes (`moving-menu.ts`); and the second press of a double
+  click goes nowhere (`only-once.ts`). As the classic console's (`lib/side.js`, `lib/menu.js`).
 - `sidebar.tsx`: its widths are tokens; the phone drawer is at most 85 % of the screen wide
   (`min(var(--sidebar-width-mobile), 85vw)`), so it can be closed by tapping beside it at 130 % text on a 320 px
   phone.
