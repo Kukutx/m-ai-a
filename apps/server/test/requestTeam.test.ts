@@ -935,6 +935,8 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       it("not for a request nobody passed, nor for somebody else who reads it, nor for what was seen before", async () => {
         const [anna, bruno] = [await person("Anna"), await person("Bruno")];
         const [own, waiting, v, answered] = [await inCharge(bruno), await request(), await passed(anna, bruno), await passed(anna, bruno)];
+        // Taken without a greeting, which would count as an answer: only that nobody passed it keeps it quiet.
+        await sql`DELETE FROM messages WHERE conversation_id = ${own.conv}`;
         await admin("POST", `/conversations/${answered.conv}/reply`, { content: "Eccomi" }, 201, bruno.token);
         const hers = await inbox(anna.token);
         await seen(bruno, own.conv);
