@@ -414,11 +414,16 @@ for (const [name, size, text, form] of [
     await expect(page.locator("main#main")).toBeFocused();
   });
 
-/** The control's name has the words it shows, together and in their order, for whoever speaks them (WCAG 2.5.3; as the classic console's namedAsSeen). */
-async function namedAsSeen(page, control) {
-  const { violations, passes } = await new AxeBuilder({ page }).withRules(["label-content-name-mismatch"]).include(control).analyze();
+/**
+ * Every control of the offer in sight has the words it shows together in its name, for whoever speaks them to press it
+ * (WCAG 2.5.3; axe leaves this rule off). `wordy`: how many of them show words; the others are icons.
+ */
+async function namedAsSeen(page, wordy) {
+  let axe = new AxeBuilder({ page }).withRules(["label-content-name-mismatch"]);
+  for (const part of ["[data-update=row]", "[data-slot=update-button]", '[role=menuitem][aria-label^="New version"]']) if (await page.locator(part).count()) axe = axe.include(part);
+  const { violations, passes } = await axe.analyze();
   expect(violations.flatMap((v) => v.nodes.map((n) => n.html))).toEqual([]);
-  expect(passes.flatMap((v) => v.nodes)).toHaveLength(1);
+  expect(passes.flatMap((v) => v.nodes)).toHaveLength(wordy);
 }
 
 /** The new version's dot stands clear of the icon's lines, which stay whole (as the classic console's dotOffTheArrows). */
@@ -533,7 +538,7 @@ test("the account's menu, folded: its first entry reloads the console; one that 
   await expect(entry).toBeFocused();
   await expect(page.getByRole("menuitem").first()).toHaveAccessibleName("New version. Reload. An updated version of the console is available.");
   expect((await new AxeBuilder({ page }).include("[role=menu]").analyze()).violations).toEqual([]);
-  await namedAsSeen(page, '[role=menuitem][aria-label^="New version"]');
+  await namedAsSeen(page, 1);
   await page.keyboard.press("Escape");
   await expect(entry).toHaveCount(0);
   await expect(account(page)).toBeFocused();
