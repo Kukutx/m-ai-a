@@ -379,6 +379,8 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   confirmation and a one-field form (an upload) stay cards in the middle.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
+- `popover.tsx`: ours: a few words or a choice of one or two, over the page (a newer version, the support access's
+  sentence). On a phone it is solid and as wide as the screen between its margins.
 - `tooltip.tsx`: on the light floating surface, without an arrow (a blurred one shows its seam). One provider for the
   page: the first tooltip waits 400 ms under the pointer, the neighbour's and the keyboard's come at once. It stays
   while the pointer is on its button or on it, and goes at once anywhere else, with Escape and with a press, so the only

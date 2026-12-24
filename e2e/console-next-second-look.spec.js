@@ -72,6 +72,14 @@ async function asSupport(page) {
 
 const boxes = async (locators) => Object.fromEntries(await Promise.all(Object.entries(locators).map(async ([name, l]) => [name, await l.boundingBox()])));
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+/** Whether the page does not show through a panel: its ground has no transparency. */
+const solid = (panel) =>
+  panel.evaluate((el) => {
+    const c = document.createElement("canvas").getContext("2d");
+    c.fillStyle = getComputedStyle(el).backgroundColor;
+    c.fillRect(0, 0, 1, 1);
+    return c.getImageData(0, 0, 1, 1).data[3] === 255;
+  });
 const card = (page) => page.getByRole("listitem").filter({ hasText: TITLE });
 
 test.describe("on a phone", () => {
@@ -135,6 +143,7 @@ test.describe("on a phone", () => {
     const whole = page.getByRole("dialog", { name: "Support access" });
     await expect(whole).toContainText(`Support access to ${CUSTOMER}`);
     await expect(whole).toContainText("You act as Example Operator for Example Provider");
+    expect(await solid(whole)).toBe(true);
     expect(await noSideScroll(page)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(whole).toBeHidden();
@@ -182,6 +191,7 @@ test.describe("on a phone", () => {
     const panel = page.getByRole("dialog", { name: "An updated version of the console is available." });
     await expect(panel.getByRole("button", { name: "Reload" })).toBeInViewport({ ratio: 1 });
     expect((await new AxeBuilder({ page }).include("[role=dialog]").analyze()).violations).toEqual([]);
+    expect(await solid(panel)).toBe(true);
     // Closed without a choice: it is still there, with the focus.
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
