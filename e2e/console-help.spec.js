@@ -175,7 +175,7 @@ test("between a phone and a computer the page stands in the room beside Help, no
       await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"]`)).toBeVisible();
       const label = `${view}, ${width}`;
       const from = (await panel.boundingBox()).x;
-      expect(from, label).toBe(width - 340);
+      expect(from, label).toBe((await page.evaluate(() => document.documentElement.clientWidth)) - 340);
       expect(await pageBeside(page, "main", from), label).toEqual({ wider: false, under: false, past: [] });
     }
     await page.locator(".mobilebar .help-open").click();
@@ -289,7 +289,13 @@ test.describe("on a small phone with larger text", () => {
     await panel.locator(".help-topics > summary").tap();
     await panel.locator(".help-topic").filter({ hasText: "Cambiare i colori della chat" }).tap();
     await expect(panel.locator(".help-first")).toBeVisible();
-    for (const what of [".help-back", ".help-from > summary", ".help-new", ".help-close", ".help-ask .btn"]) expect((await panel.locator(what).first().boundingBox()).height, what).toBeGreaterThanOrEqual(44);
+    const expectTall = async (parts) => {
+      for (const what of parts) expect((await panel.locator(what).first().boundingBox()).height, what).toBeGreaterThanOrEqual(44);
+    };
+    await expectTall([".help-back", ".help-new", ".help-close", ".help-ask .btn"]);
+    await ask(page, "come cambio i colori della chat");
+    await expect(panel.locator(".help-from > summary")).toBeVisible();
+    await expectTall([".help-from > summary"]);
   });
 });
 

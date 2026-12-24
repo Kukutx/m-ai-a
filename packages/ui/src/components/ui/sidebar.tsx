@@ -140,12 +140,18 @@ function SidebarProvider({
     void el.offsetWidth
     el.removeAttribute("data-pulling")
   }, [fold])
-  // m-ai-a: on the rail the account's card is as tall as its picture. What its words took stays free over it (--card-gives,
-  // SidebarFooter), so what stands above keeps its place: pressed again there, the same button is under the pointer.
+  // m-ai-a: the rail is as tall as the menu it was, also where that is taller than the window: what stands beside the fold
+  // button keeps its place, and pressed again there the same button is under the pointer. What the card's words took stays
+  // free over the card (--card-gives), what the groups' names took over the fold button's own line (--names-give: SidebarFooter).
   React.useLayoutEffect(() => {
-    const card = wrapper.current?.querySelector("[data-sidebar=footer] [data-variant=card]")
+    const el = wrapper.current
+    const [card, fold] = [el?.querySelector("[data-sidebar=footer] [data-variant=card]"), el?.querySelector("[data-slot=sidebar-fold]")?.parentElement]
     const [picture, words] = [card?.firstElementChild, card?.lastElementChild]
-    if (picture && words) wrapper.current?.style.setProperty("--card-gives", `${Math.max(0, words.scrollHeight - picture.clientHeight)}px`)
+    // (A name takes its line and a step, on the rail two steps: SidebarGroupLabel.)
+    const names = [...(el?.querySelectorAll("[data-sidebar=group-label]") ?? [])].map((name) => parseFloat(getComputedStyle(name).lineHeight) || 0)
+    const line = fold?.previousElementSibling ? fold.getBoundingClientRect().height + 1 : 0
+    el?.style.setProperty("--card-gives", `${picture && words ? Math.max(0, words.scrollHeight - picture.clientHeight) : 0}px`)
+    el?.style.setProperty("--names-give", `max(0rem, ${names.reduce((x, y) => x + y, 0) - line}px - ${names.length} * var(--spacing))`)
   }, [open])
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
@@ -476,7 +482,7 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-footer"
       data-sidebar="footer"
-      className={cn("flex shrink-0 grow flex-col justify-end gap-2 px-2 pt-1 pb-2 group-data-[collapsible=icon]:gap-[calc(--spacing(2)+var(--card-gives,0px))]", className)}
+      className={cn("flex shrink-0 grow flex-col justify-end gap-2 px-2 pt-1 pb-2 group-data-[collapsible=icon]:gap-[calc(--spacing(2)+var(--card-gives))] group-data-[collapsible=icon]:[&>:first-child]:mt-(--names-give)", className)}
       {...props}
     />
   )

@@ -131,8 +131,8 @@
   [data-side="rail"] .side .nav-label{height:0;margin-bottom:calc(var(--space-2) - 1px);padding:0;overflow:hidden;opacity:0}
   [data-side="rail"] .side .nav-count{inset-inline:calc(var(--rail-in) / 2 + 1px) auto;translate:min(0px,calc(var(--rail-in) / 2 + var(--space-2) - 1px - 100%));top:-3px;min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
   [data-side="rail"] .side .brand{gap:0;padding-inline:calc((var(--rail-w) - 1px - var(--mark)) / 2)}
-  /* Over the card what its words took stays free (--who-gives: lib/side.js), so «Help» does not move as the menu folds. */
-  [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap;margin-bottom:var(--who-gives,0px)}
+  /* As tall as it was (lib/side.js), so «Help» does not move as the menu folds. */
+  [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap;margin-block:var(--names-give,0px) var(--who-gives,0px)}
   [data-side="rail"] .side .help-entry>.nav-item{flex:none;width:100%}
   /* Over «Help»: pressed again where it was, that one closes. */
   [data-side="rail"] .side .side-fold{order:-1}

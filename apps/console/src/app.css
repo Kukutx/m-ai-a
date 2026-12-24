@@ -46,6 +46,9 @@
   }
 }
 
+/* help-covers: the page beside the help panel would have less room than on a phone, so the panel covers it (shell/HelpPanel.tsx). */
+@custom-variant help-covers (@media (width < 45rem));
+
 /* tiny-row: a row of a list too narrow for its name beside its actions (a small phone with large text), AroundEnd.tsx. */
 @custom-variant tiny-row {
   @container row (width < 8rem) {

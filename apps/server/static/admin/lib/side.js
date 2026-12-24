@@ -94,21 +94,27 @@ export function mountSide() {
   menu.querySelector(".help-entry")?.append(button);
 
   const now = () => column.getBoundingClientRect().width;
-  /** How much lower the account's card is on the rail, as tall as its picture there: the height of its words beyond it. */
+  /**
+   * The rail is as tall as the menu it was, also where that is taller than the window, so «Help» keeps its place. What is
+   * free there: over the account's card, as tall as its picture, what its words took (--who-gives); over the fold button's own
+   * line, what the groups' names took beyond it (--names-give: each its line and 4 px, on the rail 8).
+   */
   const measure = () => {
     const [words, picture] = [".who-text", ".avatar"].map((part) => menu.querySelector(`.account>.who ${part}`));
-    if (words && picture) menu.style.setProperty("--who-gives", `${Math.max(0, words.scrollHeight - picture.offsetHeight)}px`);
+    const names = [...menu.querySelectorAll(".nav-label")].reduce((sum, name) => sum + parseFloat(getComputedStyle(name).lineHeight) - 4, 0);
+    menu.style.setProperty("--who-gives", `${words && picture ? Math.max(0, words.scrollHeight - picture.offsetHeight) : 0}px`);
+    menu.style.setProperty("--names-give", `${Math.max(0, names - button.getBoundingClientRect().height)}px`);
   };
   /** Says how wide the menu is, and what the button does now. */
   const say = (rail = Boolean(kept.rail), width = px("--side-w")) => {
     const value = { now: width, min: px(rail ? "--rail-w" : "--side-least"), max: px("--side-most"), text: rail ? tx("Collapsed") : `${Math.round(width)} px` };
     for (const [name, v] of Object.entries(value)) bar.setAttribute(`aria-value${name}`, typeof v === "number" ? Math.round(v) : v);
     if (button.getAttribute("aria-expanded") === String(!rail)) return;
-    measure();
     button.setAttribute("aria-expanded", String(!rail));
     button.dataset.tip = rail ? tx("Expand the menu") : tx("Collapse the menu");
     button.setAttribute("aria-label", button.dataset.tip);
     button.replaceChildren(icon(rail ? "unfold" : "fold"));
+    measure();
     // What the rail's names over the icons (tip.js) took from the browser's own.
     if (!rail) for (const el of menu.querySelectorAll(".who[data-tip],.help-entry>[data-tip]:not(.side-fold)")) (el.title = el.dataset.tip), delete el.dataset.tip;
   };

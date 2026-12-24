@@ -361,7 +361,7 @@ function DialogSteps({ name, text, at, panel, kept, onToggle }: { name: string; 
 /** The phone bar's button (AppShell.tsx). */
 export const HELP_BUTTON = "help-button";
 
-/** Below this the panel covers the page, which beside it would have less room than on a phone. */
+/** Below this the panel covers the page (app.css: help-covers), which beside it would have less room than on a phone. */
 const COVERS = "(width < 45rem)";
 
 /** Everything beside the panel, up to the app's own element: what it covers on a phone. */
@@ -514,7 +514,7 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
       }}
       // At the page's end under the phone's bar (the page keeps the rest: AppShell), all of a phone's screen, and with the side
       // menu a column of its own.
-      className="fixed end-0 top-14 bottom-0 z-20 flex w-85 max-w-full flex-col overflow-hidden border-s bg-popover text-popover-foreground max-[45rem]:inset-0 max-[45rem]:z-40 max-[45rem]:w-full max-[45rem]:border-0 side-menu:sticky side-menu:end-auto side-menu:top-0 side-menu:bottom-auto side-menu:z-0 side-menu:h-[calc(100svh-var(--cf-top,0svh))] side-menu:w-[clamp(--spacing(85),26vw,--spacing(100))] side-menu:shrink-0 side-menu:self-start side-menu:border-s-0 side-menu:border-e [&[hidden]]:hidden"
+      className="fixed end-0 top-14 bottom-0 z-20 flex w-85 max-w-full flex-col overflow-hidden border-s bg-popover text-popover-foreground help-covers:inset-0 help-covers:z-40 help-covers:w-full help-covers:border-0 side-menu:sticky side-menu:end-auto side-menu:top-0 side-menu:bottom-auto side-menu:z-0 side-menu:h-[calc(100svh-var(--cf-top,0svh))] side-menu:w-[clamp(--spacing(85),26vw,--spacing(100))] side-menu:shrink-0 side-menu:self-start side-menu:border-s-0 side-menu:border-e [&[hidden]]:hidden"
     >
       <div className="flex min-h-13 items-center gap-1 border-b ps-4 pe-2">
         <h2 ref={title} tabIndex={-1} id={`${id}-title`} className="me-auto flex items-center gap-2 font-heading text-lg font-semibold text-heading outline-none">
