@@ -72,6 +72,8 @@ export const channelsOnly = (list: readonly WidgetReadiness[]): boolean => list.
 
 export interface AttentionInput {
   attention: Overview["attention"];
+  /** Nobody who manages the organization has signed in with an account of their own, and no first step says it any more. */
+  noAccount?: boolean;
   notReady: WidgetReadiness[];
   toApprove: McpServer[];
   /** The health report's alerts: a source they already name is not listed again here. */
@@ -94,7 +96,7 @@ type Pause = { at: string; by: string | null; mode: string };
 
 export function attentionLines(w: Words & { pauseText: (p: Pause) => string; channelOffText: (p: Pause) => string; day: (iso: string) => string }, f: Formats, input: AttentionInput): AttentionLine[] {
   const { t, lang } = w;
-  const { attention: a, notReady, toApprove, alerts, can, days } = input;
+  const { attention: a, noAccount, notReady, toApprove, alerts, can, days } = input;
   const reads = can("conversations:read");
   const lines: AttentionLine[] = [];
   const one = (n: number) => isOne(lang, n);
@@ -141,6 +143,14 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
       link: reads ? { pageId: "conversations" } : null,
     });
 
+  if (noAccount && can("security:manage"))
+    lines.push({
+      kind: "account",
+      count: "!",
+      text: t("Create your account"),
+      link: { pageId: "team" },
+      detail: t("Sign in with your own e-mail; the admin key stays for emergencies."),
+    });
   if (a.nobodyAlerted)
     lines.push({
       kind: "alerts",

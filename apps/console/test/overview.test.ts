@@ -148,6 +148,12 @@ describe("what needs a person", () => {
     expect([lines(false), lines()]).toEqual([[], []]);
   });
 
+  it("says that nobody has an account of their own, to who may create one", () => {
+    const lines = (noAccount: boolean, can: (perm: string) => boolean = every) => attentionLines(lineWords, f, { attention: quiet, noAccount, notReady: [], toApprove: [], alerts: [], can, days: 7 });
+    expect(lines(true)).toMatchObject([{ kind: "account", count: "!", text: "Create your account", link: { pageId: "team" }, detail: "Sign in with your own e-mail; the admin key stays for emergencies." }]);
+    expect([lines(false), lines(true, (perm) => perm !== "security:manage")]).toEqual([[], []]);
+  });
+
   it("gives channels lines of their own, opening Messaging: off, and not ready (with their own dialog's words)", () => {
     const channel = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetName: `Channel ${id}`, widgetKind: "channel" });
     const site = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetKind: "website" });

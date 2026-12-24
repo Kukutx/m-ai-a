@@ -188,14 +188,21 @@ test("the example is tried from the first page, and answers what its page offers
   const opened = context.waitForEvent("page");
   await shown(page).getByRole("link", { name: "Prova l'esempio" }).click();
   const demo = await opened;
-  // The question is offered once a check found its answer in the sources.
-  const question = demo.locator("#ask button").first();
+  await expect(demo).toHaveTitle(/^Pagina di prova\b/);
+  await expect(demo.locator("#nav .logo")).toHaveText("Pagina di prova");
+  // The questions are offered once a check found their answers in the sources.
+  const questions = demo.locator("#ask button");
   await expect(async () => {
     await demo.reload();
-    await expect(question).toBeVisible({ timeout: 2000 });
+    await expect(questions).toHaveCount(3, { timeout: 2000 });
   }).toPass({ timeout: 60_000 });
-  await question.click();
-  await expect(demo.locator(".ga-msg-assistant").last().locator(".ga-sources")).toBeVisible({ timeout: 30_000 });
+  // Pressed one after the other, as they stand: each finds its answer after the ones before.
+  for (const i of [0, 1, 2]) {
+    await questions.nth(i).click();
+    await expect(demo.locator(".ga-msg-user")).toHaveCount(i + 1);
+    await expect(demo.locator(".ga-msg-assistant").last().locator(".ga-sources")).toBeVisible({ timeout: 30_000 });
+    await expect(demo.locator(".ga-msg-assistant:has(.ga-sources)")).toHaveCount(i + 1);
+  }
   await demo.close();
   // A try is nobody's work: no figure of the organization's counts it.
   await page.reload();
@@ -223,6 +230,19 @@ test("kept, the examples can be deleted from Settings, in both consoles", async 
   await card.getByRole("button", { name: "Elimina gli esempi" }).click();
   await page.locator("dialog[open]").getByRole("button", { name: "Annulla" }).click();
   await expect(card).toBeVisible();
+  // On a phone the closed card says what there is.
+  const { width, height } = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(card.locator(".card-state")).toHaveText("1 widget, 1 assistente e 1 fonte");
+  await page.setViewportSize({ width, height });
+  // Deleted (here only, as above), the card says so where one is looking, and has the focus.
+  await page.route(/\/v1\/admin\/examples\?revision=/, (route) => route.fulfill({ json: { removed: [] } }));
+  await card.getByRole("button", { name: "Elimina gli esempi" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "Elimina gli esempi" }).click();
+  await expect(card.locator("p")).toHaveText("Esempi eliminati.");
+  await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(card.getByRole("heading", { name: "Esempi" })).toBeFocused();
+  await expect(card.getByRole("heading", { name: "Esempi" })).toBeInViewport();
 
   await page.goto("/console/settings");
   const field = await nextKeyField(page);
@@ -233,6 +253,128 @@ test("kept, the examples can be deleted from Settings, in both consoles", async 
   await lasting.getByRole("button", { name: "Elimina gli esempi" }).click();
   await page.getByRole("dialog", { name: "Eliminare gli esempi?" }).getByRole("button", { name: "Annulla" }).click();
   await expect(lasting.getByRole("button", { name: "Elimina gli esempi" })).toBeFocused();
+});
+
+for (const [width, height, text] of [[1526, 790, 1], [360, 640, 1.25]])
+  test(`the new console says what became of the examples in their place: the page moves once, ${width} px`, async ({ page, request }) => {
+    allowConsoleError(page, /status of 500 .*\/v1\/admin\/examples/);
+    await page.setViewportSize({ width, height });
+    if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
+    // What is kept or deleted is so here only, and what the server says next takes its time.
+    let examples;
+    let refusals = 0;
+    const slowly = (route, answer) => new Promise((r) => setTimeout(r, 400)).then(() => route.fulfill(answer));
+    await page.route(/\/v1\/admin\/setup$/, async (route) => {
+      const json = await call(request, "GET", "/setup");
+      await slowly(route, { json: { ...json, examples: examples === undefined ? json.examples : examples && { ...json.examples, ...examples } } });
+    });
+    await page.route(/\/v1\/admin\/examples(\/keep$|\?revision=)/, async (route) => {
+      if (refusals-- > 0) return slowly(route, { status: 500, json: { error: { code: "internal", message: "boom" } } });
+      examples = route.request().method() === "DELETE" ? null : { offered: false };
+      await slowly(route, { status: 200, json: { removed: [] } });
+    });
+    // Where what follows the examples stands, in every frame.
+    await page.addInitScript(() => {
+      window.stood = [];
+      const look = () => {
+        const next = document.querySelector("main .tile-grid [data-slot=card]") ?? [...document.querySelectorAll("main section")].at(-1);
+        if (next) {
+          const { top, bottom } = next.getBoundingClientRect();
+          const y = Math.round((next.matches("section") ? bottom : top) + window.scrollY);
+          if (window.stood.at(-1) !== y) window.stood.push(y);
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.goto("/console/overview");
+    const field = await nextKeyField(page);
+    await field.fill(seed(installed.state).adminKey);
+    await field.press("Enter");
+    const main = page.getByRole("main");
+    const offered = main.getByRole("button", { name: "Elimina gli esempi" });
+    const sure = page.getByRole("dialog").getByRole("button", { name: "Elimina gli esempi" });
+    const from = () => page.evaluate(() => (window.stood = window.stood.slice(-1)));
+    const stood = () => page.evaluate(() => window.stood);
+
+    for (const [act, said] of [
+      [async () => main.getByRole("button", { name: "Tienili" }).click(), "Gli esempi restano. Puoi eliminarli in Impostazioni."],
+      [async () => offered.click().then(() => sure.click()), "Esempi eliminati."],
+    ]) {
+      examples = undefined;
+      await page.goto("/console/overview");
+      await expect(offered).toBeVisible();
+      await page.waitForTimeout(300);
+      await from();
+      await act();
+      await expect(main.getByText(said)).toBeVisible();
+      await page.waitForTimeout(900);
+      expect(await stood(), said).toHaveLength(2);
+      await expect(offered).toHaveCount(0);
+    }
+    // Refused twice: the page moves for the first refusal, and once more when the answer is yes.
+    examples = undefined;
+    refusals = 2;
+    await page.goto("/console/overview");
+    await expect(offered).toBeVisible();
+    await page.waitForTimeout(300);
+    await from();
+    const keep = main.getByRole("button", { name: "Tienili" });
+    for (const _ of [1, 2]) {
+      await keep.click();
+      await page.waitForTimeout(700);
+      await expect(main.getByRole("alert")).toBeVisible();
+    }
+    expect(await stood()).toHaveLength(2);
+    await keep.click();
+    await expect(main.getByText("Gli esempi restano.")).toBeVisible();
+    await page.waitForTimeout(900);
+    expect(await stood()).toHaveLength(3);
+
+    // In Settings, the section's own height.
+    examples = undefined;
+    await page.goto("/console/settings");
+    const lasting = page.getByRole("region", { name: "Esempi" });
+    await expect(lasting.getByRole("button", { name: "Elimina gli esempi" })).toBeVisible();
+    await page.waitForTimeout(300);
+    await from();
+    await lasting.getByRole("button", { name: "Elimina gli esempi" }).click();
+    await sure.click();
+    await expect(lasting.getByText("Esempi eliminati.")).toBeVisible();
+    await page.waitForTimeout(900);
+    expect(await stood(), "Settings").toHaveLength(2);
+  });
+
+test("on a phone the first steps take no more of the page in the new console than in the classic one", async ({ page, context }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  await signIn(page);
+  const height = (card) => card.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  await expect(steps(page)).toHaveText(NOTHING_DONE);
+  const classic = await height(shown(page).locator(".card", { has: steps(page) }));
+  await page.goto("/console/overview");
+  const field = await nextKeyField(page);
+  await field.fill(seed(installed.state).adminKey);
+  await field.press("Enter");
+  const next = page.locator("main [data-slot=card]", { has: page.getByRole("heading", { name: NOTHING_DONE }) });
+  await expect(next).toBeVisible();
+  expect(await height(next)).toBeLessThanOrEqual(classic);
+});
+
+test("once visitors write, both consoles say that nobody has an account of their own", async ({ page, request }) => {
+  await page.route(/\/v1\/admin\/setup$/, async (route) => {
+    const json = await call(request, "GET", "/setup");
+    await route.fulfill({ json: { ...json, inUse: true, examples: null } });
+  });
+  await signIn(page);
+  await expect(shown(page).getByRole("link", { name: "Crea il tuo account" })).toHaveAttribute("href", "#/team");
+  await expect(steps(page)).toHaveCount(0);
+  await page.goto("/console/overview");
+  const field = await nextKeyField(page);
+  await field.fill(seed(installed.state).adminKey);
+  await field.press("Enter");
+  await expect(page.getByRole("main").getByRole("link", { name: /^Crea il tuo account/ })).toBeVisible();
+  await expect(page.getByText("Entra con la tua e-mail; la chiave di amministrazione resta per le emergenze.")).toBeVisible();
 });
 
 test("the example sites added later are examples too; a list that changed under the question deletes nothing", async ({ page, request }) => {

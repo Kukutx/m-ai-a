@@ -83,7 +83,7 @@ function ExamplesSection({ examples }: { examples: SetupExamples | null }) {
   return (
     <Section title={t("Examples")} titleRef={title}>
       {examples ? <Examples examples={examples} title={title} onDone={setSaid} lasting /> : null}
-      <Said text={said} />
+      <Said text={examples ? "" : said} />
     </Section>
   );
 }

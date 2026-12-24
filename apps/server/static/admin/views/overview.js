@@ -7,7 +7,7 @@ import { besideTitle, filterField } from "../lib/filters.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
-import { setupCard } from "./setup.js";
+import { accountLeft, readSetup, setupCard } from "./setup.js";
 import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
@@ -39,7 +39,7 @@ export async function overview(main) {
   const exportFrom = { from: ov.current.from, tz: shownZone };
   // A new installation asks its language and the organization's name first, once.
   const first = await firstRunCard();
-  const setup = allowed("config:read") ? await setupCard().catch(() => null) : null;
+  const setup = await readSetup().catch(() => null);
   // A newer version of the product (owners and admins; nothing when there is none or it cannot be read).
   const update = await updateCard().catch(() => null);
   // Widgets with a blocking readiness item open, and MCP servers in use with new or changed tools that wait for a person
@@ -85,7 +85,7 @@ export async function overview(main) {
     );
   const sat = (p) => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
   const can = (perm) => allowed(perm);
-  const attention = (nobodyAlerted) => attentionCard({ ...ov.attention, nobodyAlerted }, days, notReady, toApprove);
+  const attention = (nobodyAlerted) => attentionCard({ ...ov.attention, nobodyAlerted, noAccount: accountLeft(setup) }, days, notReady, toApprove);
   let unheard = !!ov.attention.nobodyAlerted && !joining;
   let needs = attention(unheard);
   /** Read again once this computer is registered, or could not be; and again while it still tries. */
@@ -114,7 +114,7 @@ export async function overview(main) {
         wholeExport({ cls: "beside-title" }),
       ),
       update,
-      setup,
+      setup && setupCard(setup),
       figures(
         kpi(tx("Conversations"), fmtNumber(cur.conversations), plural(cur.questions, tx("{0} question", fmtNumber(cur.questions)), tx("{0} questions", fmtNumber(cur.questions))), delta(cur.conversations, prev.conversations), can("conversations:read") ? "#/conversations" : null),
         kpi(
@@ -250,6 +250,7 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
         : item(a.downvoted, plural(a.downvoted, tx("answer rated not helpful"), tx("answers rated not helpful")))
       : null,
     a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
+    a.noAccount ? item("!", tx("Create your account"), "#/team", tx("Sign in with your own e-mail; the admin key stays for emergencies.")) : null,
     a.nobodyAlerted
       ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their device; or check the office e-mail in Operator hours."))
       : null,

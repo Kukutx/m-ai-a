@@ -113,7 +113,7 @@ for (const [locale, words] of [
       [768, 1024, 1, true],
       [390, 844, 1.25, false],
     ]) {
-      test(`${width} px, text at ${text * 100} %: each step's state is ${beside ? "beside its title, the lists' distance away" : "above its title"}`, async ({ page }) => {
+      test(`${width} px, text at ${text * 100} %: each step's state is ${beside ? "" : "a circle "}beside its title, the lists' distance away`, async ({ page }) => {
         await page.setViewportSize({ width, height });
         if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
         await someDone(page);
@@ -124,8 +124,10 @@ for (const [locale, words] of [
         for (const word of words) await expect(steps.getByText(word, { exact: true }).first()).toBeVisible();
         const rows = await steps.evaluateAll((all) =>
           all.map((li) => {
-            const [state, title] = [li.querySelector("[data-slot=badge]"), li.querySelector("strong, a")].map((el) => el.getBoundingClientRect());
-            return { across: title.left - state.right, below: title.top - state.bottom, left: title.left, cut: li.scrollWidth - li.clientWidth };
+            const [badge, circle, title] = [li.querySelector("[data-slot=badge]"), li.querySelector("[aria-hidden] > svg"), li.querySelector("strong, a")].map((el) => el.getBoundingClientRect());
+            const state = circle.width ? circle : badge;
+            const middle = (box) => box.top + box.height / 2;
+            return { across: title.left - state.right, off: Math.abs(middle(title) - middle(state)), circle: circle.width, words: badge.width, left: title.left, cut: li.scrollWidth - li.clientWidth };
           }),
         );
         const rem = 16 * text;
@@ -133,8 +135,12 @@ for (const [locale, words] of [
         expect(new Set(rows.map((r) => Math.round(r.left))).size, "the titles of a column start on one line").toBe(width === 1366 ? 2 : 1);
         expect(Math.max(...rows.map((r) => r.cut)), "nothing leaves its row").toBeLessThanOrEqual(0);
         // The widest state is 0.75rem from the titles' column; the shorter ones leave a little more.
-        if (beside) expect(Math.min(...rows.map((r) => r.across))).toBeCloseTo(0.75 * rem, 0);
-        else expect(Math.min(...rows.map((r) => r.below)), "the title is under its state").toBeGreaterThanOrEqual(2);
+        expect(Math.min(...rows.map((r) => r.across))).toBeCloseTo(0.75 * rem, 0);
+        expect(rows.map((r) => r.circle > 0), "one drawing of the state").toEqual(rows.map(() => !beside));
+        if (beside) return;
+        // Its words are only read out, and it stands on the title's own line.
+        expect(Math.max(...rows.map((r) => r.words))).toBeLessThanOrEqual(1);
+        expect(Math.max(...rows.map((r) => r.off))).toBeLessThanOrEqual(2);
       });
     }
   });

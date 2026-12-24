@@ -38,14 +38,16 @@ function valueOf(el) {
 const short = (text) => /^(.{16,}?)(?:\.\s+(?=\p{Lu})|[:;]\s)/u.exec(text)?.[1] ?? /^([^：；。]{4,})[：；。]./.exec(text)?.[1] ?? text;
 
 /**
- * One line on how a card stands: what is wrong or waits in it, else its first two values (or the first with its name,
- * alone), else what its list holds: the first of them and how many more. Its parts: the second shows only where it has room.
+ * One line on how a card stands: what is wrong or waits in it, else what its view says of it (`data-state-line`), else its
+ * first two values (or the first with its name, alone), else what its list holds: the first of them and how many more. Its parts: the second shows only where it has room.
  */
 function stateOf(card) {
   for (const [i, kind] of TROUBLE.entries()) {
     const words = [...card.querySelectorAll(kind)].filter((el) => seen(el) && !el.closest(".card-state,.row-head")).map((el) => el.dataset.waits || (i ? short(squeeze(el.textContent)) : squeeze(el.textContent))).find(Boolean);
     if (words) return { tone: i ? "warn" : "bad", parts: [words] };
   }
+  const own = card.querySelector("[data-state-line]")?.dataset.stateLine;
+  if (own) return { tone: "named", parts: [own] };
   const values = [];
   for (const el of card.querySelectorAll("form :is(input,select,textarea)")) {
     if (values.length === 2) break;

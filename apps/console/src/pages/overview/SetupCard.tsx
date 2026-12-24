@@ -12,7 +12,7 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { cn } from "@m-ai-a/ui/lib/utils";
-import { ExternalLink } from "lucide-react";
+import { Circle, CircleCheck, ExternalLink } from "lucide-react";
 import { PageLink, type PageRef } from "../../links";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { useTiles } from "../../shell/TileGrid";
@@ -115,6 +115,9 @@ export function useSetup() {
 /** Whether there are steps to show: one is left, and visitors do not write yet (what is left is then among what to check). */
 export const stepsLeft = (state: SetupState | undefined): boolean => !!state && !state.inUse && setupSteps(state).some((s) => !s.done);
 
+/** Whether to sign in with the shared key is all there is once the steps are gone: nothing else on the page would say it. */
+export const accountLeft = (state: SetupState | undefined): boolean => !!state?.inUse && state.steps.some((s) => s.id === "account" && !s.done);
+
 export function SetupCard({ state }: { state: SetupState }) {
   const { t } = useI18n();
   const title = useRef<HTMLSpanElement>(null);
@@ -148,7 +151,8 @@ export function SetupCard({ state }: { state: SetupState }) {
           ) : null}
           {all ? null : <Steps steps={steps} />}
           {offer}
-          <Said text={said} />
+          {/* In the examples' place, in the drawing that takes them away: before it, the page would move twice. */}
+          <Said text={offer ? "" : said} />
         </div>
       </CardContent>
     </Card>
@@ -157,8 +161,9 @@ export function SetupCard({ state }: { state: SetupState }) {
 
 /**
  * The steps: the state in one column and the step in the next, in line whatever the length of the words, two by two
- * where the card has room for it; on a narrow screen the state above its step; on a wide page side by side in even rows
- * (app.css .setup-steps). One at a time: what to do is said, and marked, for the next one only.
+ * where the card has room for it; on a phone the state is a circle beside the title, its words for a screen reader, as in
+ * the classic console; on a wide page side by side in even rows (app.css .setup-steps). One at a time: what to do is said,
+ * and marked, for the next one only.
  */
 function Steps({ steps }: { steps: SetupStep[] }) {
   const { t, lang, plural } = useI18n();
@@ -171,8 +176,11 @@ function Steps({ steps }: { steps: SetupStep[] }) {
   return (
     <ol ref={ref} className="setup-steps grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3 @4xl/setup:grid-cols-[auto_1fr_auto_1fr]">
       {steps.map((s) => (
-        <li key={s.id} data-step={s.id} className="flex flex-col items-start gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid @4xl/setup:odd:pe-6">
-          <Badge variant={s.done ? "success" : s === next ? "warning" : "neutral"} className="mt-0.5 justify-self-start">
+        <li key={s.id} data-step={s.id} className="relative flex items-start gap-x-3 sm:col-span-2 sm:grid sm:grid-cols-subgrid @4xl/setup:odd:pe-6">
+          <span aria-hidden="true" className="flex h-lh shrink-0 items-center sm:hidden">
+            {s.done ? <CircleCheck className="size-5 text-success" /> : <Circle className={cn("size-5", s === next ? "text-primary" : "text-muted-foreground")} />}
+          </span>
+          <Badge variant={s.done ? "success" : s === next ? "warning" : "neutral"} className="mt-0.5 justify-self-start max-sm:sr-only">
             {/* As wide in either state, so that no title moves when a step is done. */}
             <span data-other={s.done ? t("to do") : t("done")} className="flex flex-col items-center after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-other)]">
               {s.done ? t("done") : t("to do")}
@@ -207,7 +215,7 @@ export function Said({ text }: { text: string }) {
 /**
  * What the installation's examples are, in one line, with what can be done: try them, delete them or keep them. In
  * Settings, their lasting place (`lasting`), they are not offered to be kept. Once kept or deleted `onDone` is told what
- * to say, and the focus goes on `title`, as the button pressed is gone.
+ * to say in their place, and the focus goes on `title`, as the button pressed is gone.
  */
 export function Examples({ examples, title, onDone, lasting = false }: { examples: SetupExamples; title: RefObject<HTMLElement | null>; onDone: (said: string) => void; lasting?: boolean }) {
   const { t } = useI18n();
@@ -216,10 +224,18 @@ export function Examples({ examples, title, onDone, lasting = false }: { example
   const [asking, setAsking] = useState(false);
   const open = useRef<HTMLButtonElement>(null);
   const gone = useRef(false);
+  /** The last refusal stays until the next answer: taken away at a new press, the page would move twice. */
+  const [refused, setRefused] = useState<unknown>(null);
+  /** What the server has just done is known: the card says it at once, and the read that follows changes nothing. */
+  const settle = (said: string, now: SetupExamples | null) => {
+    onDone(said);
+    queryClient.setQueryData<SetupState>(key("setup"), (s) => s && { ...s, examples: now });
+  };
   const keep = useMutation({
     mutationFn: () => api("/v1/admin/examples/keep", { method: "POST" }),
+    onError: setRefused,
     onSuccess: () => {
-      onDone(t("The examples stay. You can delete them in Settings."));
+      settle(t("The examples stay. You can delete them in Settings."), { ...examples, offered: false });
       title.current?.focus({ preventScroll: true });
       return queryClient.invalidateQueries({ queryKey: key("setup") });
     },
@@ -230,7 +246,7 @@ export function Examples({ examples, title, onDone, lasting = false }: { example
   return (
     <div className={cn("flex flex-col gap-3", !lasting && "not-first:border-t not-first:pt-4")}>
       <p className="text-sm">{t("Examples to try the product: {0}.", howMany(examples.remove))}</p>
-      {keep.isError ? <ErrorNotice error={keep.error} /> : null}
+      {refused ? <ErrorNotice error={refused} /> : null}
       <div className="flex flex-wrap gap-2">
         {widgets[0] ? (
           <Button asChild variant="outline">
@@ -256,7 +272,7 @@ export function Examples({ examples, title, onDone, lasting = false }: { example
           onClose={() => setAsking(false)}
           onDeleted={() => {
             gone.current = true;
-            onDone(t("Examples deleted."));
+            settle(t("Examples deleted."), null);
           }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();

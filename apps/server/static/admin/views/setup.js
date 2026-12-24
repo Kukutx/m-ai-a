@@ -5,7 +5,7 @@ import { LANG, plural, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { leftToPublish, sentences } from "../lib/readiness.js";
 import { toast } from "../lib/saving.js";
-import { api, ApiError, busy, confirmAction, fmtNumber, h, opener, showError } from "../lib/ui.js";
+import { api, ApiError, busy, confirmAction, fmtNumber, h, icon, opener, showError } from "../lib/ui.js";
 import { quickStart } from "./quickstart.js";
 
 /**
@@ -25,13 +25,17 @@ const STEPS = () => ({
 /** The page of the people needs a permission of its own; the others are read by whoever sees the steps. */
 const opens = (view) => view !== "team" || allowed("security:manage");
 
+/** The setup as the server reads it, for who can do the steps; null for the others. */
+export const readSetup = async () => (allowed("config:write") ? api("GET", "/setup") : null);
+
+/** Whether to say, among what to check, that nobody has an account of their own: once visitors write, no step does. */
+export const accountLeft = (state) => allowed("security:manage") && !!state?.inUse && state.steps.some((s) => s.id === "account" && !s.done);
+
 /**
- * The card for who can do the steps, or null: once every step is done, or visitors write already (what is left is then
- * among what to check), only the examples are offered, while they are.
+ * The card of the first steps, or null: once every step is done, or visitors write already (what is left is then among
+ * what to check), only the examples are offered, while they are.
  */
-export async function setupCard() {
-  if (!allowed("config:write")) return null;
-  const { steps: all, inUse, quickSetup, examples } = await api("GET", "/setup");
+export function setupCard({ steps: all, inUse, quickSetup, examples }) {
   const words = STEPS();
   const steps = all.filter((s) => words[s.id]);
   const done = steps.filter((s) => s.done).length;
@@ -100,17 +104,27 @@ const countsOf = (items) => {
  */
 export async function examplesCard() {
   const examples = isOwner() ? await api("GET", "/setup").then((s) => s.examples, () => null) : null;
-  return examples ? h("div", { class: "card set-examples" }, h("h2", { text: tx("Examples") }), examplesOffer(examples, { lasting: true })) : null;
+  if (!examples) return null;
+  const title = h("h2", { text: tx("Examples") });
+  const offer = examplesOffer(examples, {
+    lasting: true,
+    // The card stays, with what became of them, and the focus on its title: a page drawn again would take it to its top.
+    onDeleted: () => {
+      offer.replaceWith(h("p", { class: "small", "data-state-line": tx("Examples deleted."), text: tx("Examples deleted.") }));
+      (title.querySelector("button") ?? Object.assign(title, { tabIndex: -1 })).focus({ preventScroll: true });
+    },
+  });
+  return h("div", { class: "card set-examples" }, title, offer);
 }
 
 /** What the examples are, in one line, with what can be done: try them, delete them, or (not in their lasting place) keep them. */
-function examplesOffer(examples, { lasting = false } = {}) {
+function examplesOffer(examples, { lasting = false, onDeleted = route } = {}) {
   const widgets = examples.remove.filter((x) => x.kind === "widget");
   // One is tried on its page; the example sites have one of their own, with all of them.
   const attempt = widgets.length
-    ? h("a", { class: "btn", href: widgets.length > 1 ? "/demo" : `/demo?widget=${encodeURIComponent(widgets[0].id)}`, target: "_blank", rel: "noopener", text: widgets.length > 1 ? tx("Try the examples") : tx("Try the example") })
+    ? h("a", { class: "btn", href: widgets.length > 1 ? "/demo" : `/demo?widget=${encodeURIComponent(widgets[0].id)}`, target: "_blank", rel: "noopener" }, widgets.length > 1 ? tx("Try the examples") : tx("Try the example"), icon("external"))
     : null;
-  const remove = h("button", { class: "btn", type: "button", text: tx("Delete the examples"), onclick: () => void busy(remove, () => removeExamples(examples)).catch(showError) });
+  const remove = h("button", { class: "btn", type: "button", text: tx("Delete the examples"), onclick: () => void busy(remove, () => removeExamples(examples, onDeleted)).catch(showError) });
   const keep = h("button", {
     class: "btn ghost",
     type: "button",
@@ -124,13 +138,13 @@ function examplesOffer(examples, { lasting = false } = {}) {
   return h(
     "div",
     { class: "examples-offer" },
-    h("p", { class: "small", text: tx("Examples to try the product: {0}.", countsOf(examples.remove)) }),
+    h("p", { class: "small", "data-state-line": countsOf(examples.remove), text: tx("Examples to try the product: {0}.", countsOf(examples.remove)) }),
     h("div", { class: "row" }, attempt, remove, lasting ? null : keep),
   );
 }
 
 /** Asks with the whole list of what goes, and what stays; when anything of it changed meanwhile, nothing went: asks again. */
-async function removeExamples(shown) {
+async function removeExamples(shown, onDeleted) {
   let gone = false;
   for (let now = shown, changed = false; ; changed = true) {
     if (!now?.remove.length || !(await confirmAction(tx("Delete the examples? What you changed is yours and stays. This cannot be undone."), tx("Delete the examples"), { details: listed(now, changed) }))) break;
@@ -143,7 +157,7 @@ async function removeExamples(shown) {
       now = (await api("GET", "/setup")).examples;
     }
   }
-  await route();
+  await (gone ? onDeleted() : route());
   if (gone) toast(tx("Examples deleted."));
 }
 

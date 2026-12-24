@@ -55,8 +55,8 @@ export function RemoveExamplesDialog({ examples, onClose, onDeleted, onCloseAuto
     void queryClient.invalidateQueries({ queryKey: key() });
   };
   const remove = async () => {
+    // The last refusal stays until the next answer, or the window would change its height twice.
     setSending(true);
-    setError(null);
     try {
       await api(`/v1/admin/examples?revision=${encodeURIComponent(shown.revision)}`, { method: "DELETE" });
       onDeleted();
@@ -68,6 +68,7 @@ export function RemoveExamplesDialog({ examples, onClose, onDeleted, onCloseAuto
         if (!now?.remove.length) return finish();
         setShown(now);
         setChanged(true);
+        setError(null);
         title.current?.focus({ preventScroll: true });
       } catch (again) {
         setError(again);

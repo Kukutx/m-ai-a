@@ -16,7 +16,7 @@ vi.mock("../src/session/session", () => ({
   useSession: () => ({ can: (perm: string) => !may.not.includes(perm), state: { status: "signed-in", me: { type: "user" } } }),
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
-const { Examples, SetupCard, useSetup } = await import("../src/pages/overview/SetupCard");
+const { Examples, SetupCard, accountLeft, useSetup } = await import("../src/pages/overview/SetupCard");
 const { ApiError } = await import("../src/session/api");
 
 const examples = (over: Partial<SetupExamples> = {}): SetupExamples => ({
@@ -78,6 +78,18 @@ function show() {
       </QueryClientProvider>
     </I18nProvider>,
   );
+}
+/** What the card shows of the examples, each time the page is drawn anew: whether they are offered, a refusal, what was said. */
+function drawings() {
+  const seen: string[] = [];
+  const look = () => {
+    const card = document.querySelector("[data-slot=card]");
+    const now = [card?.textContent?.includes("Delete the examples") ? "offered" : "", card?.querySelector("[role=alert]") ? "refused" : "", card?.querySelector("[role=status]")?.textContent ?? ""].filter(Boolean).join(", ");
+    if (seen.at(-1) !== now) seen.push(now);
+  };
+  look();
+  new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+  return seen;
 }
 const step = (id: string) => document.querySelector<HTMLElement>(`[data-step="${id}"]`)!;
 const ask = async () => {
@@ -227,6 +239,68 @@ describe("getting started", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Keep them" })).toBeNull());
     expect(screen.getByText("The examples stay. You can delete them in Settings.")).toBeTruthy();
     expect(document.activeElement?.textContent).toBe("Examples");
+  });
+
+  it("says what became of the examples in their place, in the drawing that takes them away: the page moves once", async () => {
+    let answer!: () => void;
+    const slow = (now: SetupState) => new Promise<SetupState>((r) => (answer = () => r(now)));
+    for (const [press, said, after] of [
+      [async () => fireEvent.click(await screen.findByRole("button", { name: "Keep them" })), "The examples stay. You can delete them in Settings.", examples({ offered: false })],
+      [async () => (await ask()).go(), "Examples deleted.", null],
+    ] as const) {
+      const server = serve(state([], { examples: examples() }));
+      const { unmount } = show();
+      await screen.findByRole("button", { name: "Delete the examples" });
+      const seen = drawings();
+      // What the server says next takes its time, as on a slow line.
+      server.now.setup = slow(state([], { examples: after })) as never;
+      await press();
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe(said));
+      expect(seen).toEqual(["offered", said]);
+      answer();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(seen, "read again").toEqual(["offered", said]);
+      unmount();
+    }
+  });
+
+  it("a refusal stays until the next answer: the page does not move at the press", async () => {
+    const server = serve(state([], { examples: examples() }));
+    let refusals = 2;
+    const answers = api.getMockImplementation()!;
+    api.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (init?.method === "POST" && refusals-- > 0) throw new ApiError(500, "internal", undefined, undefined, "boom");
+      return answers(path, init);
+    });
+    show();
+    const keep = await screen.findByRole("button", { name: "Keep them" });
+    const seen = drawings();
+    for (const n of [1, 2]) {
+      fireEvent.click(keep);
+      await waitFor(() => expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(n));
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+      await waitFor(() => expect(keep.hasAttribute("disabled")).toBe(false));
+    }
+    server.now.setup = state([], { examples: examples({ offered: false }) });
+    fireEvent.click(keep);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("The examples stay."));
+    expect(seen).toEqual(["offered", "offered, refused", "The examples stay. You can delete them in Settings."]);
+  });
+
+  it("on a phone the state is a circle beside the title, and its words are still read out", async () => {
+    serve(state(["model"]));
+    show();
+    await screen.findByRole("heading", { name: "Getting started · 1 of 8 done" });
+    const circles = SETUP_STEPS.map((id) => step(id).querySelector("svg")!);
+    expect(circles.every((x) => x.parentElement!.getAttribute("aria-hidden") === "true" && x.parentElement!.classList.contains("sm:hidden"))).toBe(true);
+    const of = (id: string) => [...step(id).querySelector("svg")!.classList].find((x) => x.startsWith("text-"));
+    expect([of("model"), of("account"), of("knowledge")]).toEqual(["text-success", "text-primary", "text-muted-foreground"]);
+    for (const [id, words] of [["model", "done"], ["account", "to do"]]) expect(within(step(id!)).getByText(words!).closest("[data-slot=badge]")!.classList.contains("max-sm:sr-only")).toBe(true);
+  });
+
+  it("once visitors write, tells who manages access that nobody has an account of their own", () => {
+    expect(accountLeft(state(["website"], { inUse: true }))).toBe(true);
+    expect([accountLeft(state(["website"])), accountLeft(state(["account"], { inUse: true })), accountLeft(undefined)]).toEqual([false, false, false]);
   });
 
   it("opens the example's own page, or the example sites' one", async () => {

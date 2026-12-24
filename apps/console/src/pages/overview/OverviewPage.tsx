@@ -34,7 +34,7 @@ import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
 import { alertText } from "./alertText";
 import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
-import { SetupCard, stepsLeft, useSetup } from "./SetupCard";
+import { SetupCard, accountLeft, stepsLeft, useSetup } from "./SetupCard";
 import { TileGrid } from "../../shell/TileGrid";
 
 /** The classic Overview opens on a week. */
@@ -165,7 +165,7 @@ function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f }: Bod
   const lines = attentionLines(
     { t, lang, pauseText: (p) => pauseText({ t, plural, lang }, p), channelOffText: (p) => channelOffText({ t, plural, lang }, p), day: (iso) => calendarDay(lang, iso) },
     f,
-    { attention: ov.attention, notReady, toApprove, alerts, can, days },
+    { attention: ov.attention, noAccount: accountLeft(setup), notReady, toApprove, alerts, can, days },
   );
   // One gutter between the page's blocks, as between its tiles (app.css .tile-grid: 1rem), as Shopify's admin home.
   return (
