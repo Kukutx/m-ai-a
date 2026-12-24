@@ -144,13 +144,13 @@
   [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap}
   [data-side="rail"] .side .help-entry>.nav-item{flex:none;width:100%}
   /* A newer console takes no place in the rail: a badge on the account's picture, at the corner «Away» leaves free, and the
-     first entry of the account's menu. */
+     first entry of the account's menu. Like the picture it does not grow with the text: it would cover the letter. */
   [data-side="rail"] .side .help-entry>:is(.update-row,.nav-item.update-open){display:none}
   [data-side="rail"] .side .avatar:has(>.update-badge){position:relative}
-  [data-side="rail"] .side .update-badge{position:absolute;inset-block-start:-4px;inset-inline-end:-4px;display:grid;place-items:center;width:1rem;height:1rem;border-radius:50%;background:var(--accent);color:var(--accent-fg);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
+  [data-side="rail"] .side .update-badge{position:absolute;inset-block-start:-4px;inset-inline-end:-4px;display:grid;place-items:center;width:min(1rem,16px);height:min(1rem,16px);border-radius:50%;background:var(--accent);color:var(--accent-fg);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
   /* The rings of both marks have the tint (--menu-hover) the picture stands on when pressed or under the pointer. */
   [data-side="rail"] .side :is(.account>.who:hover,.account[open]>.who){--dot-ring:color-mix(in srgb,var(--fg) 6%,var(--menu-ground))}
-  .update-badge .icon{width:.625rem;height:.625rem;stroke-width:2.5}
+  .update-badge .icon{width:min(.625rem,10px);height:min(.625rem,10px);stroke-width:2.5}
   [data-side="rail"] .side .update-words{display:block}
   [data-side="rail"] .side .update-entry{display:grid;padding-bottom:var(--space-2);border-bottom:1px solid var(--border)}
   .update-entry .icon{color:var(--accent)}

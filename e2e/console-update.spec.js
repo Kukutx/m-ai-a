@@ -502,6 +502,20 @@ for (const [width, height, form] of [
       }
     });
 
+test("with larger text the badge covers no more of the account's picture, which does not grow", async ({ page }) => {
+  const server = await upgradable(page);
+  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 24, fixed: 16 } });
+  await page.setViewportSize({ width: 1526, height: 1000 });
+  await signInAs(page, "admin");
+  await turn(page, "Collapse the menu");
+  server.version = "99.0.0";
+  await server.later();
+  await expect(badge(page)).toBeVisible();
+  const [at, picture] = [await badge(page).boundingBox(), await page.locator(".side .avatar").boundingBox()];
+  expect(at.width).toBeLessThanOrEqual(picture.width / 2 + 0.5);
+  expect(at.height).toBeLessThanOrEqual(picture.height / 2 + 0.5);
+});
+
 test("in a contrast theme the badge stands out from the picture, with a ring of the ground around it", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
   const server = await upgradable(page);
