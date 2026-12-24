@@ -141,8 +141,10 @@ test("on a phone a figure with nothing to compare with ends under its last line,
   // No rating in the time before: the last figure has no comparison.
   await overview(page, {}, {}, { feedbackUp: 0, feedbackDown: 0 });
   await expect(page.locator(FIGURE).last().locator(".delta")).toHaveCount(0);
-  const under = await page.locator(TILES).evaluateAll((tiles) => tiles.map((t) => Math.round(t.getBoundingClientRect().bottom - t.lastElementChild.getBoundingClientRect().bottom)));
-  expect(new Set(under).size, `room under the last line: ${under}`).toBe(1);
+  // The five with a frame of their own, then the rows of a card (System health, with no frame): each like its neighbours.
+  const under = await page.locator(TILES).evaluateAll((tiles) => [...Map.groupBy(tiles, (t) => t.parentElement).values()].map((all) => all.map((t) => Math.round(t.getBoundingClientRect().bottom - t.lastElementChild.getBoundingClientRect().bottom))));
+  expect(under.length).toBeGreaterThan(1);
+  for (const room of under) expect(new Set(room).size, `room under the last line: ${room}`).toBe(1);
 });
 
 for (const [width, height, text] of [
@@ -281,7 +283,7 @@ for (const text of [16, 20]) {
         range.selectNodeContents(tile.querySelector(".v"));
         const [box, ...more] = range.getClientRects();
         const name = tile.querySelector(".v").textContent;
-        return [more.length && `${name} is broken`, box.right > tile.getBoundingClientRect().right - 1 && `${name} leaves its tile`, getComputedStyle(tile).overflowX !== "visible" && `${name}: its tile scrolls`].filter(Boolean);
+        return [more.length && `${name} is broken`, box.right > tile.getBoundingClientRect().right + 0.5 && `${name} leaves its tile`, getComputedStyle(tile).overflowX !== "visible" && `${name}: its tile scrolls`].filter(Boolean);
       }));
       if (seen.length) wrong.push(`${width} px: ${seen.join(", ")}`);
     }

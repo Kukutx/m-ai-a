@@ -1,6 +1,6 @@
 // Conversations on a phone with large text (390 px, text at 125 %): each conversation is a compact item (1.0.55), its
 // channel on the one line under the title with the messages and the time. A long channel name is cut short there, whole
-// on hover, and its dot sits on that line, as the Inbox does. Under the title, whether the visitor was signed in.
+// on hover, and its dot sits on that line, as the Inbox does. Under the title, that the visitor was signed in.
 import { expect, seed, signIn, test } from "./helpers.js";
 
 test("a long channel name on a phone: one line under the title, cut short and whole on hover, its dot on that line", async ({ page }) => {
@@ -36,11 +36,9 @@ test("a long channel name on a phone: one line under the title, cut short and wh
   await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", /^#\/conversations/);
   const cell = page.locator("tr", { hasText: question }).locator('td[data-label="Channel"]');
   await expect(cell).toContainText("One-stop desk");
-  // Who wrote it, as on a wider screen: anonymous or signed in (two equal titles stay apart), without the long id.
+  // An anonymous visitor is the usual one and takes no line; a signed-in one is said (below), without the long id.
   const who = page.locator("tr", { hasText: question }).locator(".cv-who");
-  await expect(who).toBeVisible();
-  await expect(who).toHaveText("anonymous", { useInnerText: true });
-  await expect(who.locator(".cv-id")).toBeHidden();
+  await expect(who).toHaveCount(0);
   const { dot, line, lines, cut, whole } = await cell.evaluate((td) => {
     const mark = td.querySelector(".ib-dot");
     const box = td.querySelector("[title]");
@@ -64,4 +62,13 @@ test("a long channel name on a phone: one line under the title, cut short and wh
   expect(whenBox.x + whenBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
   expect(Math.abs(dot - line), `dot at ${Math.round(dot)}, first line at ${Math.round(line)}`).toBeLessThanOrEqual(3);
   await page.unroute("**/v1/admin/widgets");
+  await page.route(/\/v1\/admin\/conversations(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, items: body.items.map((c) => ({ ...c, subjectKind: "user", subjectId: "user:4711" })) } });
+  });
+  await page.reload();
+  await expect(who).toHaveText("signed in", { useInnerText: true });
+  await expect(who).toHaveAttribute("title", "user:4711");
+  await page.unrouteAll({ behavior: "wait" });
 });

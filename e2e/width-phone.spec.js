@@ -64,7 +64,8 @@ for (const [size, px] of SIZES) {
       const title = shown(page).locator(".page-head h1");
       await expect(title, view).toBeVisible();
       const [top, first] = await shown(page).evaluate((p) => [p.querySelector("h1").getBoundingClientRect().top, p.getBoundingClientRect().top]);
-      expect.soft(top - first, `${view}: something stands above the title`).toBeLessThan(6);
+      // Its line is as tall as a finger's button, with one on it or not: the title stands in the middle of it.
+      expect.soft(top - first, `${view}: something stands above the title`).toBeLessThan(10);
       expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${view}: wider than the screen`).toBeLessThanOrEqual(0);
       expect.soft(await shown(page).evaluate(narrow), view).toEqual([]);
       expect.soft(await shown(page).evaluate(spilled), `${view}: past its frame`).toEqual([]);

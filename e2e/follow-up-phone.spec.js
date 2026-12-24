@@ -142,7 +142,8 @@ for (const [size, px] of SIZES) {
         await open(page, view);
         gaps[view] = await shown(page).evaluate((p) => {
           const title = p.querySelector("h1").getBoundingClientRect().bottom;
-          const tops = [...p.querySelectorAll("button, input, select")].filter((el) => el.checkVisibility() && !el.closest(".page-head, .notice, .getting-started")).map((el) => el.getBoundingClientRect().top);
+          // What stands on the title's own line (the export) is not under it; the period, on the head's second line, is.
+          const tops = [...p.querySelectorAll("button, input, select")].filter((el) => el.checkVisibility() && !el.closest(".notice, .getting-started")).map((el) => el.getBoundingClientRect().top).filter((top) => top >= title);
           return Math.round(Math.min(...tops) - title);
         });
       }

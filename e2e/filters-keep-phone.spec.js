@@ -2,7 +2,7 @@
 // is in every panel, a filter chosen leaves the others on; and nothing hides what one is about to press or tell apart.
 import { randomUUID } from "node:crypto";
 import { expect, fromSources, seed, signIn, test, withTestDatabase } from "./helpers.js";
-import { goTo, openRow } from "./dialog-actions.js";
+import { goTo, openRow, pressInMenu } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -652,7 +652,7 @@ test("an alert that comes by itself leaves the buttons of an open window free", 
   await signIn(page);
   await open(page, "widgets");
   const row = await openRow(shown(page).locator("tr[data-widget]").first());
-  await row.locator('[data-focus-key="pause"]').click();
+  await pressInMenu(row, "Pause");
   const dialog = page.locator("dialog[open]");
   await expect(dialog).toBeVisible();
   for (const size of [16, 20]) {
