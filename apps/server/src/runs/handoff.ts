@@ -9,6 +9,7 @@ import { emitWebhook } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
 import { queueEscalation } from "../inbox/escalation.js";
 import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
+import { cutAfterSteps, interruptedNote, stepsLine, type ToolLogEntry } from "./steps.js";
 import { forModel, visitorTurns } from "./visitorText.js";
 import { addressOf, handoffShown, inTeamName, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
 import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
@@ -465,15 +466,17 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   // Changed by the visitor: the request the webhook told of already.
   if (from) return result(open.handoff_at);
 
-  const messages = await sql<{ id: string; role: string; content: string; author_name: string | null; citations: { title: string; url: string | null }[]; created_at: Date }[]>`
-    SELECT id, role, content, author_name, citations, created_at FROM messages
-    WHERE tenant_id = ${p.tenantId} AND conversation_id = ${p.conversationId} AND status = 'complete'
+  // An answer cut short after it did something elsewhere (1.0.59): the team must know of it before they do it again.
+  const messages = await sql<{ id: string; role: string; content: string; author_name: string | null; citations: { title: string; url: string | null }[]; created_at: Date; cut: ToolLogEntry[] | null }[]>`
+    SELECT id, role, content, author_name, citations, created_at, CASE WHEN status <> 'complete' THEN tool_calls END AS cut FROM messages
+    WHERE tenant_id = ${p.tenantId} AND conversation_id = ${p.conversationId} AND (status = 'complete' OR ${cutAfterSteps(sql)})
     ORDER BY created_at DESC, id DESC LIMIT 100`;
   messages.reverse();
   const transcript = messages.map((m) => ({
     id: m.id,
     role: m.role,
-    content: m.content,
+    // Not its unfinished words, which would read as an answer: the line that tells the visitor what it did.
+    content: m.cut ? stepsLine(texts(language.language, addressOf(p.assistant)), m.cut) : m.content,
     sources: m.citations.map((c) => ({ title: c.title, url: c.url })),
     createdAt: m.created_at.toISOString(),
   }));
@@ -490,7 +493,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const summary = (await paused()) || (await spent().catch(() => true)) ? null : await summarizeForHandoff(helperModels(models, p.assistant.model_alias, aux), {
     alias: aux,
     // The team's replies are masked like the visitor's messages.
-    transcript: visitorTurns(p.assistant, messages.map((m) => ({ role: m.role, content: m.content, author_name: m.author_name }))),
+    transcript: visitorTurns(p.assistant, messages.map((m) => ({ role: m.role, content: m.cut ? interruptedNote(m.cut) : m.content, author_name: m.author_name }))),
     reason: (open.handoff_reason ?? null) && forModel(p.assistant, open.handoff_reason!),
     language: language.language,
     beforeFailover: async () => {

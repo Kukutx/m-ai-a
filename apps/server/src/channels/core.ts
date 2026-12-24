@@ -12,7 +12,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Logger } from "pino";
-import { ErrorCode, isTerminalEvent, type Attachment, type Citation, type HandoffCard, type HandoffResult, type PublicTeam } from "@m-ai-a/protocol";
+import { ErrorCode, isTerminalEvent, type Attachment, type ChannelCapabilities, type Citation, type HandoffCard, type HandoffResult, type PublicTeam } from "@m-ai-a/protocol";
 import { liftStatementLimit, type Sql } from "../db/pool.js";
 import {
   channelSubject,
@@ -40,7 +40,7 @@ import { cachedSector } from "../lib/sector.js";
 import type { Services } from "../http/env.js";
 import type { GoneConversation } from "../runs/events.js";
 import { addressOf, labelWordings, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
-import type { Messages } from "../i18n/languages/types.js";
+import type { FailureCode, Messages } from "../i18n/languages/types.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { ChannelMessages } from "../i18n/languages/types.js";
 import { publicTextsOf, urlLabelIn } from "../i18n/versions.js";
@@ -51,6 +51,7 @@ import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type Privacy
 import { emitSubjectErased, emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
 import { movedAway, requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
+import { cutAfterSteps, stepsLine, type ToolLogEntry } from "../runs/steps.js";
 
 /** A group chosen on a card that is no longer offered (1.0.55, 409 team_not_offered): nothing was recorded. */
 const teamGone = (err: unknown): boolean =>
@@ -62,7 +63,7 @@ import { anyDestination, availabilityText, hoursStatus } from "../runs/hours.js"
 import type { ChannelAdapter, Choice, Connection, InboundMedia, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
 import { erasedSince, keepErasure, lockAddress } from "./erasure.js";
-import { connectionDeps, connectionForCall, noReplyAfterJoined, noteConnection, resolveConnection, type ConnectionRow } from "./store.js";
+import { connectionDeps, connectionForCall, noReplyAfterJoined, noteConnection, resolveConnection, settingsOf, SILENT, type ConnectionRow } from "./store.js";
 import { CHANNEL_MEDIA_MAX_BYTES, storeChannelMedia } from "./media.js";
 import { composeForChannel, plainForMarkup, sourceLines, toChannelText, type Markup, type Part } from "./text.js";
 import { DEFAULT_TIMING, retryDelayMs, type ChannelTiming } from "./timing.js";
@@ -251,7 +252,12 @@ const INBOUND_PER_MINUTE = 30;
 /** A refused call (a wrong signature or token) is logged once a minute per channel: a misconfigured provider retries all day. */
 const REFUSED_LOG_MS = 60_000;
 
+/** The replies a person waits for: kept, they are what a request to write again is for. */
+const REPLIES = ["answer", "reply", "offer", "handoff"];
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How long after the person's last message a text still reaches them; null: always. */
+const windowMsOf = (caps: Pick<ChannelCapabilities, "replyWindowHours">): number | null => (caps.replyWindowHours === null ? null : caps.replyWindowHours * 3600_000);
 const choiceId = () => `c_${randomBytes(9).toString("base64url")}`;
 
 /**
@@ -424,7 +430,9 @@ export class ChannelService {
 
   /**
    * Every thread with something to do: messages waiting either way, a conversation with messages not yet turned into
-   * texts (an answer still being written, say), or a request for a person or a person's conversation (its end is told).
+   * texts (an answer still being written, say), a request for a person or a person's conversation (its end is told), or a
+   * reply kept, for which a request to write again may be due (askToWriteAgain). A question about erasing that waits to be
+   * put again counts only when a pass can do something with it (putAgain): not while the reply window is closed.
    */
   async sweep(): Promise<void> {
     await this.expireKept();
@@ -434,11 +442,25 @@ export class ChannelService {
         JOIN tenants tn ON tn.id = t.tenant_id AND tn.status = 'active'
       WHERE (t.handoff_open
         OR EXISTS (SELECT 1 FROM channel_inbound i WHERE i.thread_id = t.id AND i.state = 'waiting')
-        OR EXISTS (SELECT 1 FROM channel_outbound o WHERE o.thread_id = t.id AND o.state = 'waiting')
+        OR EXISTS (SELECT 1 FROM channel_outbound o WHERE o.thread_id = t.id
+                     AND ((o.state = 'waiting' AND o.kind <> 'again') OR (o.state = 'kept' AND o.kind = ANY(${REPLIES}))))
+        -- The cursor's time is in milliseconds, so its own message is a little later.
         OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = t.conversation_id
-                     AND (t.out_cursor_at IS NULL OR m.created_at > t.out_cursor_at))
+                     AND (t.out_cursor_at IS NULL OR (m.created_at > t.out_cursor_at AND m.id IS DISTINCT FROM t.out_cursor_id)))
         OR EXISTS (SELECT 1 FROM conversations c WHERE c.id = t.conversation_id AND (c.mode = 'human' OR (c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL))))`;
     for (const r of rows) this.wake(r.id);
+    const asked = await this.s.sql<(Pick<ThreadRow, "id" | "last_in_at"> & Pick<ConnectionRow, "provider" | "settings">)[]>`
+      SELECT t.id, t.last_in_at, cc.provider, cc.settings FROM channel_outbound o JOIN channel_threads t ON t.id = o.thread_id
+        JOIN widgets w ON w.id = t.widget_id AND w.kind = 'channel' JOIN channel_connections cc ON cc.widget_id = w.id
+        JOIN tenants tn ON tn.id = t.tenant_id AND tn.status = 'active'
+      WHERE o.state = 'waiting' AND o.kind = 'again'`;
+    for (const t of asked) {
+      const adapter = adapterOf(t.provider);
+      if (!adapter) continue;
+      const settings = settingsOf(adapter, t.settings ?? {});
+      const chat = { t, windowMs: windowMsOf(adapter.capabilities({ settings })) };
+      if (this.windowOpen(chat) || this.silentTooLong(chat) || settings.dataCommands !== true) this.wake(t.id);
+    }
   }
 
   /**
@@ -637,7 +659,7 @@ export class ChannelService {
       buttons: caps.buttons,
       buttonLabelMax: caps.buttonLabelMax ?? null,
       maxTextBytes: caps.maxTextBytes ?? null,
-      windowMs: caps.replyWindowHours === null ? null : caps.replyWindowHours * 3600_000,
+      windowMs: windowMsOf(caps),
       perSecond: caps.perSecond,
       perChatPerSecond: caps.perChatPerSecond,
       typing: caps.typing && !!adapter.typing,
@@ -768,7 +790,7 @@ export class ChannelService {
     }
     const [last, above] = await sql<{ choices: StoredChoice[] | null; created_at: Date; source: string; again: Date | null }[]>`
       SELECT choices, created_at, source, (SELECT a.created_at FROM channel_outbound a WHERE a.thread_id = ${ctx.t.id} AND a.state = 'waiting' AND a.kind = 'again') AS again
-      FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND kind NOT IN ('again', 'unread') ORDER BY seq DESC LIMIT 2`;
+      FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND kind NOT IN ('again', 'unread', ${SILENT}) ORDER BY seq DESC LIMIT 2`;
     const options = last?.choices;
     if (!options?.length) {
       const no = last?.again && created_at > last.again && last.source.startsWith("kept:") && saysNo(text, await this.language(ctx));
@@ -839,6 +861,21 @@ export class ChannelService {
         if (!action || action === "ask" || (action === "keep" && saysNo(x.text, await this.language(ctx))?.more)) return true;
       }
       return false;
+    };
+    /** Whether the answer to words of theirs asked before is being written. */
+    const writing = async (): Promise<boolean> => {
+      const [r] = await sql`
+        SELECT 1 FROM runs r WHERE r.conversation_id = ${conv.id} AND r.status IN ('queued', 'running')
+          AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND m.status = 'complete') LIMIT 1`;
+      return Boolean(r);
+    };
+    /** Nothing written and nothing pressed: a photo, a voice message, a file without words. */
+    const wordless = (r: InboundRow) => !["text", "choice", "start", "reopen"].includes(r.kind) && !r.text?.trim();
+    /** How much longer these messages wait for more of the same burst: a moment of quiet, or until the first has waited long enough. */
+    const quietLeft = (burst: InboundRow[]): number => {
+      const at = burst.map((x) => x.created_at.getTime());
+      const left = Math.min(this.timing.quietMs - (now - Math.max(...at)), this.timing.batchMaxMs - (now - Math.min(...at)));
+      return left > 0 ? left + 20 : 0;
     };
     for (const [i, r] of rows.entries()) {
       if (ctx.answered?.has(r.id)) continue;
@@ -941,13 +978,22 @@ export class ChannelService {
       // with it (a caption, once per conversation) or next to it, the line says that those are answered: one for all the
       // kinds of a burst, and only where the assistant answers, neither while a person has the chat nor while the channel is
       // off (once per conversation too). Never no line at all for a photo next to words: a Yes to an erasure typed after it
-      // would then be no doubt (act).
+      // would then be no doubt (act). Where the assistant answers, one that nothing followed waits for their words as long
+      // as words wait for more; whatever else they send or press ends the wait, so the line keeps its place before it.
       const group = UNREAD_GROUP[r.kind as UnreadKind] ?? "other";
       const caption = r.text?.trim() ?? "";
       const off = ctx.widget.paused_at && conv.mode !== "human";
       if (caption || off ? !ctx.t.told_kinds.includes(group) : await this.unreadDue(ctx, group)) {
+        const answers = conv.mode !== "human" && !off;
+        const words = answers && (caption || (await wordsNextTo(i)) || (await writing()));
+        if (answers && !words && !texts.length && rows.slice(i + 1).every((x) => wordless(x) || late(x))) {
+          const left = quietLeft(rows.filter((x) => wordless(x) && !late(x)));
+          if (left) {
+            this.wake(ctx.t.id, left);
+            continue;
+          }
+        }
         const t = (await this.texts(ctx)).channel;
-        const words = conv.mode !== "human" && !off && (caption || (await wordsNextTo(i)));
         if (!words) await this.queue(ctx, { source: `in:${r.id}:${group}`, kind: "unread", parts: [{ text: t.unread[group], convert: this.plain(ctx) }] });
         else if (await this.unreadDue(ctx, "words")) await this.queue(ctx, { source: `in:${r.id}:${group}:words`, kind: "unread", parts: [{ text: t.more.captionOnly, convert: this.plain(ctx) }] });
         await this.saveThread(ctx, { told_kinds: [...new Set([...ctx.t.told_kinds, group])] });
@@ -978,19 +1024,13 @@ export class ChannelService {
       return;
     }
     // People write in pieces: ask after a moment of quiet, or once the first piece has waited long enough.
-    const newest = Math.max(...texts.map((x) => x.row.created_at.getTime()));
-    const oldest = Math.min(...texts.map((x) => x.row.created_at.getTime()));
-    const quietLeft = this.timing.quietMs - (now - newest);
-    const maxLeft = this.timing.batchMaxMs - (now - oldest);
-    if (quietLeft > 0 && maxLeft > 0) {
-      this.wake(ctx.t.id, Math.min(quietLeft, maxLeft) + 20);
+    const left = quietLeft(texts.map((x) => x.row));
+    if (left) {
+      this.wake(ctx.t.id, left);
       return;
     }
     // While an answer is being written, what arrives waits and is asked as one question afterwards.
-    const [writing] = await sql`
-      SELECT 1 FROM runs r WHERE r.conversation_id = ${conv.id} AND r.status IN ('queued', 'running')
-        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND m.status = 'complete') LIMIT 1`;
-    if (writing) return;
+    if (await writing()) return;
     const subject = channelSubject(ctx.t.id);
     try {
       const result = await startAnswer(this.s, {
@@ -1166,6 +1206,16 @@ export class ChannelService {
       return;
     }
     if (a.type === "cancel") {
+      // An option sent before the request that waits now was made is of an earlier one (1.0.59; buttons stay in the chat):
+      // it ends nothing, and they are told. By the times the database gave both, so for buttons of earlier versions too.
+      const [older] = await sql`
+        SELECT 1 FROM channel_outbound o JOIN conversations c ON c.id = ${conv.id}
+        WHERE o.thread_id = ${ctx.t.id} AND o.choices @> ${sql.json([{ id: picked.id }] as never)} AND o.created_at < c.handoff_at`;
+      if (older && (await this.waiting(conv))) {
+        await this.queue(ctx, { source: `in:${r.id}`, kind: "note", parts: [{ text: t.teamGone, convert: this.plain(ctx) }] });
+        await this.mark([r.id], "told");
+        return;
+      }
       // Ends an open request; the end is told by collect (as for the widget, from the conversation's state).
       await cancelRequest({ sql, bus: this.s.bus, log: this.log }, conv);
       await this.mark([r.id], "told");
@@ -1228,7 +1278,9 @@ export class ChannelService {
         await this.mark([r.id], "told");
         return;
       }
-      await this.queue(ctx, { source: `in:${r.id}`, kind: "handoff", parts: [{ text: t.leaveRequestSent, convert: this.plain(ctx) }] });
+      // A new request: the option to cancel the one before no longer does, so this one brings its own.
+      const choices: StoredChoice[] = (await this.waiting(conv)) ? [{ id: choiceId(), label: (await this.texts(ctx)).handoffCard.cancel, action: { type: "cancel" } }] : [];
+      await this.queue(ctx, { source: `in:${r.id}`, kind: "handoff", parts: [{ text: t.leaveRequestSent, convert: this.plain(ctx) }], choices });
       if (!ctx.t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
       await this.mark([r.id], "told");
       return;
@@ -1568,12 +1620,14 @@ export class ChannelService {
   /**
    * A copy of the person's conversations on this channel, sent in the chat: one line per message, oldest first, with
    * when and who wrote it (the person, the assistant, a person of the team by their name), the most recent
-   * EXPORT_MAX_MESSAGES at most. The person's own chat, back to them: no other address is ever used.
+   * EXPORT_MAX_MESSAGES at most. An answer cut short is there with what it did, as the chat said it (1.0.59): its
+   * unfinished words were never sent. The person's own chat, back to them: no other address is ever used.
    */
   private async exportData(ctx: Ctx, inboundId: string): Promise<void> {
     const { sql } = this.s;
     const lang = await this.language(ctx);
-    const t = this.textsIn(ctx, lang).channel.more;
+    const texts = this.textsIn(ctx, lang);
+    const t = texts.channel.more;
     const plain = this.plain(ctx);
     // A copy is many messages: at most `exportsPerDay` a day for one person (1.0.55).
     const limited = await this.s.limiter
@@ -1590,11 +1644,12 @@ export class ChannelService {
     // This thread's only (this address on this channel since its thread began; a change of provider ends the old
     // threads), of the last EXPORT_DAYS days: a number that later passes to someone else does not bring back an earlier
     // holder's conversations.
-    const rows = await sql<{ role: string; content: string; author_name: string | null; attachments: Attachment[] | null; created_at: Date }[]>`
+    const rows = await sql<{ role: string; content: string; author_name: string | null; attachments: Attachment[] | null; created_at: Date; cut: ToolLogEntry[] | null }[]>`
       SELECT * FROM (
-        SELECT m.role, m.content, m.author_name, m.attachments, m.created_at, m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+        SELECT m.role, m.content, m.author_name, m.attachments, m.created_at, m.id, CASE WHEN m.status <> 'complete' THEN m.tool_calls END AS cut
+        FROM messages m JOIN conversations c ON c.id = m.conversation_id
         WHERE c.tenant_id = ${ctx.t.tenant_id} AND c.subject_id = ${channelSubject(ctx.t.id)} AND c.widget_id = ${ctx.widget.id} AND c.deleted_at IS NULL
-          AND m.status = 'complete' AND m.created_at >= ${ctx.t.created_at} AND m.created_at >= now() - make_interval(days => ${EXPORT_DAYS})
+          AND (m.status = 'complete' OR ${cutAfterSteps(sql)}) AND m.created_at >= ${ctx.t.created_at} AND m.created_at >= now() - make_interval(days => ${EXPORT_DAYS})
         ORDER BY m.created_at DESC, m.id DESC LIMIT ${EXPORT_MAX_MESSAGES + 1}) x
       ORDER BY created_at, id`;
     if (!rows.length) {
@@ -1606,7 +1661,8 @@ export class ChannelService {
     const all = rows.slice(-EXPORT_MAX_MESSAGES).map((m) => {
       const who = m.role === "user" ? t.you : m.author_name?.trim() || t.assistant;
       const files = (m.attachments ?? []).map((a) => t.file.replace("{name}", a.name ?? a.mediaType));
-      return `${fmt.format(m.created_at)} ${who}: ${[m.content.trim(), ...files].filter(Boolean).join(" ")}`;
+      const said = m.cut ? stepsLine(texts, m.cut) : m.content.trim();
+      return `${fmt.format(m.created_at)} ${who}: ${[said, ...files].filter(Boolean).join(" ")}`;
     });
     // The most recent lines within EXPORT_MAX_BYTES (a few messages on any channel).
     let kept = 0;
@@ -1871,7 +1927,7 @@ export class ChannelService {
   }
 
   /** Whether a text sent now reaches the person: no reply window, or the person wrote within it. */
-  private windowOpen(ctx: Ctx): boolean {
+  private windowOpen(ctx: { t: Pick<ThreadRow, "last_in_at">; windowMs: number | null }): boolean {
     return ctx.windowMs === null || (!!ctx.t.last_in_at && Date.now() - ctx.t.last_in_at.getTime() <= ctx.windowMs);
   }
 
@@ -1897,12 +1953,12 @@ export class ChannelService {
   /** Whether a reply the person waits for is kept for their next message: what a request to write again is for. */
   private async replyKept(ctx: Ctx): Promise<boolean> {
     const [r] = await this.s.sql`
-      SELECT 1 FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state = 'kept' AND kind IN ('answer', 'reply', 'offer', 'handoff') LIMIT 1`;
+      SELECT 1 FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state = 'kept' AND kind = ANY(${REPLIES}) LIMIT 1`;
     return Boolean(r);
   }
 
   /** Silent longer than a kept text waits (CHANNEL_KEPT_DAYS; 0: no limit): not asked to write again, a paid message (1.0.55). */
-  private silentTooLong(ctx: Ctx): boolean {
+  private silentTooLong(ctx: { t: Pick<ThreadRow, "last_in_at"> }): boolean {
     const days = this.s.cfg.CHANNEL_KEPT_DAYS;
     return days > 0 && !!ctx.t.last_in_at && Date.now() - ctx.t.last_in_at.getTime() > days * 86_400_000;
   }
@@ -1968,8 +2024,8 @@ export class ChannelService {
 
   /**
    * Turn what the conversation stored into outgoing texts, in order: answers (with the notice, the offer of a person or
-   * the request for one, a declined action and the sources), a person's replies, one line for a failed answer, and how
-   * a request for a person went (a person joined, closed, handed back, at its limit, cancelled). Whether that is all of it:
+   * the request for one, a declined action and the sources), a person's replies, one line for a failed answer (with what
+   * it did, also when a person took the conversation over meanwhile), and how a request for a person went (a person joined, closed, handed back, at its limit, cancelled). Whether that is all of it:
    * no answer is still being written.
    */
   private async collect(ctx: Ctx): Promise<boolean> {
@@ -1989,7 +2045,7 @@ export class ChannelService {
         citations: Citation[];
         author_name: string | null;
         run_id: string | null;
-        tool_calls: { name: string; declined?: boolean }[] | null;
+        tool_calls: ToolLogEntry[] | null;
         proposed: boolean;
         run_ended: boolean | null;
         created_at: Date;
@@ -2026,9 +2082,8 @@ export class ChannelService {
           if (run.status === "queued" || run.status === "running") break;
           // Ended before its answer was written: one line (the run's own, as the widget shows it: a pause, a restart),
           // unless a person took the conversation over.
-          if (!(run.status === "cancelled" && conv.mode === "human") && !seen.has(`run:${run.id}`)) {
-            const text = (await this.endText(ctx, run.id)) ?? (await this.texts(ctx)).channel.failed;
-            if (text) await this.queue(ctx, { source: `run:${run.id}`, kind: "failed", parts: [{ text, convert: plain }] });
+          if (!seen.has(`run:${run.id}`)) {
+            await this.cutLine(ctx, `run:${run.id}`, await this.endText(ctx, run.id, run.status === "cancelled" && conv.mode === "human"));
           }
         }
         cursor = { at: m.created_at, id: m.id };
@@ -2049,10 +2104,7 @@ export class ChannelService {
       // the answer): it failed, and holds back nothing after it.
       if (m.status === "streaming" && !m.run_ended) break;
       if (m.status !== "complete") {
-        if (!(m.status === "cancelled" && conv.mode === "human")) {
-          const text = (m.run_id ? await this.endText(ctx, m.run_id) : null) ?? (await this.texts(ctx)).channel.failed;
-          if (text) await this.queue(ctx, { source: `msg:${m.id}`, kind: "failed", parts: [{ text, convert: plain }] });
-        }
+        await this.cutLine(ctx, `msg:${m.id}`, await this.endText(ctx, m.run_id, m.status === "cancelled" && conv.mode === "human", m.tool_calls ?? []));
         cursor = { at: m.created_at, id: m.id };
         continue;
       }
@@ -2068,14 +2120,42 @@ export class ChannelService {
   }
 
   /**
-   * The text of a run's end when the server gave one (run.failed, run.cancelled by a pause): what the widget shows;
-   * "" for an answer cut off by a pause that shows nothing (pause_mode `hide`); null when the server gave none.
+   * The line for an answer that was not finished goes once, and so does the decision to say nothing of it (1.0.59): a later
+   * pass reads the answer again, when the person who took the chat over has handed it back, or the channel is on again, and
+   * would say that it failed. Kept under its source as a line that never goes (SILENT): the first pass that sees the
+   * answer decides, whichever server it is on and however late the answer was stored.
    */
-  private async endText(ctx: Ctx, runId: string): Promise<string | null> {
-    const [e] = await this.s.sql<{ type: string; data: { message?: string; reason?: string } }[]>`
-      SELECT type, data FROM run_events WHERE run_id = ${runId} AND type IN ('run.failed', 'run.cancelled') ORDER BY seq DESC LIMIT 1`;
-    if (e?.type === "run.cancelled" && e.data.reason === "widget_paused" && ctx.widget.pause_mode === "hide") return "";
-    return e?.data.message?.trim() || null;
+  private async cutLine(ctx: Ctx, source: string, text: string): Promise<void> {
+    if (text) return this.queue(ctx, { source, kind: "failed", parts: [{ text, convert: this.plain(ctx) }] });
+    await this.s.sql.begin(async (tx) => {
+      // The conversation first, then the chat, as queue().
+      if (ctx.conv) await tx`SELECT 1 FROM conversations WHERE id = ${ctx.conv.id} FOR KEY SHARE`;
+      await tx`
+        INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, conversation_id, source, kind, text, state)
+        VALUES (${newId("cout")}, ${ctx.t.tenant_id}, ${ctx.t.widget_id}, ${ctx.t.id}, ${ctx.conv?.id ?? null}, ${source}, ${SILENT}, '', 'cancelled')
+        ON CONFLICT (thread_id, source) DO NOTHING`;
+    });
+  }
+
+  /**
+   * The line for an answer that was not finished, with what it did or may have done (`calls`): the text the run's last
+   * event gave, as the widget shows it. The run and its answer end a moment before that event is stored, which a server
+   * stopped in between never does: the same is then said from what they hold. What it did alone, or nothing, where the end
+   * itself is not told: a person took the conversation over (`takenOver`), or a pause that shows nothing (pause_mode `hide`).
+   */
+  private async endText(ctx: Ctx, runId: string | null, takenOver: boolean, calls: readonly ToolLogEntry[] = []): Promise<string> {
+    const [run] = await this.s.sql<{ status: string; code: string | null; said: string | null }[]>`
+      SELECT status, error_code AS code, (SELECT e.data->>'message' FROM run_events e
+        WHERE e.run_id = runs.id AND e.type IN ('run.failed', 'run.cancelled') ORDER BY e.seq DESC LIMIT 1) AS said
+      FROM runs WHERE id = ${runId}`;
+    const t = await this.texts(ctx);
+    const steps = stepsLine(t, calls);
+    const paused = run?.status === "cancelled" && run.code === "widget_paused";
+    if (takenOver || (paused && ctx.widget.pause_mode === "hide")) return steps;
+    if (run?.said?.trim()) return run.said.trim();
+    if (run?.status === "cancelled" && !paused && steps) return steps;
+    const end = paused ? t.paused : run?.status === "failed" ? t.failed[run.code as FailureCode] : undefined;
+    return [end ?? t.channel.failed, steps].filter(Boolean).join(" ");
   }
 
   /** A complete answer: the whole of it, in one message whenever it fits. */
