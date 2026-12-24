@@ -109,10 +109,13 @@ test("Upload files: closed while the files are read, the console says it goes on
     await expect(w.dialog).toHaveCount(0);
     await expect(toast).toHaveText(`The upload to “${w.source.name}” goes on: a message will say how it went.`);
     // The list is read again once it ended, as after closing the window with the results in it.
-    const read = page.waitForRequest((r) => r.method() === "GET" && new URL(r.url()).pathname === "/v1/admin/sources");
+    let lists = 0;
+    page.on("request", (r) => {
+      if (r.method() === "GET" && new URL(r.url()).pathname === "/v1/admin/sources") lists++;
+    });
     release();
     await expect(toast).toHaveText(`Upload to “${w.source.name}”: 2 of 3 files read.`);
-    await read;
+    await expect.poll(() => lists, { message: "the list of the sources is read again", timeout: 10_000 }).toBeGreaterThan(0);
     // On a phone the button goes under the words, which keep the width.
     await page.setViewportSize({ width: 390, height: 844 });
     const [box, words, close, see] = await Promise.all([".toast", ".toast-text", ".toast-close", ".toast-action"].map((x) => page.locator(x).boundingBox()));
@@ -348,7 +351,9 @@ test("a question before something goes names it and says what happens: webhook, 
   try {
     const events = ["conversation.created"];
     const gone = "Events are no longer sent there, not even those waiting or to be retried.";
-    const hook = (await api(request, "POST", "/webhooks", { url: "https://hooks.example.com/desk/requests-of-the-website/in", description: `Help desk ${tag}`, events })).webhook;
+    // Its address has a part with no place to break, longer than a phone is wide.
+    const address = `https://hooks.example.com/desk/${"requestsofthewebsite".repeat(3)}/in`;
+    const hook = (await api(request, "POST", "/webhooks", { url: address, description: `Help desk ${tag}`, events })).webhook;
     keep(`/webhooks/${hook.id}`);
     const bare = (await api(request, "POST", "/webhooks", { url: "https://other.example.com/in", events })).webhook;
     keep(`/webhooks/${bare.id}`);
@@ -369,7 +374,7 @@ test("a question before something goes names it and says what happens: webhook, 
     const row = (id) => shown(page).locator(`tr[data-id="${id}"]`);
     await row(hook.id).getByRole("button", { name: "Delete", exact: true }).click();
     // The address too: two webhooks may have one description.
-    await expect(asked(page)).toContainText("https://hooks.example.com/desk/requests-of-the-website/in");
+    await expect(asked(page)).toContainText(address);
     // Whole, also where the window is narrow.
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await asked(page).evaluate((d) => [...d.querySelectorAll(".confirm p")].filter((p) => p.scrollWidth > p.clientWidth).length)).toBe(0);
