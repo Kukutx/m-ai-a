@@ -216,6 +216,16 @@ test.describe("on a phone", () => {
       expect(beside).toEqual([true, true, true, true]);
     });
 
+  for (const path of ["overview", "usage"])
+    test(`Export is an icon beside the title: ${path}`, async ({ page }) => {
+      await open(page, `/console/${path}`, PHONE, 1.25);
+      const [title, icon] = [await page.getByRole("heading", { level: 1 }).boundingBox(), await page.getByRole("button", { name: "Export" }).boundingBox()];
+      expect(Math.min(icon.width, icon.height)).toBeGreaterThanOrEqual(44);
+      expect(icon.width).toBeLessThanOrEqual(60);
+      expect(icon.y).toBeLessThan(title.y + title.height);
+      expect(icon.x + icon.width).toBeGreaterThan(PHONE.width - 40);
+    });
+
   test("Knowledge: the title is not broken for an icon, and Test search is one beside Add knowledge", async ({ page }) => {
     await open(page, "/console/knowledge", PHONE, 1.25);
     await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("padding-inline-end", "0px");

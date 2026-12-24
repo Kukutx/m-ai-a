@@ -70,7 +70,7 @@ export function OverviewPage() {
 
   return (
     <>
-      <PageHeading title={t("Overview")} description={t("How your assistants are doing, and what needs a person.")} actions={<ExportDialog days={days} />} />
+      <PageHeading title={t("Overview")} description={t("How your assistants are doing, and what needs a person.")} aside={<ExportDialog days={days} />} />
       <div className="flex flex-col gap-8">
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />
 

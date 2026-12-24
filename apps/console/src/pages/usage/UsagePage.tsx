@@ -68,7 +68,7 @@ export function UsagePage() {
       <PageHeading
         title={t("Usage")}
         description={t("What your assistants used: answers, tokens, speed, daily budgets and estimated cost.")}
-        aside={<ExportDialog days={days} aside />}
+        aside={<ExportDialog days={days} />}
       />
       <div className="flex flex-col gap-8">
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: d } })} />
@@ -270,8 +270,8 @@ function Storage({ storage: st, f }: { storage: CapacityReport["storage"]; f: Fo
   );
 }
 
-/** The period's figures as a CSV file, one row per hour, day or month, split as chosen. `aside`: beside the title (PageHeading). */
-export function ExportDialog({ days, aside = false }: { days: Period; aside?: boolean }) {
+/** The period's figures as a CSV file, one row per hour, day or month, split as chosen; its button goes beside the title (PageHeading's `aside`). */
+export function ExportDialog({ days }: { days: Period }) {
   const { t, lang } = useI18n();
   const [open, setOpen] = React.useState(false);
   const [bucket, setBucket] = React.useState<UsageBucket>("day");
@@ -312,14 +312,7 @@ export function ExportDialog({ days, aside = false }: { days: Period; aside?: bo
       }}
     >
       <DialogTrigger asChild>
-        {aside ? (
-          <HeadingAction icon={Download} name={t("Export")} />
-        ) : (
-          <Button variant="outline">
-            <Download aria-hidden="true" />
-            {t("Export")}
-          </Button>
-        )}
+        <HeadingAction icon={Download} name={t("Export")} />
       </DialogTrigger>
       <DialogContent size="reader">
         <DialogHeader>
