@@ -10,6 +10,9 @@ if [ ! -f .env ]; then
   cp .env.example .env
   secret=$(openssl rand -base64 48 2>/dev/null | tr -d '\n/+=' | cut -c1-48 || head -c 48 /dev/urandom | base64 | tr -d '\n/+=' | cut -c1-48)
   sed -i.bak "s|^SECRET_KEY=.*|SECRET_KEY=${secret}|" .env && rm -f .env.bak
+  # A database left by an earlier install starts only on the PostgreSQL it was made with: not on a new install's image.
+  project=$(docker compose config | sed -n 's/^name: //p')
+  if docker volume inspect "${project}_db-data" >/dev/null 2>&1; then sed -i.bak '/^POSTGRES_IMAGE=/d' .env && rm -f .env.bak; fi
   echo "Created .env with a random SECRET_KEY. Add a model API key there any time (optional)."
 fi
 

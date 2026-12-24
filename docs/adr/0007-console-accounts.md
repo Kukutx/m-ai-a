@@ -3,7 +3,7 @@
 Status: accepted (1.0.44)
 
 ## Context
-The console got its own passwords and second factors next to single sign-on ([access.md](../access.md)). Two choices shape the rest: how a signed-in browser proves who it is on each request, and how passwords are hashed. The server must keep running from one `pnpm deploy` folder on hosts without build tools (shared hosting with cPanel included), on Node 22 and later, and add no infrastructure (ADR 0001).
+The console got its own passwords and second factors next to single sign-on ([access.md](../access.md)). Two choices shape the rest: how a signed-in browser proves who it is on each request, and how passwords are hashed. The server must keep running from one `pnpm deploy` folder on hosts without build tools (shared hosting with cPanel included), on the oldest supported Node and later, and add no infrastructure (ADR 0001).
 
 ## Decision
 - **Sessions are bearer tokens, as before.** A password sign-in ends the same way as single sign-on: the console gets a random session token (`ga_cs_…`, stored only as its SHA-256), keeps it in tab storage (`sessionStorage`) and sends it in the `Authorization` header, like an admin key. The admin API reads no cookie, so cross-site requests carry no credentials and need no CSRF tokens. The public sign-in endpoints, which take no token, accept only JSON and refuse another site's `Origin`. Each session records how it was opened (single sign-on or password, and the second factor), so password sessions can be refused when an organization turns passwords off.
@@ -16,4 +16,4 @@ The console got its own passwords and second factors next to single sign-on ([ac
 - **A slow hash for recovery codes too.** Not needed: the codes are random and long, and are stored as a keyed HMAC whose key is not in the database ([security.md](../security.md#console-accounts)).
 
 ## Consequences
-One authentication path for keys, single sign-on and passwords; no CSRF tokens anywhere in the admin API. The console's CSP must stay strict, and any new inline script or third-party script in the console is a security change. Hashing costs about 26 ms on Node 26 (more on the WebAssembly path) and is capped per server by the queue. When Node 22 support ends, the WebAssembly path and `hash-wasm` can be dropped without touching stored hashes.
+One authentication path for keys, single sign-on and passwords; no CSRF tokens anywhere in the admin API. The console's CSP must stay strict, and any new inline script or third-party script in the console is a security change. Hashing costs about 26 ms on Node 26 (more on the WebAssembly path) and is capped per server by the queue. Once the oldest supported Node is 24.7 or later (today 24, so 24.0 to 24.6 still need it), the WebAssembly path and `hash-wasm` can be dropped without touching stored hashes.

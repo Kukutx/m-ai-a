@@ -6,6 +6,20 @@ packages:
 
 # Supply-chain hygiene: never install a package version younger than 7 days.
 minimumReleaseAge: 10080
+# Checked for what the lockfile holds too, at every install. Versions taken earlier, on purpose; each goes once it is 7 days old.
+minimumReleaseAgeExclude:
+  - hono@5.0.5 # 2026-12-22
+  - nodemailer@11.1.0 # 2026-12-22
+  - node-html-parser@9.0.23 # 2026-12-23
+
+# No dependency runs a script of its own at install; one not listed here stops the install until someone decides.
+# esbuild's only checks the program that comes in its package for each platform.
+allowBuilds:
+  esbuild: false
+  fsevents: false
+
+# A script runs with what is installed: no install starts by itself (the Docker build and the release install only a part).
+verifyDepsBeforeRun: false
 
 # Security fixes of development-only packages that come in through other tools (Dependabot alerts of
 # 2026-12-08: cross-spawn below 7.1.1, minimatch 11.0.6 to 11.0.9). Same major, so nothing else moves.
@@ -13,7 +27,7 @@ overrides:
   cross-spawn@7: ^7.1.1
   minimatch@11: ^11.0.10
 
-# node-html-parser 9.0.22 (checked on 2026-12-23): with closeAllByClosing, an end tag that also closes elements left
+# node-html-parser 9.0.23 (checked on 2026-12-24): with closeAllByClosing, an end tag that also closes elements left
 # open inside it is read again after the match (`continue` instead of `break`): when the element now innermost has the
 # same name, that one is closed too and it stops; otherwise everything up to the next ancestor with that name is closed
 # and the tag is read again. So <main> can end early. The patch also makes </body> and </html> close nothing with the
@@ -28,6 +42,6 @@ overrides:
 # tag that closes none needs no search through every open element (minutes for many end tags after many open elements);
 # and querySelectorAll walks the page as querySelector does, not with css-select 7's own walk, which takes time
 # proportional to the depth of the page squared. Drop it once a release fixes these. What an earlier patch also did,
-# 9.0.22 does itself: comments and CDATA sections never closed, and end tags of raw text in any case of A to Z.
+# 9.0.22 and later do themselves: comments and CDATA sections never closed, and end tags of raw text in any case of A to Z.
 patchedDependencies:
-  node-html-parser@9.0.22: patches/node-html-parser@9.0.22.patch
+  node-html-parser@9.0.23: patches/node-html-parser@9.0.23.patch

@@ -135,6 +135,7 @@ import { suggestionsView } from "../../suggestions/lists.js";
 import { requestSuggestionCheck, sourceChanged } from "../../suggestions/queue.js";
 import { actorName, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { handlerRoute } from "../handlerRoute.js";
 import type { WidgetCache } from "../middleware.js";
 import { publicSuffixWildcard } from "../../auth/origin.js";
 import { secretOriginChanged } from "../../lib/storedSecrets.js";
@@ -1054,7 +1055,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
             // Batches saved before this one stay: say how many, so the person knows that importing again finishes it.
             if (!i) throw err;
             const cause = err instanceof ApiError ? err : null;
-            if (!cause) s.log.error({ err, requestId: c.get("requestId"), route: c.req.routePath }, "an answers import stopped midway");
+            if (!cause) s.log.error({ err, requestId: c.get("requestId"), route: handlerRoute(c) }, "an answers import stopped midway");
             throw new ApiError(ErrorCode.ImportIncomplete, `the import stopped after ${i} rows were saved: import the same file again to finish`, { ...r, cause: cause?.code ?? ErrorCode.Internal }, undefined, cause?.status);
           }
           r.created += done.created;

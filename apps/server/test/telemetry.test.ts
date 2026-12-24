@@ -163,13 +163,15 @@ describe("telemetry", () => {
       expect(span.attributes).toMatchObject({ "http.route": "/v1/admin/assistants/:id", "http.response.status_code": 200 });
       expect(counted("/v1/admin/assistants/:id", 200)).toBe(true);
 
-      // The export also matches GET /v1/admin/conversations/:id, registered after it.
-      exporter.reset();
-      const exported = await admin("GET", "/conversations/export");
-      expect(exported.status).toBe(200);
-      await exported.text();
-      expect(serverSpan().attributes).toMatchObject({ "http.route": "/v1/admin/conversations/export" });
-      expect(counted("/v1/admin/conversations/export", 200)).toBe(true);
+      // The export and the counts also match GET /v1/admin/conversations/:id, registered after them.
+      for (const path of ["/conversations/export", "/conversations/counts"]) {
+        exporter.reset();
+        const res = await admin("GET", path);
+        expect(res.status).toBe(200);
+        await res.text();
+        expect(serverSpan().attributes).toMatchObject({ "http.route": `/v1/admin${path}` });
+        expect(counted(`/v1/admin${path}`, 200)).toBe(true);
+      }
       expect(counted("/v1/admin/conversations/:id", 200)).toBe(false);
     });
   });

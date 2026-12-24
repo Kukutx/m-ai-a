@@ -472,7 +472,7 @@ daily logical dump kept elsewhere:
 pg_dump --format=custom --no-owner "$DATABASE_URL" > ga-$(date +%F).dump
 ```
 
-**Restore** into an empty database with the same major Postgres version and
+**Restore** into an empty database with the same major Postgres version, or a newer one, and
 the `vector` extension available, then start the server with the same
 `SECRET_KEY`:
 
@@ -587,9 +587,12 @@ the marks of 1.0.59's.
 
 ### The database image
 
-The Docker Compose files run the database on `POSTGRES_IMAGE`, by default
-`pgvector/pgvector:0.8.7-pg16-bookworm`: the image every compose install ran until
-1.0.43, and the one CI tests. A moving tag can change more than pgvector: on
+The Docker Compose files run the database on `POSTGRES_IMAGE`. A new install gets
+`pgvector/pgvector:1.0.0-pg18-trixie`: `install.sh` and `quickstart.sh` write it in
+`.env`. An install made before 1.0.60 has no such line and stays on the compose
+files' default, `pgvector/pgvector:0.8.7-pg16-bookworm`, since a database starts only
+on the major version of PostgreSQL it was made with (to change it, [see
+below](#a-newer-postgresql)). CI tests both. A moving tag can change more than pgvector: on
 2026-12-08 `pg16` moved to pgvector 1.0 on Debian trixie, whose C library has another
 collation version (2.41 instead of bookworm's 2.36) and may sort some text differently,
 so indexes on text columns built under one may be out of order under the other. `upgrade.sh` pulls only
@@ -681,7 +684,7 @@ block has succeeded: an upgrade meanwhile would start the server early.
   To stay on trixie instead, set `POSTGRES_IMAGE=pgvector/pgvector:1.0.0-pg16-trixie`
   in `.env` and run the same block; that image carries pgvector 1.0, so then run the
   block of the next point too.
-- **pgvector 1.0**, when you choose to: from the default image,
+- **pgvector 1.0** on PostgreSQL 16, when you choose to: from the default image,
   `POSTGRES_IMAGE=pgvector/pgvector:1.0.0-pg16-bookworm` keeps Postgres and the OS.
   CI tests pgvector 1.0. It needs Postgres 15 or later, as this server does.
 
@@ -698,6 +701,70 @@ block has succeeded: an upgrade meanwhile would start the server early.
 
   If you stayed on trixie, this image changes the OS back to bookworm: run the previous
   point's block with it first, then this one.
+
+#### A newer PostgreSQL
+
+PostgreSQL 16 gets fixes until November 2028, so an existing install can stay on it. To
+move it to the image of new installs, its data are written to a backup and read back into an
+empty database; the site's chat and the consoles are off meanwhile (minutes for a small
+database). The disk needs free space for a second copy of the database, which this
+block keeps in the volume `<name>-old`:
+
+```sh
+(
+  set -e
+  new=pgvector/pgvector:1.0.0-pg18-trixie
+  grep -q 'PGDATA: /var/lib/postgresql/data' docker-compose.yml || { echo "docker-compose.yml is of an older version: run install.sh again first"; exit 1; }
+  sudo docker pull "$new"
+  volume=$(sudo docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$(sudo docker compose ps -q db)")
+  [ -n "$volume" ]
+  if sudo docker volume inspect "$volume-old" >/dev/null 2>&1; then echo "$volume-old is there from an earlier try: go back first, see below"; exit 1; fi
+  sudo docker compose stop server
+  sudo ./backup.sh
+  dump=$(sudo ls -t backups | grep '\.dump$' | head -1)
+  sudo docker compose rm -sf db
+  sudo docker volume create "$volume-old"
+  sudo docker run --rm --entrypoint sh -v "$volume":/from:ro -v "$volume-old":/to "$new" -c 'cp -a /from/. /to/ && touch /to/copy-complete'
+  sudo docker volume rm "$volume"
+  sudo sed -i -e '/^POSTGRES_IMAGE=/d' -e '$a\' .env
+  echo "POSTGRES_IMAGE=$new" | sudo tee -a .env >/dev/null
+  sudo docker compose up -d --wait db
+  until sudo docker compose exec -T db pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done
+  sudo cat "backups/$dump" | sudo docker compose exec -T db sh -c 'pg_restore -U postgres -d "$POSTGRES_DB" --exit-on-error'
+  sudo docker compose up -d server
+)
+```
+
+It stops at the first command that fails, with the server off. To go back, then or some days
+later (what was written since the copy is lost):
+
+```sh
+(
+  set -e
+  volume=<name>                            # the volume's name without "-old": sudo docker volume ls
+  sudo docker compose rm -sf db server
+  sudo sed -i '/^POSTGRES_IMAGE=/d' .env   # if it named another image before, write that line again
+  image=$(sudo docker compose config --images db)
+  # Without a complete copy the database was not touched yet: it only starts again.
+  if sudo docker volume inspect "$volume-old" >/dev/null 2>&1; then
+    complete=0
+    sudo docker run --rm --entrypoint test -v "$volume-old":/from:ro "$image" -e /from/copy-complete || complete=$?
+    [ "$complete" -le 1 ]                  # anything else: Docker failed, nothing is known of the copy
+    if [ "$complete" = 0 ]; then
+      sudo docker volume rm -f "$volume"
+      sudo docker run --rm --entrypoint sh -v "$volume-old":/from:ro -v "$volume":/to "$image" -c 'cp -a /from/. /to/ && rm /to/copy-complete'
+    fi
+    sudo docker volume rm "$volume-old"
+  fi
+  sudo docker compose up -d
+)
+```
+
+From then on Docker Compose says at each start that the volume "already exists but was not created by Docker Compose":
+the copy back made it, and nothing is to be done.
+
+Once the new database has run for some days and has its own backups, remove the copy with
+`sudo docker volume rm <name>-old`.
 
 ## Rotating `SECRET_KEY`
 

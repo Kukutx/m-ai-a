@@ -12,6 +12,7 @@ import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
 import type { AppEnv, Services } from "./env.js";
 import { signedInBodyLimit } from "./bodyLimits.js";
+import { handlerRoute } from "./handlerRoute.js";
 import { headRequests } from "./headRequests.js";
 import { adminAuth, DATABASE_BUSY_RETRY_SECONDS, databaseRoom, publicCors, requestContext, sessionAuth, visitorNoStore, WidgetCache } from "./middleware.js";
 import { siteScope } from "./siteScope.js";
@@ -216,7 +217,7 @@ export function createApp(s: Services): Hono<AppEnv> {
       return c.json(body, 409);
     }
     if (retryableDbError(err)) {
-      s.log.warn({ requestId, route: c.req.routePath, code: (err as { code?: string }).code }, "a database transaction was ended to let another go on; the client may try again");
+      s.log.warn({ requestId, route: handlerRoute(c), code: (err as { code?: string }).code }, "a database transaction was ended to let another go on; the client may try again");
       c.header("Retry-After", "1");
       const body: ErrorBody = { error: { code: ErrorCode.Busy, message: "the server was busy with a change at the same moment, and this change was not made: start this step again", requestId, details: { reason: "retry" } } };
       return c.json(body, 503);
@@ -224,18 +225,18 @@ export function createApp(s: Services): Hono<AppEnv> {
     if (statementStopped(err)) {
       // Rolled back: the server's normal "busy, try again" answer instead of an internal error.
       metrics.rejected.inc({ reason: "database_statement" });
-      s.log.warn({ requestId, route: c.req.routePath }, "a database statement ran past DATABASE_STATEMENT_TIMEOUT_MS and was stopped: the request was refused as busy");
+      s.log.warn({ requestId, route: handlerRoute(c) }, "a database statement ran past DATABASE_STATEMENT_TIMEOUT_MS and was stopped: the request was refused as busy");
       c.header("Retry-After", String(DATABASE_BUSY_RETRY_SECONDS));
       const body: ErrorBody = { error: { code: ErrorCode.Busy, message: "the server is busy: try again in a moment", requestId } };
       return c.json(body, 503);
     }
     if (unstorableTextError(err)) {
       // A safety net: request text is checked before it reaches the database.
-      s.log.warn({ requestId, route: c.req.routePath, code: (err as { code?: string }).code }, "text the database cannot store was refused");
+      s.log.warn({ requestId, route: handlerRoute(c), code: (err as { code?: string }).code }, "text the database cannot store was refused");
       const body: ErrorBody = { error: { code: ErrorCode.BadRequest, message: `text ${STORABLE_TEXT_HINT}`, requestId, details: [{ path: "", message: STORABLE_TEXT_HINT, code: "custom", reason: "text_unstorable" }] } };
       return c.json(body, 400);
     }
-    s.log.error({ err, requestId, route: c.req.routePath }, "unhandled error");
+    s.log.error({ err, requestId, route: handlerRoute(c) }, "unhandled error");
     const body: ErrorBody = { error: { code: ErrorCode.Internal, message: "internal error", requestId } };
     return c.json(body, 500);
   });
@@ -391,7 +392,7 @@ export function createApp(s: Services): Hono<AppEnv> {
       const pending = gallery;
       const ids = await pending.ids.catch((err: unknown) => {
         if (gallery === pending) gallery = null;
-        s.log.warn({ err, route: c.req.routePath }, "the demo gallery could not be looked up");
+        s.log.warn({ err, route: handlerRoute(c) }, "the demo gallery could not be looked up");
         return new Map<string, InstalledSite>();
       });
       c.header("cache-control", "no-cache");

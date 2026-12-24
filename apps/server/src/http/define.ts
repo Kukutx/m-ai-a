@@ -4,6 +4,7 @@ import { ErrorCode, isStorableText, PROTOCOL_VERSION, STORABLE_TEXT_HINT, type C
 import { can, requireOwner, requirePlatform, routePermission } from "../auth/permissions.js";
 import { ApiError, badRequest, forbidden, unauthorized } from "../lib/errors.js";
 import type { AppEnv } from "./env.js";
+import { handlerParam } from "./handlerRoute.js";
 
 /**
  * A thin route layer: each route is declared once with its zod schemas, which
@@ -244,8 +245,8 @@ export function actorName(c: Context<AppEnv>): string | null {
   return a ? (a.name ?? a.email ?? a.id) : null;
 }
 
-/** Path parameter helper that never returns undefined. */
-export const param = (c: Context<AppEnv>, name: string): string => c.req.param(name) ?? "";
+/** Path parameter helper that never returns undefined. The same once the answer is on its way: for an e-mail or a stream that goes on. */
+export const param = (c: Context<AppEnv>, name: string): string => handlerParam(c, name) ?? "";
 
 /** The revision check of an edit route, for its description (1.0.52). */
 export const REVISION_CHECK =

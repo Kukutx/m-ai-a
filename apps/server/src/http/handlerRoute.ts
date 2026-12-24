@@ -2,10 +2,10 @@
  * The route of the handler that answered a request, for code that runs after `next()` in a middleware
  * (access log, metrics, spans, audit log) as well as in handlers.
  *
- * Hono 4 leaves `c.req.routeIndex` on the last handler it called, so after `next()` a middleware reads the route
- * and the path parameters of the handler that answered. Hono 5 puts the index back after `next()`: the same read
- * gives the middleware's own route (`/v1/admin/*`), and `routePath(c, -1)` gives the last route that matched,
- * not the one that answered (GET /v1/admin/conversations/export also matches /v1/admin/conversations/:id).
+ * Hono puts `c.req.routeIndex` back after `next()`: read there, `routePath(c)` and `c.req.param()` give the
+ * middleware's own route (`/v1/admin/*`), and `routePath(c, -1)` gives the last route that matched, not the one
+ * that answered (GET /v1/admin/conversations/export also matches /v1/admin/conversations/:id).
+ * What a handler leaves running after its answer (an e-mail, a stream) reads the same.
  * `trackHandler` remembers the deepest handler the request reached; `atHandler` reads as that handler saw it.
  */
 import type { Context } from "hono";
