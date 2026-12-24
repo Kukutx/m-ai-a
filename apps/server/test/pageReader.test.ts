@@ -774,6 +774,17 @@ describe("forms", () => {
     }
   });
 
+  it("keeps, in a layout form, the cards a page marks as choices", () => {
+    const start = `Vai al contenuto\n\n${menu}\n\n${tariText}\n\n`;
+    for (const role of ["radio", "checkbox", "switch", "slider", "option"]) {
+      const card = `<div role="${role}" aria-checked="true"><h3>Tariffa A</h3><p>Costa 10 euro.</p><input name="n" value="3"></div>`;
+      expect(read(inOneForm(`${tari}${card}`)), role).toBe(`${start}### Tariffa A\n\nCosta 10 euro.${rating}`);
+    }
+    expect(read(inOneForm(`${tari}<div role="option"><a href="/carta">Carta d'identità</a></div>`))).toBe(`${start}[Carta d'identità](${site}/carta)${rating}`);
+    // A consent has a link too, and is a field; so is a list, whatever its choices hold.
+    for (const field of [`<div role="checkbox">Accetto l'<a href="/privacy">informativa</a></div>`, `<div role="listbox"><div role="option"><a href="/en">English</a></div></div>`]) expect(read(inOneForm(`${tari}${field}`)), field).toBe(`${start.trimEnd()}${rating}`);
+  });
+
   it("reads the parts of a page each in a fieldset, though each has a button", () => {
     const hours = "Lo sportello riceve il lunedì e il giovedì dalle 9 alle 12, su appuntamento.";
     const part = (title: string, control: string) => `<fieldset><legend>${title}</legend><p>${hours}</p>${control}</fieldset>`;

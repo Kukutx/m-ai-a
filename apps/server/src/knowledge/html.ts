@@ -252,12 +252,19 @@ function insideForm(el: HTMLElement): boolean {
   return false;
 }
 
-/** The controls in `scope`: not a button that is the title of a part of the page (sectionTitles). */
+/**
+ * The controls in `scope`: not a button that is the title of a part of the page (sectionTitles), nor a card that a page
+ * marks as a choice (a tariff as `role="radio"`, a service as `role="option"`): one that holds a heading, or an option
+ * that holds a link. A tick box with a link is a consent to give, not a card.
+ */
 function formControls(scope: HTMLElement): HTMLElement[] {
   const headings = selectInside(scope, "h1,h2,h3,h4,h5,h6");
   const aroundHeadings = holders(headings, scope);
   const titles = sectionTitles(scope, headings, aroundHeadings);
-  return selectInside(scope, CONTROLS).filter((el) => !titles.has(el));
+  const controls = selectInside(scope, CONTROLS).filter((el) => !titles.has(el));
+  const role = (el: HTMLElement) => el.getAttribute("role") ?? "";
+  const aroundLinks = controls.some((el) => role(el) === "option") ? holders(selectInside(scope, "a[href]"), scope) : aroundHeadings;
+  return controls.filter((el) => !(/^(?:option|radio|checkbox|switch|slider)$/.test(role(el)) && (aroundHeadings.has(el) || (role(el) === "option" && aroundLinks.has(el)))));
 }
 
 /** A button's type, in small letters: null for what is no button. A `<button>` without one sends its form. */
