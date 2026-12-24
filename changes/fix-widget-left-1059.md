@@ -24,13 +24,14 @@
 - **A conversation whose creation got no answer can be kept on the device.** «Try again» made a second one under the same
   visitor id, and keeping either was refused (`other_conversations`): the first one is looked for before.
 - **Two tabs open side by side show each other's questions.** The tab that asks tells the others of the same browser, which
-  read the conversation once; hidden, they read it when shown, as before.
+  read the conversation once; hidden, they read it when shown, as before, and while an answer still sends its follow-up
+  questions, right after. Each tab then sends the page's `message`, `tool` and `handoff` events.
 - **«Still waiting for the answer…» also comes after a step that was under way at 15 seconds**, and a question asked while the
   conversation loads is told once to a screen reader, not twice.
 - **«A person joined» shows once after a reload** when one tab heard it and another one read it.
 - **What another tab asked before a person wrote shows without a reload**, once the person is done or the tab is shown again.
   The person's words came first, with their stream, and what stood before them was not looked for. Whoever reads further up
-  is not moved: it shows the next time the end is in view.
+  is not moved, also when they scroll up while it is read: it shows the next time the end is in view.
 - **A 404 of a proxy, while the server behind it restarts, is no longer taken as «this conversation is gone».** Only the API's
   own `not_found` is; any other 404 is waited out as a 502 is. The answer being written failed at once, a page opened in
   those seconds forgot its conversation, a question started a new one, a person's reply showed only after a reload, and the
