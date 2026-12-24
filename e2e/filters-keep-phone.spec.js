@@ -352,10 +352,12 @@ test("Back while the list of the words searched is still being read takes them b
 
 test("words of a search given up for a reply not sent yet stay in the Inbox's search once the reply is sent", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
-  const waiting = await oneRequest();
+  // One closed already: there leaving asks, while in one still open the reply waits.
+  const closed = await oneRequest();
+  await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_wait_ended_at = now(), handoff_resolved_at = now() WHERE id = ${closed.id}`);
   try {
     await signIn(page);
-    await page.goto(`/admin/#/inbox?tab=waiting&c=${waiting.id}`);
+    await page.goto(`/admin/#/inbox?tab=resolved&c=${closed.id}`);
     const reply = shown(page).locator(".ib-input");
     const search = shown(page).getByRole("searchbox");
     await reply.fill("One moment");
@@ -363,7 +365,7 @@ test("words of a search given up for a reply not sent yet stay in the Inbox's se
     await page.keyboard.type("nobody");
     await page.locator("dialog[open]").getByRole("button", { name: "Keep editing" }).click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    await expect(page).toHaveURL(new RegExp(`c=${waiting.id}$`));
+    await expect(page).toHaveURL(new RegExp(`c=${closed.id}$`));
     await shown(page).evaluate((el) => (el.id = "before-the-reply"));
     await reply.press("Control+Enter");
     // The page is drawn anew with the reply in it.
@@ -371,7 +373,7 @@ test("words of a search given up for a reply not sent yet stay in the Inbox's se
     await expect(reply).toHaveValue("");
     await expect(search).toHaveValue("nobody");
   } finally {
-    await waiting.remove();
+    await closed.remove();
   }
 });
 

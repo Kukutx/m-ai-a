@@ -7,7 +7,7 @@ import { allowConsoleError, expect, readAgain, seed, signInAs, test, withTestDat
 const MIN = 60_000;
 const id = (prefix) => `${prefix}_E2EFIN${randomBytes(8).toString("hex").toUpperCase()}`;
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
-const made = { assistant: null, widgets: [], tenantId: null, reply: null };
+const made = { assistant: null, widgets: [], tenantId: null, reply: null, colleague: null, keyId: null };
 
 test.describe.configure({ mode: "serial" });
 
@@ -24,8 +24,11 @@ test.beforeAll(async ({ request }) => {
   }
   // One quick reply, so «/word» that matches none is «no match», not «none yet».
   made.reply = await admin("POST", "/saved-replies", { title: `Orari ${Date.now()}`, body: "L'ufficio è aperto dal lunedì al venerdì.", personal: false });
+  // A colleague and an integration's key that may answer: a request in charge of nobody goes back to its queue.
+  made.colleague = (await admin("POST", "/users", { email: `collega-${Date.now()}@example.com`, name: "Collega Example", role: "agent" })).id;
   await withTestDatabase(async (sql) => {
     made.tenantId = (await sql`SELECT tenant_id FROM widgets WHERE id = ${made.widgets[0].id}`)[0].tenant_id;
+    made.keyId = (await sql`SELECT id FROM admin_keys WHERE tenant_id = ${made.tenantId} AND revoked_at IS NULL LIMIT 1`)[0].id;
   });
 });
 
@@ -33,6 +36,7 @@ test.afterAll(async ({ request }) => {
   await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE widget_id IN ${sql(made.widgets.map((w) => w.id))}`);
   for (const w of made.widgets) await request.delete(`/v1/admin/widgets/${w.id}`, { headers: headers() });
   if (made.assistant) await request.delete(`/v1/admin/assistants/${made.assistant.id}`, { headers: headers() });
+  if (made.colleague) await request.delete(`/v1/admin/users/${made.colleague}`, { headers: headers() });
   if (made.reply?.id) await request.delete(`/v1/admin/saved-replies/${made.reply.id}`, { headers: headers() });
 });
 
@@ -74,7 +78,8 @@ async function signedIn(page, { width, height }, px = 16) {
   if (px !== 16) await textAt(page, px);
 }
 const titles = (shown) => shown.locator(".ib-list .ib-item .ib-title").allTextContents();
-const mineCount = async (shown) => Number((await shown.locator('.ib-view[data-view="mine"] .ib-count').textContent().catch(() => "0")) || 0);
+/** The number of «Assegnate a me»: none is no request. */
+const mineCount = (shown) => shown.locator('.ib-view[data-view="mine"]').evaluate((a) => Number(a.querySelector(".ib-count")?.textContent ?? 0));
 
 test("«Prendi in carico» keeps the list where it was: the request keeps its row, now with who handles it, and «Assegnate a me» counts it", async ({ page }) => {
   const w = made.widgets[0];
@@ -92,7 +97,7 @@ test("«Prendi in carico» keeps the list where it was: the request keeps its ro
     // Still «In attesa», every row where it was; the one taken says who handles it.
     await expect(page).toHaveURL(new RegExp(`tab=waiting&site=[^&]+&c=${ids[1]}$`));
     expect(await titles(shown)).toEqual(before);
-    await expect(shown.locator(".ib-list .ib-item.current .badge.ok")).toBeVisible();
+    await expect(shown.locator(".ib-list .ib-item.current .ib-by")).toHaveText("Tu");
     await expect(shown.locator('.ib-view[data-view="mine"] .ib-count')).toHaveText(String(mine + 1));
     // Through the list read again too.
     await readAgain(page);
@@ -144,7 +149,7 @@ test("a request taken over says who handles it, in its header and in «Dettagli�
     // The name the server keeps for whoever took it over.
     const [{ assignee_name: name }] = await withTestDatabase((sql) => sql`SELECT assignee_name FROM conversations WHERE id = ${cid}`);
     expect(name).toBeTruthy();
-    await expect(shown.locator(".ib-details")).toContainText(new RegExp(`Stato\\s*in carico a ${name} · ha atteso`));
+    await expect(shown.locator(".ib-details")).toContainText(new RegExp(`Stato\\s*in carico a ${name} · presa dopo`));
     await expect(shown.locator(".ib-head")).toContainText(`in carico a ${name}`);
   } finally {
     await drop([cid]);
@@ -310,7 +315,7 @@ test("on a phone a request whose only cut part is its title offers «Mostra tutt
 });
 
 test("on a short tablet screen at larger text the reply box stays whole in sight, and the panel of views opens within the screen", async ({ page }) => {
-  // More channels than the panel shows (8), so «Altri canali» is there.
+  // More than eight channels, so the list of all of them is there.
   const extra = [];
   for (let i = 1; i <= 4; i++) extra.push((await (await page.request.post("/v1/admin/widgets", { headers: headers(), data: { name: `Rifiniture extra ${i}`, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" } })).json()).widget);
   const w = made.widgets[1];
@@ -331,7 +336,7 @@ test("on a short tablet screen at larger text the reply box stays whole in sight
     // The wait has the line, «Mostra tutto» at its end opens who asks and where from on the column's whole width.
     await shown.getByRole("button", { name: "Mostra tutto" }).click();
     expect(await shown.locator(".ib-head-info").evaluate((i) => Math.abs(i.querySelector(".ib-head-meta").getBoundingClientRect().width - i.clientWidth) <= 2), "the whole width").toBe(true);
-    // The views open under the list's title, whole and on top; «Altri canali» opens in its place there, its foot in sight.
+    // The views open under the list's title, whole and on top; the list of every channel opens in its place there, its foot in sight.
     await shown.locator(".ib-views-btn").click();
     const panel = shown.locator(".ib-rail");
     const more = panel.locator(".ib-more");
@@ -382,7 +387,7 @@ test("bulk «Segna come risolta» leaves out a request a colleague took over whi
     const ask = page.locator("dialog[open]");
     await expect(ask).toBeVisible();
     // Meanwhile a colleague takes the second one over.
-    await withTestDatabase((sql) => sql`UPDATE conversations SET mode = 'human', assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[1]}`);
+    await withTestDatabase((sql) => sql`UPDATE conversations SET mode = 'human', assignee_id = ${made.colleague}, assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[1]}`);
     await ask.getByRole("button", { name: "Segna come risolta" }).click();
     await expect(page.locator(".ib-skipped")).toHaveText("Non risolte, nel frattempo le ha prese in carico un collega: «Presa da un collega».");
     const rows = await withTestDatabase((sql) => sql`SELECT id, mode, handoff_resolved_at FROM conversations WHERE id IN ${sql(ids)}`);
@@ -401,7 +406,7 @@ test("bulk «Segna come risolta» leaves out a request a colleague took over whi
 
 test("bulk «Segna come risolta» leaves out a request that changed hands after it was picked, also once its row shows the change", async ({ page }) => {
   const w = made.widgets[2];
-  const byKey = (age) => ({ mode: "human", assignee_name: "Sportello", assigned_at: new Date(Date.now() - age) });
+  const byKey = (age, at = new Date(Date.now() - age)) => ({ mode: "human", assignee_name: "Sportello", assignee_key_id: made.keyId, assignee_key_at: at, assigned_at: at });
   const ids = [await request(w, 55 * MIN, "Chiusa con l'altra", [Q, A], byKey(55 * MIN)), await request(w, 56 * MIN, "Passata a un collega", [Q, A], byKey(56 * MIN))];
   // The server refuses to close the one that changed hands (409); the browser logs that answer.
   allowConsoleError(page, /status of 409 .*\/release/);
@@ -411,7 +416,7 @@ test("bulk «Segna come risolta» leaves out a request that changed hands after 
     const row = (t) => shown.locator(".ib-list .ib-item").filter({ hasText: t });
     for (const t of ["Chiusa con l'altra", "Passata a un collega"]) await row(t).locator(".ib-check").check();
     // Picked while an integration handled both; then a colleague takes the second over, and the list read again draws it.
-    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_name = 'Collega', assigned_at = now() + interval '1 second' WHERE id = ${ids[1]}`);
+    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_id = ${made.colleague}, assignee_name = 'Collega', assigned_at = now() + interval '1 second' WHERE id = ${ids[1]}`);
     await readAgain(page);
     await expect(row("Passata a un collega").locator(".badge.ok")).toHaveText("Collega", { timeout: 20_000 });
     await expect(row("Passata a un collega").locator(".ib-check")).toBeChecked();
@@ -440,7 +445,7 @@ test("«Segna come risolta» and «Restituisci all'assistente» on one request l
     await signedIn(page, { width: 1366, height: 768 });
     // Waiting, nobody on it: a colleague takes it over while it is open here.
     let shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${ids[0]}`);
-    await withTestDatabase((sql) => sql`UPDATE conversations SET mode = 'human', assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[0]}`);
+    await withTestDatabase((sql) => sql`UPDATE conversations SET mode = 'human', assignee_id = ${made.colleague}, assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[0]}`);
     await shown.getByRole("button", { name: "Segna come risolta" }).first().click();
     const said = page.locator("dialog[open] .notice");
     await expect(said).toHaveText("Collega ha preso in carico la richiesta nel frattempo: è rimasta com'era.");
@@ -449,17 +454,17 @@ test("«Segna come risolta» and «Restituisci all'assistente» on one request l
     shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${ids[1]}`);
     await shown.getByRole("button", { name: "Prendi in carico" }).first().click();
     await expect(shown.getByRole("button", { name: "Restituisci all'assistente" }).first()).toBeVisible();
-    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_id = NULL, assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[1]}`);
+    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_id = ${made.colleague}, assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[1]}`);
     // A press where «Prendi in carico» was a moment ago is its double press and does nothing: this one comes after that.
     await page.waitForTimeout(1_100);
     await page.locator(`section.page:not(.pending)`).getByRole("button", { name: "Restituisci all'assistente" }).first().click();
     await expect(said).toHaveText("Collega ha preso in carico la richiesta nel frattempo: è rimasta com'era.");
     await page.keyboard.press("Escape");
     // Handled by an integration's key (no person to name); a colleague takes it over by force while it is open here.
-    await withTestDatabase((sql) => sql`UPDATE conversations SET mode = 'human', assignee_id = NULL, assignee_name = 'Sportello', assigned_at = now() WHERE id = ${ids[2]}`);
+    await withTestDatabase((sql) => sql`UPDATE conversations SET mode = 'human', assignee_id = NULL, assignee_name = 'Sportello', assignee_key_id = ${made.keyId}, assignee_key_at = now(), assigned_at = now() WHERE id = ${ids[2]}`);
     shown = await inboxAt(page, `#/inbox?tab=active&site=${w.id}&c=${ids[2]}`);
     await expect(shown.getByRole("button", { name: "Segna come risolta" }).first()).toBeVisible();
-    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_name = 'Collega', assigned_at = now() + interval '1 second' WHERE id = ${ids[2]}`);
+    await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_id = ${made.colleague}, assignee_name = 'Collega', assigned_at = now() + interval '1 second' WHERE id = ${ids[2]}`);
     await shown.getByRole("button", { name: "Segna come risolta" }).first().click();
     await expect(said).toHaveText("Collega ha preso in carico la richiesta nel frattempo: è rimasta com'era.");
     const rows = await withTestDatabase((sql) => sql`SELECT id, mode, assignee_name, handoff_resolved_at FROM conversations WHERE id IN ${sql(ids)}`);

@@ -13,8 +13,8 @@ import { composes } from "./lib/filters.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
 import { mountSide } from "./lib/side.js";
-import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
-import { updateSlot, watchVersion } from "./lib/update.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, focusBack, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { mountUpdate, watchVersion } from "./lib/update.js";
 import { consoleVersion } from "./lib/version.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -73,7 +73,7 @@ async function route() {
   const show = () => {
     if (shown || seq !== routeSeq) return;
     shown = true;
-    // The pages before (not the line about a newer console above them, lib/update.js).
+    // The pages before.
     const old = [...main.children].filter((child) => child !== page && child.matches(".page"));
     page.classList.remove("pending");
     // Only from a page of the very same route (the same conversation, say), and after the new page
@@ -374,7 +374,7 @@ function render(error) {
         "div",
         { style: "min-width:0" },
         h("div", { class: "mobilebar" }, h("button", { class: "btn ghost", type: "button", "aria-label": tx("Menu"), "aria-expanded": "false", onclick: openNav }, icon("menu")), brand()),
-        h("main", { id: "main", tabindex: "-1" }, updateSlot()),
+        h("main", { id: "main", tabindex: "-1" }),
       ),
     ),
   );
@@ -391,6 +391,8 @@ function render(error) {
   mountHelp();
   // The side menu's edge to pull and the button that folds it (lib/side.js).
   mountSide();
+  // The offer of a newer console, in the menu's foot and in a phone's bar (lib/update.js).
+  mountUpdate();
   // The side menu moves with the page, when the window is shorter than it (lib/menu.js).
   mountMenu();
   // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
@@ -463,11 +465,16 @@ addEventListener("keydown", (e) => leads(e) && document.documentElement.toggleAt
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   closeNav(document.querySelector(".mobilebar .btn"));
-  document.querySelector("details.account[open]")?.removeAttribute("open");
+  const account = document.querySelector("details.account[open]");
+  // The focus that was on one of its entries is back on its button.
+  if (account?.contains(document.activeElement)) account.querySelector("summary").focus();
+  account?.removeAttribute("open");
 });
 document.addEventListener("click", (e) => {
   const open = document.querySelector("details.account[open]");
-  if (open && !open.contains(e.target)) open.removeAttribute("open");
+  if (!open || open.contains(e.target)) return;
+  open.removeAttribute("open");
+  focusBack(open, open.querySelector("summary"));
 });
 /**
  * What pages call to be drawn again (lib/nav.js). While the question about leaving is open the address is already that of
@@ -497,10 +504,11 @@ let leaving = null;
 let before = null;
 /**
  * Asks about leaving for the address just opened: true to go there. Staying puts the address of the page on screen in its
- * place first: `back`, or `before` when the page of `back` was still being read, which is then given up.
+ * place first: `back`, or `before` when the page of `back` was still being read, which is then given up. `end`: to a page
+ * outside the console (lib/ui.js mayLeave).
  */
-const askLeave = (back) => {
-  leaving = mayLeave()
+const askLeave = (back, end = false) => {
+  leaving = mayLeave(document, { end })
     .then((ok) => {
       if (ok) return ok;
       history.pushState(null, "", before?.address ?? back);
@@ -520,7 +528,7 @@ const pageOf = (url) => (url.split("#")[1] ?? "").split("?")[0];
 window.addEventListener("hashchange", async (e) => {
   // A set-password link opened in a tab that already shows the console (signed in or not).
   if (location.hash.startsWith("#/set-password?")) {
-    if (await askLeave(e.oldURL)) void setPasswordView();
+    if (await askLeave(e.oldURL, true)) void setPasswordView();
     return;
   }
   if (!me) return;

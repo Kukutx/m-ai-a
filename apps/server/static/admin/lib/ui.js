@@ -7,6 +7,7 @@ import { retryAfter } from "./busy.js";
 import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, saidByServer, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
+import { draftOf, draftTitles, dropDrafts } from "./drafts.js";
 import { bareLabel } from "./labels.js";
 import { MENU_ICONS } from "./tokens.js";
 
@@ -1222,6 +1223,8 @@ document.addEventListener(
   true,
 );
 
+/** Asks the question of a form that has one of its own (guardUnsaved `losing`): resolves true to lose what it holds. */
+const losings = new WeakMap();
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
  * language, signing out, closing the tab. Returns a function to call once the form is saved.
@@ -1230,8 +1233,12 @@ document.addEventListener(
  * sent by a part of the form that is no field (a row or a language added or removed), or by a file field (a file chosen,
  * which the page may read and empty the field), counts as a change until saved.
  * A field that only drives a one-off action (a test's recipient) carries `data-unsaved="ignore"`: typing in it is no change.
+ * A form whose text waits where it was written (a reply in its request) names it in `data-kept`: while lib/drafts.js has
+ * it, only what ends the tab's memory asks about it.
+ * `losing`: what the question says where nothing is being edited but a text would be lost: { ask, act, stay }.
  */
-export function guardUnsaved(form) {
+export function guardUnsaved(form, losing = null) {
+  if (losing) losings.set(form, () => confirmAction(losing.ask, losing.act, { cancelLabel: losing.stay }));
   if (!touched.has(form)) {
     touched.set(form, new Set());
     remember(form, form, "all");
@@ -1431,27 +1438,47 @@ function leaveChoice(canSave) {
     save.focus();
   });
 }
-/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them. */
-export async function mayLeave(within = document) {
+/** Whether what is written in `form` waits where it is (lib/drafts.js). */
+const isKept = (form) => !!form.dataset.kept && !!draftOf(form.dataset.kept);
+/** Asks before the replies that wait in their requests (lib/drafts.js) are lost, naming where they are. */
+function draftsMayGo(titles) {
+  const name = (title) => (title.length > 60 ? `${title.slice(0, 59).trimEnd()}…` : title);
+  const names = [...titles.slice(0, 3).map((t) => `«${name(t)}»`), ...(titles.length > 3 ? ["…"] : [])].join(", ");
+  const question = plural(titles.length, tx("Leave without sending your reply? It is in the request {1} and will be lost."), tx("Leave without sending your {0} replies? They are in the requests {1} and will be lost."));
+  return confirmAction(ask(question, fmtNumber(titles.length), names), tx("Leave without sending"), { cancelLabel: tx("Stay here") });
+}
+/**
+ * Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them.
+ * What waits in its place (data-kept) is still there on another page of the console; `end`: what ends the tab's memory
+ * (signing out, a reload, another language), where it would be lost too.
+ */
+export async function mayLeave(within = document, { end = false } = {}) {
   // Saved and left at once: the save ends first, and only what it did not save is asked about. One that takes long
   // says so, and «Leave without saving» there leaves without waiting for it.
   const runs = savesIn(within);
   const during = runs.length ? await savesEnd(runs) : "ended";
   if (!during) return false;
-  const dirty = dirtyForms(within);
+  const dirty = dirtyForms(within).filter((f) => !isKept(f));
   if (dirty.length && during !== "leave") {
-    const button = dirty.length === 1 ? saveButtonOf(dirty[0]) : null;
-    const choice = await leaveChoice(!!button);
+    const lose = dirty.length === 1 ? losings.get(dirty[0]) : null;
+    const button = dirty.length === 1 && !lose ? saveButtonOf(dirty[0]) : null;
+    const choice = lose ? (await lose()) && "leave" : await leaveChoice(!!button);
     if (!choice) return false;
     if (choice === "save" && !(await saveBeforeLeaving(dirty[0], button))) return false;
   }
   const secret = uncopiedSecret(within);
   if (secret && !(await confirmAction(secret.dataset.uncopied, tx("Close anyway"), { danger: false }))) return false;
+  if (end) {
+    const waiting = draftTitles();
+    if (waiting.length && !(await draftsMayGo(waiting))) return false;
+    for (const f of dirtyForms().filter(isKept)) settle(f);
+    dropDrafts();
+  }
   for (const f of dirty) settle(f);
   return true;
 }
 window.addEventListener("beforeunload", (e) => {
-  if (!hasUnsaved() && !uncopiedSecret()) return;
+  if (!hasUnsaved() && !uncopiedSecret() && !draftTitles().length) return;
   e.preventDefault();
   e.returnValue = "";
 });
@@ -1535,6 +1562,8 @@ function focusStart(dlg) {
   const first = [...body.querySelectorAll(EDITABLE)].find((el) => el.getClientRects().length > 0);
   if (first && !(first.matches(TYPED) && matchMedia("(pointer: coarse)").matches)) {
     first.focus();
+    // The cursor waits after the text there is, for whoever goes on typing; a long one still shows from its start.
+    first.scrollLeft = 0;
     if (!body.scrollTop) return;
     body.scrollTop = 0;
   }
@@ -1574,9 +1603,10 @@ export const pageWidth = () => document.documentElement.getBoundingClientRect().
  * Where a menu goes by its button, always whole on the screen and 8 px from its edges, as Floating UI's flip and shift
  * do: under the button (above it when only there it fits), its end on the button's end, or its start on the button's
  * start when that leaves it whole (a button near the start of a phone's screen), else moved just inside the edge.
- * `r`: the button's box; the menu is open (fixed, in the top layer) so it has its size.
+ * `r`: the button's box; the menu is open (fixed, in the top layer) so it has its size. `start`: the button's start comes
+ * first, for one as wide as a field, whose panel begins where it begins.
  */
-export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
+export function placeMenu(menu, r, { gap = 4, edge = 8, start = false } = {}) {
   const w = pageWidth();
   const hgt = innerHeight;
   const m = menu.getBoundingClientRect();
@@ -1585,7 +1615,7 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
   const atStart = rtl ? r.right - m.width : r.left;
   const fits = (x) => x >= edge && x + m.width <= w - edge;
   // Neither end fits (a phone): from the start-aligned place, kept on screen, so the menu stays by its button.
-  const x = fits(atEnd) ? atEnd : fits(atStart) ? atStart : Math.min(Math.max(edge, atStart), Math.max(edge, w - edge - m.width));
+  const x = [start ? atStart : atEnd, start ? atEnd : atStart].find(fits) ?? Math.min(Math.max(edge, atStart), Math.max(edge, w - edge - m.width));
   const below = r.bottom + gap;
   const above = r.top - gap - m.height;
   const y = below + m.height <= hgt - edge || above < edge ? Math.max(edge, Math.min(below, hgt - edge - m.height)) : above;
@@ -1611,6 +1641,20 @@ export function rowMenu(label, items) {
  */
 export function rowAction(glyph, text, { class: cls = "", danger = false, ...props } = {}) {
   return h("button", { type: "button", ...props, class: `btn row-act${danger ? " danger" : ""} ${cls}`.trim() }, icon(glyph), h("span", { class: "row-act-name", text }));
+}
+
+/**
+ * `panel`, a popover, has just closed (its `toggle`): the focus goes back to `to`, unless something else has taken it; the
+ * page itself (a press on its text, on a dialog's or on that of a form's category) does not count. A precaution: should the
+ * press that closed it still be on, it is looked at again at its end; the next press, or a key, is another matter.
+ */
+export function focusBack(panel, to) {
+  const give = () => (panel.contains(document.activeElement) || document.activeElement?.matches("body,main,dialog,[role=tabpanel]")) && to?.focus({ preventScroll: true });
+  const over = new AbortController();
+  const once = { capture: true, signal: over.signal };
+  addEventListener("mouseup", () => (over.abort(), give()), once);
+  for (const next of ["pointerdown", "keydown"]) addEventListener(next, () => over.abort(), once);
+  give();
 }
 
 /**
@@ -1672,7 +1716,7 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
     } else {
       removeEventListener("scroll", pageScrolled, { capture: true });
       removeEventListener("resize", close);
-      if (menu.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
+      focusBack(menu, trigger);
     }
   });
   trigger.addEventListener("keydown", (e) => {
@@ -1700,12 +1744,13 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
  * blocks the page and cannot be styled or translated). Resolves true only when the action button
  * is pressed; Cancel, Escape, Close and leaving the page resolve false. Cancel has the focus, so Enter does not act.
  * `details` (elements) go under the message. `message`: a text, or ask(template, …values) when values fill it.
+ * `advised: false`: what is asked is possible, not what one usually wants (taking a colleague's request): Cancel is the main button.
  */
-export function confirmAction(message, actionLabel, { danger = true, details = null, cancelLabel = tx("Cancel") } = {}) {
+export function confirmAction(message, actionLabel, { danger = true, details = null, cancelLabel = tx("Cancel"), advised = true } = {}) {
   return new Promise((resolve) => {
     let ok = false;
-    const cancel = h("button", { class: "btn", type: "button", text: cancelLabel, onclick: () => dlg.close() });
-    const act = h("button", { class: `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
+    const cancel = h("button", { class: advised ? "btn" : "btn primary", type: "button", text: cancelLabel, onclick: () => dlg.close() });
+    const act = h("button", { class: !advised ? "btn" : `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
     const id = `dlg-msg-${++dialogMessages}`;
     // The question is the title, what follows from it the line under it (docs/console-texts.md, rule 9). A message
     // with values comes from ask(), split before they were filled in.
@@ -2125,12 +2170,13 @@ export function helpLine(line, more, cls = "muted small", id = undefined) {
 /**
  * The buttons at the foot of a dialog's form: «Cancel» (it closes the dialog, asking first about unsaved changes)
  * and the primary button, bottom-right. `msg`: the element where the form writes what Save answers; it stands above them,
- * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer).
+ * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer). `saves`: false for
+ * a form that sends something and saves no change: no «Unsaved changes» beside its buttons.
  */
-export function formActions(primary, { msg = null } = {}) {
+export function formActions(primary, { msg = null, saves = true } = {}) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
   // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
-  const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
+  const unsaved = saves ? h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") }) : null;
   if (msg) formAnswer(msg, ".form-actions");
   return keepClear(h("div", { class: "row end form-actions" }, msg, unsaved, cancel, primary));
 }
@@ -2249,6 +2295,8 @@ const ICONS = {
   upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
   download: "M12 4v12M7 11l5 5 5-5M4 16v4h16v-4",
   refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
+  // Over its time.
+  late: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5v5.5M12 16.5h.01",
   document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   code: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5",
   play: "M7 4.5v15l12-7.5z",
@@ -2286,6 +2334,14 @@ export function icon(name) {
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
   path.setAttribute("d", ICONS[name] ?? "");
   svg.append(path);
+  return svg;
+}
+/** An icon that says something no word beside it does: `label` is what a screen reader reads in its place. */
+export function sign(name, label) {
+  const svg = icon(name);
+  svg.removeAttribute("aria-hidden");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", label);
   return svg;
 }
 /**
@@ -2381,7 +2437,7 @@ export function langSelect() {
     "aria-label": tx("Language"),
     onchange: async (e) => {
       const next = e.target.value;
-      if (await mayLeave()) setLang(next);
+      if (await mayLeave(document, { end: true })) setLang(next);
       else e.target.value = LANG;
     },
   }, Object.entries(LANGS).map(([v, name]) => h("option", { value: v, text: name, selected: v === LANG })));

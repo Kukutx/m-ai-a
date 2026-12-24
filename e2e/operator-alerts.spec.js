@@ -115,6 +115,9 @@ const writes = (page, v, content) =>
     { ...v, content },
   );
 
+/** An alert's text of a request on `site`: its number, then the name. */
+const numbered = (site, before = "") => expect.stringMatching(new RegExp(`^${before}#\\d+ · ${site}$`));
+
 async function siteName(page) {
   const res = await page.request.get(`/v1/admin/widgets/${seed().widgetId}`, { headers: { authorization: `Bearer ${seed().adminKey}` } });
   expect(res.status()).toBe(200);
@@ -159,7 +162,7 @@ test("off until turned on with a click; then a new request, in a tab in the back
   const v = await visitor(page);
   const from = Date.now();
   expect(await asksForPerson(page, v)).toBe(200);
-  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: site, tag: `m-ai-a-${v.id}` }]);
+  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: numbered(site), tag: `m-ai-a-${v.id}` }]);
   console.log(`notification after ${Date.now() - from} ms`);
   expect(JSON.stringify(await notifications(page))).not.toContain(SECRET);
 });
@@ -181,7 +184,7 @@ test("with push registered but not arriving, the tab in the background still sho
   await page.evaluate(() => window.__background(true));
   const v = await visitor(page);
   expect(await asksForPerson(page, v)).toBe(200);
-  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: site, tag: `m-ai-a-${v.id}` }]);
+  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: numbered(site), tag: `m-ai-a-${v.id}` }]);
   await page.waitForTimeout(2000);
   expect(await notifications(page)).toHaveLength(1);
 });
@@ -207,15 +210,16 @@ test("a push and the tab's own notification of the same request make one", async
   await page.evaluate(() => window.__background(true));
   const v = await visitor(page);
   expect(await asksForPerson(page, v)).toBe(200);
-  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: site, tag: `m-ai-a-${v.id}` }]);
+  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: numbered(site), tag: `m-ai-a-${v.id}` }]);
+  const [{ body }] = await notifications(page);
   // The same alert by push, as the server sends it.
   await cdp.send("ServiceWorker.deliverPushMessage", {
     origin: new URL(baseURL).origin,
     registrationId,
-    data: JSON.stringify({ v: 1, kind: "request", title: "New request", body: site, conversationId: v.id, view: "waiting" }),
+    data: JSON.stringify({ v: 1, kind: "request", title: "New request", body, conversationId: v.id, view: "waiting" }),
   });
   await page.waitForTimeout(1500);
-  expect(await notifications(page)).toEqual([{ title: "New request", body: site, tag: `m-ai-a-${v.id}` }]);
+  expect(await notifications(page)).toEqual([{ title: "New request", body, tag: `m-ai-a-${v.id}` }]);
 });
 
 test("1.0.54's «Browser notification» does not turn alerts on for whoever signs in: each person turns them on, the sound kept", async ({ page, context, baseURL }) => {
@@ -429,7 +433,7 @@ test("a message in a request the person handles shows «New message in a request
 
   await page.evaluate(() => window.__background(true));
   expect(await writes(page, v, SECRET)).toBe(201);
-  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New message in a request", body: site, tag: `m-ai-a-${v.id}` }]);
+  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New message in a request", body: numbered(site), tag: `m-ai-a-${v.id}` }]);
   expect(JSON.stringify(await notifications(page))).not.toContain(SECRET);
 
   // In front, the Inbox itself says it: no notification.
@@ -445,10 +449,10 @@ test("a message in a request the person handles shows «New message in a request
   await page.goto("/admin/#/overview");
   await expect(title(page)).toHaveText("Overview");
   expect(await writes(page, v, SECRET)).toBe(201);
-  await expect.poll(said, { timeout: 10_000 }).toEqual([`New message in a request: ${site}`]);
+  await expect.poll(said, { timeout: 10_000 }).toEqual([numbered(site, "New message in a request: ")]);
   expect(await writes(page, v, "E un'altra cosa")).toBe(201);
   await page.waitForTimeout(2500);
-  expect(await said()).toEqual([`New message in a request: ${site}`]);
+  expect(await said()).toEqual([numbered(site, "New message in a request: ")]);
   expect(await notifications(page)).toEqual([]);
   await page.locator(".toast-action").click();
   await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=mine&c=${v.id}$`));
@@ -677,7 +681,7 @@ test("with the console in front on another page, new requests are said in one sh
     document.getElementById("writing").focus();
   });
   const one = await asks();
-  await expect.poll(said, { timeout: 15_000 }).toEqual([`New request: ${site}`]);
+  await expect.poll(said, { timeout: 15_000 }).toEqual([numbered(site, "New request: ")]);
   expect(await page.evaluate(() => document.activeElement.id)).toBe("writing");
   expect(await notifications(page)).toEqual([]);
   // Two more at once: one message for the three, which opens the list.
@@ -691,7 +695,7 @@ test("with the console in front on another page, new requests are said in one sh
   await expect(title(page)).toHaveText("My account");
   const last = await asks();
   expect(last.id).not.toBe(one.id);
-  await expect(page.locator(".toast-text")).toHaveText(`New request: ${site}`, { timeout: 15_000 });
+  await expect(page.locator(".toast-text")).toHaveText(new RegExp(`^New request: #\\d+ · ${site}$`), { timeout: 15_000 });
   await page.locator(".toast-action").click();
   await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&c=${last.id}$`));
 });
@@ -714,7 +718,7 @@ test("an alert about a request already in the list, with the person's own tab in
   const alert = await named(request, v.id, anna);
   await push(alert);
   await page.waitForTimeout(4000);
-  expect([await said(), await chimes()]).toEqual([[`New request: ${site}`], 1]);
+  expect([await said(), await chimes()]).toEqual([[numbered(site, "New request: ")], 1]);
   // The same, tried again by the server six minutes later.
   await page.evaluate(() => {
     const now = Date.now;
@@ -722,12 +726,12 @@ test("an alert about a request already in the list, with the person's own tab in
   });
   await push(alert);
   await page.waitForTimeout(3000);
-  expect([await said(), await chimes()]).toEqual([[`New request: ${site}`], 1]);
+  expect([await said(), await chimes()]).toEqual([[numbered(site, "New request: ")], 1]);
 
   // The reminder to the administrators, or the request asked again: the tab's list does not change for it.
   const reminder = { ...alert, event: `reminder:${v.id}:team_1:x`, title: "Request still waiting" };
   await push(reminder);
-  await expect.poll(said, { timeout: 8000 }).toEqual([`New request: ${site}`, "Request still waiting: Test site"]);
+  await expect.poll(said, { timeout: 8000 }).toEqual([numbered(site, "New request: "), "Request still waiting: Test site"]);
   expect(await chimes()).toBe(2);
   await push(reminder);
   await page.waitForTimeout(3000);
@@ -916,9 +920,10 @@ test("a new request is said without its site's name when the list of sites does 
   await page.route(/\/v1\/admin\/widgets$/, () => {});
   const asks = async () => expect(await asksForPerson(page, await visitor(page))).toBe(200);
   await asks();
-  await expect.poll(said, { timeout: 15_000 }).toEqual(["New request"]);
+  const alone = expect.stringMatching(/^New request: #\d+$/);
+  await expect.poll(said, { timeout: 15_000 }).toEqual([alone]);
   await asks();
-  await expect.poll(said, { timeout: 15_000 }).toEqual(["New request", "2 new requests"]);
+  await expect.poll(said, { timeout: 15_000 }).toEqual([alone, "2 new requests"]);
 });
 
 test("many requests at once: one message with their number, which only grows while it is there, three sounds, and three notifications from a tab in the background", async ({ page, context, baseURL }) => {
@@ -1251,8 +1256,8 @@ test("an export asked for once the sign-in has ended asks to sign in again", asy
   await prepare(page);
   const id = await signInAs(page, "admin");
   await page.goto("/admin/#/conversations");
-  const formats = page.getByRole("group", { name: "Export the last 30 days:" });
-  await expect(formats).toBeVisible();
+  const exporter = page.getByRole("button", { name: "Export", exact: true });
+  await expect(exporter).toBeVisible();
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const again = page.getByRole("dialog", { name: "Sign in again" });
@@ -1260,17 +1265,18 @@ test("an export asked for once the sign-in has ended asks to sign in again", asy
     await expect(again).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog.sign-in-again")).toHaveCount(0);
-    await formats.getByRole("button", { name: format, exact: true }).click();
+    await exporter.click();
+    await page.getByRole("menuitem", { name: new RegExp(`^${format}`) }).click();
   }
   await expect(again).toBeVisible();
   // Said once: no «Something went wrong» beside it.
   await expect(page.getByRole("dialog")).toHaveCount(1);
 });
 
-for (const [what, place, button] of [
-  ["conversations as CSV", "conversations", (page) => page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "CSV", exact: true })],
-  ["conversations as NDJSON", "conversations", (page) => page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "NDJSON", exact: true })],
-  ["the usage figures", "overview", (page) => page.getByRole("button", { name: "Export", exact: true }).first()],
+for (const [what, place, format] of [
+  ["conversations as CSV", "conversations", /^CSV/],
+  ["conversations as NDJSON", "conversations", /^NDJSON/],
+  ["the usage figures", "overview", null],
 ]) {
   test(`the first request refused once the sign-in has ended is an export (${what}): one dialog, and it can be used`, async ({ page }) => {
     allowConsoleError(page, /status of 401/);
@@ -1279,9 +1285,11 @@ for (const [what, place, button] of [
     await page.route(/\/v1\/admin\/conversations\?handoff=waiting/, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
     const id = await signInAs(page, "admin");
     await page.goto(`/admin/#/${place}`);
-    await expect(button(page)).toBeVisible();
+    const exporter = page.getByRole("button", { name: "Export", exact: true }).first();
+    await expect(exporter).toBeVisible();
     await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`);
-    await button(page).click();
+    await exporter.click();
+    if (format) await page.getByRole("menuitem", { name: format }).click();
     const again = page.getByRole("dialog", { name: "Sign in again" });
     await expect(again).toBeVisible();
     // Nothing lies over it: its buttons take a click.
@@ -1318,9 +1326,11 @@ test("a click on a notification leaves a reply to that very request alone; with 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe(hash);
   await expect(reply).toHaveValue(text);
-  // Another request: asked first, as any other way out.
+  // Another request: opened, as from the list; the reply waits in its own request and is there on the way back.
   await clicked(other.id, "waiting");
-  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page.locator(`section.page:not(.pending):not([aria-busy])[data-route$="c=${other.id}"] .ib-thread`)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
   await expect(reply).toHaveValue(text);
 
   // The sign-in ends, the dialog is closed with Esc; a click on the other request's notification asks again, and opens it

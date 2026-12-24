@@ -17,8 +17,8 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Building2, CircleCheck, Columns2, List, Search, TriangleAlert } from "lucide-react";
-import { formats } from "../format";
+import { Building2, CircleCheck, Columns2, Info, List, Search, TriangleAlert } from "lucide-react";
+import { compact, formats } from "../format";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
@@ -29,7 +29,7 @@ import { BudgetShare, type Customer, StatusBadge, signals } from "./health";
 import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, MANAGEMENT_ORDER, ManagementBadge } from "./management";
 import { PlatformHeading } from "./PlatformHeading";
 import type { CustomerManagement, CustomersSearch, CustomerStatus } from "./search";
-import { ago, compact, counted, fullTime } from "./words";
+import { ago, counted, fullTime } from "./words";
 
 interface CustomerPage {
   items: Customer[];
@@ -104,6 +104,7 @@ export function CustomersPage() {
           filters={filters}
           loading={false}
           named
+          clear={() => go({ status: undefined, management: undefined })}
           // On a phone here, folded with them: under the title it would push the first customer down.
           shown={{
             key: "view",
@@ -242,7 +243,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
       cell: (c) => (c.health ? <SignalLines h={c.health} customerId={c.id} /> : "—"),
     },
   ];
-  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} fill />;
+  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} titles />;
 }
 
 /**
@@ -400,7 +401,11 @@ function SignalLines({ h, customerId }: { h: TenantHealth; customerId: string })
     <ul className="flex flex-col gap-1.5 text-sm">
       {list.map((s) => (
         <li key={s.text} className="flex items-start gap-2">
-          <TriangleAlert aria-hidden="true" className={`mt-0.5 size-4 shrink-0 ${s.tone === "attention" ? "text-attention" : "text-warning"}`} />
+          {s.tone === "attention" ? (
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-attention" />
+          ) : (
+            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+          )}
           <Link
             to="/platform/customers/$tenantId/$tab"
             params={{ tenantId: customerId, tab: s.tab }}

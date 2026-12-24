@@ -68,6 +68,8 @@ async function operatorOf(page, request, members) {
 const shownAt = (page) => page.locator("section.page:not(.pending):not([aria-busy])");
 async function inbox(page, hash = "#/inbox") {
   await page.goto(`/admin/${hash}`);
+  // The page left stays on screen until the new one has its content.
+  await expect(shownAt(page)).toHaveAttribute("data-route", hash);
   await expect(shownAt(page).locator(".ib-list")).toBeVisible();
   return shownAt(page);
 }
@@ -136,7 +138,7 @@ test("a view saved with every office shown says so in its address, and nothing i
   expect(JSON.parse(kept)).toEqual([{ name: "Residenze", tab: "waiting", site: "", assistant: "", q: "residenza", team: "" }]);
 });
 
-test("rows are of one height with or without an office, whose name is beside the channel; the text is right under its title", async ({ page, request }) => {
+test("a row is as tall with an office as without, its name beside the channel; the text is right under its title, and the channel right under the text", async ({ page, request }) => {
   await operatorOf(page, request, [0]);
   const added = [await add("Domanda di rateizzazione della tassa rifiuti per un nucleo familiare numeroso residente fuori comune", 0, 6), await add("Passo carrabile", null, 5)];
   try {
@@ -154,13 +156,18 @@ test("rows are of one height with or without an office, whose name is beside the
         els.map((el) => {
           const box = (s) => el.querySelector(s)?.getBoundingClientRect();
           const [title, text, site, office] = [box(".ib-title"), box(".ib-line2"), box(".ib-from-site"), box(".ib-team")];
-          return { name: el.querySelector(".ib-title").textContent, height: Math.round(el.getBoundingClientRect().height * 2) / 2, gap: text.top - title.bottom, office: office && Math.abs(office.top + office.height / 2 - (site.top + site.height / 2)), within: !office || office.right <= el.getBoundingClientRect().right };
+          const lines = (s) => Math.round(box(s).height / parseFloat(getComputedStyle(el.querySelector(s)).lineHeight));
+          return { name: el.querySelector(".ib-title").textContent, lines: lines(".ib-title") * 10 + lines(".ib-line2"), height: Math.round(el.getBoundingClientRect().height * 2) / 2, gap: text.top - title.bottom, under: site.top - text.bottom, office: office && Math.abs(office.top + office.height / 2 - (site.top + site.height / 2)), within: !office || office.right <= el.getBoundingClientRect().right };
         }),
       );
       expect(rows.filter((r) => r.office !== undefined).length, what).toBeGreaterThan(0);
       expect(rows.filter((r) => r.office === undefined).length, what).toBeGreaterThan(0);
-      expect(new Set(rows.map((r) => r.height)).size, `${what}: ${JSON.stringify(rows)}`).toBe(1);
-      expect(rows.filter((r) => r.gap > 8 || r.office > 2 || !r.within), what).toEqual([]);
+      // Of those with as many lines of title and text, one with an office is as tall as one without.
+      const heights = new Map();
+      for (const r of rows) heights.set(r.lines, new Set([...(heights.get(r.lines) ?? []), r.height]));
+      expect([...heights.values()].filter((h) => h.size > 1), `${what}: ${JSON.stringify(rows)}`).toEqual([]);
+      expect(rows.some((r) => r.office !== undefined && rows.some((o) => o.office === undefined && o.lines === r.lines)), what).toBe(true);
+      expect(rows.filter((r) => r.gap > 8 || r.under > 10 || r.office > 2 || !r.within), what).toEqual([]);
     }
   } finally {
     await remove(...added);
@@ -326,4 +333,25 @@ test.describe("on a touch screen", () => {
       await remove(added);
     }
   });
+});
+
+test("the panel of the views: beside them the offices start at the same height, under them after a line", async ({ page, request }) => {
+  await operatorOf(page, request, [0]);
+  for (const [width, beside] of [
+    [760, true],
+    [390, false],
+  ]) {
+    await page.setViewportSize({ width, height: 790 });
+    const shown = await inbox(page);
+    await shown.locator(".ib-views-btn").click();
+    await expect(shown.locator(".ib-rail")).toBeVisible();
+    const at = await shown.locator(".ib-rail").evaluate((rail) => {
+      const box = (x) => rail.querySelector(x).getBoundingClientRect();
+      return { views: box(":scope>.ib-views .ib-view"), teams: box(".ib-teams .ib-view"), line: parseFloat(getComputedStyle(rail.querySelector(".ib-teams")).borderTopWidth) };
+    });
+    if (beside) expect([Math.round(at.teams.top - at.views.top), at.line], `${width} px`).toEqual([0, 0]);
+    else expect([at.teams.top > at.views.bottom, at.line > 0], `${width} px`).toEqual([true, true]);
+    await page.keyboard.press("Escape");
+    await expect(shown.locator(".ib-rail")).toBeHidden();
+  }
 });

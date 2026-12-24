@@ -2,7 +2,7 @@
 // CONSOLE_PREVIEW=platform: a person this console is not for (the server answers 403 console_platform_only) has a
 // session left from before ended and goes to the classic console; nothing else sends anyone there.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, CLASSIC_CONSOLE, leave, runOn, sessionId } from "../src/session/api";
+import { api, ApiError, CLASSIC_CONSOLE, CLASSIC_SIGN_IN, leave, runOn, sessionId } from "../src/session/api";
 
 const realLeave = leave.to;
 afterEach(() => {
@@ -33,7 +33,9 @@ describe("a console for the provider's staff only", () => {
       () => (settled = true),
       () => (settled = true),
     );
-    await vi.waitFor(() => expect(to).toHaveBeenCalledWith(CLASSIC_CONSOLE));
+    // To its sign-in page, with a fixed word that has it say where one is (lib/auth.js there).
+    await vi.waitFor(() => expect(to).toHaveBeenCalledWith(CLASSIC_SIGN_IN));
+    expect(CLASSIC_SIGN_IN).toBe("/admin/#/sign-in-here");
     expect(CLASSIC_CONSOLE).toBe("/admin/");
     await vi.waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1]).toMatchObject({ path: "/v1/admin/logout", method: "POST", keepalive: true });
@@ -58,7 +60,9 @@ describe("a console for the provider's staff only", () => {
     const to = vi.fn();
     leave.to = to;
     void api("/auth/password", { method: "POST", body: { email: "someone@example.org", password: "x" } });
-    await vi.waitFor(() => expect(to).toHaveBeenCalledWith(CLASSIC_CONSOLE));
+    await vi.waitFor(() => expect(to).toHaveBeenCalledWith(CLASSIC_SIGN_IN));
+    // The address holds that word only, never what was typed.
+    expect(to.mock.calls).toEqual([["/admin/#/sign-in-here"]]);
     expect(calls).toHaveLength(1);
   });
 

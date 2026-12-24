@@ -26,6 +26,8 @@ async function add(title, minutes, { messages = 14, ...row } = {}) {
 }
 const writes = (cid, content) =>
   withTestDatabase((sql) => sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: "user", content, status: "complete", created_at: new Date() })}`);
+/** Closed already: what is written there waits nowhere, so leaving it asks (in an open one it does not, inbox-drafts.spec.js). */
+const closed = () => ({ handoff_resolved_at: new Date() });
 /** What the team wrote to the person. */
 const sent = async (cid) => (await withTestDatabase((sql) => sql`SELECT content FROM messages WHERE conversation_id = ${cid} AND author_name IS NOT NULL ORDER BY created_at`)).map((m) => m.content);
 const taken = (page, cid, name = "Collega") => api(page.request)("POST", `/conversations/${cid}/assign`, { force: true, displayName: name });
@@ -98,8 +100,8 @@ async function heard(page, cid, act) {
 
 test("a colleague's change while the question about leaving is open: whoever stays is on the request of the address, with what they wrote", async ({ page }) => {
   await signInAs(page, "agent", { lang: "it" });
-  const [a, b] = [await add("Richiesta prima", 30), await add("Richiesta seconda", 29)];
-  await open(page, a);
+  const [a, b] = [await add("Richiesta prima", 30, closed()), await add("Richiesta seconda", 29, closed())];
+  await open(page, a, "resolved");
   await box(page).fill("Bozza per la prima");
   await mark(page);
   await at(page, `.ib-item[data-id="${b}"] .ib-open`).click();
@@ -120,11 +122,11 @@ test("a colleague's change while the question about leaving is open: whoever sta
 
 test("one's own action that ends while the question about leaving is open: whoever stays sees it, and every button answers", async ({ page }) => {
   await signInAs(page, "agent", { lang: "it" });
-  const [a, b] = [await add("Richiesta prima", 30), await add("Richiesta seconda", 29)];
-  await open(page, a);
+  const [a, b] = [await add("Richiesta prima", 30, closed()), await add("Richiesta seconda", 29, closed())];
+  await open(page, a, "resolved");
   await box(page).fill("Bozza per la prima");
   await slow(page, `**/v1/admin/conversations/${a}/assign`, 1200, "POST");
-  await head(page, "Prendi in carico").click();
+  await head(page, "Riapri").click();
   await at(page, `.ib-item[data-id="${b}"] .ib-open`).click();
   await expect(dialog(page)).toBeVisible();
   await expect.poll(async () => (await api(page.request)("GET", `/conversations/${a}`)).mode, { timeout: 15_000 }).toBe("human");
@@ -373,8 +375,8 @@ test("a colleague's change to the request being left says nothing and starts not
 for (const to of ["another request", "another page"]) {
   test(`a reply begun while ${to} is still being read: whoever then stays keeps the request on screen, its address and the text`, async ({ page }) => {
     await signInAs(page, "agent", { lang: "it" });
-    const [a, b, c] = [await add("Richiesta prima", 30), await add("Richiesta seconda", 29), await add("Richiesta terza", 28)];
-    await open(page, a);
+    const [a, b, c] = [await add("Richiesta prima", 30, closed()), await add("Richiesta seconda", 29, closed()), await add("Richiesta terza", 28, closed())];
+    await open(page, a, "resolved");
     const here = page.url();
     const list = new URL(here).hash;
     await slow(page, to === "another page" ? /\/v1\/admin\/conversations\?/ : `**/v1/admin/conversations/${b}/messages*`, 2500);

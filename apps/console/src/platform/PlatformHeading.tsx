@@ -1,6 +1,7 @@
 /**
  * A platform page's title, as PageHeading draws an organisation's: the line above it (its group in the platform
- * menu, or a way back), the title, one line about it and its actions; the title takes focus when the page opens.
+ * menu, or a way back), the title, one line about it and its actions; the title takes focus when the page opens, not when
+ * one of its tabs does.
  */
 import * as React from "react";
 import { useRouterState } from "@tanstack/react-router";
@@ -41,7 +42,8 @@ export function PlatformHeading({
     if (!under) document.title = `${title} · ${t("Provider console")}`;
   }, [title, t, under]);
   React.useEffect(() => {
-    if (shown) ref.current?.focus({ preventScroll: true });
+    // A tab has its own address: whoever chose it stays on it, or the next arrow key would do nothing.
+    if (shown && !document.activeElement?.matches('[role="tab"]')) ref.current?.focus({ preventScroll: true });
     shown = true;
   }, [pathname]);
   return (

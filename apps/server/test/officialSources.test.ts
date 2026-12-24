@@ -16,7 +16,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { chunkText } from "../src/knowledge/chunk.js";
 import { extractDocument } from "../src/knowledge/extract.js";
-import { embeddingScorer, leadInOf, OFFICIAL_LIMITS, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
+import { embeddingScorer, leadIns, OFFICIAL_LIMITS, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, withLeadIn, type OfficialPageReader } from "../src/knowledge/officialSources.js";
 import { FetchBlockedError, type FetchedDocument } from "../src/knowledge/safeFetch.js";
 import { createLogger } from "../src/lib/log.js";
 import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
@@ -345,6 +345,9 @@ describe("the passages of the pages found", () => {
   describe("a list whose lead-in the cut left in the passage before", () => {
     const url = "https://www.interno.gov.it/contributo-famiglie";
     const leadIn = "Per chi lavora all'estero, la domanda deve essere:";
+    /** Each passage's lead-in, and the last one's of a section's texts. */
+    const leadsOf = (pieces: { heading: string; content: string; section?: number }[]) => pieces.map(leadIns());
+    const leadOf = (...texts: string[]) => leadsOf(texts.map((content) => ({ heading: "Domanda", content }))).at(-1);
     const filler = (n: number) => Array.from({ length: n }, (_, i) => `<h2>Notizia ${i}</h2><p>${"Comunicato stampa del Ministero sulle attività istituzionali della settimana. ".repeat(6)}</p>`).join("");
     // Invented text with the shape of a national benefit page: a long paragraph, then a lead-in and its list, then
     // a second lead-in («…comunque:») and its list, all in one section; the page is long, so passages are chosen.
@@ -379,18 +382,18 @@ describe("the passages of the pages found", () => {
     });
 
     it("carries one short line only when a list follows a «…:» line of the same section", () => {
-      const list = { heading: "Domanda", content: "- presentata per ogni periodo;\n- rinnovata ogni anno." };
-      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\n${leadIn}` }, list)).toBe(leadIn);
-      expect(leadInOf({ heading: "Domanda", content: "Testo.\n\n1. Primo:" }, { heading: "Domanda", content: "1) uno\n2) due" })).toBe("1. Primo:");
+      const list = "- presentata per ogni periodo;\n- rinnovata ogni anno.";
+      expect(leadOf(`Testo.\n\n${leadIn}`, list)).toBe(leadIn);
+      expect(leadOf("Testo.\n\n1. Primo:", "1) uno\n2) due")).toBe("1. Primo:");
       // A list without a lead-in.
-      expect(leadInOf({ heading: "Domanda", content: "La domanda si presenta online." }, list)).toBeNull();
+      expect(leadOf("La domanda si presenta online.", list)).toBeNull();
       // A «Nota:» line followed by a paragraph, not a list.
-      expect(leadInOf({ heading: "Domanda", content: "Testo.\n\nNota:" }, { heading: "Domanda", content: "La domanda resta valida." })).toBeNull();
+      expect(leadOf("Testo.\n\nNota:", "La domanda resta valida.")).toBeNull();
       // The line before a new section (another heading): what follows is not its list.
-      expect(leadInOf({ heading: "Requisiti", content: `Testo.\n\n${leadIn}` }, list)).toBeNull();
+      expect(leadsOf([{ heading: "Requisiti", content: `Testo.\n\n${leadIn}` }, { heading: "Domanda", content: list }])[1]).toBeNull();
       // A line too long to be a lead-in; the first passage of a page has nothing before it.
-      expect(leadInOf({ heading: "Domanda", content: `${"parola ".repeat(40)}:` }, list)).toBeNull();
-      expect(leadInOf(undefined, list)).toBeNull();
+      expect(leadOf(`${"parola ".repeat(40)}:`, list)).toBeNull();
+      expect(leadOf(list)).toBeNull();
     });
 
     it("never takes a lead-in from another page, and leaves a list without one as it is", async () => {
@@ -404,6 +407,254 @@ describe("the passages of the pages found", () => {
       const b = found.find((f) => f.url === second);
       expect(b?.content).toMatch(/^- rinnovo del contributo/);
       expect(b?.content).not.toContain(leadIn);
+    });
+
+    /** The passages chunkText cuts from a page, as officialPassages reads it. */
+    const chunksOf = async (html: string) => {
+      const doc = await extractDocument(Buffer.from(html), { contentType: "text/html", name: "/p", baseUrl: url, signal });
+      return { text: doc.text, chunks: chunkText(doc.text, doc.title ?? "") };
+    };
+    const neutral = (n: number) => "Il testo generale descrive le modalità previste dall'ente per tutte le persone interessate. ".repeat(n);
+
+    it("keeps a list at its limit whole: the lead-in adds to the passage's length, it takes nothing from the list", async () => {
+      const lead = "Chi lavora fuori dal paese deve allegare:";
+      const items = Array.from({ length: 35 }, (_, i) => `<li>voce ${String(i + 1).padStart(2, "0")} documento di prova allegato, copia</li>`).join("");
+      const html = `<html><head><title>Documenti</title></head><body>${filler(8)}<h2>Modalità</h2><p>${neutral(10)}</p><p>${lead}</p><ul>${items}</ul>${filler(8)}</body></html>`;
+      const { chunks } = await chunksOf(html);
+      const list = chunks.find((c) => c.content.startsWith("- voce 01"))!;
+      expect(list.content.length).toBeGreaterThan(OFFICIAL_LIMITS.passageChars - lead.length);
+      expect(list.content.length).toBeLessThanOrEqual(OFFICIAL_LIMITS.passageChars);
+      const found = await officialPassages([{ url, title: "Documenti" }], "voce documento di prova allegato", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+      const p = found.find((f) => f.content.includes("voce 01"))!;
+      expect(p.content).toBe(`${lead}\n${list.content}`);
+      expect(p.content.endsWith("- voce 35 documento di prova allegato, copia")).toBe(true);
+    });
+
+    it("cuts a passage with a lead-in from its end, never the lead-in", () => {
+      const long = `- ${"parola ".repeat(400)}`;
+      const out = withLeadIn(leadIn, long);
+      expect(out.startsWith(`${leadIn}\n- parola`)).toBe(true);
+      expect(out.endsWith("…")).toBe(true);
+      expect(out.length).toBeLessThanOrEqual(OFFICIAL_LIMITS.passageChars + leadIn.length + 2);
+      expect(withLeadIn(null, long).length).toBeLessThanOrEqual(OFFICIAL_LIMITS.passageChars + 1);
+      // A passage of exactly the passage's length is given whole, with its lead-in or without.
+      const exact = `- voce${" parola".repeat(300)}`.slice(0, OFFICIAL_LIMITS.passageChars);
+      expect(exact.endsWith(" ")).toBe(false);
+      expect(withLeadIn(leadIn, exact)).toBe(`${leadIn}\n${exact}`);
+      expect(withLeadIn(null, exact)).toBe(exact);
+      expect(withLeadIn(leadIn, `${exact}x`).endsWith("…")).toBe(true);
+    });
+
+    it("counts the lead-ins in the total of all passages", async () => {
+      // Three long pages, each with six lists of about 1,450 characters after a lead-in of about 190: five passages
+      // with their lead-ins fit in the total, six lists would fit without them.
+      const lead = (k: number) => `Per le persone che lavorano o hanno lavorato all'estero nel caso numero ${k}, con un contratto a tempo determinato o indeterminato, la domanda del contributo deve essere:`;
+      const items = (k: number) => {
+        const out: string[] = [];
+        while (out.join("\n- ").length < 1420) out.push(`rinnovo del contributo per il caso ${k} voce ${out.length} presentato dal portale`);
+        return out.map((t) => `<li>${t}</li>`).join("");
+      };
+      const body = (p: number) => Array.from({ length: 6 }, (_, k) => `<h2>Caso ${p}-${k}</h2><p>${neutral(11)}</p><p>${lead(k)}</p><ul>${items(k)}</ul>`).join("");
+      const urls = [0, 1, 2].map((p) => `https://www.interno.gov.it/casi-${p}`);
+      const pages = Object.fromEntries(urls.map((u, p) => [u, page(u, `<html><head><title>Casi ${p}</title></head><body>${body(p)}</body></html>`)]));
+      const found = await officialPassages(urls.map((u) => ({ url: u, title: "Casi" })), "rinnovo del contributo presentato dal portale", { domains, signal, read: fakeReader(pages).read });
+      const carried = found.filter((f) => f.content.startsWith("Per le persone"));
+      expect(carried.length).toBeGreaterThanOrEqual(4);
+      const withoutLeadIns = found.reduce((n, f) => n + f.content.replace(/^Per le persone[^\n]*\n/, "").length, 0);
+      const total = found.reduce((n, f) => n + f.content.length, 0);
+      expect(total).toBeLessThanOrEqual(OFFICIAL_LIMITS.chars);
+      // The next list would have fitted by its own length: only its lead-in kept it out.
+      expect(withoutLeadIns + 1460).toBeLessThanOrEqual(OFFICIAL_LIMITS.chars);
+    });
+
+    it("keeps the lead-in in every passage of a list longer than a passage", async () => {
+      const items = Array.from({ length: 30 }, (_, i) => `<li>documento numero ${i + 1} da allegare alla domanda di rinnovo annuale.</li>`).join("");
+      const html = `<html><head><title>Documenti</title></head><body>${filler(8)}<h2>Domanda</h2><p>${neutral(11)}</p><p>${leadIn}</p><ul>${items}</ul>${filler(8)}</body></html>`;
+      const { chunks } = await chunksOf(html);
+      const pieces = chunks.filter((c) => c.content.startsWith("- documento numero"));
+      expect(pieces.length).toBeGreaterThanOrEqual(2);
+      const found = await officialPassages([{ url, title: "Documenti" }], "documento da allegare alla domanda di rinnovo annuale", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+      const last = found.find((f) => f.content.includes("documento numero 30 "));
+      expect(last?.content.startsWith(`${leadIn}\n- documento numero`)).toBe(true);
+      expect(found.find((f) => f.content.includes("documento numero 1 "))?.content.startsWith(`${leadIn}\n- documento numero 1 `)).toBe(true);
+    });
+
+    it("carries the lead-in to a list whose items are paragraphs (<li><p>), each on its item's line", async () => {
+      const items = ["presentata per ogni periodo di lavoro svolto in Italia;", "rinnovata ogni anno a partire dal 1° aprile."].map((t) => `<li><p>${t}</p></li>`).join("");
+      const html = `<html><head><title>Contributo</title></head><body>${filler(8)}<h2>Domanda</h2><p>${neutral(11)}</p><p>${leadIn}</p><ul>${items}</ul>${filler(8)}</body></html>`;
+      const found = await officialPassages([{ url, title: "Contributo" }], "domanda rinnovata ogni anno aprile periodo di lavoro", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+      const renew = found.find((f) => f.content.includes("rinnovata ogni anno"))!;
+      expect(renew.content).toMatch(/^- rinnovata ogni anno/m);
+      expect(renew.content.indexOf(leadIn)).toBeGreaterThanOrEqual(0);
+      expect(renew.content.indexOf(leadIn)).toBeLessThan(renew.content.indexOf("rinnovata ogni anno"));
+    });
+
+    it("carries a lead-in written over several lines (a PDF's text) with all its lines", async () => {
+      const two = "Per le persone che lavorano all'estero con un contratto a tempo\ndeterminato, la domanda deve essere:";
+      const notes = (n: number) => Array.from({ length: n }, (_, i) => `## Notizie ${i}\n\n${neutral(9)}`).join("\n\n");
+      // The cut falls after the lead-in: the general text and the lead-in fit in one passage, the list does not.
+      const text = `# Bando\n\n${notes(4)}\n\n## Domanda\n\n${neutral(10)}\n\n${two}\n\na) presentata per ogni periodo di lavoro;\nb) rinnovata ogni anno dal 1° aprile;\nc) firmata dal richiedente.\n\n${notes(3)}`;
+      const doc: FetchedDocument = { url, status: 200, contentType: "text/plain; charset=utf-8", body: text, bytes: Buffer.from(text, "utf8"), headers: {} };
+      const found = await officialPassages([{ url, title: "Bando" }], "domanda rinnovata ogni anno aprile periodo di lavoro", { domains, signal, read: fakeReader({ [url]: doc }).read });
+      expect(found.find((f) => f.content.includes("rinnovata ogni anno dal"))?.content.startsWith(`${two}\na) presentata`)).toBe(true);
+    });
+
+    it("never carries a line across sections, also when two share a heading or the page's title", async () => {
+      const items = "<ul><li>inviata dal portale dell'ente con identità digitale;</li><li>ripetuta ogni anno a partire dal 1° febbraio.</li></ul>";
+      const query = "richiesta ripetuta ogni anno febbraio portale identità digitale";
+      // Two sections with the same heading: the first ends with a lead-in whose list is an image.
+      const twice = `<html><head><title>Pagina</title></head><body>${filler(8)}<h2>Domanda</h2><p>${neutral(11)}</p><p>Per chi abita all'estero, la richiesta va:</p><img src="x.png" alt=""><h2>Domanda</h2>${items}${filler(8)}</body></html>`;
+      const { chunks } = await chunksOf(twice);
+      const at = chunks.findIndex((c) => c.content.startsWith("- inviata"));
+      expect(chunks[at - 1]!.content.trimEnd().endsWith("la richiesta va:")).toBe(true);
+      expect(chunks[at - 1]!.heading).toBe(chunks[at]!.heading);
+      expect(chunks[at - 1]!.section).not.toBe(chunks[at]!.section);
+      const a = await officialPassages([{ url, title: "Pagina" }], query, { domains, signal, read: fakeReader({ [url]: page(url, twice) }).read });
+      expect(a.find((f) => f.content.includes("- inviata"))?.content).toMatch(/^- inviata/);
+      // The text before the h1 is under the page's title, and so is the h1's section when it repeats the title.
+      const titled = `<html><head><title>Contributo</title></head><body><p>${neutral(11)}</p><p>Condividi:</p><h1>Contributo</h1>${items}${filler(8)}</body></html>`;
+      const b = await officialPassages([{ url, title: "Contributo" }], query, { domains, signal, read: fakeReader({ [url]: page(url, titled) }).read });
+      expect(b.find((f) => f.content.includes("- inviata"))?.content).toMatch(/^- inviata/);
+    });
+
+    it("finds the lead-in among all the page's passages, not only those compared with the question", async () => {
+      // Over 40 passages that fit the question a little; the lead-in's passage fits it not at all, so it is not among
+      // the 40 compared, while its list's passage is.
+      const many = Array.from({ length: 45 }, (_, i) => `<h2>Avviso ${i}</h2><p>Avviso numero ${i} sul contributo dell'ente, pubblicato nella sezione degli avvisi per la cittadinanza.</p>`).join("");
+      const lead = "Per chi lavora fuori dal paese, la richiesta deve essere:";
+      const html = `<html><head><title>Avvisi</title></head><body>${many}<h2>Modalità</h2><p>${neutral(11)}</p><p>${lead}</p>
+        <ul><li>presentata per ogni periodo di lavoro;</li><li>rinnovata annualmente dal primo aprile per il contributo.</li></ul></body></html>`;
+      const { text, chunks } = await chunksOf(html);
+      expect(text.length).toBeGreaterThan(OFFICIAL_LIMITS.wholePage);
+      expect(chunks.length).toBeGreaterThan(OFFICIAL_LIMITS.compared);
+      const at = chunks.findIndex((c) => c.content.trimEnd().endsWith(lead));
+      expect(chunks[at + 1]!.content).toMatch(/^- presentata/);
+      const found = await officialPassages([{ url, title: "Avvisi" }], "rinnovata annualmente contributo", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+      expect(found.find((f) => f.content.includes("rinnovata annualmente"))?.content.startsWith(`${lead}\n- presentata`)).toBe(true);
+    });
+
+    it("carries the lead-in on a short page given in several passages too", async () => {
+      const lead = "Per chi lavora fuori dal paese, la richiesta deve essere:";
+      const items = Array.from({ length: 8 }, (_, i) => `<li>condizione ${i + 1} per la richiesta del contributo, da indicare nel modulo.</li>`).join("");
+      const html = `<html><head><title>Contributo</title></head><body><h2>Modalità</h2><p>${neutral(11)}</p><p>${lead}</p><ul>${items}</ul></body></html>`;
+      const { text, chunks } = await chunksOf(html);
+      expect(text.length).toBeLessThanOrEqual(OFFICIAL_LIMITS.wholePage);
+      expect(chunks).toHaveLength(2);
+      expect(chunks[0]!.content.length + chunks[1]!.content.length + 2).toBeGreaterThan(OFFICIAL_LIMITS.passageChars);
+      const found = await officialPassages([{ url, title: "Contributo" }], "richiesta del contributo", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+      expect(found).toHaveLength(2);
+      expect(found[1]!.content.startsWith(`${lead}\n- condizione 1`)).toBe(true);
+    });
+
+    it("carries only the lead-in's sentence, and only before a list that starts the passage", () => {
+      const list = "- presentata per ogni periodo;\n- rinnovata ogni anno.";
+      // A paragraph of several sentences: only the last is the lead-in.
+      expect(leadOf(`Testo.\n\nUna riga prima.\n${leadIn}`, list)).toBe(leadIn);
+      // A list further down the passage, after a paragraph, is not introduced by the line before the passage.
+      expect(leadOf(`Testo.\n\n${leadIn}`, "Un paragrafo.\n\n- voce")).toBeNull();
+      // Every way a list item starts.
+      for (const item of ["- voce", "– voce", "* voce", "+ voce", "• voce", "1. voce", "12) voce", "123. voce", "a) voce", "b) voce", "  - voce rientrata"])
+        expect(leadOf(leadIn, `${item}\naltro`), item).toBe(leadIn);
+      for (const text of ["voce", "A) Voce", "2025 voce", "-voce", "a. voce", "1234. voce", "2026. Anno del bando", "a)voce", "-\n\nvoce"])
+        expect(leadOf(leadIn, text), text).toBeNull();
+      // A line that ends in ":" of up to LEAD_IN_CHARS characters, and of two at least; a colon inside a line is not one.
+      const longest = `${"x".repeat(199)}:`;
+      expect(leadOf(`Testo.\n\n${longest}`, list)).toBe(longest);
+      expect(leadOf(`Testo.\n\nx${longest}`, list)).toBeNull();
+      expect(leadOf("Testo.\n\na:", list)).toBe("a:");
+      expect(leadOf("Testo.\n\n:", list)).toBeNull();
+      expect(leadOf("Testo.\n\nOrario: lunedì 9-12", list)).toBeNull();
+      // Sections are told apart by their place, not only by their heading.
+      expect(leadsOf([{ heading: "Domanda", content: leadIn, section: 3 }, { heading: "Domanda", content: list, section: 4 }])[1]).toBeNull();
+      expect(leadsOf([{ heading: "Domanda", content: leadIn, section: 4 }, { heading: "Domanda", content: list, section: 4 }])[1]).toBe(leadIn);
+    });
+
+    it("takes the lines of a sentence broken over several lines, as many as fit", () => {
+      const list = "a) presentata per ogni periodo;\nb) rinnovata ogni anno.";
+      const two = "Per le persone che lavorano all'estero con un contratto a tempo\ndeterminato, la domanda deve essere:";
+      // The sentence starts after the end of the one before, or after a list item.
+      expect(leadOf(`Il contributo spetta ogni anno.\n${two}`, list)).toBe(two);
+      expect(leadOf(`- voce di un altro elenco\n${two}`, list)).toBe(two);
+      // A paragraph ends it too, whatever its last line.
+      expect(leadOf(`Avvisi del mese\n\n${two}`, list)).toBe(two);
+      // A line that would take it past LEAD_IN_CHARS stays out, with the lines before it.
+      const many = `${"parola ".repeat(25).trim()}\n${"altra ".repeat(15).trim()}\n${two}`;
+      expect(leadOf(many, list)).toBe(`${"altra ".repeat(15).trim()}\n${two}`);
+    });
+
+    it("never puts an inner list's heading on the items of the outer one", async () => {
+      const next = "- copia del documento, per tutti;\n- ricevuta del pagamento.";
+      const inner = "- solo per i cittadini stranieri:";
+      // The cut right after the inner heading: it introduces what follows.
+      expect(leadOf(`Testo.\n\n${leadIn}\n- uno;\n${inner}`, next)).toBe(inner);
+      expect(leadOf(leadIn, `- ${"x".repeat(200)}:`, next)).toBeNull();
+      // Items after it: its own, or the outer list's? Nobody can tell, for the outer list's lead-in too.
+      expect(leadOf(`Testo.\n\n${inner}\n- permesso di soggiorno;`, next)).toBeNull();
+      expect(leadOf(`${leadIn}\n- uno;\n${inner}\n- permesso di soggiorno;`, next)).toBeNull();
+      expect(leadOf(leadIn, `- uno;\n${inner}\n\n- permesso di soggiorno;`, next)).toBeNull();
+      // Nor is it kept for the passages after the one it introduces.
+      expect(leadOf(inner, "- permesso di soggiorno;\n- copia del documento;", next)).toBeNull();
+      expect(leadOf(leadIn, "- uno;\n- due;", next)).toBe(leadIn);
+      // The same when its words are the item's second paragraph or line, or a paragraph between two lists.
+      const words = "Solo per i cittadini stranieri:";
+      for (const group of [`- permesso e passaporto.\n\n${words}`, `- cittadini stranieri\n${words}`, `- foto;\n- modulo.\n\n${words}`, `- foto.\n\nUn paragrafo.\n\n${words}`]) {
+        expect(leadOf(`Testo.\n\n${leadIn}\n\n${group}`, next), group).toBe(words);
+        expect(leadOf(`Testo.\n\n${leadIn}\n\n${group}`, "- permesso di soggiorno;\n- copia del documento;", next), group).toBeNull();
+        expect(leadOf(`Testo.\n\n${leadIn}\n\n${group}\n\n- permesso di soggiorno;`, next), group).toBeNull();
+        expect(leadOf(leadIn, `${group}\n\n- permesso di soggiorno;`, next), group).toBeNull();
+      }
+      // The cut between the item and its second paragraph; and words of its own after the inner list's.
+      expect(leadOf(`${leadIn}\n\n- permesso e passaporto.`, `${words}\n\n- permesso di soggiorno;`, next)).toBeNull();
+      expect(leadOf(leadIn, `- cittadini stranieri\n${words}\n- permesso di soggiorno;\nin corso di validità;`, next)).toBeNull();
+      // The section's first item, its dash alone on a line: a list has begun there too.
+      expect(leadOf(`Testo.\n\n-\n\n${words}\n\n- permesso di soggiorno;`, next)).toBeNull();
+      expect(leadOf(`Testo.\n\n-\n\n${words}`, next)).toBe(words);
+      expect(leadOf(`Testo.\n\n-\n\n${words}`, "- permesso di soggiorno;\n- copia del documento;", next)).toBeNull();
+      expect(leadOf("Testo.\n\n-\n\nCittadini stranieri.", `${words}\n\n- permesso di soggiorno;`, next)).toBeNull();
+      // Another section's items say nothing of this one's list.
+      expect(leadsOf([{ heading: "A", content: "- uno;" }, { heading: "A", content: "- due;" }, { heading: "B", content: `${words}\n- tre;` }, { heading: "B", content: next }])).toEqual([null, null, null, words]);
+
+      // On a page: what everybody must attach comes after a group for some.
+      const all = (from: number, n: number) => Array.from({ length: n }, (_, i) => `<li><p>documento comune numero ${from + i}, richiesto a tutte le persone che presentano la domanda.</p></li>`).join("");
+      const papers = "<ul><li>permesso di soggiorno;</li><li>passaporto.</li></ul>";
+      for (const [group, first, before = 2, intro = 11] of [
+        [`<li><p>solo per i cittadini stranieri:</p>${papers}</li>`, "- solo per"],
+        [`<li><p>Permesso di soggiorno e passaporto.</p><p>${words}</p>${papers}</li>`, words],
+        [`<li><strong>Cittadini stranieri</strong><p>${words}</p>${papers}</li>`, words],
+        [`<li>Cittadini stranieri<br>${words}${papers}</li>`, words],
+        [`</ul><p>${words}</p>${papers}<ul>`, words],
+        [`<li><section><p>${words}</p>${papers}</section></li>`, words, 0, 5],
+      ] as const) {
+        const html = `<html><head><title>Documenti</title></head><body>${filler(8)}<h2>Domanda</h2><p>${neutral(intro)}</p><p>${leadIn}</p>
+          <ul>${all(1, before)}${group}${all(3, 44)}</ul>${filler(8)}</body></html>`;
+        const { chunks } = await chunksOf(html);
+        expect(chunks.filter((c) => c.content.startsWith("- documento comune numero")).length).toBeGreaterThanOrEqual(3);
+        const found = await officialPassages([{ url, title: "Documenti" }], "documento comune richiesto a tutte le persone", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+        expect(found.filter((f) => f.content.startsWith("- documento comune numero")).length).toBeGreaterThanOrEqual(2);
+        expect(found.filter((f) => f.content.startsWith(first)), group).toEqual([]);
+      }
+    });
+
+    it("carries the lead-in to a list that began in the passage before", () => {
+      const next = "- rinnovata ogni anno dal 1° aprile.";
+      expect(leadOf(`Testo.\n\n${leadIn}\n\n- presentata per ogni periodo;`, next)).toBe(leadIn);
+      expect(leadOf(`Testo.\n\n${leadIn}\n- uno;\n- due;`, next)).toBe(leadIn);
+      // Text after its items ends that list: the next one is another.
+      expect(leadOf(`${leadIn}\n- uno;\n\nUn paragrafo.\n\n- due;`, next)).toBeNull();
+      // A passage of nothing but list goes on with the lead-in it had; one with other text does not.
+      const pieces = [
+        { heading: "Domanda", content: `Testo.\n\n${leadIn}`, section: 1 },
+        { heading: "Domanda", content: "- uno;\n- due;", section: 1 },
+        { heading: "Domanda", content: "- tre;\n\n- quattro;", section: 1 },
+        { heading: "Domanda", content: "- cinque;\n\nUn paragrafo che chiude.", section: 1 },
+        { heading: "Domanda", content: "- sei.", section: 1 },
+        { heading: "Domanda", content: "- sette.", section: 2 },
+      ];
+      expect(leadsOf(pieces)).toEqual([null, leadIn, leadIn, leadIn, null, null]);
+      expect(leadsOf([pieces[1]!, pieces[2]!])).toEqual([null, null]);
+      // Nor into another section, or onto a passage that does not start with an item.
+      expect(leadsOf([pieces[0]!, pieces[1]!, { ...pieces[2]!, section: 2 }])).toEqual([null, leadIn, null]);
+      expect(leadsOf([pieces[0]!, pieces[1]!, { heading: "Domanda", content: "Un paragrafo.\n\n- otto.", section: 1 }])).toEqual([null, leadIn, null]);
     });
   });
 });
@@ -1102,6 +1353,37 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect(said).toContain("The search of official websites failed");
     expect(said).not.toContain("No page");
     expect(searchesCounted("failed")).toBe(failed + 1);
+  });
+
+  it("gives both passages of a page that start alike (one long lead-in carried to two lists, in two sections of the same name)", async () => {
+    const url = "https://www.interno.gov.it/contributo-lavoratori";
+    const text = "Il quartiere ospita ogni settimana mostre fotografiche e concerti di musica da camera nella sala grande. ";
+    const pad = (n: number) => Array.from({ length: n }, (_, i) => `<h2>Notizie ${i}</h2><p>${text.repeat(9)}</p>`).join("");
+    const lead = `${"Per le persone che lavorano all'estero con un contratto a tempo determinato o indeterminato, oppure che hanno lavorato all'estero negli ultimi cinque anni, la domanda del contributo ".slice(0, 177)}deve essere presentata:`;
+    const section = (item: string) => `<h2>Domanda</h2><p>${text.repeat(8)}</p><p>${lead}</p><ul><li>${item} per il rinnovo del contributo per le famiglie;</li><li>con identità digitale.</li></ul>`;
+    const html = `<html><head><title>Contributo</title></head><body>${pad(2)}${section("dal portale")}${section("allo sportello")}${pad(2)}</body></html>`;
+    const searcher = new OfficialModel();
+    searcher.results = [{ url, title: "Contributo" }];
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+    models.register(searcher, ["standard"]);
+    const tenantId = (await sql<{ id: string }[]>`SELECT id FROM tenants LIMIT 1`)[0]!.id;
+    const sources: SourcePassage[] = [];
+    const search = officialSearch(
+      { sql, models, log: createLogger("silent"), read: fakeReader({ [url]: page(url, html) }).read },
+      {
+        tenantId, assistantId, conversationId: null, settings: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"] },
+        alias: "standard", modelAlias: "standard", sources, signal: new AbortController().signal, language: "it",
+      },
+    );
+    await search("rinnovo del contributo per le famiglie identità digitale");
+    const carried = sources.filter((s) => s.content.startsWith(`${lead}\n- `));
+    // Under one heading, with the same 200 characters first: only their whole text tells them apart.
+    expect(carried.map((s) => s.heading?.split(" › ").at(-1))).toEqual(["Domanda", "Domanda"]);
+    expect(lead).toHaveLength(200);
+    expect(carried.map((s) => s.content.slice(lead.length + 1, lead.length + 16)).sort()).toEqual(["- allo sportell", "- dal portale p"]);
+    // The same passages again are not given twice.
+    const again = await search("rinnovo del contributo per le famiglie identità digitale");
+    expect(again).toContain("No new passages");
   });
 
   it("counts a search that failed against the conversation's limit too", async () => {

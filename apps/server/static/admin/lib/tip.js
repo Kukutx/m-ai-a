@@ -23,7 +23,7 @@ const MOVED = 4;
 /** After a button took the focus, the page may scroll to show it: the name goes with it. */
 const SCROLLS = 500;
 
-const WITH_TIP = ".row-act,.icon-btn,[data-tip],:root[data-side=rail] .side :is(.nav-item,.who)";
+const WITH_TIP = ".row-act,.icon-btn,.help-open,.ib-bell,.ib-pick,.ib-x,.ib-bulk-x,.ib-tool[data-bare],[data-tip],:root[data-side=rail] .side :is(.nav-item,.who)";
 /** Its name for a screen reader, where that is not shown: an action's, an entry's of the side menu folded to its icons. */
 const NAME = ".row-act-name,.nav-item>span:not(.nav-count)";
 /** What a pointer presses. */
@@ -53,9 +53,10 @@ function textOf(el) {
     el.dataset.tip = el.title;
     el.removeAttribute("title");
   }
-  // (On the account card also that the person is away: folded, it has no room for the word.)
+  // (On the account card also that the person is away, and that a newer console is there: folded, it has no room for them.)
   const said = el.dataset.tip || el.querySelector(NAME)?.textContent || "";
-  return said + (el.querySelector(".who-away")?.textContent ?? "");
+  const newer = el.querySelector(".update-words>span");
+  return said + (el.querySelector(".who-away")?.textContent ?? "") + (newer ? `\n${newer.textContent}` : "");
 }
 
 /** What it opened is there, and says more. (The side menu's own button says what it does in both states.) */

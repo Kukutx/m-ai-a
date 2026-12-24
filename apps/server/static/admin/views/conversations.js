@@ -1,8 +1,9 @@
 import { allowed } from "../lib/auth.js";
-import { LANG, plural, tx } from "../lib/i18n.js";
+import { LANG, numberText, plural, tx } from "../lib/i18n.js";
 import { announce, api, ask, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDateTwoLines, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
+import { holderName, isMine, noteCard, notesOf, readsNotes } from "./inboxNotes.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
 import { besideTitle, filterAddress, filterField, filterPanel, onTyped } from "../lib/filters.js";
@@ -37,9 +38,15 @@ export const endedBadge = (c) => (c.handoffEnded === "resolved" ? "badge ok" : c
 const requestText = (c) =>
   endedText(c) ?? (c.mode === "human" ? (c.assignee?.name ? tx("Handled by {0}", c.assignee.name) : tx("Handled by someone on the team")) : tx("Handoff requested"));
 
-/** How long the visitor waited for the latest request that ended (1.0.47); null while waiting or when not known. */
-export const waitedText = (c) =>
-  typeof c.handoffWaitedSeconds === "number" ? tx("waited {0}", c.handoffWaitedSeconds < 60 ? tx("less than a minute") : fmtElapsed(c.handoffWaitedSeconds * 1000)) : null;
+/**
+ * How long the visitor waited for the latest request that ended (1.0.47); null while waiting or when not known. While
+ * somebody has it, after how long they took it: the visitor may be waiting again, and that is another wait (answerWait).
+ */
+export const waitedText = (c) => {
+  if (typeof c.handoffWaitedSeconds !== "number") return null;
+  const waited = c.handoffWaitedSeconds < 60 ? tx("less than a minute") : fmtElapsed(c.handoffWaitedSeconds * 1000);
+  return c.mode === "human" ? tx("taken over after {0}", waited) : tx("waited {0}", waited);
+};
 
 /**
  * Since when a request has waited: while the visitor waits with a limit, since they asked (1.0.47, also when they asked
@@ -54,8 +61,8 @@ export function waitState(c) {
     const ends = c.handoffExpiresAt ? tx("ends at {0} if nobody joins", new Date(c.handoffExpiresAt).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" })) : null;
     return [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(waitedSince(c)))), ends].filter(Boolean).join(" · ");
   }
-  // Taken over (1.0.55): who handles it, before how long the person waited.
-  const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", c.assignee.name) : tx("handled by someone on the team")) : null;
+  // Taken over (1.0.55): who handles it, then after how long.
+  const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", isMine(c) ? c.assignee.name : holderName(c)) : tx("handled by someone on the team")) : null;
   return [by, endedText(c), waitedText(c)].filter(Boolean).join(" · ");
 }
 /** The Inbox's view of an open request (waiting, or taken over and not ended); null for none or one that ended. */
@@ -164,6 +171,7 @@ export async function conversations(main) {
           "div",
           { class: "cv-title" },
           h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(x.c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
+          c.requestNumber ? [" ", h("span", { class: "cv-no small muted", text: numberText(c.requestNumber) })] : null,
           c.handoffRequestedAt ? [" ", h("span", { class: endedText(c) || c.mode !== "human" ? endedBadge(c) : "badge", text: requestText(c) })] : null,
         ),
         // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
@@ -382,6 +390,17 @@ export async function conversations(main) {
     filtersBox.querySelector(".cv-clear").classList.toggle("idle", !(f.query || period.value));
   });
   const canExport = allowed("conversations:export");
+  // «Export», as in Overview: a button at the end of the filters' row, on a phone an icon beside the title. Its menu names
+  // the formats and says which days.
+  const exportMenu = (look = {}) =>
+    menuButton(
+      tx("Export the last 30 days:").replace(/:$/, ""),
+      [
+        { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
+        { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
+      ],
+      { text: tx("Export"), head: tx("Export the last 30 days:"), ...look },
+    );
   // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
   await load();
   const toolbar = h(
@@ -393,20 +412,7 @@ export async function conversations(main) {
     canExport
       ? [
           h("span", { class: "cv-gap", style: "flex:1" }),
-          // One short group, so it stays on the filters' row: the formats named, the period said once.
-          h(
-            "span",
-            { class: "row cv-export", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
-            h("span", { id: "cv-export-label", class: "small muted", text: tx("Export the last 30 days:") }),
-            h("button", { class: "btn", type: "button", text: "CSV", onclick: exportBusy(exportCsv) }),
-            h("button", {
-              class: "btn",
-              type: "button",
-              title: tx("One JSON object per line, with every message: for developers and data requests."),
-              text: "NDJSON",
-              onclick: exportBusy(exportNdjson),
-            }),
-          ),
+          h("span", { class: "cv-export" }, exportMenu()),
         ]
       : null,
   );
@@ -416,17 +422,7 @@ export async function conversations(main) {
     if (!toolbar.classList.contains("none") || (!loaded.length && !f.query && !period.value)) return;
     toolbar.classList.remove("none");
     if (!canExport) return;
-    besideTitle(
-      main,
-      menuButton(
-        tx("Export the last 30 days:").replace(/:$/, ""),
-        [
-          { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
-          { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
-        ],
-        { text: tx("Export"), glyph: "download", head: tx("Export the last 30 days:") },
-      ),
-    );
+    besideTitle(main, exportMenu({ glyph: "download" }));
   };
   main.append(
     toolbar,
@@ -450,7 +446,7 @@ async function transcript(c) {
   modal(c.title ? maskedText(c.title) : tx("Conversation"), body, { wide: true });
   try {
     // On a channel (1.0.52), what became of each text sent: a reply withdrawn or not delivered does not read as sent.
-    const [page, traces, chan] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null, loadMarkdown()]);
+    const [page, traces, chan, beside] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null, readsNotes() ? notesOf(c.id) : null, loadMarkdown()]);
     const stopped = !!chan?.thread?.optedOutAt;
     const wait = waitState(c);
     const message = (m, i) => {
@@ -459,6 +455,8 @@ async function transcript(c) {
       const state = m.status !== "complete" ? m.status : m.role === "user" && t ? t.status : null;
       // A withdrawn reply was never sent: its text is muted.
       const texts = m.role !== "user" ? chan?.byMessage.get(m.id) : null;
+      // Together, so that they go to the next line together.
+      const acts = [traceButton(t), correctButton(page.items, i, c.assistantId, t, page.corrections)].filter(Boolean);
       return h(
         "div",
         { class: texts?.length && texts.every((o) => o.state === "cancelled") ? "msg withdrawn" : "msg" },
@@ -468,8 +466,7 @@ async function transcript(c) {
           m.role === "user" ? asker(c) : m.author ? m.author.name : tx("Assistant"),
           m.feedback ? [" ", h("span", { class: `badge ${m.feedback === "up" ? "ok" : "bad"}`, text: m.feedback === "up" ? tx("helpful") : tx("not helpful") })] : null,
           state ? [" ", h("span", { class: "badge warn", text: answerState(state, t) })] : null,
-          traceButton(t),
-          correctButton(page.items, i, c.assistantId, t, page.corrections),
+          acts.length ? h("span", { class: "msg-acts" }, acts) : null,
         ),
         messageBody(m, t),
         attachmentThumbs(c.id, m),
@@ -486,6 +483,16 @@ async function transcript(c) {
       while (lines.length && before(lines[0][0])) out.push(eventLine(lines.shift(), "msg-event", { stopped }));
       return out;
     };
+    // What colleagues wrote to each other beside it, by time among the messages.
+    const notes = [...(beside ?? [])];
+    const notesBefore = (m) => {
+      const out = [];
+      while (notes.length && (m === null || notes[0].createdAt < m.createdAt)) {
+        const card = noteCard(c.id, notes.shift(), () => card.remove());
+        out.push(card);
+      }
+      return out;
+    };
     // Who asked and an open request for a person come first, also in a conversation without messages (a person asked
     // for at once).
     body.replaceChildren(
@@ -497,13 +504,14 @@ async function transcript(c) {
         ? h(
             "p",
             { class: "small muted cv-request" },
-            h("span", { text: `${tx("Request for a person")}: ${wait}` }),
+            h("span", { text: `${c.requestNumber ? `${numberText(c.requestNumber)} · ` : ""}${tx("Request for a person")}: ${wait}` }),
             // An open request is handled in the Inbox: one step there, on this request.
             inboxTab(c) ? h("a", { href: `#/inbox?${new URLSearchParams({ tab: inboxTab(c), c: c.id })}`, text: tx("Open in the Inbox") }) : null,
           )
         : "",
-      ...(page.items.length ? page.items.flatMap((m, i) => [...linesBefore(m), message(m, i)]) : [h("p", { class: "muted", text: tx("This conversation has no messages.") })]),
+      ...(page.items.length ? page.items.flatMap((m, i) => [...linesBefore(m), ...notesBefore(m), message(m, i)]) : [h("p", { class: "muted", text: tx("This conversation has no messages.") })]),
       ...linesBefore(null),
+      ...notesBefore(null),
     );
   } catch (err) {
     body.replaceChildren(notice(errorText(err), true));
@@ -604,7 +612,7 @@ export async function runTraces(conversationId, questions = false) {
 }
 
 export function traceButton(t) {
-  return t ? h("button", { class: "btn small", style: "margin-left:8px", type: "button", text: tx("Details"), onclick: () => traceDialog(t) }) : null;
+  return t ? h("button", { class: "btn small", type: "button", text: tx("Details"), onclick: () => traceDialog(t) }) : null;
 }
 
 const ms = (n) => (n === null || n === undefined ? "—" : fmtDuration(n));
@@ -630,9 +638,10 @@ function traceDialog(t) {
   const section = (title, content) => h("div", { style: "margin-top:16px" }, h("h3", { style: "margin:0 0 6px", text: title }), content);
   modal(
     tx("Answer details"),
+    // An address or the run's code longer than a phone's line goes on to the next one.
     h(
       "div",
-      {},
+      { style: "overflow-wrap:break-word" },
       h(
         "div",
         { class: "grid" },

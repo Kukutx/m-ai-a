@@ -16,6 +16,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, Info } from "lucide-react";
 import { formats } from "../../format";
 import { api } from "../../session/api";
+import { useSupport } from "../../links";
 import { useQueryKey, useSession } from "../../session/session";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
@@ -41,6 +42,8 @@ export function Topics({ days }: { days: number }) {
   const key = useQueryKey();
   const queryClient = useQueryClient();
   const { can } = useSession();
+  // The provider's support access reads the analyses and starts none.
+  const support = useSupport();
   const title = React.useRef<HTMLDivElement>(null);
   const start = React.useRef<HTMLButtonElement>(null);
   const reports = useQuery({
@@ -68,7 +71,7 @@ export function Topics({ days }: { days: number }) {
           <CardTitle ref={title} role="heading" aria-level={2} tabIndex={-1}>
             {t("Topics")}
           </CardTitle>
-          {can("knowledge:write") ? (
+          {can("knowledge:write") && !support ? (
             <Button ref={start} type="button" wrap disabled={busy || reports.isPending} onClick={() => analyze.mutate()}>
               {busy ? <Spinner aria-hidden="true" /> : null}
               {busy ? t("Analyzing…") : t("Analyze the last {0} days", days)}
@@ -125,7 +128,7 @@ function Outline({ points, title }: { points: readonly string[]; title: string }
         ))}
       </ul>
       {points.length > FIRST_POINTS ? (
-        <Button type="button" variant="link" size="inline" className="self-start" aria-expanded={all} aria-controls={id} aria-label={actionName(words, title)} onClick={() => setAll((was) => !was)}>
+        <Button type="button" variant="link" size="line" className="self-start" aria-expanded={all} aria-controls={id} aria-label={actionName(words, title)} onClick={() => setAll((was) => !was)}>
           {words}
         </Button>
       ) : null}
@@ -170,8 +173,8 @@ function Report({ report: r, days }: { report: TopicReport; days: number }) {
         // the next row's.
         <div id={list.id} className="w-full [&_td]:align-top">
           <DataTable
+            titles
             label={t("Topics")}
-            fill
             rows={list.rows}
             rowKey={({ i }) => String(i)}
             columns={[

@@ -60,6 +60,9 @@ const buttonVariants = cva(
         // Underlined (a link among text is not told by its colour alone), with a little room so the focus ring
         // does not touch the letters, taken back by negative margins so the text stays in line.
         inline: "-mx-1 -my-0.5 h-auto rounded-sm px-1 py-0.5 underline underline-offset-4 has-[>svg]:px-1",
+        // m-ai-a: the same, alone on its line ("Show all", "Back to sign-in"): a finger reaches it over the whole
+        // --target-touch, round its middle.
+        line: "touch-icon -mx-1 -my-0.5 h-auto rounded-sm px-1 py-0.5 underline underline-offset-4 has-[>svg]:px-1",
       },
       // m-ai-a: a long label wraps onto more lines instead of running out of the button (large text, phones). The
       // icon and the text flow as one line of text (Button wraps them in a span), so the icon stays beside the first
@@ -72,9 +75,11 @@ const buttonVariants = cva(
       },
     },
     // m-ai-a: a wrapped button keeps its size's box, with a little room above and below several lines (one line is no taller
-    // for it); its icon sits in the label span, so has-[>svg] needs it named.
+    // for it, its edge counted, so it stands level with the button beside it); its icon sits in the label span, so
+    // has-[>svg] needs it named.
     compoundVariants: [
-      { wrap: true, size: "default", class: "min-h-8.5 has-[>[data-slot=button-label]>svg]:px-3" },
+      { wrap: true, size: "default", class: "min-h-8.5 py-1.75 has-[>[data-slot=button-label]>svg]:px-3" },
+      { wrap: true, size: "default", variant: ["outline", "field"], class: "py-[calc(--spacing(1.75)_-_var(--control-border))]" },
       { wrap: true, size: "xs", class: "min-h-6 py-0.5 has-[>[data-slot=button-label]>svg]:px-1.5" },
       { wrap: true, size: "sm", class: "min-h-7 py-1 has-[>[data-slot=button-label]>svg]:px-2.5" },
       { wrap: true, size: "lg", class: "min-h-10 py-2 has-[>[data-slot=button-label]>svg]:px-4" },

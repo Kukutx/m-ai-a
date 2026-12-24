@@ -602,6 +602,9 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await play(w, [msg("+391080", "When is the office open?")]);
     await waitFor(() => sentTo(w, "+391080").length === 1, 10_000, "answer");
     const t = (await threadOf(w, "+391080"))!;
+    // A reply as earlier versions recorded it.
+    await sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, method, route, target_type, target_id, status, changes)
+      SELECT 'aud_old_reply', tenant_id, 'user', 'conversations.reply', 'POST', '/v1/admin/conversations/:id/reply', 'conversations', id, 201, '{"content":"your tax code"}'::jsonb FROM conversations WHERE id = ${t.conversation_id}`;
     await play(w, [msg("+391080", "delete my data")]);
     await waitFor(() => sentTo(w, "+391080").length === 2, 10_000, "confirmation");
     await pickOption(w, "+391080", T.more.eraseYes);
@@ -611,6 +614,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(mine.data).toEqual({ subjectId: `channel:${t.id}`, by: "person", deletedConversations: 1, conversationIds: [t.conversation_id], deletedMemories: 0, deletedChannelThreads: 1 });
     expect(mine.body).not.toContain("391080");
     expect(mine.body).not.toContain("office");
+    expect(await sql`SELECT changes FROM audit_log WHERE id = 'aud_old_reply'`).toEqual([{ changes: { content: "[redacted]" } }]);
 
     // By an admin (the console's button): a channel person, then a visitor of the website with nothing left.
     await play(w, [msg("+391081", "When is the office open?")]);

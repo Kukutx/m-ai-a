@@ -21,6 +21,7 @@ import { accountRoutes } from "./routes/accounts.js";
 import { signInRoutes } from "./routes/signIn.js";
 import { secondFactorRoutes } from "./routes/secondFactor.js";
 import { inboxRoutes } from "./routes/inbox.js";
+import { noteRoutes } from "./routes/notes.js";
 import { mailReplyRoutes } from "./routes/mailReply.js";
 import { operatorAlertRoutes } from "./routes/operatorAlerts.js";
 import { operatorReminderRoutes } from "./routes/operatorReminders.js";
@@ -98,6 +99,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   operatorAlertRoutes(app, s);
   operatorReminderRoutes(app, s);
   inboxRoutes(app, s);
+  noteRoutes(app, s);
   mailReplyRoutes(app, s);
   channelRoutes(app, s);
   evalRoutes(app, s);

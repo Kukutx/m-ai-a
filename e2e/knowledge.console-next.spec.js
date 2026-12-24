@@ -72,6 +72,9 @@ async function expectScreenOk(page) {
 
 /** The row of a source in the table (computer) or in the list (phone), whichever shows. */
 const sourceRow = (page, name) => page.locator("tr, li").filter({ hasText: name }).filter({ visible: true }).first();
+/** What is said of a source at length (why its update failed, a list to accept): on a line of its own under its row in the
+ *  table, inside it on a phone. */
+const sourceWords = (page, name) => sourceRow(page, name).locator("xpath=self::li | self::tr/following-sibling::tr[1]");
 /** On a phone a tap on the row opens what it holds, its actions too. */
 async function openedRow(page, name) {
   const row = sourceRow(page, name);
@@ -211,10 +214,11 @@ test.describe("Knowledge, computer", () => {
       await openKnowledge(page);
       const row = sourceRow(page, "E2E unreachable");
       await expect(row.getByText("update failed")).toBeVisible();
-      await expect(row.getByText("The address does not exist: its name was not found. Check the address (Edit).")).toBeVisible();
-      await expect(row.getByText("Nothing has been read from this source yet: assistants have no content from it.")).toBeVisible();
+      const words = sourceWords(page, "E2E unreachable");
+      await expect(words.getByText("The address does not exist: its name was not found. Check the address (Edit).")).toBeVisible();
+      await expect(words.getByText("Nothing has been read from this source yet: assistants have no content from it.")).toBeVisible();
       // The server's own words stay folded away.
-      await expect(row.getByText("Technical details")).toBeVisible();
+      await expect(words.getByText("Technical details")).toBeVisible();
       await expectScreenOk(page);
 
       // Sync by keyboard: while it runs the button does nothing more, keeps the focus, and its name says why.
@@ -453,7 +457,7 @@ test.describe("Knowledge, computer", () => {
       await openKnowledge(page);
       const row = sourceRow(page, "E2E shorter list");
       await expect(row.getByText("list to accept")).toBeVisible();
-      await row.getByRole("button", { name: "Accept the shorter list" }).click();
+      await sourceWords(page, "E2E shorter list").getByRole("button", { name: "Accept the shorter list" }).click();
       const dialog = page.getByRole("dialog");
       // Cancel has the focus: Enter does not accept.
       await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();

@@ -66,6 +66,7 @@ import { callsForOthers } from "../../runs/outcome.js";
 import { createTopicReport, getTopicReport, listTopicReports, toTopicReport } from "../../insights/topics.js";
 import { databaseTimeZone, overview } from "../../insights/overview.js";
 import { nobodyAlerted, toldOfAlerts } from "../../inbox/alertsState.js";
+import { notesAbout } from "../../inbox/notes.js";
 import { capacity } from "../../insights/capacity.js";
 import { usageCsv, usageExport } from "../../insights/usageExport.js";
 import { countedRun, unansweredRun } from "../../insights/unanswered.js";
@@ -91,7 +92,7 @@ import {
 } from "../../webhooks/webhooks.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "../../insights/fewAtATime.js";
 import { newId } from "../../lib/ids.js";
-import { AUDIT_SEARCH_WINDOW, auditSubjectKey, listAudit, toAuditEvent } from "../../lib/audit.js";
+import { AUDIT_SEARCH_WINDOW, auditSubjectKey, eraseWords, listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
 import { forgetSector, toSector } from "../../lib/sector.js";
 import { actorName, issueDetail, param, REVISION_CHECK, route } from "../define.js";
@@ -653,6 +654,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ANY(${ids}) OR root_subject_id = ANY(${ids}))`;
         if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
         const [conversations, memories, threads] = erased;
+        await eraseWords(tx, tid(c), conversations.map((r) => r.id as string));
         await emitSubjectErased(tx, tid(c), {
           subjectId,
           conversationIds: conversations.map((r) => r.id as string),
@@ -677,7 +679,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "1.0.49: `handoffContact`, what the visitor left with the leave-a-contact form (e-mail, phone, message, when); null when none. " +
         "1.0.52: `format=csv` gives a spreadsheet file instead, one row per message with its conversation (UTF-8 with a byte order mark; " +
         "`separator=semicolon` for spreadsheets that expect `;`); text cells that start like a formula get a leading apostrophe. " +
-        "1.0.59: read as the client takes it, so a conversation deleted meanwhile is left out; the file is named after the day in the organization's time zone.",
+        "1.0.59: `requestNumber`, the number colleagues know the request by (null: no request), in CSV the last column `request_number`. Notes among colleagues " +
+        "are not exported: with `subjectId`, the `Internal-Notes` header says how many there are about that visitor, for whoever answers the request to assess " +
+        "whether they too belong in it. " +
+        "Read as the client takes it, so a conversation deleted meanwhile is left out; the file is named after the day in the organization's time zone.",
       auth: "admin", query: ExportQuery,
       response: { status: 200, description: "application/x-ndjson", contentType: "application/x-ndjson", also: [{ contentType: "text/csv" }] },
     },
@@ -687,6 +692,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const scope = c.get("actor").widgetScope ?? null;
       const since = new Date(Date.now() - query.days * 86400_000);
       const csv = query.format === "csv";
+      const notes = query.subjectId ? await notesAbout(sql, tenantId, ofSubject(sql, tenantId, query.subjectId), scope) : null;
       /** One read of the export, without the pool's statement limit. Between two, while the client reads, no connection is held. */
       const read = <T>(fn: (tx: TransactionSql<{}>) => Promise<T>) =>
         sql.begin(async (tx) => {
@@ -709,8 +715,9 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           const some = ids.slice(at, at + EXPORT_BATCH);
           // One deleted meanwhile is left out.
           const { batch, msgs } = await read(async (tx) => ({
-            batch: await tx<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
-              SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
+            batch: await tx<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date; request_number: number | null }[]>`
+              SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at,
+                (SELECT n.number FROM request_numbers n WHERE n.conversation_id = conversations.id) AS request_number
               FROM conversations WHERE tenant_id = ${tenantId} AND id = ANY(${some}) ORDER BY array_position(${some}::text[], id)`,
             msgs: await tx<{ conversation_id: string; id: string; role: string; content: string; citations: unknown; feedback: string | null; feedback_comment: string | null; tool_calls: { name: string; isError: boolean; declined?: true; outcome?: string }[]; status: string; author_name: string | null; handoff_proposed: boolean; created_at: Date }[]>`
               SELECT conversation_id, id, role, content, citations, feedback, feedback_comment, tool_calls, status, author_name, ${proposalMark(tx)}, created_at
@@ -732,7 +739,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
             const line = {
               id: b.id, widgetId: b.widget_id, assistantId: b.assistant_id, subjectId: b.subject_id, subjectKind: b.subject_kind, title: b.title,
               // What the visitor left with the leave-a-contact form (1.0.49), as the Inbox shows it; null: none.
-              handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
+              requestNumber: b.request_number, handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
               createdAt: iso(b.created_at), updatedAt: iso(b.updated_at), messages: byConv.get(b.id) ?? [],
             };
             if (!csv) yield `${JSON.stringify(line)}\n`;
@@ -751,6 +758,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           "content-type": csv ? "text/csv; charset=utf-8; header=present" : "application/x-ndjson; charset=utf-8",
           "content-disposition": `attachment; filename="conversations-${day}.${csv ? "csv" : "ndjson"}"`,
           "cache-control": "no-store",
+          ...(notes === null ? {} : { "internal-notes": String(notes) }),
         },
       });
     });

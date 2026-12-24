@@ -816,6 +816,8 @@ test("an Inbox view is said saved only once stored: the 31st, or one the browser
     });
     await saveAs("First view e2e");
     await expect(toast(page)).toHaveText("View saved.");
+    // The page is drawn again with the view in it, its form closed.
+    await expect(shown(page).getByRole("link", { name: "First view e2e" })).toBeVisible();
     // 30 views kept, the most a person keeps: a 31st is refused, said, and its name stays to save once one is removed.
     await page.evaluate(() => {
       const key = Object.keys(localStorage).find((k) => k.startsWith("m-ai-a-admin-inbox-views:"));

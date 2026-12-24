@@ -7,9 +7,10 @@
  */
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
-import { askedAt, secondsBetween, toConversation, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../db/store.js";
+import { askedAt, requestNumberOf, secondsBetween, toConversation, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../db/store.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { RunEventBus } from "./events.js";
+import type { MovedAway } from "./handoff.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -50,13 +51,14 @@ export async function endWait(tx: Tx, conversationId: string): Promise<void> {
 
 /**
  * The `handoff.expired` and `handoff.cancelled` webhooks' data: the request (its time in the inbox, as in
- * handoff.requested), its reason, and how long the visitor waited, from when they asked (askedAt).
+ * handoff.requested), its number, its reason, and how long the visitor waited, from when they asked (askedAt).
  */
-export function endedPayload(r: ConversationRow) {
+export async function endedPayload(tx: Tx, r: ConversationRow) {
   const requested = r.handoff_at!;
   const ended = r.handoff_resolved_at!;
   return {
     conversation: { id: r.id, widgetId: r.widget_id, assistantId: r.assistant_id, title: r.title },
+    requestNumber: await requestNumberOf(tx, r.id),
     reason: r.handoff_reason ?? null,
     requestedAt: requested.toISOString(),
     endedAt: ended.toISOString(),
@@ -69,6 +71,21 @@ async function announce(bus: ConversationEvents, log: Logger, row: ConversationR
   await bus
     .appendConversation(row.id, "conversation.updated", { conversation: toConversation(row) })
     .catch((err: unknown) => log.warn({ err, conversationId: row.id }, "conversation event not stored"));
+}
+
+/**
+ * Tells the visitor and every open tab that a request went to another queue, once the write that gave `row` has committed.
+ * `moved`: what movedAway read, which takes a moment. Only while the request is still as that write left it, with its row
+ * held, so that whatever changes it next is told after this. Changed meanwhile, it was told already, or is about to be. The
+ * move's own moment counts too: another one after it may leave who handles the request as it was.
+ */
+export async function tellMove(deps: { sql: Sql; bus: ConversationEvents }, row: ConversationRow, moved: MovedAway | null): Promise<void> {
+  const { sql, bus } = deps;
+  const [now] = await sql<ConversationRow[]>`SELECT * FROM conversations WHERE tenant_id = ${row.tenant_id} AND id = ${row.id}`;
+  const conversation = toConversation({ ...row, ...now });
+  if (moved && conversation.handoffTransfer) Object.assign(conversation.handoffTransfer, moved);
+  const still = sql`assignment_rev = ${row.assignment_rev!} AND date_trunc('milliseconds', handoff_transferred_at) IS NOT DISTINCT FROM ${row.handoff_transferred_at ?? null}`;
+  await bus.appendConversation(row.id, "conversation.updated", { conversation }, still);
 }
 
 /**
@@ -96,7 +113,7 @@ export async function expireWaits(deps: { sql: Sql; bus: ConversationEvents; log
       RETURNING c.*`;
     await tx`DELETE FROM handoff_waits WHERE conversation_id = ANY(${ids}) AND expires_at <= now()`;
     // Queued with the change: one webhook per ended wait, never one for a change that did not commit.
-    for (const r of rows) await emitWebhook(tx, r.tenant_id, "handoff.expired", endedPayload(r));
+    for (const r of rows) await emitWebhook(tx, r.tenant_id, "handoff.expired", await endedPayload(tx, r));
     return rows;
   });
   for (const r of ended) await announce(deps.bus, deps.log, r);
@@ -121,7 +138,7 @@ export async function cancelRequest(deps: { sql: Sql; bus: ConversationEvents; l
       return { row: now ?? conv, cancelled: false };
     }
     await endWait(tx, row.id);
-    await emitWebhook(tx, row.tenant_id, "handoff.cancelled", endedPayload(row));
+    await emitWebhook(tx, row.tenant_id, "handoff.cancelled", await endedPayload(tx, row));
     return { row: { ...row, handoff_expires_at: null }, cancelled: true };
   });
   if (cancelled) await announce(deps.bus, deps.log, row);

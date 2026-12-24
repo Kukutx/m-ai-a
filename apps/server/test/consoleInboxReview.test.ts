@@ -39,9 +39,9 @@ class El {
 
 type Widget = { id: string; name: string };
 let channelOrder: (widgets: Widget[], waitingBy?: Record<string, number>, before?: string[] | null) => string[];
-let channelRail: (widgets: Widget[], waitingBy?: Record<string, number>, current?: string, shown?: number, order?: string[]) => { shown: Widget[]; hidden: Widget[] };
+let channelRail: (widgets: Widget[], waitingBy?: Record<string, number>, current?: string, few?: number, order?: string[], kept?: Set<string>) => { shown: Widget[]; hidden: Widget[] };
 let repeats: (reason: string | null, title: string | null) => boolean;
-let changedText: (latest: { channel?: { provider: string } | null }, ended: string | false | null) => string;
+let changedText: (latest: Record<string, unknown>, ended: string | false | null, before?: Record<string, unknown>) => string;
 
 beforeAll(async () => {
   const g = globalThis as Record<string, unknown>;
@@ -92,21 +92,33 @@ describe("console: the Inbox's channels during a session", () => {
     expect(channelOrder(added, { wgt_00: 5 }, first)).toEqual([...first, "wgt_00"]);
   });
 
-  it("never puts a channel with requests waiting behind «More channels»: only idle ones go there", () => {
+  it("never leaves out a channel with requests waiting: only idle ones are not in sight", () => {
     const all = channels(12);
     const order = channelOrder(all, {});
     // Set while nothing waited; now the eleventh has three waiting.
-    const rail = channelRail(all, { wgt_11: 3 }, "", 8, order);
-    expect(names(rail.shown)).toEqual([...names(all.slice(0, 8)), "Channel 11"]);
-    expect(names(rail.hidden)).toEqual(["Channel 09", "Channel 10", "Channel 12"]);
-    expect(rail.hidden.every((w) => w.id !== "wgt_11")).toBe(true);
-    // Ten waiting of twelve: ten in sight, two idle behind.
+    expect(names(channelRail(all, { wgt_11: 3 }, "", 8, order).shown)).toEqual(["Channel 11"]);
+    // Ten waiting of twelve: ten in sight, two idle not.
     const busy = Object.fromEntries(all.slice(0, 10).map((w) => [w.id, 1]));
     const many = channelRail(all, busy, "", 8, channelOrder(all, busy));
     expect(many.shown).toHaveLength(10);
     expect(names(many.hidden)).toEqual(["Channel 11", "Channel 12"]);
     // A channel deleted meanwhile drops out; the others keep their places.
-    expect(names(channelRail(all.slice(1), {}, "", 8, order).shown)[0]).toBe("Channel 02");
+    expect(names(channelRail(all.slice(1), busy, "", 8, order).shown)[0]).toBe("Channel 02");
+  });
+
+  it("keeps those that had requests waiting in their places, and adds the others after them", () => {
+    const all = channels(12);
+    const order = channelOrder(all, {});
+    const kept = new Set(["wgt_07", "wgt_04"]);
+    // The last request of the seventh was just taken: it stays, first as it was.
+    expect(names(channelRail(all, { wgt_04: 1 }, "", 8, order, kept).shown)).toEqual(["Channel 07", "Channel 04"]);
+    // One that starts waiting, and one chosen, go after them although their names come first.
+    expect(names(channelRail(all, { wgt_04: 1, wgt_02: 1 }, "wgt_01", 8, order, kept).shown)).toEqual(["Channel 07", "Channel 04", "Channel 01", "Channel 02"]);
+    // One deleted meanwhile drops out.
+    expect(names(channelRail(all.filter((w) => w.id !== "wgt_07"), {}, "", 8, order, kept).shown)).toEqual(["Channel 04"]);
+    // With few channels all are in sight, in the session's order.
+    const few = channels(3);
+    expect(names(channelRail(few, { wgt_03: 1 }, "", 8, channelOrder(few, {}), new Set(["wgt_03"])).shown)).toEqual(["Channel 01", "Channel 02", "Channel 03"]);
   });
 });
 
@@ -126,5 +138,19 @@ describe("console: the Inbox's words", () => {
     expect(changedText({ channel: null }, "Nobody joined in time")).toBe("The request ended meanwhile with nobody joining. A reply still reaches the person while their chat is open.");
     expect(changedText({ channel: { provider: "whatsapp" } }, "Nobody joined in time")).toBe("The request ended meanwhile with nobody joining. You can still reply on WhatsApp.");
     expect(changedText({ channel: { provider: "telegram" } }, "Nobody joined in time")).toBe("The request ended meanwhile with nobody joining. You can still reply on Telegram.");
+  });
+
+  it("names the colleague who changed the open conversation, and what became of it", () => {
+    const waiting = { mode: "assistant", waitingSince: "2026-01-01T10:00:00.000Z" };
+    const theirs = { mode: "human", assignee: { id: "adm_2", name: "Marco" } };
+    expect(changedText(theirs, false, waiting)).toBe("Marco took the request over meanwhile.");
+    // Two people go by the same name: the server sends the whole one.
+    expect(changedText({ ...theirs, assignee: { id: "adm_2", name: "Marco", fullName: "Marco Neri" } }, false, waiting)).toBe("Marco N. took the request over meanwhile.");
+    expect(changedText(theirs, false, { mode: "human", assignee: { id: "adm_3", name: "Giulia" } })).toBe("The request is now in the charge of Marco.");
+    expect(changedText(waiting, false, theirs)).toBe("The request is waiting again: nobody is in charge of it.");
+    // Resolved by somebody on the team did not end with nobody joining.
+    const resolved = { mode: "assistant", channel: null, handoffEnded: "resolved", handoffResolvedBy: "Marco" };
+    expect(changedText(resolved, "Resolved by Marco: today", theirs)).toBe("Marco resolved the request meanwhile.");
+    expect(changedText({ ...resolved, handoffResolvedBy: null }, "Resolved request", theirs)).toBe("The request was resolved meanwhile.");
   });
 });

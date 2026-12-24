@@ -10,6 +10,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant } from "../src/db/store.js";
 import { enqueueJob, JobWorker, NotThisServer, STOPPED_ERROR, type JobRow } from "../src/knowledge/jobs.js";
 import { createLogger } from "../src/lib/log.js";
+import { purgeExpired } from "../src/lib/retention.js";
 import { putJobBack } from "./fixtures/finishedJob.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -137,6 +138,43 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
     const warned: [string, Record<string, unknown>][] = [];
     return { warned, watched: Object.assign(Object.create(log) as Logger, { warn: (o: Record<string, unknown>, msg?: string) => void warned.push([String(msg), o]), info: () => {} }) };
   };
+
+  it("a webhook delivery that ended keeps no body: received, given up, left behind by its worker, or ended by an earlier version", async () => {
+    const delivery = { webhookId: "whk_x", eventId: "evt_x", event: "message.received", body: '{"data":{"content":"ZAFFERANO"}}' };
+    const { body: _, ...rest } = delivery;
+    const payload = async (id: string) => (await sql<{ payload: unknown }[]>`SELECT payload FROM jobs WHERE id = ${id}`)[0]!.payload;
+    let fails = false;
+    const w = new JobWorker(sql, log, { deliver_webhook: async () => void (fails && (await Promise.reject(new Error("HTTP 500")))), ingest_source: async () => {} });
+    const received = await enqueueJob(sql, tenantId, "deliver_webhook", delivery);
+    await w.tick(["deliver_webhook"]);
+    expect([await state(received), await payload(received)]).toEqual([{ status: "succeeded", attempts: 1 }, rest]);
+
+    // One to be tried again keeps it: every attempt sends the same bytes.
+    fails = true;
+    const refused = await enqueueJob(sql, tenantId, "deliver_webhook", delivery);
+    await w.tick(["deliver_webhook"]);
+    expect([await state(refused), await payload(refused)]).toEqual([{ status: "queued", attempts: 1 }, delivery]);
+    await sql`UPDATE jobs SET attempts = 8, run_after = now() WHERE id = ${refused}`;
+    await w.tick(["deliver_webhook"]);
+    expect([await state(refused), await payload(refused)]).toEqual([{ status: "failed", attempts: 9 }, rest]);
+
+    const [again, last] = [await enqueueJob(sql, tenantId, "deliver_webhook", delivery), await enqueueJob(sql, tenantId, "deliver_webhook", delivery)];
+    await sql`UPDATE jobs SET status = 'running', attempts = CASE WHEN id = ${last} THEN 9 ELSE 1 END, locked_at = now() - interval '16 minutes', run_after = now() + interval '1 hour' WHERE id IN (${again}, ${last})`;
+    await w.tick(["ingest_source"]);
+    expect([await state(again), await payload(again)]).toEqual([{ status: "queued", attempts: 1 }, delivery]);
+    expect([await state(last), await payload(last)]).toEqual([{ status: "failed", attempts: 9 }, rest]);
+
+    // Another job's payload stays as it is; the clean-up takes the bodies left by earlier versions, not a waiting one's.
+    const other = await enqueueJob(sql, tenantId, "ingest_source", { sourceId: "src_x", body: "kept" });
+    await w.tick(["ingest_source"]);
+    const old = await enqueueJob(sql, tenantId, "deliver_webhook", delivery);
+    await sql`UPDATE jobs SET status = 'succeeded', updated_at = now() - interval '29 days' WHERE id = ${old}`;
+    const [{ at }] = await sql<{ at: Date }[]>`SELECT updated_at AS at FROM jobs WHERE id = ${old}` as [{ at: Date }];
+    await purgeExpired(sql, 0);
+    expect([await payload(old), await payload(again), await payload(other)]).toEqual([rest, delivery, { sourceId: "src_x", body: "kept" }]);
+    // Its 30 days still run from when it ended.
+    expect((await sql<{ at: Date }[]>`SELECT updated_at AS at FROM jobs WHERE id = ${old}`)[0]!.at).toEqual(at);
+  });
 
   it.each([100, 1000, 5000])("saves how a job ended once the database is back after %i ms: a failed one has its next attempt 30 s after it failed, one that ended is not run again", { timeout: 60_000 }, async (ms) => {
     const d = await door();
