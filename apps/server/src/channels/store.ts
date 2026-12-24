@@ -20,6 +20,8 @@ import { hostAllowed, providerHosts, providerPolicyOf, type ProviderPolicy } fro
 export { hostAllowed, providerHosts, providerPolicyOf, type ProviderPolicy } from "./hosts.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
+/** One connection taken out of the pool, outside a transaction. */
+type Conn = import("postgres").ReservedSql<{}>;
 
 export interface ConnectionRow {
   widget_id: string;
@@ -56,7 +58,7 @@ export const connectionDeps = (s: { secretsKey: Buffer; cfg: Config; log?: Logge
   ...(s.log ? { log: s.log } : {}),
 });
 
-export async function getConnection(sql: Tx, tenantId: string, widgetId: string): Promise<ConnectionRow | null> {
+export async function getConnection(sql: Tx | Conn, tenantId: string, widgetId: string): Promise<ConnectionRow | null> {
   const [row] = await sql<ConnectionRow[]>`SELECT * FROM channel_connections WHERE tenant_id = ${tenantId} AND widget_id = ${widgetId}`;
   return row ?? null;
 }
@@ -349,7 +351,7 @@ export async function unregisterAll(list: { adapter: ChannelAdapter; conn: Conne
 }
 
 /** Read-only settings an adapter learned at the provider (a bot's user name), saved with the connection. */
-export async function saveLearned(sql: Tx, widgetId: string, learned: Record<string, string | number | boolean | null>): Promise<void> {
+export async function saveLearned(sql: Tx | Conn, widgetId: string, learned: Record<string, string | number | boolean | null>): Promise<void> {
   await sql`UPDATE channel_connections SET settings = settings || ${sql.json(learned as never)}, updated_at = now() WHERE widget_id = ${widgetId}`;
 }
 
@@ -377,7 +379,7 @@ const errorAbout = (e: string | null) => (e === null ? null : e.startsWith(REGIS
  * What a provider's call, a check, a test or a send found. An error replaces the last one; a success (`error: null`)
  * clears it, except a register's: that one stays until a register works.
  */
-export async function noteConnection(sql: Tx, widgetId: string, what: { in?: true; out?: true; error?: string | null }): Promise<void> {
+export async function noteConnection(sql: Tx | Conn, widgetId: string, what: { in?: true; out?: true; error?: string | null }): Promise<void> {
   const keepRegister = sql`starts_with(coalesce(last_error, ''), ${REGISTER_ERROR})`;
   await sql`
     UPDATE channel_connections SET
@@ -409,7 +411,7 @@ export const isRegistered = (adapter: ChannelAdapter, row: Pick<ConnectionRow, "
  * Returns the connection as saved now, after a success: one that moved on meanwhile (a later save) is not what the
  * provider holds.
  */
-export async function noteRegister(sql: Tx, widgetId: string, provider: string, r: { ok: boolean; code: string | null; detail: string | null }, fp: string): Promise<ConnectionRow | null> {
+export async function noteRegister(sql: Tx | Conn, widgetId: string, provider: string, r: { ok: boolean; code: string | null; detail: string | null }, fp: string): Promise<ConnectionRow | null> {
   if (!r.ok) {
     await sql`UPDATE channel_connections SET registered = NULL WHERE widget_id = ${widgetId} AND provider = ${provider}`;
     await noteConnection(sql, widgetId, { error: `${REGISTER_ERROR}${r.code ?? "refused"}: ${r.detail ?? ""}`.slice(0, 300) });
@@ -424,14 +426,19 @@ export async function noteRegister(sql: Tx, widgetId: string, provider: string, 
 
 /**
  * One register of a channel at a time, in every process (1.0.55): a lock of the channel's own, held while the provider
- * is called, in a transaction that holds nothing else (its writes go through `sql`, so they are seen at once). A process
- * that stops in the middle lets the lock go with its connection.
+ * is called. `fn` reads and writes on the connection that holds it, and on no other; there is no transaction, so its
+ * writes are seen at once. A process that stops in the middle lets the lock go with its connection.
  */
-async function oneRegisterAtATime<T>(sql: Sql, widgetId: string, fn: () => Promise<T>): Promise<T> {
-  return sql.begin(async (tx) => {
-    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`channel-register:${widgetId}`}, 0))`;
-    return fn();
-  }) as Promise<T>;
+async function oneRegisterAtATime<T>(sql: Sql, widgetId: string, fn: (conn: Conn) => Promise<T>): Promise<T> {
+  const conn = await sql.reserve();
+  try {
+    await conn`SELECT pg_advisory_lock(hashtextextended(${`channel-register:${widgetId}`}, 0))`;
+    return await fn(conn);
+  } finally {
+    // Also when the lock's own statement failed: the time limit may stop it just as the lock is given, and a session keeps it.
+    await conn`SELECT pg_advisory_unlock_all()`.catch(() => {});
+    conn.release();
+  }
 }
 
 /**
@@ -443,7 +450,7 @@ async function oneRegisterAtATime<T>(sql: Sql, widgetId: string, fn: () => Promi
  * cannot be seen); BotFather's /revoke makes the older token useless anyway.
  */
 export async function registerConnection(sql: Sql, deps: ConnectionDeps, widget: Pick<WidgetRow, "id" | "tenant_id">, adapter: ChannelAdapter, signal: AbortSignal): Promise<ActionResult> {
-  return oneRegisterAtATime(sql, widget.id, async () => (await registerSaved(sql, deps, widget, adapter, signal, false)) ?? { ok: false, code: "not_connected", detail: null });
+  return oneRegisterAtATime(sql, widget.id, async (conn) => (await registerSaved(conn, deps, widget, adapter, signal, false)) ?? { ok: false, code: "not_connected", detail: null });
 }
 
 /**
@@ -455,11 +462,11 @@ export async function registerIfStale(sql: Sql, deps: ConnectionDeps, widget: Pi
   const row = await getConnection(sql, widget.tenant_id, widget.id);
   const adapter = row ? adapterOf(row.provider) : null;
   if (!row || !adapter?.register) return null;
-  return oneRegisterAtATime(sql, widget.id, () => registerSaved(sql, deps, widget, adapter, signal, true));
+  return oneRegisterAtATime(sql, widget.id, (conn) => registerSaved(conn, deps, widget, adapter, signal, true));
 }
 
 /** Under the channel's register lock: the saved connection now, registered (only when stale, with `onlyStale`). */
-async function registerSaved(sql: Sql, deps: ConnectionDeps, widget: Pick<WidgetRow, "id" | "tenant_id">, adapter: ChannelAdapter, signal: AbortSignal, onlyStale: boolean): Promise<ActionResult | null> {
+async function registerSaved(sql: Conn, deps: ConnectionDeps, widget: Pick<WidgetRow, "id" | "tenant_id">, adapter: ChannelAdapter, signal: AbortSignal, onlyStale: boolean): Promise<ActionResult | null> {
   const row = await getConnection(sql, widget.tenant_id, widget.id);
   // Deleted, or moved to another provider meanwhile: nothing of this adapter to set.
   if (!row || row.provider !== adapter.id) return onlyStale ? null : { ok: false, code: "not_connected", detail: "the channel's connection changed meanwhile" };
