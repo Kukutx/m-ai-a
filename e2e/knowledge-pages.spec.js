@@ -597,6 +597,7 @@ test("a file uploaded again after it was left out says that the answers do not u
       await expect(dialog).toContainText("Reading");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
+      await expect(page.locator("section.page.pending")).toHaveCount(0);
       await page.locator("section.page").evaluate((el) => (el.dataset.before = ""));
       answer();
       await expect(page.locator(".toast-text:visible")).toHaveText(`Upload to “${source.name}”: 2 of 2 files read. The answers do not use 1 of them.`);
@@ -877,6 +878,8 @@ for (const [what, start, question, cites] of [
         // The first button leads to the page the answer cites.
         await details.getByRole("button", { name: /^Read the text/ }).first().click();
         await expect(page.getByRole("heading", { name: citations[0].title, level: 3 })).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(details).toBeVisible();
         // On a phone with a larger text too, the addresses stay in the window, and the window's head in sight.
         const [size, textSize] = [page.viewportSize(), await textSizes(page)];
         await page.setViewportSize({ width: 360, height: 780 });
