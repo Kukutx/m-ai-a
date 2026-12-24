@@ -498,8 +498,8 @@ function withOfficialSite(title: string, official: string | undefined): string {
 }
 
 /**
- * A passage's address as a source shows it: in a PDF, at the passage's page (1.0.59), where Chrome, Edge and Firefox open
- * the file; others open it at its start. An address with a fragment of its own keeps it.
+ * A passage's address as a source shows it: in a PDF, at the passage's page (1.0.59), where Chrome, Edge and Firefox on a
+ * computer open the file; others, and most phones, open it at its start. An address with a fragment of its own keeps it.
  */
 export function sourceUrl(s: Pick<SourcePassage, "url" | "heading">): string | null {
   const page = s.url && !s.url.includes("#") ? pdfPageOf(s.heading) : null;
