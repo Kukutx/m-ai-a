@@ -58,3 +58,13 @@ export const VIEWS = {
   // Not in the menu: opened from the Inbox, where quick replies are used.
   replies: { title: tx("Quick replies"), render: replies, perm: "conversations:read" },
 };
+
+/** What the guide calls by a name that is another here, by what the organization has or chose: a pattern of its text, and what the menu and the button say now (lib/help.js). */
+export const namesNow = () => {
+  const [offices, groups, now] = [teamWords("offices"), teamWords("groups"), teamWords()];
+  return [
+    [new RegExp(`(?<=\\*\\*)${tx("Operator hours")}(?=\\*\\*| →)`, "g"), VIEWS.hours.title],
+    [new RegExp(`\\*\\*${offices.title}\\*\\* \\([^*()]+ \\*\\*${groups.title}\\*\\*\\)`, "g"), `**${now.title}**`],
+    [new RegExp(`(?<=\\*\\*)${offices.add}(?=\\*\\*)`, "g"), now.add],
+  ];
+};

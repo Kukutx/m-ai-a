@@ -173,7 +173,7 @@ test("Help answers from the guide beside the page, which stays usable, as in the
   await question.fill("Come aggiungo un sito web alla base di conoscenza?");
   await question.press("Enter");
   // No model of the organisation's own: the guide's steps, whole, laid out by the renderer, with the rest closed.
-  await expect(panel.getByRole("status")).toHaveText("Risposta pronta");
+  await expect(panel.getByRole("status")).toHaveText("Aggiungere un sito alle fonti: risposta pronta");
   const answer = panel.locator("[data-turn]").last();
   await expect(answer.getByRole("heading", { level: 4 })).toHaveText("Aggiungere un sito alle fonti");
   await expect(answer.locator("ol > li").filter({ visible: true })).toHaveCount(4);
@@ -205,7 +205,7 @@ test("Help answers from the guide beside the page, which stays usable, as in the
   // At the top, whatever is open above it.
   const log = panel.getByRole("log");
   await expect.poll(async () => Math.round((await answer.boundingBox()).y - (await log.locator("..").boundingBox()).y)).toBeLessThanOrEqual(24);
-  await expect(answer).toContainText("Non l'ho trovato nella guida.");
+  await expect(answer).toContainText("Qui trovi solo come si usa la console: su questo non c'è nulla.");
   await expect(answer.getByRole("button")).toHaveCount(3);
   // All the topics are one click away from there; one chosen gives its steps, under its name said once.
   await answer.locator("summary").filter({ hasText: "Tutti gli argomenti" }).click();
@@ -220,9 +220,13 @@ test("Help answers from the guide beside the page, which stays usable, as in the
   await panel.locator("summary").filter({ hasText: "Tutti gli argomenti" }).click();
   await panel.getByRole("button", { name: "Cambiare la tua password", exact: true }).press("Enter");
   await expect(answer.getByRole("heading", { level: 3 })).toBeFocused();
-  await panel.getByRole("button", { name: "Nuova domanda" }).click();
+  // One press back to it, where it is in the list.
+  await answer.getByRole("button", { name: "Torna agli argomenti" }).click();
+  await expect(answer).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Cambiare la tua password", exact: true })).toBeFocused();
+  await expect(panel.getByRole("button", { name: "Cambiare la tua password", exact: true })).toBeInViewport({ ratio: 1 });
   // Escape closes it and gives the focus back to the entry.
-  await question.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
   await expect(open).toBeFocused();
 });
@@ -311,9 +315,22 @@ test("Help covers the page up to 640 px, and is beside it in a wider window", as
   const reached = () => page.evaluate(() => [!document.querySelector("main").closest("[inert]"), !document.querySelector("#help-panel").closest("[inert]")]);
   expect((await panel.boundingBox()).width).toBe(639);
   await expect.poll(reached).toEqual([false, true]);
-  await page.setViewportSize({ width: 640, height: 800 });
-  await expect.poll(reached).toEqual([true, true]);
-  expect((await panel.boundingBox()).width).toBeLessThan(640);
+  // Up to the side menu the page stands in the room left, nothing of it under the panel.
+  for (const width of [640, 768, 1023]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(reached).toEqual([true, true]);
+    for (const to of ["overview", "knowledge", "widgets"]) {
+      await page.evaluate((path) => (history.pushState(null, "", path), dispatchEvent(new PopStateEvent("popstate"))), `/console/${to}`);
+      await expect(page).toHaveURL(new RegExp(`/console/${to}`));
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const from = (await panel.boundingBox()).x;
+      expect(from, `${to}, ${width}`).toBe(width - 340);
+      const seen = await page.locator("main").evaluate((el) => [el.getBoundingClientRect().right, document.documentElement.scrollWidth - innerWidth, Math.max(...[...el.querySelectorAll("a, button, input, select")].filter((x) => x.checkVisibility()).map((x) => x.getBoundingClientRect().right))]);
+      expect(seen[0], `${to}, ${width}`).toBeLessThanOrEqual(from);
+      expect(seen[1], `${to}, ${width}`).toBeLessThanOrEqual(0);
+      expect(seen[2], `${to}, ${width}`).toBeLessThanOrEqual(from + 1);
+    }
+  }
 });
 
 test.describe("on a phone", () => {

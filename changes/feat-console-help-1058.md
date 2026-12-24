@@ -2,10 +2,10 @@
 
 - **Help in both consoles is a conversation beside the page.** Three questions to start from, for the page open and what
   the person's role does there; then as many as they like, each going on from the ones before. It stays open while the
-  person moves through the console, and opens over the page on a phone. The conversation lives only in the open tab and
-  is gone at sign-out; it is stored nowhere.
+  person moves through the console: in every window from 601 px wide the page stands in the room left beside it, on a
+  phone it covers the page. The conversation lives only in the open tab and is gone at sign-out; it is stored nowhere.
 - **All the topics are one click away**: the titles of what the person's role can do, grouped as in the guide, before
-  anything is asked and whenever an answer is not sure.
+  anything is asked and whenever an answer is not sure. From a topic, one press goes back to where it is in the list.
 - **Help gives the steps first.** The guide has a new chapter, **How to**, with a sentence and two to four steps for each
   of 43 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
   own, with a button to the page they are done on and the guide's chapter one click away.
@@ -14,6 +14,8 @@
   role or number. They come from the guide at once, without a model.
 - **The steps stay in sight where they go on in a window.** A window opened from the page they are about has them under its
   title, above its form; on a phone, where Help was closed to go on, in one line that opens.
+- **The steps use the names on the screen**: a source's types as the window offers them, a row's buttons with what their
+  picture shows, the pages of hours and offices by the name they have in the organisation's own menu.
 - **Troubleshooting has a part on notifications that do not arrive**, step by step, on Windows and Mac too.
 
 ### Changed
@@ -24,7 +26,8 @@
   page alone and the names pages had before are understood.
 - **Help says when it is not sure, and when the guide has no answer.** It shows up to three parts to choose from, or
   says it did not find it and offers questions to start again from and all the topics, with the support contact of
-  Settings. An answer of the model that rests on none of the guide's parts is not shown.
+  Settings. Of a question surely not about the console, such as the due date of a tax, it says that here there is only
+  how to use the console. An answer of the model that rests on none of the guide's parts is not shown.
 - **Help says who can do what the person's role cannot**, after where that person can see how it is now, with the button to
   the page when they open it. No model is asked for that.
 - **The provider's staff can use Help in their own console**: it answers from the provider's guide.
@@ -32,8 +35,10 @@
   the guide's own. A title that is not in the list is thrown away.
 - **What goes to the model is about two thirds of what it was**, so a written answer comes sooner and costs less.
 - **`POST /v1/admin/help/ask`** takes `history` (up to three turns) and `pageId`, and returns `found`, `more`, `pages`,
-  `other` and `starters`; **`GET /v1/admin/help/starters`** gives the questions to start from and the topics. The
+  `other` and `starters`, with the reason `not_about` for a question surely not about the console; **`GET /v1/admin/help/starters`** gives the questions to start from and the topics. The
   question is still in no address, log or audit entry.
+- **In the folded side menu «Expand the menu» is above «Help»**, so «Help» stays where it was pressed as the menu folds to
+  make room, and a second press closes it.
 - **The notice of what changed is shown only on the page the console opens on**, never to an account created on the
   version running, and without the points about pages the person's role does not open.
 - **The texts on notifications say that the browser has to be running**, also with the console closed.
@@ -51,7 +56,8 @@
 
 - **Aiuto: una conversazione accanto alla pagina.** Si apre dal menu, propone tre domande per la pagina in cui sei e
   risponde ad altre, una dopo l'altra, mentre continui a lavorare. Con **Tutti gli argomenti** scegli da un elenco. La
-  conversazione resta solo nella scheda aperta e sparisce quando esci.
+  conversazione resta solo nella scheda aperta e sparisce quando esci. Anche su un tablet la pagina resta tutta visibile
+  accanto; sul telefono Aiuto occupa lo schermo.
 - **Aiuto risponde con i passaggi da fare.** Prima una frase, poi due o quattro passaggi, con il pulsante che apre la
   pagina giusta e, per chi vuole saperne di più, il capitolo della guida. Gli stessi passaggi sono nel nuovo capitolo
   della guida **Come si fa**. Se continuano in una finestra, li ritrovi in cima alla finestra, sotto il titolo.
@@ -63,6 +69,8 @@
 
 - **Aiuto dice quando non è sicuro.** Se la domanda può voler dire più cose propone fino a tre argomenti; se non
   la trova nella guida lo dice, e indica da dove ripartire e il contatto di assistenza.
+- **Nei passaggi trovi i nomi che vedi sullo schermo**, e per i pulsanti senza scritta che cosa mostra il disegno, per
+  esempio **Modifica** (la matita).
 - **Aiuto dice chi può fare ciò che il tuo ruolo non prevede**, e prima ancora in quale pagina puoi vedere com'è adesso.
 - **L'avviso delle novità compare solo nella pagina iniziale**, e soltanto con ciò che riguarda le pagine che puoi aprire.
 

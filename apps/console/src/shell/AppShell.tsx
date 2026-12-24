@@ -34,6 +34,7 @@ import {
 } from "@m-ai-a/ui/components/sidebar";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
+import { cn } from "@m-ai-a/ui/lib/utils";
 import { KeyRound, LogOut, UserRound } from "lucide-react";
 import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { EntryLink, LEAVES, useLeaves } from "../links";
@@ -100,7 +101,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SidebarInset>
         {me.type === "support" ? <SupportBanner /> : null}
         <PhoneBar me={me} frame={frame} help={help === true} onHelp={onHelp} />
-        <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
+        {/* Where the menu is a drawer, Help stands at the page's end (HelpPanel). */}
+        <main id="main" tabIndex={-1} className={cn("flex-1 px-4 py-6 outline-none sm:px-6 md:px-8", help && "sm:not-side-menu:me-85")}>
           {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's; what a
               narrower menu gives goes to it. */}
           <div className="mx-auto w-full max-w-[calc(var(--container-page)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
@@ -211,6 +213,7 @@ function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
                 type="button"
                 tooltip={t("Help")}
                 aria-expanded={help}
+                className="aria-expanded:bg-(--menu-hover) aria-expanded:[&>svg]:text-primary"
                 onClick={() => {
                   setOpenMobile(false);
                   onHelp();

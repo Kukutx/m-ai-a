@@ -2,13 +2,13 @@
   "All topics": "Tutti gli argomenti",
   "Answer ready": "Risposta pronta",
   "Ask": "Chiedi",
-  "Ask how to do something": "Chiedi come si fa qualcosa",
+  "Back to the topics": "Torna agli argomenti",
   "Changes there are made by: {0}.": "Lì le modifiche le fa: {0}.",
   "For “{0}”, ask someone with the role {1}.": "Per «{0}» chiedi a chi ha il ruolo {1}.",
   "From the guide: {0}": "Dalla guida: {0}",
   "Help": "Aiuto",
   "Help: {0}": "Aiuto: {0}",
-  "How to use the console, from the guide of this version. Write it in your own words, or start here:": "Come si usa la console, dalla guida di questa versione. Scrivi con parole tue, oppure parti da qui:",
+  "Here you find only how to use the console: there is nothing about this. You can start from here, or look through all topics:": "Qui trovi solo come si usa la console: su questo non c'è nulla. Puoi partire da qui oppure guardare tutti gli argomenti:",
   "Looking in the guide…": "Cerco nella guida…",
   "New question": "Nuova domanda",
   "Not found in the guide. You can start from here, or look through all topics:": "Non l'ho trovato nella guida. Puoi partire da qui oppure guardare tutti gli argomenti:",
@@ -20,8 +20,10 @@
   "The written answer did not arrive in time.": "La risposta scritta non è arrivata in tempo.",
   "The written answer did not arrive.": "La risposta scritta non è arrivata.",
   "Today's written answers are used up.": "Le risposte scritte di oggi sono finite.",
+  "What would you like to do? Write it below, or start here:": "Che cosa vuoi fare? Scrivilo qui sotto, oppure parti da qui:",
   "You can see how it is now in {0}.": "In {0} puoi vedere com'è adesso.",
   "You can see how it is now on this page.": "In questa pagina puoi vedere com'è adesso.",
   "Your question": "La tua domanda",
-  "Your role cannot do this. Ask someone with the role {0}.": "Il tuo ruolo non può farlo. Chiedi a chi ha il ruolo {0}."
+  "Your role cannot do this. Ask someone with the role {0}.": "Il tuo ruolo non può farlo. Chiedi a chi ha il ruolo {0}.",
+  "{0}: answer ready": "{0}: risposta pronta"
 }

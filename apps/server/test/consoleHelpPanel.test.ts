@@ -386,7 +386,51 @@ describe("the Help panel for the keyboard and screen readers", () => {
     expect(starters.map((b) => b.textContent)).toEqual(["How do I add a website?", "What is this page for?"]);
     sent = [];
     starters[0]!.click();
-    expect((await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent")).body).toMatchObject({ question: "How do I add a website?" });
+    const ask = await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent");
+    expect(ask.body).toMatchObject({ question: "How do I add a website?" });
+    // A question of the help's own needs no other name over its answer.
+    ask.answer(200, reply({ more: [PART] }));
+    await until(() => !$(".help-panel .help-waiting"), "the answer drawn");
+    expect(last().querySelector("h4")).toBeNull();
+    expect(last().querySelector(".help-first")!.textContent).toBe("Press **Add source**.");
+  });
+
+  it("of a question that is not about the console says so, not that the guide lacks it", async () => {
+    await askAndAnswer("When is the waste tax due?", reply({ reason: "not_about", found: "nothing", starters: ["How do I add a website?"] }));
+    expect(last().querySelector(".help-why")!.textContent).toBe("Here you find only how to use the console: there is nothing about this. You can start from here, or look through all topics:");
+    expect(last().querySelectorAll(".help-starter")).toHaveLength(1);
+    expect((last().querySelector(".help-topics") as HTMLDetailsElement).open).toBe(false);
+  });
+
+  it("tells a screen reader the answer's name, or what was not found, in a sentence", async () => {
+    const heard = () => $("body > [role=status][aria-live]")?.textContent;
+    const says = async (answer: unknown, text: string) => {
+      await askAndAnswer("How do I add a colleague?", answer);
+      await until(() => heard() === text, `${text} (${heard()})`);
+    };
+    await says(reply({ more: [STEPS] }), "Add a colleague: answer ready");
+    await says(reply({ answer: "Press **Invite**.", sources: [STEPS] }), "Answer ready");
+    await says(reply({ answer: "For another question, write below." }), "For another question, write below.");
+    await says(reply({ found: "near", more: [STEPS, PART] }), "The guide has no clear answer to this. You may be looking for:");
+    await says(reply({ reason: "not_about", found: "nothing" }), "Here you find only how to use the console: there is nothing about this. You can start from here, or look through all topics:");
+    const other = { name: "Add a colleague", roles: ["admin"] };
+    await says(reply({ reason: "other_role", found: "nothing", other }), "Your role cannot do this. Ask someone with the role Admin.");
+    await says(reply({ reason: "other_role", found: "nothing", other, pages: [{ page: "team", open: true, roles: ["admin"] }] }), "You can see how it is now in Team. For “Add a colleague”, ask someone with the role Admin.");
+  });
+
+  it("calls a page and its button what the menu calls them now, in the panel and in a window", async () => {
+    wide = true;
+    const content = "Hours are kept.\n\n1. Open **Operator hours**.\n2. In **Offices** (or **Groups**), press **New office**.";
+    const names = () => [[/(?<=\*\*)Operator hours(?=\*\*)/g, "General hours"], [/\*\*Offices\*\* \([^*()]+ \*\*Groups\*\*\)/g, "**Groups**"], [/(?<=\*\*)New office(?=\*\*)/g, "New group"]];
+    help.mountHelp(VIEWS, "widgets", () => {}, names);
+    $(".side .help-open")!.click();
+    // askAndAnswer() finds the panel open and leaves the names as they are.
+    await askAndAnswer("When are we open?", reply({ more: [{ ...STEPS, content, excerpt: content, lead: content }], pages: [{ page: "widgets", open: true, roles: [] }] }));
+    const now = /1\. Open \*\*General hours\*\*\.\s+2\. In \*\*Groups\*\*, press \*\*New group\*\*\./;
+    expect(last().querySelector(".help-first")!.textContent).toMatch(now);
+    const dlg = ui.modal("Hours", document.createElement("form")) as HTMLDialogElement;
+    expect(dlg.querySelector(".help-steps .help-text")!.textContent).toMatch(now);
+    dlg.close();
   });
 });
 
@@ -409,7 +453,7 @@ describe("a window opened from the page while its steps are followed", () => {
     beside();
     await askAndAnswer("How do I add a colleague?", guided());
     const dlg = ui.modal("Invite", document.createElement("form")) as HTMLDialogElement;
-    expect([...dlg.children].map((el) => el.className)).toEqual(["top", "help-steps", "dlg-body"]);
+    expect([...dlg.children].map((el) => el.className)).toEqual(["top", "small help-steps", "dlg-body"]);
     dlg.close();
     expect(inWindow()).toEqual(OPEN);
     // Closed there, they stay closed in the next window, until another answer.
@@ -497,6 +541,28 @@ describe("all the topics", () => {
     // Its name is said once, as the question.
     expect($(".help-first h4")).toBeNull();
     expect($(".help-first")!.textContent).toContain("They get an invitation.");
+
+    // Back to the list, open as it was, on the topic chosen: the conversation begins again.
+    const back = $(".help-turn > .help-back")!;
+    expect(back.textContent).toBe("Back to the topics");
+    back.click();
+    expect(document.querySelectorAll(".help-turn")).toHaveLength(0);
+    expect($(".help-start")!.hidden).toBe(false);
+    expect(list.open).toBe(true);
+    expect(document.activeElement).toBe(topics[2]);
+  });
+
+  it("chosen in an answer's own list, are gone back to there, with the conversation as it is", async () => {
+    await askAndAnswer("When is the waste tax due?", reply({ reason: "no_match", found: "nothing" }));
+    expect($(".help-back")).toBeNull();
+    const topic = document.querySelector<HTMLButtonElement>(".help-turn .help-topic")!;
+    sent = [];
+    topic.click();
+    (await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent")).answer(200, reply({ more: [STEPS] }));
+    await until(() => !$(".help-panel .help-waiting"), "the answer drawn");
+    $(".help-turn:last-child > .help-back")!.click();
+    expect(document.querySelectorAll(".help-turn")).toHaveLength(2);
+    expect(document.activeElement).toBe(topic);
   });
 
   it("are not offered when there are none", async () => {

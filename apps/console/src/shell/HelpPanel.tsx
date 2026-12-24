@@ -2,18 +2,19 @@
  * The console's help, as the classic console's (lib/help.js): a panel between the menu and the page that answers questions
  * about using the console from the user guide of the version installed: a written answer when the organisation has a model
  * of its own, else the lines of the guide that fit. The conversation is only here: kept while the panel is closed and from
- * page to page, gone at sign-out. In a narrower window the panel is over the page's end; on a phone it covers the page.
+ * page to page, gone at sign-out. In a narrower window the panel is at the page's end, beside it; on a phone it covers it.
  */
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { useRouterState } from "@tanstack/react-router";
 import type { HelpAnswer, HelpGuidePart, HelpNoAnswer, HelpPageLink, HelpSearchResult, HelpStarters, HelpTopics, HelpTurn } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { IconButton } from "@m-ai-a/ui/components/icon-button";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
-import { msg, useI18n } from "@m-ai-a/ui/i18n";
+import { msg, useI18n, type I18n } from "@m-ai-a/ui/i18n";
 import { menuIcon } from "@m-ai-a/ui/lib/menu-icon";
-import { X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { PageLink } from "../links";
 import { api } from "../session/api";
 import { useSession } from "../session/session";
@@ -32,6 +33,7 @@ const WHY: Partial<Record<HelpNoAnswer, string>> = {
   empty: msg("The written answer did not arrive."),
 };
 const NOTHING = msg("Not found in the guide. You can start from here, or look through all topics:");
+const NOT_ABOUT = msg("Here you find only how to use the console: there is nothing about this. You can start from here, or look through all topics:");
 const NEAR = msg("The guide has no clear answer to this. You may be looking for:");
 
 /** The guide's parts show under the question when the written answer takes longer than this: ms. */
@@ -67,7 +69,12 @@ function Guide({ text }: { text: string }) {
 }
 
 const nameOf = (part: HelpGuidePart) => part.path.at(-1) ?? part.guide;
-const DISCLOSE = "cursor-pointer rounded-lg outline-none focus-visible:ring-(length:--focus-width) focus-visible:ring-ring";
+const DISCLOSE = "cursor-pointer list-none rounded-lg outline-none focus-visible:ring-(length:--focus-width) focus-visible:ring-ring [&::-webkit-details-marker]:hidden";
+/** What unfolds has one mark, the chevron of «Advanced settings» (form.tsx), and is as tall as a finger needs on a touch screen. Its details: group/fold. */
+const FOLD = `flex items-center gap-1.5 pointer-coarse:min-h-(--target-touch) ${DISCLOSE}`;
+const FoldMark = () => <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground motion-safe:transition-transform group-open/fold:rotate-90" />;
+/** What can be pressed to go on, a question or a part of the guide: one look. */
+const OFFERED = "font-medium text-primary";
 
 /** The lines of a part that fit the question, with the rest one click away. */
 function PartText({ part }: { part: HelpGuidePart }) {
@@ -91,10 +98,10 @@ function Parts({ parts }: { parts: readonly HelpGuidePart[] }) {
   return (
     <div className="grid gap-1.5">
       {parts.map((p) => (
-        <details key={p.id} className="rounded-lg border bg-card text-foreground">
+        <details key={p.id} className="rounded-lg border-(length:--control-border) border-input bg-card text-foreground">
           <summary className={`flex min-h-(--target-touch) items-center px-3 py-2 hover:bg-accent ${DISCLOSE}`}>
             <span className="grid min-w-0 wrap-anywhere">
-              <span className="text-sm font-semibold">{nameOf(p)}</span>
+              <span className={`text-sm ${OFFERED}`}>{nameOf(p)}</span>
               <span className="text-xs text-muted-foreground">{[p.guide, ...p.path].slice(0, -1).join(" › ")}</span>
             </span>
           </summary>
@@ -111,8 +118,11 @@ function Parts({ parts }: { parts: readonly HelpGuidePart[] }) {
 function More({ label, parts, open }: { label: string; parts: readonly HelpGuidePart[]; open?: boolean }) {
   if (!parts.length) return null;
   return (
-    <details open={open} className="text-xs text-muted-foreground">
-      <summary className={`py-1 ${DISCLOSE}`}>{label}</summary>
+    <details open={open} className="group/fold text-xs text-muted-foreground">
+      <summary className={`py-1 ${FOLD}`}>
+        <FoldMark />
+        <span className="min-w-0 wrap-anywhere">{label}</span>
+      </summary>
       <div className="pt-1.5">
         <Parts parts={parts} />
       </div>
@@ -135,7 +145,7 @@ function PageLinks({ pages, here }: { pages: readonly HelpPageLink[]; here: stri
       {open.length ? (
         <div className="flex flex-wrap gap-2">
           {open.map((p) => (
-            <Button key={p.page} asChild variant="outline" wrap>
+            <Button key={p.page} asChild variant="field" wrap className="text-primary">
               <PageLink pageId={p.page}>{t("Open {0}", t(p.title))}</PageLink>
             </Button>
           ))}
@@ -149,6 +159,10 @@ function PageLinks({ pages, here }: { pages: readonly HelpPageLink[]; here: stri
 interface Turn {
   id: number;
   question: string;
+  /** One of the help's own, a question or a topic: it needs no other name over its answer. */
+  pressed: boolean;
+  /** The topic pressed, to go back to in its list. */
+  topic: HTMLElement | null;
   /** The page open when it was asked. */
   page: string;
   /** The guide's parts, while the written answer takes long. */
@@ -159,12 +173,15 @@ interface Turn {
   error?: unknown;
 }
 
+/** What the help itself offers to ask; `topic`: the button pressed, of the list of all topics. */
+type OnAsk = (question: string, topic: HTMLElement | null) => void;
+
 /** Questions to start from. */
-function Starters({ questions, onAsk }: { questions: readonly string[]; onAsk: (question: string) => void }) {
+function Starters({ questions, onAsk }: { questions: readonly string[]; onAsk: OnAsk }) {
   return (
     <div className="grid gap-2">
       {questions.map((q) => (
-        <Button key={q} type="button" variant="outline" wrap className="min-h-(--target-touch) justify-start text-start" onClick={() => onAsk(q)}>
+        <Button key={q} type="button" variant="field" wrap className={`min-h-(--target-touch) justify-start text-start ${OFFERED}`} onClick={() => onAsk(q, null)}>
           {q}
         </Button>
       ))}
@@ -173,19 +190,22 @@ function Starters({ questions, onAsk }: { questions: readonly string[]; onAsk: (
 }
 
 /** All that this person's role can do, by the guide's headings, closed: for whoever would rather look for one than ask. */
-function Topics({ groups, heading: Heading, onAsk }: { groups: readonly HelpTopics[]; heading: "h3" | "h4"; onAsk: (question: string) => void }) {
+function Topics({ groups, heading: Heading, onAsk }: { groups: readonly HelpTopics[]; heading: "h3" | "h4"; onAsk: OnAsk }) {
   const { t } = useI18n();
   if (!groups.length) return null;
   return (
-    <details>
-      <summary className={`min-h-(--target-touch) content-center text-sm font-semibold ${DISCLOSE}`}>{t("All topics")}</summary>
+    <details className="group/fold">
+      <summary className={`min-h-(--target-touch) text-sm font-semibold ${FOLD}`}>
+        <FoldMark />
+        {t("All topics")}
+      </summary>
       {groups.map((g) => (
         <React.Fragment key={g.name}>
           <Heading className="mt-3 mb-1 text-xs font-semibold text-muted-foreground">{g.name}</Heading>
           <ul className="grid">
             {g.topics.map((name) => (
               <li key={name}>
-                <Button type="button" variant="ghost" size="sm" wrap className="w-full justify-start text-start" onClick={() => onAsk(name)}>
+                <Button type="button" variant="ghost" size="sm" wrap className="w-full justify-start text-start" onClick={(e) => onAsk(name, e.currentTarget)}>
                   <span className="font-normal text-primary">{name}</span>
                 </Button>
               </li>
@@ -198,9 +218,32 @@ function Topics({ groups, heading: Heading, onAsk }: { groups: readonly HelpTopi
 }
 
 const Said = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-muted-foreground">{children}</p>;
+const nothing = (answer: HelpAnswer) => (answer.reason === "not_about" ? NOT_ABOUT : NOTHING);
+
+/** Something another role does: where this person can see it, when they open its page, then who does it. */
+function otherRole({ other, pages }: HelpAnswer, here: string, { t, lang }: Pick<I18n, "t" | "lang">) {
+  if (!other) return null;
+  const roles = new Intl.ListFormat(lang, { type: "disjunction" }).format(other.roles.map((r) => t(ROLE_NAMES[r])));
+  const its = pages.find((p) => p.open);
+  const title = its && findPage(its.page)?.page.title;
+  if (!title) return { its: null, see: "", who: t("Your role cannot do this. Ask someone with the role {0}.", roles) };
+  const see = its.page === here ? t("You can see how it is now on this page.") : t("You can see how it is now in {0}.", t(title));
+  return { its, see, who: t("For “{0}”, ask someone with the role {1}.", other.name, roles) };
+}
+
+/** What a screen reader hears when it is there: its sentence, or the name of the answer, which waits to be read. */
+function heard(answer: HelpAnswer, here: string, i18n: Pick<I18n, "t" | "lang">): string {
+  const { t } = i18n;
+  const other = otherRole(answer, here, i18n);
+  const [first] = answer.more;
+  if (other) return `${other.see} ${other.who}`.trim();
+  if (answer.answer) return answer.sources.length ? t("Answer ready") : answer.answer;
+  if (answer.found === "near") return t(NEAR);
+  return answer.found === "nothing" || !first ? t(nothing(answer)) : t("{0}: answer ready", nameOf(first));
+}
 
 /** What is under a question: the written answer with its pages and its source, or what the guide says, as sure as it is. */
-function Answer({ turn: { question, answer, early, error, page }, topics, onAsk }: { turn: Turn; topics: readonly HelpTopics[]; onAsk: (question: string) => void }) {
+function Answer({ turn: { pressed, answer, early, error, page }, topics, onAsk }: { turn: Turn; topics: readonly HelpTopics[]; onAsk: OnAsk }) {
   const { t, lang } = useI18n();
   const { state } = useSession();
   if (error) return <ErrorNotice error={error} />;
@@ -223,24 +266,20 @@ function Answer({ turn: { question, answer, early, error, page }, topics, onAsk 
         <More label={t("From the guide: {0}", answer.sources.map(nameOf).join(", "))} parts={answer.sources} />
       </>
     );
-  if (answer.other) {
-    const roles = new Intl.ListFormat(lang, { type: "disjunction" }).format(answer.other.roles.map((r) => t(ROLE_NAMES[r])));
-    // Where this person can see it, when they open its page, then who does it.
-    const its = answer.pages.find((p) => p.open);
-    const title = its && findPage(its.page)?.page.title;
-    return title ? (
+  const other = otherRole(answer, page, { t, lang });
+  if (other)
+    return other.its ? (
       <>
-        <p className="text-sm">{its.page === page ? t("You can see how it is now on this page.") : t("You can see how it is now in {0}.", t(title))}</p>
-        <PageLinks pages={[{ ...its, roles: [] }]} here={page} />
-        <Said>{t("For “{0}”, ask someone with the role {1}.", answer.other.name, roles)}</Said>
+        <p className="text-sm">{other.see}</p>
+        <PageLinks pages={[{ ...other.its, roles: [] }]} here={page} />
+        <Said>{other.who}</Said>
       </>
     ) : (
       <>
-        <h4 className="text-sm font-semibold">{answer.other.name}</h4>
-        <Said>{t("Your role cannot do this. Ask someone with the role {0}.", roles)}</Said>
+        <h4 className="text-sm font-semibold">{answer.other!.name}</h4>
+        <Said>{other.who}</Said>
       </>
     );
-  }
   const why = answer.reason && WHY[answer.reason] ? <Said>{t(WHY[answer.reason]!)}</Said> : null;
   const support = <SupportLine contact={state.status === "signed-in" ? state.me.brand.supportContact : null} />;
   const [first, ...rest] = answer.more;
@@ -248,7 +287,7 @@ function Answer({ turn: { question, answer, early, error, page }, topics, onAsk 
     return (
       <>
         {why}
-        <Said>{t(NOTHING)}</Said>
+        <Said>{t(nothing(answer))}</Said>
         <Starters questions={answer.starters} onAsk={onAsk} />
         <Topics groups={topics} heading="h4" onAsk={onAsk} />
         {support}
@@ -268,8 +307,7 @@ function Answer({ turn: { question, answer, early, error, page }, topics, onAsk 
     <>
       {why}
       <div className="grid gap-2">
-        {/* A topic chosen from the list is its own heading. */}
-        {nameOf(first) === question ? null : <h4 className="text-sm font-semibold">{nameOf(first)}</h4>}
+        {pressed ? null : <h4 className="text-sm font-semibold">{nameOf(first)}</h4>}
         {first.lead ? <Guide text={first.lead} /> : null}
       </div>
       {links}
@@ -278,7 +316,7 @@ function Answer({ turn: { question, answer, early, error, page }, topics, onAsk 
   );
 }
 
-/** The panel stands beside the page from here on (Tailwind's side-menu); narrower it is over it, and closed to go on. */
+/** The panel stands between the menu and the page from here on (Tailwind's side-menu); narrower it may be closed to go on. */
 const BESIDE = "(width >= 64rem)";
 /** Where the panel was closed to go on, a dialog offers the steps this long: ms. */
 const FOLLOWED = 15 * 60_000;
@@ -294,14 +332,20 @@ function stepsOf({ question, answer }: Turn, here: string): { name: string; text
 /** Under the title of a dialog opened from that page, which hides the panel: open where the panel stands beside the page, else one line. */
 function DialogSteps({ name, text, at, panel, kept, onToggle }: { name: string; text: string; at: number; panel: boolean; kept: boolean | null; onToggle: (open: boolean) => void }) {
   const { t } = useI18n();
-  const [{ open, shown }] = React.useState(() => {
-    const beside = window.matchMedia(BESIDE).matches;
-    return { open: kept ?? beside, shown: beside ? panel : Date.now() - at < FOLLOWED };
-  });
+  const [shown] = React.useState(() => panel || (!window.matchMedia(BESIDE).matches && Date.now() - at < FOLLOWED));
   if (!shown) return null;
+  const open = kept ?? panel;
   return (
-    <details open={open} className="rounded-lg border bg-accent/40 text-sm font-normal">
-      <summary dir="auto" className={`px-3 py-2 font-semibold wrap-anywhere pointer-coarse:py-3 ${DISCLOSE}`} onClick={(e) => onToggle(!(e.currentTarget.parentElement as HTMLDetailsElement).open)}>
+    <details open={open} className="group/fold rounded-lg border bg-accent/40 text-sm font-normal">
+      <summary
+        dir="auto"
+        className={`px-3 py-2 font-semibold wrap-anywhere ${FOLD}`}
+        onClick={(e) => {
+          e.preventDefault();
+          onToggle(!open);
+        }}
+      >
+        <FoldMark />
         {t("Help: {0}", name)}
       </summary>
       {/* The steps alone: what the panel says before them was read there. In a wide dialog they stand side by side. */}
@@ -340,6 +384,7 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
   const title = React.useRef<HTMLHeadingElement>(null);
   const field = React.useRef<HTMLTextAreaElement>(null);
   const out = React.useRef<HTMLDivElement>(null);
+  const start = React.useRef<HTMLDivElement>(null);
   // The conversation open: ended by «New question» and at sign-out, which drop the answers still on their way.
   const talk = React.useRef<AbortController | null>(null);
   const here = currentPageId(useRouterState({ select: (s) => s.location.pathname }));
@@ -400,11 +445,11 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
     const box = out.current;
     const turn = box?.querySelector("[data-turn]:last-child");
     if (!box || !turn) return;
-    if (document.activeElement === document.body) turn.querySelector("h3")?.focus({ preventScroll: true });
+    if (document.activeElement === document.body || start.current?.contains(document.activeElement)) turn.querySelector("h3")?.focus({ preventScroll: true });
     box.scrollTop += turn.getBoundingClientRect().top - box.getBoundingClientRect().top - 16;
   }, [last]);
 
-  async function ask(question: string) {
+  async function ask(question: string, pressed = false, topic: HTMLElement | null = null) {
     const { signal } = (talk.current ??= new AbortController());
     const turnId = (last ?? 0) + 1;
     const change = (more: Partial<Turn>) => signal.aborted || setTurns((all) => all.map((x) => (x.id === turnId ? { ...x, ...more } : x)));
@@ -412,7 +457,7 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
       .filter((x) => x.answer)
       .slice(-TURNS)
       .map((x) => ({ question: x.question, answer: (x.answer!.answer ?? (x.answer!.found === "answer" ? x.answer!.more[0]?.lead : null) ?? "").slice(0, 4000) }));
-    setTurns((all) => [...all, { id: turnId, question, page: here, early: [] }]);
+    setTurns((all) => [...all, { id: turnId, question, pressed, topic, page: here, early: [] }]);
     setSaid(t("Looking in the guide…"));
     // All in the body, never in the address: proxies keep addresses in their logs.
     const where = { lang, page: document.querySelector("main h1")?.textContent?.trim().slice(0, 120) || null, pageId: here || null };
@@ -426,7 +471,7 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
     try {
       const answer = await api<HelpAnswer>("/v1/admin/help/ask", { method: "POST", body: { question, history, ...where }, signal });
       change({ answer, at: Date.now() });
-      if (!signal.aborted) setSaid(answer.found === "nothing" && !answer.other ? t(NOTHING) : answer.found === "near" ? t(NEAR) : t("Answer ready"));
+      if (!signal.aborted) setSaid(heard(answer, here, { t, lang }));
     } catch (error) {
       change({ error });
     } finally {
@@ -444,7 +489,14 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
     endTalk(talk);
     setTurns([]);
     setSaid("");
-    field.current?.focus({ preventScroll: true });
+  };
+  const onAsk: OnAsk = (question, topic) => void ask(question, true, topic);
+  /** To the topic chosen, where it is in its list: at the start, or in the answer above. */
+  const backTo = (topic: HTMLElement) => {
+    if (start.current?.contains(topic)) flushSync(again);
+    const box = out.current;
+    if (box) box.scrollTop += topic.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3;
+    topic.focus({ preventScroll: true });
   };
 
   return (
@@ -458,8 +510,9 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
         e.stopPropagation();
         onClose();
       }}
-      // Over the page's end under the phone's bar, all of a phone's screen, and with the side menu a column of its own.
-      className="fixed end-0 top-14 bottom-0 z-20 flex w-100 max-w-full flex-col overflow-hidden border-s bg-popover text-popover-foreground shadow-xl max-sm:inset-0 max-sm:z-40 max-sm:w-full max-sm:border-0 side-menu:sticky side-menu:end-auto side-menu:top-0 side-menu:bottom-auto side-menu:z-0 side-menu:h-[calc(100svh-var(--cf-top,0svh))] side-menu:w-[clamp(--spacing(85),26vw,--spacing(100))] side-menu:shrink-0 side-menu:self-start side-menu:border-s-0 side-menu:border-e side-menu:shadow-none [&[hidden]]:hidden"
+      // At the page's end under the phone's bar (the page keeps the rest: AppShell), all of a phone's screen, and with the side
+      // menu a column of its own.
+      className="fixed end-0 top-14 bottom-0 z-20 flex w-85 max-w-full flex-col overflow-hidden border-s bg-popover text-popover-foreground max-sm:inset-0 max-sm:z-40 max-sm:w-full max-sm:border-0 side-menu:sticky side-menu:end-auto side-menu:top-0 side-menu:bottom-auto side-menu:z-0 side-menu:h-[calc(100svh-var(--cf-top,0svh))] side-menu:w-[clamp(--spacing(85),26vw,--spacing(100))] side-menu:shrink-0 side-menu:self-start side-menu:border-s-0 side-menu:border-e [&[hidden]]:hidden"
     >
       <div className="flex min-h-13 items-center gap-1 border-b ps-4 pe-2">
         <h2 ref={title} tabIndex={-1} id={`${id}-title`} className="me-auto flex items-center gap-2 font-heading text-lg font-semibold text-heading outline-none">
@@ -467,7 +520,15 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
           {t("Help")}
         </h2>
         {fresh ? null : (
-          <Button type="button" variant="ghost" size="sm" onClick={again}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              again();
+              field.current?.focus({ preventScroll: true });
+            }}
+          >
             {t("New question")}
           </Button>
         )}
@@ -476,21 +537,27 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
         </IconButton>
       </div>
       <div ref={out} className="[container-type:size] min-h-0 grow overflow-y-auto overscroll-contain p-4">
-        {fresh ? (
-          <div className="grid gap-3">
-            <p className="text-sm text-muted-foreground">{t("How to use the console, from the guide of this version. Write it in your own words, or start here:")}</p>
-            <Starters questions={starters} onAsk={(q) => void ask(q)} />
-            <Topics groups={topics} heading="h3" onAsk={(q) => void ask(q)} />
-          </div>
-        ) : null}
+        {/* Kept while a conversation goes on: its list of topics is open where it was on the way back. */}
+        <div ref={start} hidden={!fresh} className="grid gap-3 [&[hidden]]:hidden">
+          <p className="text-sm text-muted-foreground">{t("What would you like to do? Write it below, or start here:")}</p>
+          <Starters questions={starters} onAsk={onAsk} />
+          <Topics groups={topics} heading="h3" onAsk={onAsk} />
+        </div>
         <div role="log" aria-live="off" aria-label={t("Questions and answers")} className="grid gap-5 empty:hidden">
-          {turns.map((turn) => (
+          {turns.map((turn, i) => (
             // The last one takes the height there is, so its question can stand at the top while the answer comes.
             <section key={turn.id} data-turn="" className="grid content-start gap-3 not-first:border-t not-first:pt-4 last:min-h-[100cqh]">
-              <h3 tabIndex={-1} className="text-sm font-semibold wrap-anywhere outline-none" dir="auto">
+              {turn.topic && i === turns.length - 1 ? (
+                <Button type="button" variant="ghost" size="sm" className="-ms-2 justify-self-start text-primary" onClick={() => backTo(turn.topic!)}>
+                  <ChevronLeft aria-hidden="true" />
+                  {t("Back to the topics")}
+                </Button>
+              ) : null}
+              {/* A quiet line: what stands out is the answer's name. */}
+              <h3 tabIndex={-1} className="text-sm font-normal wrap-anywhere text-muted-foreground outline-none" dir="auto">
                 {turn.question}
               </h3>
-              <Answer turn={turn} topics={topics} onAsk={(q) => void ask(q)} />
+              <Answer turn={turn} topics={topics} onAsk={onAsk} />
             </section>
           ))}
         </div>
@@ -513,7 +580,7 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
           dir="auto"
           value={text}
           aria-label={t("Your question")}
-          placeholder={t("Ask how to do something")}
+          placeholder={t("Your question")}
           onChange={(e) => setText(e.target.value)}
           // Enter asks, Shift+Enter starts a new line (as in a chat).
           onKeyDown={(e) => {

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// The console's help (shell/HelpPanel.tsx): what another role does is said with where to see it; the steps of the last
-// answer stay in reach in a dialog opened from the page, which hides the panel; a support session has no help.
+// The console's help (shell/HelpPanel.tsx): what another role does is said with where to see it; what the help itself
+// offers is its own heading, and a topic has the way back to its list; the steps of the last answer stay in reach in a
+// dialog opened from the page, which hides the panel; a support session has no help.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
@@ -34,12 +35,14 @@ const STEPS = { id: "en/how-to#add-a-colleague", guide: "How to", path: ["People
 const HERE = [{ page: "knowledge", open: true, roles: [] }];
 const reply = (more: Partial<HelpAnswer>): HelpAnswer => ({ answer: null, reason: "no_model", found: "answer", sources: [], more: [STEPS], pages: HERE, other: null, starters: [], ...more }) as HelpAnswer;
 
+const OFFERS = { questions: ["Where do I start?"], topics: [{ name: "People and access", topics: ["Add a colleague", "Change a role"] }] };
+
 let answer: HelpAnswer;
 let width: number;
 beforeEach(() => {
   signedIn.me = PERSON;
   width = 1440;
-  vi.stubGlobal("fetch", async (url: string) => (String(url).includes("/help/ask") ? json(answer) : json(String(url).includes("/help/starters") ? { questions: [], topics: [] } : {})));
+  vi.stubGlobal("fetch", async (url: string) => (String(url).includes("/help/ask") ? json(answer) : json(String(url).includes("/help/starters") ? OFFERS : {})));
   // Only the widths the shell asks about, in rem.
   vi.stubGlobal("matchMedia", (query: string) => {
     const [, sign, rem] = /width (>=|<) (\d+)rem/.exec(query) ?? [];
@@ -85,14 +88,28 @@ async function show() {
 }
 const helpButtons = () => screen.queryAllByRole("button", { name: "Help", hidden: true });
 const panel = () => document.getElementById("help-panel")!;
+const open = () => document.getElementById("help-panel") ?? fireEvent.click(helpButtons()[0]!);
+const answered = () => waitFor(() => expect(within(panel()).queryByText("Looking in the guide…", { selector: "p:not([role])" })).toBeNull());
 async function ask(question: string, with_: HelpAnswer) {
-  if (!document.getElementById("help-panel")) fireEvent.click(helpButtons()[0]!);
+  open();
   answer = with_;
   const field = within(panel()).getByLabelText("Your question");
   fireEvent.change(field, { target: { value: question } });
   fireEvent.keyDown(field, { key: "Enter" });
-  await waitFor(() => expect(within(panel()).queryByText("Looking in the guide…", { selector: "p:not([role])" })).toBeNull());
+  await answered();
 }
+/** Presses a question or a topic of the help's own, the last there is with that name. */
+async function press(name: string, with_: HelpAnswer) {
+  open();
+  answer = with_;
+  await waitFor(() => expect(within(panel()).queryAllByText(name, { selector: "button, button *" })).not.toEqual([]));
+  const button = within(panel()).getAllByText(name, { selector: "button, button *" }).at(-1)!.closest("button")!;
+  button.focus();
+  fireEvent.click(button);
+  await answered();
+  return button;
+}
+const status = () => panel().querySelector("[role=status]:last-child")!.textContent;
 const lastAnswer = () => [...panel().querySelectorAll("[data-turn]")].at(-1)!;
 
 /** What a dialog opened now shows of the steps; `leave` runs before it closes. */
@@ -114,8 +131,8 @@ describe("what another role does", () => {
   it("is said with where this person can see it, then who does it", async () => {
     await show();
     await ask("How do I invite a colleague?", other([{ page: "team", open: true, roles: ["owner", "admin"] }]));
-    expect(lastAnswer().textContent).toContain("You can see how it is now in Team.");
-    expect(within(lastAnswer() as HTMLElement).getByRole("link").textContent).toContain("Open Team");
+    expect(lastAnswer().textContent).toContain("You can see how it is now in Team and sign-in.");
+    expect(within(lastAnswer() as HTMLElement).getByRole("link").textContent).toContain("Open Team and sign-in");
     expect(lastAnswer().textContent).toContain("For “Add a colleague”, ask someone with the role Owner or Admin.");
     await ask("And here?", other([{ page: "knowledge", open: true, roles: ["owner", "admin"] }]));
     expect(lastAnswer().textContent).toContain("You can see how it is now on this page.");
@@ -124,6 +141,54 @@ describe("what another role does", () => {
     await ask("And that?", other([]));
     expect(lastAnswer().textContent).toContain("Your role cannot do this. Ask someone with the role Owner or Admin.");
     expect(within(lastAnswer() as HTMLElement).queryByRole("link")).toBeNull();
+  });
+});
+
+describe("a question", () => {
+  const nothing = (reason: HelpAnswer["reason"]) => reply({ reason, found: "nothing", more: [], pages: [], starters: OFFERS.questions });
+
+  it("typed is over the name of its answer; one of the help's own is the name itself", async () => {
+    await show();
+    await ask("someone new starts on Monday", reply({}));
+    expect(lastAnswer().querySelector("h3")!.textContent).toBe("someone new starts on Monday");
+    expect([...lastAnswer().querySelectorAll("h4")].map((h) => h.textContent)).toEqual(["Add a colleague"]);
+    expect(status()).toBe("Add a colleague: answer ready");
+    fireEvent.click(within(panel()).getByRole("button", { name: "New question" }));
+    await press("Where do I start?", reply({}));
+    expect(lastAnswer().querySelector("h3")!.textContent).toBe("Where do I start?");
+    expect(document.activeElement).toBe(lastAnswer().querySelector("h3"));
+    expect(lastAnswer().querySelector("h4")).toBeNull();
+    expect(within(lastAnswer() as HTMLElement).queryByText("Back to the topics")).toBeNull();
+  });
+
+  it("about something else is told so; one the guide has nothing for, that nothing was found: both with where to go on from", async () => {
+    await show();
+    await ask("Will it rain tomorrow?", nothing("not_about"));
+    expect(lastAnswer().textContent).toContain("Here you find only how to use the console: there is nothing about this.");
+    expect(status()).toContain("Here you find only how to use the console");
+    await ask("Will it rain on the website?", nothing("no_match"));
+    expect(lastAnswer().textContent).toContain("Not found in the guide.");
+    expect(lastAnswer().textContent).not.toContain("Here you find only");
+    expect(within(lastAnswer() as HTMLElement).getByText("Where do I start?")).toBeTruthy();
+  });
+
+  it("chosen among the topics has the way back to where it was in the list, under the last answer only", async () => {
+    await show();
+    const back = () => within(panel()).queryAllByRole("button", { name: "Back to the topics" });
+    const chosen = await press("Change a role", reply({}));
+    expect(back()).toHaveLength(1);
+    fireEvent.click(back()[0]!);
+    expect(panel().querySelector("[data-turn]")).toBeNull();
+    expect(document.activeElement).toBe(chosen);
+    // In the list of an answer the conversation stays, and so does what was chosen in it.
+    await ask("Will it rain tomorrow?", nothing("not_about"));
+    const there = await press("Change a role", reply({}));
+    expect(there).not.toBe(chosen);
+    fireEvent.click(back()[0]!);
+    expect(panel().querySelectorAll("[data-turn]")).toHaveLength(2);
+    expect(document.activeElement).toBe(there);
+    await ask("And then?", reply({}));
+    expect(back()).toEqual([]);
   });
 });
 

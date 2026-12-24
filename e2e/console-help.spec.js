@@ -64,13 +64,18 @@ test("Help says when the guide has no answer, and where to start again", async (
   // A subject of the organisation's own, which the guide only names in an example.
   await ask(page, "quando scade la tari?");
   const answer = page.locator(".help-panel .help-turn").last();
-  await expect(answer.locator(".help-why")).toHaveText("Non l'ho trovato nella guida. Puoi partire da qui oppure guardare tutti gli argomenti:");
+  await expect(answer.locator(".help-why")).toHaveText("Qui trovi solo come si usa la console: su questo non c'è nulla. Puoi partire da qui oppure guardare tutti gli argomenti:");
   await expect(answer.locator(".help-part")).toHaveCount(0);
+  // Of the console, it only says that it has not found it.
+  await ask(page, "domani piove sul sito?");
+  await expect(answer.locator(".help-why")).toHaveText("Non l'ho trovato nella guida. Puoi partire da qui oppure guardare tutti gli argomenti:");
   await expect(answer.locator(".help-starter")).toHaveCount(3);
   await answer.locator(".help-starter").first().click();
-  await expect(page.locator(".help-panel .help-turn")).toHaveCount(2);
+  await expect(page.locator(".help-panel .help-turn")).toHaveCount(3);
   await expect(page.locator(".help-panel .help-waiting")).toHaveCount(0);
+  // The question pressed is the answer's name: said once.
   await expect(answer.locator(".help-first")).toBeVisible();
+  await expect(answer.locator(".help-first h4")).toHaveCount(0);
 });
 
 test("Help has all its topics one click away, and each gives its steps", async ({ page }) => {
@@ -91,6 +96,11 @@ test("Help has all its topics one click away, and each gives its steps", async (
   await expect(answer.locator(".help-first ol > li")).not.toHaveCount(0);
   await expect(answer.locator(".help-first h4")).toHaveCount(0);
   await atTheTop(answer, panel.locator(".help-out"));
+  // One press back to it, where it is in the list.
+  await answer.getByRole("button", { name: "Torna agli argomenti" }).click();
+  await expect(answer).toHaveCount(0);
+  await expect(topics.getByRole("button", { name: "Cambiare la tua password" })).toBeFocused();
+  await expect(topics.getByRole("button", { name: "Cambiare la tua password" })).toBeInViewport({ ratio: 1 });
   // Escape still closes the panel from there.
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
@@ -146,6 +156,58 @@ test("the page beside Help stays where it is while somebody writes and reads the
   }
 });
 
+test("between a phone and a computer the page stands in the room beside Help, nothing of it under the panel", async ({ page }) => {
+  test.slow();
+  await signInAs(page, "admin", { lang: "it" });
+  const panel = page.locator("aside.help-panel");
+  for (const width of [900, 768, 601]) {
+    await page.setViewportSize({ width, height: 1024 });
+    await page.locator(".mobilebar .help-open").click();
+    await expect(page.locator(".mobilebar .help-open")).toHaveAttribute("aria-expanded", "true");
+    for (const view of ["overview", "inbox", "knowledge", "widgets", "settings"]) {
+      await page.evaluate((to) => (location.hash = `#/${to}`), view);
+      await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"]`)).toBeVisible();
+      const label = `${view}, ${width}`;
+      const from = (await panel.boundingBox()).x;
+      expect(from, label).toBe(width - 340);
+      const seen = await page.locator("main").evaluate((el) => ({
+        page: document.documentElement.scrollWidth - innerWidth,
+        right: el.getBoundingClientRect().right,
+        // What can be pressed, but in a table that scrolls by itself.
+        past: [...el.querySelectorAll("a, button, input, select, textarea")].filter((x) => x.checkVisibility() && x.getClientRects().length).map((x) => [x.textContent.trim().slice(0, 30), Math.round(x.getBoundingClientRect().right)]),
+      }));
+      expect(seen.page, label).toBeLessThanOrEqual(0);
+      expect(seen.right, label).toBeLessThanOrEqual(from);
+      expect(seen.past.filter(([, right]) => right > from + 1), label).toEqual([]);
+    }
+    await page.locator(".mobilebar .help-open").click();
+    await expect(panel).toBeHidden();
+  }
+});
+
+test("the steps name the page of the hours as the menu does, with offices and without", async ({ page }) => {
+  let count = 2;
+  await page.route("**/v1/admin/me", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: res.ok() ? { ...(await res.json()), teams: { label: "groups", count } } : await res.json() });
+  });
+  await signInAs(page, "admin", { lang: "it" });
+  const steps = page.locator(".help-turn").last().locator(".help-first ol");
+  for (const [now, name] of [[2, "Orari generali"], [0, "Orari degli operatori"]]) {
+    count = now;
+    await page.reload();
+    await expect(page.locator(".side .nav .nav-item").filter({ hasText: name })).toBeVisible();
+    await page.locator(".side .help-open").click();
+    await ask(page, "come cambio gli orari di apertura");
+    await expect(steps.locator("strong").first()).toHaveText(name);
+  }
+  // And the page and the button as the organization calls them.
+  await ask(page, "come creo un ufficio");
+  await expect(steps).toContainText("Gruppi");
+  await expect(steps).toContainText("Nuovo gruppo");
+  await expect(steps).not.toContainText("Uffici");
+});
+
 test("a window opened from the page shows the steps being followed under its title", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signInAs(page, "admin", { lang: "it" });
@@ -186,6 +248,8 @@ test.describe("on a phone with large text", () => {
     expect(box).toMatchObject({ x: 0, y: 0, width: 390 });
     await ask(page, "Come invito una persona?");
     await expect(panel.locator(".help-first ol")).toBeVisible();
+    // What opens is as tall as a finger needs.
+    expect((await panel.locator(".help-from > summary").boundingBox()).height).toBeGreaterThanOrEqual(44);
     await panel.locator(".help-from > summary").tap();
     await panel.locator(".help-part summary").first().tap();
     const out = panel.locator(".help-out");
@@ -211,6 +275,23 @@ test.describe("on a phone with large text", () => {
     await steps.locator("summary").tap();
     await expect(steps.locator("ol > li").first()).toBeInViewport();
     expect(await page.locator("dialog[open]").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe("on a small phone with larger text", () => {
+  test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+
+  test("the field to ask in is one line, and what can be pressed is as tall as a finger needs", async ({ page, context }) => {
+    await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await signInAs(page, "admin", { lang: "it" });
+    await page.locator(".mobilebar .help-open").tap();
+    const panel = page.locator("aside.help-panel");
+    const field = panel.locator("#help-q");
+    expect(await field.evaluate((el) => (el.clientHeight - parseFloat(getComputedStyle(el).paddingTop) - parseFloat(getComputedStyle(el).paddingBottom)) / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThan(1.5);
+    await panel.locator(".help-topics > summary").tap();
+    await panel.locator(".help-topic").first().tap();
+    await expect(panel.locator(".help-first")).toBeVisible();
+    for (const what of [".help-back", ".help-from > summary", ".help-new", ".help-close", ".help-ask .btn"]) expect((await panel.locator(what).first().boundingBox()).height, what).toBeGreaterThanOrEqual(44);
   });
 });
 
