@@ -5,8 +5,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
+import { catalog } from "../src/help/dictionary.js";
 import { loadGuide, resolveGuideDir, type GuideSection } from "../src/help/guide.js";
-import { HELP_PAGES, helpPage, linkTo, mayRead, pagesNamed, pageTitles, type Asker } from "../src/help/pages.js";
+import { HELP_PAGES, helpPage, linkTo, mayRead, namesOf, pagesNamed, pageTitles, type Asker } from "../src/help/pages.js";
 import { findParts } from "../src/help/search.js";
 import { HOW_TO, partOfTask, TASKS } from "../src/help/tasks.js";
 import { RENAMED } from "../src/help/words.js";
@@ -14,6 +15,9 @@ import { RENAMED } from "../src/help/words.js";
 const guide = loadGuide(resolveGuideDir(undefined));
 const who = (role: Role, provider = false): Asker => ({ can: (p) => ROLE_PERMISSIONS[role].includes(p), provider });
 const console_ = readFileSync(new URL("../static/admin/lib/pages.js", import.meta.url), "utf8");
+const newMenu = readFileSync(new URL("../../console/src/shell/nav.ts", import.meta.url), "utf8");
+/** A name of the console in the guide's two languages. */
+const said = (lang: "it" | "en", name: string) => (lang === "en" ? name : catalog("it")[name]!);
 
 describe("the console's pages as the help knows them", () => {
   it("are the console's own, each with the permission it opens with", () => {
@@ -22,6 +26,30 @@ describe("the console's pages as the help knows them", () => {
     expect(views.length).toBeGreaterThan(15);
     expect(HELP_PAGES.map((p) => [p.id, p.open]).sort()).toEqual(views.sort());
     for (const m of list.matchAll(/^ {2}(\w+): \{ title: tx\("([^"]+)"\)/gm)) expect(helpPage(m[1])!.title).toBe(m[2]);
+  });
+
+  it("have the names of the new console's menu too", () => {
+    const menu = [...newMenu.matchAll(/\{ id: "(\w+)", title: msg\("([^"]+)"\), icon: menuIcon\(/g)].filter((m) => helpPage(m[1]));
+    expect(menu.length).toBeGreaterThan(15);
+    for (const m of menu) expect(helpPage(m[1])!.title).toBe(m[2]);
+  });
+
+  it("are called in the guides as the menu calls them now", () => {
+    for (const lang of ["it", "en"] as const) {
+      const before = new Set(HELP_PAGES.flatMap((p) => namesOf(p, lang).filter((name) => name !== said(lang, p.title))));
+      expect(before.size).toBeGreaterThan(0);
+      for (const s of guide.sections[lang]) for (const [, bold] of s.content.matchAll(/\*\*([^*\n]+)\*\*/g)) for (const name of bold!.split(/\s*(?:→|,)\s*/)) expect(before.has(name), `${s.id}: ${name}`).toBe(false);
+    }
+  });
+
+  it("stand in the first guide in the menu's groups and order", () => {
+    const groups = [...console_.matchAll(/^ {2}\[tx\("([^"]+)"\), \[([^\]]+)\]\]/gm)].map((m) => ({ name: m[1]!, pages: [...m[2]!.matchAll(/"(\w+)"/g)].map((p) => helpPage(p[1])!.title) }));
+    expect(groups).toHaveLength(4);
+    for (const [lang, or] of [["it", " o "], ["en", " or "]] as const) {
+      const page = (title: string) => (title === "Groups" ? `${said(lang, title)}${or}${said(lang, "Offices")}` : said(lang, title));
+      const menu = [`**${said(lang, "Overview")}**`, ...groups.map((g) => `**${said(lang, g.name)}** (${g.pages.map(page).join(", ")})`)].join("; ");
+      expect(guide.sections[lang].filter((s) => s.content.includes(menu)), menu).toHaveLength(1);
+    }
   });
 
   it("each have a part of the guide saying what they are for, in both languages", () => {
