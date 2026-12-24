@@ -1181,7 +1181,7 @@ test("a document used again keeps its row while the list shows only those not us
         for (const title of titles) {
           const gone = title.startsWith("Old");
           const row = rowNamed(title);
-          if (width < 761 && !(await row.getByRole("button", { name: /^Use again/ }).isVisible())) await row.locator("button.row-head").click();
+          await openRow(row);
           const point = await pressAt(page, row.getByRole("button", { name: /^Use again/ }));
           if (gone) {
             await expect(row.getByText("No longer at its source. If it comes back, the answers use it.").filter({ visible: true })).toHaveCount(1);
