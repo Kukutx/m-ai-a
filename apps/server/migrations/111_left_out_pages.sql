@@ -23,8 +23,12 @@ CREATE TABLE IF NOT EXISTS left_out_pages (
   fingerprint text,
   -- The address it was left out under, when it moved since.
   moved_from  text,
-  -- Left out by itself when it was stored, as another source of the organization leaves its address out.
-  other_source boolean NOT NULL DEFAULT false,
+  -- Left out by itself when it was stored: the page at its address was left out already.
+  by_address  boolean NOT NULL DEFAULT false,
+  -- How far whoever left it out could work then, for the sources that store the page later: on these sites (null: every
+  -- one), and only with sources every visitor may read.
+  reach_sites text[],
+  reach_open  boolean NOT NULL DEFAULT false,
   created_at  timestamptz NOT NULL DEFAULT now(),
   created_by  text,
   PRIMARY KEY (source_id, external_id)
