@@ -377,7 +377,7 @@ export class Human {
 
   /** The settings were read for the change being said: its notice comes with it, in one step (see setMode). */
   private read = false;
-  private async afterSettings(say: () => void) {
+  private async settled(say: () => void) {
     await this.d.ready(true);
     this.read = true;
     say();
@@ -408,7 +408,7 @@ export class Human {
       else if (this.looking && person && this.mode !== "human") this.hold(say, JOIN_MS);
       else if (this.looking && !person && (this.mode === "human" || (this.waiting && conv.handoffEnded))) {
         this.hold(say, HELD_MS);
-        void this.afterSettings(() => this.held === say && this.release());
+        void this.settled(() => this.held === say && this.release());
       } else say();
       return;
     }
@@ -852,7 +852,7 @@ export class Human {
     this.cancels++;
     const seen = ++this.seen;
     // With its notice, in one step; unless the conversation's stream said it, or something newer, meanwhile.
-    await this.afterSettings(() => seen === this.seen && id === this.chat.conversationId && !this.chat.destroyed && this.updated(conv));
+    await this.settled(() => seen === this.seen && id === this.chat.conversationId && !this.chat.destroyed && this.updated(conv));
   }
   /** Requests cancelled here. */
   private cancels = 0;

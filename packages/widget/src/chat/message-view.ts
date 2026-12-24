@@ -277,8 +277,8 @@ export class MessageView {
     if (b.clientHeight) this.news = this.news.filter((el) => b.scrollHeight - end > 2 && this.top(el) > end - 60);
   }
 
-  /** Something of the conversation went, or the view has another height: until the next frame, its end is reached without the smooth scrolling (see `cut`). */
-  private gone() {
+  /** Something of the conversation went, the view has another height, or a person came or left: until the next frame, its end is reached without the smooth scrolling (see `cut`). */
+  gone() {
     this.cut = true;
     requestAnimationFrame(() => (this.cut = false));
   }

@@ -136,12 +136,18 @@ for (const [where, use, size] of SIZES)
           expect(seen.at(-1).below).toBeLessThan(2);
         };
         await step(() => w.admin("POST", `/conversations/${id}/assign`, { displayName: "Alessandra Montefiorino R" }), () => expect(panel.locator(".ga-msg-person")).toBeInViewport({ ratio: 1 }));
-        // Out of the box, as someone who reads: the note under it is there.
+        const close = () => step(() => w.admin("POST", `/conversations/${id}/release`, { resolve: true }), () => expect(panel.locator(".ga-end-btn")).toBeInViewport({ ratio: 1 }));
+        // In the box, as someone about to write; then out of it, as someone who reads: the note under it is there.
+        await panel.getByRole("textbox").focus();
+        await toEnd(page, panel);
+        await close();
+        await w.admin("POST", `/conversations/${id}/reply`, { content: "Un'ultima cosa." });
+        await expect(panel.locator(".ga-msg-person")).toHaveCount(2);
         await panel.locator(".ga-body").evaluate((b) => b.focus({ preventScroll: true }));
         await toEnd(page, panel);
-        await step(() => w.admin("POST", `/conversations/${id}/release`, { resolve: true }), () => expect(panel.locator(".ga-end-btn")).toBeInViewport({ ratio: 1 }));
+        await close();
         // The visitor's own words glide in: only ever up.
-        await step(() => ask(panel, "Grazie, un'altra cosa: quando apre la biblioteca?"), () => expect(panel.locator(".ga-msg-assistant .ga-meta time")).toHaveCount(4, { timeout: 15_000 }), 0);
+        await step(() => ask(panel, "Grazie, un'altra cosa: quando apre la biblioteca?"), () => expect(panel.locator(".ga-msg-assistant .ga-meta time")).toHaveCount(5, { timeout: 15_000 }), 0);
       });
 
       test("a person joins while the visitor reads further up: nothing moves", async ({ page, request }) => {

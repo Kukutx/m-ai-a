@@ -469,6 +469,8 @@ class App {
       asks: (id) => this.tabs?.asks(id),
       modeChanged: () => {
         if (!this.built) return;
+        // What is said of it is there at once, also where nothing else changes its height (1.0.59).
+        this.list.gone();
         this.composer.syncPlaceholder();
         this.composer.syncNotice();
         this.syncHandoff();
