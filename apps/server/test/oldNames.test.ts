@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ALIAS_MARK, ALLOWED, findInText, OLD, promisesInText, renameRepo, renameText, scanPromises, scanRepo, versionBeingBuilt } from "../../../scripts/old-names.mjs";
+import { ALIAS_MARK, ALLOWED, findInText, OLD, otherWordsInText, promisesInText, renameRepo, renameText, scanPromises, scanRepo, versionBeingBuilt } from "../../../scripts/old-names.mjs";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
 /** A repository of these files, removed after `use`. */
@@ -59,11 +59,19 @@ describe("names of before 1.0.45", () => {
     });
   });
 
+  it("are looked for in every folder: code, tests, kits, guides, scripts and workflows", () => {
+    const paths = [".github/workflows/a.yml", "apps/server/src/a.ts", "apps/server/static/admin/a.js", "apps/server/test/a.test.ts", "deploy/helm/m-ai-a/values.yaml", "deploy/single-server/a.sh", "docs/a.md", "docs/guide/it/a.md", "e2e/a.spec.js", "packages/widget/src/a.ts", "scripts/a.mjs"];
+    const files = { "package.json": '{"version":"1.0.58"}', ...Object.fromEntries(paths.map((p) => [p, "x\nEMBED_ASSISTANT_VERSION\n"])) };
+    repository(files, (root) => expect(scanRepo(root).map((f: { path: string; line: number }) => `${f.path}:${f.line}`)).toEqual(paths.map((p) => `${p}:2`)));
+  });
+
   it("are found in each spelling, and not in words that only contain the letters", () => {
-    for (const s of ["embed-assistant", "embed_assistant", "EmbedAssistant", "embedAssistant", "EMBED_ASSISTANT", "Embed Assistant", "embed.assistant", "--ea-bg", "data-ea-x", "ea_admin_", "EA-Signature", "$EA_VERSION", "eaWidget", "eaURL", "Ea-x"]) {
+    for (const s of ["embed-assistant", "embed_assistant", "EmbedAssistant", "embedAssistant", "EMBED_ASSISTANT", "Embed Assistant", "embed.assistant", "--ea-bg", "data-ea-x", "ea_admin_", "EA-Signature", "$EA_VERSION", "eaWidget", "eaURL", "Ea-x",
+      "setEaToken(x)", "const OLD_EA_KEY", "__ea_token", "my_ea_x", "ea\\_admin\\_", "[data-ea]", "/ea/", "ea:chat", "the short name `ea`", "embed%20assistant", "embed\\_assistant", "embed\u2011assistant", "embed \u2013 assistant",
+      "embed  assistant", "embed\nassistant", " * the embed\n * assistant", "/embed[-_]assistant/", '"embed" + "-assistant"']) {
       expect(matches(s), s).not.toEqual([]);
     }
-    for (const s of ["idea-board", "area_code", "embedding", "ga_admin_", "MEDIA_TYPE", "readerA", "Korea-based", "tea_time", "my_ea_x", "ea", "each", "earlier"]) {
+    for (const s of ["idea-board", "area_code", "embedding", "ga_admin_", "MEDIA_TYPE", "readerA", "Korea-based", "tea_time", "ea", "each", "earlier", "forEach", "const ea = await read()", "ea.style", "eu tu el ea noi", "el/ea", "[eb, ea]", "Embed the assistant"]) {
       expect(matches(s), s).toEqual([]);
     }
   });
@@ -94,6 +102,10 @@ describe("names of before 1.0.45", () => {
   it("leaves other products' names and unknown spellings, which the check lists", () => {
     expect(renameText("dnf install ea-nodejs22")).toBe("dnf install ea-nodejs22");
     expect(findInText("dnf install ea-nodejs22")).toEqual([]);
+    // Nor letters that fall so in an integrity hash.
+    const hash = "integrity: sha512-aB3/eaXy9+eaQ0Ea1kEaZzPq+/ea/Lm0123456789AbCdEfGh==";
+    expect(findInText(hash)).toEqual([]);
+    expect(renameText(hash)).toBe(hash);
     // A spelling no rule knows stays, and is listed with its line for a hand fix.
     expect(renameText("eA-x and embed.assistant")).toBe("eA-x and embed.assistant");
     expect(findInText("ok\neA-x and embed.assistant").map((f: { line: number; name: string }) => `${f.line}:${f.name}`)).toEqual(["2:eA", "2:embed.assistant"]);
@@ -151,6 +163,18 @@ describe("what is to be removed in a release", () => {
     for (const text of ["Until 1.0.54 the texts were longer.", "The old field was removed in 1.0.50.", "above it until 1.0.59", "Fino alla 1.0.58 era diverso.", "The key is to be removed on saving.", "documents to be removed in 3 days"]) {
       expect(promisesInText(text, "1.0.59"), text).toEqual([]);
     }
+  });
+
+  it("is asked to take the one form when a later version is named in other words, never for a version of before", () => {
+    const words = ["Kept until 1.0.61.", "The old field is removed in 1.0.61.", "Remove with 1.0.61", "// To be dropped in version 1.0.61", "To be removed with 1.0.61", "deprecated, gone in `1.0.61`", "resta fino alla 1.0.61", "da rimuovere nella 1.0.61", "da togliere con la 1.0.61", "until 1.1"];
+    for (const text of words) {
+      expect(otherWordsInText(text, "1.0.59"), text).toHaveLength(1);
+      expect(promisesInText(text, "1.1.0"), text).toEqual([]);
+      // Once that version is out, the same words tell what was so before.
+      expect(otherWordsInText(text, "1.1.0"), text).toEqual([]);
+    }
+    for (const text of ["To be removed in 1.0.61.", " * (to be removed in\n * 1.0.61)", "da togliere nella 1.0.61", "removed in 2.0.0 of the library", "wait until 1.5s", "since 1.0.61", "until 1.0.58 it was 1.0.61"]) expect(otherWordsInText(text, "1.0.59"), text).toEqual([]);
+    repository({ "package.json": '{"version":"1.0.59"}', "CHANGELOG.md": "Read until 1.0.70.\n", "docs/a.md": "Read until 1.0.70.\n" }, (root) => expect(listed(scanPromises(root))).toEqual(["docs/a.md:1: until 1.0.70"]));
   });
 
   it("is looked for in code, scripts, kits and guides, not in the change log, the notes and the migrations", () => {

@@ -5,7 +5,8 @@
 //    the ones a change writes again to today's names, and fails when one is left that no rule renames (an alias to remove
 //    by hand). The same rules every time: a second run changes nothing.
 // 2. Promises past their date. What stays for older clients or servers only for a while says until when in one written
-//    form, «to be removed in X.Y.Z» (PROMISE): the check fails once X.Y.Z is the version being built, or before it.
+//    form, «to be removed in X.Y.Z» (PROMISE): the check fails once X.Y.Z is the version being built, or before it. A
+//    removal in a later version said in other words (OTHER_WORDS) is asked to take that form while it is still to come.
 //
 //   node scripts/old-names.mjs             rename, then check: exit 1 and list what is left
 //   node scripts/old-names.mjs --check     check only: list each old name outside ALLOWED and each promise due, exit 1 if any
@@ -18,10 +19,22 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * An old name: embed-assistant in any case and with any separator (or none), and the short name ea before - or _,
- * or as the first word of a camelCase name (eaName). Not inside a word (idea-board, area_code), nor in ga_.
+ * An old name: embed-assistant in any case, whatever stands between the two words (nothing, a sign, %20, a line's end, the
+ * two halves of a joined string); and the short name ea where it can be a name: beside - or _, between two / or two
+ * quotes, before : or \, or as a word of a camelCase name (eaName, setEaName). Not inside a word (idea-board, area_code),
+ * nor as a word of its own (a pronoun in Romanian, a variable).
  */
-export const OLD = /[Ee][Mm][Bb][Ee][Dd][-_. ]?[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt]|(?<![A-Za-z0-9_])(?:[Ee][Aa](?=[-_])|ea(?=[A-Z]))/g;
+export const OLD = new RegExp(
+  [
+    String.raw`[Ee][Mm][Bb][Ee][Dd][^A-Za-z]{0,16}[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt]`,
+    String.raw`(?<![A-Za-z0-9])[Ee][Aa](?=[-_\\]|:[A-Za-z])`,
+    String.raw`(?<=[-_])[Ee][Aa](?![A-Za-z0-9])|(?<=/)[Ee][Aa](?=/)`,
+    "(?<=([\"'`]))[Ee][Aa](?=\\1)",
+    String.raw`(?<![A-Za-z0-9])ea(?=[A-Z])`,
+    String.raw`(?<=[a-z0-9])Ea(?=[A-Z])`,
+  ].join("|"),
+  "g",
+);
 
 /**
  * The leftover of an alias, which no rename removes: a comment that names the release that was to remove it (1.0.48
@@ -44,8 +57,11 @@ const RENAMES = new Map([
   ["Ea", "Ga"],
 ]);
 
-/** Names of other products that only look like an old name: neither renamed nor listed. */
-export const IGNORED = [{ re: /(?<![A-Za-z0-9_])ea-nodejs\d*/g, why: "cPanel's EasyApache Node.js package" }];
+/** What only looks like an old name: neither renamed nor listed. */
+export const IGNORED = [
+  { re: /(?<![A-Za-z0-9_])ea-nodejs\d*/g, why: "cPanel's EasyApache Node.js package" },
+  { re: /\bsha(?:256|384|512)-[A-Za-z0-9+/]{20,}={0,2}/g, why: "an integrity hash: its letters fall by chance" },
+];
 
 /**
  * Files that may still write an old name, and why. Paths from the repository's root, with /; one that ends with / is a
@@ -68,9 +84,17 @@ const NUMBER = String.raw`v?(\d+\.\d+(?:\.\d+)?)\b`;
 /**
  * What stays only until a release (an alias, a reading of what an older version wrote, a field) says so in this one form,
  * in code, scripts, kits and guides, also over two lines: «to be removed in 1.1.0», in Italian «da togliere nella 1.1.0».
- * No other wording is read: «until 1.0.54» and «removed in 1.0.50» tell what was so before.
+ * «until 1.0.54» and «removed in 1.0.50» tell what was so before: no promise is read in them.
  */
 export const PROMISE = new RegExp(`\\b(?:${words("[Tt]o be removed in")}|${words("[Dd]a togliere nella")})${GAP}${NUMBER}`, "g");
+/**
+ * A removal in other words, with the version: «until 1.1.0», «dropped with 1.1.0», «fino alla 1.1.0». Of a version still to
+ * come it is a promise nothing would hold to, so the check asks for PROMISE's form.
+ */
+const OTHER_WORDS = new RegExp(
+  `\\b(?:until|till|removed?|removal|drop(?:ped|s)?|deleted?|gone|deprecated|fino|togliere|tolt[oaie]|rimuovere|rimoss[oaie]|eliminare|eliminat[oaie])\\b[^\\n.;:]{0,40}?\\b${NUMBER}`,
+  "gi",
+);
 /** Past versions and what was so in them: no promise is read there. */
 const HISTORY = ["CHANGELOG.md", "docs/guide/it/novita.md", "changes/", "apps/server/migrations/"];
 /** The rule's own examples. */
@@ -108,6 +132,20 @@ export function promisesInText(text, version) {
     });
 }
 
+/** The removals a text announces for a version after `version`, the one being built, in other words than PROMISE's. */
+export function otherWordsInText(text, version) {
+  const lines = text.split("\n");
+  const inForm = [...text.matchAll(PROMISE)].map((m) => [m.index, m.index + m[0].length]);
+  return [...text.matchAll(OTHER_WORDS)]
+    // Only this product's numbers: another major version is a library's.
+    .filter((m) => m[1].split(".")[0] === version.split(".")[0] && after(m[1], version))
+    .filter((m) => !inForm.some(([from, to]) => m.index < to && m.index + m[0].length > from))
+    .map((m) => {
+      const line = text.slice(0, m.index).split("\n").length;
+      return { line, name: m[0], text: lines[line - 1].trim() };
+    });
+}
+
 /** IGNORED names hidden behind placeholders (private-use characters, which no file here holds), and the way back. */
 const mask = (text) => {
   const kept = [];
@@ -129,12 +167,14 @@ export function findInText(text, allowed) {
   const { text: t } = mask(text);
   const original = text.split("\n");
   const out = [];
-  t.split("\n").forEach((line, i) => {
-    for (const re of allowed?.test(line) ? [ALIAS_MARK] : [OLD, ALIAS_MARK]) {
-      for (const m of line.matchAll(re)) out.push({ line: i + 1, name: m[0], text: original[i].trim() });
+  for (const re of [OLD, ALIAS_MARK]) {
+    for (const m of t.matchAll(re)) {
+      const line = t.slice(0, m.index).split("\n").length;
+      if (re === OLD && allowed?.test(original[line - 1])) continue;
+      out.push({ line, name: m[0].replace(/\s+/g, " "), text: original[line - 1].trim() });
     }
-  });
-  return out;
+  }
+  return out.sort((a, b) => a.line - b.line);
 }
 
 /** The repository's text files (tracked, and new ones not ignored), as paths with /. */
@@ -162,13 +202,15 @@ export function scanRepo(root) {
   return found;
 }
 
-/** Every promise outside HISTORY that is due when `version` is built. */
+/** Every promise outside HISTORY that is due when `version` is built, and each for later in other words (`reword`). */
 export function scanPromises(root, version = versionBeingBuilt(root)) {
   const found = [];
   for (const path of repoFiles(root)) {
     if (EXAMPLES.includes(path) || HISTORY.some((h) => (h.endsWith("/") ? path.startsWith(h) : path === h))) continue;
     const text = read(root, path);
-    if (text !== null) for (const f of promisesInText(text, version)) found.push({ path, ...f });
+    if (text === null) continue;
+    for (const f of promisesInText(text, version)) found.push({ path, ...f });
+    for (const f of otherWordsInText(text, version)) found.push({ path, ...f, reword: true });
   }
   return found;
 }
@@ -210,8 +252,11 @@ function main(argv) {
   const version = versionBeingBuilt(root);
   const promises = scanPromises(root, version);
   for (const f of promises) console.log(`${f.path}:${f.line}: ${f.name}: ${f.text.slice(0, 160)}`);
-  if (promises.length) console.error(`promises: ${promises.length} due in ${version}, the version being built: remove what the line promises to remove, with the line, or give it a later release.`);
+  const reword = promises.filter((f) => f.reword).length;
+  const due = promises.length - reword;
+  if (due) console.error(`promises: ${due} due in ${version}, the version being built: remove what the line promises to remove, with the line, or give it a later release.`);
   else console.log(`promises: none due in ${version}`);
+  if (reword) console.error(`promises: ${reword} for a later version in other words, which no check would find when due: write «to be removed in X.Y.Z» (in Italian «da togliere nella X.Y.Z»).`);
   return left.length || promises.length ? 1 : 0;
 }
 
