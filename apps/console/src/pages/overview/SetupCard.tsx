@@ -1,7 +1,7 @@
 /**
  * Getting started: what is still missing before visitors get good answers, and the installation's own examples, offered
- * for removal; hidden once every step is done and no example is offered. What counts is the server's one rule
- * (GET /v1/admin/setup), shared with the classic console (views/setup.js). Quick setup itself is still the classic
+ * for removal; for who can do the steps, until every step is done or visitors write already, and no example is offered.
+ * What counts is the server's one rule (GET /v1/admin/setup), shared with the classic console (views/setup.js). Quick setup itself is still the classic
  * console's (wave 4): its entry opens it there at once (#/overview?open=quick-setup).
  */
 import { useRef, useState, type ReactNode } from "react";
@@ -11,7 +11,6 @@ import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { cn } from "@m-ai-a/ui/lib/utils";
 import { PageLink, type PageRef } from "../../links";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { useTiles } from "../../shell/TileGrid";
@@ -32,8 +31,11 @@ export interface SetupStep {
   to: PageRef;
 }
 
-/** Each step's words and page; `after`: what is still to do outside the console once it is done. */
-const STEPS: Record<SetupStepId, { title: string; hint: string; after?: string; pageId: string; query?: Record<string, string> }> = {
+/**
+ * Each step's words and page; `after`: what is still to do outside the console once it is done; `channel`: what an
+ * organization that answers only on channels reads, whose page is Messaging.
+ */
+const STEPS: Record<SetupStepId, { title: string; hint: string; after?: string; channel?: string; pageId: string; query?: Record<string, string> }> = {
   account: { title: msg("Create your account"), hint: msg("Sign in with your own e-mail; the admin key stays for emergencies."), pageId: "team" },
   model: { title: msg("Connect an AI model"), hint: msg("Without a model the assistant answers only with quotes from your knowledge."), pageId: "models" },
   knowledge: { title: msg("Add your knowledge"), hint: msg("A website (start page), a sitemap, files or documents pushed through the API."), pageId: "knowledge" },
@@ -42,11 +44,13 @@ const STEPS: Record<SetupStepId, { title: string; hint: string; after?: string; 
     title: msg("Allow your website"),
     hint: msg("Add your site to a widget and paste the code into its pages."),
     after: msg("Address allowed. Now paste the code into the pages."),
+    channel: msg("Your assistant already answers on a channel."),
     pageId: "widgets",
   },
   privacy: {
     title: msg("Link the privacy notice"),
     hint: msg("Its address in the widget: visitors open it from the chat."),
+    channel: msg("Its address in the channel's settings, under Answers."),
     pageId: "widgets",
     query: { section: "texts", field: "privacyUrl" },
   },
@@ -59,6 +63,10 @@ export function setupSteps(state: Pick<SetupState, "steps">): SetupStep[] {
   return state.steps.flatMap((s) => {
     const w = STEPS[s.id];
     if (!w) return [];
+    if (s.channel && w.channel) {
+      const line = s.done && s.id === "privacy" ? null : w.channel;
+      return [{ id: s.id, done: s.done, title: w.title, line, to: { pageId: "channels", ...(s.widgetId ? { open: s.widgetId } : {}) } }];
+    }
     const about = !s.widgetId ? {} : s.left ? { query: { readiness: s.widgetId } } : { open: s.widgetId, query: w.query };
     return [{ id: s.id, done: s.done, title: w.title, line: s.done ? (w.after ?? null) : w.hint, ...(s.left ? { left: s.left } : {}), to: { pageId: w.pageId, ...about } }];
   });
@@ -77,17 +85,30 @@ export function whole(text: string): ReactNode[] {
   );
 }
 
-export function SetupCard() {
-  const { t } = useI18n();
+/**
+ * The setup as the server reads it, for who can do the steps; read again whenever the tab is looked at again, as Quick
+ * setup and several steps are done in another one.
+ */
+export function useSetup() {
   const key = useQueryKey();
   const { can } = useSession();
-  // Nothing is shown until the server has answered, and nothing when it fails, as in the classic console.
-  const setup = useQuery({ queryKey: key("setup"), queryFn: ({ signal }) => api<SetupState>("/v1/admin/setup", { signal }) });
-  if (!setup.data) return null;
-  const steps = setupSteps(setup.data);
+  return useQuery({
+    queryKey: key("setup"),
+    queryFn: ({ signal }) => api<SetupState>("/v1/admin/setup", { signal }),
+    enabled: can("config:write"),
+    refetchOnWindowFocus: "always",
+  });
+}
+
+/** Whether there are steps to show: one is left, and visitors do not write yet (what is left is then among what to check). */
+export const stepsLeft = (state: SetupState | undefined): boolean => !!state && !state.inUse && setupSteps(state).some((s) => !s.done);
+
+export function SetupCard({ state }: { state: SetupState }) {
+  const { t } = useI18n();
+  const steps = setupSteps(state);
   const done = steps.filter((s) => s.done).length;
-  const all = done === steps.length;
-  const offer = setup.data.examples?.offered ? <Examples examples={setup.data.examples} /> : null;
+  const all = !stepsLeft(state);
+  const offer = state.examples?.offered ? <Examples examples={state.examples} /> : null;
   if (all && !offer) return null;
   return (
     <Card>
@@ -98,7 +119,7 @@ export function SetupCard() {
       </CardHeader>
       <CardContent>
         <div className="@container/setup flex flex-col gap-4">
-          {!all && setup.data.quickSetup && can("config:write") ? (
+          {!all && state.quickSetup ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button asChild>
                 <PageLink pageId="overview" open="quick-setup">
@@ -118,8 +139,8 @@ export function SetupCard() {
 
 /**
  * The steps: the state in one column and the step in the next, in line whatever the length of the words, two by two
- * where the card has room for it; on a narrow screen the state above its step, and what to do said for the next step
- * only; on a wide page side by side in even rows (app.css .setup-steps).
+ * where the card has room for it; on a narrow screen the state above its step; on a wide page side by side in even rows
+ * (app.css .setup-steps). One at a time: what to do is said, and marked, for the next one only.
  */
 function Steps({ steps }: { steps: SetupStep[] }) {
   const { t, lang, plural } = useI18n();
@@ -133,7 +154,12 @@ function Steps({ steps }: { steps: SetupStep[] }) {
     <ol ref={ref} className="setup-steps grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3 @4xl/setup:grid-cols-[auto_1fr_auto_1fr]">
       {steps.map((s) => (
         <li key={s.id} data-step={s.id} className="flex flex-col items-start gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid @4xl/setup:odd:pe-6">
-          <Badge variant={s.done ? "success" : "warning"} className="mt-0.5 justify-self-start">
+          {/* As wide in either state, so that no title moves when a step is done. */}
+          <Badge
+            variant={s.done ? "success" : s === next ? "warning" : "neutral"}
+            data-other={s.done ? t("to do") : t("done")}
+            className="mt-0.5 flex-col gap-0 justify-self-start after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-other)]"
+          >
             {s.done ? t("done") : t("to do")}
           </Badge>
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -145,7 +171,7 @@ function Steps({ steps }: { steps: SetupStep[] }) {
             ) : (
               <strong className="font-semibold">{t(s.title)}</strong>
             )}
-            {s.line ? <p className={cn("text-sm break-words text-muted-foreground", !s.done && s !== next && "max-sm:hidden")}>{whole(said(s)!)}</p> : null}
+            {s.line && (s.done || s === next) ? <p className="text-sm break-words text-muted-foreground">{whole(said(s)!)}</p> : null}
           </div>
         </li>
       ))}

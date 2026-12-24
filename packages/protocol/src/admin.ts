@@ -4094,7 +4094,7 @@ export type InstallationView = z.infer<typeof InstallationView>;
 /**
  * Sets the installation's language and the organization's name; ends the first run. Texts the first setup (`seed`)
  * wrote in the language before and nobody changed since (the first assistant's, the demo widget's and the demo
- * source's names) are written again in the new one.
+ * source's names, that source's pages) are written again in the new one.
  */
 export const InstallationInput = z.strictObject({
   language: LanguageCode,
@@ -4116,6 +4116,10 @@ export const SetupExamples = z.object({
   remove: z.array(ExampleItem),
   /** The conversations held on the widgets that go: they go with them. */
   conversations: z.number().int(),
+  /** When the first of them began; null: there is none. */
+  since: Timestamp.nullable(),
+  /** The past runs of the test sets that go: they go with them. */
+  testRuns: z.number().int(),
   /** Examples that stay, being in use: `person`, a widget a person is limited to; `confirmed`, one with a confirmed readiness item; `used`, by something that stays. */
   stay: z.array(ExampleItem.extend({ reason: z.enum(["person", "confirmed", "used"]) })),
   /** False once the organization chose to keep them (POST /v1/admin/examples/keep). */
@@ -4131,10 +4135,17 @@ export const SetupState = z.object({
       done: z.boolean(),
       /** The widget the step is about, when it is one: the first site without a privacy notice, or the first with `left`. */
       widgetId: Id.optional(),
+      /** `website` and `privacy`: visitors write on a channel (Messaging) and there is no site; `widgetId` is then a channel's. */
+      channel: z.literal(true).optional(),
       /** `website`, done: how many blocking items its readiness check has open, before the code goes into the pages. */
       left: z.number().int().optional(),
     }),
   ),
+  /**
+   * Visitors already write on a site or a channel of the organization's: the consoles no longer show the steps, and what
+   * is left of them is among what the Overview says to check.
+   */
+  inUse: z.boolean(),
   /** Whether Quick setup is still worth offering: no assistant of the organization's own is on a site yet. */
   quickSetup: z.boolean(),
   /** null: none that could go, or this caller may not remove them (owners only). */

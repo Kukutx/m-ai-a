@@ -447,7 +447,8 @@ assistant and a demo widget. The assistant's texts, the language they are in
 `it`, `zh`, `es`, `fr`, `de`, `ja`, `pt`, `sl`, `ro`, `sq`, `ar`, `uk`), else `DEFAULT_LANGUAGE` (not `LANG`,
 which the operating system sets); each text can be replaced, as an option or an
 environment variable (the option wins).
-The demo knowledge stays English: it documents the product.
+The demo knowledge documents the product, in Italian, English or Chinese like the assistant (English for the other
+languages), so its suggested questions get an answer at once, also without an AI model.
 
 `--demo-gallery` (or `SEED_DEMO_GALLERY=true`) also adds the demo gallery, on the first run or on a server
 already seeded: one fictional site per assistant template in each language, seven in English and seven in Italian (knowledge, assistant, widget and evaluation questions), which

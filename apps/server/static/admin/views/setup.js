@@ -7,33 +7,40 @@ import { leftToPublish, sentences } from "../lib/readiness.js";
 import { announce, api, ApiError, busy, confirmAction, fmtNumber, h, opener, showError } from "../lib/ui.js";
 import { quickStart } from "./quickstart.js";
 
-/** Each step's words and page; `after`: what is still to do outside the console once it is done. */
+/**
+ * Each step's words and page; `after`: what is still to do outside the console once it is done; `channel`: what an
+ * organization that answers only on channels reads, whose page is Messaging.
+ */
 const STEPS = () => ({
   account: { title: tx("Create your account"), hint: tx("Sign in with your own e-mail; the admin key stays for emergencies."), view: "team" },
   model: { title: tx("Connect an AI model"), hint: tx("Without a model the assistant answers only with quotes from your knowledge."), view: "models" },
   knowledge: { title: tx("Add your knowledge"), hint: tx("A website (start page), a sitemap, files or documents pushed through the API."), view: "knowledge" },
   assistant: { title: tx("Set up an assistant"), hint: tx("Greeting, suggested questions, tone and where to hand off when it cannot help."), view: "assistants" },
-  website: { title: tx("Allow your website"), hint: tx("Add your site to a widget and paste the code into its pages."), after: tx("Address allowed. Now paste the code into the pages."), view: "widgets" },
-  privacy: { title: tx("Link the privacy notice"), hint: tx("Its address in the widget: visitors open it from the chat."), view: "widgets", place: "&section=texts&field=privacyUrl" },
+  website: { title: tx("Allow your website"), hint: tx("Add your site to a widget and paste the code into its pages."), after: tx("Address allowed. Now paste the code into the pages."), channel: tx("Your assistant already answers on a channel."), view: "widgets" },
+  privacy: { title: tx("Link the privacy notice"), hint: tx("Its address in the widget: visitors open it from the chat."), channel: tx("Its address in the channel's settings, under Answers."), view: "widgets", place: "&section=texts&field=privacyUrl" },
   team: { title: tx("Invite who answers"), hint: tx("When a visitor asks for a person, a colleague or the office must hear of it."), view: "team" },
   questions: { title: tx("Get the first questions"), hint: tx("Open your site and ask something, or use Try on the widget."), view: "widgets" },
 });
 /** The page of the people needs a permission of its own; the others are read by whoever sees the steps. */
 const opens = (view) => view !== "team" || allowed("security:manage");
 
-/** The card, or null once every step is done and no example is offered. */
+/**
+ * The card for who can do the steps, or null: once every step is done, or visitors write already (what is left is then
+ * among what to check), only the examples are offered, while they are.
+ */
 export async function setupCard() {
-  const { steps: all, quickSetup, examples } = await api("GET", "/setup");
+  if (!allowed("config:write")) return null;
+  const { steps: all, inUse, quickSetup, examples } = await api("GET", "/setup");
   const words = STEPS();
   const steps = all.filter((s) => words[s.id]);
   const done = steps.filter((s) => s.done).length;
   const offer = examples?.offered ? examplesOffer(examples) : null;
-  if (done === steps.length) return offer ? h("div", { class: "card" }, h("h2", { text: tx("Examples") }), offer) : null;
+  if (inUse || done === steps.length) return offer ? h("div", { class: "card" }, h("h2", { text: tx("Examples") }), offer) : null;
   return h(
     "div",
     { class: "card" },
     h("h2", { text: tx("Getting started · {0} of {1} done", done, steps.length) }),
-    !quickSetup || !allowed("config:write")
+    !quickSetup
       ? null
       : h(
           "div",
@@ -42,12 +49,14 @@ export async function setupCard() {
           h("button", { class: "btn primary", type: "button", onclick: opener((e, signal) => quickStart(signal)), text: tx("Quick setup") }),
           h("span", { class: "muted small", text: tx("Website, assistant and embed code in one step.") }),
         ),
-    h("ol", { class: "steps" }, steps.map((s) => stepRow(s, words[s.id]))),
+    h("ol", { class: "steps" }, steps.map((s) => stepRow(s, words[s.id], s === steps.find((x) => !x.done)))),
     offer,
   );
 }
 
-function stepRow(step, { title, hint, after, view, place }) {
+/** What to do is said, and marked, for the next step only (look.css): eight at once would be read by nobody. */
+function stepRow(step, words, next) {
+  const { title, hint, after, view, place } = step.channel ? { title: words.title, hint: words.channel, after: step.id === "website" ? words.channel : undefined, view: "channels" } : words;
   // A site allowed with items open in its check: what to finish there, before the code goes into the pages.
   const line = step.left ? sentences(tx("Address allowed."), leftToPublish(step.left)) : step.done ? after : hint;
   // A step done that leaves something to do outside keeps its link: the page has the code.
@@ -55,8 +64,8 @@ function stepRow(step, { title, hint, after, view, place }) {
   const href = `#/${view}${step.widgetId ? `?${step.left ? "readiness" : "open"}=${encodeURIComponent(step.widgetId)}${place ?? ""}` : ""}`;
   return h(
     "li",
-    { class: step.done ? "done" : "", "data-step": step.id },
-    h("span", { class: `badge ${step.done ? "ok" : "warn"}`, text: step.done ? tx("done") : tx("to do") }),
+    { class: step.done ? "done" : next ? "next" : "", "data-step": step.id },
+    h("span", { class: `badge ${step.done ? "ok" : next ? "warn" : ""}`, text: step.done ? tx("done") : tx("to do") }),
     " ",
     link ? h("a", { href, text: title }) : h("strong", { text: title }),
     line ? h("div", { class: "muted small", text: line }) : null,
@@ -114,7 +123,9 @@ async function removeExamples(shown) {
   await route();
 }
 
-function listed({ remove, conversations, stay }, changed) {
+const day = (iso) => new Date(iso).toLocaleDateString(LANG, { day: "numeric", month: "long", year: "numeric" });
+
+function listed({ remove, conversations, since, testRuns, stay }, changed) {
   const kinds = KINDS();
   const reasons = REASONS();
   const rows = Object.entries(kinds).map(([kind, k]) => [k.name, remove.filter((x) => x.kind === kind).map((x) => x.name)]).filter(([, names]) => names.length);
@@ -123,7 +134,8 @@ function listed({ remove, conversations, stay }, changed) {
     { class: "small examples-list" },
     changed ? h("p", { class: "notice", text: tx("Something changed meanwhile, so nothing was deleted. This is the list now.") }) : null,
     h("dl", {}, rows.flatMap(([name, names]) => [h("dt", { text: tx("{0} ({1})", name, fmtNumber(names.length)) }), h("dd", { dir: "auto", text: names.join(", ") })])),
-    conversations ? h("p", { text: plural(conversations, tx("The trial conversation on them goes too."), tx("The {0} trial conversations on them go too.", fmtNumber(conversations))) }) : null,
+    conversations ? h("p", { text: plural(conversations, tx("1 conversation goes with them, held on {0}.", day(since)), tx("{0} conversations go with them, the first held on {1}.", fmtNumber(conversations), day(since))) }) : null,
+    testRuns ? h("p", { text: plural(testRuns, tx("The results of 1 past test run go with them."), tx("The results of {0} past test runs go with them.", fmtNumber(testRuns))) }) : null,
     stay.length ? [h("p", { text: tx("These stay, being in use:") }), h("ul", {}, stay.map((x) => h("li", { dir: "auto", text: tx("{0}: {1}", x.name, reasons[x.reason] ?? reasons.used) })))] : null,
   );
 }

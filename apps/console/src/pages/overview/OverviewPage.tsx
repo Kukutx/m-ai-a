@@ -8,7 +8,7 @@
 import * as React from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import type { CapacityAlert, CapacityReport, McpServer, ModelAliasInfo, Overview, WidgetReadiness } from "@m-ai-a/protocol";
+import type { CapacityAlert, CapacityReport, McpServer, ModelAliasInfo, Overview, SetupState, WidgetReadiness } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
@@ -34,7 +34,7 @@ import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
 import { alertText } from "./alertText";
 import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
-import { SetupCard } from "./SetupCard";
+import { SetupCard, stepsLeft, useSetup } from "./SetupCard";
 import { TileGrid } from "../../shell/TileGrid";
 
 /** The classic Overview opens on a week. */
@@ -65,7 +65,11 @@ export function OverviewPage() {
   // Widgets not ready and tools waiting for approval: none listed when they cannot be read.
   const readiness = useReadinessList(config);
   const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: ({ signal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal }), enabled: config });
+  const setup = useSetup();
   const updating = overview.isPlaceholderData || capacity.isPlaceholderData;
+  // The page is drawn once, whole: what came later would push down what is being read. One that fails is not waited for.
+  const first = (q: { isLoading: boolean; failureCount: number }) => q.isLoading && q.failureCount === 0;
+  const opening = overview.isPending || [setup, capacity, readiness, mcp].some(first);
 
   return (
     <>
@@ -98,13 +102,14 @@ export function OverviewPage() {
           </p>
         </div>
 
-        {overview.isPending ? (
+        {opening ? (
           <Loading />
         ) : overview.isError ? (
           <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
         ) : (
           <Body
-            overview={overview.data}
+            overview={overview.data!}
+            setup={setup.data}
             alerts={capacity.data?.alerts ?? null}
             notReady={(readiness.data ?? []).filter((w) => !w.ready && !w.example)}
             toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
@@ -113,7 +118,7 @@ export function OverviewPage() {
           />
         )}
 
-        {capacity.isPending ? null : capacity.isError ? (
+        {opening || capacity.isPending ? null : capacity.isError ? (
           capacity.error instanceof ApiError && capacity.error.status === 404 ? null : (
             <Section title={t("Health and forecast")}>
               <ErrorNotice title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
@@ -123,7 +128,7 @@ export function OverviewPage() {
           <Health alerts={capacity.data.alerts} days={days} f={f} />
         )}
 
-        {config ? <ModelAliases /> : null}
+        {config && !opening ? <ModelAliases /> : null}
       </div>
     </>
   );
@@ -146,6 +151,7 @@ function Loading() {
 
 interface BodyProps {
   overview: Overview;
+  setup: SetupState | undefined;
   alerts: CapacityAlert[] | null;
   notReady: WidgetReadiness[];
   toApprove: McpServer[];
@@ -153,7 +159,7 @@ interface BodyProps {
   f: Formats;
 }
 
-function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps) {
+function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f }: BodyProps) {
   const { t, plural, lang } = useI18n();
   const { can } = useSession();
   const lines = attentionLines(
@@ -164,8 +170,8 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
   // One gutter between the page's blocks, as between its tiles (app.css .tile-grid: 1rem), as Shopify's admin home.
   return (
     <div className="flex flex-col gap-4">
-      <Welcome overview={ov} lines={lines} days={days} f={f} />
-      {can("config:read") ? <SetupCard /> : null}
+      <Welcome overview={ov} lines={lines} steps={stepsLeft(setup)} days={days} f={f} />
+      {setup ? <SetupCard state={setup} /> : null}
       <Figures overview={ov} days={days} f={f} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
         <div className="xl:col-span-3">
@@ -183,7 +189,7 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
  * The greeting, the period in one sentence, what needs a person now, and the way to it: the page's own words, not a
  * card (Shopify's admin home, Stripe's dashboard), so they take no more room than they need at any width.
  */
-function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: AttentionLine[]; days: Period; f: Formats }) {
+function Welcome({ overview: ov, lines, steps, days, f }: { overview: Overview; lines: AttentionLine[]; steps: boolean; days: Period; f: Formats }) {
   const { t, lang } = useI18n();
   const { state, can } = useSession();
   // The first word of a person's name; an API key has no one to greet.
@@ -218,7 +224,10 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
       ? isOne(lang, lines.length)
         ? t("One thing needs a look; it is listed below.")
         : t("{0} things need a look; they are listed below.", f.num(lines.length))
-      : t("Nothing needs a person right now.");
+      : // The first steps right below say what is to do.
+        steps
+        ? null
+        : t("Nothing needs a person right now.");
   return (
     <div className="flex flex-col items-start gap-3">
       <div className="flex flex-col gap-1.5">

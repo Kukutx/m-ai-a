@@ -186,7 +186,8 @@ pinversion() { local id v; id=$(docker compose ps -q server 2>/dev/null | head -
 grep -qE '^M_AI_A_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' .env || pinversion
 
 say "First-run setup"
-if [ ! -f first-run.txt ]; then
+# Empty: a setup that ended before it made anything (an option refused).
+if [ ! -s first-run.txt ]; then
   (umask 077 && docker compose exec -T ${SEED_DEMO_GALLERY:+-e "SEED_DEMO_GALLERY=$SEED_DEMO_GALLERY"} server node dist/cli/seed.js > first-run.txt)
   cat first-run.txt
 else

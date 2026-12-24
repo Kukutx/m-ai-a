@@ -16,7 +16,7 @@ vi.mock("../src/session/session", () => ({
   useSession: () => ({ can: (perm: string) => !may.not.includes(perm), state: { status: "signed-in", me: { type: "user" } } }),
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
-const { SetupCard } = await import("../src/pages/overview/SetupCard");
+const { SetupCard, useSetup } = await import("../src/pages/overview/SetupCard");
 const { ApiError } = await import("../src/session/api");
 
 const examples = (over: Partial<SetupExamples> = {}): SetupExamples => ({
@@ -27,12 +27,15 @@ const examples = (over: Partial<SetupExamples> = {}): SetupExamples => ({
     { kind: "widget", id: "wgt_1", name: "Demo widget" },
   ],
   conversations: 0,
+  since: null,
+  testRuns: 0,
   stay: [],
   offered: true,
   ...over,
 });
 const state = (done: readonly string[], over: Partial<SetupState> = {}): SetupState => ({
   steps: SETUP_STEPS.map((id) => ({ id, done: done.includes(id) })),
+  inUse: false,
   quickSetup: true,
   examples: null,
   ...over,
@@ -60,8 +63,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** As the Overview draws it (OverviewPage.tsx). */
+function Card() {
+  const { data } = useSetup();
+  return data ? <SetupCard state={data} /> : null;
+}
 function show() {
-  const root = createRootRoute({ component: () => <><SetupCard /><Outlet /></> });
+  const root = createRootRoute({ component: () => <><Card /><Outlet /></> });
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) });
   return render(
     <I18nProvider initial="en" catalogs={CATALOGS}>
@@ -87,6 +95,11 @@ describe("getting started", () => {
     expect(step("website").textContent).toContain("Address allowed. Now paste the code into the pages.");
     expect(within(step("model")).queryByRole("link")).toBeNull();
     expect(within(step("knowledge")).getByText("to do")).toBeTruthy();
+    // One at a time: what to do is said, and marked, for the next step only.
+    const marked = [...document.querySelectorAll("[data-step]")].filter((li) => li.querySelector("[data-variant=warning]")).map((li) => li.getAttribute("data-step"));
+    expect(marked).toEqual(["account"]);
+    expect(step("account").textContent).toContain("Sign in with your own e-mail");
+    expect(step("knowledge").querySelector("p")).toBeNull();
     expect(screen.getByRole("link", { name: /^Quick setup/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Delete the examples" })).toBeNull();
   });
@@ -105,20 +118,66 @@ describe("getting started", () => {
     expect(step("website").textContent).toContain("Address allowed. Before publishing, 1 item is left.");
   });
 
-  it("offers Quick setup only while the server says so and to who may use it", async () => {
+  it("offers Quick setup only while the server says so, and the steps to who can do them", async () => {
     serve(state([], { quickSetup: false }));
     const { unmount } = show();
     await screen.findByRole("heading", { name: "Getting started · 0 of 8 done" });
     expect(screen.queryByRole("link", { name: /^Quick setup/ })).toBeNull();
     unmount();
-    may.not = ["config:write", "security:manage"];
+    may.not = ["security:manage"];
     serve(state([]));
-    show();
+    const second = show();
     await screen.findByRole("heading", { name: "Getting started · 0 of 8 done" });
-    expect(screen.queryByRole("link", { name: /^Quick setup/ })).toBeNull();
     // The page of the people is not theirs to open: the step is said, without a link.
     expect(within(step("account")).queryByRole("link")).toBeNull();
     expect(step("account").textContent).toContain("Create your account");
+    second.unmount();
+    // Whoever cannot change the configuration can do none of them: nothing is asked, or shown.
+    may.not = ["config:write"];
+    api.mockClear();
+    show();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-slot=card]")).toBeNull();
+  });
+
+  it("is over once visitors write, whatever is left, but for examples still offered", async () => {
+    serve(state(["website"], { inUse: true }));
+    const { unmount } = show();
+    await waitFor(() => expect(api).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.querySelector("[data-slot=card]")).toBeNull();
+    unmount();
+    serve(state(["website"], { inUse: true, examples: examples() }));
+    show();
+    expect(await screen.findByRole("heading", { name: "Examples" })).toBeTruthy();
+    expect(document.querySelector("[data-step]")).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Quick setup/ })).toBeNull();
+  });
+
+  it("reads the setup again when its tab is looked at again: Quick setup is done in another one", async () => {
+    const server = serve(state([]));
+    show();
+    await screen.findByRole("heading", { name: "Getting started · 0 of 8 done" });
+    server.now.setup = state(["assistant", "website", "questions"], { quickSetup: false });
+    fireEvent(window, new Event("visibilitychange"));
+    expect(await screen.findByRole("heading", { name: "Getting started · 3 of 8 done" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Quick setup/ })).toBeNull();
+  });
+
+  it("says of an organization that answers only on a channel what is done there, and where its privacy notice goes", async () => {
+    const on = (done: boolean) => SETUP_STEPS.map((id) => (id === "website" ? { id, done: true, channel: true as const } : id === "privacy" ? { id, done, channel: true as const, ...(done ? {} : { widgetId: "wgt_7" }) } : { id, done: id !== "team" }));
+    const server = serve(state([], { steps: on(false) }));
+    const { unmount } = show();
+    await screen.findByRole("heading", { name: "Getting started · 6 of 8 done" });
+    expect(step("website").textContent).toContain("Your assistant already answers on a channel.");
+    expect(step("privacy").textContent).toContain("Its address in the channel's settings, under Answers.");
+    expect(within(step("privacy")).getByRole("link").getAttribute("href")).toMatch(/channels.*open=wgt_7/);
+    unmount();
+    server.now.setup = state([], { steps: on(true) });
+    show();
+    await screen.findByRole("heading", { name: "Getting started · 7 of 8 done" });
+    expect(within(step("privacy")).queryByRole("link")).toBeNull();
   });
 
   it("goes away with every step done, but for examples still offered", async () => {
@@ -150,11 +209,11 @@ describe("getting started", () => {
 describe("deleting the examples", () => {
   it("says everything that goes and what stays, and why, and deletes that list", async () => {
     const server = serve(
-      state([], { examples: examples({ conversations: 2, stay: [{ kind: "widget", id: "wgt_9", name: "Shown site", reason: "confirmed" }, { kind: "assistant", id: "ast_9", name: "Its assistant", reason: "used" }] }) }),
+      state([], { examples: examples({ conversations: 2, since: "2026-08-26T10:00:00.000Z", testRuns: 3, stay: [{ kind: "widget", id: "wgt_9", name: "Shown site", reason: "confirmed" }, { kind: "assistant", id: "ast_9", name: "Its assistant", reason: "used" }] }) }),
     );
     show();
     const { dialog, go } = await ask();
-    for (const text of ["Widgets (1)", "Demo widget", "Assistants (1)", "Demo assistant", "Knowledge sources (1)", "Getting started (demo)", "The 2 trial conversations on them go too.", "Shown site: a check before going live is confirmed on it", "Its assistant: something that stays uses it"])
+    for (const text of ["Widgets (1)", "Demo widget", "Assistants (1)", "Demo assistant", "Knowledge sources (1)", "Getting started (demo)", "2 conversations go with them, the first held on August 26, 2026.", "The results of 3 past test runs go with them.", "Shown site: a check before going live is confirmed on it", "Its assistant: something that stays uses it"])
       expect(within(dialog).getByText(text), text).toBeTruthy();
     expect(within(dialog).queryByText(/Test sets/)).toBeNull();
     // Enter does not delete: the focus is on the title.
@@ -167,9 +226,10 @@ describe("deleting the examples", () => {
   });
 
   it("deletes nothing without a yes", async () => {
-    const server = serve(state([], { examples: examples() }));
+    const server = serve(state([], { examples: examples({ conversations: 1, since: "2026-12-08T10:00:00.000Z", testRuns: 1 }) }));
     show();
     const { dialog } = await ask();
+    for (const text of ["1 conversation goes with them, held on December 8, 2026.", "The results of 1 past test run go with them."]) expect(within(dialog).getByText(text), text).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.sent).toEqual([]);

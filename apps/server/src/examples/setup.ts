@@ -11,12 +11,12 @@ import { deleteSuite } from "../evals/evals.js";
 import { eligible } from "../inbox/eligible.js";
 import { conflictBecause } from "../lib/errors.js";
 import { widgetReadiness, type ReadinessDeps } from "../readiness/readiness.js";
-import { examplesOf, type ExampleItem, type Examples } from "./marks.js";
+import { examplesOf, inUse, type ExampleItem, type Examples } from "./marks.js";
 
 type Tx = Sql | postgres.TransactionSql<{}>;
 
-/** An address that only the person's own computer opens, or every site: a widget allowed only there is on no site yet. */
-const localOrigin = (o: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || o === "*";
+/** An address that only the person's own computer opens: a widget allowed only there is on no site yet. */
+const localOrigin = (o: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o);
 
 /**
  * The server's own address, where its demo page runs: no site of the organization. Behind a path it shares the address
@@ -30,8 +30,8 @@ function serverOrigin(publicBaseUrl: string): string | null {
 export interface SetupDeps {
   sql: Sql;
   publicBaseUrl: string;
-  /** Whether a language model that works is there, beside the quotes-only mode. */
-  languageModel: boolean;
+  /** Whether a language model answers this alias, beside the quotes-only mode: the readiness check's rule. */
+  languageModel: (alias: string) => boolean;
   /** Whether a mail server is set. */
   mail: boolean;
   readiness: ReadinessDeps;
@@ -55,38 +55,48 @@ export async function setupState(d: SetupDeps, tenantId: string, o: { mayRemove:
         (EXISTS (SELECT 1 FROM operator_push_devices p JOIN console_users u ON u.id = p.user_id WHERE p.tenant_id = ${tenantId} AND ${eligible(sql, "u", null)})
           OR (${d.mail}::boolean AND EXISTS (SELECT 1 FROM handoff_mail_settings m WHERE m.tenant_id = ${tenantId} AND cardinality(m.addresses) > 0))
           OR EXISTS (SELECT 1 FROM webhooks h WHERE h.tenant_id = ${tenantId} AND h.enabled AND 'handoff.requested' = ANY(h.events))) AS heard`,
-    sql<{ handoff: HandoffConfig }[]>`SELECT handoff FROM assistants WHERE tenant_id = ${tenantId} AND id <> ALL(${example}::text[])`,
-    sql<{ id: string; allowed_origins: string[]; privacy: boolean }[]>`
-      SELECT id, allowed_origins, coalesce(theme->>'privacyUrl', '') <> '' AS privacy FROM widgets
-      WHERE tenant_id = ${tenantId} AND kind = 'website' AND id <> ALL(${example}::text[]) ORDER BY created_at, id`,
+    sql<{ id: string; model_alias: string; handoff: HandoffConfig }[]>`SELECT id, model_alias, handoff FROM assistants WHERE tenant_id = ${tenantId}`,
+    sql<{ id: string; channel: boolean; on: boolean; allowed_origins: string[]; used: boolean; privacy: boolean }[]>`
+      SELECT w.id, w.kind = 'channel' AS channel, w.allowed_origins, coalesce(w.theme->>'privacyUrl', '') <> '' AS privacy, ${inUse(sql)} AS used,
+        w.paused_at IS NULL AND EXISTS (SELECT 1 FROM channel_connections c WHERE c.widget_id = w.id) AS on
+      FROM widgets w WHERE w.tenant_id = ${tenantId} AND w.id <> ALL(${example}::text[]) ORDER BY w.created_at, w.id`,
   ]);
   const own = serverOrigin(d.publicBaseUrl);
-  const live = widgets.filter((w) => w.allowed_origins.some((a) => !localOrigin(a) && a !== own));
+  const theirs = assistants.filter((x) => !examples.ids.has(x.id));
+  const aliases = (theirs.length ? theirs : assistants).map((x) => x.model_alias);
+  // A widget for every site is on one once strangers use it.
+  const sites = widgets.filter((w) => !w.channel && w.allowed_origins.some((a) => (a === "*" ? w.used : !localOrigin(a) && a !== own)));
+  const channels = widgets.filter((w) => w.channel && w.on);
+  // An organization that answers only on channels has no site to allow.
+  const channel = !sites.length && channels.length > 0;
+  const live = channel ? channels : sites;
   const unlinked = live.filter((w) => !w.privacy);
   const done: Record<SetupStepId, boolean> = {
     account: facts!.account,
-    model: d.languageModel,
+    model: (aliases.length ? aliases : ["standard"]).some(d.languageModel),
     knowledge: facts!.knowledge,
-    assistant: assistants.length > 0,
+    assistant: theirs.length > 0,
     website: live.length > 0,
     privacy: live.length > 0 && !unlinked.length,
     // Also when the organization's assistants never offer a person: nobody has to answer.
-    team: facts!.people > 1 || facts!.heard || (assistants.length > 0 && assistants.every((a) => !a.handoff.enabled)),
+    team: facts!.people > 1 || facts!.heard || (theirs.length > 0 && theirs.every((a) => !a.handoff.enabled)),
     questions: facts!.asked,
   };
   const about = unlinked.find((w) => !o.sites || o.sites.includes(w.id));
   // A site allowed is not one to publish yet: what its check has open, read only while there are steps to show.
-  const checks = live.length && SETUP_STEPS.some((id) => !done[id]) ? await widgetReadiness(d.readiness, tenantId, { sites: o.sites }) : [];
-  const unready = live.map((w) => checks.find((r) => r.widgetId === w.id)).find((r) => r && !r.ready);
+  const checks = sites.length && SETUP_STEPS.some((id) => !done[id]) ? await widgetReadiness(d.readiness, tenantId, { sites: o.sites }) : [];
+  const unready = sites.map((w) => checks.find((r) => r.widgetId === w.id)).find((r) => r && !r.ready);
   const step = (id: SetupStepId) => ({
     id,
     done: done[id],
+    ...(channel && (id === "website" || id === "privacy") ? { channel: true as const } : {}),
     ...(id === "privacy" && about ? { widgetId: about.id } : {}),
     ...(id === "website" && unready ? { widgetId: unready.widgetId, left: unready.open.blocking } : {}),
   });
   const plan = o.mayRemove && examples.items.length ? await removal(sql, tenantId, examples) : null;
   return {
     steps: SETUP_STEPS.map(step),
+    inUse: [...sites, ...channels].some((w) => w.used),
     quickSetup: !(done.assistant && done.website),
     examples: plan?.remove.length ? { ...plan, offered: !examples.keep } : null,
   };
@@ -122,11 +132,17 @@ async function removal(sql: Tx, tenantId: string, examples: Examples): Promise<R
   for (const x of of("assistant")) if ([...widgets, ...suites].some((u) => u.assistant_id === x.id && stays(u.id))) stay.set(x.id, "used");
   for (const x of of("source")) if (assistants.some((a) => a.source_ids.includes(x.id) && stays(a.id))) stay.set(x.id, "used");
   const remove = examples.items.filter((x) => !stay.has(x.id));
-  const [held] = await sql<{ n: number; ids: string | null }[]>`
-    SELECT count(*)::int AS n, md5(string_agg(id, ',' ORDER BY id COLLATE "C")) AS ids FROM conversations WHERE tenant_id = ${tenantId} AND widget_id = ANY(${widgetIds.filter((id) => !stay.has(id))}::text[])`;
+  const [[held], [tests]] = await Promise.all([
+    sql<{ n: number; since: Date | null; ids: string | null }[]>`
+      SELECT count(*)::int AS n, min(created_at) AS since, md5(string_agg(id, ',' ORDER BY id COLLATE "C")) AS ids
+      FROM conversations WHERE tenant_id = ${tenantId} AND widget_id = ANY(${widgetIds.filter((id) => !stay.has(id))}::text[])`,
+    sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eval_runs WHERE tenant_id = ${tenantId} AND suite_id = ANY(${of("suite").map((x) => x.id).filter((id) => !stay.has(id))}::text[])`,
+  ]);
   const plan = {
     remove: remove.sort(byKind),
     conversations: held!.n,
+    since: held!.since?.toISOString() ?? null,
+    testRuns: tests!.n,
     stay: examples.items.filter((x) => stay.has(x.id)).map((x) => ({ ...x, reason: stay.get(x.id)! })).sort(byKind),
   };
   return { revision: createHash("sha256").update(JSON.stringify([plan, held!.ids])).digest("hex").slice(0, 32), ...plan };
@@ -137,8 +153,8 @@ const byKind = (a: ExampleItem, b: ExampleItem) => ORDER.indexOf(a.kind) - ORDER
 
 /**
  * Removes the examples a person was shown (`revision`, SetupExamples), in one transaction: all of them or none. The
- * items are held first and the list read again, so whatever changed since the person read it, an item, a conversation
- * more or something in use, refuses the whole (409 `changed`).
+ * items are held first, with their conversations, and the list read again, so whatever changed since the person read it,
+ * an item, a conversation more, one handed to a person or something in use, refuses the whole (409 `changed`).
  */
 export async function removeExamples(sql: Sql, tenantId: string, revision: string, by: string | null): Promise<ExampleItem[]> {
   return retryDeletion(sql, () =>
@@ -149,6 +165,7 @@ export async function removeExamples(sql: Sql, tenantId: string, revision: strin
       // on a widget held, no widget or suite is added to an assistant held.
       await tx`SELECT 1 FROM assistants WHERE tenant_id = ${tenantId} AND id = ANY(${ids}) ORDER BY id FOR UPDATE`;
       await tx`SELECT 1 FROM widgets WHERE tenant_id = ${tenantId} AND id = ANY(${ids}) ORDER BY id FOR UPDATE`;
+      await tx`SELECT 1 FROM conversations WHERE tenant_id = ${tenantId} AND widget_id = ANY(${ids}) ORDER BY id FOR UPDATE`;
       await tx`SELECT 1 FROM eval_suites WHERE tenant_id = ${tenantId} AND id = ANY(${ids}) ORDER BY id FOR UPDATE`;
       await tx`SELECT 1 FROM eval_cases WHERE suite_id = ANY(${ids}) ORDER BY id FOR UPDATE`;
       await tx`SELECT 1 FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ANY(${ids}) ORDER BY id FOR UPDATE`;
