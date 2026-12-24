@@ -71,6 +71,9 @@ export async function setupState(d: SetupDeps, tenantId: string, o: { mayRemove:
   const channel = !sites.length && channels.length > 0;
   const live = channel ? channels : sites;
   const unlinked = live.filter((w) => !w.privacy);
+  const answers = facts!.people > 1 || facts!.heard;
+  // The organization's assistants never offer a person: nobody has to answer.
+  const nobodyAsked = theirs.length > 0 && theirs.every((a) => !a.handoff.enabled);
   const done: Record<SetupStepId, boolean> = {
     account: facts!.account,
     model: (aliases.length ? aliases : ["standard"]).some(d.languageModel),
@@ -78,8 +81,7 @@ export async function setupState(d: SetupDeps, tenantId: string, o: { mayRemove:
     assistant: theirs.length > 0,
     website: live.length > 0,
     privacy: live.length > 0 && !unlinked.length,
-    // Also when the organization's assistants never offer a person: nobody has to answer.
-    team: facts!.people > 1 || facts!.heard || (theirs.length > 0 && theirs.every((a) => !a.handoff.enabled)),
+    team: answers || nobodyAsked,
     questions: facts!.asked,
   };
   const about = unlinked.find((w) => !o.sites || o.sites.includes(w.id));
@@ -91,6 +93,7 @@ export async function setupState(d: SetupDeps, tenantId: string, o: { mayRemove:
     done: done[id],
     ...(channel && (id === "website" || id === "privacy") ? { channel: true as const } : {}),
     ...(id === "privacy" && about ? { widgetId: about.id } : {}),
+    ...(id === "team" && nobodyAsked && !answers ? { notNeeded: true as const } : {}),
     ...(id === "website" && unready ? { widgetId: unready.widgetId, left: unready.open.blocking } : {}),
   });
   const plan = o.mayRemove && examples.items.length ? await removal(sql, tenantId, examples) : null;
@@ -103,7 +106,7 @@ export async function setupState(d: SetupDeps, tenantId: string, o: { mayRemove:
 }
 
 type Removal = Omit<SetupExamples, "offered">;
-type Reason = SetupExamples["stay"][number]["reason"];
+type Stays = Pick<SetupExamples["stay"][number], "reason" | "by">;
 
 /**
  * What of the examples goes, and what stays because it is in use: a widget with a person limited to it, a confirmed
@@ -115,22 +118,23 @@ async function removal(sql: Tx, tenantId: string, examples: Examples): Promise<R
   const [people, confirmed, widgets, suites, assistants] = await Promise.all([
     sql<{ id: string }[]>`SELECT DISTINCT unnest(widget_scope) AS id FROM console_users WHERE tenant_id = ${tenantId} AND widget_scope IS NOT NULL`,
     sql<{ id: string }[]>`SELECT DISTINCT widget_id AS id FROM readiness_confirmations WHERE tenant_id = ${tenantId} AND NOT withdrawn`,
-    sql<{ id: string; assistant_id: string }[]>`SELECT id, assistant_id FROM widgets WHERE tenant_id = ${tenantId}`,
-    sql<{ id: string; assistant_id: string }[]>`SELECT id, assistant_id FROM eval_suites WHERE tenant_id = ${tenantId}`,
-    sql<{ id: string; source_ids: string[] }[]>`SELECT id, source_ids FROM assistants WHERE tenant_id = ${tenantId}`,
+    sql<{ id: string; name: string; assistant_id: string }[]>`SELECT id, name, assistant_id FROM widgets WHERE tenant_id = ${tenantId} ORDER BY created_at, id`,
+    sql<{ id: string; name: string; assistant_id: string }[]>`SELECT id, name, assistant_id FROM eval_suites WHERE tenant_id = ${tenantId} ORDER BY created_at, id`,
+    sql<{ id: string; name: string; source_ids: string[] }[]>`SELECT id, name, source_ids FROM assistants WHERE tenant_id = ${tenantId} ORDER BY created_at, id`,
   ]);
-  const stay = new Map<string, Reason>();
+  const stay = new Map<string, Stays>();
   const limited = new Set(people.map((x) => x.id));
   const signed = new Set(confirmed.map((x) => x.id));
-  const uses = new Map([...widgets, ...suites].map((x) => [x.id, x.assistant_id]));
+  const used = (id: string, by: { name: string } | undefined) => by && stay.set(id, { reason: "used", by: by.name });
   for (const x of [...of("widget"), ...of("suite")]) {
-    if (limited.has(x.id)) stay.set(x.id, "person");
-    else if (signed.has(x.id)) stay.set(x.id, "confirmed");
-    else if (!examples.ids.has(uses.get(x.id) ?? "")) stay.set(x.id, "used");
+    const uses = [...widgets, ...suites].find((u) => u.id === x.id)?.assistant_id ?? "";
+    if (limited.has(x.id)) stay.set(x.id, { reason: "person" });
+    else if (signed.has(x.id)) stay.set(x.id, { reason: "confirmed" });
+    else if (!examples.ids.has(uses)) used(x.id, assistants.find((a) => a.id === uses));
   }
-  const stays = (id: string) => !examples.ids.has(id) || stay.has(id);
-  for (const x of of("assistant")) if ([...widgets, ...suites].some((u) => u.assistant_id === x.id && stays(u.id))) stay.set(x.id, "used");
-  for (const x of of("source")) if (assistants.some((a) => a.source_ids.includes(x.id) && stays(a.id))) stay.set(x.id, "used");
+  const stays = (u: { id: string }) => !examples.ids.has(u.id) || stay.has(u.id);
+  for (const x of of("assistant")) used(x.id, [...widgets, ...suites].find((u) => u.assistant_id === x.id && stays(u)));
+  for (const x of of("source")) used(x.id, assistants.find((a) => a.source_ids.includes(x.id) && stays(a)));
   const remove = examples.items.filter((x) => !stay.has(x.id));
   const [[held], [tests]] = await Promise.all([
     sql<{ n: number; since: Date | null; ids: string | null }[]>`
@@ -143,7 +147,7 @@ async function removal(sql: Tx, tenantId: string, examples: Examples): Promise<R
     conversations: held!.n,
     since: held!.since?.toISOString() ?? null,
     testRuns: tests!.n,
-    stay: examples.items.filter((x) => stay.has(x.id)).map((x) => ({ ...x, reason: stay.get(x.id)! })).sort(byKind),
+    stay: examples.items.filter((x) => stay.has(x.id)).map((x) => ({ ...x, ...stay.get(x.id)! })).sort(byKind),
   };
   return { revision: createHash("sha256").update(JSON.stringify([plan, held!.ids])).digest("hex").slice(0, 32), ...plan };
 }

@@ -1,11 +1,12 @@
 /**
  * Settings, read-only: how long conversations are kept and the daily budget, the console's look, the vendor's
  * details and the API keys, as the classic console's Settings shows them (GET /settings, /settings/vendor, /keys).
- * Changing them, and erasing a visitor's data, stay in the classic console until the forms move.
+ * Changing them, and erasing a visitor's data, stay in the classic console until the forms move. The installation's
+ * examples are deleted here too: this is their lasting place, once the Overview offers them no more.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { ApiKey, TenantSettings, VendorSettingsView } from "@m-ai-a/protocol";
+import type { ApiKey, SetupExamples, TenantSettings, VendorSettingsView } from "@m-ai-a/protocol";
 import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
@@ -22,6 +23,7 @@ import { FactList } from "../../shell/FactList";
 import { PageHeading } from "../../shell/PageHeading";
 import { Section } from "../../shell/Section";
 import { ClassicConsoleLink } from "../ClassicPage";
+import { Examples, Said, useSetup } from "../overview/SetupCard";
 
 const SCOPES: Record<string, string> = { mcp: msg("Knowledge for AI tools (MCP)"), admin: msg("Full admin access") };
 const ACCESS: Record<string, string> = { public: msg("Everyone"), users: msg("Anyone signed in") };
@@ -33,6 +35,7 @@ export function SettingsPage() {
   const vendor = useQuery({ queryKey: key("settings", "vendor"), queryFn: ({ signal }) => api<VendorSettingsView>("/v1/admin/settings/vendor", { signal }) });
   const keys = useQuery({ queryKey: key("keys"), queryFn: ({ signal }) => api<ApiKey[]>("/v1/admin/keys", { signal }) });
   const queries = [settings, vendor, keys];
+  const setup = useSetup();
 
   return (
     <>
@@ -41,7 +44,7 @@ export function SettingsPage() {
         description={t("What is set for your organization. To change it, or to erase a visitor's data, use the classic console for now.")}
         actions={<ClassicConsoleLink pageId="settings" />}
       />
-      {queries.some((q) => q.isPending) ? (
+      {queries.some((q) => q.isPending) || (setup.isLoading && setup.failureCount === 0) ? (
         <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-40 w-full" />
@@ -64,9 +67,24 @@ export function SettingsPage() {
           <ConsoleLook brand={settings.data!.brand} />
           <Vendor view={vendor.data!} />
           <Keys keys={keys.data!} />
+          <ExamplesSection examples={setup.data?.examples ?? null} />
         </div>
       )}
     </>
+  );
+}
+
+/** What the installation made to try the product, for who may delete it, while there is any. */
+function ExamplesSection({ examples }: { examples: SetupExamples | null }) {
+  const { t } = useI18n();
+  const title = React.useRef<HTMLHeadingElement>(null);
+  const [said, setSaid] = React.useState("");
+  if (!examples && !said) return null;
+  return (
+    <Section title={t("Examples")} titleRef={title}>
+      {examples ? <Examples examples={examples} title={title} onDone={setSaid} lasting /> : null}
+      <Said text={said} />
+    </Section>
   );
 }
 

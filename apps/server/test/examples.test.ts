@@ -359,6 +359,10 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect(stay).toContain(`used assistant ${assistants[5]!.id}`);
     expect(stay).toContain(`used source ${sources[5]!.id}`);
     expect(stay).toContain(`used source ${sources[0]!.id}`);
+    // Each says what it is tied to, by name: a site its assistant, an assistant the site, a source its assistant.
+    const by = (id: string) => examples!.stay.find((x) => x.id === id)!.by;
+    expect([by(widgets[2]!.id), by(assistants[5]!.id), by(sources[5]!.id)]).toEqual([assistants[2]!.name, widgets[5]!.name, assistants[5]!.name]);
+    expect(by(widgets[5]!.id)).toBeUndefined();
     expect((await remove(examples!.revision)).status).toBe(200);
     // Theirs, the one a person works on, those of an assistant that became theirs or reads their page, the one visitors use.
     expect((await list("/widgets")).map((x) => x.id).sort()).toEqual([1, 5, 2, 3, 7].map((i) => widgets[i]!.id).sort());
@@ -612,9 +616,10 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect(await steps()).toEqual(["account", "knowledge", "assistant", "website", "privacy", "questions"]);
     // Who answers: a second person, or no assistant that offers one, or an office address.
     await a.admin("PATCH", `/assistants/${own.id}`, { handoff: { enabled: false, message: "Le rispondiamo appena possibile.", url: null, label: null } });
-    expect(await steps()).toContain("team");
+    const team = async () => (await setup()).steps.find((x) => x.id === "team");
+    expect(await team()).toEqual({ id: "team", done: true, notNeeded: true });
     await a.admin("PATCH", `/assistants/${own.id}`, { handoff: { enabled: true, message: "Le rispondiamo appena possibile.", url: null, label: null } });
-    expect(await steps()).not.toContain("team");
+    expect(await team()).toEqual({ id: "team", done: false });
     expect((await a.admin("PUT", "/handoff-mail", { addresses: ["ufficio@example.org"] })).status).toBe(200);
     expect(await steps()).toContain("team");
     // The address alone, on a server that sends no mail, tells nobody; nor does a webhook switched off.
@@ -627,7 +632,7 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     await a.sql`DELETE FROM webhooks`;
     expect(await steps()).not.toContain("team");
     const colleague = await a.user("agent", "collega@example.org", a.tenant);
-    expect(await steps()).toContain("team");
+    expect(await team()).toEqual({ id: "team", done: true });
     await a.admin("PATCH", `/users/${colleague.id}`, { disabled: true });
     expect(await steps()).not.toContain("team");
     // Nothing blocking open in its check any more: what is left is the code in the pages.

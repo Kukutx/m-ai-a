@@ -4120,8 +4120,12 @@ export const SetupExamples = z.object({
   since: Timestamp.nullable(),
   /** The past runs of the test sets that go: they go with them. */
   testRuns: z.number().int(),
-  /** Examples that stay, being in use: `person`, a widget a person is limited to; `confirmed`, one with a confirmed readiness item; `used`, by something that stays. */
-  stay: z.array(ExampleItem.extend({ reason: z.enum(["person", "confirmed", "used"]) })),
+  /**
+   * Examples that stay, being in use: `person`, a widget a person is limited to; `confirmed`, one with a confirmed
+   * readiness item; `used`, tied to something that stays, `by` its name: for an assistant or a source what uses it, for a
+   * widget or a test set the assistant it uses.
+   */
+  stay: z.array(ExampleItem.extend({ reason: z.enum(["person", "confirmed", "used"]), by: z.string().optional() })),
   /** False once the organization chose to keep them (POST /v1/admin/examples/keep). */
   offered: z.boolean(),
 });
@@ -4137,6 +4141,8 @@ export const SetupState = z.object({
       widgetId: Id.optional(),
       /** `website` and `privacy`: visitors write on a channel (Messaging) and there is no site; `widgetId` is then a channel's. */
       channel: z.literal(true).optional(),
+      /** `team`, done although nobody was invited and nobody is told: no assistant of the organization's offers a person. */
+      notNeeded: z.literal(true).optional(),
       /** `website`, done: how many blocking items its readiness check has open, before the code goes into the pages. */
       left: z.number().int().optional(),
     }),

@@ -9,6 +9,7 @@ import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCards } from "./appearanceSettings.js";
 import { installationCard, readInstallation } from "./installationSettings.js";
+import { examplesCard } from "./setup.js";
 import { frameCard } from "./frameSettings.js";
 import { updatesCard } from "./updateSettings.js";
 import { installation } from "../lib/languages.js";
@@ -31,7 +32,7 @@ export async function settings(main) {
   // Two cards that read their own data and may have nothing to show: read with the rest, before the page is drawn, or
   // on a wide screen the cards would change column when one of them came.
   const own = [supportCard(), recoveryCard()];
-  const [st, keys, vendor, theme, signInPage, installed, frame, updates, hooks] = await Promise.all([
+  const [st, keys, vendor, theme, signInPage, installed, frame, updates, hooks, examples] = await Promise.all([
     api("GET", "/settings"),
     api("GET", "/keys"),
     api("GET", "/settings/vendor"),
@@ -44,6 +45,7 @@ export async function settings(main) {
     api("GET", "/settings/updates").catch(() => null),
     // Who receives the weekly summary; not read, nothing is said about it.
     api("GET", "/webhooks").catch(() => null),
+    examplesCard(),
     // The installation's language: the sign-in page's texts are in it when the page names none.
     installation(),
     ...own.map((card) => card.ready),
@@ -183,6 +185,7 @@ export async function settings(main) {
     ...(updates?.night ? [updatesCard(updates)] : []),
     ...own.filter((card) => !card.hidden),
     keysCard(keys),
+    ...(examples ? [examples] : []),
     eraseCard(),
   );
   foldCards(main);

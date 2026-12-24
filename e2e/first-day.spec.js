@@ -75,7 +75,9 @@ const underButtons = (dialog) =>
 test("the first page after the first sign-in counts nothing as done, offers Quick setup and has nothing of the examples to check", async ({ page }) => {
   await signIn(page);
   const first = page.getByRole("region", { name: "Configura questa installazione" });
-  await first.locator('select[name="installationLanguage"]').selectOption("it");
+  // The language this console is read in; no name but the organization's own.
+  await expect(first.locator('select[name="installationLanguage"]')).toHaveValue("it");
+  await expect(first.locator('input[name="organization"]')).toHaveValue("");
   await first.locator('input[name="organization"]').fill("Ente di esempio");
   await first.getByRole("button", { name: "Salva e inizia" }).click();
   await expect(first).toHaveCount(0);
@@ -125,6 +127,8 @@ test("the new console reads the same", async ({ page }) => {
   await expect(page.getByRole("heading", { name: NOTHING_DONE })).toBeVisible();
   await expect(page.getByRole("main").getByRole("link", { name: /^Configurazione rapida/ })).toBeVisible();
   await expect(page.getByRole("main").getByText(/widget non pront/)).toHaveCount(0);
+  // What the widget page here cannot do yet opens where it can be done.
+  for (const id of ["website", "privacy", "questions"]) await expect(page.locator(`[data-step="${id}"] a`)).toHaveAttribute("href", "/admin/#/widgets");
   for (const id of ["widgets", "knowledge"]) {
     await settled(page, () => page.getByRole("navigation", { name: "Pagine" }).locator(`a[href="/console/${id}"]`).click());
     await expect(page.getByRole("main").getByText("Esempio", { exact: true }).filter({ visible: true })).toHaveCount(1);
@@ -178,6 +182,59 @@ for (const [width, height, text] of [[1526, 790, 1], [390, 844, 1.25]])
     expect(await titles()).toEqual(before);
   });
 
+test("the example is tried from the first page, and answers what its page offers to ask", async ({ page, context }) => {
+  await signIn(page);
+  await expect(steps(page)).toHaveText(NOTHING_DONE);
+  const opened = context.waitForEvent("page");
+  await shown(page).getByRole("link", { name: "Prova l'esempio" }).click();
+  const demo = await opened;
+  // The question is offered once a check found its answer in the sources.
+  const question = demo.locator("#ask button").first();
+  await expect(async () => {
+    await demo.reload();
+    await expect(question).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
+  await question.click();
+  await expect(demo.locator(".ga-msg-assistant").last().locator(".ga-sources")).toBeVisible({ timeout: 30_000 });
+  await demo.close();
+  // A try is nobody's work: no figure of the organization's counts it.
+  await page.reload();
+  await expect(steps(page)).toHaveText(NOTHING_DONE);
+  await expect(shown(page).locator(".stat.kpi .v").first()).toHaveText("0");
+  await expect(shown(page).getByText(/domand[ae] senza risposta:/)).toHaveCount(0);
+});
+
+test("kept, the examples can be deleted from Settings, in both consoles", async ({ page, request }) => {
+  await signIn(page);
+  await expect(steps(page)).toHaveText(NOTHING_DONE);
+  // Kept here only: the answer of the server is changed, not the server.
+  await page.route(/\/v1\/admin\/examples\/keep$/, (route) => route.fulfill({ status: 204 }));
+  await page.route(/\/v1\/admin\/setup$/, async (route) => {
+    const json = await call(request, "GET", "/setup");
+    await route.fulfill({ json: { ...json, examples: { ...json.examples, offered: false } } });
+  });
+  await shown(page).getByRole("button", { name: "Tienili" }).click();
+  await expect(page.locator(".toast-text")).toHaveText("Gli esempi restano. Puoi eliminarli in Impostazioni.");
+  await expect(shown(page).getByRole("button", { name: "Elimina gli esempi" })).toHaveCount(0);
+  await openPage(page, "settings");
+  const card = shown(page).locator(".set-examples");
+  await expect(card).toContainText("Esempi per provare il prodotto: 1 widget, 1 assistente e 1 fonte.");
+  await expect(card.getByRole("button", { name: "Tienili" })).toHaveCount(0);
+  await card.getByRole("button", { name: "Elimina gli esempi" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "Annulla" }).click();
+  await expect(card).toBeVisible();
+
+  await page.goto("/console/settings");
+  const field = await nextKeyField(page);
+  await field.fill(seed(installed.state).adminKey);
+  await field.press("Enter");
+  const lasting = page.getByRole("region", { name: "Esempi" });
+  await expect(lasting.getByRole("button", { name: "Tienili" })).toHaveCount(0);
+  await lasting.getByRole("button", { name: "Elimina gli esempi" }).click();
+  await page.getByRole("dialog", { name: "Eliminare gli esempi?" }).getByRole("button", { name: "Annulla" }).click();
+  await expect(lasting.getByRole("button", { name: "Elimina gli esempi" })).toBeFocused();
+});
+
 test("the example sites added later are examples too; a list that changed under the question deletes nothing", async ({ page, request }) => {
   test.setTimeout(120_000);
   allowConsoleError(page, REFUSED);
@@ -195,7 +252,8 @@ test("the example sites added later are examples too; a list that changed under 
 
   await page.getByRole("button", { name: "Elimina gli esempi" }).click();
   const dialog = page.getByRole("dialog", { name: "Eliminare gli esempi?" });
-  await expect(dialog.getByText("Widget (15)")).toBeVisible();
+  await expect(dialog.getByText("Da eliminare: 15 widget, 15 assistenti, 15 fonti e 14 serie di test.")).toBeVisible();
+  await expect(dialog.getByText("Widget (15)")).toBeAttached();
   // Longer than the window, it opens at its beginning, and again when the list is another one.
   const title = dialog.getByRole("heading", { name: "Eliminare gli esempi?" });
   const read = () => dialog.evaluate((el) => ({ longer: el.scrollHeight > el.clientHeight, from: el.scrollTop }));
@@ -208,7 +266,7 @@ test("the example sites added later are examples too; a list that changed under 
   await call(request, "PATCH", `/widgets/${widgets[3].id}`, { name: "Il nostro sito" });
   await dialog.getByRole("button", { name: "Elimina gli esempi" }).click();
   await expect(dialog.getByText("Nel frattempo qualcosa è cambiato, quindi non è stato eliminato nulla. Ecco l'elenco aggiornato.")).toBeVisible();
-  await expect(dialog.getByText("Widget (14)")).toBeVisible();
+  await expect(dialog.getByText("Widget (14)")).toBeAttached();
   await expect(title).toBeFocused();
   await expect.poll(read).toEqual({ longer: true, from: 0 });
   expect(await call(request, "GET", "/widgets")).toHaveLength(15);
@@ -239,6 +297,7 @@ test("the classic console deletes the examples in one go, after saying what goes
   await dialog.getByRole("button", { name: "Elimina gli esempi" }).click();
   // The page is read again once they are gone.
   await expect(shown(page).getByRole("button", { name: "Elimina gli esempi" })).toHaveCount(0);
+  await expect(page.locator(".toast-text")).toHaveText("Esempi eliminati.");
   expect((await call(request, "GET", "/widgets")).map((w) => w.name).sort()).toEqual(["Il nostro negozio", "Il nostro sito"]);
   await expect(steps(page)).toHaveText(NOTHING_DONE);
 });

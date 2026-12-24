@@ -16,7 +16,7 @@ vi.mock("../src/session/session", () => ({
   useSession: () => ({ can: (perm: string) => !may.not.includes(perm), state: { status: "signed-in", me: { type: "user" } } }),
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
-const { SetupCard, useSetup } = await import("../src/pages/overview/SetupCard");
+const { Examples, SetupCard, useSetup } = await import("../src/pages/overview/SetupCard");
 const { ApiError } = await import("../src/session/api");
 
 const examples = (over: Partial<SetupExamples> = {}): SetupExamples => ({
@@ -180,6 +180,16 @@ describe("getting started", () => {
     expect(within(step("privacy")).queryByRole("link")).toBeNull();
   });
 
+  it("sends the steps about a site to the classic page, which can do them, and asks nothing of who has nobody to invite", async () => {
+    const steps = SETUP_STEPS.map((id) => (id === "team" ? { id, done: true, notNeeded: true as const } : { id, done: false }));
+    serve(state([], { steps }));
+    show();
+    await screen.findByRole("heading", { name: "Getting started · 1 of 8 done" });
+    for (const id of ["website", "privacy", "questions"]) expect(within(step(id)).getByRole("link").getAttribute("href"), id).toBe("/admin/#/widgets");
+    expect(step("team").textContent).toContain("Not needed: no assistant hands visitors to a person.");
+    expect(within(step("team")).queryByRole("link")).toBeNull();
+  });
+
   it("goes away with every step done, but for examples still offered", async () => {
     serve(state(SETUP_STEPS));
     const { unmount } = show();
@@ -203,19 +213,60 @@ describe("getting started", () => {
     fireEvent.click(keep);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Delete the examples" })).toBeNull());
     expect(server.sent).toEqual(["POST /v1/admin/examples/keep"]);
+    // It says where they can be deleted later; the focus is on the card, not lost with the button.
+    expect(screen.getByRole("status").textContent).toBe("The examples stay. You can delete them in Settings.");
+    expect(document.activeElement?.textContent).toBe("Getting started · 0 of 8 done");
+  });
+
+  it("says what became of the examples also when nothing else is left to show", async () => {
+    const server = serve(state(SETUP_STEPS, { examples: examples() }));
+    show();
+    const keep = await screen.findByRole("button", { name: "Keep them" });
+    server.now.setup = state(SETUP_STEPS, { examples: examples({ offered: false }) });
+    fireEvent.click(keep);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Keep them" })).toBeNull());
+    expect(screen.getByText("The examples stay. You can delete them in Settings.")).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("Examples");
+  });
+
+  it("opens the example's own page, or the example sites' one", async () => {
+    const more = [...examples().remove, { kind: "widget" as const, id: "wgt_2", name: "Second widget" }];
+    for (const [remove, name, href] of [[examples().remove, /^Try the example\b/, "/demo?widget=wgt_1"], [more, /^Try the examples\b/, "/demo"], [examples().remove.slice(0, 1), null, ""]] as const) {
+      serve(state([], { examples: examples({ remove: [...remove] }) }));
+      const { unmount } = show();
+      await screen.findByRole("button", { name: "Delete the examples" });
+      expect(screen.queryByRole("link", { name: name ?? /^Try/ })?.getAttribute("href") ?? "").toBe(href);
+      unmount();
+    }
+  });
+
+  it("in their lasting place offers what it always can, not to keep them", async () => {
+    serve(state([]));
+    const Lasting = () => <Examples examples={examples({ offered: false })} title={{ current: null }} onDone={() => {}} lasting />;
+    render(
+      <I18nProvider initial="en" catalogs={CATALOGS}>
+        <QueryClientProvider client={new QueryClient()}>
+          <Lasting />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Delete the examples" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Keep them" })).toBeNull();
   });
 });
 
 describe("deleting the examples", () => {
   it("says everything that goes and what stays, and why, and deletes that list", async () => {
     const server = serve(
-      state([], { examples: examples({ conversations: 2, since: "2026-08-26T10:00:00.000Z", testRuns: 3, stay: [{ kind: "widget", id: "wgt_9", name: "Shown site", reason: "confirmed" }, { kind: "assistant", id: "ast_9", name: "Its assistant", reason: "used" }] }) }),
+      state([], { examples: examples({ conversations: 2, since: "2026-08-26T10:00:00.000Z", testRuns: 3, stay: [{ kind: "widget", id: "wgt_9", name: "Shown site", reason: "confirmed" }, { kind: "widget", id: "wgt_8", name: "Second site", reason: "used", by: "Front desk" }, { kind: "assistant", id: "ast_9", name: "Its assistant", reason: "used", by: "Shown site" }] }) }),
     );
     show();
     const { dialog, go } = await ask();
-    for (const text of ["Widgets (1)", "Demo widget", "Assistants (1)", "Demo assistant", "Knowledge sources (1)", "Getting started (demo)", "2 conversations go with them, the first held on August 26, 2026.", "The results of 3 past test runs go with them.", "Shown site: a check before going live is confirmed on it", "Its assistant: something that stays uses it"])
+    for (const text of ["Widgets (1)", "Demo widget", "Assistants (1)", "Demo assistant", "Knowledge sources (1)", "Getting started (demo)", "2 conversations go with them, the first held on August 26, 2026.", "The results of 3 past test runs go with them.", "Shown site: a check before going live is confirmed on it", "Second site: it uses \"Front desk\", which is yours", "Its assistant: \"Shown site\" uses it"])
       expect(within(dialog).getByText(text), text).toBeTruthy();
     expect(within(dialog).queryByText(/Test sets/)).toBeNull();
+    // One of each: the names say how many.
+    expect(within(dialog).queryByText(/^To delete/)).toBeNull();
     // Enter does not delete: the focus is on the title.
     expect(document.activeElement?.textContent).toBe("Delete the examples?");
     server.now.setup = state([]);
@@ -223,6 +274,19 @@ describe("deleting the examples", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.sent).toEqual(["DELETE /v1/admin/examples?revision=r1"]);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Delete the examples" })).toBeNull());
+    // It says so, and the focus is on the card, not lost with the button.
+    expect(screen.getByRole("status").textContent).toBe("Examples deleted.");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Getting started · 0 of 8 done"));
+  });
+
+  it("says how much goes and what stays before a long list of names", async () => {
+    const more = [...examples().remove, { kind: "widget" as const, id: "wgt_2", name: "Second widget" }];
+    serve(state([], { examples: examples({ remove: more, stay: [{ kind: "widget", id: "wgt_9", name: "Shown site", reason: "person" }] }) }));
+    show();
+    const { dialog } = await ask();
+    const at = (text: string | RegExp) => dialog.textContent!.search(text);
+    expect(within(dialog).getByText("To delete: 2 widgets, 1 assistant, and 1 knowledge source.")).toBeTruthy();
+    expect([at("To delete"), at("These stay"), at(/Widgets \(2\)/)].every((x, i, all) => x >= 0 && (!i || x > all[i - 1]!))).toBe(true);
   });
 
   it("deletes nothing without a yes", async () => {
