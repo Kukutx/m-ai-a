@@ -17,7 +17,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { ListFilter, X } from "lucide-react";
 import { formats } from "./format";
 import { api } from "./session/api";
-import { coming } from "./session/held";
+import { coming, useOnce } from "./session/held";
 import { useQueryKey, useSession } from "./session/session";
 
 export interface Sources {
@@ -40,8 +40,8 @@ export function useSources(): Sources {
   const readable = can("config:read");
   const widgets = useQuery({ queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }), enabled: readable });
   const assistants = useQuery({ queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }), enabled: readable });
-  // One that fails is tried again; its filter says meanwhile that it is not there.
-  const loading = coming(widgets) || coming(assistants);
+  // One that fails is tried again; its filter says meanwhile that it is not there, and keeps its place.
+  const loading = !useOnce(!coming(widgets) && !coming(assistants));
   return React.useMemo(() => {
     const w = [...(widgets.data ?? [])].map(({ id, name }) => ({ id, name })).sort(byName);
     const a = [...(assistants.data ?? [])].map(({ id, name }) => ({ id, name })).sort(byName);

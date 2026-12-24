@@ -22,7 +22,7 @@ import { PageLink, type PageRef, useSupport } from "../../links";
 import type { Period } from "../../period";
 import { ReadinessList, useReadinessList } from "../../readiness/ReadinessList";
 import { api, ApiError } from "../../session/api";
-import { coming, useHeld } from "../../session/held";
+import { coming, useHeld, useOnce } from "../../session/held";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
@@ -74,6 +74,12 @@ export function OverviewPage() {
   // What these three say puts a line in «Needs attention» or takes one off: its card would change height, and move what follows.
   const listing = useHeld(coming(readiness) || coming(mcp) || (coming(capacity) && Boolean(overview.data?.attention.failedSources.length)), overview.isSuccess);
   const updating = overview.isPlaceholderData || capacity.isPlaceholderData;
+  const failed = overview.isError && !overview.data;
+  const reading = !failed && (overview.isPending || setup.waiting || listing);
+  // Drawn once, what follows the figures stays while they are read again after a failure, and so do the model types while
+  // the report is.
+  const drawn = useOnce(!reading);
+  const reported = useOnce(!capacity.isPending);
   // What follows the page's figures, drawn once these are there (or could not be read): nothing moves it then.
   const more = (
     <>
@@ -90,7 +96,7 @@ export function OverviewPage() {
       ) : (
         <Health alerts={capacity.data.alerts} days={days} f={f} />
       )}
-      {config ? <ModelAliases held={capacity.isPending} /> : null}
+      {config ? <ModelAliases held={!reported} /> : null}
     </>
   );
 
@@ -101,13 +107,16 @@ export function OverviewPage() {
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />
 
         <div aria-busy={updating} className={`flex flex-col gap-8 ${UPDATING}`}>
-          {overview.isError && !overview.data ? (
+          {failed ? (
             <>
               <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
               {more}
             </>
-          ) : overview.isPending || setup.waiting || listing ? (
-            <Loading />
+          ) : reading ? (
+            <>
+              <Loading />
+              {drawn ? more : null}
+            </>
           ) : (
             <Body
               overview={overview.data}

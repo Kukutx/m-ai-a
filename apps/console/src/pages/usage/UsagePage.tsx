@@ -22,7 +22,7 @@ import { compact, csvSemicolon, dayInZone, formats, type Formats } from "../../f
 import { DEFAULT_PERIOD, type Period } from "../../period";
 import { useSupport } from "../../links";
 import { api, download } from "../../session/api";
-import { coming, useHeld } from "../../session/held";
+import { coming, useHeld, useOnce } from "../../session/held";
 import { useQueryKey } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
@@ -64,8 +64,10 @@ export function UsagePage() {
   });
   const updating = usage.isPlaceholderData || capacity.isPlaceholderData;
   // The cost, the last of the figures, is in the health report; and what follows the figures is drawn with them or after
-  // them, also when one of the two reads fails: nothing on the page moves when the other comes.
+  // them, also when one of the two reads fails: nothing on the page moves when the other comes. Drawn once, neither goes
+  // while the other is read again.
   const figures = useHeld(coming(capacity), !usage.isPending) || usage.isPending;
+  const drawn = useOnce(!figures);
 
   return (
     <>
@@ -86,7 +88,7 @@ export function UsagePage() {
             <Figures usage={usage.data} cost={capacity.data?.cost ?? null} f={f} />
           )}
 
-          {figures || capacity.isPending ? (
+          {!drawn || capacity.isPending ? (
             <Loading />
           ) : capacity.isError ? (
             <LoadError title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
