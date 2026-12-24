@@ -1,8 +1,8 @@
 ### Changed
 
 - **The new console (preview): a customer's tabs are one row on a phone.** They took four lines. The row scrolls sideways
-  with the chosen tab in sight, and each end that hides more has a shade and an arrow that shows the next ones; arrow
-  keys and screen readers work as before. Every row of tabs of the new console does the same.
+  with the chosen tab in sight, and each end that hides more has a shade and an arrow that shows the next ones. Every row
+  of tabs of the new console does the same.
 - **The new console (preview): no half-empty card in Overview.** On a computer, when «Needs attention» has many lines the
   chart's card ends with the chart, and the health report and the model types come up under it, beside the list.
 - **The new console (preview): Usage says its tokens in one short figure** (111.1M), as a customer's page of the provider's
@@ -25,6 +25,7 @@
 - The new console (preview): while another period is read, Overview and Usage dim the figures shown, as Insights does, and on all three a small ring turns beside the period; on a phone the page no longer moves down and up.
 - The new console (preview): words are no longer cut by a hyphen in the provider's windows, nor, in the Italian texts, «e-mail» after its «e-».
 - The new console (preview), Widgets: who may use a widget no longer takes a line for every word, and leaves the addresses their room.
+- Provider's console: the arrow keys go on from one of a customer's tabs to the next. After the first press the focus went to the page's title, and the second did nothing.
 - The new console (preview): two buttons side by side are as tall as each other, with their words on one line.
 - Provider's console and the recovery of an access: a window that asks whether to cancel something says **Close**, no longer **Cancel**, on the button that leaves things as they are.
 - Provider's console: cancelling a recovery is a button with an edge, in line with the words above it, and two windows that only ask for a yes lose an empty gap.
