@@ -4165,7 +4165,7 @@
 "{0} request in charge": "处理中 {0} 个",
 "{0} requests in charge": "处理中 {0} 个",
 "Delete the note of {0}": "删除 {0} 的备注",
-"Delete this note? Colleagues no longer see it.": "删除这条备注？同事将不再看到它。",
+"Delete the note «{0}»? Colleagues no longer see it.": "删除备注“{0}”？同事将不再看到它。",
 "Note deleted.": "备注已删除。",
 "Internal note of {0}": "{0} 的内部备注",
 "For {0}": "给 {0}",

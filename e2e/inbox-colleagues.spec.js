@@ -220,6 +220,7 @@ test("a note stays among colleagues: written beside the reply box, marked for wh
 
     await page.bringToFront();
     await note.getByRole("button", { name: `Elimina la nota di Dario ${surname}` }).click();
+    await expect(page.getByRole("dialog").getByRole("heading")).toHaveText("Eliminare la nota «Il doppio pagamento è del 3 marzo.»?");
     await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
     await expect(note).toHaveCount(0);
     await expect(thread).toContainText("Buongiorno, scrivo per: Bollo auto pagato due volte.");

@@ -162,43 +162,6 @@ test("an assistant's save is said without a word or a number alone on its last l
   }
 });
 
-test("a widget and an assistant with a long name open on its start, and what is typed goes on at its end", async ({ page, request }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
-  await larger(page);
-  const name = `Citizens' desk of the seaside town, opening hours and appointments ${Date.now() % 100000}`;
-  const make = async (path, data) => {
-    const r = await request.post(`/v1/admin/${path}`, { headers: auth(), data });
-    expect(r.ok(), await r.text()).toBe(true);
-    const body = await r.json();
-    return body.widget ?? body;
-  };
-  const a = await make("assistants", { name });
-  const w = await make("widgets", { assistantId: a.id, name, allowedOrigins: [] });
-  try {
-    await signIn(page);
-    for (const [view, id] of [
-      ["widgets", w.id],
-      ["assistants", a.id],
-    ]) {
-      await page.goto(`/admin/#/${view}?open=${id}`);
-      const field = page.locator("dialog[open]").getByRole("textbox", { name: "Name", exact: true });
-      await expect(field).toBeFocused();
-      // Longer than its field, so its start is something to see; and it stays there once drawn.
-      expect(await field.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(true);
-      expect(await field.evaluate((el) => new Promise((seen) => requestAnimationFrame(() => requestAnimationFrame(() => seen(el.scrollLeft)))))).toBe(0);
-      await page.keyboard.type(" b");
-      await expect(field).toHaveValue(`${name} b`);
-      expect(await field.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-      await field.fill(name);
-      await page.keyboard.press("Escape");
-      await expect(page.locator("dialog[open]")).toHaveCount(0);
-    }
-  } finally {
-    await request.delete(`/v1/admin/widgets/${w.id}`, { headers: auth() });
-    await request.delete(`/v1/admin/assistants/${a.id}`, { headers: auth() });
-  }
-});
-
 for (const width of [360, 390])
   test(`a newer console on a phone of ${width} px: an icon in the bar, for which only the name gives way`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });

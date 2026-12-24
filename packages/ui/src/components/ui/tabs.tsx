@@ -29,7 +29,9 @@ function showChosen(list: HTMLElement, behavior: ScrollBehavior) {
   const back = it.left - row.left - room
   const on = it.right - row.right + room
   const by = back < 0 ? back : on > 0 ? Math.min(on, back) : 0
-  if (by) list.scrollBy({ left: by, behavior })
+  // Also when it is in sight: a row still on its way elsewhere (an arrow pressed just before) stops here, or it would take the
+  // tab out of sight again.
+  list.scrollTo({ left: list.scrollLeft + by, behavior: by ? behavior : "instant" })
 }
 
 /**

@@ -16,13 +16,16 @@ export function linePieces(word: string): string[] {
   return [...word.slice(0, at).split(AFTER_A_SIGN), ...(domain.length > DOMAIN ? domain.split(AFTER_A_SIGN) : [domain])];
 }
 
-/** The last letters of a text with what stays beside them, so a line never starts with it alone. */
+/**
+ * The last letters of a text with what stays beside them, so a line never starts with it alone; apart where a very large
+ * text leaves a phone's line less room than the two take.
+ */
 function WithEnd({ text, end }: { text: string; end: React.ReactNode }) {
   const [, before, last] = /^([\s\S]*?)(\S{0,12})$/u.exec(text)!;
   return (
     <>
       {before}
-      <span className="whitespace-nowrap">
+      <span className="whitespace-nowrap narrow-bar:whitespace-normal">
         {last}
         {end}
       </span>
