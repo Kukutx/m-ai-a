@@ -47,8 +47,9 @@ const VIEWS = (hours) => [
 
 /** Conversations per request (the API takes up to 200). */
 const PAGE = 100;
-/** The longest a wait gets before it is told in days (fmtElapsed): the room it keeps on its row. */
-const LONGEST_WAIT = fmtElapsed((23 * 60 + 59) * 60_000);
+const HOUR = 3_600_000;
+/** The widest a wait gets on its row, which says whole hours after the first: the room it keeps there. */
+const LONGEST_WAIT = fmtElapsed(HOUR - 60_000);
 
 /** Why no draft could be written (409 `details.reason`). */
 const DRAFT_PROBLEMS = () => ({
@@ -626,10 +627,12 @@ export async function inbox(main) {
   ]);
   // The request open keeps its row where it was (openRow), with what it is now; the others as the server gives them.
   const listKey = JSON.stringify([view.id, site, assistant, q, team]);
+  /** As it was last read: a colleague may have taken it since (checkOnce). */
+  let openNow = conv;
   const keepOpen = (fresh) => {
     if (!openId || openRow?.id !== openId || openRow.key !== listKey || fresh.some((c) => c.id === openId)) return fresh;
     const out = [...fresh];
-    out.splice(Math.min(openRow.at, out.length), 0, conv?.id === openId ? conv : openRow.item);
+    out.splice(Math.min(openRow.at, out.length), 0, openNow?.id === openId ? openNow : openRow.item);
     return out;
   };
   let items = keepOpen(first.items);
@@ -955,11 +958,12 @@ export async function inbox(main) {
     const since = (view.id === "waiting" || view.id === "unanswered") && c.waitingSince ? waitedSince(c) : null;
     const waits = since ? null : answerWait(c);
     const age = since ? Date.now() - Date.parse(since) : waits;
-    const time = age !== null ? fmtElapsed(age) : shortWhen(c.updatedAt);
+    // The minutes after the first hour are in its tip: the title keeps the room.
+    const time = waits > HOUR ? fmtElapsed(waits - (waits % HOUR)) : age !== null ? fmtElapsed(age) : shortWhen(c.updatedAt);
     const timeTip = since
       ? tx("Waiting since {0}", fmtDate(since))
       : waits
-        ? `${tx("Waiting for an answer since {0}", fmtDate(c.unansweredSince))} · ${tx("Last activity")}: ${fmtDate(c.updatedAt)}`
+        ? `${tx("Waiting for an answer for {0}, since {1}", fmtElapsed(waits), fmtDate(c.unansweredSince))} · ${tx("Last activity")}: ${fmtDate(c.updatedAt)}`
         : [fmtDate(c.updatedAt), waitedText(c)].filter(Boolean).join(" · ");
     // In the list's short form (a time today, a day this year), as the row's time: with who closed it, the whole date
     // would be cut; the whole text is its tip.
@@ -981,9 +985,8 @@ export async function inbox(main) {
     const second = [asker, reason ?? (person ? titleText(c) : subjectText(c))].filter(Boolean).join(" · ");
     const mark = rowMark(c);
     // Who handles it, or how it ended while it was open here, before what was asked: on a line of its own it would make the
-    // row taller than the others, and the rows under it would move. Not in Mine, where it is always you, nor beside a mark
-    // that names them.
-    const holder = c.mode === "human" && view.id !== "mine" && !mark?.matches(".ib-unopened") ? holderName(c) : null;
+    // row taller than the others, and the rows under it would move. Not «You» in Mine, nor beside a mark that names them.
+    const holder = c.mode === "human" && !(view.id === "mine" && isMine(c)) && !mark?.matches(".ib-unopened") ? holderName(c) : null;
     const key = JSON.stringify([c.requestNumber ?? null, mark?.textContent, mark?.title, holder, c.assignee?.fullName, timeTip, endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
@@ -994,11 +997,11 @@ export async function inbox(main) {
         // A person on a channel with no name: «Person on Telegram», and their id in the tip.
         h("span", { class: "ib-title", dir: "auto", title: person && personAddress(c.channel) && personAddress(c.channel) !== title ? `${title} · ${personAddress(c.channel)}` : title, text: title }),
         // Where the wait takes the last activity's place, and grows, it keeps the room of the longest one: the title beside
-        // it never wraps anew.
+        // it never wraps anew. A clock before it: «2 min» alone reads as two minutes ago, among times of day.
         h(
           "span",
-          { class: `ib-time${waits ? " waits" : ""}${age !== null && age > staleMs ? " late" : ""}`, title: timeTip, "data-widest": view.id === "mine" || view.id === "active" ? LONGEST_WAIT : null },
-          waits ? [h("span", { class: "sr-only", text: tx("Waiting for {0}", time) }), h("span", { "aria-hidden": "true", text: time })] : time,
+          { class: `ib-time${waits ? " waits" : ""}${age !== null && age > staleMs ? " late" : ""}`, title: timeTip, "data-widest": handled ? LONGEST_WAIT : null },
+          waits ? [h("span", { class: "sr-only", text: tx("Waiting for {0}", fmtElapsed(waits)) }), h("span", { "aria-hidden": "true" }, icon("hours"), time)] : time,
         ),
       );
       const line2 = h(
@@ -1075,6 +1078,28 @@ export async function inbox(main) {
     if (openInSight) intoSight(list, nodes.get(openId));
   }).observe(list);
   document.fonts?.ready.then(evenRows);
+  // The request waiting longest, a press away: in the pane with nothing open, and in the head of the lists of what people
+  // handle, there also with a request open and on a phone. Drawn with the list. One link each, its address changed in
+  // place: the focus stays on it across refreshes.
+  const handled = view.id === "mine" || view.id === "active";
+  const oldestLink = h("a", { class: "btn primary", onclick: () => wantFocus("heading"), text: tx("Open the one waiting longest") });
+  const nextLink = handled ? h("a", { class: "btn ghost ib-next", title: tx("Open the one waiting longest"), "aria-label": tx("Open the one waiting longest"), onclick: () => wantFocus("heading") }, icon("hours")) : null;
+  const oldestSlot = h("p", { class: "ib-oldest" }, oldestLink);
+  const noneText = h("p");
+  const longestWait = () => {
+    if (view.id === "waiting" || view.id === "unanswered") return items[0];
+    // Requests somebody has go by their last change: here the one whose person waits longest, once the list is read whole;
+    // the one already open is passed over.
+    if (!handled || cursor) return null;
+    return items.filter((c) => c.id !== openId && !gone.has(c.id) && answerWait(c)).sort((a, b) => Date.parse(a.unansweredSince) - Date.parse(b.unansweredSince))[0];
+  };
+  const drawOldest = () => {
+    const oldest = longestWait();
+    for (const link of present([oldestLink, nextLink])) if (oldest) link.href = hrefOf({ c: oldest.id });
+    oldestSlot.hidden = !oldest;
+    if (nextLink) nextLink.hidden = !oldest;
+    noneText.textContent = items.length ? tx("Choose a request on the left.") : tx("No request to handle here.");
+  };
   const drawList = () => {
     const focused = [...nodes].find(([, el]) => el.contains(document.activeElement))?.[0];
     items = items.map((c) => readSince(c, asked));
@@ -1107,6 +1132,7 @@ export async function inbox(main) {
     if (pickButton) pickButton.hidden = !items.length;
     if (picking && !items.length) pick(false);
     drawBulk();
+    drawOldest();
     const place = openId ? items.findIndex((c) => c.id === openId) : -1;
     if (place >= 0) openRow = { id: openId, key: listKey, at: place, item: items[place] };
     if (focused && nodes.has(focused) && !nodes.get(focused).contains(document.activeElement)) nodes.get(focused).querySelector(".ib-open")?.focus({ preventScroll: true });
@@ -1185,6 +1211,9 @@ export async function inbox(main) {
   const filterCount = [site, assistant].filter(Boolean).length;
   const filtersControl = filterPanel(filters, { count: filterCount, open: filtersOpen, onShow: (open) => (filtersOpen = open), cls: "ib-filters-btn" });
   const filtersButton = widgets.length > 1 || assistants.length > 1 ? filtersControl.button : null;
+  // «Open the one waiting longest» beside the bell, on the side where it moves nothing as it comes and goes: before the
+  // buttons held at the row's end, else after the bell.
+  const atEnd = !!filtersButton || !pickButton || matchMedia("(hover:none)").matches;
   const listTitle = h("h2", { text: view.heading ?? view.label });
   const n = countOf(view);
   const listCount = h("span", { class: "muted", hidden: n === null || n === undefined, text: n === null || n === undefined ? "" : fmtNumber(n) });
@@ -1260,7 +1289,7 @@ export async function inbox(main) {
           )
         : null,
       // What the actions for the requests ticked stand in for; the notices over it stay.
-      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, pickButton, alertsButton()), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
+      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, atEnd ? nextLink : null, filtersButton, pickButton, alertsButton(), atEnd ? null : nextLink), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
     ),
     list,
     more,
@@ -1463,33 +1492,8 @@ export async function inbox(main) {
     document.addEventListener("keydown", onEscape);
   }
 
-  // Nothing open in a waiting view: the request waiting longest (the list's first, oldest first) a click away, kept
-  // current by the refresh. One link, its address changed in place: the focus stays on it across refreshes.
-  const oldestLink = h("a", { class: "btn primary", onclick: () => wantFocus("heading"), text: tx("Open the one waiting longest") });
-  const oldestSlot = h("p", { class: "ib-oldest" }, oldestLink);
-  const longestWait = () => {
-    if (view.id === "waiting" || view.id === "unanswered") return items[0];
-    // Requests somebody has go by their last change: here the one whose person waits longest, once the list is read whole.
-    if ((view.id !== "mine" && view.id !== "active") || cursor) return null;
-    return items.filter((c) => !gone.has(c.id) && answerWait(c)).sort((a, b) => Date.parse(a.unansweredSince) - Date.parse(b.unansweredSince))[0];
-  };
-  const drawOldest = () => {
-    const oldest = openId ? null : longestWait();
-    if (oldest) oldestLink.href = hrefOf({ c: oldest.id });
-    oldestSlot.hidden = !oldest;
-  };
-  if (!openId) {
-    drawOldest();
-    pane.append(
-      h(
-        "div",
-        { class: "ib-none" },
-        icon("inbox"),
-        h("p", { text: items.length ? tx("Choose a request on the left.") : tx("No request to handle here.") }),
-        oldestSlot,
-      ),
-    );
-  } else {
+  if (!openId) pane.append(h("div", { class: "ib-none" }, icon("inbox"), noneText, oldestSlot));
+  else {
     // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
     // Back to the list: the focus on the row of the request left.
     const back = () => (wantControl((box) => box.querySelector(`.ib-item[data-id="${CSS.escape(openId)}"] .ib-open`)), go({ c: null }));
@@ -1541,6 +1545,11 @@ export async function inbox(main) {
     // a messaging channel it goes out there, as the line above the reply box says.
     const said = changedText(latest, latest.handoffEnded !== conv.handoffEnded && endedText(latest), shownAs);
     own.now(latest);
+    // Its row too, where the list no longer holds it and the page keeps it there (keepOpen).
+    openNow = latest;
+    const at = items.findIndex((c) => c.id === openId);
+    if (at >= 0) items[at] = latest;
+    drawList();
     // Under the header, over the messages: nothing on the page moves (inbox.css).
     stale = h(
       "div",
@@ -1672,7 +1681,6 @@ export async function inbox(main) {
       arrange();
       if (request) listed = now;
     }
-    drawOldest();
     if (now) drawCounts(now);
     // Its own events tell of the request open; read again with the slow check too, in case.
     if (all || (request && ids.has(openId))) checkOpen().catch(() => {});
@@ -2270,9 +2278,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const takeFromOther = async (err) => {
     const reason = err.details?.reason;
     if (err.status !== 409 || (reason && reason !== "already_handled")) throw err;
-    let who = typeof err.details?.assignee === "string" ? err.details.assignee : null;
-    // Older servers give no reason: read who has it.
-    if (!who && !reason) who = (await api("GET", `/conversations/${id}`)).assignee?.name ?? null;
+    // Named as the rows name them, two of the same first name told apart; else as the refusal does.
+    const now = await api("GET", `/conversations/${id}`).catch(() => null);
+    const who = now?.assignee?.name && !isMine(now) ? holderName(now) : err.details?.assignee;
     if (!(await confirmAction(ask(tx("{0} is already handling this conversation. Take it over anyway?"), who || tx("Someone else")), tx("Take over anyway"), { advised: false }))) return false;
     await api("POST", `/conversations/${id}/assign`, { force: true });
     return true;

@@ -148,7 +148,7 @@ test("a request taken over says who handles it, in its header and in «Dettagli�
     // The name the server keeps for whoever took it over.
     const [{ assignee_name: name }] = await withTestDatabase((sql) => sql`SELECT assignee_name FROM conversations WHERE id = ${cid}`);
     expect(name).toBeTruthy();
-    await expect(shown.locator(".ib-details")).toContainText(new RegExp(`Stato\\s*in carico a ${name} · ha atteso`));
+    await expect(shown.locator(".ib-details")).toContainText(new RegExp(`Stato\\s*in carico a ${name} · presa dopo`));
     await expect(shown.locator(".ib-head")).toContainText(`in carico a ${name}`);
   } finally {
     await drop([cid]);

@@ -37,9 +37,15 @@ export const endedBadge = (c) => (c.handoffEnded === "resolved" ? "badge ok" : c
 const requestText = (c) =>
   endedText(c) ?? (c.mode === "human" ? (c.assignee?.name ? tx("Handled by {0}", c.assignee.name) : tx("Handled by someone on the team")) : tx("Handoff requested"));
 
-/** How long the visitor waited for the latest request that ended (1.0.47); null while waiting or when not known. */
-export const waitedText = (c) =>
-  typeof c.handoffWaitedSeconds === "number" ? tx("waited {0}", c.handoffWaitedSeconds < 60 ? tx("less than a minute") : fmtElapsed(c.handoffWaitedSeconds * 1000)) : null;
+/**
+ * How long the visitor waited for the latest request that ended (1.0.47); null while waiting or when not known. While
+ * somebody has it, after how long they took it: the visitor may be waiting again, and that is another wait (answerWait).
+ */
+export const waitedText = (c) => {
+  if (typeof c.handoffWaitedSeconds !== "number") return null;
+  const waited = c.handoffWaitedSeconds < 60 ? tx("less than a minute") : fmtElapsed(c.handoffWaitedSeconds * 1000);
+  return c.mode === "human" ? tx("taken over after {0}", waited) : tx("waited {0}", waited);
+};
 
 /**
  * Since when a request has waited: while the visitor waits with a limit, since they asked (1.0.47, also when they asked
@@ -54,7 +60,7 @@ export function waitState(c) {
     const ends = c.handoffExpiresAt ? tx("ends at {0} if nobody joins", new Date(c.handoffExpiresAt).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" })) : null;
     return [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(waitedSince(c)))), ends].filter(Boolean).join(" · ");
   }
-  // Taken over (1.0.55): who handles it, before how long the person waited.
+  // Taken over (1.0.55): who handles it, then after how long.
   const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", isMine(c) ? c.assignee.name : holderName(c)) : tx("handled by someone on the team")) : null;
   return [by, endedText(c), waitedText(c)].filter(Boolean).join(" · ");
 }

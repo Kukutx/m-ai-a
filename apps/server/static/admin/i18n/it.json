@@ -3884,7 +3884,7 @@
 "To read": "Da leggere",
 "Note for you": "Nota per te",
 "Passed by {0}": "Passata da {0}",
-"Waiting for an answer since {0}": "Attende una risposta dal {0}",
+"Waiting for an answer for {0}, since {1}": "Attende una risposta da {0}, dal {1}",
 "Waiting for {0}": "Attende da {0}",
 "Colleagues": "Colleghi",
 "Nobody else can answer requests of this channel.": "Nessun altro può rispondere alle richieste di questo canale.",
@@ -3911,5 +3911,6 @@
 "{0} resolved the request meanwhile.": "Nel frattempo {0} ha risolto la richiesta.",
 "The request was resolved meanwhile.": "Nel frattempo la richiesta è stata risolta.",
 "The request is waiting again: nobody is in charge of it.": "La richiesta è di nuovo in attesa: non è in carico a nessuno.",
-"To assistant": "All'assistente"
+"To assistant": "All'assistente",
+"taken over after {0}": "presa dopo {0}"
 }
