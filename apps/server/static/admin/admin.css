@@ -975,7 +975,11 @@ details.fold>summary h2{display:inline;margin:0}
 :is(details.fold,.gaps-done,details.small:where(:not(.fm-more)))[open]>summary::before{margin-bottom:.3em;transform:rotate(45deg)}
 @media (prefers-reduced-motion:reduce){:is(details.fold,.gaps-done,details.small:where(:not(.fm-more)))>summary::before{transition:none}}
 details.fold[open]>summary{margin-bottom:12px}
+/* A small fold's line answers over the height of a target, 44 px to a finger; what is around it stays where it is. */
+details.small:where(:not(.fm-more))>summary{padding-block:4px;margin-block:-4px}
 @media (pointer:coarse){
+  details.small:where(:not(.fm-more))>summary{padding-block:13px;margin-block:-9px}
+  details.small:where(:not(.fm-more))[open]>summary{margin-bottom:-4px} /* No further into what it opened, which would answer there instead. */
   details.fold:not(.other-ways)>summary{padding-block:10px;margin-block:-10px}
   details.fold:not(.other-ways)[open]>summary{margin-bottom:2px}
 }
