@@ -145,8 +145,10 @@ function PageLinks({ pages, here }: { pages: readonly HelpPageLink[]; here: stri
       {open.length ? (
         <div className="flex flex-wrap gap-2">
           {open.map((p) => (
-            <Button key={p.page} asChild variant="field" wrap className="text-primary">
-              <PageLink pageId={p.page}>{t("Open {0}", t(p.title))}</PageLink>
+            <Button key={p.page} asChild variant="field" wrap>
+              <PageLink pageId={p.page}>
+                <span className={OFFERED}>{t("Open {0}", t(p.title))}</span>
+              </PageLink>
             </Button>
           ))}
         </div>
@@ -181,8 +183,8 @@ function Starters({ questions, onAsk }: { questions: readonly string[]; onAsk: O
   return (
     <div className="grid gap-2">
       {questions.map((q) => (
-        <Button key={q} type="button" variant="field" wrap className={`min-h-(--target-touch) justify-start text-start ${OFFERED}`} onClick={() => onAsk(q, null)}>
-          {q}
+        <Button key={q} type="button" variant="field" wrap className="min-h-(--target-touch) justify-start text-start" onClick={() => onAsk(q, null)}>
+          <span className={OFFERED}>{q}</span>
         </Button>
       ))}
     </div>
@@ -548,9 +550,11 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
             // The last one takes the height there is, so its question can stand at the top while the answer comes.
             <section key={turn.id} data-turn="" className="grid content-start gap-3 not-first:border-t not-first:pt-4 last:min-h-[100cqh]">
               {turn.topic && i === turns.length - 1 ? (
-                <Button type="button" variant="ghost" size="sm" className="-ms-2 justify-self-start text-primary" onClick={() => backTo(turn.topic!)}>
-                  <ChevronLeft aria-hidden="true" />
-                  {t("Back to the topics")}
+                <Button type="button" variant="ghost" size="sm" className="-ms-2 justify-self-start" onClick={() => backTo(turn.topic!)}>
+                  <span className="flex items-center gap-1 text-primary">
+                    <ChevronLeft aria-hidden="true" />
+                    {t("Back to the topics")}
+                  </span>
                 </Button>
               ) : null}
               {/* A quiet line: what stands out is the answer's name. */}

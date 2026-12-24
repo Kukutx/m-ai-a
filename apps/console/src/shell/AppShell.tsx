@@ -211,9 +211,9 @@ function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
             <SidebarMenuItem className="min-w-0 grow">
               <SidebarMenuButton
                 type="button"
+                variant="panel"
                 tooltip={t("Help")}
                 aria-expanded={help}
-                className="aria-expanded:bg-(--menu-hover) aria-expanded:[&>svg]:text-primary"
                 onClick={() => {
                   setOpenMobile(false);
                   onHelp();

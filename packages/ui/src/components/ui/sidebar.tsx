@@ -654,6 +654,8 @@ const sidebarMenuButtonVariants = cva(
         default: "",
         outline:
           "bg-background ring-1 ring-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:ring-sidebar-accent",
+        // m-ai-a: what opens a panel beside the menu says while that is open, as its own aria-expanded.
+        panel: "aria-expanded:bg-(--menu-hover) aria-expanded:[&>svg]:text-primary",
         // m-ai-a: who is signed in, at the menu's foot: a card of its own, as in the classic console.
         card: "group/card gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:border-transparent! group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:shadow-none group-data-[collapsible=icon]:hover:bg-(--menu-hover) group-data-[collapsible=icon]:data-[state=open]:bg-(--menu-hover) group-data-[collapsible=icon]:[&>span:last-child]:h-0",
       },
