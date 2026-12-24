@@ -151,6 +151,17 @@ describe("an excerpt", () => {
     expect(excerpt(`${"Si presenta allo sportello. ".repeat(4)}${"Parola ".repeat(200)}`, 420, "it")).toBe(`${"Si presenta allo sportello. ".repeat(4).trim()} …`);
     expect(excerpt("parola ".repeat(200), 420, "it")).toMatch(/^(?:parola )+…$/);
   });
+  it("reads a long row of full stops once", () => {
+    const rows = [".".repeat(60_000), "?!".repeat(30_000), ".)".repeat(30_000), `.${")".repeat(60_000)}`];
+    for (const row of rows) {
+      const from = process.cpuUsage();
+      // Nothing ends before a letter; the sentence after the row ends where it did.
+      expect(sentenceEnds(`${row}a`, "it")).toEqual([]);
+      expect(sentenceEnds(`Si paga allo sportello${row} Serve un documento.`, "it").at(-1)).toBe(`Si paga allo sportello${row} Serve un documento.`.length);
+      const { user, system } = process.cpuUsage(from);
+      expect((user + system) / 1000, `${row.slice(0, 4)}…`).toBeLessThan(600);
+    }
+  });
   it("is what an answer that only quotes shows", async () => {
     const passage = { index: 1, documentId: "d1", title: "Contributo", url: null, heading: null, content: `${first} ${law}` };
     const req = { system: "", messages: [], question: "", sources: [passage], maxOutputTokens: 100, signal: new AbortController().signal, language: "it" } as ChatRequest;

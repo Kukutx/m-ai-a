@@ -5,8 +5,8 @@
  * nobody notices, while one that stops at «art.» is plain to see.
  */
 
-/** A mark that may end a sentence, with what closes after it; the CJK marks need no space after them. */
-const MARKS = /[。！？]+[」』）】”’]*|[.!?…؟]+[)\]}»"”’'*_]*(?=\s|$)/gu;
+/** A mark that may end a sentence, with what closes after it; the CJK marks need no space after them. A row of marks is read once, from its start. */
+const MARKS = /[。！？]+[」』）】”’]*|(?<![.!?…؟])[.!?…؟]+[)\]}»"”’'*_]*(?=\s|$)/gu;
 /** What may open a word or a sentence before its first letter. */
 const OPENERS = /^[\s([{«"“„'‘’*_]+/u;
 /** An elided article or preposition: «dell'art», «l'ing»; not English «don't». */
