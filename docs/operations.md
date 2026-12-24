@@ -280,6 +280,56 @@ and those answers are only marked failed about 12 seconds later
 An answer from a slow local model can take a minute or more: raise both
 together when that matters more than fast restarts.
 
+## When the service does not answer
+
+While the server is being replaced, is switched off or has too much to do, what
+stands in front of it answers in its place. [`deploy/unavailable`](../deploy/unavailable/)
+has what it can give, so that nobody reads a bare "404" or "502":
+
+- `unavailable.html`, for a person: one file that loads nothing else, in Italian
+  or English by the browser's language, light or dark by the device's setting. It
+  says that the service will be back soon, asks `/readyz` after 2 seconds, then
+  less and less often (every 30 at most), and loads the address again once the
+  server itself says that it is ready. Without JavaScript the browser loads the
+  address again every 30 seconds.
+- `unavailable.json`, for a program: an error of the API, `busy` with
+  `details.reason: no_answer` ([API](api.md)). The chat on a site, the consoles
+  and an API client read it, or the page if that is what they get, as "try again",
+  never as a refusal: the chat keeps the question on view, and nobody is signed out.
+
+| In front of the server | What happens |
+| --- | --- |
+| Caddy, [on a single server](../deploy/single-server/) | on from the installation. What is asked while the server cannot be reached waits for it, up to 20 seconds: an upgrade is a few seconds' wait, not an error (only a request that the server had already taken as it stopped can be cut short). Past that, 503 with the page or the JSON |
+| Apache with Passenger (a hosting panel's Node.js application) | add [`apache.htaccess`](../deploy/unavailable/apache.htaccess) ([below](#apache-with-passenger)) |
+| Kubernetes | the chart's [README](../deploy/helm/m-ai-a/README.md#when-no-pod-answers) |
+| Another proxy or load balancer | give the two files on its own errors only (502, 503, 504: the server did not answer), never in the place of what the server answers. Keep the status (never 200) and add `Retry-After: 5`, `Cache-Control: no-store` and `X-Robots-Tag: noindex`. The page is for requests whose `Accept` has `text/html`, outside `/v1/`, `/mcp`, `/readyz` and the like; if only one can be given, the page |
+
+The page says the installation's name and shows its logo once they are written in
+it, and has one colour for the light page and one for the dark: the line
+`<p class="brand">` and the line `:root{--accent…}`, with an example beside the
+first. On a single server the file is `sites/unavailable.html`, read at each
+request. Where the server is under a path, write it in `data-ready` too.
+
+### Apache with Passenger
+
+Copy `unavailable.html` and `unavailable.json` into the site's folder and add the
+lines of `apache.htaccess` at the end of its `.htaccess`. Two things to know:
+
+- With the application switched off, the site's address and its folders answer
+  503 (200 on a host without `mod_actions`), every other address 404, with the
+  same page or JSON: Apache looks for a file and does not find it, and a rule
+  that turned every such 404 into a 503 would take the application's own
+  addresses while it is on. Search engines index neither.
+- An application that does not start (Passenger's own 500) is not in the reach of
+  `.htaccess`. Who administers the host can set
+  `PassengerCustomErrorPage /path/to/unavailable.html`, with
+  `PassengerFriendlyErrorPages off`, in the site's `<VirtualHost>` (Passenger
+  6.0.23 or later); not in `.htaccess`, where it stops the whole site. An answer
+  cut short because the application ended during it stays Passenger's bare 502.
+
+`scripts/check-fronts.sh` tries both fronts in containers: the page and the JSON
+when they are due, and the server's own errors left as they are.
+
 ## Capacity
 
 Measured on 2026-11-20 with `scripts/loadtest`: one instance (Node.js 22,
@@ -546,7 +596,9 @@ indexes). The usual procedure:
 2. Back up (or check that point-in-time recovery is current).
 3. Roll out the new image. The first instance to start applies migrations
    under an advisory lock; the others wait for it. Old instances keep serving
-   during the rollout because the schema changes are additive.
+   during the rollout because the schema changes are additive. With one instance,
+   what stands in front of it makes the requests wait for the new one, or says
+   that the service is [back soon](#when-the-service-does-not-answer).
 4. Run the [deployment check](#checking-a-deployment) against the public
    address.
 
