@@ -51,10 +51,11 @@ function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
   )
 }
 
-// m-ai-a: a row of two lines, two <tr> that read as one: no rule between them, lit together (`first`, then `rest`).
+// m-ai-a: a row of two lines, two <tr> that read as one: no rule between them, lit together (`first`, then `rest`),
+// under a pointer that hovers only: after a tap the half that was not touched stayed lit.
 const rowPart = {
-  first: "border-0 has-[+tr:hover]:bg-muted/50",
-  rest: "[&>td]:pt-0 [tr:is(:hover,:has([aria-expanded=true]))+&]:bg-muted/50",
+  first: "border-0 [@media(hover:hover)]:has-[+tr:hover]:bg-muted/50",
+  rest: "[&>td]:pt-0 [@media(hover:hover)]:[tr:hover+&]:bg-muted/50 [tr:has([aria-expanded=true])+&]:bg-muted/50",
 }
 
 function TableRow({ className, part, ...props }: React.ComponentProps<"tr"> & { part?: keyof typeof rowPart }) {

@@ -447,6 +447,16 @@ function Components({ scheme }: { scheme: Scheme }) {
             </div>
           ))}
         </RadioGroup>
+        <RadioGroup inline defaultValue="day" aria-label="RadioGroup inline">
+          {(["hour", "day", "month"] as const).map((v) => (
+            <div key={v} className="touch-option flex items-center gap-2">
+              <RadioGroupItem id={id(`radio-${v}`)} value={v} />
+              <Label htmlFor={id(`radio-${v}`)} variant="option">
+                {v}
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
       </Group>
       <Group title="Alert">
         <Alert>

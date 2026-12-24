@@ -11,7 +11,7 @@ import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup, InputGroupButton } from "@m-ai-a/ui/components/input-group";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, ChevronDown, CircleCheck, Circle } from "lucide-react";
-import { EmailText } from "../shell/EmailText";
+import { LongText } from "../shell/LongText";
 import { TechnicalDetails } from "../shell/ErrorNotice";
 import { lastTry, signInWords } from "./errors";
 import { LockIcon, MailIcon, OrganizationIcon, OtherWaysIcon } from "./icons";
@@ -166,7 +166,7 @@ export function AccountChip({ email, onChange }: { email: string; onChange?: () 
       </Avatar>
       <div>
         <strong dir="auto" className="font-semibold text-heading">
-          <EmailText email={email} />
+          <LongText>{email}</LongText>
         </strong>
         <span className="text-muted-foreground">{t("Password correct")}</span>
         {onChange ? (

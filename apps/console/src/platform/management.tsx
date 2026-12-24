@@ -131,7 +131,7 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
   const ready = value !== customer.management && save.complete;
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent size="reader" className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("Management of {0}", customer.name)}</DialogTitle>
           <DialogDescription>{t("Set it as agreed with the customer. The change is written in its audit log and in the platform log.")}</DialogDescription>
@@ -290,7 +290,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
   const ready = enter.complete && reason.trim().length >= 10;
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent size="reader" className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("Enter the console of {0}", customer.name)}</DialogTitle>
           <DialogDescription>

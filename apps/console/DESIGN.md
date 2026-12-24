@@ -199,17 +199,24 @@ organisation if it works with any accent; the contrast test runs every pair with
   as on the classic ones): a button with
   words, a field, a menu's entry, a tab and a row of choice are that tall (the sign-in's «Later» only answers over that
   much: it is drawn as tall as the classic console's); an icon keeps its look and answers over
-  44 × 44 px round its middle (`touch-icon`), so its neighbours leave it that room; a tick box, a radio or a switch answers over
+  44 × 44 px round its middle (`touch-icon`), so its neighbours leave it that room, and so does what folds a part away
+  and stands alone («Advanced settings»); a tick box, a radio or a switch answers over
   its whole row (`touch-option` on the row that holds it and its label). `e2e/console-next-touch.spec.js` counts the
   pixels of each control and sees that no two areas meet.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
   switches with the room (cards or a table, a title beside its actions or above them) reads the page's own width
-  (a container query, or a wrapping row), not the screen's, so the side menu and the text size count. Words people
-  typed (a visitor's question, a name that is an address) break anywhere (`wrap-anywhere`; `break-words` does not
-  narrow a column), and a grid names its columns (`grid-cols-1`), so one long word never widens a card, a table or
-  the page.
+  (a container query, or a wrapping row), not the screen's, so the side menu and the text size count. A word longer
+  than its line goes on under it everywhere (the body's `overflow-wrap`); where such a word sets the width of a column (a
+  table, a row, a grid's track), words people typed also say `wrap-anywhere`, which narrows it, and a grid names its
+  columns (`grid-cols-1`), so one long word never widens a card, a table or the page. A text that may hold a file's
+  name, an address or another name without spaces goes through `LongText` (`src/shell/LongText.tsx`): it goes
+  whole to the next line where it fits there; a longer one breaks first after a `/ . _ -`, an e-mail address before its
+  `@` (its domain stays in one piece at a computer, as in the classic console; on a phone a long one breaks after a sign
+  too). Beside a row's actions (`AroundEnd`) it starts by them. What is copied and what a screen reader has is the text
+  as it is. A link that opens a new tab has its sign after its last word (`PageLink`, and `SiteLink` for a page of the
+  customer's website, `src/links.tsx`).
 - **Fonts ship with the console** or are the system's: nothing is loaded from another site (the page rule forbids it).
 - **No emoji in the interface.** Gradients, the mascot and logos belong to a theme or an installation, never to a
   component: each can be off, and every screen still looks finished.
@@ -279,7 +286,14 @@ beside the actions and as wide as the row below them; a line that would wrap mor
 `w-max max-w-full` and goes under them. From 24rem of the row's own width the actions stand beside all of it; under 8rem
 (320 px with the text at 200 %) they go under the text. Insights' three
 lists of questions share one row: the question across, then a line with the date, the count and the actions at its end; in
-a wide list the actions stand beside the question and take half of the row at most.
+a wide list the actions stand beside the question.
+
+**What is the same is drawn by one piece.** A page or a part that could not be read is `LoadError`, a refused action
+`ErrorNotice` (`apps/console/src/shell/ErrorNotice.tsx`): the sentence for that error, the server's words folded, and Try
+again. The period of a page with figures is `PeriodRow`: its buttons, or a list of choices where they have no room side
+by side. In a list with bars every bar starts and ends at the same place, so their lengths compare: the figure beside
+one has its own column, or the bar one length (`BudgetShare`). A part above others comes with them, not after them: what
+would push the page down is waited for, a second at most (Overview's first steps, `useSetup`), or keeps its place.
 
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
@@ -304,6 +318,7 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
   and an action in it (`InputGroupButton`, such as "Show").
 - `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap) and `variant="strong"`
   (a field's name on the sign-in pages: semibold, in the heading colour).
+- `RadioGroup`: `inline` puts a few options of one short word each side by side, on a row that wraps.
 - `Alert`: `variant="warning"` (a session that ended: her warning colour with a line at the start) and
   `variant="info"` (the tint, text in the primary).
 - `Badge`: `variant="eyebrow"` (the line above the sign-in page's title: the primary, upper case, label tracking).
@@ -351,6 +366,14 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   `DialogContent`: the scroll padding finds it with `has-[>[data-slot=dialog-footer]]`, and its margins assume the
   dialog's `gap-4` and `p-6`. A footer inside a `<form>` would lose the scroll padding and overlap the last field:
   keep it after the form and link its submit button with `form="…"`.
+- A footer with one button, the «Close» of a window opened to read, stays in view only on a screen with room for the
+  header too (`roomy`, 30rem); on a lower one it stands at the end of what is read, and the × at the top closes too.
+- In every window the × is on the title's first line and its icon ends where the content does. `DialogContent` finds its
+  `DialogHeader` among its children, in a fragment too; a window without one has the × in the same place. Only the title
+  keeps clear of it: the words under the title are as wide as the window's content.
+- A window opens at its start, its name in sight (`lib/open-focus.ts`): on a low screen the focus that its first field
+  would take goes to the title when the field is further down. Only a window opened to type (`autoFocus`) opens on the
+  field.
 - On a phone every window with a form or a list takes the whole screen (`DialogContent size="reader"`); only a
   confirmation and a one-field form (an upload) stay cards in the middle.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
