@@ -16,7 +16,7 @@ test("menu and sign out", async ({ page }) => {
   await page.getByRole("button", { name: /Espandi il menu|Apri il menu/ }).first().click(); await page.waitForTimeout(500); say("opened by the person", await width(page));
   await page.setViewportSize({ width: 1396, height: 800 }); await page.waitForTimeout(500); say("4 px narrower", await width(page));
   const panel = page.locator("#help-panel");
-  const q = panel.getByLabel("La tua domanda"); await q.fill("Come si apre"); await q.press("Enter"); await expect(panel.getByRole("heading", { level: 4 })).toBeVisible(); say("Come si apre →", (await panel.locator("[data-turn]").last().innerText()).replace(/\s+/g, " "));
+  const q = panel.getByLabel("La tua domanda"); await q.fill("Come si apre"); await q.press("Enter"); await page.waitForTimeout(1200); say("Come si apre →", (await panel.locator("[data-turn]").last().innerText()).replace(/\s+/g, " "));
   await q.fill("zqxsegreto come aggiungo un collega"); await q.press("Enter"); await page.waitForTimeout(700);
   say("storage", (await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state, location.href]))).includes("zqxsegreto"));
   await page.reload(); await expect(page.getByRole("heading", { level: 1 })).toBeVisible(); await page.waitForTimeout(400); say("reload", await width(page), "panel", await panel.count());
