@@ -10,7 +10,7 @@ image:
 imagePullSecrets: []
 
 # nameOverride names every resource and the Deployments' selector (which cannot change): a release keeps the value it
-# was installed with.
+# was installed with, and its upgrade stops, before changing anything, with another one.
 nameOverride: ""
 fullnameOverride: ""
 

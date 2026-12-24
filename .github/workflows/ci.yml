@@ -217,3 +217,5 @@ jobs:
           rendered=$(helm template ga "$chart" -f "$chart/ci/full-values.yaml")
           grep -q '^  name: ga-m-ai-a$' <<<"$rendered" || { echo "a new release is not named ga-m-ai-a"; exit 1; }
           grep -q '^ *app.kubernetes.io/name: m-ai-a$' <<<"$rendered" || { echo "a new release is not labelled m-ai-a"; exit 1; }
+      - name: An upgrade that would rename a release stops
+        run: node deploy/helm/m-ai-a/ci/installed-name.mjs

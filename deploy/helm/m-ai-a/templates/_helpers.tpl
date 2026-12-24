@@ -15,6 +15,37 @@
 {{- end -}}
 {{- end -}}
 
+{{/*
+Stops an upgrade that would give this release other resource names or another selector than it was installed with
+(another nameOverride, or the chart's own name instead of it): its resources would be created again beside the old
+ones, which Helm then deletes. Helm's lookup sees the cluster on install and upgrade only (helm template and a
+client-side dry run render as for a new release). The Deployments are listed only when the release's own is not found as
+it should be; this chart's is the one whose container "web" has RUN_WORKER.
+*/}}
+{{- define "ga.keepInstalledName" -}}
+{{- if .Release.IsUpgrade -}}
+{{- $name := include "ga.name" . -}}
+{{- $own := lookup "apps/v1" "Deployment" .Release.Namespace (include "ga.fullname" .) -}}
+{{- if ne (dig "spec" "selector" "matchLabels" "app.kubernetes.io/name" "" $own) $name -}}
+{{- range (lookup "apps/v1" "Deployment" .Release.Namespace "").items -}}
+{{- $labels := dig "spec" "selector" "matchLabels" dict . -}}
+{{- $installed := get $labels "app.kubernetes.io/name" -}}
+{{- if and (eq (get $labels "app.kubernetes.io/instance") $.Release.Name) (ne $installed $name) -}}
+{{- range (dig "spec" "template" "spec" "containers" list .) -}}
+{{- if eq .name "web" -}}
+{{- range .env -}}
+{{- if eq .name "RUN_WORKER" -}}
+{{- fail (printf "release %s was installed with the name %s: upgrade it with --set nameOverride=%s and keep that in its values, so that its resources keep their names. Nothing was changed" $.Release.Name $installed $installed) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "ga.labels" -}}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 app.kubernetes.io/name: {{ include "ga.name" . }}
