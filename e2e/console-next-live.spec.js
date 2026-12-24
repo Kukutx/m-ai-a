@@ -555,6 +555,30 @@ test("«Load more» refused: the list goes on by itself, and the page more is th
   await expect(rows(page)).toHaveCount(71);
 });
 
+test("the network is back before the server: the words being written in «Save as verified answer» are still there", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /ERR_INTERNET_DISCONNECTED/);
+  await signedIn(context, request, baseURL, "editor");
+  await already(1, { name: "To correct", messages: 2 });
+  await open(page);
+  await rows(page).filter({ hasText: "To correct" }).getByRole("button").first().click();
+  await page.getByRole("button", { name: /^Correct this answer/ }).click();
+  const writing = page.getByRole("dialog", { name: "Save as verified answer" });
+  const words = "From nine to one, Monday to Friday.";
+  await writing.getByRole("textbox", { name: "Answer" }).fill(words);
+  await inFront(page, (url) => url.pathname === "/v1/admin/sources", BUSY);
+  const asked = requests(page);
+  const at = Date.now();
+  await context.setOffline(true);
+  await page.waitForTimeout(1_500);
+  await context.setOffline(false);
+  // The query's own tries, all refused.
+  await expect.poll(() => asked.count("sources", at), { timeout: 20_000 }).toBe(3);
+  await page.waitForTimeout(1_000);
+  await expect(writing.getByText("The knowledge sources could not be loaded")).toHaveCount(0);
+  await expect(writing.getByRole("textbox", { name: "Answer" })).toHaveValue(words);
+  await expect(writing.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+});
+
 test("a list and a conversation that could not be read as they opened, a firewall's page in their place, are there by themselves", async ({ page, context, request, baseURL }) => {
   await signedIn(context, request, baseURL);
   await already(3, { name: "Behind the firewall", messages: 2 });
