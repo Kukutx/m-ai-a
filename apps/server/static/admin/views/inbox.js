@@ -2066,7 +2066,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // On a website, a person who no longer waits (the request ended) follows the conversation only while their chat is open.
     return conv.handoffEnded ? tx("The person sees it only if their chat is still open.") : tx("Ctrl+Enter to send");
   };
-  /** A sentence takes the room of the tools' names in a narrow box (inbox.css), the shortcut alone does not. */
+  /** A sentence takes the room of the tools' names in a narrow box (inboxTools.js), the shortcut alone does not. */
   const drawHint = () => {
     sendHint.textContent = hintText();
     sendHint.classList.toggle("ib-sentence", sendHint.textContent !== tx("Ctrl+Enter to send"));

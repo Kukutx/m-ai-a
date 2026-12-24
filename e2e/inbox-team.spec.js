@@ -142,6 +142,9 @@ for (const lang of ["it", "en"]) {
     });
     await expect(row.locator(".ib-tool-text").last()).toBeHidden();
     await expect(row.locator(".ib-hint")).toBeVisible();
+    // Its name comes as every icon's does.
+    await row.locator(".ib-tool").last().hover();
+    await expect(page.locator(".tip:popover-open")).toHaveText(new RegExp(`^${words.tools[2]}`));
     expect(await row.evaluate((r) => ({ out: r.scrollWidth - r.clientWidth, lines: Math.round(r.querySelector(".ib-hint").getBoundingClientRect().height / parseFloat(getComputedStyle(r.querySelector(".ib-hint")).lineHeight)) }))).toEqual({ out: 0, lines: 2 });
   });
 }
