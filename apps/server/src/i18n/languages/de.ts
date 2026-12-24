@@ -117,7 +117,7 @@ export default {
         eraseNo: "Nein, behalten",
         eraseKept: "Es wurde nichts gelöscht.",
         erased: "Erledigt: Ihre Unterhaltungen in diesem Chat und Ihr Kontakt wurden gelöscht. Um neu zu beginnen, schreiben Sie einfach wieder.",
-        captionOnly: "Anhänge kann ich noch nicht öffnen: Ich antworte auf den Text, den Sie dazu geschrieben haben.",
+        captionOnly: "Anhänge und Sprachnachrichten kann ich noch nicht öffnen: Ich antworte auf das, was Sie geschrieben haben.",
         menu: "Optionen",
         privateOnly: "Für Ihre Daten schreiben Sie mir bitte in einem privaten Chat.",
       },

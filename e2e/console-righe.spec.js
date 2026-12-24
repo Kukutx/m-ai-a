@@ -1227,8 +1227,8 @@ test("Operator hours: every choice's radio the same size and on one axis, phone 
 test("Knowledge, Upload files: the files' results in the dialog's body under the field; its foot says how many were read", async ({ page, request }) => {
   const made = await (await request.post("/v1/admin/sources", { headers: auth(), data: { name: `Righe upload ${stamp()}`, type: "manual" } })).json();
   try {
-    // Twelve files, one refused: the server's answer stubbed, nothing is stored.
-    const results = Array.from({ length: 12 }, (_, i) => (i === 3 ? { name: `file-${i}.pdf`, error: "unreadable" } : { name: `file-${i}.txt`, changed: true, title: `File ${i}` }));
+    // Twelve files, one the server was too busy to read: its answer stubbed, nothing is stored.
+    const results = Array.from({ length: 12 }, (_, i) => (i === 3 ? { name: `file-${i}.pdf`, code: "busy", error: "the server is busy reading other files" } : { name: `file-${i}.txt`, changed: true, title: `File ${i}` }));
     await page.route(`**/v1/admin/sources/${made.id}/files`, (route) => (route.request().method() === "POST" ? route.fulfill({ json: { results } }) : route.fallback()));
     await page.setViewportSize({ width: 1366, height: 768 });
     await signIn(page);
@@ -1241,6 +1241,7 @@ test("Knowledge, Upload files: the files' results in the dialog's body under the
     await expect(foot.getByRole("alert")).toHaveText("11 of 12 files read: the list above says why the other one was not.");
     await expect(foot.locator("table")).toHaveCount(0);
     await expect(dialog.locator(".dlg-body table tbody tr")).toHaveCount(12);
+    await expect(dialog.locator(".dlg-body table tbody .bad")).toHaveText("The server is busy. Try again in a moment.");
     // Under the field, above the foot.
     const [field, table, footTop] = await dialog.evaluate((d) => [
       d.querySelector('input[type="file"]').getBoundingClientRect().bottom,

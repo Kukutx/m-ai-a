@@ -46,7 +46,6 @@ export async function mcpServers(main) {
     if (!signal.aborted) mcpForm(now);
   }, forms);
   main.append(
-    h("h2", { text: tx("Connected MCP servers") }),
     h("p", { class: "muted", text: tx("External tools your assistants can use: tickets, CRM, bookings.") }),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => mcpForm(null), text: tx("Connect MCP server") })) : "",
     h(
@@ -93,7 +92,8 @@ export async function mcpServers(main) {
                       : x.lastError
                         ? (() => {
                             const p = connectProblem(x);
-                            return h("div", { class: "bad" }, p.why, technicalDetails(p.raw));
+                            // The words apart from their details: a phone's row says them in its head, and not again under it.
+                            return [h("div", { class: "bad" }, p.why), p.raw ? h("div", { class: "bad" }, technicalDetails(p.raw)) : null];
                           })()
                         : // Its state in the chip; the protocol's version, a date that read as an old one there, on a grey line.
                           [h("span", { class: "badge ok", text: tx("Connected") }), x.protocolVersion ? protocolLine(x.protocolVersion) : null],
