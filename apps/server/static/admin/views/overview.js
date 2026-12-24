@@ -732,19 +732,22 @@ function healthDetails(cap) {
 /** Technical numbers, folded away: tokens, speed and which models answer, and the usage export with its choices. */
 function usageDetails(usage, models, days, exportFrom) {
   const stat = (k, v) => h("div", { class: "card stat" }, h("div", { class: "v", text: String(v) }), h("div", { class: "k", text: k }));
+  // Another number of days draws the page again: this part stays open, with the choices made in it.
+  const before = document.querySelector(".page:not(.pending) .usage-part");
+  const chosen = (name, first) => before?.querySelector(`[name=${name}]`).value ?? first;
   const bucket = h(
     "select",
     { name: "bucket" },
-    [["hour", tx("One row per hour")], ["day", tx("One row per day")], ["month", tx("One row per month")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === "day" })),
+    [["hour", tx("One row per hour")], ["day", tx("One row per day")], ["month", tx("One row per month")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === chosen("bucket", "day") })),
   );
   const by = h(
     "select",
     { name: "by" },
-    [["organisation", tx("For the whole organization")], ["assistant", tx("Per assistant")], ["widget", tx("Per widget")], ["connection", tx("Per AI model")]].map(([v, t]) => h("option", { value: v, text: t })),
+    [["organisation", tx("For the whole organization")], ["assistant", tx("Per assistant")], ["widget", tx("Per widget")], ["connection", tx("Per AI model")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === chosen("by", "organisation") })),
   );
   return h(
     "details",
-    { class: "card fold" },
+    { class: "card fold usage-part", open: before?.open },
     h("summary", {}, h("h2", { text: tx("Usage and performance") })),
     h("p", { class: "muted small", text: tx("Last {0} days", days) }),
     h(

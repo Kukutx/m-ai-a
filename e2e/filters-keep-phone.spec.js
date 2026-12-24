@@ -264,6 +264,35 @@ test("who goes on typing in the search of Conversations does so in the list draw
   }
 });
 
+test("Overview: another number of days keeps the focus on it, and the usage part open with its choices", async ({ page }) => {
+  await signIn(page);
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, "conversations");
+    await open(page, "overview");
+    const usage = shown(page).locator("details", { hasText: "Usage and performance" });
+    await expect(usage, "closed at first").not.toHaveAttribute("open");
+    await usage.locator("summary").click();
+    await usage.getByLabel("One row per").selectOption("hour");
+    await usage.getByLabel("Split by").selectOption("widget");
+    const days = shown(page).getByRole("button", { name: "30 days", exact: true });
+    await days.focus();
+    await page.keyboard.press("Enter");
+    await expect(shown(page)).toHaveAttribute("data-route", "#/overview?days=30");
+    await expect(days).toHaveAttribute("aria-pressed", "true");
+    await expect(days, `${width} px`).toBeFocused();
+    await expect(usage.getByLabel("One row per")).toBeVisible();
+    await expect(usage.getByLabel("One row per")).toHaveValue("hour");
+    await expect(usage.getByLabel("Split by")).toHaveValue("widget");
+  }
+  // Insights has the same control.
+  await open(page, "insights");
+  await shown(page).getByRole("button", { name: "90 days", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(shown(page)).toHaveAttribute("data-route", /days=90/);
+  await expect(shown(page).getByRole("button", { name: "90 days", exact: true })).toBeFocused();
+});
+
 test("characters still being put together by an input method are not searched before they are there", async ({ page }) => {
   await phone(page);
   const waiting = await oneRequest();

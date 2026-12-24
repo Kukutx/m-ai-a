@@ -85,8 +85,8 @@ export async function conversations(main) {
     clearTimeout(typing);
     location.hash = address(change);
   };
-  // The words searched are part of the address: who goes on typing does so in the page drawn with them (admin.js keepSearch).
-  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people"), "data-searched": f.q || true });
+  // The words searched are part of the address: who goes on typing does so in the page drawn with them (admin.js keepAgain).
+  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people"), "data-again": f.q || true });
   onTyped(search, {
     soon: () => {
       clearTimeout(typing);

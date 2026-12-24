@@ -80,7 +80,7 @@ async function route() {
     const same = old.filter((child) => child.dataset.route === page.dataset.route);
     keepUnsaved(same, page);
     keepDrafts(same, page);
-    keepSearch(old, page);
+    keepAgain(old, page);
     keepFocus(same, page);
     for (const child of old) child.remove();
     before = null;
@@ -200,17 +200,18 @@ function keepDrafts(oldPages, page) {
   }
 }
 
-// A list whose search is part of its address (data-searched: the words it was drawn with) is another route with every new
-// word: who goes on typing does so in the new page's search, with what was typed since and the cursor. (The Inbox does this
-// by itself, views/inbox.js.)
-function keepSearch(oldPages, page) {
+// A search or a period that is part of the page's address (data-again) opens the page again as another route: the same control
+// of the new page takes the focus. In a search (data-again: the words it was drawn with) who goes on typing does so there, with
+// what was typed since and the cursor. (The Inbox does this by itself, views/inbox.js.)
+function keepAgain(oldPages, page) {
   const el = document.activeElement;
-  const next = el?.matches("[data-searched]") && oldPages.some((old) => old.contains(el)) && page.querySelector("[data-searched]");
+  const old = el?.matches("[data-again]") && oldPages.find((p) => p.contains(el));
+  const next = old && counterpart(el, old, page);
   if (!next) return;
+  const typed = el.matches("input");
   // Nothing typed since the old page was drawn (Back): the words are those of the new address.
-  if (el.value.trim() !== el.dataset.searched) next.value = el.value;
-  next.focus({ preventScroll: true });
-  next.setSelectionRange(el.selectionStart, el.selectionEnd, el.selectionDirection);
+  if (typed && el.value.trim() !== el.dataset.again) next.value = el.value;
+  if (take(next) && typed) next.setSelectionRange(el.selectionStart, el.selectionEnd, el.selectionDirection);
 }
 
 // Nor the keyboard focus: a dialog that refreshes its page when it closes (Quick setup, Answers) gives it back to the

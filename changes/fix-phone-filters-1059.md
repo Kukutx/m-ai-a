@@ -11,6 +11,8 @@
 - Console: in Conversations, Insights and the Inbox, filters chosen one after the other while the list is still being read are all kept, in the page and in its address.
 - Console: whoever pauses while typing in the search of Conversations goes on typing: the list drawn with the first words
   took the focus away, and what was typed next went nowhere.
+- Console: choosing 7, 30 or 90 days in Overview and Insights keeps the keyboard's focus on the choice, and in Overview the
+  «Usage and performance» part stays open with the choices of its export.
 - Console: the searches of Conversations and of the Inbox wait for an input method (Chinese, say) to put its characters
   together; the list drawn meanwhile broke them off.
 - Console: «Clear filters» of Conversations and Insights keeps the «Filters» panel open on a phone, with the focus on the first filter.
@@ -27,5 +29,6 @@
 
 - Nelle Conversazioni il periodo scelto resta quando si sceglie un canale o un assistente, o si cerca; i filtri scelti in fretta, uno dopo l'altro, restano tutti, anche nelle Analisi e nelle Richieste all'operatore.
 - Nella ricerca delle Conversazioni si continua a scrivere anche dopo una pausa: l'elenco aggiornato toglieva il cursore dal campo.
+- Nella Panoramica, cambiando il periodo, la parte «Consumi e prestazioni» resta aperta con le scelte fatte.
 - Con la tastiera, il pannello dei filtri si chiude quando si passa oltre.
 - Sul telefono i server MCP mostrano il nome intero, gli orari con testo grande sono più ordinati e gli avvisi non coprono più i pulsanti di una finestra.
