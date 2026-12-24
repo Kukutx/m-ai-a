@@ -1284,8 +1284,11 @@ for (const [what, place, format] of [
     // The waiting count, which the console reads on its own, is not the first one refused.
     await page.route(/\/v1\/admin\/conversations\?handoff=waiting/, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
     const id = await signInAs(page, "admin");
+    // Opened anew: signInAs stands on Overview, whose own «Export» stays on screen while the page asked for still reads, and
+    // that read would be the first one refused. A page shows once what it reads is there.
+    await page.goto("about:blank");
     await page.goto(`/admin/#/${place}`);
-    const exporter = page.getByRole("button", { name: "Export", exact: true }).first();
+    const exporter = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/${place}"]`).getByRole("button", { name: "Export", exact: true }).first();
     await expect(exporter).toBeVisible();
     await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`);
     await exporter.click();
