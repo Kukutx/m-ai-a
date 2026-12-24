@@ -180,7 +180,7 @@ function Steps({ steps }: { steps: SetupStep[] }) {
   return (
     <ol ref={ref} className="setup-steps grid gap-y-3 max-sm:text-sm sm:grid-cols-[auto_1fr] sm:gap-x-3 @4xl/setup:grid-cols-[auto_1fr_auto_1fr]">
       {steps.map((s) => (
-        <li key={s.id} data-step={s.id} className="relative flex items-start gap-x-3 sm:col-span-2 sm:grid sm:grid-cols-subgrid @4xl/setup:odd:pe-6">
+        <li key={s.id} data-step={s.id} className="relative flex items-start gap-x-3 max-sm:wrap-anywhere sm:col-span-2 sm:grid sm:grid-cols-subgrid @4xl/setup:odd:pe-6">
           <span aria-hidden="true" className="flex h-lh shrink-0 items-center sm:hidden">
             {s.done ? <CircleCheck className="size-5 text-success" /> : <Circle className={cn("size-5", s === next ? "text-primary" : "text-muted-foreground")} />}
           </span>

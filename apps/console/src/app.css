@@ -42,6 +42,10 @@
       padding-inline-end: 0;
     }
   }
+  /* A finger presses a title over --target-touch (styles.css, touch-target): the next one is that far. */
+  @media (pointer: coarse) {
+    row-gap: calc(var(--target-touch) - 1lh);
+  }
 }
 
 /* A figure narrower than a tile's least width (two to a row on a phone, TileGrid's `least`) takes less padding, so its
