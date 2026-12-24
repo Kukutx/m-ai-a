@@ -517,6 +517,7 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 /* min-width:0: on a phone with larger text the field's own width (20 characters) passed a dialog's edge. */
 .toolbar input[type=search]{flex:1 1 220px;max-width:340px;width:auto;min-width:0}
 .toolbar select{width:auto}
+.cv-toolbar{margin-bottom:var(--space-3)}
 /* Conversations' toolbar: on a wider screen its filters sit in the row; on a phone they are behind «Filters» (.filter-panel)
    and the formats behind the title's «Export» (views/conversations.js), and a row leaves the visitor's inner id to the
    conversation's detail. */
@@ -1492,16 +1493,24 @@ dialog.sp-dialog{height:min(54rem,calc(100vh - 48px));--sp-under:max(24px,(100vh
 /* A source's row on two lines (1.0.60): its name and what it is; its state with what to do about it, and why on one line that
    opens on the rest (views/knowledge.js because()). */
 .ks-what{overflow-wrap:anywhere}
-.ks-state{display:flex;flex-wrap:wrap;align-items:center;gap:2px var(--space-3)}
+.ks-state{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--space-3)}
 .ks-state>.badge.ok{padding-inline:0;background:none;color:inherit;font-weight:400;font-size:inherit}
+/* A phone's opened row has said the state in its head. */
+@media (max-width:760px){tr.open .ks-state>.badge:is(.warn,.bad){display:none}}
 .ks-why,.ks-state+.ks-more{margin-top:2px}
 .ks-why{max-width:60ch}
-.ks-why:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ks-why[open]>summary{white-space:normal}
 .ks-more{display:grid;gap:var(--space-2);color:var(--muted)}
 .ks-why>.ks-more{padding:var(--space-1) 0 var(--space-1) 22px}
 .ks-also{display:flex;flex-wrap:wrap;align-items:center;gap:2px var(--space-3)}
 .row-name>.cell-btn:empty{display:none}
+/* A paused widget's line under its name: the mark, since when, and Resume; what visitors see only in a phone's opened row,
+   whose head has the mark already. */
+.w-paused{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--space-2)}
+@media (max-width:760px){tr.open .w-paused>.badge{display:none}.w-paused>.w-seen{flex-basis:100%}}
+@media (min-width:761px){
+  .w-paused>.w-seen{display:none}
+  .wd-list>thead>tr>:first-child{width:38%}
+}
 @media (min-width:761px){.ks-what{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;contain:inline-size}}
 /* Actions and MCP servers in a card narrower than a laptop's: a long code name (an action's, a server's, a tool's)
    wraps instead of widening the table, so it neither scrolls sideways nor passes under the row's pinned buttons. It
@@ -1779,8 +1788,7 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   .row-name>[data-label]:empty,.row-name>[data-label]>.said-wide{display:none}
   /* Of the items of a list in a cell (a tool and its marks), each is apart from the next. */
   tr.open>td>div:has(>.badge)+:is(div,.more-names){margin-top:var(--space-2)}
-  /* A mark on two lines has an ordinary corner, not a bubble's; one that says no state, alone in its cell, is a value. */
-  table.stacked td .badge{border-radius:min(var(--radius-pill),calc(.7em + 2px))}
+  /* A mark that says no state, alone in its cell, is a value. */
   tr.open>td:not(.row-name)>.badge:only-child:not(.ok,.warn,.bad){padding:0;border:0;background:none;color:inherit;font-size:inherit;font-weight:inherit}
   tr.open>td[data-label]:has(>.badge+.badge,>.badge:is(.ok,.warn,.bad))::before{margin-bottom:var(--space-1)}
   tr.open>td .link-btn{margin-inline-start:-4px}
@@ -1822,6 +1830,17 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   /* Open, the head says its words whole: they are not said again below. */
   tr.open .row-head-facts{display:block;white-space:normal;overflow-wrap:anywhere}
   .row-head-trouble.warn{color:var(--warn)}
+  /* What a row opens reads as a list of facts (1.0.60): the label at the left, its value beside it, on one line where they
+     fit; one over the other only where large text leaves no room for two. The actions say their word: a name under the
+     pointer does not exist here. */
+  @container (min-width:15rem){
+    table.stacked>tbody>tr:is(.open,.row-plain)>td[data-label]:not([data-label=""],.row-name,.row,.row-said){display:flow-root;padding-block:var(--space-2) 0;padding-inline-start:38%}
+    table.stacked>tbody>tr:is(.open,.row-plain)>td[data-label]:not([data-label=""],.row-name,.row,.row-said)::before{float:inline-start;white-space:normal;overflow-wrap:break-word;width:calc(38% / .62 - var(--space-3));margin-inline-start:calc(-38% / .62);margin-bottom:0;font-weight:400;line-height:1.6}
+  }
+  tr.open>td.row{padding-top:var(--space-3)!important}
+  tr.open>td.row:not(.row-beside) .row-act{width:auto;padding:0 14px;line-height:1.3}
+  tr.open>td.row:not(.row-beside) .row-act>.icon{display:none}
+  tr.open>td.row:not(.row-beside) .row-act-name{position:static;width:auto;height:auto;overflow:visible;clip-path:none}
   .row-head-link{display:block;padding:3px 0;font-size:var(--text-xs);overflow-wrap:anywhere}
   /* A dialog with such a list starts at a fixed place: in the middle of the screen it would move up as a row opens. */
   dialog:has(table.stacked:not(.cmp)){margin-block:var(--space-6) auto}

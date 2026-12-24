@@ -4208,5 +4208,8 @@
 "No ratings in this period.": "这段时间没有评价。",
 "Conversations are kept forever: set a period. 90–180 days is recommended.": "对话会永久保留：请设置期限，建议 90–180 天。",
 "every hour": "每小时",
-"every {0} hours": "每 {0} 小时"
+"every {0} hours": "每 {0} 小时",
+"since {0} · {1}": "自 {0} 起 · {1}",
+"since {0}": "自 {0} 起",
+"Why": "原因"
 }

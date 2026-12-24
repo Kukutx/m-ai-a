@@ -272,7 +272,7 @@ function keysCard(keys) {
     );
   draw(keys);
   const add = h("button", { class: "btn primary", type: "button", text: tx("New key"), onclick: () => newKeyDialog(reload) });
-  return h("div", { class: "card set-keys" }, h("div", { class: "card-head" }, h("h2", { text: tx("API keys") }), add), h("table", { class: "stacked" }, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
+  return h("div", { class: "card set-keys" }, h("div", { class: "card-top" }, h("h2", { text: tx("API keys") }), add), h("table", { class: "stacked" }, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
 }
 
 /** A new API key, in a dialog: its form, then its secret, shown once, until the dialog is closed. */

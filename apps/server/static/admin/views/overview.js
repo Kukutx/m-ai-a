@@ -607,7 +607,6 @@ function alertText(a, days) {
 }
 
 function alertList(alerts, days) {
-  if (!alerts.length) return h("p", { class: "muted" }, h("span", { class: "badge ok", text: tx("all good") }));
   return h(
     "ul",
     { class: "health" },
@@ -682,8 +681,9 @@ function healthSection(cap, days) {
     "section",
     { class: "card", "aria-labelledby": "health-title" },
     h("h2", { id: "health-title", text: tx("Health and forecast") }),
-    h("p", { class: "muted small", text: tx("Last {0} days", days) }),
-    alertList(cap.alerts, days),
+    // The usual is one quiet line; what is wrong has its list.
+    h("p", { class: "muted small" }, tx("Last {0} days", days), cap.alerts.length ? null : ` · ${tx("all good")}`),
+    cap.alerts.length ? alertList(cap.alerts, days) : null,
     figures(
       stat(tx("Answers"), num(cur.answers), tx("Failed: {0} ({1})", num(cur.failed), share(cur.failed, cur.answers)), tx("Previous {0} days: {1}", days, num(cap.previous.answers))),
       who,

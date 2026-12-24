@@ -3,11 +3,11 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask, fewNames } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtDayTime, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask, fewNames } from "../lib/ui.js";
 import { titleActions } from "../lib/filters.js";
 import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
 import { clock, leaveToast, toast, toastText } from "../lib/saving.js";
-import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences, widgetFixPlace } from "../lib/readiness.js";
+import { noticeAfterResume, onlyIn, pausedExtras, pauseShows, pauseText, readinessBox, showReadinessIfOpen, sentences, widgetFixPlace } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
 import { otherSiteImage, pictureFrame } from "../lib/previewPicture.js";
@@ -92,9 +92,21 @@ export async function widgets(main) {
       rowMenu(label, [embed, tryIt, pause, ...risky]),
     );
   };
-  // A paused widget, under its name: the mark, Resume beside it, and what visitors see.
-  const pausedLine = (w) =>
-    h("div", { class: "small" }, h("span", { class: "badge warn", text: tx("Paused") }), " ", canWrite ? [pauseButton(w, () => backToToggle(w.id), () => addTexts(w), "text-act"), " "] : null, h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) }));
+  // A paused widget, under its name: the mark, since when and by whom, and Resume. What visitors see meanwhile is under the
+  // pointer on the mark, in the widget's form and in a phone's opened row.
+  const pausedLine = (w) => {
+    const seen = pauseShows(w.paused, pausedExtras(w));
+    return h(
+      "div",
+      { class: "small w-paused" },
+      h("span", { class: "badge warn", "data-tip": seen, text: tx("Paused") }),
+      h("span", { class: "muted", text: w.paused.by ? tx("since {0} · {1}", fmtDayTime(w.paused.at), w.paused.by) : tx("since {0}", fmtDayTime(w.paused.at)) }),
+      canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w), "text-act") : null,
+      h("span", { class: "muted w-seen", text: seen }),
+    );
+  };
+  // «https://» goes without saying; an address without encryption keeps its own.
+  const site = (origin) => address(origin.replace(/^https:\/\//, ""));
   main.append(
     canWrite ? titleActions(main, h("button", { class: "btn primary", disabled: !assistantsList.length, onclick: opener((e, signal) => edit(null, signal), forms), text: tx("New widget") })) : "",
     h(
@@ -103,7 +115,7 @@ export async function widgets(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked fit", "data-wrap": "3" },
+            { class: "stacked fit wd-list", "data-wrap": "3" },
             headRow(tx("Name"), tx("Assistant"), tx("Allowed websites"), ""),
             h(
               "tbody",
@@ -122,7 +134,7 @@ export async function widgets(main) {
                   ),
                   h("td", { dir: "auto", "data-label": tx("Assistant"), text: assistantsList.find((a) => a.id === w.assistantId)?.name ?? w.assistantId }),
                   // Each address whole, the line breaking between them; only one longer than the column breaks inside (form.css).
-                  h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? h("span", { class: "origins" }, fewNames(w.allowedOrigins, address)) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
+                  h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? h("span", { class: "origins" }, fewNames(w.allowedOrigins, site)) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
                   widgetActions(w),
                 ),
               ),

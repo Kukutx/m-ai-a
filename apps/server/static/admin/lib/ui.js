@@ -61,6 +61,11 @@ export function fmtShortWhen(s) {
  */
 export const shortWhen = (s) =>
   s ? h("time", { class: "when", datetime: new Date(s).toISOString(), title: fmtDate(s) }, h("span", { class: "when-short", "aria-hidden": "true", text: fmtShortWhen(s) }), h("span", { class: "when-full", text: fmtDate(s) })) : "—";
+/** A moment inside a line of a list («since 24/12, 08:20»): the day and the time, with the year only when it is another. */
+export const fmtDayTime = (s) => {
+  const year = new Date(s).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
+  return new Date(s).toLocaleString(LANG, { ...year, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(/ /g, "\u00a0");
+};
 /** The browser's IANA time zone for the server's day counts (`tz`); UTC when it has none or gives an offset. */
 export const viewerZone = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

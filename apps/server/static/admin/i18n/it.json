@@ -4208,5 +4208,8 @@
 "No ratings in this period.": "Nessuna valutazione in questo periodo.",
 "Conversations are kept forever: set a period. 90–180 days is recommended.": "Le conversazioni restano per sempre: imposta un periodo. Consigliati 90–180 giorni.",
 "every hour": "ogni ora",
-"every {0} hours": "ogni {0} ore"
+"every {0} hours": "ogni {0} ore",
+"since {0} · {1}": "dal {0} · {1}",
+"since {0}": "dal {0}",
+"Why": "Perché"
 }

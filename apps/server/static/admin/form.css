@@ -24,6 +24,9 @@ dl.readout dd{margin:0;overflow-wrap:anywhere}
 
 /* A page's field is as wide as what goes in it (1.0.60), not as its card: a number, one of a list, a line of text. A dialog
    is as narrow as its fields already. */
+/* A hint that warns, in the place of the advice it takes. */
+.hint>.notice{display:block;width:fit-content;max-width:100%;margin:2px 0 0}
+.fm-check .notice{width:fit-content;max-width:100%}
 main .fm-field>:is(input[type=number],input[type=date],input[type=time]){max-width:16rem}
 main .fm-field>select{width:auto;min-width:min(100%,12rem);max-width:min(100%,28rem);justify-self:start}
 main .fm-field>:is(input:not([type]),input:is([type=text],[type=email],[type=url],[type=search],[type=tel],[type=password])){max-width:40rem}
@@ -207,6 +210,8 @@ main .save-bar.at-rest:has(.save-idle):not(:has(.notice)){display:none}
 /* On a phone it is a little wider than the fields: exactly as wide, the borders of those passing under it show at its ends. */
 @media (max-width:760px){.card .save-bar.sticky{margin-inline:-8px;padding-inline:8px}}
 .card form:has(>.save-bar.sticky:last-child){margin-bottom:calc(-1 * var(--space-3))}
+/* A bar that is not there yet takes nothing from the card's room (form.js .at-rest). */
+main .card form:has(>.save-bar.at-rest:last-child .save-idle):not(:has(>.save-bar .notice)){margin-bottom:0}
 .card>form>p:first-child{margin-top:0}
 /* A dialog's actions (ui.js formActions, or a form's last row of buttons) stay at the bottom edge of the dialog while its
    body scrolls, across its width, with «Unsaved changes» on their left while the form has some (guardUnsaved's

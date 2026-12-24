@@ -212,8 +212,8 @@
 .head-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
 .head-acts>.period{margin-inline-end:0}
 /* A card's title with its one action at the end of the line. */
-.card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-4);margin-bottom:var(--space-3)}
-.card-head>h2{margin:0}
+.card-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-4);margin-bottom:var(--space-3)}
+.card-top>h2{margin:0}
 main{padding-top:calc(var(--main-pad-top) - var(--space-2))}
 .page.pending{inset:calc(var(--main-pad-top) - var(--space-2)) var(--main-pad-x) auto}
 @supports (animation-timeline:scroll()){
@@ -312,18 +312,20 @@ td.row,.row-acts{--row-action-h:2.25rem}
   :is(td.row,.row-acts) .btn.danger:not(.primary):not(.danger-solid):not(:disabled):is(:hover,:focus-visible){background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger)}
 }
 
-/* What floats over the page (the name over an icon, a row's menu, a chart's values): the panel's colour lets the page
-   through, blurred, as today's systems and component libraries draw it. What is behind is softened first (contrast) and
-   brought near the panel's own light (brightness), so the text keeps 4.5:1 over anything in every theme (float-look.spec.js). Solid where the browser cannot blur or the
-   person asked for less transparency, for more contrast or for their own colours. */
-:root{--float:var(--panel);--float-tip:var(--panel);--float-blur:none}
+/* What floats over the page. What is read to choose from it (a row's menu, a chart's values) is solid: no line of the page
+   reads through it (1.0.60). The name over an icon, a few words gone in a moment, lets the page through, blurred: what is
+   behind is softened first (contrast) and brought near the panel's own light (brightness), so the text keeps 4.5:1 over
+   anything in every theme (float-look.spec.js). Solid too where the browser cannot blur or the person asked for less
+   transparency, for more contrast or for their own colours. */
+:root{--float-tip:var(--panel);--float-blur:none}
 @supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
-  :root{--float-light:1.4;--float-ground:80%;--float:color-mix(in srgb,var(--panel) var(--float-ground),transparent);--float-tip:color-mix(in srgb,var(--panel) 66%,transparent);--float-blur:blur(14px) contrast(.4) brightness(var(--float-light)) saturate(1.8)}
-  :root[data-theme="dark"]{--float-light:.45;--float-ground:92%}
-  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--float-light:.45;--float-ground:92%}}
+  :root{--float-light:1.4;--float-tip:color-mix(in srgb,var(--panel) 66%,transparent);--float-blur:blur(14px) contrast(.4) brightness(var(--float-light)) saturate(1.8)}
+  :root[data-theme="dark"]{--float-light:.45}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--float-light:.45}}
 }
-@media (prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){:root{--float:var(--panel);--float-tip:var(--panel);--float-blur:none}}
-:is(.row-menu,.chart-tip,.tip){-webkit-backdrop-filter:var(--float-blur);backdrop-filter:var(--float-blur);background:var(--float);border-color:color-mix(in srgb,var(--border-strong) 45%,transparent)}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){:root{--float-tip:var(--panel);--float-blur:none}}
+.tip{-webkit-backdrop-filter:var(--float-blur);backdrop-filter:var(--float-blur)}
+:is(.row-menu,.chart-tip){background:var(--panel);border-color:color-mix(in srgb,var(--border-strong) 45%,transparent)}
 .tip{position:fixed;inset:auto;margin:0;width:max-content;max-width:min(20rem,calc(100vw - 16px));padding:5px 10px;border:1px solid color-mix(in srgb,var(--border-strong) 45%,transparent);border-radius:var(--radius-small);background:var(--float-tip);color:var(--ink);box-shadow:var(--shadow-lg);font-size:var(--text-xs);font-weight:500;line-height:1.4;text-align:center;overflow-wrap:anywhere;white-space:pre-line}
 @media (prefers-reduced-motion:no-preference){.tip:popover-open{animation:tip-in .12s ease-out}}
 @keyframes tip-in{from{opacity:0;transform:translateY(2px)}}
@@ -556,7 +558,7 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
    One set of rules for every page, list and window: one frame around a text, never two. */
 @media (max-width:760px){
   /* The bar above names the menu, and the title says the page: its group above it was a third line before the first word. */
-  .page-head{min-height:0;padding-block:0;margin-bottom:var(--space-4)}
+  .page-head{min-height:0;padding-block:0;row-gap:var(--space-3);margin-bottom:var(--space-4)}
   main{padding-top:var(--main-pad-top)}
   .page.pending{top:var(--main-pad-top)}
   .card{--pin-out:var(--box-pad);padding-block:var(--space-4)}
@@ -571,6 +573,12 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .health>li{margin-inline-start:-8px;padding-inline-start:10px}
   /* Overview. Getting started: a line between the steps, each pressed as a whole; the empty circle says «to do», the ticked one «done». */
   .page[data-route^="#/overview"] .kpi{padding-inline:var(--box-pad)}
+  /* A figure is a row on a phone (1.0.60): what it counts and its lines on the left, the number on the right, so the five of
+     them are one screen. */
+  .page[data-route^="#/overview"] .figures>.grid{gap:var(--space-3)}
+  .page[data-route^="#/overview"] .figures>.grid>.kpi{grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-4);row-gap:2px;padding-block:var(--space-3)}
+  .page[data-route^="#/overview"] .figures>.grid>.kpi>*{grid-column:1}
+  .page[data-route^="#/overview"] .figures>.grid>.kpi>.v{grid-column:2;grid-row:1/span 3;align-self:center;margin:0;font-size:var(--text-2xl)}
   .page[data-route^="#/overview"] .steps>li>a::after{content:"";position:absolute;inset:0}
   /* A page's way back is as tall as a finger: its own room above and below its words counts in the step to what is around. */
   .rp-back{margin-block:calc(-1*var(--space-3)) var(--space-1)}

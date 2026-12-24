@@ -17,7 +17,9 @@ export const fmtDay = (day) => (day ? new Date(`${day}T00:00:00Z`).toLocaleDateS
  * `shows`: what the widget has, when known (Widgets, see pausedExtras); otherwise its notice and links are named in general.
  */
 export const pauseText = (p, afterBadge = false, shows = null) =>
-  sentences(pauseSince(p, afterBadge), ...(p.mode === "hide" ? [tx("Visitors see no chat button.")] : [pausedNotice(shows), ...onlyIn(shows)]));
+  sentences(pauseSince(p, afterBadge), pauseShows(p, shows));
+/** Of it, what the visitors see meanwhile. */
+export const pauseShows = (p, shows = null) => sentences(...(p.mode === "hide" ? [tx("Visitors see no chat button.")] : [pausedNotice(shows), ...onlyIn(shows)]));
 
 /** A channel's pause is its switch: off since when and by whom, and what people who write get. `p`: { at, by, mode }. */
 export const channelOffText = (p) =>
