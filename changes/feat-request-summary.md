@@ -12,3 +12,5 @@
   written by the same call as the webhook's, whose text keeps its language and form; without a model, with the day's
   tokens used up or while the widget is paused there is none. A new request replaces it. It is in the export of a person's
   data (`GET /v1/admin/conversations/export`) and is deleted with the conversation.
+
+## Per i clienti
