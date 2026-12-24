@@ -928,8 +928,9 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     expect(await state(sent)).toEqual({ 1: "used", 2: "page", 3: "used" });
     await push(before, "3", "Evento 3", at("/eventi"));
     expect(await state(before)).toEqual({ 1: "used", 2: "used", 3: "used" });
-    // One of those sent is left out: only that one, wherever it is stored later.
-    await leaveOut(before, { externalId: "1" });
+    // One of those sent is left out: only that one, wherever it is, now and later.
+    expect((await leaveOut(before, { externalId: "1" })).alsoIn.map((x: { name: string }) => x.name)).toEqual(["Inviati", "Tutti", "Uno"]);
+    expect([await state(before), await state(all)]).toEqual([{ 1: "page", 2: "used", 3: "used" }, { 1: "page", 2: "used", 3: "page" }]);
     const after = await create("Inviati dopo", "manual", "");
     for (const n of ["1", "2", "3"]) await push(after, n, `Evento ${n}`, at("/eventi"));
     expect(await state(after)).toEqual({ 1: "page", 2: "used", 3: "used" });
@@ -939,7 +940,12 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     await push(after, "2b", "Evento 2", at("/eventi"));
     await admin("DELETE", `/sources/${after}/documents?externalId=1`, undefined, 204);
     await push(after, "1", "Evento 1", at("/eventi"));
-    expect(await state(after)).toEqual({ 1: "used", 2: "used", "2b": "page", 3: "used" });
+    expect(await state(after)).toEqual({ 1: "used", 2: "page", "2b": "page", 3: "used" });
+    // The page itself, used again and left out again, takes along the item that is it.
+    for (const [change, is] of [[putBack, "used"], [leaveOut, "page"]] as const) {
+      await change(web, { externalId: at("/eventi") });
+      expect((await state(all))[3]).toBe(is);
+    }
     // Between pages of sites the address says enough, whatever the title is now.
     site.pages["/eventi"] = page("Eventi del 2025", "Tutti gli eventi del comune.");
     const again = await create("Pagina di nuovo", "url", "/eventi");
@@ -952,10 +958,11 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     const question = (n: number) => item(String(n), `Domanda ${n}`, `/faq#q${n}`);
     site.json = { "/api/faq": { items: [1, 2, 3].map(question) }, "/api/altre": { items: [2, 3].map(question) } };
     const [first, other] = [await create("Prima", "api", "/api/faq", { config: API }), await create("Altre", "api", "/api/altre", { config: API })];
-    await leaveOut(first, { externalId: "1" });
-    expect(await state(first)).toEqual({ 1: "page", 2: "used", 3: "used" });
-    const [second, web] = [await create("Seconda", "api", "/api/faq", { config: API }), await create("Pagina", "url", "/faq")];
-    expect([await state(second), await state(web)], "read later").toEqual([{ 1: "page", 2: "used", 3: "used" }, { "/faq": "used" }]);
+    const web = await create("Pagina", "url", "/faq");
+    expect((await leaveOut(first, { externalId: "1" })).alsoIn).toEqual([]);
+    expect([await state(first), await state(web)]).toEqual([{ 1: "page", 2: "used", 3: "used" }, { "/faq": "used" }]);
+    const [second, later] = [await create("Seconda", "api", "/api/faq", { config: API }), await create("Pagina dopo", "url", "/faq")];
+    expect([await state(second), await state(later)], "read later").toEqual([{ 1: "page", 2: "used", 3: "used" }, { "/faq": "used" }]);
     // New questions of a source read before.
     site.json["/api/altre"] = { items: [1, 2, 3, 4, 5].map(question) };
     await sync(other);
@@ -963,10 +970,17 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     for (const id of [first, second, web]) await sync(id);
     expect([await open(first), await open(second), await open(web)]).toEqual([["2", "3"], ["2", "3"], ["/faq"]]);
     // The whole page does not take its questions with it, now or later.
-    expect((await leaveOut(web, { externalId: at("/faq") })).alsoIn).toEqual([]);
+    const names = (r: { alsoIn: { name: string }[] }) => r.alsoIn.map((x) => x.name);
+    expect(names(await leaveOut(web, { externalId: at("/faq") }))).toEqual(["Pagina dopo"]);
     const third = await create("Terza", "api", "/api/altre", { config: API });
     expect(await state(third), "the whole page").toEqual({ 1: "page", 2: "used", 3: "used", 4: "used", 5: "used" });
-    for (const id of [first, other, second, third, web]) await drop(id);
+    // Used again, it does not bring the question back, nor the question the page.
+    expect(names(await putBack(web, { externalId: at("/faq") }))).toEqual(["Pagina dopo"]);
+    expect(await state(first)).toEqual({ 1: "page", 2: "used", 3: "used" });
+    await leaveOut(web, { externalId: at("/faq") });
+    expect(names(await putBack(first, { externalId: "1" }))).toEqual(["Altre", "Seconda", "Terza"]);
+    expect([await state(web), await open(second)]).toEqual([{ "/faq": "page" }, ["1", "2", "3"]]);
+    for (const id of [first, other, second, third, web, later]) await drop(id);
   });
 
   it("tells documents of one title at one address by the part of the page they name, or by their text", async () => {

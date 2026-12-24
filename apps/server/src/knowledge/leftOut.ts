@@ -80,9 +80,9 @@ export function pageAddress(address: string | null): string | null {
   return `${hostKey(u.host)}${withoutEndSlashes(decoded(u.pathname).normalize("NFC").replace(FOLDER_PAGE, "/"))}${u.search}`;
 }
 
-/** The ways an address can be stored, in lower case, to find the documents it may be; pageAddress says which it is. */
+/** The ways an address can be stored, in lower case and without its `#part`, to find the documents it may be; pageAddress says which it is. */
 function spellings(url: string): string[] {
-  const out = new Set([url.toLowerCase()]);
+  const out = new Set([url.toLowerCase().split("#", 1)[0]!]);
   for (const form of addressForms(url) ?? []) {
     const parts = /^https?:\/\/(?:www\.)?([^?]*)(\?.*)?$/.exec(form.toLowerCase());
     if (!parts) continue;
@@ -312,30 +312,36 @@ const partOf = (address: string): string => decoded(new URL(address).hash).repla
 /** Whether two addresses of one page may name the same: not when each names a part of its own, as an API gives its items. */
 const samePart = (a: string, b: string): boolean => partOf(a) === partOf(b) || !partOf(a) || !partOf(b);
 
+/** A document as it is compared with those of other sources at the same address. */
+interface Placed {
+  type: string;
+  title: string;
+  url: string | null;
+}
+
+/**
+ * Whether documents of two sources with the same address (pageAddress) are one page. Between sources read page by page
+ * the address says so. An API or a person may give many documents one address: there the title has to be the same too.
+ */
+const samePage = (a: Placed, b: Placed): boolean =>
+  (readsPages(a.type) && readsPages(b.type)) || (a.title.trim() === b.title.trim() && a.url !== null && b.url !== null && samePart(a.url, b.url));
+
 /**
  * The decision of another source of the organization that leaves out the page this document is, by somebody who may change
- * every source. Between sources read page by page the address says so. An API or a person may give many documents one
- * address: there the title has to be the same too, and the text as well when the source left it out of holds more documents
- * with that title and address.
+ * every source. When the source left it out of holds more documents with that title and address, the text decides.
  */
 async function outElsewhere(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument, after: string | null): Promise<Decision | null> {
   const address = pageAddress(doc.url);
   if (address === null || !hasPages(source.type)) return null;
-  const title = doc.title.trim();
-  const marks = await tx<(Decision & { title: string; url: string; fingerprint: string | null; type: string; twin: boolean })[]>`
+  const marks = await tx<(Decision & Placed & { fingerprint: string | null; twin: boolean })[]>`
     SELECT m.everywhere, m.created_at::text AS decided, m.title, m.url, m.fingerprint, s.type, EXISTS (
         SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.url = m.url AND d.title = m.title AND d.external_id <> m.external_id
         UNION ALL SELECT 1 FROM left_out_pages n WHERE n.source_id = m.source_id AND n.url = m.url AND n.title = m.title AND n.external_id <> m.external_id) AS twin
     FROM left_out_pages m JOIN knowledge_sources s ON s.id = m.source_id
     WHERE m.tenant_id = ${source.tenant_id} AND m.source_id <> ${source.id} AND m.everywhere AND (${after}::timestamptz IS NULL OR m.created_at > ${after}::timestamptz)
-      AND md5(lower(m.address)) = md5(lower(${address}::text)) AND (m.address = ${address}::text OR btrim(m.title) = ${title})
+      AND md5(lower(m.address)) = md5(lower(${address}::text)) AND (m.address = ${address}::text OR btrim(m.title) = ${doc.title.trim()})
     ORDER BY m.created_at DESC`;
-  const same = marks.find(
-    (m) =>
-      (readsPages(source.type) && readsPages(m.type)) ||
-      (m.title.trim() === title && samePart(m.url, doc.url!) && (readsPages(m.type) || !m.twin || m.fingerprint === doc.fingerprint)),
-  );
-  return same ?? null;
+  return marks.find((m) => samePage(m, { type: source.type, title: doc.title, url: doc.url }) && (readsPages(m.type) || !m.twin || m.fingerprint === doc.fingerprint)) ?? null;
 }
 
 /** When a page was last used again on purpose: known by its id, what it says or, where an address is one page, its address. Null: never. */
@@ -481,30 +487,32 @@ async function pageOf(tx: Tx, tenantId: string, sourceId: string, ref: PageRef, 
 }
 
 /**
- * The same page in the organization's other sources, among those the caller may edit (`who`): the documents and marks at
- * the same address, however it is written (pageAddress; in another letter case under the same title), where that address
- * is one document's (an API may give all its items the address of one page).
+ * The same page (samePage) in the organization's other sources, among those the caller may edit (`who`): the documents and
+ * marks at its address, however it is written (pageAddress; in another letter case under the same title). Where a source
+ * that is not read page by page has several such documents, none: which one is meant is not known.
  */
 async function sameAddress(tx: Tx, tenantId: string, sourceId: string, page: { title: string; url: string | null }, who: SourceCaller): Promise<{ source_id: string; external_id: string }[]> {
   const address = pageAddress(page.url);
   if (address === null) return [];
-  const rows = await tx<{ source_id: string; external_id: string; title: string; url: string | null; type: string }[]>`
+  const rows = await tx<(Placed & { source_id: string; external_id: string })[]>`
     SELECT x.*, s.type FROM (
-      SELECT source_id, external_id, title, url FROM documents WHERE tenant_id = ${tenantId} AND lower(url) = ANY(${spellings(page.url!)})
-      UNION ALL SELECT source_id, external_id, title, url FROM left_out_pages WHERE tenant_id = ${tenantId} AND md5(lower(address)) = md5(lower(${address}::text))) x
+      SELECT source_id, external_id, title, url FROM documents WHERE tenant_id = ${tenantId} AND split_part(lower(url), '#', 1) = ANY(${spellings(page.url!)})
+      UNION SELECT source_id, external_id, title, url FROM left_out_pages WHERE tenant_id = ${tenantId} AND md5(lower(address)) = md5(lower(${address}::text))) x
     JOIN knowledge_sources s ON s.id = x.source_id
     WHERE s.type NOT IN ('answers', 'suggestions') ORDER BY 1, 2`;
+  const own = rows.find((r) => r.source_id === sourceId);
+  if (!own) return [];
   const found = new Map<string, { type: string; ids: Set<string> }>();
   for (const r of rows) {
     const other = pageAddress(r.url);
     if (other !== address && (other?.toLowerCase() !== address.toLowerCase() || r.title.trim() !== page.title.trim())) continue;
+    if (!samePage(r, { ...page, type: own.type })) continue;
     const at = found.get(r.source_id) ?? { type: r.type, ids: new Set() };
     found.set(r.source_id, { type: r.type, ids: at.ids.add(r.external_id) });
   }
-  const names = (at: { type: string; ids: Set<string> } | undefined) => !!at && (readsPages(at.type) || at.ids.size === 1);
-  // Its own source gives the address to other documents too: it is not this page's.
-  if (found.has(sourceId) && !names(found.get(sourceId))) return [];
-  const others = [...found.keys()].filter((id) => id !== sourceId && names(found.get(id)));
+  const one = (at: { type: string; ids: Set<string> } | undefined) => !!at && (readsPages(at.type) || at.ids.size === 1);
+  if (!one(found.get(sourceId))) return [];
+  const others = [...found.keys()].filter((id) => id !== sourceId && one(found.get(id)));
   if (!others.length) return [];
   const rights = await sourceRights(tx, tenantId, others, who);
   return others.filter((id) => rights.get(id)?.edit && rights.get(id)!.theirs).flatMap((id) => [...found.get(id)!.ids].map((external_id) => ({ source_id: id, external_id })));
