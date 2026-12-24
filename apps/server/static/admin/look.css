@@ -596,7 +596,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .page[data-route^="#/overview"] .figures>.grid{gap:var(--space-3)}
   .page[data-route^="#/overview"] .figures>.grid>.kpi{grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-4);row-gap:2px;padding-block:var(--space-3)}
   .page[data-route^="#/overview"] .figures>.grid>.kpi>*{grid-column:1}
-  .page[data-route^="#/overview"] .figures>.grid>.kpi>.v{grid-column:2;grid-row:1/span 2;align-self:center;margin:0;font-size:var(--text-2xl)}
+  /* With larger text the room goes to the words first: a number of millions left its own word alone on a line. */
+  .page[data-route^="#/overview"] .figures>.grid>.kpi>.v{grid-column:2;grid-row:1/span 2;align-self:center;margin:0;font-size:min(var(--text-2xl),max(28px,8cqi))}
   .page[data-route^="#/overview"] .steps>li>a::after{content:"";position:absolute;inset:0}
   /* A page's way back is as tall as a finger: its own room above and below its words counts in the step to what is around. */
   .rp-back{margin-block:calc(-1*var(--space-3)) var(--space-1)}

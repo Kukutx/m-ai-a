@@ -133,6 +133,11 @@ for (const [size, px] of SIZES) {
 test("Getting started: a step is pressed anywhere on its row, and says it is to do to a screen reader too", async ({ page }) => {
   // An organization at its start: nothing is there yet.
   for (const list of ["sources", "assistants", "widgets"]) await page.route(`**/v1/admin/${list}`, (r) => r.fulfill({ json: [] }));
+  // Nobody has asked anything yet: once people use it the steps are one line, which opens (1.0.60).
+  await page.route("**/v1/admin/usage?*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), runs: 0 } });
+  });
   await phone(page, 16);
   await open(page, "overview");
   const steps = shown(page).locator(".steps > li");
