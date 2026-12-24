@@ -19,7 +19,7 @@ function NativeSelect({ className, busy = false, ...props }: React.ComponentProp
         )}
         {...props}
       />
-      {busy ? <Spinner aria-hidden="true" className={cn(end, "motion-reduce:animate-none")} /> : <ChevronDownIcon aria-hidden="true" className={end} />}
+      {busy ? <Spinner quiet aria-hidden="true" className={end} /> : <ChevronDownIcon aria-hidden="true" className={end} />}
     </div>
   )
 }

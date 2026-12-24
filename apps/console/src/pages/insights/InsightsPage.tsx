@@ -165,7 +165,7 @@ function Figure(props: { title: string; value: string; ring?: number | null; ton
                   </PopoverTrigger>
                   {/* Nothing in it to press: Tab goes back to the «?», and on from there. On an opaque ground: a sentence is
                       read, and what it covers are words and figures. */}
-                  <PopoverContent align="start" within={within} aria-label={title} className="[--float-share:100%]" onKeyDown={(e) => e.key === "Tab" && setOpen(false)}>
+                  <PopoverContent align="start" within={within} solid aria-label={title} onKeyDown={(e) => e.key === "Tab" && setOpen(false)}>
                     <p>{help}</p>
                   </PopoverContent>
                 </Popover>

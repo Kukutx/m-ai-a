@@ -101,7 +101,9 @@ export function WidgetsPage() {
                   <TableHead>{t("Name")}</TableHead>
                   <TableHead>{t("Assistant")}</TableHead>
                   <TableHead>{t("Sites")}</TableHead>
-                  <TableHead className="whitespace-nowrap">{t("Who can use it")}</TableHead>
+                  <TableHead>
+                    <span className="whitespace-nowrap">{t("Who can use it")}</span>
+                  </TableHead>
                   <TableHead>{t("Status")}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -118,8 +120,10 @@ export function WidgetsPage() {
                       <Sites origins={w.allowedOrigins} />
                     </TableCell>
                     {/* As wide as its words, which are few; the longer ones wrap in two, not at every word. */}
-                    <TableCell className={w.access === "signed-in" ? "min-w-32" : "whitespace-nowrap"}>
-                      <Access widget={w} />
+                    <TableCell>
+                      <div className={w.access === "signed-in" ? "min-w-26" : "whitespace-nowrap"}>
+                        <Access widget={w} />
+                      </div>
                     </TableCell>
                     <TableCell>
                       <StatusBadge widget={w} />

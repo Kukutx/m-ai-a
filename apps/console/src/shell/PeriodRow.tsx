@@ -37,7 +37,7 @@ export function PeriodRow({ days, updating, onChange }: { days: Period; updating
         {/* It takes no room (-me): the buttons keep their width. On a phone with large text they end 0.75rem before the
             page: smaller, it ends where the page does. */}
         {updating ? (
-          <Spinner aria-hidden="true" data-slot="period-busy" className="ms-3 -me-7 shrink-0 text-muted-foreground motion-reduce:animate-none @max-[19rem]/period:ms-[0.15rem] @max-[19rem]/period:-me-3 @max-[19rem]/period:size-[0.6rem]" />
+          <Spinner quiet aria-hidden="true" data-slot="period-busy" className="ms-3 -me-7 shrink-0 @max-xs/period:ms-0.5 @max-xs/period:-me-3 @max-xs/period:size-2.5" />
         ) : null}
       </div>
       <div className="hidden w-full narrow-period:block">

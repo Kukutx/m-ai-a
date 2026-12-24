@@ -376,6 +376,9 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
   the group is a segmented choice, a groove (`track`) with rounded items; the chosen one is a raised card with its
   text in the primary and a primary border, which stands at 3:1 and more against the groove (WCAG 1.4.11), so the
   choice rests neither on the white fill (about 1.2:1) nor on the hue alone.
+- `Spinner`: `quiet` (beside what is read again: the quiet colour, still under `prefers-reduced-motion`); `NativeSelect`:
+  `busy` (such a ring in the place of its arrow); `PopoverContent`: `solid` (an opaque ground, for sentences) and `within`
+  (the page's column it stays in).
 - `Badge`: status labels `success`, `warning`, `attention`, `neutral` (text on its soft surface), with `BadgeDot`
   before the text; `count`, a counter (a solid dot with its number).
 - `Switch`: 34 × 20 with a 16 knob; on, the main buttons' fill; off, the controls' border colour (3:1).

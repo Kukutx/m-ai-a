@@ -24,11 +24,14 @@ function PopoverContent({
   className,
   align = "end",
   sideOffset = 4,
+  solid = false,
   within,
   collisionBoundary = within ?? undefined,
   collisionPadding = within ? { top: FLOAT.margin, bottom: FLOAT.margin } : FLOAT.margin,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content> & {
+  /** On an opaque ground: for sentences, over a page's words and figures. */
+  solid?: boolean
   /** The page's column it stays in, from edge to edge at most, as the cards under it; without it, the window less a small margin. */
   within?: HTMLElement | null
 }) {
@@ -42,6 +45,7 @@ function PopoverContent({
         collisionPadding={collisionPadding}
         className={cn(
           "z-50 float-surface max-md:bg-popover float-in w-72 max-sm:w-(--radix-popover-content-available-width) max-w-(--radix-popover-content-available-width) rounded-lg p-3 text-sm outline-none",
+          solid && "[--float-share:100%]",
           className
         )}
         {...props}

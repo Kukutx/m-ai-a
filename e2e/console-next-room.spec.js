@@ -467,7 +467,7 @@ for (const [width, height] of [
       const middle = box.left + box.width / 2;
       return [middle - wide / 2, middle + wide / 2];
     });
-    expect(from - (buttons.x + buttons.width), "clear of the buttons").toBeGreaterThanOrEqual(2.5);
+    expect(from - (buttons.x + buttons.width), "clear of the buttons").toBeGreaterThanOrEqual(2);
     expect(to - (column.x + column.width), "inside the page").toBeLessThanOrEqual(0.5);
     await expect(figures).toHaveCSS("opacity", "0.6");
     await expect(figures.locator("[data-slot=card]").first()).toBeVisible();
