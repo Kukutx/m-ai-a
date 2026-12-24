@@ -3,7 +3,8 @@
 import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, PRODUCT_MARK, useBrand } from "./brand.js";
 import { frameBand, frameFooter, mountFrame } from "./frame.js";
-import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, sameOwner, sessionHeaders } from "./session.js";
+import { retryAfter } from "./busy.js";
+import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, saidByServer, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
 import { bareLabel } from "./labels.js";
@@ -43,6 +44,8 @@ export const fmtDateText = (s) => (s ? new Date(s).toLocaleString(LANG, { year: 
  * spaces, as «17/12/2026», does not break on its own).
  */
 export const fmtDate = (s) => fmtDateText(s).replace(/ /g, "\u00a0");
+/** The same for a list that is short of width: the date may leave its time to the next line, each of them whole. */
+export const fmtDateTwoLines = (s) => fmtDate(s).replace("\u00a0", " ");
 /** A time in few characters, as in mail lists: the time today, the day this year, else the date. */
 export function fmtShortWhen(s) {
   if (!s) return "—";
@@ -113,10 +116,11 @@ export const accessLabel = (tag) => ({ public: tx("Everyone"), users: tx("Anyone
 /**
  * A text with addresses (web addresses, sites, e-mails) or a code name (a tool's, an action's) in a table, with a break
  * point after each run of their punctuation (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `_`, `,`), which only a narrow
- * card uses (admin.css .addr). The text itself, copied or read aloud, stays the same.
+ * card uses (admin.css .addr), and a list's code name of more than 32 characters (`long`) at any width. The text itself,
+ * copied or read aloud, stays the same.
  */
 export const address = (text) =>
-  h("span", { class: "addr" }, String(text).split(/(?<=[/.?&=,_-])(?=[^\s/.?&=,:_-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
+  h("span", { class: String(text).length > 32 ? "addr long" : "addr" }, String(text).split(/(?<=[/.?&=,_-])(?=[^\s/.?&=,:_-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
 
 // ------------------------------------------------------------------ screen readers
 const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
@@ -149,7 +153,7 @@ export function fewNames(names, draw = (text) => text) {
 /** The days a page's figures cover, as one control: `pick(days, event)` when one is pressed; `show(days)` marks it once
  * the page has its figures. */
 export function periodPick(days, pick) {
-  const buttons = [7, 30, 90].map((d) => h("button", { class: "btn", type: "button", text: tx("{0} days", d), "aria-pressed": String(d === days), onclick: (e) => pick(d, e) }));
+  const buttons = [7, 30, 90].map((d) => h("button", { class: "btn", type: "button", text: tx("{0} days", d), "aria-pressed": String(d === days), "data-again": true, onclick: (e) => pick(d, e) }));
   const el = h("div", { class: "period", role: "group", "aria-label": tx("Period") }, buttons);
   return { el, show: (d) => [7, 30, 90].forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === d))) };
 }
@@ -271,10 +275,11 @@ const BY_ITSELF = /^\/me\/(?:reads|alerts\/device|whats-new\/seen)$/;
 const personAsks = (method, path) => acts > 0 || (method !== "GET" && !BY_ITSELF.test(path) && !writing(1500));
 
 /**
- * Whether an answer says the sign-in is no longer accepted: a 401, but for one that refuses the code of an authenticator
- * app typed while signed in (My account): that one is about the code, and its message goes beside the field.
+ * Whether an answer says the sign-in is no longer accepted: a 401 of the server's own, but for one that refuses the code
+ * of an authenticator app typed while signed in (My account): that one is about the code, and its message goes beside the
+ * field.
  */
-const signInRefused = (res, data) => res.status === 401 && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
+const signInRefused = (res, data) => res.status === 401 && saidByServer(data?.error) && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
 
 let confirmAgain = null;
 /**
@@ -289,9 +294,10 @@ const signedOut = (data, details) => new ApiError(401, { error: { code: "session
 
 /**
  * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
- * resolves (see changeIdentity): nothing done with its answer happens for the next one.
+ * resolves (see changeIdentity): nothing done with its answer happens for the next one. `once`, `background`: see
+ * requestAs. `again`: sent a second time.
  */
-export async function api(method, path, body, again = false) {
+export async function api(method, path, body, { once = false, background = null, again = false } = {}) {
   const form = body instanceof FormData;
   const key = getKey();
   const onCookie = !key && !!cookieSession();
@@ -307,6 +313,7 @@ export async function api(method, path, body, again = false) {
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     },
     (r) => (r.status === 204 ? null : r.json()),
+    { once, background },
   );
   // No answer at all: the network or the server is down.
   if (!res) throw unreachable();
@@ -317,7 +324,7 @@ export async function api(method, path, body, again = false) {
     const details = data?.error?.details;
     // Signed in again in another tab: the same person goes on with that session; anyone else gets the page afresh.
     if (res.status === 409 && details?.reason === "session_changed") {
-      if (sameOwner(details.session)) return api(method, path, body, true);
+      if (sameOwner(details.session)) return api(method, path, body, { once, background, again: true });
       if (cookieSession()) await reloadFor(details.session);
       if (signal.aborted) return NEVER;
       notTheirs = method !== "GET" && details.session?.actor?.id !== asker?.id ? { reason: "someone_else" } : {};
@@ -326,12 +333,12 @@ export async function api(method, path, body, again = false) {
       const confirmed = await confirmAgain({ method, path, body, action: details.action, methods: details.methods ?? [] });
       // Signed out while it was asked: the call is no longer anyone's.
       if (signal.aborted) return NEVER;
-      if (confirmed) return api(method, path, body, true);
+      if (confirmed) return api(method, path, body, { again: true });
     }
   }
   const ended = (notTheirs || signInRefused(res, data)) && sessionEnded(key, sentOn, asked);
   if (ended || notTheirs) throw signedOut(data, notTheirs);
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) throw Object.assign(new ApiError(res.status, data), { retryAfter: retryAfter(res) });
   return data;
 }
 
@@ -814,10 +821,18 @@ function inSight(el) {
   // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
   const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
   const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
-  const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
+  const { name, label, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
   said?.scrollIntoView?.({ block: "nearest" });
+  // A box too tall for its window (a long text), its name and its top in sight already: the window stays where it is.
+  if (!name && scroller) {
+    const view = scroller.getBoundingClientRect();
+    if (starts(el, label, view.top, view.bottom - covered)) return;
+  }
   (name ?? el).scrollIntoView?.({ block: "nearest" });
 }
+
+/** The control's name (`label`) and its top are both in sight, between `top` and `bottom`. */
+const starts = (el, label, top, bottom) => !!label && label.getBoundingClientRect().top >= top && el.getBoundingClientRect().top < bottom;
 
 // Tab into a field of a window half under its head: the browser brings only the field's caret into view, so the field
 // stayed cut and its name hidden (a select, by its box). After that scroll, the name and the field by the least, as a
@@ -835,7 +850,8 @@ document.addEventListener("focusin", (e) => {
  * What of a control to keep in sight as it is shown (its mark, the focus): its message (`said`), and its name above it
  * when the name is its own (a field's label, the legend of a group that is only this field), measures (not one with
  * display:none), and fits with the control and its message in `view` px; otherwise `name` is null and the control and
- * its message win, so that a long group's legend far above never pushes them out of sight. `top`: where that starts.
+ * its message win, so that a long group's legend far above never pushes them out of sight. `label`: the name, fitting or
+ * not. `top`: where that starts.
  */
 function shownPart(el, view) {
   const said = document.getElementById(el.dataset.errorId ?? "");
@@ -846,7 +862,7 @@ function shownPart(el, view) {
   const label = el.closest?.(".fm-field")?.querySelector(".fm-label") ?? el.labels?.[0] ?? el.closest?.("fieldset.field")?.querySelector(":scope>legend") ?? null;
   const at = label?.getBoundingClientRect();
   const name = at?.height && bottom - Math.min(at.top, top) <= view ? label : null;
-  return { name, said, top: name ? Math.min(at.top, top) : top };
+  return { name, label: at?.height ? label : null, said, top: name ? Math.min(at.top, top) : top };
 }
 /** The box a control scrolls in (a dialog's body), or null for the page. */
 function scrollerOf(el) {
@@ -872,7 +888,10 @@ export function clearOfFooter(el, footer = ".sf-foot") {
   const free = foot.getBoundingClientRect().top - 8;
   const start = scroller.getBoundingClientRect().top + 8;
   // Never so far that the control leaves the view at its top (a tall text box), nor its name when it fits with it.
-  const room = shownPart(el, free - start).top - start;
+  const part = shownPart(el, free - start);
+  // Too tall to stand whole over the footer, its name and its top in sight already: it stays, as in inSight.
+  if (!part.name && !said && starts(el, part.label, scroller.getBoundingClientRect().top, free)) return;
+  const room = part.top - start;
   if (bottom > free && room > 0) scroller.scrollBy({ top: Math.min(bottom - free, room) });
 }
 
@@ -1510,7 +1529,12 @@ const EDITABLE = "input:not([type=hidden],[type=button],[type=submit],[type=rese
  */
 function focusStart(dlg) {
   const first = [...dlg.querySelector(".dlg-body").querySelectorAll(EDITABLE)].find((el) => el.getClientRects().length > 0);
-  if (first) return first.focus();
+  if (first) {
+    first.focus();
+    // The cursor waits after the text there is, for whoever goes on typing; a long one still shows from its start.
+    first.scrollLeft = 0;
+    return;
+  }
   const title = dlg.querySelector(".top h2");
   title.tabIndex = -1;
   title.focus();
@@ -1587,6 +1611,20 @@ export function rowAction(glyph, text, { class: cls = "", danger = false, ...pro
 }
 
 /**
+ * `panel`, a popover, has just closed (its `toggle`): the focus goes back to `to`, unless something else has taken it; the
+ * page itself (a press on its text, on a dialog's or on that of a form's category) does not count. A precaution: should the
+ * press that closed it still be on, it is looked at again at its end; the next press, or a key, is another matter.
+ */
+export function focusBack(panel, to) {
+  const give = () => (panel.contains(document.activeElement) || document.activeElement?.matches("body,main,dialog,[role=tabpanel]")) && to?.focus({ preventScroll: true });
+  const over = new AbortController();
+  const once = { capture: true, signal: over.signal };
+  addEventListener("mouseup", () => (over.abort(), give()), once);
+  for (const next of ["pointerdown", "keydown"]) addEventListener(next, () => over.abort(), once);
+  give();
+}
+
+/**
  * The same menu behind a button with a text (`text`, e.g. «Export»; with `glyph` an icon named so), else behind «⋯» named
  * `label`. `head`: a line at the menu's top that says what its items share (read with the menu's name, `label`).
  */
@@ -1645,7 +1683,7 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
     } else {
       removeEventListener("scroll", pageScrolled, { capture: true });
       removeEventListener("resize", close);
-      if (menu.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
+      focusBack(menu, trigger);
     }
   });
   trigger.addEventListener("keydown", (e) => {
@@ -2234,6 +2272,8 @@ const ICONS = {
   suggest: "M4 5h16v11H9.5L5 20v-4H4zM12 7.5v6M9 10.5h6",
   open: "M5 12h14M13 6l6 6-6 6",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  // A list with a plus: a question added to a test set.
+  listplus: "M4 6h13M4 12h8M4 18h7M17 12.5v7M13.5 16h7",
   // A tick box: choosing several of a list.
   pick: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 12.2l2.4 2.4 4.6-5",
   plus: "M12 5v14M5 12h14",

@@ -5,7 +5,8 @@
  * what was typed when the notice is drawn again, also once the conversation left comes back (1.0.58). Sent like a question: with the privacy acknowledgement when the server
  * asks for it again (its notice shows when it is not given here), and never thanked for when a person joined meanwhile.
  */
-import { ApiError, teamGone, type Client } from "../client.js";
+import type { HandoffResult } from "@m-ai-a/protocol";
+import { errIs, reasonOf, teamGone, type Client } from "../client.js";
 import { h, link } from "../dom.js";
 import { webUrl } from "../links.js";
 import { RTL } from "../rtl.js";
@@ -131,12 +132,12 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
     form.setAttribute("aria-busy", "true");
     // The form gives way to a line; the focus stays in the chat (the button it was on is gone), and the line is read out
     // once, by the live region.
-    const closed = (text: string) => {
+    const closed = (text: string, focus = true) => {
       if (chat.contactDraft?.id === id) chat.contactDraft = null;
       const done = h("p", { class: "ga-contact-sent", tabindex: -1, ...lang, text });
       form.replaceWith(done);
       forms.set(vm, done);
-      done.focus();
+      if (focus) done.focus();
       d.announce(text);
     };
     const contact = {
@@ -145,19 +146,26 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
       ...(body.message ? { message: body.message } : {}),
       ...(d.team !== undefined ? { teamId: d.team } : {}),
     };
+    const left = (r: HandoffResult, focus = true) => {
+      // Says where the answer will go (XC-26): the e-mail address, else the phone number left.
+      closed(t.contactFormSent.replace("{contact}", body.email || body.phone), focus);
+      d.chat.human.contactLeft(id, r);
+    };
+    const typed = () => fields.map((f) => f.value).join("\n");
+    const was = typed();
+    /** Taken after the visitor was told that it failed: said, unless the form is gone or they changed what is in it. */
+    const late = (r: HandoffResult) => {
+      if (form.isConnected && was === typed()) left(r, form.contains((form.getRootNode() as ShadowRoot).activeElement));
+    };
     d.chat
-      .withAck(id, () => d.chat.human.sent(id, () => d.client.handoffContact(id, contact)))
-      .then((r) => {
-        // Says where the answer will go (XC-26): the e-mail address, else the phone number left.
-        closed(t.contactFormSent.replace("{contact}", body.email || body.phone));
-        d.chat.human.contactLeft(id, r);
-      })
+      .withAck(id, () => d.chat.human.sent(id, () => d.client.handoffContact(id, contact), late))
+      .then((r) => left(r))
       .catch((err: unknown) => {
         send.disabled = false;
         form.removeAttribute("aria-busy");
         // Not acknowledged here (a newer notice, or asked again after some days): its notice shows; the form keeps what was typed.
         if (d.chat.ackRefused(err)) return;
-        if (err instanceof ApiError && err.status === 409 && (err.details as { reason?: unknown } | null)?.reason === "handoff_taken") return closed(t.contactFormTaken);
+        if (errIs(err, 409) && reasonOf(err) === "handoff_taken") return closed(t.contactFormTaken);
         // The group chosen is no longer offered (1.0.55): the form goes, nothing was left; the card asks again, saying so.
         if (teamGone(err)) {
           const gone = h("span", { hidden: true });
@@ -165,7 +173,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
           forms.set(vm, gone);
           return void d.chat.human.regroup();
         }
-        fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : err instanceof ApiError && err.code === "rate_limited" ? t.handoffLimited : t.contactFormFailed);
+        fail(errIs(err, 400) ? t.contactFormInvalid : errIs(err, "rate_limited") ? t.handoffLimited : t.contactFormFailed);
       });
   });
   forms.set(vm, form);

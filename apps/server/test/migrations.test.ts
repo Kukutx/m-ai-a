@@ -88,7 +88,7 @@ const BY_HAND = /create (?:it|the index) by hand first with CREATE INDEX CONCURR
 
 /**
  * From 069 on: an index on a growing table already there carries the by-hand note and comes before any change of
- * tenants, so the organizations are not locked while it builds (pending migrations share one transaction).
+ * tenants, so the organizations are not locked while it builds (a migration is one transaction).
  */
 function growingIndexProblems(text: string): string[] {
   const list = statements(text).map((x) => x.sql);

@@ -233,7 +233,7 @@ test("within the hours with nobody online: the card says so, the office's contac
     // is there, at no set time); the input invites the visitor to say what they need.
     await expect(panel.locator(".ga-wait-text")).toHaveText("Richiesta lasciata al team");
     await expect(panel.locator(".ga-wait-more")).toBeHidden();
-    await expect(panel.locator(".ga-input")).toHaveAttribute("placeholder", "Descrivere qui la richiesta…");
+    await expect(panel.locator(".ga-input")).toHaveAttribute("placeholder", "Descrivere la richiesta…");
     await expect(panel.locator(".ga-wait")).not.toContainText("In attesa di un operatore");
     const conv = await w.admin("GET", `/conversations/${await w.conversation(page)}`);
     expect([conv.handoffExpiresAt, conv.waitingSince === null]).toEqual([null, false]);
@@ -323,7 +323,7 @@ test("on a phone with large text the header says the request was sent in full, i
       await form.locator('input[type="email"]').fill("mario.rossi@example.com");
       await form.locator('button[type="submit"]').click();
       await expect(panel.locator(".ga-contact-sent")).toBeVisible();
-      const subtitle = panel.locator(".ga-subtitle");
+      const subtitle = panel.locator(".ga-asked .ga-subtitle");
       await expect(subtitle).toHaveText(sent);
       // Not cut: all of it fits, with no ellipsis.
       expect(await subtitle.evaluate((el) => el.scrollWidth - el.clientWidth), locale).toBeLessThanOrEqual(0);

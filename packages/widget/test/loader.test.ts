@@ -535,9 +535,9 @@ describe("loader, a paused widget (1.0.45)", () => {
 });
 
 describe("loader, a widget the server refuses on this page (1.0.46)", () => {
-  /** The settings answered with `status` (403: a site the widget does not allow; 404: no such widget). */
-  const refusedWith = (status: number) =>
-    fetchMock.mockImplementationOnce(async () => ({ ok: false, status, json: async () => ({ error: { code: "forbidden", message: "no" } }) }) as unknown as Response);
+  /** The settings answered with `status` (403: a site the widget does not allow; 404: no such widget), or with `body` instead of the API's. */
+  const refusedWith = (status: number, body = JSON.stringify({ error: { code: status === 404 ? "not_found" : "forbidden", message: "no" } })) =>
+    fetchMock.mockImplementationOnce(async () => new Response(body, { status }));
   /** A chat UI that records what the loader asks of it. */
   function recordingApp() {
     const calls: string[] = [];
@@ -636,11 +636,11 @@ describe("loader, a widget the server refuses on this page (1.0.46)", () => {
     held.mockRestore();
   });
 
-  it("a failure that may pass (the network, the server, too many requests): the page can still open the chat, which tries again", async () => {
-    for (const fail of [500, 503, 429, 0]) {
+  it("a failure that may pass (the network, the server, too many requests, a proxy's 404): the page can still open the chat, which tries again", async () => {
+    for (const fail of [500, 503, 429, 404, 0]) {
       api()?.destroy();
       document.body.innerHTML = "";
-      if (fail) refusedWith(fail);
+      if (fail) refusedWith(fail, fail === 404 ? "404 page not found" : undefined);
       else fetchMock.mockImplementationOnce(async () => Promise.reject(new TypeError("Failed to fetch")));
       const app = recordingApp();
       await load({ "data-widget-id": "wgt_1" });
@@ -649,6 +649,138 @@ describe("loader, a widget the server refuses on this page (1.0.46)", () => {
       await vi.waitFor(() => expect(app.calls, String(fail)).toEqual(["open"]));
       expect(document.querySelector("[data-m-ai-a]")).not.toBeNull();
     }
+  });
+});
+
+describe("loader, a page opened while the server does not answer (1.0.59)", () => {
+  /** The waits of 5 seconds and more are kept here instead of run, so a test says when each one ends. */
+  let waits: { run: () => void; ms: number }[];
+  beforeEach(() => {
+    waits = [];
+    const real = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number, ...rest: unknown[]) =>
+      (ms ?? 0) >= 5e3 ? (waits.push({ run, ms: ms! }), 0) : (real as (...a: unknown[]) => unknown)(run, ms, ...rest)) as unknown as typeof setTimeout);
+  });
+  afterEach(() => {
+    vi.mocked(globalThis.setTimeout).mockRestore();
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(answers);
+  });
+  const answers = fetchMock.getMockImplementation()!;
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/config")).length;
+  const button = () => host().shadowRoot!.querySelector<HTMLButtonElement>(".ga-launcher")!;
+  /** The server away for the next `times` requests: a proxy's page, or no connection at all. */
+  const away = (times: number) => {
+    for (let i = 0; i < times; i++)
+      fetchMock.mockImplementationOnce(async () => (i % 2 ? Promise.reject(new TypeError("Failed to fetch")) : (new Response("<h1>Bad Gateway</h1>", { status: 502 }) as never)));
+  };
+  /** Ends the wait that is on, as the clock would. */
+  const waited = async () => {
+    waits.at(-1)!.run();
+    await settle();
+  };
+  const said = () => {
+    const events: string[] = [];
+    (g.MAiA as unknown) = [["on", "error", (e: { code: string }) => events.push(e.code)], ["on", "ready", () => events.push("ready")], ["on", "open", () => events.push("open")]];
+    return events;
+  };
+
+  it("asks again after 5, 10, 20 … seconds: the button comes by itself, the failure is said once", async () => {
+    away(3);
+    const events = said();
+    await load({ "data-widget-id": "wgt_1" });
+    expect(button().hidden).toBe(true);
+    await waited();
+    await waited();
+    expect(button().hidden).toBe(true);
+    await waited();
+    expect(button().hidden).toBe(false);
+    expect(waits.map((w) => w.ms)).toEqual([5e3, 1e4, 2e4]);
+    expect(events).toEqual(["config_failed", "ready"]);
+  });
+
+  it("stops after about 5 minutes", async () => {
+    away(20);
+    await load({ "data-widget-id": "wgt_1" });
+    for (let n = 0; n < waits.length; n++) await waited();
+    expect(waits.map((w) => w.ms / 1e3)).toEqual([5, 10, 20, 40, 80, 160]);
+    expect(asked()).toBe(7);
+  });
+
+  it("does not ask again once the server refuses the widget, and says so", async () => {
+    away(1);
+    fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify({ error: { code: "forbidden" } }), { status: 403 }) as never);
+    const events = said();
+    await load({ "data-widget-id": "wgt_1" });
+    await waited();
+    expect(waits).toHaveLength(1);
+    expect(events).toEqual(["config_failed", "config_failed"]);
+    expect(document.querySelector("[data-m-ai-a]")).toBeNull();
+  });
+
+  it("asks nothing for a widget removed while it waited", async () => {
+    away(1);
+    await load({ "data-widget-id": "wgt_1" });
+    api().destroy();
+    await waited();
+    expect(asked()).toBe(1);
+    expect(document.querySelector("[data-m-ai-a]")).toBeNull();
+  });
+
+  it("a chat to be opened with the page: opened after a short failure, not over what is being read after a long one", async () => {
+    for (const [failures, opened] of [[1, true], [2, false]] as const) {
+      away(failures);
+      const app = fakeApp();
+      const events = said();
+      await load({ "data-widget-id": "wgt_1", "data-open": "true" });
+      for (let n = 0; n < failures; n++) await waited();
+      await settle();
+      expect(events.includes("open"), String(failures)).toBe(opened);
+      expect(app.ctx() !== undefined, String(failures)).toBe(opened);
+      expect(button().hidden).toBe(false);
+      api().destroy();
+    }
+  });
+
+  it("what the page asked for while the chat could not load is not done later: the button that comes opens the chat when pressed, once", async () => {
+    away(1);
+    delete g.__mAiAMount;
+    const append = document.head.appendChild.bind(document.head);
+    let files = 0;
+    const missing = vi.spyOn(document.head, "appendChild").mockImplementation(<T extends Node>(n: T): T => {
+      if (!(n instanceof HTMLScriptElement && n.src.endsWith("assistant.test.js"))) return append(n);
+      files++;
+      queueMicrotask(() => n.onerror!(new Event("error")));
+      return n;
+    });
+    const events = said();
+    await load({ "data-widget-id": "wgt_1" });
+    api().open();
+    api().ask("Orari?");
+    await vi.waitFor(() => expect(events).toContain("load_failed"));
+    missing.mockRestore();
+    expect(files).toBeGreaterThan(0);
+    const calls: string[] = [];
+    window.__mAiAMount = () => ({ open: () => calls.push("open"), close() {}, toggle: () => calls.push("toggle"), ask: () => calls.push("ask"), setContext() {}, identify() {}, search: async () => [], showHelp() {}, destroy() {}, isOpen: () => false }) as unknown as AppHandle;
+    await waited();
+    expect(button().hidden).toBe(false);
+    // Pressed twice while the chat is on its way: it opens, and is not closed by the second press.
+    button().click();
+    button().click();
+    await settle();
+    expect(calls).toEqual(["open", "open"]);
+    button().click();
+    expect(calls.at(-1)).toBe("toggle");
+  });
+
+  it("a chat inside the page comes whenever the settings do", async () => {
+    document.body.innerHTML = '<div id="here"></div>';
+    away(4);
+    const app = fakeApp();
+    await load({ "data-widget-id": "wgt_1", "data-target": "#here" });
+    for (let n = 0; n < 4; n++) await waited();
+    await vi.waitFor(() => expect(app.ctx()).toBeDefined());
   });
 });
 

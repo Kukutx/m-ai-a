@@ -60,23 +60,30 @@ const buttonVariants = cva(
         // Underlined (a link among text is not told by its colour alone), with a little room so the focus ring
         // does not touch the letters, taken back by negative margins so the text stays in line.
         inline: "-mx-1 -my-0.5 h-auto rounded-sm px-1 py-0.5 underline underline-offset-4 has-[>svg]:px-1",
+        // m-ai-a: the same, alone on its line ("Show all", "Back to sign-in"): a finger reaches it over the whole
+        // --target-touch, round its middle.
+        line: "touch-icon -mx-1 -my-0.5 h-auto rounded-sm px-1 py-0.5 underline underline-offset-4 has-[>svg]:px-1",
       },
       // m-ai-a: a long label wraps onto more lines instead of running out of the button (large text, phones). The
       // icon and the text flow as one line of text (Button wraps them in a span), so the icon stays beside the first
       // word instead of at the edge of a wide button. The icon's negative margins keep its line as tall as a line of
-      // text, so the button is as tall with an icon or a spinner as without.
+      // text, so the button is as tall with an icon or a spinner as without. `data-tall`, set by who measures the label:
+      // three lines or more, which keep as much room above and below as at the sides.
       wrap: {
-        true: "h-auto max-w-full text-center whitespace-normal [&>[data-slot=button-label]>svg]:me-2 [&>[data-slot=button-label]>svg]:-my-1 [&>[data-slot=button-label]>svg]:inline-block [&>[data-slot=button-label]>svg]:align-middle",
+        true: "h-auto max-w-full text-center whitespace-normal data-tall:py-2.5 [&>[data-slot=button-label]>svg]:me-2 [&>[data-slot=button-label]>svg]:-my-1 [&>[data-slot=button-label]>svg]:inline-block [&>[data-slot=button-label]>svg]:align-middle",
         false: "",
       },
     },
-    // m-ai-a: a wrapped button keeps its size's box; its icon sits in the label span, so has-[>svg] needs it named.
+    // m-ai-a: a wrapped button keeps its size's box, with a little room above and below several lines (one line is no taller
+    // for it, its edge counted, so it stands level with the button beside it); its icon sits in the label span, so
+    // has-[>svg] needs it named.
     compoundVariants: [
-      { wrap: true, size: "default", class: "min-h-8.5 has-[>[data-slot=button-label]>svg]:px-3" },
-      { wrap: true, size: "xs", class: "min-h-6 has-[>[data-slot=button-label]>svg]:px-1.5" },
-      { wrap: true, size: "sm", class: "min-h-7 has-[>[data-slot=button-label]>svg]:px-2.5" },
-      { wrap: true, size: "lg", class: "min-h-10 has-[>[data-slot=button-label]>svg]:px-4" },
-      { wrap: true, size: "xl", class: "min-h-13 has-[>[data-slot=button-label]>svg]:px-5" },
+      { wrap: true, size: "default", class: "min-h-8.5 py-1.75 has-[>[data-slot=button-label]>svg]:px-3" },
+      { wrap: true, size: "default", variant: ["outline", "field"], class: "py-[calc(--spacing(1.75)_-_var(--control-border))]" },
+      { wrap: true, size: "xs", class: "min-h-6 py-0.5 has-[>[data-slot=button-label]>svg]:px-1.5" },
+      { wrap: true, size: "sm", class: "min-h-7 py-1 has-[>[data-slot=button-label]>svg]:px-2.5" },
+      { wrap: true, size: "lg", class: "min-h-10 py-2 has-[>[data-slot=button-label]>svg]:px-4" },
+      { wrap: true, size: "xl", class: "min-h-13 py-3 has-[>[data-slot=button-label]>svg]:px-5" },
     ],
     defaultVariants: {
       variant: "default",

@@ -38,6 +38,7 @@ import { VisitorWords } from "../../../knowledge/VisitorWords";
 import { intoView } from "../../../inView";
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
+import { AnswerLines } from "../../../shell/AnswerText";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { CheckField, FORM_STACK, Note } from "../../../shell/form";
 import { useUnsavedGuard } from "../../../shell/unsaved";
@@ -435,8 +436,8 @@ export function VerifyAnswerDialog({
               {replacing ? (
                 <div ref={noticeRef} role="alert" className="flex flex-col items-start gap-3">
                   <Note id="verify-replace">{t("Replace the answer this question already has? It is in “{0}”: yours takes its place.", replacing.source)}</Note>
-                  <p dir="auto" className="line-clamp-6 border-s-2 ps-3 text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-                    {replacing.answer.answer}
+                  <p dir="auto" className="line-clamp-6 border-s-2 ps-3 text-sm wrap-anywhere text-muted-foreground">
+                    <AnswerLines>{replacing.answer.answer}</AnswerLines>
                   </p>
                   <Button
                     type="button"

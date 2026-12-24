@@ -17,7 +17,7 @@ import { Textarea } from "@m-ai-a/ui/components/textarea";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { intoView } from "../../inView";
 import { languageName, useInstallation } from "../../languages/installation";
-import { PageLink } from "../../links";
+import { PageLink, useClosedPage } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
@@ -78,6 +78,7 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
   const key = useQueryKey();
   const queryClient = useQueryClient();
   const id = React.useId();
+  const closed = useClosedPage("evals");
   const suites = useTestSets();
   // A test set made meanwhile in another tab or window (the link of "no test set yet") is here on the way back. The
   // console reads nothing again on focus; this list does, while the dialog is open.
@@ -125,9 +126,13 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
         ) : !list.length ? (
           <p>
             {t("There is no test set yet.")}{" "}
-            <PageLink pageId="evals" className="font-medium text-primary underline underline-offset-4">
-              {t("Create one in Quality tests")}
-            </PageLink>
+            {closed ? (
+              t("The customer's own people see to it.")
+            ) : (
+              <PageLink pageId="evals" className="font-medium text-primary underline underline-offset-4">
+                {t("Create one in Quality tests")}
+              </PageLink>
+            )}
           </p>
         ) : (
           <form id={`${id}-form`} onSubmit={submit} noValidate className={FORM_STACK}>
@@ -210,6 +215,7 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
   const asked = question.trim();
   const [text, setText] = React.useState(asked);
   const { busy, failed, guard, close, save } = useSave(Boolean(picked) || Boolean(language) || text !== asked, onClose);
+  const closed = useClosedPage("assistants");
   const versions = a ? Object.keys(a.texts ?? {}).filter((code) => code !== a.mainLanguage) : [];
   const lang = versions.includes(language) ? language : "";
   const current = a ? ((lang ? a.texts?.[lang]?.suggestions : a.suggestions) ?? []) : [];
@@ -242,9 +248,13 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
         ) : !a ? (
           <p>
             {t("There is no assistant yet.")}{" "}
-            <PageLink pageId="assistants" className="font-medium text-primary underline underline-offset-4">
-              {t("Create one in Assistants")}
-            </PageLink>
+            {closed ? (
+              t("The customer's own people see to it.")
+            ) : (
+              <PageLink pageId="assistants" className="font-medium text-primary underline underline-offset-4">
+                {t("Create one in Assistants")}
+              </PageLink>
+            )}
           </p>
         ) : (
           <form id={`${id}-form`} onSubmit={submit} noValidate className={FORM_STACK}>

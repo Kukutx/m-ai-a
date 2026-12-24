@@ -146,7 +146,7 @@ for (const [width, height, text] of [[1526, 790, 1], [390, 844, 1.25]])
     await expect(page.getByRole("heading", { name: NOTHING_DONE })).toBeVisible();
     // The answers come one after another, the steps' last.
     let done = [];
-    for (const [path, ms] of [["setup", 900], ["readiness", 300], ["mcp-servers", 400], ["capacity", 700]])
+    for (const [path, ms] of [["setup", 700], ["readiness", 300], ["mcp-servers", 400], ["capacity", 500]])
       await page.route(new RegExp(`/v1/admin/${path}(\\?|$)`), async (route) => {
         await new Promise((r) => setTimeout(r, ms));
         if (path !== "setup") return route.continue();

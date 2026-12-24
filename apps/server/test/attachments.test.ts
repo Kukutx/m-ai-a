@@ -1,7 +1,9 @@
 /** Images (for vision models) and files (read as text, any language model) that visitors attach to a question. */
 import { readFileSync } from "node:fs";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { deflateRawSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ATTACHMENT_FILE_MAX_BYTES } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { cleanName, readFileText, sniffImage } from "../src/attachments/attachments.js";
 import { parseInWorker, zipInflatedSize } from "../src/knowledge/parse.js";
@@ -253,6 +255,16 @@ describe.skipIf(!DB)("attachments (postgres)", () => {
   const conversation = async (token: string) => (await json(req("POST", "/v1/conversations", { token, body: {} }), 201)).id as string;
   const upload = (token: string, conv: string, data: Uint8Array, name = "shot.png") =>
     req("POST", `/v1/conversations/${conv}/attachments?name=${encodeURIComponent(name)}`, { token, raw: data, type: "image/png" });
+  const enable = async () => {
+    await admin("PATCH", `/widgets/${widgetId}`, { features: { attachments: true } }, 200);
+    let cfg = await json(req("GET", `/v1/widgets/${widgetId}/config`));
+    // The widget cache may hold the old row for a moment.
+    for (let i = 0; i < 40 && !cfg.features.attachments; i++) {
+      await new Promise((ok) => setTimeout(ok, 100));
+      cfg = await json(req("GET", `/v1/widgets/${widgetId}/config`));
+    }
+    expect(cfg.features.attachments).toBe(true);
+  };
   const ask = async (token: string, conv: string, body: Record<string, unknown>) => {
     const r = await json(req("POST", `/v1/conversations/${conv}/runs`, { token, body }), 202);
     for (let i = 0; i < 100; i++) {
@@ -302,16 +314,9 @@ describe.skipIf(!DB)("attachments (postgres)", () => {
   });
 
   it("sends uploaded images to a vision model with the question", async () => {
-    await admin("PATCH", `/widgets/${widgetId}`, { features: { attachments: true } }, 200);
+    await enable();
     const token = await session("att-visitor-bbbbbbbbbbbbbbbb");
     const conv = await conversation(token);
-    let cfg = await json(req("GET", `/v1/widgets/${widgetId}/config`));
-    // The widget cache may hold the old row for a moment.
-    for (let i = 0; i < 40 && !cfg.features.attachments; i++) {
-      await new Promise((ok) => setTimeout(ok, 100));
-      cfg = await json(req("GET", `/v1/widgets/${widgetId}/config`));
-    }
-    expect(cfg.features.attachments).toBe(true);
 
     // Only real images; the declared type is ignored.
     await json(upload(token, conv, SVG), 400);
@@ -438,6 +443,50 @@ describe.skipIf(!DB)("attachments (postgres)", () => {
     expect(dl.headers.get("content-disposition")).toMatch(/^attachment; filename="returns.pdf"/);
     expect(dl.headers.get("content-security-policy")).toContain("sandbox");
     await admin("PATCH", `/assistants/${assistantId}`, { modelAlias: "standard" }, 200);
+  });
+
+  /** Two long files: a plain text and a Markdown one. */
+  const longFiles = (size: number): [name: string, text: string][] => [
+    ["righe.txt", `a${"\n".repeat(size - 2)}b`],
+    ["titolo.md", `---\ntitle: a${" ".repeat(size - 24)}b\n---\nTesto`],
+  ];
+  it.each([
+    ["200,000 characters", 200_000],
+    ["the largest file", ATTACHMENT_FILE_MAX_BYTES],
+  ])("the server answers others while a long text is uploaded and read: %s", async (_, size) => {
+    // On the clock, with room for a busy machine.
+    const most = 2000;
+    await enable();
+    const token = await session(`att-visitor-long-${String(size).padStart(8, "0")}`);
+    const conv = await conversation(token);
+    // The reader is started, so that the times are those of the files.
+    await json(upload(token, conv, Buffer.from("pronto"), "nota.txt"), 201);
+    for (const [name, text] of longFiles(size)) {
+      const data = Buffer.from(text);
+      expect(data.length).toBeLessThanOrEqual(ATTACHMENT_FILE_MAX_BYTES);
+      const delay = monitorEventLoopDelay({ resolution: 5 });
+      delay.enable();
+      // The loop turns before and after, so that the first and the last wait count too.
+      const turn = () => new Promise((ok) => setTimeout(ok, 30));
+      await turn();
+      let done = false;
+      const sent = json(upload(token, conv, data, name), 201).finally(() => (done = true));
+      let slowest = 0;
+      let answered = 0;
+      do {
+        const asked = performance.now();
+        await json(req("GET", "/healthz"), 200);
+        slowest = Math.max(slowest, performance.now() - asked);
+        answered++;
+        await new Promise((ok) => setTimeout(ok, 5));
+      } while (!done);
+      await turn();
+      delay.disable();
+      expect((await sent).name).toBe(name);
+      expect(answered).toBeGreaterThan(0);
+      expect(delay.max / 1e6, `${name}: loop`).toBeLessThan(most);
+      expect(slowest, `${name}: request`).toBeLessThan(most);
+    }
   });
 });
 

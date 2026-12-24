@@ -48,6 +48,62 @@ function show(ui: React.ReactNode, path: string, lang: Lang = "en") {
   );
 }
 
+describe("Conversations: every one loaded was deleted, with more to load", () => {
+  const next = (answer: () => Promise<unknown>) =>
+    api.mockImplementation((path: unknown) => {
+      if (path === "/v1/admin/widgets" || path === "/v1/admin/assistants") return Promise.resolve([]);
+      if (typeof path !== "string" || !path.startsWith("/v1/admin/conversations")) return Promise.resolve({});
+      // The pages kept once their rows left (forgetConversation) are as this first one.
+      return path.includes("cursor=") ? answer() : Promise.resolve({ items: [], nextCursor: "2.conv_b" });
+    });
+  const asked = () => api.mock.calls.filter(([path]) => String(path).includes("cursor=")).map(([path]) => new URLSearchParams(String(path).split("?")[1]).get("cursor"));
+
+  it("reads the next page at once", async () => {
+    next(() => Promise.resolve({ items: [{ id: "conv_c", title: "Opening hours", widgetId: "w1", subjectId: "anon:x", subjectKind: "anonymous", messageCount: 2, mode: "assistant", handoffRequestedAt: null, handoffEnded: null, updatedAt: "2026-12-01T10:00:00Z" }], nextCursor: null }));
+    show(<ConversationsPage />, "/console/conversations");
+    expect(await screen.findAllByText("Opening hours")).not.toHaveLength(0);
+    expect(asked()).toEqual(["2.conv_b"]);
+    expect(screen.queryByText("No conversations yet.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("says when it cannot, asks no more by itself, and does not say there are none", async () => {
+    next(() => Promise.reject(new Error("down")));
+    show(<ConversationsPage />, "/console/conversations");
+    await screen.findByRole("button", { name: "Load more" });
+    await act(() => new Promise((ok) => setTimeout(ok, 50)));
+    expect(asked()).toHaveLength(1);
+    expect(screen.queryByText("No conversations yet.")).toBeNull();
+  });
+});
+
+describe("Conversations: the names of the sites come after the list", () => {
+  let name: (widgets: unknown) => void;
+  const rows = () => screen.queryAllByText("Opening hours");
+  beforeEach(() => {
+    api.mockImplementation((path: unknown) => {
+      if (path === "/v1/admin/widgets") return new Promise((ok) => void (name = ok));
+      if (path === "/v1/admin/assistants") return Promise.resolve([]);
+      if (typeof path !== "string" || !path.startsWith("/v1/admin/conversations")) return Promise.resolve({});
+      return Promise.resolve({ items: [{ id: "conv_c", title: "Opening hours", widgetId: "w1", subjectId: "anon:x", subjectKind: "anonymous", messageCount: 2, mode: "assistant", handoffRequestedAt: null, handoffEnded: null, updatedAt: "2026-12-01T10:00:00Z" }], nextCursor: null });
+    });
+    show(<ConversationsPage />, "/console/conversations");
+  });
+
+  it("draws the rows with them, so no column changes its width afterwards", async () => {
+    await waitFor(() => expect(name).toBeTruthy());
+    await act(() => new Promise((ok) => setTimeout(ok, 50)));
+    expect(rows()).toHaveLength(0);
+    await act(async () => name([{ id: "w1", name: "Town website" }]));
+    await waitFor(() => expect(rows()).not.toHaveLength(0));
+    expect(screen.getAllByText("Town website")).not.toHaveLength(0);
+  });
+
+  it("does not wait for them long", async () => {
+    await waitFor(() => expect(rows()).not.toHaveLength(0), { timeout: 3_000 });
+  });
+});
+
 describe("Conversations: the folded filters", () => {
   beforeEach(() => {
     api.mockImplementation((path: unknown) => {
@@ -77,6 +133,19 @@ describe("Conversations: the folded filters", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("keeps the place of a filter whose names could not be read, and says so; one that is on can still be taken off", async () => {
+    const answers = api.getMockImplementation()!;
+    api.mockImplementation((path: unknown) => (path === "/v1/admin/widgets" || path === "/v1/admin/assistants" ? Promise.reject(new Error("down")) : (answers(path) as Promise<unknown>)));
+    show(<ConversationsPage />, "/console/conversations?assistant=a9", "it");
+    const site = (await screen.findByRole("combobox", { name: "Sito" })) as HTMLSelectElement;
+    expect([...site.options].map((o) => o.textContent)).toEqual(["Siti non caricati"]);
+    expect(site.disabled).toBe(true);
+    const assistant = screen.getByRole("combobox", { name: "Assistente" }) as HTMLSelectElement;
+    expect([assistant.disabled, assistant.value, assistant.options.length]).toEqual([false, "a9", 2]);
+    // One filter on, not two: a place kept is none.
+    expect(screen.getByRole("button", { name: "Filtri (1)" })).toBeTruthy();
+  });
+
   it("says the filters on as chips under the search while folded, each taking its filter off", async () => {
     show(<ConversationsPage />, "/console/conversations?site=w2&assistant=a1", "it");
     const button = await screen.findByRole("button", { name: "Filtri (2)" });
@@ -97,6 +166,36 @@ describe("Conversations: the folded filters", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filtri (1)" }));
     expect(within(screen.getByRole("list", { name: "Filtri attivi" })).queryByRole("button", { name: /Sito/ })).toBeNull();
     await waitFor(() => expect(api.mock.calls.some(([path]) => String(path).startsWith("/v1/admin/conversations") && !String(path).includes("widgetId"))).toBe(true));
+  });
+
+  it("opens them in a panel that a press elsewhere, Escape or leaving it closes, with «Azzera filtri» once one is on", async () => {
+    show(<ConversationsPage />, "/console/conversations?site=w2", "it");
+    const button = await screen.findByRole("button", { name: "Filtri (1)" });
+    const panel = document.getElementById(button.getAttribute("aria-controls")!)!;
+    // Over what is under it, never a row that pushes it.
+    expect(panel.className.split(/\s+/)).toEqual(expect.arrayContaining(["absolute", "hidden"]));
+    const isOpen = () => button.getAttribute("aria-expanded") === "true";
+    const press = (at: Element) => act(async () => void (fireEvent.pointerDown(at), fireEvent.click(at, { detail: 1 })));
+    await press(button);
+    expect(isOpen()).toBe(true);
+    // The chips keep their place behind it, out of reach.
+    expect(document.querySelector("ul[inert]")).toBeTruthy();
+    await press(panel);
+    expect(isOpen()).toBe(true);
+    await press(document.body);
+    expect(isOpen()).toBe(false);
+    // With the keyboard: its first field, and back to the button.
+    await act(async () => void fireEvent.click(button));
+    expect(document.activeElement).toBe(panel.querySelector("select"));
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(button);
+    await press(button);
+    await press(within(panel).getByRole("button", { name: "Azzera filtri" }));
+    await waitFor(() => expect(button.getAttribute("aria-label")).toBe("Filtri"));
+    expect(isOpen()).toBe(true);
+    expect(panel.contains(document.activeElement)).toBe(true);
+    expect(within(panel).queryByRole("button", { name: "Azzera filtri" })).toBeNull();
   });
 
   it("gives the period alone its own width beside the search, sharing a row only with a site or an assistant", async () => {
@@ -158,6 +257,28 @@ describe("Conversations: the folded filters", () => {
     expect(clear.className).toContain("pointer-coarse:min-h-(--target-touch)");
     expect(clear.className).toContain("pointer-coarse:-my-3");
   });
+});
+
+describe("Conversations: the two «Clear filters»", () => {
+  beforeEach(() => {
+    api.mockImplementation((path: unknown) => Promise.resolve(typeof path === "string" && path.startsWith("/v1/admin/conversations") ? { items: [], nextCursor: null } : []));
+  });
+  for (const where of ["the line's", "the panel's"])
+    it(`${where} takes off every filter and the search; behind the open panel the line's is out of reach`, async () => {
+      show(<ConversationsPage />, "/console/conversations?site=w2&q=permit", "it");
+      const button = await screen.findByRole("button", { name: "Filtri (1)" });
+      const line = await screen.findByRole("button", { name: "Azzera filtri" });
+      expect(line.hasAttribute("inert")).toBe(false);
+      if (where === "the panel's") {
+        await act(async () => void fireEvent.click(button));
+        expect(line.hasAttribute("inert")).toBe(true);
+        const panel = document.getElementById(button.getAttribute("aria-controls")!)!;
+        await act(async () => void fireEvent.click(within(panel).getByRole("button", { name: "Azzera filtri" })));
+      } else await act(async () => void fireEvent.click(line));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Filtri" })).toBeTruthy());
+      expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
+      expect(screen.queryByRole("button", { name: "Azzera filtri" })).toBeNull();
+    });
 });
 
 describe("readiness: the confirmation's title", () => {

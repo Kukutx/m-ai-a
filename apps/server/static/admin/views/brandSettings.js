@@ -26,8 +26,11 @@ export function refreshSignInCache() {
     .catch(() => {});
 }
 
-/** A button's change counts as unsaved, like typing (see guardUnsaved). */
-const changed = (e) => e.currentTarget.dispatchEvent(new Event("change", { bubbles: true }));
+/**
+ * What a button changes counts as unsaved, like typing (see guardUnsaved): sent by the field it sets, so a value back to
+ * what is saved leaves nothing to save; by the button itself where there is no field (the logo).
+ */
+const changed = (el) => el.dispatchEvent(new Event("change", { bubbles: true }));
 
 export function brandCard(saved) {
   let logo = saved.logo;
@@ -54,7 +57,7 @@ export function brandCard(saved) {
   const builtInHint = h("p", { class: "hint", text: tx("Built-in icon") });
   const file = h("input", { type: "file", accept: LOGO_TYPES.join(","), hidden: true });
   const choose = h("button", { class: "btn", type: "button", text: tx("Choose an image…"), onclick: () => file.click() });
-  const removeLogo = h("button", { class: "btn", type: "button", text: tx("Remove logo"), onclick: (e) => { logo = null; logoChanged = true; update(); changed(e); choose.focus(); } });
+  const removeLogo = h("button", { class: "btn", type: "button", text: tx("Remove logo"), onclick: (e) => { logo = null; logoChanged = true; update(); changed(e.currentTarget); choose.focus(); } });
   file.addEventListener("change", () => {
     const f = file.files?.[0];
     file.value = "";
@@ -75,7 +78,7 @@ export function brandCard(saved) {
   // Accent colour: a picker and the same colour as text, kept in step.
   const picker = h("input", { type: "color", value: accent ?? defaultAccent(), "aria-label": tx("Pick a color") });
   const code = h("input", { name: "brand.accentColor", value: accent ?? "", maxlength: 7, placeholder: defaultAccent(), "data-placeholder": "default", spellcheck: "false", "aria-label": tx("Color code"), class: "mono color-code" });
-  const resetAccent = h("button", { class: "btn", type: "button", text: tx("Default"), onclick: (e) => { accent = null; code.value = ""; picker.value = defaultAccent(); update(); changed(e); } });
+  const resetAccent = h("button", { class: "btn", type: "button", text: tx("Default"), onclick: () => { accent = null; code.value = ""; picker.value = defaultAccent(); update(); changed(code); } });
   picker.addEventListener("input", () => { accent = picker.value; code.value = accent; update(); });
   code.addEventListener("input", () => {
     const hex = code.value.trim() ? parseHex(code.value) : null;

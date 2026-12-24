@@ -3,6 +3,7 @@ import { allowed } from "../lib/auth.js";
 import { exampleMark } from "../lib/example.js";
 import { plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, helpLine, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction } from "../lib/ui.js";
+import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { advanced, field, narrow, row } from "../lib/form.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -540,15 +541,16 @@ function checkProblem(c) {
 }
 
 /** Why a case with no checks failed: it passes only when the assistant answered. */
-function notAnswered(r) {
+export function notAnswered(r) {
   if (r.outcome === "refuse") return tx("Not answered: it refused.");
   if (r.outcome === "handoff") return tx("Not answered: it handed over to a person.");
   if (!r.answer?.trim()) return tx("Not answered: no answer.");
+  if (r.citations.length) return tx("Not answered: it cites a page, but says that the sources do not have what was asked, a question without an answer as Insights count one.");
   return tx("Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.");
 }
 
 async function evalRunDialog(runId) {
-  const run = await api("GET", `/eval-runs/${runId}`);
+  const [run] = await Promise.all([api("GET", `/eval-runs/${runId}`), loadMarkdown()]);
   const failedFirst = [...run.results].sort((a, b) => Number(a.passed) - Number(b.passed));
   const change = (r) => {
     if (!r.previous) return null;
@@ -605,7 +607,7 @@ async function evalRunDialog(runId) {
                 h("div", { class: "row" }, h("span", { class: `badge ${r.passed ? "ok" : "bad"}`, text: r.passed ? tx("pass") : tx("fail") }), h("strong", { dir: "auto", text: r.question }), change(r)),
                 r.error
                   ? h("div", { class: "small bad", style: "margin-top:4px" }, tx("This question failed with an error."), technicalDetails(r.error))
-                  : h("div", { class: "small clamp", dir: "auto", style: "margin-top:4px", text: r.answer }),
+                  : h("div", { class: "small clamp", dir: "auto", style: "margin-top:4px", text: plainAnswer(r.answer) }),
                 h(
                   "div",
                   { class: "row small", style: "margin-top:4px" },

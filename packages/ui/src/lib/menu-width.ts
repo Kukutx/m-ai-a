@@ -7,6 +7,9 @@
  * The choice stays in this browser under the name the app gives (SidebarProvider's `kept`), and only then; the width is kept
  * in CSS px at a text of 100 % and set in rem, so the menu widens with the person's text.
  */
+import { holdMenu } from "./moving-menu"
+import { onlyOnce } from "./only-once"
+
 /** One press of an arrow key, in px at a text of 100 %. */
 const STEP = 10
 /** A press that moves less than this is no pull: px. */
@@ -74,6 +77,7 @@ export function watchMenuEdge(
   /** Chosen in px as the screen shows it. */
   const choose = (shown: number | undefined) => {
     const width = shown && Math.round(shown / px(1))
+    holdMenu(column)
     apply(width)
     if (key) keepMenu(key, { width })
   }
@@ -102,6 +106,7 @@ export function watchMenuEdge(
       // One write to the page for each frame it draws, however often the pointer tells where it is.
       const draw = () => {
         frame = 0
+        holdMenu(column)
         const w = width()
         const under = w < middle + (folded() ? SWAY : -SWAY)
         if (under !== folded()) turn(under)
@@ -115,6 +120,7 @@ export function watchMenuEdge(
         drop = null
         held.abort()
         cancelAnimationFrame(frame)
+        if (pulled) holdMenu(column)
         root.removeAttribute("data-pulling")
         both.style.removeProperty("--menu-now")
         both.style.removeProperty("--menu-words")
@@ -163,9 +169,12 @@ export function watchMenuEdge(
     },
     { signal }
   )
+  // The pointer leaves the focus where it was: the next key is not the edge's.
+  edge.addEventListener("mousedown", (e) => e.preventDefault(), { signal })
   edge.addEventListener(
     "dblclick",
-    () => {
+    (e) => {
+      if (folded()) onlyOnce(e)
       choose(undefined)
       if (folded()) turn(false)
       say()

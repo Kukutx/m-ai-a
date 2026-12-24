@@ -214,8 +214,10 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
   // no page shows the sign-in, here and in the files after this one.
   await page.route("**/auth/methods", (route) => {
     const sso = step === "sso";
-    return route.fulfill({ json: { sso: { enabled: sso, tenantRequired: sso }, password: { enabled: true, forgotPassword: true }, keyFirst: step === "key-first" } });
+    return route.fulfill({ json: { sso: { enabled: sso, tenantRequired: sso }, password: { enabled: true, forgotPassword: true }, keyFirst: step === "key-first", consolePreview: true } });
   });
+  // Counted too, and both consoles ask it: nobody is signed in in this browser.
+  await page.route("**/auth/console-session", (route) => route.fulfill({ json: { session: null } }));
   // The server's answers, written here: no step needs an account.
   const refuse = (route, status, reason, details = {}) => route.fulfill({ status, json: { error: { code: "refused", message: reason, details: { reason, ...details } } } });
   const REFUSED = {
@@ -253,7 +255,7 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
     await expect(page.getByRole("heading", { level: 1, name: "Password dimenticata?" })).toBeVisible();
     if (step === "link-sent") {
       await press("Invia il link");
-      await expect(page.getByRole("heading", { level: 1, name: "Controlla la tua e-mail" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: /^Controlla la tua e-\u2060?mail$/ })).toBeVisible();
     }
   } else if (step === "empty-fields" || step === "not-an-address") {
     if (step === "not-an-address") {
@@ -368,7 +370,8 @@ const read = (page, parts, which) =>
         const s = getComputedStyle(how.first ? words[0].parentElement : el);
         const field = el.matches("input");
         const said = field ? (el.labels[0]?.firstChild.textContent ?? "") : how.first ? words[0].data : (el.innerText ?? "");
-        const text = how.text === false ? null : said.replace(/\s+/g, " ").trim();
+        // The new console's «e-mail» has a joiner after its hyphen (U+2060, i18n/index.ts), which is not seen nor read out.
+        const text = how.text === false ? null : said.replace(/\u2060/g, "").replace(/\s+/g, " ").trim();
         const surface = drawn(s.backgroundColor);
         // What stands before its words, drawn with borders: a line across the card, a fold's chevron.
         const b = how.before ? getComputedStyle(el, "::before") : null;
@@ -584,16 +587,27 @@ for (const [size, text] of [[1366, 1], [1366, 1.25], [390, 1.25]]) {
       const address = page.locator(STEPS.code.who[which]);
       await expect(address).toHaveText(who);
       const seen = await address.evaluate((el) => {
-        const lines = (node) => {
+        // The lines its letters from one to another stand on, whatever elements each console writes the address in.
+        const lines = (from, to) => {
+          const tops = new Set();
+          const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
           const range = document.createRange();
-          range.selectNodeContents(node);
-          return new Set([...range.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top))).size;
+          for (let start = 0; texts.nextNode(); start += texts.currentNode.data.length) {
+            const [a, b] = [Math.max(from - start, 0), Math.min(to - start, texts.currentNode.data.length)];
+            if (a >= b) continue;
+            range.setStart(texts.currentNode, a);
+            range.setEnd(texts.currentNode, b);
+            for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+          }
+          return tops.size;
         };
-        return { cut: el.scrollWidth - el.clientWidth, parts: [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map(lines) };
+        const [at, end] = [el.textContent.indexOf("@"), el.textContent.length];
+        return { cut: el.scrollWidth - el.clientWidth, parts: [lines(0, at), lines(at, end)], whole: lines(0, end) };
       });
       expect(seen.cut, `${path}: px of the address out of sight`).toBeLessThanOrEqual(0);
       // At a computer it breaks before its "@" only.
       if (size !== 390) expect(seen.parts, `${path}: the lines of the name and of the domain`).toEqual([1, 1]);
+      if (size !== 390) expect(seen.whole, `${path}: the lines of the address`).toBe(2);
       if (process.env.SIGN_IN_SHOTS) await page.screenshot({ path: join(process.env.SIGN_IN_SHOTS, `long-address-${size}-${text * 100}-${which ? "console" : "admin"}.png`) });
       both.push(await read(page, STEPS.code, which));
       await context.close();
@@ -616,7 +630,7 @@ for (const path of ["/admin/", "/console/"]) {
     await signIn();
     await button("Password dimenticata?").click();
     await button("Invia il link").click();
-    await expect(page.getByRole("heading", { level: 1, name: "Controlla la tua e-mail" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Controlla la tua e-\u2060?mail$/ })).toBeVisible();
     await page.goBack();
     await signIn();
     await button("Password dimenticata?").click();

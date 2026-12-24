@@ -18,6 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai
 import { ProgressRing } from "@m-ai-a/ui/components/chart";
 import { FieldHelp } from "@m-ai-a/ui/components/field";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
+import { Popover, PopoverContent, PopoverTrigger } from "@m-ai-a/ui/components/popover";
 import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
@@ -30,6 +31,7 @@ import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { LoadError } from "../../shell/ErrorNotice";
 import { ListRow } from "../../shell/ListRow";
+import { AnswerLines, loadRenderer } from "../../shell/AnswerText";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, SELECT_WIDTH, useSourceFilters, useSources } from "../../sites";
 import { actionName, dateTime, isOne, maskedText, shortQuestion } from "../../words";
@@ -39,11 +41,13 @@ import { SeeAnswer, useSeeAnswer, WrittenMark } from "../knowledge/answers/Writt
 import { CardColumns } from "./CardColumns";
 import { AddSuggestionDialog, AddToTestSetDialog } from "./dialogs";
 import { ShowAll, useFirstRows } from "./firstRows";
-import { withAnswerText } from "../overview/figures";
+import { helpful, helpfulText, rate, unansweredText, withAnswerText } from "../overview/figures";
 import { barShare, insightsQuery } from "./insightsText";
 import { Topics } from "./Topics";
 import { MomentText } from "../../shell/MomentText";
+import { UPDATING } from "../../shell/PeriodRow";
 import { TileGrid } from "../../shell/TileGrid";
+import { LongText } from "../../shell/LongText";
 
 export function InsightsPage() {
   const { t, lang } = useI18n();
@@ -64,6 +68,7 @@ export function InsightsPage() {
   });
   const go = (change: PageSearch) =>
     void navigate({ to: "/$pageId", params: { pageId: "insights" }, search: (prev: PageSearch) => cleanSearch({ ...prev, days, ...change }) });
+  const [column, setColumn] = React.useState<HTMLElement | null>(null);
   // The topics cover every site's questions: people limited to some sites are told why they do not see them.
   const someSites = state.status === "signed-in" && Boolean(state.me.widgetScope);
 
@@ -77,8 +82,9 @@ export function InsightsPage() {
             <NativeSelect
               aria-label={t("Period")}
               value={String(days)}
+              busy={insights.isPlaceholderData}
               onChange={(e) => go({ days: Number(e.target.value) as Period })}
-              className={`min-w-0 grow basis-40 ${sourceFilters.length || sources.loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`}
+              className={`min-w-0 grow basis-40 ${sourceFilters.length > 1 || sources.loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`}
             >
               {PERIODS.map((d) => (
                 <NativeSelectOption key={d} value={String(d)}>
@@ -89,9 +95,10 @@ export function InsightsPage() {
           }
           filters={sourceFilters}
           loading={sources.loading}
+          clear={() => go({ site: undefined, assistant: undefined })}
         />
-        {/* While another period or site is read, the figures shown are dimmed and stay where they are; said to screen
-            readers. */}
+        {/* While another period or site is read, the figures shown are dimmed and stay where they are, and the period's list
+            turns a small ring; said to screen readers. */}
         <p className="sr-only" role="status">
           {insights.isPlaceholderData ? t("Updating…") : null}
         </p>
@@ -101,8 +108,8 @@ export function InsightsPage() {
         ) : insights.isError && !insights.data ? (
           <LoadError title={t("The insights could not be loaded")} error={insights.error} retry={() => void insights.refetch()} />
         ) : (
-          <div aria-busy={insights.isPlaceholderData} className="flex flex-col gap-6 transition-opacity aria-busy:opacity-60">
-            <Figures ins={insights.data} f={f} />
+          <div ref={setColumn} aria-busy={insights.isPlaceholderData} className={`flex flex-col gap-6 ${UPDATING}`}>
+            <Figures ins={insights.data} f={f} within={column} />
             {someSites ? <p className="text-muted-foreground">{t("The topics of the questions cover every site: people with access to every site see them.")}</p> : <Topics days={days} />}
             <Lists ins={insights.data} f={f} assistant={filters.assistant || undefined} />
           </div>
@@ -132,44 +139,44 @@ function Loading() {
 
 /**
  * One figure of the period: its name, the value, a ring for a share, and a line that explains it. `help`: how it is
- * counted, behind «?» after the name (as every «?» of the console, it opens in place).
+ * counted, behind «?» after the name. It opens over the page, not in the tile: a tile is too narrow for a sentence, and
+ * its row and all that follows would move. The page stays in reach beside it. `within`: the column of the page it stays in.
  */
-function Figure({ title, value, ring, detail, help }: { title: string; value: string; ring?: number | null; detail?: string; help?: string }) {
+function Figure(props: { title: string; value: string; ring?: number | null; tone?: "attention"; detail?: string; help?: string; within?: HTMLElement | null }) {
+  const { title, value, ring, tone, detail, help, within } = props;
   const { t } = useI18n();
   const [open, setOpen] = React.useState(false);
-  const id = React.useId();
   // The tile is the grid's cell, stretched to its row's height; the card fills it, as Overview's and Usage's.
   return (
     <div className="@container/figure">
       <Card size="sm" className="h-full">
         <CardHeader>
-          {/* As tall as the longest name of its row (TileGrid), so the values line up. The ring repeats the share: small,
-              at the top right by the name (as the classic tiles' icons), one line tall, so the name's next lines take
-              the tile's whole width. None at 0 or with nothing to share: an empty ring reads as a radio button. In a
-              tile where a long word leaves no room beside it (a phone with large text) the ring goes by the value, and
-              the «?», after the name elsewhere, to the top right. */}
+          {/* As tall as the longest name of its row (TileGrid), so the values line up. The «?» follows the name; where a long
+              word leaves it no room (narrow-figure: a phone with large text) it goes to the top right. */}
           <CardDescription className="relative">
-            {ring ? (
-              <span className="float-end ms-2 flex narrow-figure:hidden">
-                <ProgressRing value={ring} className="size-5" />
-              </span>
-            ) : null}
             {/* The «?»'s place at the top right, kept free of the name. */}
             {help ? <span aria-hidden="true" className="float-end ms-2 hidden size-5 narrow-figure:block" /> : null}
             <span className={help ? "pe-6.5 narrow-figure:pe-0" : undefined}>{title}</span>
             {help ? (
               <span className="-ms-5 narrow-figure:absolute narrow-figure:end-0 narrow-figure:top-0 narrow-figure:ms-0 narrow-figure:flex">
-                <FieldHelp label={t("More about {0}", title)} aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)} />
+                <Popover modal={false} open={open} onOpenChange={setOpen}>
+                  <PopoverTrigger asChild>
+                    <FieldHelp data-slot="field-help" label={t("More about {0}", title)} />
+                  </PopoverTrigger>
+                  {/* Nothing in it to press: Tab goes back to the «?», and on from there. On an opaque ground: a sentence is
+                      read, and what it covers are words and figures. */}
+                  <PopoverContent align="start" within={within} solid aria-label={title} onKeyDown={(e) => e.key === "Tab" && setOpen(false)}>
+                    <p>{help}</p>
+                  </PopoverContent>
+                </Popover>
               </span>
             ) : null}
           </CardDescription>
+          {/* The ring repeats the share, by the number at every width (as Overview's figures), so the name has its whole line.
+              None at 0 or with nothing to share: an empty ring reads as a radio button. */}
           <div className="flex items-center justify-between gap-2">
             <CardTitle variant="figure">{value}</CardTitle>
-            {ring ? (
-              <span className="hidden narrow-figure:flex">
-                <ProgressRing value={ring} className="size-5" />
-              </span>
-            ) : null}
+            {ring ? <ProgressRing value={ring} tone={tone} className="size-5" /> : null}
           </div>
           {/* Two counts («Utili: 13 · non utili: 3») break between them, never before a number. */}
           {detail ? (
@@ -181,21 +188,16 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
               ))}
             </p>
           ) : null}
-          {help ? (
-            <p id={id} hidden={!open} className="text-sm text-muted-foreground">
-              {help}
-            </p>
-          ) : null}
         </CardHeader>
       </Card>
     </div>
   );
 }
 
-function Figures({ ins, f }: { ins: Insights; f: Formats }) {
+function Figures({ ins, f, within }: { ins: Insights; f: Formats; within: HTMLElement | null }) {
   const { t, lang } = useI18n();
   const pct = (r: number | null | undefined) => (r === null || r === undefined ? "—" : f.share(r, 1));
-  const answered = ins.questions ? (ins.questions - ins.unanswered) / ins.questions : null;
+  const unanswered = rate(ins.unanswered, ins.questions);
   const r = ins.resolution;
   return (
     <TileGrid as="section" least={2} aria-label={t("The period's figures")}>
@@ -207,16 +209,18 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
           ring={r.rate}
           // Nothing to share out: the dash says it, not «0 of 0».
           detail={r.engaged ? withAnswerText({ t, lang }, f, r.resolved, r.engaged) : undefined}
+          within={within}
           help={t("Resolved: the last question got an answer, nobody asked for a person and no answer was rated not helpful.")}
         />
       ) : null}
       <Figure title={t("Questions")} value={f.num(ins.questions)} />
-      <Figure title={t("Answered from knowledge")} value={pct(answered)} ring={answered} />
-      <Figure title={t("Handoffs to people")} value={f.num(ins.handoffs)} detail={ins.conversations ? t("{0} of conversations", f.share(ins.handoffs, ins.conversations)) : undefined} />
+      {/* The names and the figures are Overview's: what a person reads there is found here. */}
+      <Figure title={t("Questions without an answer")} value={pct(unanswered)} ring={unanswered} tone="attention" detail={ins.questions ? unansweredText({ t, lang }, f, ins.unanswered, ins.questions) : undefined} />
+      <Figure title={t("Handed to a person")} value={f.num(ins.handoffs)} detail={ins.conversations ? t("{0} of conversations", f.share(ins.handoffs, ins.conversations)) : undefined} />
       <Figure
-        title={t("Satisfaction")}
-        value={pct(ins.satisfaction)}
-        ring={ins.satisfaction}
+        title={t("Helpful ratings")}
+        value={helpfulText({ t }, f, ins)}
+        ring={helpful(ins)}
         detail={ins.feedbackUp + ins.feedbackDown ? t("Helpful: {0} · not helpful: {1}", f.num(ins.feedbackUp), f.num(ins.feedbackDown)) : undefined}
       />
     </TileGrid>
@@ -264,11 +268,12 @@ function ListCard({ title, hint, empty, rows = "", foot, children }: { title: st
  */
 const BARS = {
   questions: {
-    list: "@4xl/list:grid @4xl/list:gap-x-3 @4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
+    list: "grid grid-cols-[1fr_auto] gap-x-3 @4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
     /** With a button at the end. */
-    action: "@4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto_auto]",
-    row: "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0 @4xl/list:col-span-full @4xl/list:grid @4xl/list:grid-cols-subgrid",
-    bar: "min-w-24 flex-1",
+    action: "grid-cols-[1fr_auto_auto] @4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto_auto]",
+    row: "col-span-full grid grid-cols-subgrid items-center gap-y-2 py-3 first:pt-0 last:pb-0",
+    /** The question, over its bar or, in a wide list, before it. */
+    name: "col-span-full @4xl/list:col-span-1",
   },
   names: {
     list: "@lg/list:grid @lg/list:gap-x-4 @lg/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
@@ -280,7 +285,7 @@ const BARS = {
 } as const;
 
 /** A row's bar against the longest of its list; the figure beside it says it in words. */
-function Bar({ share, className }: { share: number; className: string }) {
+function Bar({ share, className }: { share: number; className?: string }) {
   return (
     <span aria-hidden="true" className={cn("h-2 overflow-hidden rounded-full bg-track", className)}>
       <span className="block h-full w-(--bar) rounded-full bg-primary bg-(image:--button-fill)" style={{ "--bar": `${share}%` } as React.CSSProperties} />
@@ -300,13 +305,13 @@ function Times({ count, f }: { count: number; f: Formats }) {
 }
 
 /**
- * A visitor's question: up to three lines, all of it on hover. A long word (an address) breaks anywhere, so it never sets
- * the card's width.
+ * A visitor's question: up to three lines, all of it on hover. A long word (an address) breaks, so it never sets the
+ * card's width.
  */
 function Asked({ text, className }: { text: string; className?: string }) {
   return (
     <p dir="auto" className={cn("line-clamp-3 min-w-0 wrap-anywhere", className)} title={text.slice(0, 1000)}>
-      {text}
+      <LongText>{text}</LongText>
     </p>
   );
 }
@@ -365,8 +370,8 @@ interface GapAction {
   open: () => void;
 }
 
-/** A row's actions in a list of questions: beside a wide row's text they take half of it at most, and wrap. */
-const ACTIONS = "ms-auto justify-end @lg/list:max-w-1/2";
+/** A row's actions in a list of questions: at its end, beside a wide row's text. */
+const ACTIONS = "ms-auto justify-end";
 
 /**
  * What can be done with a gap: a question to write the answer of, or to add to a set of tests. Copies of a visitor's
@@ -415,8 +420,9 @@ function Answered({ gaps, f }: { gaps: Insights["knowledgeGaps"]; f: Formats }) 
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
   return (
-    <div className="flex w-full flex-col items-start gap-4">
-      <Button type="button" variant="link" size="inline" aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)}>
+    // «Show all» may be right above: on a touch screen each keeps a finger's room.
+    <div className="flex w-full flex-col items-start gap-4 pointer-coarse:pt-2">
+      <Button type="button" variant="link" size="line" aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)}>
         <ChevronRight aria-hidden="true" className={cn("transition-transform", open && "rotate-90")} />
         {t("Answered ({0})", f.num(gaps.length))}
       </Button>
@@ -450,6 +456,8 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
   // What was done in this visit, by row and action, in words (with the verified answer saved): each row says so, so
   // nobody does it twice.
   const [done, setDone] = React.useState<ReadonlyMap<string, { words: string; written?: AnswerWritten }>>(new Map());
+  // The rated answers show their words at once, not their signs first.
+  React.useEffect(() => void loadRenderer(), []);
   const config = can("config:write");
   const corrects = can("knowledge:write");
   const most = Math.max(0, ...ins.topQuestions.map((q) => q.count));
@@ -473,7 +481,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
         <ListCard
           key="gaps"
           title={t("Knowledge gaps")}
-          hint={t("Questions without an answer: nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these docs improves answers the most.")}
+          hint={t("Questions without an answer: nothing was found, nothing could be cited, or the answer itself says that the sources do not have it. Write or fix these documents: it is what improves answers the most.")}
           empty={still ?? (answered.length ? t("Every gap of this period has an answer.") : t("No gaps in this period."))}
           foot={
             <>
@@ -545,11 +553,11 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 }
               >
                 <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
-                  {maskedText(t, d.answer)}
+                  <AnswerLines>{maskedText(t, d.answer)}</AnswerLines>
                 </p>
                 {d.comment ? (
                   <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere" title={d.comment.slice(0, 1000)}>
-                    {t("“{0}”", d.comment)}
+                    <LongText>{t("“{0}”", d.comment)}</LongText>
                   </p>
                 ) : null}
               </QuestionRow>
@@ -563,8 +571,8 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
             const add = () => setOpen({ kind: "suggestion", question: text });
             return (
               <li key={i} className={BARS.questions.row}>
-                <Asked text={text} className="basis-full" />
-                <Bar share={barShare(q.count, most)} className={BARS.questions.bar} />
+                <Asked text={text} className={BARS.questions.name} />
+                <Bar share={barShare(q.count, most)} />
                 <Times count={q.count} f={f} />
                 {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
                 {config ? (
@@ -657,13 +665,7 @@ function Tools({ ins, f }: { ins: Insights; f: Formats }) {
       {ins.tools.map((x) => (
         <li key={x.name} className={BARS.names.row}>
           <code className="min-w-0 flex-1 basis-40 font-mono text-sm wrap-anywhere">
-            {/* A long name goes to a new line after one of its underscores. */}
-            {x.name.split(/(?<=_)/).map((part, i) => (
-              <React.Fragment key={i}>
-                {i ? <wbr /> : null}
-                {part}
-              </React.Fragment>
-            ))}
+            <LongText>{x.name}</LongText>
           </code>
           <Bar share={barShare(x.calls, most)} className={BARS.names.bar} />
           <span className="text-sm tabular-nums @lg/list:text-right">{isOne(lang, x.calls) ? t("{0} call", f.num(x.calls)) : t("{0} calls", f.num(x.calls))}</span>

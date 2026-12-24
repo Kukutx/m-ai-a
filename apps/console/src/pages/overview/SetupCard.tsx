@@ -13,10 +13,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@m-ai-a/ui/components/
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { Circle, CircleCheck, ExternalLink } from "lucide-react";
-import { PageLink, type PageRef } from "../../links";
+import { PageLink, useSupport, type PageRef } from "../../links";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { useTiles } from "../../shell/TileGrid";
 import { api } from "../../session/api";
+import { coming, useHeld } from "../../session/held";
 import { useQueryKey, useSession } from "../../session/session";
 import { LEFT_TO_PUBLISH } from "../../readiness/readinessText";
 import { sentences } from "../../words";
@@ -98,18 +99,21 @@ export function whole(text: string): ReactNode[] {
 }
 
 /**
- * The setup as the server reads it, for who can do the steps; read again whenever the tab is looked at again, as Quick
- * setup and several steps are done in another one.
+ * The setup as the server reads it, for who can do the steps: the organization's own people, not the provider's support
+ * access. Read again whenever the tab is looked at again, as Quick setup and several steps are done in another one.
+ * `waiting`: what is `ready` on the page waits for it, for a moment only (useHeld), or it would push down what is read.
  */
-export function useSetup() {
+export function useSetup(ready: boolean): { state: SetupState | undefined; waiting: boolean } {
   const key = useQueryKey();
   const { can } = useSession();
-  return useQuery({
+  const support = useSupport();
+  const read = useQuery({
     queryKey: key("setup"),
     queryFn: ({ signal }) => api<SetupState>("/v1/admin/setup", { signal }),
-    enabled: can("config:write"),
+    enabled: can("config:write") && !support,
     refetchOnWindowFocus: "always",
   });
+  return { state: read.data, waiting: useHeld(coming(read), ready) };
 }
 
 /** Whether there are steps to show: one is left, and visitors do not write yet (what is left is then among what to check). */
@@ -141,7 +145,7 @@ export function SetupCard({ state }: { state: SetupState }) {
         <div className="@container/setup flex flex-col gap-4">
           {!all && state.quickSetup ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <Button asChild>
+              <Button asChild wrap>
                 <PageLink pageId="overview" open="quick-setup">
                   {t("Quick setup")}
                 </PageLink>
@@ -188,13 +192,15 @@ function Steps({ steps }: { steps: SetupStep[] }) {
           </Badge>
           <div className="flex min-w-0 flex-col gap-0.5">
             {/* A step that says what to do links where it is done; the page of the people opens only for who manages access. */}
-            {s.line && s.to && (s.to.pageId !== "team" || can("security:manage")) ? (
-              <PageLink {...s.to} className="font-semibold text-primary underline-offset-4 hover:underline">
-                {t(s.title)}
-              </PageLink>
-            ) : (
-              <strong className="font-semibold">{t(s.title)}</strong>
-            )}
+            <strong className="font-semibold">
+              {s.line && s.to && (s.to.pageId !== "team" || can("security:manage")) ? (
+                <PageLink {...s.to} className="relative touch-target touch-icon text-primary underline-offset-4 hover:underline">
+                  {t(s.title)}
+                </PageLink>
+              ) : (
+                t(s.title)
+              )}
+            </strong>
             {s.line && (s.done || s === next) ? <p className="text-sm break-words text-muted-foreground">{whole(said(s)!)}</p> : null}
           </div>
         </li>
@@ -249,7 +255,7 @@ export function Examples({ examples, title, onDone, lasting = false }: { example
       {refused ? <ErrorNotice error={refused} /> : null}
       <div className="flex flex-wrap gap-2">
         {widgets[0] ? (
-          <Button asChild variant="outline">
+          <Button asChild wrap variant="outline">
             <a href={widgets.length > 1 ? "/demo" : `/demo?widget=${encodeURIComponent(widgets[0].id)}`} target="_blank" rel="noopener">
               {widgets.length > 1 ? t("Try the examples") : t("Try the example")}
               <ExternalLink aria-hidden="true" />
@@ -257,11 +263,11 @@ export function Examples({ examples, title, onDone, lasting = false }: { example
             </a>
           </Button>
         ) : null}
-        <Button ref={open} variant="outline" onClick={() => setAsking(true)}>
+        <Button ref={open} wrap variant="outline" onClick={() => setAsking(true)}>
           {t("Delete the examples")}
         </Button>
         {lasting ? null : (
-          <Button variant="ghost" disabled={keep.isPending} onClick={() => keep.mutate()}>
+          <Button variant="ghost" wrap disabled={keep.isPending} onClick={() => keep.mutate()}>
             {t("Keep them")}
           </Button>
         )}

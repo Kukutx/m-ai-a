@@ -16,7 +16,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first: setup, checks and the rules for c
 
 ## Rules that are easy to miss
 
-- Migrations: a new numbered file, additive only (new nullable or defaulted columns, no renames or drops), so the previous version still runs on the new schema. Say in the change note, under `### Before you upgrade`, what a rollback loses.
+- Migrations: a new numbered file, additive only (new nullable or defaulted columns, no renames or drops), so the previous version still runs on the new schema. Each one runs by itself, and the ones after it may come hours later: the previous version has to work after every single file, and no file counts on a later one. Say in the change note, under `### Before you upgrade`, what a rollback loses.
 - Every change gets a change note, `changes/<branch>.md` with each `/` of the branch as `-`, with its part for customers in Italian under `## Per i clienti` (empty when nothing changes for them; format in CONTRIBUTING, «Changelog»). Never edit `CHANGELOG.md` or `docs/guide/it/novita.md` in a pull request: `scripts/fold-changes.mjs` writes the notes into them at release.
 - Console texts follow `docs/console-texts.md` (short labels, one hint, details behind «?», the glossary's words).
 - A changed visible text is changed everywhere it lives: console catalogs, widget `i18n/<code>.ts` (all languages), server `i18n/languages/<code>.ts` (all languages), and where `docs/guide/` quotes it. A new language is one file in each of those two folders plus a line in each `index.ts` (`apps/server/test/languageLists.test.ts` names what is missing).
@@ -28,5 +28,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first: setup, checks and the rules for c
 
 - The server and the widget import the protocol's `dist/`: after changing `packages/protocol`, run `pnpm --filter @m-ai-a/protocol build` before typechecking them.
 - `packages/widget/build.mjs` enforces bundle budgets (the numbers are there). The loader runs on every page view: keep libraries and anything not needed before the chat opens out of it.
-- Database tests drop and recreate the schema of `TEST_DATABASE_URL`: never point it at a real database. One file: `node scripts/test-db.mjs inbox`. Agents working in parallel need one test database each.
+- Database tests drop and recreate the schema of `TEST_DATABASE_URL`: never point it at a real database. One file: `node scripts/test-db.mjs inbox`. Two suites at once on one machine (agents working in parallel) need a test database each and `*_TEST_PORT` numbers of their own, or run one after the other.
+- CI runs three server test files at a time, each on its own database but on the same PostgreSQL (`TEST_DATABASES`): a test that reads `pg_locks` or `pg_stat_activity` names its database, a role or a database it creates is named after its own, and none changes a setting of the whole server.
+- A server test listens on port 0 and keeps that server. One that must know its port before it listens, or listens on it again, takes a number of its own below 32768 (`process.env.<FILE>_TEST_PORT ?? 89xx`), used by no other file: a port freed for a moment may go to another file's `listen(0)`. The address where nothing listens is in `test/fixtures/nobody.ts`.
+- A test that waits for a moment (a lock held, a job started) fails when it never comes: a loop that just ends lets the test pass without what it is for. One that holds a lock against a request sends the request when the lock is held (`await isLocked`), not when it was only asked for.
 - On Windows use the Node scripts (`scripts/test-db.mjs`); `scripts/*.sh` need a POSIX shell.

@@ -16,9 +16,11 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, Info } from "lucide-react";
 import { formats } from "../../format";
 import { api } from "../../session/api";
+import { useSupport } from "../../links";
 import { useQueryKey, useSession } from "../../session/session";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
+import { LongText } from "../../shell/LongText";
 import { actionName, isOne } from "../../words";
 import { ShowAll, useFirstRows } from "./firstRows";
 import { problemTone, reportFor, reportLine, topicName, topicProblems } from "./insightsText";
@@ -40,6 +42,8 @@ export function Topics({ days }: { days: number }) {
   const key = useQueryKey();
   const queryClient = useQueryClient();
   const { can } = useSession();
+  // The provider's support access reads the analyses and starts none.
+  const support = useSupport();
   const title = React.useRef<HTMLDivElement>(null);
   const start = React.useRef<HTMLButtonElement>(null);
   const reports = useQuery({
@@ -67,7 +71,7 @@ export function Topics({ days }: { days: number }) {
           <CardTitle ref={title} role="heading" aria-level={2} tabIndex={-1}>
             {t("Topics")}
           </CardTitle>
-          {can("knowledge:write") ? (
+          {can("knowledge:write") && !support ? (
             <Button ref={start} type="button" wrap disabled={busy || reports.isPending} onClick={() => analyze.mutate()}>
               {busy ? <Spinner aria-hidden="true" /> : null}
               {busy ? t("Analyzing…") : t("Analyze the last {0} days", days)}
@@ -118,11 +122,13 @@ function Outline({ points, title }: { points: readonly string[]; title: string }
     <>
       <ul id={id} className="list-disc ps-5 text-sm wrap-anywhere">
         {(all ? points : points.slice(0, FIRST_POINTS)).map((o, j) => (
-          <li key={j}>{o}</li>
+          <li key={j}>
+            <LongText>{o}</LongText>
+          </li>
         ))}
       </ul>
       {points.length > FIRST_POINTS ? (
-        <Button type="button" variant="link" size="inline" className="self-start" aria-expanded={all} aria-controls={id} aria-label={actionName(words, title)} onClick={() => setAll((was) => !was)}>
+        <Button type="button" variant="link" size="line" className="self-start" aria-expanded={all} aria-controls={id} aria-label={actionName(words, title)} onClick={() => setAll((was) => !was)}>
           {words}
         </Button>
       ) : null}
@@ -167,8 +173,8 @@ function Report({ report: r, days }: { report: TopicReport; days: number }) {
         // the next row's.
         <div id={list.id} className="w-full [&_td]:align-top">
           <DataTable
+            titles
             label={t("Topics")}
-            fill
             rows={list.rows}
             rowKey={({ i }) => String(i)}
             columns={[
@@ -179,17 +185,23 @@ function Report({ report: r, days }: { report: TopicReport; days: number }) {
                     {/* No name for roles that cannot read conversations when the name is a visitor's question. Visitors'
                         words break a long one (an address) anywhere, so it never sets the table's width. */}
                     <strong dir="auto" className={topic.name ? "font-semibold wrap-anywhere" : "font-semibold wrap-anywhere text-muted-foreground"}>
-                      {topicName(t, topic, i)}
+                      <LongText>{topicName(t, topic, i)}</LongText>
                     </strong>
                     {topic.examples.length ? (
                       <p dir="auto" className="text-sm wrap-anywhere text-muted-foreground">
-                        {topic.examples
-                          .slice(0, 3)
-                          .map((e) => `“${e}”`)
-                          .join(" · ")}
+                        <LongText>
+                          {topic.examples
+                            .slice(0, 3)
+                            .map((e) => `“${e}”`)
+                            .join(" · ")}
+                        </LongText>
                       </p>
                     ) : null}
-                    {topic.relatedDocuments.length ? <p className="text-sm">{t("Closest docs: {0}", topic.relatedDocuments.map((d) => d.title).join(", "))}</p> : null}
+                    {topic.relatedDocuments.length ? (
+                      <p className="text-sm wrap-anywhere">
+                        <LongText>{t("Closest docs: {0}", topic.relatedDocuments.map((d) => d.title).join(", "))}</LongText>
+                      </p>
+                    ) : null}
                   </div>
                 ),
               },
@@ -222,7 +234,9 @@ function Report({ report: r, days }: { report: TopicReport; days: number }) {
                 cell: ({ topic }) =>
                   topic.suggestion ? (
                     <div dir="auto" className={`flex flex-col gap-1 ${SHARE.article}`}>
-                      <strong className="font-semibold wrap-anywhere">{`${topic.suggestion.action === "update" ? t("Update") : t("Write")}: ${topic.suggestion.title}`}</strong>
+                      <strong className="font-semibold wrap-anywhere">
+                        <LongText>{`${topic.suggestion.action === "update" ? t("Update") : t("Write")}: ${topic.suggestion.title}`}</LongText>
+                      </strong>
                       {topic.suggestion.outline.length ? <Outline points={topic.suggestion.outline} title={topic.suggestion.title} /> : null}
                     </div>
                   ) : (

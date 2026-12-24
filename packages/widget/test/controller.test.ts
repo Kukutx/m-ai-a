@@ -157,6 +157,7 @@ function setup(o: Setup = {}) {
     removed: vi.fn(),
     changed: vi.fn(),
     showChat: vi.fn(),
+    atEnd: vi.fn(() => true),
     inChat: vi.fn(() => true),
     place: vi.fn(() => 0),
     refreshHistory: vi.fn(),
@@ -1351,7 +1352,7 @@ describe("a person on the team", () => {
   it("the visitor asks for a person", async () => {
     const s = setup();
     await s.chat.human.request();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined, expect.any(Function));
     expect(s.chat.messages).toMatchObject([{ role: "notice", handoff: { message: "A person will answer here.", url: null } }]);
     expect(events(s, "handoff")).toEqual([{ conversationId: "conv_1", trigger: "visitor", message: "A person will answer here.", url: null }]);
     expect(s.chat.human.pending).toBe(true);
@@ -1368,7 +1369,7 @@ describe("a person on the team", () => {
     created.resolve(conv());
     await Promise.all([asking, sending]);
     expect(s.client.createConversation).toHaveBeenCalledOnce();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined, expect.any(Function));
     expect(s.client.createRun.mock.calls[0]![0]).toBe("conv_1");
     expect(s.chat.conversationId).toBe("conv_1");
   });
@@ -1393,7 +1394,7 @@ describe("a person on the team", () => {
     await expect(s.chat.human.request()).rejects.toThrow();
     await s.chat.human.request();
     expect(s.client.createConversation).toHaveBeenCalledTimes(2);
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined, expect.any(Function));
   });
 
   it("a person joins, answers, and hands the conversation back", async () => {
@@ -1409,7 +1410,7 @@ describe("a person on the team", () => {
     expect(s.chat.messages.filter((m) => m.id === "msg_h")).toHaveLength(1);
     expect(s.chat.messages.at(-1)!.author).toBe("Maria Rossi");
     expect(s.view.unread).toHaveBeenCalledOnce();
-    expect(s.view.announce).toHaveBeenLastCalledWith("Maria Rossi: Good morning, how can I help?");
+    expect(s.view.announce).toHaveBeenLastCalledWith("Maria Rossi: Good morning, how can I help?", true);
     expect(events(s, "message").at(-1)).toEqual({ conversationId: "conv_1", messageId: "msg_h", content: reply.content, citations: [], author: { type: "human", name: "Maria Rossi" } });
 
     // In human mode the visitor's messages go to the person; the echo only gives ours its id.
@@ -1862,8 +1863,8 @@ describe("an answer still being written when the conversation loads (e.g. after 
 
   it("an answer not started yet (still queued): the conversation's active run is followed from its first event", async () => {
     const s = setup({ hold: true });
-    s.client.listMessages.mockResolvedValueOnce({ items: [question], nextCursor: null });
-    s.client.getConversation.mockResolvedValueOnce(conv({ activeRunId: "run_7" }));
+    s.client.listMessages.mockResolvedValue({ items: [question], nextCursor: null });
+    s.client.getConversation.mockResolvedValue(conv({ activeRunId: "run_7" }));
     await s.chat.load("conv_1");
     expect(s.client.streamRun.mock.calls[0]![0]).toBe("run_7");
     await vi.waitFor(() => expect(s.chat.messages[1]).toMatchObject({ id: "msg_a", content: TEXT, status: "complete" }));
@@ -1882,7 +1883,7 @@ describe("an answer still being written when the conversation loads (e.g. after 
 
   it("a complete answer whose run still sends its follow-up questions: nothing to follow", async () => {
     const s = setup();
-    s.client.listMessages.mockResolvedValueOnce({ items: [question, written], nextCursor: null });
+    s.client.listMessages.mockResolvedValue({ items: [question, written], nextCursor: null });
     s.client.getConversation.mockResolvedValueOnce(conv({ activeRunId: "run_1" }));
     await s.chat.load("conv_1");
     expect(s.client.streamRun).not.toHaveBeenCalled();
