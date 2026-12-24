@@ -857,6 +857,88 @@ test.describe("the customers on a phone, text at 125 %", () => {
   });
 });
 
+/** A customer's row of tabs: its lines, whether each end says that there is more, and whether the chosen tab is clear of the ends. */
+const tabRow = (page) =>
+  page.locator('main [data-slot="tabs-row"]').evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    const tabs = [...row.querySelectorAll('[role="tab"]')];
+    const [before, after] = ["start", "end"].map((side) => row.querySelector(`[data-slot="tabs-more"][data-side="${side}"]`)?.getBoundingClientRect());
+    const chosen = tabs.find((tab) => tab.getAttribute("aria-selected") === "true");
+    const at = chosen.getBoundingClientRect();
+    return {
+      lines: new Set(tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))).size,
+      before: Boolean(before),
+      after: Boolean(after),
+      chosen: chosen.textContent,
+      inSight: at.left >= (before?.right ?? box.left) - 0.5 && at.right <= (after?.left ?? box.right) + 0.5,
+      tall: Math.round(box.height),
+    };
+  });
+
+test.describe("a customer's tabs on a phone, text at 125 %", () => {
+  test.use({ ...SIZES.find(([s]) => s === "phone-390-125")[1], locale: "it-IT" });
+
+  test("they are one row that scrolls sideways, the chosen one in sight, and each end that hides more says so", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    const row = page.locator('main [data-slot="tabs-row"]');
+    const more = (side) => row.locator(`[data-slot="tabs-more"][data-side="${side}"]`);
+    // Opened by its address on the last tab: it is in sight at once.
+    await go(page, "/console/platform/customers/ten_e2e_1/settings");
+    await expect(row).toBeVisible();
+    await expect.poll(() => tabRow(page)).toMatchObject({ lines: 1, before: true, after: false, chosen: "Impostazioni", inSight: true });
+    await go(page, "/console/platform/customers/ten_e2e_1/overview");
+    await expect.poll(() => tabRow(page)).toMatchObject({ lines: 1, before: false, after: true, chosen: "Panoramica", inSight: true });
+    const { tall } = await tabRow(page);
+    expect(tall, "one row of tabs, a finger's height and the groove round it").toBeLessThan(60);
+    // Only the row scrolls sideways, never the page.
+    await fits(page, "the customer's page");
+    await step(page, "phone-tabs");
+
+    // The arrow shows the tabs that follow, and chooses none; it takes no focus.
+    const [size, first] = [await more("end").boundingBox(), page.getByRole("tab", { name: "Panoramica" })];
+    expect(Math.min(size.width, size.height), "a finger's room for the arrow").toBeGreaterThanOrEqual(44);
+    await first.focus();
+    await more("end").click();
+    await expect(more("start")).toBeVisible();
+    await expect(first).toBeFocused();
+    expect((await tabRow(page)).chosen).toBe("Panoramica");
+
+    // The keyboard as before: one stop, the arrow keys, Home and End; what is chosen comes in sight, and the page stays.
+    const scrolled = () => page.evaluate(() => scrollY);
+    const from = await scrolled();
+    for (const [key, name] of [["ArrowRight", "Persone"], ["End", "Impostazioni"], ["ArrowLeft", "Accesso di assistenza"], ["Home", "Panoramica"]]) {
+      await page.keyboard.press(key);
+      await expect(page.getByRole("tab", { name })).toBeFocused();
+      await expect.poll(() => tabRow(page), key).toMatchObject({ chosen: name, inSight: true });
+    }
+    expect(await scrolled()).toBe(from);
+
+    // For who does not see it, seven tabs and no arrow.
+    await expect(row.getByRole("tab")).toHaveCount(7);
+    await expect(row.getByRole("button")).toHaveCount(0);
+  });
+});
+
+test.describe("a customer's tabs on a laptop", () => {
+  test.use({ viewport: { width: 1526, height: 780 }, locale: "it-IT" });
+
+  test("all of them fit: no arrow; in a narrow window with a mouse an arrow shows the others", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_1/overview");
+    const row = page.locator('main [data-slot="tabs-row"]');
+    await expect(row).toBeVisible();
+    expect(await tabRow(page)).toMatchObject({ lines: 1, before: false, after: false, inSight: true });
+    await page.setViewportSize({ width: 560, height: 780 });
+    await expect.poll(() => tabRow(page)).toMatchObject({ lines: 1, before: false, after: true });
+    await row.locator('[data-slot="tabs-more"][data-side="end"]').click();
+    await expect.poll(() => tabRow(page)).toMatchObject({ before: true, after: false });
+    await page.getByRole("tab", { name: "Impostazioni" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+  });
+});
+
 for (const [size, text] of [["1366", 1], ["phone-390-125", 1.25], ["phone-390-125", 1.5]]) {
   test.describe(`the customers looked for, ${size}, text at ${text * 100} %`, () => {
     test.use({ ...SIZES.find(([s]) => s === size)[1], textScale: text, locale: "it-IT" });

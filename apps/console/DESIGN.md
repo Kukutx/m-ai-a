@@ -305,6 +305,11 @@ by side. In a list with bars every bar starts and ends at the same place, so the
 one has its own column, or the bar one length (`BudgetShare`). A part above others comes with them, not after them: what
 would push the page down is waited for, a second at most (Overview's first steps, `useSetup`), or keeps its place.
 
+**A row of tabs is one row** (`tabs.tsx`), wherever it stands. One longer than its place scrolls sideways, and only it: the
+chosen tab is in sight from the start and whenever another is chosen, and each end that hides more has a shade over the
+tab it cuts and an arrow that shows the next ones. The arrows are for the pointer and the finger; the keyboard (one stop,
+arrow keys, Home and End) and screen readers have the tabs themselves.
+
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
 Where the place can be narrower than the two together (a figure, a narrow row, a phone with the text at 200 %) the words
