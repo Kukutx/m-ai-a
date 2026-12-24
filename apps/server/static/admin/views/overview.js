@@ -4,6 +4,9 @@ import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, rowAction, showError, srOnly, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
 import { besideTitle, filterField } from "../lib/filters.js";
+import { keepCurrent, livePart } from "../lib/live.js";
+import { pausedUntil } from "../lib/pause.js";
+import { route } from "../lib/nav.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
@@ -12,12 +15,17 @@ import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
 import { connectProblem } from "./mcp.js";
 
+/** How often the whole page is drawn again while it stays open. */
+const WHOLE_EVERY = 10 * 60_000;
+
 export async function overview(main) {
   const days = [7, 30, 90].includes(Number(hashParam("days"))) ? Number(hashParam("days")) : 7;
   // The browser's IANA zone; the server refuses UTC offsets ("+02:00"), so anything else counts as UTC.
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The zone the page counts days in (the last one loaded): the export uses it too.
   let shownZone = "UTC";
+  // What the page shows is asked for from here on.
+  const from = Date.now();
   const load = (tz) => {
     shownZone = tz;
     return Promise.all([
@@ -50,7 +58,6 @@ export async function overview(main) {
       ])
     : [[], []];
   const toApprove = servers.filter((x) => x.enabled && x.pendingTools > 0);
-  const { current: cur, previous: prev } = ov;
   const rate = (n, d) => (d ? n / d : null);
   const pct = (r) => (r === null ? "—" : new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 }).format(r));
   /** Change against the previous period: relative for counts, in points for rates. `better` is +1, -1 or 0 (neutral). */
@@ -84,22 +91,49 @@ export async function overview(main) {
     );
   const sat = (p) => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
   const can = (perm) => allowed(perm);
-  const attention = (nobodyAlerted) => attentionCard({ ...ov.attention, nobodyAlerted }, days, notReady, toApprove);
-  let unheard = !!ov.attention.nobodyAlerted && !joining;
-  let needs = attention(unheard);
+  let shown = ov.attention;
+  let unheard = !!shown.nobodyAlerted && !joining;
+  const attention = () => attentionCard({ ...shown, nobodyAlerted: unheard }, days, notReady, toApprove);
+  const needs = livePart(attention());
+  const readFigures = (background = null) => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`, undefined, false, background);
   /** Read again once this computer is registered, or could not be; and again while it still tries. */
   const readAlerted = async () => {
     const still = registering();
-    const now = await api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`).catch(() => null);
-    if (!now || !needs.isConnected) return;
-    if (!!now.attention.nobodyAlerted !== unheard) {
-      const before = needs;
-      needs = attention((unheard = !unheard));
-      before.replaceWith(needs);
-    }
+    const now = await readFigures().catch(() => null);
+    if (!now || !needs.el.isConnected) return;
+    shown = now.attention;
+    unheard = !!shown.nobodyAlerted;
+    needs.put(attention());
     if (unheard) void still?.then(readAlerted);
   };
   if (ov.attention.nobodyAlerted) void joining?.then(readAlerted);
+  const tilesOf = ({ current: cur, previous: prev }) => [
+    kpi(tx("Conversations"), fmtNumber(cur.conversations), plural(cur.questions, tx("{0} question", fmtNumber(cur.questions)), tx("{0} questions", fmtNumber(cur.questions))), delta(cur.conversations, prev.conversations), can("conversations:read") ? "#/conversations" : null),
+    kpi(
+      tx("Resolved by the assistant"),
+      pct(rate(cur.resolved, cur.engaged)),
+      plural(cur.engaged, tx("{0} of 1 conversation with an answer", fmtNumber(cur.resolved)), tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged))),
+      delta(rate(cur.resolved, cur.engaged), rate(prev.resolved, prev.engaged), { points: true, better: 1 }),
+      `#/insights?days=${days}`,
+    ),
+    kpi(
+      tx("Handed to a person"),
+      fmtNumber(cur.handoffs),
+      tx("{0} of conversations", pct(rate(cur.handoffs, cur.conversations))),
+      delta(rate(cur.handoffs, cur.conversations), rate(prev.handoffs, prev.conversations), { points: true, better: -1 }),
+      can("conversations:read") ? "#/inbox" : null,
+    ),
+    kpi(
+      tx("Questions without an answer"),
+      pct(rate(cur.unanswered, cur.questions)),
+      plural(cur.questions, tx("{0} of 1 question without an answer", fmtNumber(cur.unanswered)), tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions))),
+      delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
+      `#/insights?days=${days}`,
+    ),
+    kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
+  ];
+  const tiles = tilesOf(ov);
+  const chart = livePart(dailyChart(ov.daily), { hold: true });
   const wholeExport = (props) => exportButton(tx("Download the figures of these {0} days as a spreadsheet (CSV), one row per day: conversations, questions, tokens and estimated cost.", days), () => ({ ...exportFrom, bucket: "day", by: "organisation" }), props);
   // On a phone at the end of the title's line, as an icon, as in Conversations: alone it took a row of its own.
   besideTitle(main, wholeExport({ glyph: "download" }));
@@ -114,36 +148,32 @@ export async function overview(main) {
       ),
       update,
       setup,
-      figures(
-        kpi(tx("Conversations"), fmtNumber(cur.conversations), plural(cur.questions, tx("{0} question", fmtNumber(cur.questions)), tx("{0} questions", fmtNumber(cur.questions))), delta(cur.conversations, prev.conversations), can("conversations:read") ? "#/conversations" : null),
-        kpi(
-          tx("Resolved by the assistant"),
-          pct(rate(cur.resolved, cur.engaged)),
-          plural(cur.engaged, tx("{0} of 1 conversation with an answer", fmtNumber(cur.resolved)), tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged))),
-          delta(rate(cur.resolved, cur.engaged), rate(prev.resolved, prev.engaged), { points: true, better: 1 }),
-          `#/insights?days=${days}`,
-        ),
-        kpi(
-          tx("Handed to a person"),
-          fmtNumber(cur.handoffs),
-          tx("{0} of conversations", pct(rate(cur.handoffs, cur.conversations))),
-          delta(rate(cur.handoffs, cur.conversations), rate(prev.handoffs, prev.conversations), { points: true, better: -1 }),
-          can("conversations:read") ? "#/inbox" : null,
-        ),
-        kpi(
-          tx("Questions without an answer"),
-          pct(rate(cur.unanswered, cur.questions)),
-          plural(cur.questions, tx("{0} of 1 question without an answer", fmtNumber(cur.unanswered)), tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions))),
-          delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
-          `#/insights?days=${days}`,
-        ),
-        kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
-      ),
-      h("div", { class: "split" }, dailyChart(ov.daily), needs),
+      figures(...tiles),
+      h("div", { class: "split" }, chart.el, needs.el),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
       usageDetails(usage, models, days, exportFrom),
     ),
   );
+  // Its figures, the chart and what needs attention follow what happens (1.0.58), each in its place; the rest of the page
+  // (health, usage, what is still to set up) is drawn again now and then, when nobody is at it.
+  let drawn = from;
+  const drawWhole = () => {
+    const inUse = document.activeElement !== document.body || main.querySelector("details[open]") || getSelection()?.toString();
+    // Not while the server refuses: the page stays as it is.
+    if (inUse || pausedUntil() || Date.now() - drawn < WHOLE_EVERY) return;
+    drawn = Date.now();
+    void route();
+  };
+  const readAgain = async ({ current, signal }) => {
+    const now = await readFigures({ signal });
+    if (!current()) return false;
+    tilesOf(now).forEach((next, i) => next.isEqualNode(tiles[i]) || tiles[i].replaceChildren(...next.childNodes));
+    chart.put(dailyChart(now.daily));
+    shown = now.attention;
+    unheard = !!shown.nobodyAlerted && !registering();
+    needs.put(attention());
+  };
+  keepCurrent(main, readAgain, { from, every: () => [60_000, 60_000], gap: 10_000, redraw: drawWhole });
   // A link from the new console's Getting started (#/overview?open=quick-setup) opens Quick setup at once, once, as
   // the assistants' links open an assistant.
   if (hashParam("open") === "quick-setup") {

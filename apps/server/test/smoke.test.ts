@@ -28,6 +28,7 @@ import type { Services } from "../src/http/env.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { ModelError, type ChatChunk, type ChatModel, type ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
+import { NOBODY } from "./fixtures/nobody.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -348,10 +349,7 @@ describe.skipIf(!DB)("deployment check (postgres)", () => {
   });
 
   it("fails when the proxy cannot reach the server, or the server is not ready", async () => {
-    const closed = createServer();
-    const down = await listen(closed);
-    await new Promise((r) => closed.close(r));
-    const r = await smoke([await proxy({}, down), "--json"]);
+    const r = await smoke([await proxy({}, NOBODY), "--json"]);
     expect(r.code).toBe(1);
     expect(checks(r).server).toMatchObject({ status: "FAIL", message: "the health check (/healthz) answered HTTP 502: Bad Gateway", hint: expect.stringMatching(/proxy cannot reach the server/) });
 
@@ -480,10 +478,7 @@ describe.skipIf(!DB)("deployment check (postgres)", () => {
   });
 
   it("explains a server it cannot reach: nothing listening, or HTTPS on a plain-http port", async () => {
-    const closed = createServer();
-    const url = await listen(closed);
-    await new Promise((r) => closed.close(r));
-    const refused = await smoke([url]);
+    const refused = await smoke([NOBODY]);
     expect(refused.code).toBe(1);
     expect(refused.out).toMatch(/^FAIL {2}Server {10}127\.0\.0\.1:\d+ refuses the connection/m);
     // One line: nothing else can be checked.
