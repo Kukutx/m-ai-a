@@ -893,6 +893,8 @@ test("from an answer's details one reads the text of a document it used, and lea
     await expect(text.locator(".toast-text")).toHaveText("The answers no longer use “Archive 2020”.");
     expect(await now()).toMatchObject({ leftOutPages: 1 });
     // The other documents of its source are one press away, read then.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: size.width, height: 420 });
     await text.getByRole("button", { name: "All documents" }).click();
     await expect(text.getByText("5 documents · 1 not used", { exact: true })).toBeVisible();
     // On the one just read, not on a search nobody asked for.
@@ -900,6 +902,7 @@ test("from an answer's details one reads the text of a document it used, and lea
     await expect(row.getByText("not used", { exact: true })).toBeVisible();
     await expect(row).toBeFocused();
     await expect(row).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize(size);
     await page.keyboard.press("Escape");
     await expect(text).toHaveCount(0);
     // Changed at its source since: the text is the one of now, and says so.
