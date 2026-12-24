@@ -147,6 +147,11 @@ describe("questions as people ask them, without a model", () => {
     expect(offered("ho sbagliato", "it", "overview")).toBe(`near ${["correct", "resend", "undo"].map((key) => partOfTask(key, "it")).sort().join(" ")}`);
     for (const [q, page, key] of [["ho sbagliato", "assistants", "undo"], ["come cambio il logo", "settings", "logo"], ["come cambio il logo", "widgets", "chat-logo"], ["come cambio la lingua", "account", "language"]] as const)
       expect(offered(q, "it", page), `${q} on ${page}`).toBe(`clear ${partOfTask(key, "it")}`);
+    // «where» or nothing for «how» is the same question.
+    for (const [q, lang, keys] of [["dove cambio i colori?", "it", ["colors", "logo"]], ["cambio il logo", "it", ["logo", "chat-logo"]], ["where do I change the colors", "en", ["colors", "logo"]]] as const)
+      expect(offered(q, lang, "overview"), q).toBe(`near ${keys.map((key) => partOfTask(key, lang)).sort().join(" ")}`);
+    // What asks for either says nothing of a longer question: there the page open does.
+    for (const [page, key] of [["settings", "logo"], ["widgets", "colors"]] as const) expect(ask(["come cambio i colori per favore?", page, "owner", ""]).hits[0]!.section.id, page).toBe(partOfTask(key, "it"));
   });
 
   it("put as an entry's own name after «how do I», are that entry", () => {

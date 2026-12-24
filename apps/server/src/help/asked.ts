@@ -108,11 +108,13 @@ function direction(signs: Map<string, number>, phrases: number, holding: (sign: 
   return list.map(([sign, w]) => [sign, w / length]);
 }
 
+/** A phrase as it is compared whole: «how», «where» or neither before the thing to do is the same question. */
+const said = (phrase: string): string => wordsOf(phrase).join(" ").replace(/^(?:come|dove|(?:how|where) (?:do|can) (?:i|we)) (?=\S+ \S)/u, "");
+
 function waysOf(language: AskedLanguage): Ways {
   const ready = ways.get(language);
   if (ready) return ready;
   const lists = [...phrasesOf(language)];
-  const said = (phrase: string) => wordsOf(phrase).join(" ");
   const whole = new Map<string, number[]>();
   lists.forEach(([, phrases], key) => {
     for (const x of new Set(phrases.map(said))) whole.set(x, [...(whole.get(x) ?? []), key]);
@@ -232,7 +234,7 @@ function likeliest(list: Likely[]): Likely[] {
  */
 export function askedFor(question: string, language: AskedLanguage, guide: GuideLanguage, more: (part: string) => number = () => 0): Likely[] {
   const words = wordsOf(question);
-  const same = waysOf(language).whole.get(words.join(" ")) ?? [];
+  const same = waysOf(language).whole.get(said(question)) ?? [];
   if (same.length > 1 || (same.length && words.reduce((n, word) => n + (HAN.test(word) ? word.length : 1), 0) >= WHOLE_FROM))
     return likeliest(same.map((at) => {
       const key = waysOf(language).keys[at]!;
