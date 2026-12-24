@@ -135,6 +135,25 @@ test("after a drop the request open goes on from the last event read", async ({ 
   expect(ms).toBeLessThan(1000);
 });
 
+test("a page in the place of the stream (a proxy's) ends nothing: it is asked again and goes on", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signInAs(page, "owner");
+  const v = await visitor(page);
+  await keyTakesOver(page, v.id, "Giulia");
+  const pages = [401, 403, 404];
+  await page.route(`**/v1/admin/conversations/${v.id}/events`, (route) => {
+    const status = pages.shift();
+    return status ? route.fulfill({ status, contentType: "text/html", body: "<h1>Try again later</h1>" }) : route.continue();
+  });
+  allowConsoleError(page, new RegExp(`status of 40[134] .*/v1/admin/conversations/${v.id}/events`));
+  const opened = page.waitForResponse((r) => r.url().includes(`/v1/admin/conversations/${v.id}/events`) && r.status() === 200, { timeout: 20_000 });
+  await openAt(page, v.id);
+  await opened;
+  const ms = await writes(page, v, "Mi sentite adesso?", 1500);
+  expect(ms, "shown as it is written").not.toBeNull();
+  expect(ms).toBeLessThan(1000);
+});
+
 test("without the stream (an older server) the request open is read every 2.5 s as before", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signInAs(page, "owner");

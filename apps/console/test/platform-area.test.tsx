@@ -246,6 +246,44 @@ describe("an operator without an authenticator app", () => {
     }
   });
 
+  /** The app is set up in another tab: the server lets the person in, and takes a code where it took the password. */
+  const setUpElsewhere = () => {
+    server["GET /v1/platform/me"] = platformMe("operations");
+    server["POST /v1/admin/me/totp"] = refusal(403, "step_up", { methods: ["totp"] });
+    server["POST /v1/admin/me/totp/confirm"] = refusal(409, "setup_missing");
+  };
+
+  it("set up in another tab meanwhile: the right password is not called wrong, and the page goes on to the customers", async () => {
+    await open("/console/");
+    await heading("Set up two-step verification");
+    setUpElsewhere();
+    await confirmPassword("right");
+    await heading("Customers");
+    expect(screen.queryByText("The password is wrong.")).toBeNull();
+  });
+
+  it("set up in another tab meanwhile: looked at again, the page goes on by itself", async () => {
+    await open("/console/");
+    await screen.findByLabelText("Password");
+    setUpElsewhere();
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await heading("Customers");
+    expect(sent).toEqual([]);
+  });
+
+  it("set up in another tab while the key is shown here: the key stays until a code of it is sent, then the page goes on", async () => {
+    await open("/console/");
+    await confirmPassword("right");
+    await heading("Authenticator app");
+    setUpElsewhere();
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(screen.getByText("ABCD EFGH")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Enter the 6-digit code it shows"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await heading("Customers");
+  });
+
   it("warns before the last code the account may try, then says that the account has to wait", async () => {
     let answer = refusal(401, "code_wrong", { checksLeft: 2 });
     server["POST /v1/admin/me/totp/confirm"] = () => answer;
