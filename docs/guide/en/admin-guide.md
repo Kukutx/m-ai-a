@@ -330,12 +330,12 @@ Each source has a type:
 
 | Type | What it reads | When it is updated |
 | --- | --- | --- |
-| **Website (follow links)** | A start page and the pages it links to, on the same site and under the same folder; respects the site's `robots.txt` | On its schedule, or when you press **Sync** |
+| **Website** | A start page and the pages it links to, on the same site and under the same folder; respects the site's `robots.txt` | On its schedule, or when you press **Sync** |
 | **Sitemap or llms.txt** | Every page listed in a `sitemap.xml` or `llms.txt` file | As above |
 | **Single page** | One page | As above |
 | **API (JSON)** | A list published by one of your systems (news, events, services, products): each item becomes a document | As above |
-| **Suggested questions (feed)** | A list of suggested questions published by one of your systems, such as a portal's most searched pages. Never searched: assistants show its items as suggested questions | As above (daily by default) |
-| **Manual / API push** | Files you upload (PDF, Word `.docx`, Markdown, HTML, text, CSV or JSON; up to 20 MB each, an HTML page or a Word file up to 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags) and documents your systems send | When you upload |
+| **Suggested questions** | A list of suggested questions published by one of your systems, such as a portal's most searched pages. Never searched: assistants show its items as suggested questions | As above (daily by default) |
+| **Uploaded documents** | Files you upload (PDF, Word `.docx`, Markdown, HTML, text, CSV or JSON; up to 20 MB each, an HTML page or a Word file up to 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags) and documents your systems send | When you upload |
 | **Verified answers** | Questions with the answer your team wrote | When you save |
 
 The list shows **Source**, **Access** (who can read it), **Status** (**ready**, **queued**, **updating**, **up to date**, **updated in part** or **list to accept** in amber when the last sync kept what it could not read or a much shorter list waits for you (the line below says why, see [Sitemaps, llms.txt and large sites](#sitemaps-llmstxt-and-large-sites)), **update failed** with the last error), **Documents** and **Last update**, with **Documents** (or **Answers**), **Upload files**, **Edit**, **Sync** and **Delete**. At the bottom, **Test search**.
@@ -343,7 +343,7 @@ The list shows **Source**, **Access** (who can read it), **Status** (**ready**, 
 ### Add a website
 
 1. **Add knowledge**.
-2. **Name** (for example "Help pages") and **Type**: **Website (follow links)**.
+2. **Name** (for example "Help pages") and **Type**: **Website**.
 3. **URL**: the start page of the section to cover, for example `https://www.example.com/help/`. Only pages under that folder are read. Never put a key or token in it: the addresses of its pages are shown to visitors as sources.
 4. **Who can read it**: leave **Everyone** for content anyone may read.
 5. **Max pages** (200 by default) and **Keep in sync**: **Only when I click Sync**, **Every 6 hours**, **Daily** or **Weekly**. **Daily**, selected already, suits most sites.
@@ -352,7 +352,7 @@ The list shows **Source**, **Access** (who can read it), **Status** (**ready**, 
 
 ### Upload files
 
-1. **Add knowledge**, type **Manual / API push**, **Add**.
+1. **Add knowledge**, type **Uploaded documents**, **Add**.
 2. On its row, **Upload files**, choose the files, **Upload**. Each file shows "saved", "unchanged" or an error.
 3. A file with the same name replaces the earlier version. Scanned PDFs must go through text recognition (OCR) first. Uploaded files exist only in the assistant's database: keep the originals.
 
@@ -404,7 +404,7 @@ An API source that lists more items than **Max items** says so the same way: **T
 
 A list your systems publish of what visitors look for, such as the most searched pages of a portal, can become suggested questions. Only **Owner** and **Admin** can add, change or test a feed, as for API sources: its items reach every visitor.
 
-1. **Add knowledge**, type **Suggested questions (feed)**, **URL** of the list.
+1. **Add knowledge**, type **Suggested questions**, **URL** of the list.
 2. Under **Feed settings** the defaults read a `content_feed` feed; for another list, change **Items path (optional)**, **Text field** (the phrase visitors see), **Language field (optional)**, **Rank field (optional)**, **Page field (optional)** and **ID field (optional)**. **Language of items without one (optional)**: empty means the installation's language. **Headers (optional)** if the list needs an access key.
 3. Press **Test**: you see how many items were read and the first ten by rank, each marked **Used** or **Skipped** with the reason (no text, shorter than 3 or longer than 120 characters, looks like personal data, listed already). Of a list with many pages, a test reads only the first ones and shows their items.
 4. **Add**, then choose the feed in each assistant that should show it (**Assistants → Edit → Suggested questions: also show**).

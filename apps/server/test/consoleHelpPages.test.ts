@@ -2,7 +2,7 @@
  * The help's own list of the console's pages: the only places an answer can link to. Held against the console's list, the
  * roles and the shipped guide, so a page added, renamed or moved to another permission is not left behind.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
 import { catalog } from "../src/help/dictionary.js";
@@ -15,6 +15,10 @@ import { RENAMED } from "../src/help/words.js";
 const guide = loadGuide(resolveGuideDir(undefined));
 const who = (role: Role, provider = false): Asker => ({ can: (p) => ROLE_PERMISSIONS[role].includes(p), provider });
 const console_ = readFileSync(new URL("../static/admin/lib/pages.js", import.meta.url), "utf8");
+/** What the console's pages and windows are written in. */
+const views = Object.fromEntries(
+  ["views", "lib"].flatMap((dir) => readdirSync(new URL(`../static/admin/${dir}/`, import.meta.url)).filter((f) => f.endsWith(".js")).map((f) => [`${dir}/${f}`, readFileSync(new URL(`../static/admin/${dir}/${f}`, import.meta.url), "utf8")])),
+);
 const newMenu = readFileSync(new URL("../../console/src/shell/nav.ts", import.meta.url), "utf8");
 /** A name of the console in the guide's two languages. */
 const said = (lang: "it" | "en", name: string) => (lang === "en" ? name : catalog("it")[name]!);
@@ -156,6 +160,51 @@ describe("«How to», as the help knows it", () => {
         expect(content.length, t.key).toBeLessThanOrEqual(chars);
         for (const [, name] of content.matchAll(/\*\*([^*]+)\*\*/g)) for (const word of name!.split(" → ")) if (word !== "CSV") expect(WORDS[lang].has(word), `${lang} ${t.key}: ${word}`).toBe(true);
       }
+    }
+  });
+
+  const howTo = (lang: "it" | "en") => TASKS.map((t) => ({ key: t.key, content: guide.sections[lang].find((s) => s.id === partOfTask(t.key, lang))!.content }));
+  /** The console's texts in a piece of its code, in the guide's language. */
+  const texts = (code: string, lang: "it" | "en") => [...code.matchAll(/tx\("([^"]+)"/g)].map((m) => (lang === "en" ? m[1]! : (catalog[m[1]!] ?? m[1]!)));
+
+  it("names a type of source as the window where it is chosen does, not as the list of sources", () => {
+    const knowledge = views["views/knowledge.js"]!;
+    const block = (from: string, to: string) => knowledge.slice(knowledge.indexOf(from), knowledge.indexOf(to, knowledge.indexOf(from)));
+    for (const lang of ["it", "en"] as const) {
+      const offered = texts(block("const TYPE_NAMES = () => ({", "\n});"), lang);
+      const listed = texts(block("const SOURCE_TYPES = {", "\n};"), lang).filter((name) => !offered.includes(name));
+      expect(offered.length).toBeGreaterThan(5);
+      expect(listed.length).toBeGreaterThan(1);
+      for (const s of guide.sections[lang]) for (const name of listed) expect(s.content.includes(`**${name}**`), `${s.id}: ${name}`).toBe(false);
+      expect(howTo(lang).some(({ content }) => offered.some((name) => content.includes(`**${name}**`)))).toBe(true);
+    }
+  });
+
+  it("says what the button of a row looks like, where it says to press it: there it is a picture without its name", () => {
+    const code = Object.values(views).join("\n");
+    const drawn = [/\browAction\([^,]+, (.*?), \{/g, /\bglyph: .*?label: (.*?), run:/g, /\bbutton\("[a-z]+", (tx\("[^"]+"\)), \{/g].flatMap((shape) => [...code.matchAll(shape)].map((m) => m[1]!)).join();
+    const press = { it: /[Pp]rem[ie] \*\*([^*]+)\*\*( \()?/g, en: /[Pp]ress(?:es)? \*\*([^*]+)\*\*( \()?/g };
+    for (const lang of ["it", "en"] as const) {
+      const own = (key: string) => (lang === "en" ? key : catalog[key]!);
+      const names = new Set(texts(drawn, lang));
+      // Written on a button somewhere else.
+      names.delete(own("Send a test"));
+      for (const key of ["Edit", "Embed", "Pause", "Resume", "History", "Open", "Sync", "Upload files", "Send set-password link"]) expect(names, key).toContain(own(key));
+      for (const { key, content } of howTo(lang)) for (const [, name, says] of content.matchAll(press[lang])) expect(names.has(name!) && !says, `${lang} ${key}: ${name}`).toBe(false);
+    }
+  });
+
+  it("names the pages and the button that are called otherwise with offices or groups where the console puts the name they have (namesNow)", () => {
+    const now = console_.slice(console_.indexOf("export const namesNow"));
+    expect(now).toContain('tx("Operator hours")');
+    const has = (lang: "it" | "en", text: string) => expect(howTo(lang).some(({ content }) => content.includes(text)), text).toBe(true);
+    has("it", "**Uffici** (o **Gruppi**)");
+    has("en", "**Offices** (or **Groups**)");
+    for (const lang of ["it", "en"] as const) {
+      const own = (key: string) => said(lang, key);
+      has(lang, `**${own("Operator hours")}**`);
+      has(lang, `**${own("New office")}**`);
+      for (const { key, content } of howTo(lang)) for (const name of [own("Groups"), own("New group"), own("General hours")]) expect(content.replaceAll(/\*\*[^*]+\*\* \([^*()]+ \*\*[^*]+\*\*\)/g, "").includes(`**${name}**`), `${lang} ${key}: ${name}`).toBe(false);
     }
   });
 });

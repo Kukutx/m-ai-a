@@ -330,12 +330,12 @@ Ogni fonte ha un tipo:
 
 | Tipo | Che cosa legge | Quando si aggiorna |
 | --- | --- | --- |
-| **Sito web (segue i link)** | Una pagina di partenza e le pagine collegate, sullo stesso sito e nella stessa cartella; rispetta il file `robots.txt` del sito | Secondo la programmazione, oppure quando premi **Aggiorna ora** |
+| **Sito web** | Una pagina di partenza e le pagine collegate, sullo stesso sito e nella stessa cartella; rispetta il file `robots.txt` del sito | Secondo la programmazione, oppure quando premi **Aggiorna ora** |
 | **Sitemap o llms.txt** | Tutte le pagine elencate in un file `sitemap.xml` o `llms.txt` | Come sopra |
 | **Pagina singola** | Una sola pagina | Come sopra |
 | **API (JSON)** | Un elenco pubblicato da un vostro sistema (notizie, eventi, servizi, prodotti): ogni elemento diventa un documento | Come sopra |
-| **Domande suggerite (feed)** | Un elenco di domande suggerite pubblicato da un vostro sistema, come i contenuti più ricercati di un portale. Non viene mai cercato: gli assistenti ne mostrano gli elementi come domande suggerite | Come sopra (ogni giorno, per impostazione predefinita) |
-| **Testi aggiunti a mano o da un altro sistema** | I file che carichi (PDF, Word `.docx`, Markdown, HTML, testo, CSV o JSON; fino a 20 MB ciascuno, una pagina HTML o un file Word fino a 8.388.608 caratteri di HTML (script, stili, commenti e noscript esclusi), 100.000 elementi o 200.000 testi tra i tag) e i documenti inviati dai vostri sistemi | Quando carichi |
+| **Domande suggerite** | Un elenco di domande suggerite pubblicato da un vostro sistema, come i contenuti più ricercati di un portale. Non viene mai cercato: gli assistenti ne mostrano gli elementi come domande suggerite | Come sopra (ogni giorno, per impostazione predefinita) |
+| **Documenti caricati** | I file che carichi (PDF, Word `.docx`, Markdown, HTML, testo, CSV o JSON; fino a 20 MB ciascuno, una pagina HTML o un file Word fino a 8.388.608 caratteri di HTML (script, stili, commenti e noscript esclusi), 100.000 elementi o 200.000 testi tra i tag) e i documenti inviati dai vostri sistemi | Quando carichi |
 | **Risposte verificate** | Domande con la risposta scritta dalla redazione | Quando salvi |
 
 L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta**, **in coda**, **aggiornamento in corso**, **aggiornata**, **aggiornata in parte** o **elenco da accettare** in arancione quando l'ultimo aggiornamento ha tenuto ciò che non ha potuto leggere o un elenco molto più corto attende te (la riga sotto dice perché, vedi [Sitemap, llms.txt e siti grandi](#sitemap-llmstxt-e-siti-grandi)), **aggiornamento non riuscito** con l'ultimo errore), **Documenti** e **Ultimo aggiornamento**, con i pulsanti **Documenti** (o **Risposte**), **Carica file**, **Modifica**, **Aggiorna ora** ed **Elimina**. In fondo alla pagina c'è **Prova la ricerca**.
@@ -343,7 +343,7 @@ L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta*
 ### Aggiungere un sito web
 
 1. Premi **Aggiungi una fonte**.
-2. **Nome** (ad esempio «Pagine dei servizi») e **Tipo**: **Sito web (segue i link)**.
+2. **Nome** (ad esempio «Pagine dei servizi») e **Tipo**: **Sito web**.
 3. **URL**: la pagina di partenza della sezione da coprire, ad esempio `https://www.example.com/servizi/`. Vengono lette solo le pagine contenute in quella cartella. Non inserire mai una chiave o un token: gli indirizzi delle sue pagine vengono mostrati ai visitatori come fonti.
 4. **Chi può leggerla**: lascia **Tutti** per i contenuti che chiunque può leggere.
 5. **Numero massimo di pagine** (200 per impostazione predefinita) e **Aggiornamento automatico**: **Solo manualmente**, **Ogni 6 ore**, **Ogni giorno** oppure **Ogni settimana**. **Ogni giorno**, già selezionato, va bene per la maggior parte dei siti.
@@ -352,7 +352,7 @@ L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta*
 
 ### Caricare file
 
-1. **Aggiungi una fonte**, tipo **Testi aggiunti a mano o da un altro sistema**, **Aggiungi**.
+1. **Aggiungi una fonte**, tipo **Documenti caricati**, **Aggiungi**.
 2. Sulla riga della fonte premi **Carica file**, scegli i file e premi **Carica**. Per ogni file compare «salvato», «invariato» oppure un errore.
 3. Un file con lo stesso nome sostituisce la versione precedente. I PDF scansionati vanno prima elaborati con il riconoscimento del testo (OCR). I file caricati esistono solo nel database dell'assistente: conserva gli originali.
 
@@ -404,7 +404,7 @@ Una fonte API che elenca più elementi del **Numero massimo di elementi** lo dic
 
 Un elenco pubblicato dai vostri sistemi con ciò che cercano i visitatori, come i contenuti più ricercati di un portale, può diventare domande suggerite. Solo **Proprietario** e **Amministratore** possono aggiungere, modificare o provare un feed, come per le fonti API: i suoi elementi arrivano a ogni visitatore.
 
-1. **Aggiungi una fonte**, tipo **Domande suggerite (feed)**, **URL** dell'elenco.
+1. **Aggiungi una fonte**, tipo **Domande suggerite**, **URL** dell'elenco.
 2. In **Impostazioni del feed** i valori predefiniti leggono un feed `content_feed`; per un altro elenco modifica **Percorso degli elementi (facoltativo)**, **Campo del testo** (la frase che vedono i visitatori), **Campo della lingua (facoltativo)**, **Campo dell'ordine (facoltativo)**, **Campo della pagina (facoltativo)** e **Campo ID (facoltativo)**. **Lingua degli elementi che non la indicano (facoltativa)**: vuoto vuol dire la lingua dell'installazione. **Intestazioni (facoltative)** se l'elenco richiede una chiave di accesso.
 3. Premi **Prova**: vedi quanti elementi sono stati letti e i primi dieci per posizione, ciascuno indicato come **Usato** o **Scartato** con il motivo (nessun testo, meno di 3 o più di 120 caratteri, sembra un dato personale, già presente). Di un elenco con molte pagine, una prova legge solo le prime e ne mostra gli elementi.
 4. Premi **Aggiungi**, poi scegli il feed in ogni assistente che deve mostrarlo (**Assistenti → Modifica → Domande suggerite: mostra anche**).

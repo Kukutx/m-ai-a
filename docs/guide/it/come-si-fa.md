@@ -11,10 +11,10 @@ Prima si collega un modello di IA, poi l'assistente legge il vostro sito. Alla f
 1. In **Modelli di IA** premi **Collega un modello**: senza, le risposte sono solo citazioni delle fonti.
 2. In **Assistenti** premi **Configurazione rapida** e scrivi l'indirizzo del sito: crea la fonte, l'assistente e il widget.
 3. In **Base di conoscenza** attendi che la fonte sia **aggiornata**: servono alcuni minuti.
-4. In **Widget** premi **Apri la prova** e fai dieci domande che le persone fanno davvero.
+4. In **Widget** premi **Apri la prova** (dentro ⋯) e fai dieci domande che le persone fanno davvero.
 5. In **Impostazioni** il proprietario sceglie per quanto tempo si conservano le conversazioni.
 6. In **Utenti e accesso** premi **Invita** e aggiungi i colleghi.
-7. In **Widget** premi **Incorpora** e manda il codice a chi gestisce il sito.
+7. In **Widget** premi **Incorpora** (le due parentesi ad angolo) e manda il codice a chi gestisce il sito.
 
 Lo fanno **Proprietario** e **Amministratore**. Se rispondi alle persone, comincia da **Richieste all'operatore**; se curi le informazioni, da **Base di conoscenza**; se guardi i numeri, da **Panoramica**.
 
@@ -60,7 +60,7 @@ Chi se ne va senza dare una valutazione conta come risolto: leggi **Risolte dall
 
 Ogni esecuzione dice quante domande sono superate e quali no.
 
-1. In **Test di qualità** premi **Apri** sulla riga della serie di test.
+1. In **Test di qualità** premi **Apri** (la freccia) sulla riga della serie di test.
 2. In **Esecuzioni** guarda quante domande sono superate, poi premi **Risultati**.
 3. Comincia dalle domande non superate, che sono le prime: accanto a ognuna c'è la verifica che non va.
 4. **peggiorata** vuol dire che la volta prima era superata, **ora superata** che non lo era.
@@ -189,7 +189,7 @@ Scrivi la risposta giusta: da quel momento ha la precedenza sulle fonti.
 2. Sotto la risposta sbagliata premi **Correggi questa risposta**.
 3. Scrivi la risposta giusta e premi **Salva risposta**.
 
-Se è sbagliata la pagina del sito, correggi quella e poi premi **Aggiorna ora** in **Base di conoscenza**.
+Se è sbagliata la pagina del sito, correggi quella e poi, in **Base di conoscenza**, premi **Aggiorna ora** (le due frecce in cerchio).
 
 ### Scaricare le conversazioni
 
@@ -281,7 +281,7 @@ L'assistente legge le pagine del sito e risponde in base a quelle.
 1. In **Base di conoscenza** premi **Aggiungi una fonte** e scegli **Sito web**.
 2. Scrivi il **Nome** e, in **URL**, la pagina da cui partire.
 3. Premi **Aggiungi** e attendi che lo stato diventi **aggiornata**.
-4. In **Assistenti → Modifica → Base di conoscenza** un amministratore seleziona la nuova fonte.
+4. In **Assistenti** un amministratore preme **Modifica** (la matita) e spunta la nuova fonte in **Base di conoscenza**.
 
 ### Caricare un PDF o un altro file
 
@@ -290,7 +290,7 @@ L'assistente può rispondere anche in base a PDF, Word e altri file.
 1. In **Base di conoscenza** premi **Carica file** (la freccia in su, oppure dentro ⋯) sulla riga di una fonte per i file.
 2. Scegli i file e premi **Carica**.
 
-Se una fonte per i file non c'è ancora, premi **Aggiungi una fonte** e scegli **Testi aggiunti a mano o da un altro sistema**. Un file con lo stesso nome sostituisce quello di prima.
+Se una fonte per i file non c'è ancora, premi **Aggiungi una fonte** e scegli **Documenti caricati**. Un file con lo stesso nome sostituisce quello di prima.
 
 ### Aggiornare informazioni vecchie o cambiate
 
@@ -304,10 +304,10 @@ Se il sito è cambiato e l'assistente dice ancora le cose vecchie, fagli rilegge
 
 L'assistente smette di usare ciò che non trova più.
 
-1. Per togliere una pagina, eliminala dal sito e poi premi **Aggiorna ora** in **Base di conoscenza**.
+1. Per togliere una pagina, eliminala dal sito e poi, in **Base di conoscenza**, premi **Aggiorna ora** (le due frecce in cerchio).
 2. Per togliere una fonte intera, premi ⋯ sulla sua riga e poi **Elimina**. Non si può annullare.
 
-Per non usarla in un solo assistente, basta toglierle la spunta in **Assistenti → Modifica → Base di conoscenza**.
+Per non usarla in un solo assistente, in **Assistenti** premi **Modifica** (la matita) e toglile la spunta in **Base di conoscenza**.
 
 ## La chat sul sito
 
@@ -347,7 +347,7 @@ Chi gestisce il sito inserisce una riga di codice nelle pagine.
 2. Invia il codice a chi gestisce il sito (il webmaster).
 3. Con **Modifica** (la matita) controlla che l'indirizzo del sito sia tra i **Siti autorizzati**.
 
-Con **Apri la prova** vedi la chat prima di metterla sul sito.
+Con **Apri la prova** (dentro ⋯) vedi la chat prima di metterla sul sito.
 
 ### Controllare perché la chat non si vede sul sito
 

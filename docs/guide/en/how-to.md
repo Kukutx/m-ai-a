@@ -11,10 +11,10 @@ First you connect an AI model, then the assistant reads your website. In the end
 1. In **AI models**, press **Connect a model**: without one, the answers are only quotes from your sources.
 2. In **Assistants**, press **Quick setup** and write the website's address: it creates the source, the assistant and the widget.
 3. In **Knowledge**, wait until the source is **up to date**: it takes a few minutes.
-4. In **Widgets**, press **Try** and ask ten questions people really ask.
+4. In **Widgets**, press **Try** (inside ⋯) and ask ten questions people really ask.
 5. In **Settings**, the owner chooses how long conversations are kept.
 6. In **Team and sign-in**, press **Invite** and add your colleagues.
-7. In **Widgets**, press **Embed** and send the code to whoever runs the website.
+7. In **Widgets**, press **Embed** (the two angle brackets) and send the code to whoever runs the website.
 
 **Owner** and **Admin** do this. If you answer people, start from **Inbox**; if you look after the information, from **Knowledge**; if you read the figures, from **Overview**.
 
@@ -60,7 +60,7 @@ A person who leaves without a rating counts as resolved: read **Resolved by the 
 
 Each run says how many questions passed and which did not.
 
-1. In **Quality tests**, press **Open** on the test set's row.
+1. In **Quality tests**, press **Open** (the arrow) on the test set's row.
 2. In **Runs**, look at how many questions passed, then press **Results**.
 3. Begin with the questions that did not pass, which come first: beside each is the check that failed.
 4. **got worse** means it passed the time before, **now passes** that it did not.
@@ -189,7 +189,7 @@ Write the right answer: from then on it comes before the sources.
 2. Under the wrong answer, press **Correct this answer**.
 3. Write the right one and press **Save answer**.
 
-If the page of the website is wrong, correct that, then press **Sync** in **Knowledge**.
+If the page of the website is wrong, correct that, then press **Sync** (the two arrows in a circle) in **Knowledge**.
 
 ### Download the conversations
 
@@ -281,7 +281,7 @@ The assistant reads the website's pages and answers from them.
 1. In **Knowledge**, press **Add knowledge** and choose **Website**.
 2. Write its **Name** and, in **URL**, the page to start from.
 3. Press **Add** and wait until the status is **up to date**.
-4. In **Assistants → Edit → Knowledge**, an admin ticks the new source.
+4. In **Assistants**, an admin presses **Edit** (the pencil) and ticks the new source in **Knowledge**.
 
 ### Upload a PDF or another file
 
@@ -290,7 +290,7 @@ The assistant can answer from PDF, Word and other files too.
 1. In **Knowledge**, press **Upload files** (the arrow up, or inside ⋯) on the row of a source for files.
 2. Choose the files and press **Upload**.
 
-If there is no source for files yet, press **Add knowledge** and choose **Manual / API push**. A file with the same name replaces the one before.
+If there is no source for files yet, press **Add knowledge** and choose **Uploaded documents**. A file with the same name replaces the one before.
 
 ### Update old or changed information
 
@@ -304,10 +304,10 @@ If the website changed and the assistant still says the old things, have it read
 
 The assistant stops using what it no longer finds.
 
-1. To remove a page, delete it from the website, then press **Sync** in **Knowledge**.
+1. To remove a page, delete it from the website, then press **Sync** (the two arrows in a circle) in **Knowledge**.
 2. To remove a whole source, press ⋯ on its row and then **Delete**. It cannot be undone.
 
-To leave it out of one assistant only, untick it in **Assistants → Edit → Knowledge**.
+To leave it out of one assistant only, press **Edit** (the pencil) in **Assistants** and untick it in **Knowledge**.
 
 ## The chat on the website
 
@@ -347,7 +347,7 @@ Whoever runs the website adds a line of code to its pages.
 2. Send the code to whoever runs the website (the webmaster).
 3. With **Edit** (the pencil), check that the website's address is among the **Allowed websites**.
 
-With **Try** you see the chat before it is on the website.
+With **Try** (inside ⋯) you see the chat before it is on the website.
 
 ### Find out why the chat does not show on the website
 
