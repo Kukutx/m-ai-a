@@ -358,11 +358,15 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       const [counts] = await sql<{ kept: string; waiting: string; failed: string }[]>`
         SELECT count(*) FILTER (WHERE state = 'kept') AS kept, count(*) FILTER (WHERE state = 'waiting') AS waiting, count(*) FILTER (WHERE state = 'failed') AS failed
         FROM channel_outbound WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")}`;
-      const out = await sql<{ id: string; seq: string; kind: string; text: string; choices: { id: string; label: string }[] | null; state: "waiting" | "sent" | "failed" | "kept" | "cancelled"; attempts: number; error: string | null; message_id: string | null; created_at: Date; sent_at: Date | null }[]>`
-        SELECT id, seq, kind, text, choices, state, attempts, error, created_at, sent_at,
+      // The mark is a text of this conversation, as in the other lists.
+      const after = query.cursor
+        ? sql`AND seq > (SELECT seq FROM channel_outbound WHERE id = ${query.cursor} AND tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")})`
+        : sql``;
+      const out = await sql<{ id: string; kind: string; text: string; choices: { id: string; label: string }[] | null; state: "waiting" | "sent" | "failed" | "kept" | "cancelled"; attempts: number; error: string | null; message_id: string | null; created_at: Date; sent_at: Date | null }[]>`
+        SELECT id, kind, text, choices, state, attempts, error, created_at, sent_at,
           CASE WHEN source LIKE 'msg:%' THEN split_part(substr(source, 5), '#', 1) END AS message_id
         FROM channel_outbound
-        WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} ${query.cursor ? sql`AND seq > ${query.cursor}` : sql``}
+        WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} ${after}
         ORDER BY seq LIMIT ${query.limit + 1}`;
       const page = out.slice(0, query.limit);
       const adapter = adapterOf(t.provider);
@@ -389,7 +393,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
           sentAt: isoOrNull(o.sent_at),
           expiresAt: o.state === "kept" && keptDays ? iso(new Date(o.created_at.getTime() + keptDays * 86_400_000)) : null,
         })),
-        nextCursor: out.length > query.limit ? String(page.at(-1)!.seq) : null,
+        nextCursor: out.length > query.limit ? page.at(-1)!.id : null,
       });
     });
 

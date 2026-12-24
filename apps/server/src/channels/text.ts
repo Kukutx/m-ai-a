@@ -22,9 +22,9 @@ function inline(line: string, markup: Markup): string {
   let t = line.replace(new RegExp(HOLD, "g"), "");
   // Code spans first: nothing inside them is markup.
   t = t.replace(/`([^`\n]+)`/g, (_, code: string) => hold(markup === "html" ? `<code>${escapeHtml(code)}</code>` : markup === "stars" ? `\`${code}\`` : code));
-  // Links: [text](https://…), the address with balanced parentheses as Markdown reads it. A link to anything else
-  // (javascript:alert(1)) keeps its words only.
-  t = t.replace(/\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_, label: string, url: string) => {
+  // Links and images: [text](https://… "a title"), the address with balanced parentheses as Markdown reads it. A link to
+  // anything else (javascript:alert(1)) keeps its words only.
+  t = t.replace(/!?\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"\n]*")?\)/g, (_, label: string, url: string) => {
     if (!webUrl(url)) return label;
     if (markup === "html") return hold(`<a href="${escapeAttr(url)}">${escapeHtml(label)}</a>`);
     return label === url ? hold(url) : `${label} (${hold(url)})`;
@@ -36,8 +36,10 @@ function inline(line: string, markup: Markup): string {
   const B = "\u0001";
   const I = "\u0002";
   const S = "\u0003";
-  t = t.replace(/\*\*(?!\s)([^*\n]+?)(?<!\s)\*\*/g, `${B}$1${B}`).replace(/(^|[^\w])__(?!\s)([^_\n]+?)(?<!\s)__(?!\w)/g, `$1${B}$2${B}`);
-  t = t.replace(/(^|[^\w*])\*(?![\s*])([^*\n]+?)(?<![\s*])\*(?![\w*])/g, `$1${I}$2${I}`).replace(/(^|[^\w])_(?![\s_])([^_\n]+?)(?<![\s_])_(?!\w)/g, `$1${I}$2${I}`);
+  // As the widget reads them (its markdown.ts): an italic may stand in a bold, also at its end ("**one *two***"), and a star
+  // before a stop or a closing bracket is a star ("22 €*, 30 €*", "(*)").
+  t = t.replace(/\*\*(?![\s,;:)\]])((?:[^*\n]|\*[^*\n]+\*)+?)(?<!\s)\*\*/g, `${B}$1${B}`).replace(/(^|[^\w])__(?!\s)([^_\n]+?)(?<!\s)__(?!\w)/g, `$1${B}$2${B}`);
+  t = t.replace(/(^|[^\w*])\*(?![\s*.,;:!?)\]])([^*\n]+?)(?<![\s*])\*(?![\w*])/g, `$1${I}$2${I}`).replace(/(^|[^\w])_(?![\s_])([^_\n]+?)(?<![\s_])_(?!\w)/g, `$1${I}$2${I}`);
   t = t.replace(/~~(?!\s)([^~\n]+?)(?<!\s)~~/g, `${S}$1${S}`);
   const pair = (mark: string, open: string, close: string) => {
     let on = false;
@@ -71,7 +73,8 @@ function inline(line: string, markup: Markup): string {
 }
 
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
-const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+/** The line under a table's first row; one dash is enough beside a colon (":-:"). */
+const TABLE_RULE = /^\s*\|?\s*(?::?-{2,}:?|:-:?|-:)\s*(?:\|\s*(?::?-{2,}:?|:-:?|-:)\s*)*\|?\s*$/;
 const cells = (row: string) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
 
 /** A table as lines: "• heading: value · heading: value" for each row. */
@@ -97,9 +100,11 @@ export function toChannelText(markdown: string, markup: Markup): string {
       out.push(markup === "html" ? `<pre>${escapeHtml(text)}</pre>` : markup === "stars" ? `\`\`\`${text}\`\`\`` : text);
       continue;
     }
-    if (TABLE_ROW.test(line)) {
+    // A table: rows between bars, or, over a line of dashes, any with a bar in them ("Day | Hours").
+    const ruled = line.includes("|") && TABLE_RULE.test(lines[i + 1] ?? "");
+    if (ruled || TABLE_ROW.test(line)) {
       const rows = [line];
-      while (i + 1 < lines.length && TABLE_ROW.test(lines[i + 1]!)) rows.push(lines[++i]!);
+      while (i + 1 < lines.length && (TABLE_ROW.test(lines[i + 1]!) || (ruled && lines[i + 1]!.includes("|")))) rows.push(lines[++i]!);
       for (const l of tableLines(rows)) out.push(inline(l, markup));
       continue;
     }
