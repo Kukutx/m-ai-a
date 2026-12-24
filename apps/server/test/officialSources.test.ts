@@ -606,21 +606,27 @@ describe("the passages of the pages found", () => {
       // The cut between the item and its second paragraph; and words of its own after the inner list's.
       expect(leadOf(`${leadIn}\n\n- permesso e passaporto.`, `${words}\n\n- permesso di soggiorno;`, next)).toBeNull();
       expect(leadOf(leadIn, `- cittadini stranieri\n${words}\n- permesso di soggiorno;\nin corso di validità;`, next)).toBeNull();
+      // The section's first item, its dash alone on a line: a list has begun there too.
+      expect(leadOf(`Testo.\n\n-\n\n${words}\n\n- permesso di soggiorno;`, next)).toBeNull();
+      expect(leadOf(`Testo.\n\n-\n\n${words}`, next)).toBe(words);
+      expect(leadOf(`Testo.\n\n-\n\n${words}`, "- permesso di soggiorno;\n- copia del documento;", next)).toBeNull();
+      expect(leadOf("Testo.\n\n-\n\nCittadini stranieri.", `${words}\n\n- permesso di soggiorno;`, next)).toBeNull();
       // Another section's items say nothing of this one's list.
       expect(leadsOf([{ heading: "A", content: "- uno;" }, { heading: "A", content: "- due;" }, { heading: "B", content: `${words}\n- tre;` }, { heading: "B", content: next }])).toEqual([null, null, null, words]);
 
       // On a page: what everybody must attach comes after a group for some.
       const all = (from: number, n: number) => Array.from({ length: n }, (_, i) => `<li><p>documento comune numero ${from + i}, richiesto a tutte le persone che presentano la domanda.</p></li>`).join("");
       const papers = "<ul><li>permesso di soggiorno;</li><li>passaporto.</li></ul>";
-      for (const [group, first] of [
+      for (const [group, first, before = 2, intro = 11] of [
         [`<li><p>solo per i cittadini stranieri:</p>${papers}</li>`, "- solo per"],
         [`<li><p>Permesso di soggiorno e passaporto.</p><p>${words}</p>${papers}</li>`, words],
         [`<li><strong>Cittadini stranieri</strong><p>${words}</p>${papers}</li>`, words],
         [`<li>Cittadini stranieri<br>${words}${papers}</li>`, words],
         [`</ul><p>${words}</p>${papers}<ul>`, words],
+        [`<li><section><p>${words}</p>${papers}</section></li>`, words, 0, 5],
       ] as const) {
-        const html = `<html><head><title>Documenti</title></head><body>${filler(8)}<h2>Domanda</h2><p>${neutral(11)}</p><p>${leadIn}</p>
-          <ul>${all(1, 2)}${group}${all(3, 34)}</ul>${filler(8)}</body></html>`;
+        const html = `<html><head><title>Documenti</title></head><body>${filler(8)}<h2>Domanda</h2><p>${neutral(intro)}</p><p>${leadIn}</p>
+          <ul>${all(1, before)}${group}${all(3, 44)}</ul>${filler(8)}</body></html>`;
         const { chunks } = await chunksOf(html);
         expect(chunks.filter((c) => c.content.startsWith("- documento comune numero")).length).toBeGreaterThanOrEqual(3);
         const found = await officialPassages([{ url, title: "Documenti" }], "documento comune richiesto a tutte le persone", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });

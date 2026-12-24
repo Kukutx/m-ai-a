@@ -270,11 +270,14 @@ export function leadIns(): (passage: Piece) => string | null {
     const before = previous && previous.heading === passage.heading && previous.section === passage.section ? previous : null;
     const lines = before ? before.content.trimEnd().split("\n").map((l) => l.trim()) : [];
     lead = before && LIST_ITEM.test(passage.content) ? leadInOf(lines, listed, lead?.goesOn ? lead : null) : null;
-    listed = before !== null && (listed || lines.some((l) => LIST_ITEM.test(l)));
+    listed = before !== null && (listed || lines.some(inItem));
     previous = passage;
     return lead?.text ?? null;
   };
 }
+
+/** Whether a line begins an item, also one whose dash stands alone (its text is in a block of its own, below it). */
+const inItem = (line: string) => line === "-" || LIST_ITEM.test(line);
 
 /** The lead-in for a list that goes on after `lines`, a passage that had `carried` itself (see leadIns). */
 function leadInOf(lines: string[], listed: boolean, carried: LeadIn): LeadIn {
@@ -284,7 +287,7 @@ function leadInOf(lines: string[], listed: boolean, carried: LeadIn): LeadIn {
   while (end >= 0 && (!lines[end] || LIST_ITEM.test(lines[end]!))) if (lines[end--]!.endsWith(":")) return null;
   let text = lines[end] ?? "";
   if (text.length > 1 && text.length <= LEAD_IN_CHARS && text.endsWith(":")) {
-    const inList = listed || lines.slice(0, end).some((l) => LIST_ITEM.test(l));
+    const inList = listed || lines.slice(0, end).some(inItem);
     if (inList && end < last) return null;
     for (let i = end - 1; i >= 0; i--) {
       const line = lines[i]!;
