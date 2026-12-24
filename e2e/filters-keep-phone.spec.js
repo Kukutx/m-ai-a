@@ -32,7 +32,7 @@ async function oneRequest() {
   const id = `conv_${randomUUID().replace(/-/g, "")}`;
   await withTestDatabase((sql) => sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, title, handoff_at, handoff_notified_at)
     SELECT ${id}, tenant_id, assistant_id, id, ${`anon:${id}`}, 'anonymous', 'A request that waits', now(), now() FROM widgets WHERE id = ${seed().widgetId}`);
-  return { remove: () => withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${id}`) };
+  return { id, remove: () => withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${id}`) };
 }
 
 const panelOf = (page) => shown(page).locator(".filter-panel, .ib-filters").first();
@@ -316,7 +316,41 @@ test("Back while the list of the words searched is still being read takes them b
       await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
       expect(await asked(), view).toBe("");
       await expect(search, view).toHaveValue("");
+      // The list drawn, and a space after the words.
+      await search.click();
+      await page.keyboard.type("nobody ");
+      await expect(shown(page)).toHaveAttribute("data-route", /[?&]q=nobody$/);
+      await expect(search, view).toHaveValue("nobody ");
+      await expect(search, view).toBeFocused();
+      await page.goBack();
+      await expect.poll(asked, view).toBe("");
+      await page.waitForTimeout(900);
+      expect(await asked(), view).toBe("");
+      await expect(search, view).toHaveValue("");
     }
+  } finally {
+    await waiting.remove();
+  }
+});
+
+test("words of a search given up for a reply not sent yet stay in the Inbox's search once the reply is sent", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  const waiting = await oneRequest();
+  try {
+    await signIn(page);
+    await page.goto(`/admin/#/inbox?tab=waiting&c=${waiting.id}`);
+    const reply = shown(page).locator(".ib-input");
+    const search = shown(page).getByRole("searchbox");
+    await reply.fill("One moment");
+    await search.click();
+    await page.keyboard.type("nobody");
+    await page.locator("dialog[open]").getByRole("button", { name: "Keep editing" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`c=${waiting.id}$`));
+    await reply.press("Control+Enter");
+    await expect(reply).toHaveValue("");
+    await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+    await expect(search).toHaveValue("nobody");
   } finally {
     await waiting.remove();
   }

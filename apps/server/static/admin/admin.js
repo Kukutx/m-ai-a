@@ -187,7 +187,7 @@ function keepUnsaved(oldPages, page) {
 // searched (data-again, data-asked), which the new page has while its address has them (not after Back). A draft put
 // back leaves its form unsaved, so leaving still asks and the next redraw keeps it too.
 const TYPED = "textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=tel]";
-const searched = (field) => field.value === (field.dataset.asked ?? field.dataset.again);
+const searched = (field) => field.value.trim() === (field.dataset.asked ?? field.dataset.again)?.trim();
 const isDraft = (field) => field.value && !field.readOnly && !field.disabled && !inSavedForm(field) && !searched(field);
 function keepDrafts(oldPages, page) {
   for (const old of oldPages) {
@@ -503,6 +503,8 @@ const askLeave = (back) => {
     .then((ok) => {
       if (ok) return ok;
       history.pushState(null, "", before?.address ?? back);
+      // The words of a search given up with it are still to be searched.
+      for (const field of document.querySelectorAll("[data-asked]")) delete field.dataset.asked;
       if (before) {
         shownView = before.view;
         void route();
