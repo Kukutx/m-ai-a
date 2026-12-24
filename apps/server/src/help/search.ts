@@ -501,9 +501,9 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   // One that goes on from the question before is read with it, its own words twice («e per un file?»), unless it says enough by itself.
   const likely = goesOn && !(alone[0] && alone[0].p >= SURE) ? both(ways(`${opts.before} ${question}`), terms.length ? alone : []) : alone;
   const top = likely[0];
-  // Who may do it is not how to do it; a chapter, unlike an entry of «How to», says who by itself, as does one for an Owner alone.
+  // Who may do it is not how to do it; a chapter, unlike most entries of «How to», says who by itself.
   const task = top && !top.whole && top.p >= LEAST && WHO_MAY.test(question) ? taskOf(top.part ?? "") : undefined;
-  const roles = task && !task.owner ? at(partOfTask("roles", language)) : null;
+  const roles = task && !task.saysWho ? at(partOfTask("roles", language)) : null;
   if (roles && !staff) {
     add(roles, 1);
     add(top!.section, top!.p);

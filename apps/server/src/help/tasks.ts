@@ -18,6 +18,8 @@ export interface Task {
   need: Permission | null;
   /** Of those who hold it, only an Owner does it, or its last step: the others are told so. */
   owner: boolean;
+  /** The entry says by itself who may do or see it. */
+  saysWho: boolean;
   /** The entry's anchor in each language. */
   anchor: Record<GuideLanguage, string>;
   /** The chapter that says more, as `<file>#<anchor>`. */
@@ -94,7 +96,7 @@ const ROWS: readonly (readonly [key: string, page: string, need: Permission | nu
 const OWNER_DOES: ReadonlySet<string> = new Set(["delete", "keep"]);
 
 export const TASKS: readonly Task[] = ROWS.map(([key, page, need, it, en, chapterIt, chapterEn]) => ({
-  key, page, need, owner: OWNER_DOES.has(key), anchor: { it, en }, chapter: { it: refs(chapterIt)[0]!, en: refs(chapterEn)[0]! },
+  key, page, need, owner: OWNER_DOES.has(key), saysWho: OWNER_DOES.has(key) || key === "quick", anchor: { it, en }, chapter: { it: refs(chapterIt)[0]!, en: refs(chapterEn)[0]! },
 }));
 
 const byId = new Map<string, Task>(TASKS.flatMap((t) => (["it", "en"] as const).map((l) => [`${l}/${HOW_TO[l]}#${t.anchor[l]}`, t] as const)));

@@ -3,6 +3,7 @@
  * that it points at the page open, goes on from the one before, asks what a thing is or who did something.
  */
 import type { GuideLanguage } from "./guide.js";
+import { plain } from "./plain.js";
 
 /**
  * Names the console changed (1.0.59), the one before and the one now: the only place that knows both. A question, an
@@ -54,8 +55,8 @@ export const WHO_MAY =
  */
 export const ANOTHER_THING: readonly (readonly [keys: string, words: RegExp, left: number])[] = [
   ["leaver", /fuori\s+orario|di\s+notte|(?:nel|in|il)\s+(?:weekend|fine\s+settimana)|in\s+cert[ie]\s+(?:orari|ore|giorni)|(?:out\s+of|outside|after)\s+(?:\p{L}+\s+)?hours|at\s+night|weekends?|下班|夜间|周末/iu, 0],
-  ["slow", /(?:^|[^\p{L}])(?:pc|computer|portatile|stampante|internet|rete|wi-?fi|laptop|printer|network)(?!\p{L})|电脑|打印机|网络/iu, 0],
-  ["cost", /(?:^|[^\p{L}])(?:tetto|limit[ei]|massimo|soglia|budget|limits?|cap)(?!\p{L})|上限|限额|预算/iu, 0.5],
+  ["slow", /^(?!.*(?:assistent|assistant|rispost|answer|repl|chat|bot|助手|回答|聊天)).*(?:(?:^|[^\p{L}])(?:pc|computer|portatile|stampante|internet|rete|wi-?fi|laptop|printer|network)(?!\p{L})|电脑|打印机|网络)/iu, 0],
+  ["cost", /(?:^|[^\p{L}])(?:tetto|limit[ei]|massimo|soglia|budget|limits?|cap)(?!\p{L})|上限|限额|预算/iu, 0.75],
   ["chat-logo look", /(?:^|[^\p{L}])videos?(?!\p{L})|视频/iu, 0],
   ["embed", /facebook|instagram|whatsapp|telegram|messenger/iu, 0],
   ["file", /(?:^|[^\p{L}])(?:scadenz[ae]|scad[eo]\p{L}*|scansi\p{L}*|scannerizz\p{L}*|expir\p{L}*|expiry|scan(?:s|ned)?)(?!\p{L})|过期|到期|扫描/iu, 0.5],
@@ -100,7 +101,7 @@ const ALL_LOST = new RegExp(`^(?:(?:${HELLO}|${ASIDE}) ?)*(?:${LOST})(?: ?(?:${A
 const ALL_HOW = new RegExp(`^(?:(?:${HELLO}|${ASIDE}) ?)*(?:${HOW_ALL})(?: ?(?:${ASIDE}|grazie|thanks|啊|呀|呢))*$`, "u");
 /** Nothing is asked yet: said by itself, or as the first thing (`first`). */
 export function nothingAsked(question: string, first: boolean): boolean {
-  const said = question.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const said = plain(question);
   return said.length < 80 && (!said || ALL_LOST.test(said) || (first && ALL_HOW.test(said)));
 }
 

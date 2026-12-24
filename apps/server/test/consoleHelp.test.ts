@@ -326,10 +326,20 @@ describe("the help assistant's answer", () => {
     expect((await say("non capisco", { history })).answer).toMatch(/^Premi la matita/);
   });
 
+  it("takes all the blanks between two words for one", async () => {
+    const view = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }).forTenant("ten_a").ownConnections();
+    const say = (question: string) => answerHelp(shipped, view, { question, lang: "it", page: null, pageId: "widgets", who: who() }, { timeoutMs: 5000 });
+    const plain = await say("come cambio i colori");
+    const t = process.cpuUsage();
+    for (const blank of [" ", "\n", "\t", "\u00a0", " ", "\n", "\t", " "]) expect(await say(`come cambio${blank.repeat(960)}i colori`)).toEqual(plain);
+    const used = process.cpuUsage(t);
+    expect((used.user + used.system) / 1000).toBeLessThan(1_000);
+  });
+
   it("tells how to do a thing from how it is now, for something another role does", async () => {
     const view = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }).forTenant("ten_a").ownConnections();
     const how = async (question: string, pageId: string, lang = "it") => (await answerHelp(shipped, view, { question, lang, page: null, pageId, who: who("agent") }, { timeoutMs: 5000 })).other?.how;
-    for (const [q, page, lang] of [["vorrei cambiare i colori della chat", "widgets"], ["cambiare i colori della chat", "widgets"], ["dove cambio il colore della chat", "widgets"], ["Impostare gli orari di apertura e i giorni di chiusura", "hours"], ["I want to change the chat's colors", "widgets", "en"], ["怎么修改聊天窗口的颜色？", "widgets", "zh"]] as const) expect(await how(q, page, lang), q).toBe(true);
+    for (const [q, page, lang] of [["vorrei cambiare i colori della chat", "widgets"], ["cambiare i colori della chat", "widgets"], ["dove cambio il colore della chat", "widgets"], ["Impostare gli orari di apertura e i giorni di chiusura", "hours"], ["I want to change the chat's colors", "widgets", "en"], ["怎么修改聊天窗口的颜色？", "widgets", "zh"], ["Get an e-mail when someone is waiting", "hours", "en"]] as const) expect(await how(q, page, lang), q).toBe(true);
     for (const [q, page, lang] of [["siamo aperti sabato?", "hours"], ["dove vedo i colori della chat", "widgets"], ["what days are we closed", "hours", "en"]] as const) expect(await how(q, page, lang), q).toBe(false);
   });
 
@@ -383,7 +393,7 @@ describe("the help assistant's answer", () => {
       expect(out.more[0]!.id).toBe(partOfTask("colors", "it"));
     }
     // The guide's names, the console's, one the person wrote, a word only stressed and what heads a line are no such thing.
-    for (const text of ["Apri **Widget** e premi **Modifica**.", "Premi **Esci**.", "Si può **sempre** cambiare.", "**Passaggi**\n1. Apri **Widget**.", "**Consiglio:** apri **Widget**.", "- **Consiglio**: apri **Widget**."]) expect((await say(text)).answer, text).toBe(text);
+    for (const text of ["Apri **Widget** e premi **Modifica**.", "Premi **Esci**.", "Si può **sempre** cambiare.", "**Buono a sapersi**\n1. Apri **Widget**.", "**Buono a sapersi:** apri **Widget**.", "- **Buono a sapersi**: apri **Widget**."]) expect((await say(text)).answer, text).toBe(text);
     expect((await say("Apri il widget **Sportello Verde**.", "come cambio il colore della chat Sportello verde")).answer).toBe("Apri il widget **Sportello Verde**.");
   });
 

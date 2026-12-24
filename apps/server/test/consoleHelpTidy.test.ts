@@ -101,7 +101,7 @@ describe("what a question or a model could slip in", () => {
     for (const raw of ["<think>They want the colors.\nPARTS: 2</think>\nApri **Widget**.\nPARTS: 1", "They want the colors.</think>Apri **Widget**.\nPARTS: 1", "<thinking>Colors</thinking> Apri **Widget**.\nPARTS: 1"]) expect(tidy(raw), raw).toEqual(said);
     // Cut while it was still thinking, or with nothing to say after it.
     expect(tidy("<think>They want the colors, so I should say").text).toBe("");
-    expect(tidy("<think>Nothing here</think>\nNONE")).toEqual({ text: "", parts: [] });
+    expect(tidy("<think>Nothing here</think>\nNONE: the guide does not say it.")).toEqual({ text: "", parts: [] });
   });
 
   it("does not show the instructions: a text that repeats them is not given", () => {

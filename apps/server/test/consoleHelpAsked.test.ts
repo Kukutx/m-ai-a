@@ -397,6 +397,7 @@ describe("words that make it another question", () => {
       for (const role of ["admin", "agent"] as const) expect(first(q, "conversations", role, lang), q).toBe(partOfTask("roles", guideLanguage(lang)));
     // The part that says it by itself, whoever uses the chat, somebody to turn to, another matter.
     expect(first("chi può cancellare un assistente?")).toBe(partOfTask("delete", "it"));
+    expect(first("chi vede le risposte rapide", "replies", "agent")).toBe(partOfTask("quick", "it"));
     for (const q of ["chi può usare la chat", "chi può aiutarmi", "chi può accedere al bonus affitti", "Come vedo una conversazione?"]) expect(first(q), q).not.toBe(partOfTask("roles", "it"));
   });
 
@@ -412,6 +413,10 @@ describe("words that make it another question", () => {
     // Without them it is.
     for (const [q, page, key] of [["bloccare l'accesso a un collega andato via", "team", "leaver"], ["quanto spendiamo", "overview", "cost"], ["mettere il nostro logo nella chat", "widgets", "chat-logo"], ["mettere la chat sul sito", "widgets", "embed"], ["caricare un documento", "knowledge", "file"]] as const)
       expect(first(q, page), q).toBe(partOfTask(key, "it"));
+    expect(ask(["le risposte sono lente anche da un altro computer", "overview", "admin", ""]).hits[0]!.section.id).toBe("it/problemi-e-soluzioni#risposte-lente");
+    // One of the ways of asking itself is never held for another thing.
+    for (const [q, lang, key] of [["togliere una persona dal team", "it", "leaver"], ["delete a person from the team", "en", "leaver"], ["深色模式的聊天", "zh", "style"]] as const)
+      expect(findParts(guide, q, lang === "it" ? "it" : "en", { page: "overview", who: { can: (p) => ROLE_PERMISSIONS.admin.includes(p) } }).hits[0]?.section.id, q).toBe(partOfTask(key, lang === "it" ? "it" : "en"));
   });
 });
 
