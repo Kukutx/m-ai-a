@@ -1,8 +1,8 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
 // the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
-import { allowed, askToSignInAgain, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
-import { cookieSession, probe, useSession } from "./lib/session.js";
+import { allowed, askToSignInAgain, findSession, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
+import { cookieSession, saidByServer, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
@@ -12,8 +12,8 @@ import { mountHelp } from "./lib/help.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
 import { mountSide } from "./lib/side.js";
-import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
-import { updateSlot, watchVersion } from "./lib/update.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, focusBack, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { mountUpdate, watchVersion } from "./lib/update.js";
 import { consoleVersion } from "./lib/version.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -72,7 +72,7 @@ async function route() {
   const show = () => {
     if (shown || seq !== routeSeq) return;
     shown = true;
-    // The pages before (not the line about a newer console above them, lib/update.js).
+    // The pages before.
     const old = [...main.children].filter((child) => child !== page && child.matches(".page"));
     page.classList.remove("pending");
     // Only from a page of the very same route (the same conversation, say), and after the new page
@@ -97,7 +97,7 @@ async function route() {
   try {
     await view.render(content);
   } catch (err) {
-    if (err.status === 401 && !changed) {
+    if (err.status === 401 && saidByServer(err) && !changed) {
       // The session ended during a refresh: keep the page on screen (and what was typed in it).
       clearTimeout(slow);
       page.remove();
@@ -238,13 +238,14 @@ function render(error) {
     return;
   }
   if (!me) {
-    signedIn().catch(async (err) => {
+    signedIn().catch((err) => {
       const handedOver = !!sessionStorage.getItem(KEY) && err.status === 401;
       sessionStorage.removeItem(KEY);
       useSession(null);
       // A copy of a tab whose sign-in moved into the browser's cookie (the new console was tried): it goes on there.
-      if (handedOver && (await probe().catch(() => null))) return render();
-      // The tab's session ended meanwhile (it expired or was revoked): sign in again, without an error.
+      if (handedOver) return void findSession(sessionEnded());
+      // The tab's session ended meanwhile (it expired or was revoked): sign in again, without an error. A busy server never
+      // leads here: signedIn waits for it.
       render(err?.status === 401 ? sessionEnded() : errorText(err));
     });
     return;
@@ -354,7 +355,7 @@ function render(error) {
         "div",
         { style: "min-width:0" },
         h("div", { class: "mobilebar" }, h("button", { class: "btn ghost", type: "button", "aria-label": tx("Menu"), "aria-expanded": "false", onclick: openNav }, icon("menu")), brand()),
-        h("main", { id: "main", tabindex: "-1" }, updateSlot()),
+        h("main", { id: "main", tabindex: "-1" }),
       ),
     ),
   );
@@ -371,6 +372,8 @@ function render(error) {
   mountHelp();
   // The side menu's edge to pull and the button that folds it (lib/side.js).
   mountSide();
+  // The offer of a newer console, in the menu's foot and in a phone's bar (lib/update.js).
+  mountUpdate();
   // The side menu moves with the page, when the window is shorter than it (lib/menu.js).
   mountMenu();
   // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
@@ -443,11 +446,16 @@ addEventListener("keydown", (e) => leads(e) && document.documentElement.toggleAt
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   closeNav(document.querySelector(".mobilebar .btn"));
-  document.querySelector("details.account[open]")?.removeAttribute("open");
+  const account = document.querySelector("details.account[open]");
+  // The focus that was on one of its entries is back on its button.
+  if (account?.contains(document.activeElement)) account.querySelector("summary").focus();
+  account?.removeAttribute("open");
 });
 document.addEventListener("click", (e) => {
   const open = document.querySelector("details.account[open]");
-  if (open && !open.contains(e.target)) open.removeAttribute("open");
+  if (!open || open.contains(e.target)) return;
+  open.removeAttribute("open");
+  focusBack(open, open.querySelector("summary"));
 });
 /**
  * What pages call to be drawn again (lib/nav.js). While the question about leaving is open the address is already that of
@@ -527,6 +535,6 @@ else if (location.hash.startsWith("#/set-password")) void setPasswordView();
 else {
   render();
   // Nothing signed in in this tab: the browser's console session, where the server offers it (CONSOLE_PREVIEW).
-  if (!sessionStorage.getItem(KEY)) probe().then((session) => session && render(), () => {});
+  if (!sessionStorage.getItem(KEY)) void findSession();
 }
 

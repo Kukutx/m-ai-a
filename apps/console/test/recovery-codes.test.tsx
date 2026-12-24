@@ -32,7 +32,7 @@ function Console() {
   return (
     <>
       {state.expired ? <p>Sign in again</p> : null}
-      {state.me.type === "operator" ? <SecondFactorSetup me={state.me} onDone={async () => undefined} /> : <h1>{state.me.name}</h1>}
+      {state.me.type === "operator" ? <SecondFactorSetup me={state.me} letIn={false} onLetIn={() => undefined} onDone={async () => undefined} /> : <h1>{state.me.name}</h1>}
     </>
   );
 }
@@ -97,6 +97,52 @@ describe("the recovery codes of an operator who sets the app up first", () => {
     await said("in");
     expect(screen.getByText("Sign in again")).toBeTruthy();
     expect(shown()).toEqual(CODES);
+    // And when they sign out there: no one saves them for the person who left the page.
+    b.cookie = null;
+    await said("out");
+    expect(screen.getByText("Sign in again")).toBeTruthy();
+    expect(shown()).toEqual(CODES);
+  });
+});
+
+describe("a password being typed at the sign-in", () => {
+  it("is not cut short by someone who signs in in another tab; with nothing typed the page goes on with them", async () => {
+    const b = browser((path) => (path === "/auth/methods" ? json({ password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false }) : null));
+    open();
+    const password = await screen.findByLabelText<HTMLInputElement>("Password");
+    // Filled in by the browser or a password manager: nobody typed it.
+    fireEvent.change(password, { target: { value: "filled in" } });
+    const type = (value: string) => {
+      fireEvent(password, new InputEvent("beforeinput", { bubbles: true, cancelable: true }));
+      fireEvent.change(password, { target: { value } });
+    };
+    type("a quiet book");
+    b.signIn("B");
+    await said("in");
+    expect([screen.getByLabelText("Password"), password.value]).toEqual([password, "a quiet book"]);
+    type("");
+    await said("in");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(ME.B.name);
+  });
+
+  it("an address alone does not keep the page from going on", async () => {
+    const b = browser((path) => (path === "/auth/methods" ? json({ password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false }) : null));
+    open();
+    const email = await screen.findByLabelText<HTMLInputElement>("E-mail");
+    fireEvent(email, new InputEvent("beforeinput", { bubbles: true, cancelable: true }));
+    fireEvent.change(email, { target: { value: "anna@a.example" } });
+    b.signIn("B");
+    await said("in");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(ME.B.name);
+  });
+
+  it("filled in by itself does not keep the page from going on", async () => {
+    const b = browser((path) => (path === "/auth/methods" ? json({ password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false }) : null));
+    open();
+    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "filled in" } });
+    b.signIn("B");
+    await said("in");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(ME.B.name);
   });
 });
 
@@ -134,6 +180,20 @@ describe("the recovery codes of a sign-in", () => {
     // The page hears of it a turn later.
     await settle();
     expect(shown()).toEqual(CODES);
+  });
+
+  it("stay when the server cannot be asked who this is: the page says why, and Continue goes on once it can", async () => {
+    const { b } = await atTheCodes();
+    b.offline = true;
+    await goOn();
+    expect(screen.getByRole("alert").textContent).not.toBe("");
+    expect(shown()).toEqual(CODES);
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Continue" });
+    expect([button.disabled, document.activeElement]).toEqual([false, button]);
+    b.offline = false;
+    fireEvent.click(button);
+    await settle();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(ME.A.name);
   });
 
   it("count as something not saved until they are said to be saved, and lead to the console then", async () => {

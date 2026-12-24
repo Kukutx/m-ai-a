@@ -11,7 +11,7 @@ when one of its owners approves a request, and only on an installation where `SU
 It needs the platform API (`PLATFORM_API=on`, or `PLATFORM_ADMIN_TOKEN` set; [operations.md](operations.md#tenants))
 and the new console (`CONSOLE_PREVIEW`, still a preview; [configuration.md](configuration.md)). With
 `CONSOLE_PREVIEW=platform` the new console is the provider's alone: a customer's person who signs in there is sent to
-the classic console, and the support sessions operators open are let in. Operators sign in on
+the classic console, whose sign-in page says where they are and that they sign in there, and the support sessions operators open are let in. Operators sign in on
 the console's usual sign-in page, or on the classic one at `/admin/`, and land on **Customers**, whatever address of the
 new console they opened: the classic console hands the sign-in over by itself. It keeps an operator only on a page of its own that the
 address names, or when the sign-in cannot move yet (single sign-on, a passkey as the only second factor); **Customers** in
@@ -100,7 +100,7 @@ credential: it opens nothing but beside the operator's own session in this brows
 tab closed before the answer has its session ended at once. Once in, the tab lets go of the operator's page
 (`window.opener`). The tab shows a banner across the top: whose console it is, who acts, until when, and **Leave**,
 which ends the support session and closes the tab. A support session unused for `SUPPORT_IDLE_MINUTES` (30) ends, and so
-do all of them when the operator signs out or signs in again; the tab then says so, naming a new sign-in when that is why, and offers to close. Operators need an authenticator app: every entry and every change of
+do all of them when the operator signs out or someone else signs in in that browser; the tab then drops the customer's pages, their name in its title included, says so, naming a new sign-in or the end of the operator's own when that is why, and offers to close. When the same operator signs in again there, their customers' tabs go on (1.0.59). When the operator's sign-in expires, or is ended from another device, a customer's tab is covered, says until when (`CONSOLE_IDLE_MINUTES`, an hour when that is `0`), and then drops the customer's pages too. Operators need an authenticator app: every entry and every change of
 management is confirmed with its code, which a passkey alone cannot give.
 
 The customer stays in charge: its support rule `off` refuses every entry (`403 support_off`) and ends open sessions;

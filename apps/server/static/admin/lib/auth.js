@@ -1,11 +1,12 @@
 // Who is signed in, what they may open, and the sign-in page (password, single sign-on or admin key).
 import { alertsSignedOut, resumeAlerts } from "./alerts.js";
 import { cachedBrand, currentBrand, pageTitle } from "./brand.js";
+import { nextAsk } from "./busy.js";
 import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
-import { WAY_KEY, fromCard, passwordForm, signInCard, signInErrorText, stepHead } from "./signin.js";
-import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, reloadFor, sessionHeaders, signInMethods, useSession } from "./session.js";
+import { WAY_KEY, endSession, fromCard, passwordForm, refusedSignIn, sentence, signInCard, signInErrorText, stepHead, waitForServer, waitToLeave } from "./signin.js";
+import { NEVER, askSession, browserSession, changeIdentity, cookieSession, endBrowserSession, fetchOnce, firstSession, forgetKept, handOver, identitySignal, keepLeaving, leavingNow, onIdentityChange, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, onSignInElsewhere, preferNew, prefersNew, previewOn, ranOn, reloadFor, sameOwner, sessionHeaders, signInMethods, tellNewConsole, useSession, watchLooks } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, uncopiedSecret, writing } from "./ui.js";
 
 export let me = null;
@@ -31,12 +32,161 @@ const MOVE_MS = 15_000;
 const LOAD_MS = 5_000;
 const notMoved = () => new Promise((r) => setTimeout(r, MOVE_MS, false));
 
+/** The page says that it waits by now. */
+const SAID_MS = 3000;
+/**
+ * For a page that asks by itself who is signed in. `over()`: nobody waits for the answer any more: signed out, signed in as
+ * someone else, or something else opened in the place of what was shown (a set-password link). `say()`: from SAID_MS on,
+ * or at once with `now`, `show` puts in its place the page of somebody who waits, and returns it; never over a password
+ * being typed or a sign-in being sent. Null: nothing is said. `said()`: whether it is.
+ */
+function asksByItself(show) {
+  const asker = identitySignal();
+  const app = document.getElementById("app");
+  let shown = app?.firstElementChild;
+  let card = null;
+  let late = false;
+  const over = () => asker.aborted || app?.firstElementChild !== shown;
+  const say = (now = false) => {
+    if (show && (late || now) && !card && !over() && !signingIn()) shown = card = show();
+  };
+  const slow = setTimeout(() => ((late = true), say()), SAID_MS);
+  return { over, say, said: () => !!card, end: () => clearTimeout(slow) };
+}
+
+/**
+ * Whose this tab's sign-in is. A server that is busy, starts again or is out of reach says nothing against it: it is asked
+ * until it answers, and the page says so meanwhile, with a way back to the sign-in. Only a refusal ends it (401, 403).
+ */
+async function whoIsHere() {
+  const asks = asksByItself(() => waitForServer(leaveWaiting, true));
+  try {
+    for (let i = 0; ; i++) {
+      let failed = null;
+      const who = await api("GET", "/me", undefined, { once: true }).catch((err) => void (failed = err));
+      if (asks.over()) return NEVER;
+      // A password begun on the sign-in page meanwhile is not cut short: the tab goes on once it is looked at again.
+      if (!getKey() && signingIn()) return useSession(null), NEVER;
+      if (who) return who;
+      // A fault of the page itself is nothing to wait for.
+      if (failed && (refusedSignIn(failed) || !(failed instanceof ApiError))) throw failed;
+      asks.say();
+      await nextAsk(i, failed?.retryAfter);
+      if (asks.over()) return NEVER;
+    }
+  } finally {
+    asks.end();
+  }
+}
+
+/**
+ * Back to sign-in from a page that waits: a sign-out, also while the server does not answer. A tab that does not know which
+ * session it ran on ends none, since it may be somebody else's.
+ */
+function leaveWaiting() {
+  const key = getKey();
+  const session = key ? null : (cookieSession()?.id ?? ranOn());
+  if (session) return void leaveBrowser(session);
+  void alertsSignedOut();
+  endSession(key);
+  toSignInPage(key ? undefined : maybeSignedIn());
+}
+
+/** The new console: whoever this browser is signed in as is there, with a sign-out. */
+const NEW_CONSOLE = "/console/";
+/**
+ * What the sign-in page says to whoever asked to be out, when the browser has, or may have, a session all the same. Where
+ * the new console is served (`data-new-console`, consolePage.ts) it names that page: with CONSOLE_PREVIEW=platform this one
+ * does not look for the browser's session, and would show the sign-in page to somebody still signed in.
+ */
+const maybeSignedIn = () => ({
+  text:
+    "newConsole" in document.documentElement.dataset
+      ? sentence(tx("This browser may still be signed in. Before you leave this computer, open {0} and, if the console opens there, sign out."), h("a", { href: NEW_CONSOLE, text: NEW_CONSOLE }))
+      : tx("This browser may still be signed in. Before you leave this computer, open the console again and, if it opens, sign out."),
+  warn: true,
+});
+
+/**
+ * Out of the browser's session of this id, asked of a page that waits: it is ended as soon as the server answers, and the
+ * page says until then that this browser may still be signed in. No look at the tab opens the console on it meanwhile, nor
+ * does the page loaded again, which goes on here. Whoever signs in in another tab meanwhile took its place: that session
+ * is left alone.
+ */
+async function leaveBrowser(session) {
+  changeIdentity();
+  me = null;
+  useSession(null);
+  keepLeaving(session);
+  const card = waitToLeave();
+  void alertsSignedOut();
+  let settle;
+  const elsewhere = new Promise((r) => (settle = r));
+  const stop = onSignInElsewhere(() => (keepLeaving(null), settle()));
+  let over = false;
+  for (let i = 0; leavingNow() === session; i++) {
+    let after = null;
+    const said = await endBrowserSession(session, true).catch((err) => void (after = err.retryAfter));
+    // Somebody signed in while it was asked.
+    if (leavingNow() !== session) break;
+    if (!said) {
+      await Promise.race([nextAsk(i, after), elsewhere]);
+      continue;
+    }
+    over = !!said.over;
+    if (over) tellNewConsole("out");
+    keepLeaving(null);
+  }
+  stop();
+  // Else something else was opened here meanwhile (a set-password link, say).
+  if (card.isConnected) toSignInPage(over ? undefined : maybeSignedIn());
+}
+
+/**
+ * A page loaded in a tab without a sign-in of its own goes on with the browser's console session, where there is one. A
+ * server that does not say is asked until it does: a tab that ran on that session says so meanwhile, with a way to the
+ * sign-in page; any other shows the sign-in page, and leaves it once there is an answer, unless something is typed there.
+ * `error`: this tab's own sign-in ended, and may have moved into that session: what the sign-in page says of it.
+ */
+export async function findSession(error = null) {
+  // Whoever ran this tab on it had asked to be out before the page was loaded.
+  if (leavingNow() !== null) return leaveBrowser(leavingNow());
+  const signInAgainPage = () => {
+    render(error);
+    return document.getElementById("app").firstElementChild;
+  };
+  const asks = asksByItself(error ? signInAgainPage : ranOn() !== null ? () => waitForServer(leaveWaiting, false) : null);
+  try {
+    for (let i = 0; ; i++) {
+      let after = null;
+      const session = await (i ? askSession(fetchOnce) : firstSession()).catch((err) => void (after = err.retryAfter));
+      if (asks.over()) return;
+      if (session !== undefined) {
+        // Not over what is being typed or sent on the sign-in page: the tab goes on once it is looked at again.
+        if (signingIn()) return void (session && watchLooks());
+        useSession(session);
+        if (session) render();
+        // The sign-in page is there already for a tab that never ran on it, or whose own sign-in ended a while ago.
+        else if (error ? !asks.said() : asks.said()) render(error ?? undefined);
+        return;
+      }
+      watchLooks();
+      asks.say(true);
+      await nextAsk(i, after);
+      if (asks.over()) return;
+    }
+  } finally {
+    asks.end();
+  }
+}
+
 /** `address`: what the person had opened when they signed in (the sign-in clears it before it ends); `who`: /me, once asked. */
 export async function signedIn(address = location.hash, who = null) {
   // Whoever was here before: their requests on the way are cancelled and what was kept for them forgotten, first.
   changeIdentity();
+  const asker = identitySignal();
   me = null;
-  me = who ?? (await api("GET", "/me"));
+  me = who ?? (await whoIsHere());
   // The provider's staff work in the provider's console: without a page of this one in the address, the sign-in moves
   // there. So it does for a browser that chose the new console: what the address asked is done (a sign-in). A sign-in that
   // cannot move (single sign-on, a passkey as the only second factor) goes on here.
@@ -52,7 +202,7 @@ export async function signedIn(address = location.hash, who = null) {
     let late = false;
     const move = async () => {
       // Answered only once this console has opened instead: the sign-in stays here.
-      if (!toProvider && (!(await newConsoleOffered()) || late)) return false;
+      if (!toProvider && (!(await newConsoleOffered()) || late || asker.aborted)) return false;
       const { ok } = await handOver(key);
       // Also once this console has opened instead: the tab goes on in the browser's cookie, since its own credential is over.
       if (ok && getKey() === key) sessionStorage.removeItem(KEY);
@@ -66,6 +216,8 @@ export async function signedIn(address = location.hash, who = null) {
     }
     late = true;
   }
+  // Signed out, or someone else signed in, while it tried to move: the page is theirs.
+  if (asker.aborted) return NEVER;
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));
   // They asked for this page and not for the customers ("My account" of the provider's console opens it so): it opens.
@@ -122,7 +274,7 @@ function keyForm({ submitLabel, onKey, submitClass = "btn" }) {
           };
           await fromCard(msg, send, (err) => {
             sessionStorage.removeItem(KEY);
-            fail(err.status === 401 ? notice(WRONG_KEY(), true) : errorNotice(err));
+            fail(err.status === 401 && refusedSignIn(err) ? notice(WRONG_KEY(), true) : errorNotice(err));
           });
         }),
     },
@@ -136,6 +288,9 @@ function keyForm({ submitLabel, onKey, submitClass = "btn" }) {
 /** "Other ways to sign in": a fold that starts closed, with a key in front and an arrow that turns when open. */
 const otherWays = (...content) =>
   h("details", { class: "fold other-ways" }, h("summary", {}, h("span", { class: "other-ways-key" }, icon("key")), h("span", { text: tx("Other ways to sign in") }), icon("down")), ...content);
+
+/** Where the provider's console sends whoever it is not for (CLASSIC_SIGN_IN in the new console's session/api.ts). */
+const SENT_HERE = "#/sign-in-here";
 
 /** The first empty field of a form on screen (the e-mail, or the password once the e-mail is there). */
 const firstEmpty = (el) => [...el.querySelectorAll("input")].find((i) => !i.value && !i.readOnly && (i.checkVisibility?.() ?? i.offsetParent !== null)) ?? el.querySelector("input");
@@ -160,7 +315,15 @@ export function loginView(error) {
   // After Sign out, "Signed in." must not stay in the status line of the sign-in page.
   quietAnnouncements();
   // A session that ended is not a mistake of the person's: a warning, not an error (read out at once, as an error is).
-  const msg = h("div", {}, error?.warn ? h("div", { class: "notice warn", role: "alert", text: error.text }) : error ? notice(error, true) : null);
+  const msg = h("div", {}, error?.warn ? h("div", { class: "notice warn", role: "alert" }, ...[error.text].flat()) : error ? notice(error, true) : null);
+  // Sent here from the provider's console: where one is now. Nothing about what was typed there.
+  const here = !error && location.hash === SENT_HERE ? h("div", { class: "notice", id: "login-here", text: tx("Sign in here: this is your organization's console.") }) : null;
+  // Read out with the first field, which takes the focus.
+  const start = (field) => {
+    if (!field) return;
+    if (here) field.setAttribute("aria-describedby", [here.id, field.getAttribute("aria-describedby")].filter(Boolean).join(" "));
+    field.focus();
+  };
   // Under the heading, with the e-mail and password form: what to enter.
   const lead = h("p", { class: "login-sub", hidden: true, text: tx("Enter the details of your account.") });
   const methods = h("div");
@@ -181,13 +344,14 @@ export function loginView(error) {
         if (hint) hint.hidden = !!o.keyFirst;
         methods.replaceChildren(...(o.keyFirst ? [notice(tx("No account has a password yet: sign in with the admin key. The installation guide says where to find it."))] : []), form);
         if (parts.length) others.replaceChildren(otherWays(...ways));
-        input.focus();
+        start(input);
         return;
       }
       methods.replaceChildren(...ways);
-      lead.hidden = !o.password?.enabled;
+      // The line that says where one is asks to sign in already.
+      lead.hidden = !o.password?.enabled || !!here;
       others.replaceChildren(otherWays(form));
-      firstEmpty(methods)?.focus();
+      start(firstEmpty(methods));
     };
     signInMethods().then(show, () => {
       // The page cannot tell which ways this server offers: say so, and keep the key where it usually is.
@@ -199,10 +363,16 @@ export function loginView(error) {
   };
   load();
   const old = tooOld() ? h("div", { class: "notice warn", text: tx("This browser is too old for the console: some pages will not work. Update it to Chrome or Edge 117, Firefox 128, Safari 17 or later.") }) : null;
-  return (signInPage = signInCard(null, lead, old, msg, methods, others));
+  typedSignIn = new Set();
+  signInPage = signInCard(null, lead, old, here, msg, methods, others);
+  // An address alone does not keep the page: whoever signs in in another tab may go on here.
+  signInPage.addEventListener("input", (e) => e.isTrusted && e.target.type !== "email" && typedSignIn.add(e.target));
+  return signInPage;
 }
 /** The sign-in page shown last: on screen (isConnected) until a step after it, a set-password link or the console takes its place. */
 let signInPage = null;
+/** The fields the person typed in there. */
+let typedSignIn = new Set();
 
 /** Single sign-on: one button, and the organization id when several organizations use it. */
 function ssoForm(o, { primary }) {
@@ -252,18 +422,32 @@ function toSignInPage(error) {
   render(error);
 }
 
-/** The browser's session this tab was signed out of on purpose. */
-let signedOutOf = null;
 export async function signOut() {
   if (!(await mayLeave())) return;
-  signedOutOf = cookieSession()?.id ?? null;
   // This browser keeps no push subscription of theirs (the server forgets its computer with the sign-in).
   await alertsSignedOut();
   const key = getKey();
   // The page's requests still on their way are cancelled before the session ends (they would come back refused).
   changeIdentity();
+  const asker = identitySignal();
   // On the browser's console session: the server ends it and clears the cookie.
-  if (!key && cookieSession()) await api("POST", "/logout").catch(() => {});
+  if (!key && cookieSession()) {
+    const said = await endBrowserSession(cookieSession().id)
+      // Signed in again in another tab: the same person asks to be out of that session as well.
+      .then((first) => (first.now && sameOwner(first.now) ? endBrowserSession(first.now.id) : first))
+      .catch(() => null);
+    // Asked again meanwhile: that one says how it went.
+    if (asker.aborted) return;
+    // This browser is still signed in, and the page says so.
+    if (!said) {
+      render();
+      void resumeAlerts();
+      return showError(tx("The sign-out did not reach the server. Check the connection and try again before you leave this device."));
+    }
+    // Somebody else's by now: theirs goes on.
+    if (said.now) return toSignInPage(maybeSignedIn());
+    tellNewConsole("out");
+  }
   else if (key?.startsWith("ga_cs_") || key?.startsWith("ea_cs_")) await api("POST", "/logout").catch(() => {}); // alias until 1.0.48
   toSignInPage();
 }
@@ -459,22 +643,27 @@ onSessionEnd(ended);
 onSessionGone(() => ended(null));
 /** The question who the browser's session is, while it is on its way: asked once, however often the tab is looked at. */
 let looking = null;
+onIdentityChange(() => (looking = null));
 /**
  * A tab without its sign-in looks for the browser's session: when it is looked at again, since someone may have signed in
  * again in another tab meanwhile, and once its own sign-in ended. The same person goes on where they were, with what was
  * open and typed (drawn afresh when their role or sites changed), but not while they sign in in "Sign in again". For
  * anyone else the page is loaded again, and whoever stays on it keeps being asked to sign in: this tab never runs on a
- * session that is not theirs. A tab with a sign-in of its own (an admin key, say) looks for nothing. One signed out on
- * purpose stays so until another session than that one is there.
+ * session that is not theirs. A tab with a sign-in of its own (an admin key, say) looks for nothing. The sign-in
+ * page goes on with whoever signed in in another tab, but not while something is typed or sent there.
  */
 async function backAgain() {
   const before = me;
-  if (signedInHere() || signingInAgain() || !(before || signInPage?.isConnected)) return;
-  const session = await (looking ??= browserSession().finally(() => (looking = null)));
+  const asker = identitySignal();
+  // Nor on a session this tab is leaving.
+  if (leavingNow() !== null || signedInHere() || signingIn() || !(before || signInPage?.isConnected)) return;
+  const asked = (looking ??= browserSession());
+  const session = await asked;
+  if (looking === asked) looking = null;
   // Signed in here meanwhile (another look may have been faster) or about to, or signed out.
-  if (!session || me !== before || signedInHere() || signingInAgain()) return;
+  if (!session || asker.aborted || me !== before || signedInHere() || signingIn()) return;
   if (!before) {
-    if (session.id === signedOutOf || !signInPage?.isConnected) return;
+    if (!signInPage?.isConnected) return;
     useSession(session);
     return render();
   }
@@ -496,11 +685,12 @@ async function backAgain() {
   }
 }
 /**
- * Whether the person is signing in in "Sign in again": they typed something there, or what they sent is being answered.
- * A password filled in by the browser or a password manager is there before they did anything: it does not count.
+ * Whether the person is signing in, in "Sign in again" or on the sign-in page: they typed something there, or what they
+ * sent is being answered. A password filled in by the browser or a password manager is there before they did anything: it
+ * does not count.
  */
-const signingInAgain = () =>
-  !!againDialog && (!!againDialog.querySelector('[aria-busy="true"]') || [...typedAgain].some((el) => el.isConnected && !!el.value && !el.matches(":autofill")));
+const signingIn = () => typingIn(againDialog, typedAgain) || (!!signInPage?.isConnected && typingIn(signInPage, typedSignIn));
+const typingIn = (el, typed) => !!el && (!!el.querySelector('[aria-busy="true"]') || [...typed].some((i) => i.isConnected && !!i.value && !i.matches(":autofill")));
 /**
  * Closes "Sign in again" though nobody signed in there. The person may be about to type their password (the click into
  * its field is what the tab was looked at again for): the focus goes to the title of what is open, not back into a text,
@@ -623,7 +813,7 @@ function signInAgain(person = false) {
   const dlg = (againDialog = modal(tx("Sign in again"), body));
   dlg.classList.add("narrow", "sign-in-again");
   typedAgain = new Set();
-  dlg.addEventListener("input", (e) => e.isTrusted && typedAgain.add(e.target));
+  dlg.addEventListener("input", (e) => e.isTrusted && e.target.type !== "email" && typedAgain.add(e.target));
   dlg.addEventListener("close", () => {
     asking = false;
     setAside = !signedInHere();

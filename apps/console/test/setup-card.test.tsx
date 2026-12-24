@@ -10,10 +10,11 @@ import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 
 const api = vi.hoisted(() => vi.fn());
-const may = vi.hoisted(() => ({ not: [] as string[] }));
+const may = vi.hoisted(() => ({ not: [] as string[], as: "user" }));
 vi.mock("../src/session/api", async (orig) => ({ ...(await orig<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
-  useSession: () => ({ can: (perm: string) => !may.not.includes(perm), state: { status: "signed-in", me: { type: "user" } } }),
+  useSession: () => ({ can: (perm: string) => !may.not.includes(perm), state: { status: "signed-in", me: { type: may.as } } }),
+  useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
 const { Examples, SetupCard, useSetup } = await import("../src/pages/overview/SetupCard");
@@ -57,6 +58,7 @@ const changed = () => new ApiError(409, "conflict", "changed", { reason: "change
 beforeEach(() => {
   api.mockReset();
   may.not = [];
+  may.as = "user";
 });
 afterEach(() => {
   cleanup();
@@ -65,8 +67,8 @@ afterEach(() => {
 
 /** As the Overview draws it (OverviewPage.tsx). */
 function Card() {
-  const { data } = useSetup();
-  return data ? <SetupCard state={data} /> : null;
+  const { state: read } = useSetup(true);
+  return read ? <SetupCard state={read} /> : null;
 }
 function show() {
   const root = createRootRoute({ component: () => <><Card /><Outlet /></> });
@@ -153,6 +155,15 @@ describe("getting started", () => {
     expect(await screen.findByRole("heading", { name: "Examples" })).toBeTruthy();
     expect(document.querySelector("[data-step]")).toBeNull();
     expect(screen.queryByRole("link", { name: /^Quick setup/ })).toBeNull();
+  });
+
+  it("is the organization's own people's: the provider's support access does not ask for it", async () => {
+    may.as = "support";
+    serve(state([], { examples: examples() }));
+    show();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading")).toBeNull();
   });
 
   it("reads the setup again when its tab is looked at again: Quick setup is done in another one", async () => {

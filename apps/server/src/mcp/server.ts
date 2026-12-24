@@ -21,6 +21,8 @@ import { metrics } from "../lib/metrics.js";
 import { originOnly } from "../lib/addresses.js";
 import { retrieve } from "../knowledge/retrieve.js";
 import { answerOnce } from "../runs/answer.js";
+import { ceilingReached } from "../runs/ask.js";
+import { answerLanguage, messages } from "../i18n/messages.js";
 import {
   decodeHeaderValue,
   ERR,
@@ -139,6 +141,11 @@ const TOOLS: ServerTool[] = [
         properties: {
           answer: { type: "string" },
           citations: { type: "array", items: { type: "object", properties: { index: { type: "integer" }, title: { type: "string" }, url: { type: ["string", "null"] } } } },
+          mode: {
+            type: "string",
+            enum: ["quotes_budget", "quotes_fallback"],
+            description: "The answer only quotes the sources: the organization's tokens for today are used up, or no language model could answer. Absent: a normal answer.",
+          },
         },
         required: ["answer", "citations"],
       },
@@ -152,8 +159,10 @@ const TOOLS: ServerTool[] = [
       const question = String(args.question);
       // Answers cost model tokens: cap them per key per day on top of the per-minute call limit.
       await s.limiter.hit(`mcp:ask:${key.id}`, ASK_PER_DAY, 86_400);
+      // Past the organization's daily token ceiling, quotes of its sources, as in the chat (runs/ask.ts).
+      const extractiveOnly = await ceilingReached(s, key.tenant_id);
       // Same guardrails, retrieval and knowledge search as the widget; no side-effecting tools.
-      const r = await answerOnce({ sql: s.sql, models: s.models, log: s.log, ...(s.officialReader ? { officialReader: s.officialReader } : {}) }, { tenantId: key.tenant_id, assistant: a, question, access: key.access, signal });
+      const r = await answerOnce({ sql: s.sql, models: s.models, log: s.log, ...(s.officialReader ? { officialReader: s.officialReader } : {}) }, { tenantId: key.tenant_id, assistant: a, question, access: key.access, signal, extractiveOnly });
       if (r.deploymentId) {
         metrics.tokens.inc({ direction: "input", deployment: r.deploymentId }, r.usage.inputTokens);
         metrics.tokens.inc({ direction: "output", deployment: r.deploymentId }, r.usage.outputTokens);
@@ -161,7 +170,10 @@ const TOOLS: ServerTool[] = [
       const answer = r.answer;
       const citations = r.citations.map((c) => ({ index: c.index, title: c.title, url: c.url }));
       const refs = citations.length ? `\n\nSources:\n${citations.map((c) => `[${c.index}] ${c.title}${c.url ? ` ${c.url}` : ""}`).join("\n")}` : "";
-      return { text: answer.trim() + refs, structured: { answer: answer.trim(), citations } };
+      // Said as in the chat: the message's `mode`, and the notice of its start screen.
+      const mode = !r.quotes ? null : extractiveOnly ? "quotes_budget" : "quotes_fallback";
+      const notice = mode ? `${messages(answerLanguage(question)).quotesModeNotice}\n\n` : "";
+      return { text: notice + answer.trim() + refs, structured: { answer: answer.trim(), citations, ...(mode ? { mode } : {}) } };
     },
   },
   {

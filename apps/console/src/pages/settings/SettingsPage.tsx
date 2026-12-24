@@ -7,18 +7,18 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ApiKey, SetupExamples, TenantSettings, VendorSettingsView } from "@m-ai-a/protocol";
-import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
+import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Badge } from "@m-ai-a/ui/components/badge";
-import { Button } from "@m-ai-a/ui/components/button";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { dateWithTime } from "@m-ai-a/ui/lib/moment";
-import { AlertCircle, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { formats } from "../../format";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { brandName } from "../../brand";
 import { DataTable, type Column } from "../../shell/DataTable";
+import { LoadError } from "../../shell/ErrorNotice";
 import { FactList } from "../../shell/FactList";
 import { PageHeading } from "../../shell/PageHeading";
 import { Section } from "../../shell/Section";
@@ -35,7 +35,7 @@ export function SettingsPage() {
   const vendor = useQuery({ queryKey: key("settings", "vendor"), queryFn: ({ signal }) => api<VendorSettingsView>("/v1/admin/settings/vendor", { signal }) });
   const keys = useQuery({ queryKey: key("keys"), queryFn: ({ signal }) => api<ApiKey[]>("/v1/admin/keys", { signal }) });
   const queries = [settings, vendor, keys];
-  const setup = useSetup();
+  const setup = useSetup(!queries.some((q) => q.isPending));
 
   return (
     <>
@@ -44,30 +44,21 @@ export function SettingsPage() {
         description={t("What is set for your organization. To change it, or to erase a visitor's data, use the classic console for now.")}
         actions={<ClassicConsoleLink pageId="settings" />}
       />
-      {queries.some((q) => q.isPending) || (setup.isLoading && setup.failureCount === 0) ? (
+      {queries.some((q) => q.isPending) || setup.waiting ? (
         <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-40 w-full" />
           ))}
         </div>
       ) : settings.isError || vendor.isError || keys.isError ? (
-        <Alert variant="destructive">
-          <AlertCircle />
-          <AlertTitle>{t("The settings could not be loaded")}</AlertTitle>
-          <AlertDescription>
-            <p>{t("Check the connection and try again.")}</p>
-            <Button variant="outline" size="sm" className="mt-2" onClick={() => queries.forEach((q) => q.isError && void q.refetch())}>
-              {t("Try again")}
-            </Button>
-          </AlertDescription>
-        </Alert>
+        <LoadError title={t("The settings could not be loaded")} error={queries.find((q) => q.isError)!.error} retry={() => queries.forEach((q) => q.isError && void q.refetch())} />
       ) : (
         <div className="flex flex-col gap-8">
           <DataAndUsage settings={settings.data!} />
           <ConsoleLook brand={settings.data!.brand} />
           <Vendor view={vendor.data!} />
           <Keys keys={keys.data!} />
-          <ExamplesSection examples={setup.data?.examples ?? null} />
+          <ExamplesSection examples={setup.state?.examples ?? null} />
         </div>
       )}
     </>

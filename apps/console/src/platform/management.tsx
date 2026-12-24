@@ -22,6 +22,7 @@ import { Eye, LogIn, Pencil, ShieldCheck } from "lucide-react";
 import { api, ApiError } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { ErrorNotice } from "../shell/ErrorNotice";
+import { useUnsavedGuard } from "../shell/unsaved";
 import { CodeInput, showProblem, useCodeCall } from "./codeStep";
 import type { Customer } from "./health";
 import { usePlatformCan } from "./platformSession";
@@ -130,8 +131,8 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
   });
   const ready = value !== customer.management && save.complete;
   return (
-    <Dialog open onOpenChange={(o) => o || onClose()}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open onOpenChange={(o) => o || save.isPending || onClose()}>
+      <DialogContent size="reader" className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("Management of {0}", customer.name)}</DialogTitle>
           <DialogDescription>{t("Set it as agreed with the customer. The change is written in its audit log and in the platform log.")}</DialogDescription>
@@ -155,7 +156,7 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
             {(["managed", "status_only"] as const).map((v) => (
               <div key={v} className="touch-option flex items-start gap-3 rounded-lg border p-3 has-data-[state=checked]:border-primary">
                 <RadioGroupItem id={`management-${v}`} value={v} className="mt-0.5" aria-describedby={`management-${v}-hint`} />
-                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere hyphens-auto">
+                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
                   <Label variant="strong" htmlFor={`management-${v}`}>
                     {t(MANAGEMENT[v])}
                   </Label>
@@ -177,7 +178,7 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
           ) : null}
         </form>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" disabled={save.isPending} onClick={onClose}>
             {t("Cancel")}
           </Button>
           <Button type="submit" form="management-form" disabled={!ready || save.isPending}>
@@ -255,7 +256,10 @@ export function handOver(tab: Pick<Window, "postMessage">, host: HandOverHost = 
 export function EnterDialog({ customer, onClose }: { customer: Customer; onClose: () => void }) {
   const { t } = useI18n();
   const [scope, setScope] = React.useState<"write" | "configuration">("write");
-  const [reason, setReason] = React.useState(() => t("Management on behalf of the customer"));
+  const [given] = React.useState(() => t("Management on behalf of the customer"));
+  const [reason, setReason] = React.useState(given);
+  // A reason of their own asks before it is dropped; the one given does not.
+  const guard = useUnsavedGuard(reason.trim() !== "" && reason.trim() !== given);
   const [blocked, setBlocked] = React.useState(false);
   const tab = React.useRef<Window | null>(null);
   const waiting = React.useRef<HandOver | null>(null);
@@ -289,8 +293,8 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
   });
   const ready = enter.complete && reason.trim().length >= 10;
   return (
-    <Dialog open onOpenChange={(o) => o || onClose()}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open onOpenChange={(o) => o || enter.isPending || guard.leave(onClose)}>
+      <DialogContent size="reader" className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("Enter the console of {0}", customer.name)}</DialogTitle>
           <DialogDescription>
@@ -327,7 +331,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
             ).map(([v, label, hint]) => (
               <div key={v} className="touch-option flex items-start gap-3 rounded-lg border p-3 has-data-[state=checked]:border-primary">
                 <RadioGroupItem id={`enter-${v}`} value={v} className="mt-0.5" aria-describedby={`enter-${v}-hint`} />
-                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere hyphens-auto">
+                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
                   <Label variant="strong" htmlFor={`enter-${v}`}>
                     {t(label)}
                   </Label>
@@ -362,7 +366,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
           ) : null}
         </form>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" disabled={enter.isPending} onClick={() => guard.leave(onClose)}>
             {t("Cancel")}
           </Button>
           <Button type="submit" form="enter-form" disabled={!ready || enter.isPending}>
@@ -371,6 +375,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
           </Button>
         </DialogFooter>
       </DialogContent>
+      {guard.prompt}
     </Dialog>
   );
 }

@@ -53,7 +53,7 @@ test("after an assistant's save, the readiness dialog says which widget is not r
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     await checked;
     const shown = page.getByRole("dialog", { name: `Readiness check: ${name} widget` });
-    await expect(shown.locator("p.muted").first()).toHaveText(`Saved. The widget “${name} widget”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.`);
+    await expect(shown.locator("p.muted").first()).toHaveText("This widget uses the assistant and is not ready for visitors yet: complete these items. The list stays in Widgets → Embed.");
   } finally {
     await page.request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
     await page.request.delete(`/v1/admin/assistants/${assistant.id}`, { headers: auth() });

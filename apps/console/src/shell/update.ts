@@ -1,7 +1,7 @@
 /**
  * A newer console on the server. A tab keeps the console's code it was opened with; its page names that version (the
  * server writes it on <html>). After an upgrade the tab notices (the public readiness check names the server's version)
- * and offers a reload in a calm line (UpdateLine). It never reloads by itself: what is typed in it would be lost. The
+ * and offers a reload, in the frame (UpdateNotice) and on the sign-in (UpdateLine). It never reloads by itself: what is typed in it would be lost. The
  * classic console's lib/update.js, with the same rules and times.
  */
 import * as React from "react";
@@ -34,22 +34,23 @@ let loading: Promise<void> | null = null;
 export const consoleVersion = (): Promise<string | null> =>
   loaded ? Promise.resolve(loaded) : (loading ??= readVersion().then((v) => void (loaded ??= v))).then(() => loaded);
 
-/** A version seen on the server other than the console's own, and the one whose line was closed. */
+/** A version seen on the server other than the console's own, and the one whose notice was put off. */
 let latest: string | null = null;
 let closed: string | null = null;
 const lines = new Set<() => void>();
 const redraw = () => lines.forEach((draw) => draw());
 
 const newer = () => latest !== null;
-const open = () => newer() && latest !== closed;
+/** A newer console waits for a reload, and was not put off. */
+export const updateOpen = () => newer() && latest !== closed;
 const listen = (draw: () => void) => {
   lines.add(draw);
   return () => void lines.delete(draw);
 };
-/** Whether a newer console waits for a reload; for a line that can be closed, also that it was not for that version. */
-export const useUpdateOffered = (closable: boolean): boolean => React.useSyncExternalStore(listen, closable ? open : newer);
+/** Whether a newer console waits for a reload; for a notice that can be put off, also that it was not. */
+export const useUpdateOffered = (closable: boolean): boolean => React.useSyncExternalStore(listen, closable ? updateOpen : newer);
 
-/** Closes the lines with × for this version; a later one shows them again. The sign-in's stays. */
+/** Puts the notice off for this version; a later one shows it again. The sign-in's line stays. */
 export function closeUpdate() {
   closed = latest;
   redraw();

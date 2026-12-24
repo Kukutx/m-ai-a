@@ -21,6 +21,7 @@ import { api, ApiError } from "../../session/api";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormRow } from "../../shell/form";
 import { AreaField, SelectField, TextField, type Refused } from "../../shell/formFields";
+import { LongText } from "../../shell/LongText";
 import { apiValue, feedValue, parseHeaders, type ApiForm, type FeedForm, type Pagination } from "./sourceForm";
 import { FEED_SKIPS, readProblem } from "./sourceWords";
 
@@ -195,16 +196,18 @@ export function ApiSettings({ form, value: a, onChange, source, currentUrl, head
             {test.data.documents.length ? (
               test.data.documents.map((d) => (
                 <div key={d.externalId} className="rounded-lg border bg-card p-3 text-sm" dir="auto">
-                  <p className="font-medium break-words">{d.title}</p>
-                  <p className="break-words text-muted-foreground">
-                    {[
-                      d.url,
-                      d.published ? t("published {0}", d.published) : null,
-                      d.eventStart ? t("event {0}", d.eventEnd ? `${d.eventStart} – ${d.eventEnd}` : d.eventStart) : null,
-                      `id: ${d.externalId}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                  <p className="font-medium wrap-anywhere"><LongText>{d.title}</LongText></p>
+                  <p className="wrap-anywhere text-muted-foreground">
+                    <LongText>
+                      {[
+                        d.url,
+                        d.published ? t("published {0}", d.published) : null,
+                        d.eventStart ? t("event {0}", d.eventEnd ? `${d.eventStart} – ${d.eventEnd}` : d.eventStart) : null,
+                        `id: ${d.externalId}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </LongText>
                   </p>
                   <pre className="mt-2 max-h-56 overflow-auto font-mono text-xs break-words whitespace-pre-wrap">{d.content}</pre>
                 </div>
