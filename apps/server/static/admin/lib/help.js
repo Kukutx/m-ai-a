@@ -2,6 +2,7 @@
 // console from the user guide of the version installed (a written answer when the organisation has a model connection of its
 // own, else the lines of the guide that fit), and the notice of what changed in the version installed, once per person and
 // version. The conversation is only in this tab: kept while the panel is closed and from page to page, gone at sign-out.
+import { PHONE as ROWS_FOLDED } from "./foldRows.js";
 import { LANG, tx } from "./i18n.js";
 import { answerNode, loadMarkdown } from "./markdown.js";
 import { onIdentityChange } from "./session.js";
@@ -14,8 +15,8 @@ const svg = (d) => {
 };
 const NEW_ICON = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6h.01";
 
-/** The page open, for the question's context: its title and its id. */
-const pageOpen = () => ({ page: document.querySelector("#page-title")?.textContent?.trim().slice(0, 120) || null, pageId: currentPage().slice(0, 40) || null });
+/** The page open, for the question's context: its title and its id, and whether its lists show a row by its name alone. */
+const pageOpen = () => ({ page: document.querySelector("#page-title")?.textContent?.trim().slice(0, 120) || null, pageId: currentPage().slice(0, 40) || null, folded: media(ROWS_FOLDED) });
 
 /** Where a part is, under its name. */
 const placeOf = (part) => [part.guide, ...part.path].slice(0, -1).join(" › ");

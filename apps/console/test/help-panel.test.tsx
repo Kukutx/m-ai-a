@@ -2,6 +2,8 @@
 // The console's help (shell/HelpPanel.tsx): what another role does is said with where to see it; what the help itself
 // offers is its own heading, and a topic has the way back to its list; the steps of the last answer stay in reach in a
 // dialog opened from the page, which hides the panel; a support session has no help.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
@@ -39,15 +41,22 @@ const reply = (more: Partial<HelpAnswer>): HelpAnswer => ({ answer: null, reason
 const OFFERS = { questions: ["Where do I start?"], topics: [{ name: "People and access", topics: ["Add a colleague", "Change a role"] }] };
 
 let answer: HelpAnswer;
+let asked: { folded?: boolean } | null;
 let width: number;
 beforeEach(() => {
   signedIn.me = PERSON;
   width = 1440;
-  vi.stubGlobal("fetch", async (url: string) => (String(url).includes("/help/ask") ? json(answer) : json(String(url).includes("/help/starters") ? OFFERS : {})));
-  // Only the widths the shell asks about, in rem.
+  asked = null;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!String(url).includes("/help/ask")) return json(String(url).includes("/help/starters") ? OFFERS : {});
+    asked = JSON.parse(String(init?.body));
+    return json(answer);
+  });
+  // Only the widths the shell asks about, in rem, and the one the lists fold at.
   vi.stubGlobal("matchMedia", (query: string) => {
     const [, sign, rem] = /width (>=|<) (\d+)rem/.exec(query) ?? [];
-    return { matches: sign === ">=" ? width >= Number(rem) * 16 : sign === "<" ? width < Number(rem) * 16 : false, media: query, addEventListener() {}, removeEventListener() {} };
+    const most = /max-width: (\d+)px/.exec(query)?.[1];
+    return { matches: most ? width <= Number(most) : sign === ">=" ? width >= Number(rem) * 16 : sign === "<" ? width < Number(rem) * 16 : false, media: query, addEventListener() {}, removeEventListener() {} };
   });
 });
 afterEach(() => {
@@ -146,6 +155,17 @@ describe("what another role does", () => {
 });
 
 describe("a question", () => {
+  it("says whether the console's lists show a row by its name alone, at the width they do (foldRows.js)", async () => {
+    const lists = readFileSync(join(import.meta.dirname, "../../server/static/admin/lib/foldRows.js"), "utf8");
+    const most = Number(/PHONE = "screen and \(max-width:(\d+)px\)"/.exec(lists)![1]);
+    await show();
+    for (const [now, folded] of [[most + 1, false], [most, true]] as const) {
+      width = now;
+      await ask("How do I change the colors?", reply({}));
+      expect(asked).toMatchObject({ folded });
+    }
+  });
+
   const nothing = (reason: HelpAnswer["reason"]) => reply({ reason, found: "nothing", more: [], pages: [], starters: OFFERS.questions });
 
   it("typed is over the name of its answer; one of the help's own is the name itself", async () => {

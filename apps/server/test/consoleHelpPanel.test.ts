@@ -130,6 +130,14 @@ async function askAndAnswer(question: string, answer: unknown) {
   return ask.body as { history: unknown[] };
 }
 
+describe("where the question is asked", () => {
+  it("says whether the lists of the console show a row by its name alone, as they do on a phone", async () => {
+    expect(await askAndAnswer("How do I change the colors?", reply({ more: [STEPS] }))).toMatchObject({ folded: false });
+    phone = true;
+    expect(await askAndAnswer("How do I change the colors?", reply({ more: [STEPS] }))).toMatchObject({ folded: true });
+  });
+});
+
 describe("the Help panel and whoever signs in next", () => {
   it("is removed with the question and the answer once whoever is signed in changes", async () => {
     await askAndAnswer("How do I delete Mario Rossi's conversation?", reply({ answer: "Open **Conversations**.", sources: [PART] }));

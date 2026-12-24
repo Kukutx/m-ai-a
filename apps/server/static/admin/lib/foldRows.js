@@ -6,7 +6,7 @@ import { tx } from "./i18n.js";
 import { fmtDate, h } from "./ui.js";
 
 /** The width of admin.css's stacked tables; a page being printed stays as drawn. */
-const PHONE = "screen and (max-width:760px)";
+export const PHONE = "screen and (max-width:760px)";
 /** Comparisons side by side (.cmp) are read whole, and Conversations has a compact row of its own (.cv-list). */
 const LISTS = "table.stacked:not(.cmp,.cv-list)";
 

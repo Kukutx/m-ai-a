@@ -8,6 +8,7 @@ import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
 import { catalog } from "../src/help/dictionary.js";
 import { loadGuide, resolveGuideDir, type GuideSection } from "../src/help/guide.js";
 import { HELP_PAGES, helpPage, linkTo, mayRead, namesOf, pagesNamed, pageTitles, type Asker } from "../src/help/pages.js";
+import { rowsFolded } from "../src/help/rows.js";
 import { findParts } from "../src/help/search.js";
 import { HOW_TO, partOfTask, TASKS } from "../src/help/tasks.js";
 import { RENAMED } from "../src/help/words.js";
@@ -132,7 +133,7 @@ describe("names the console changed", () => {
 describe("«How to», as the help knows it", () => {
   const catalog = JSON.parse(readFileSync(new URL("../static/admin/i18n/it.json", import.meta.url), "utf8")) as Record<string, string>;
   // The console's words: its catalog's keys in English and their Italian.
-  const words = (list: string[]) => new Set(list.map((w) => w.replace(/:$/, "")));
+  const words = (list: string[]) => new Set(list.map((w) => w.replace(/:$| · \{0\}.*$/, "")));
   const WORDS = { it: words(Object.values(catalog)), en: words(Object.keys(catalog)) };
 
   it("has a row for each entry of the guide, on a page of the console, with the chapter that says more", () => {
@@ -155,7 +156,8 @@ describe("«How to», as the help knows it", () => {
         const [most, chars] = path[0] === explains ? [7, 1_100] : [4, 700];
         const [first, steps] = content.split("\n\n");
         expect(first!.length, t.key).toBeLessThanOrEqual(160);
-        expect(steps!.split("\n").filter((l) => (path[0] === explains ? /^(?:\d\.|-) / : /^\d\. /).test(l)).length, `${lang} ${t.key}`).toBeGreaterThanOrEqual(2);
+        // Causes to choose among are no steps to follow one after the other.
+        expect(steps!.split("\n").filter((l) => (path[0] === explains || t.key === "signin" ? /^(?:\d\.|-) / : /^\d\. /).test(l)).length, `${lang} ${t.key}`).toBeGreaterThanOrEqual(2);
         expect(steps!.split("\n").length, `${lang} ${t.key}`).toBeLessThanOrEqual(most);
         for (const line of steps!.split("\n")) expect(line.length, `${lang} ${t.key}: ${line}`).toBeLessThanOrEqual(200);
         expect(content.length, t.key).toBeLessThanOrEqual(chars);
@@ -194,6 +196,32 @@ describe("«How to», as the help knows it", () => {
       for (const key of ["Edit", "Embed", "Pause", "Resume", "History", "Open", "Sync", "Upload files", "Send set-password link"]) expect(names, key).toContain(own(key));
       for (const { key, content } of howTo(lang)) for (const [, name, says] of content.matchAll(press[lang])) expect(names.has(name!) && !says, `${lang} ${key}: ${name}`).toBe(false);
     }
+  });
+
+  it("says to press a row's name first on a narrow screen, where the lists show a row by its name (foldRows.js)", () => {
+    // What the guide says of a row, in the shapes it uses: none is left behind, and nothing else changes.
+    const row = { it: /\b(?:sulla|nella|della|dalla) (?:sua )?riga\b|\bla riga d(?:i |el)/i, en: /\b(?:on|in|of|at) (?:its|their|the)\b[^.,;:*]*\brow\b/i };
+    const name = { it: /[Tt]occa il (?:suo )?nome|le righe/, en: /[Tt]aps? (?:its|their|the) (?:[^.,;:*]+['’]s )?name/ };
+    let changed = 0;
+    for (const lang of ["it", "en"] as const)
+      for (const { key, content } of howTo(lang)) {
+        // Before the first picture of a row's button its name is pressed; the quick replies stand each on a card, with its buttons.
+        const [before, picture] = rowsFolded(content).split(/(\((?:la matita|il cestino|la busta|l'orologio|the pencil|the bin|the envelope|the clock)\))/);
+        if (picture && key !== "quick") expect(before, `${lang} ${key}`).toMatch(name[lang]);
+        for (const line of content.split("\n")) {
+          const folded = rowsFolded(line);
+          if (folded !== line) {
+            changed++;
+            expect(folded, `${lang} ${key}`).toMatch(name[lang]);
+            // The same names in bold, in the same order.
+            expect([...folded.matchAll(/\*\*[^*]+\*\*/g)].map(String)).toEqual([...line.matchAll(/\*\*[^*]+\*\*/g)].map(String));
+          }
+          expect(row[lang].test(folded), `${lang} ${key}: ${folded}`).toBe(false);
+        }
+      }
+    expect(changed).toBeGreaterThan(40);
+    expect(rowsFolded("In **Widget** premi **Modifica** (la matita) sulla riga della chat.")).toBe("In **Widget** tocca il nome della chat, poi **Modifica** (la matita).");
+    expect(rowsFolded("In **Knowledge**, an admin presses **Edit** on the source's row and ticks it.")).toBe("In **Knowledge**, an admin taps the source's name, then **Edit** and ticks it.");
   });
 
   it("names the pages and the button that are called otherwise with offices or groups where the console puts the name they have (namesNow)", () => {

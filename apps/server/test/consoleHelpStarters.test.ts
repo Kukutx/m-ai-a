@@ -148,8 +148,14 @@ describe("the answer to a question the help offers", () => {
       const own = (name: string) => `**${lang === "en" ? name : catalog("it")[name]}**`;
       const lead = async (en: string, page: string) => (await answer(STARTERS.find((s) => s.page === page && s.text.en === en)!.text[lang]!, lang, page, "admin")).more[0]!.lead;
       const order = await lead("Where do I start?", "overview");
-      expect(order.match(/^\d+\. /gm)!.length).toBeGreaterThan(5);
-      for (const page of ["AI models", "Assistants", "Knowledge", "Widgets", "Team and sign-in"]) expect(order).toContain(own(page));
+      // The order of the Overview's own first steps, whole in one sentence; what is done, that box says: no second list to follow.
+      const things = { it: ["modello di IA", "fonti", "assistente", "sito", "colleghi", "domande"], en: ["AI model", "sources", "assistant", "website", "colleagues", "questions"] }[lang];
+      const at = things.map((x) => order.split("\n")[0]!.indexOf(x));
+      expect(at[0]).toBeGreaterThan(-1);
+      expect(at).toEqual([...at].sort((x, y) => x - y));
+      expect(new Set(at).size).toBe(things.length);
+      const box = own("Getting started · {0} of {1} done").replace(/ · .*/, "**");
+      for (const name of [own("Overview"), box, own("Quick setup"), own("Needs attention")]) expect(order).toContain(name);
       const roles = await lead("What can each role do?", "team");
       for (const role of Role.options) expect(roles).toMatch(new RegExp(`^- ${own(role[0]!.toUpperCase() + role.slice(1)).replaceAll("*", "\\*")}: .{20,}`, "m"));
       const shown = await lead("What do these numbers show?", "overview");

@@ -6,15 +6,11 @@ Where to start, what roles and figures mean, and the things people do most often
 
 ### Where to start
 
-First you connect an AI model, then the assistant reads your website. In the end the chat goes on its pages.
+First the AI model, then the sources, the assistant, the website, the colleagues who answer and the first questions.
 
-1. In **AI models**, press **Connect a model**: without one, the answers are only quotes from your sources.
-2. In **Assistants**, press **Quick setup** and write the website's address: it creates the source, the assistant and the widget.
-3. In **Knowledge**, wait until the source is **up to date**: it takes a few minutes.
-4. In **Widgets**, press **Try** (inside ⋯) and ask ten questions people really ask.
-5. In **Settings**, the owner chooses how long conversations are kept.
-6. In **Team and sign-in**, press **Invite** and add your colleagues.
-7. In **Widgets**, press **Embed** (the two angle brackets) and send the code to whoever runs the website.
+1. In **Overview**, the **Getting started** box marks what is already done: open the first step **to do**.
+2. If you are at the beginning, press **Quick setup** and write the website's address: it creates the source, the assistant and the widget in one go.
+3. If the box is no longer there, look at **Needs attention**: each line leads to the right page.
 
 **Owner** and **Admin** do this. If you answer people, start from **Inbox**; if you look after the information, from **Knowledge**; if you read the figures, from **Overview**.
 
@@ -130,7 +126,7 @@ A quick reply is a text written beforehand, put in with one click while you answ
 2. Press **New quick reply**.
 3. Write its **Title** and **Text**, then press **Add**.
 
-Admins add those for the whole team; yours are seen only by you. To edit or delete one, press **Edit** (the pencil) or **Delete** (the bin) on its row.
+Admins add those for the whole team; yours are seen only by you. To edit or delete one, press **Edit** (the pencil) or **Delete** (the bin) beside its title.
 
 ### Change the name people see
 
@@ -189,7 +185,7 @@ Write the right answer: from then on it comes before the sources.
 2. Under the wrong answer, press **Correct this answer**.
 3. Write the right one and press **Save answer**.
 
-If the page of the website is wrong, correct that, then press **Sync** (the two arrows in a circle) in **Knowledge**.
+If the page of the website is wrong, correct that, then press **Sync** (the two arrows in a circle) on the source's row in **Knowledge**.
 
 ### Download the conversations
 
@@ -310,7 +306,7 @@ The assistant reads the website's pages and answers from them.
 1. In **Knowledge**, press **Add knowledge** and choose **Website**.
 2. Write its **Name** and, in **URL**, the page to start from.
 3. Press **Add** and wait until the status is **up to date**.
-4. In **Assistants**, an admin presses **Edit** (the pencil) and ticks the new source in **Knowledge**.
+4. In **Assistants**, an admin presses **Edit** (the pencil) on the assistant's row and ticks the new source in **Knowledge**.
 
 ### Upload a PDF or another file
 
@@ -333,10 +329,10 @@ If the website changed and the assistant still says the old things, have it read
 
 The assistant stops using what it no longer finds.
 
-1. To remove a page, delete it from the website, then press **Sync** (the two arrows in a circle) in **Knowledge**.
+1. To remove a page, delete it from the website, then press **Sync** (the two arrows in a circle) on the source's row in **Knowledge**.
 2. To remove a whole source, press ⋯ on its row and then **Delete**. It cannot be undone.
 
-To leave it out of one assistant only, press **Edit** (the pencil) in **Assistants** and untick it in **Knowledge**.
+To leave it out of one assistant only, in **Assistants** press **Edit** (the pencil) on the assistant's row and untick it in **Knowledge**.
 
 ## The chat on the website
 
@@ -475,9 +471,9 @@ The replies they gave stay in the conversations.
 
 It depends on what happened.
 
-1. If they forgot the password, they can use **Forgot password?** on the sign-in page, or you press **Send set-password link** (the envelope) on their row in **Team and sign-in**.
-2. If they lost the phone that confirms the sign-in, press ⋯ on their row and then **Reset verification**.
-3. If the row says **sign-in held**, press **Unlock**.
+- If they forgot the password, they can use **Forgot password?** on the sign-in page, or you press **Send set-password link** (the envelope) on their row in **Team and sign-in**.
+- If they lost the phone that confirms the sign-in, press ⋯ on their row and then **Reset verification**.
+- If the row says **sign-in held**, press **Unlock**.
 
 ### See who made a change
 

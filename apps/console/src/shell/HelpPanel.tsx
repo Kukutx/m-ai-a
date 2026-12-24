@@ -40,6 +40,8 @@ const NEAR = msg("The guide has no clear answer to this. You may be looking for:
 const SLOW = 4000;
 /** The turns sent along with a question. */
 const TURNS = 3;
+/** Here the lists, of the classic console's pages too, show a row by its name alone (static/admin/lib/foldRows.js), and the steps say so. */
+const ROWS_FOLDED = "(max-width: 760px)";
 
 /** The widget's Markdown renderer, which builds elements and never reads the text as HTML; loaded once, by its address. */
 type Renderer = { renderMarkdown: (text: string, opts: { citation: (n: number) => Node }) => Node };
@@ -462,7 +464,7 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
     setTurns((all) => [...all, { id: turnId, question, pressed, topic, page: here, early: [] }]);
     setSaid(t("Looking in the guide…"));
     // All in the body, never in the address: proxies keep addresses in their logs.
-    const where = { lang, page: document.querySelector("main h1")?.textContent?.trim().slice(0, 120) || null, pageId: here || null };
+    const where = { lang, page: document.querySelector("main h1")?.textContent?.trim().slice(0, 120) || null, pageId: here || null, folded: window.matchMedia(ROWS_FOLDED).matches };
     const slow = setTimeout(() => {
       api<HelpSearchResult>("/v1/admin/help/search", { method: "POST", body: { q: question, before: history.at(-1)?.question ?? null, ...where }, signal }).then(
         ({ parts }) => change({ early: parts }),

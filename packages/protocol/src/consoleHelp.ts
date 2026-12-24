@@ -41,6 +41,8 @@ const HelpContext = {
   page: z.string().trim().max(120).nullable().optional(),
   /** Its id (`widgets`, `inbox`…, 1.0.59): the parts of the guide about it come first. */
   pageId: z.string().trim().max(40).nullable().optional(),
+  /** The console's lists show a row by its name alone, as on a phone (1.0.59): the steps say to press the name first. */
+  folded: z.boolean().optional(),
 };
 
 /** A question and its answer before this one, in the same open panel (1.0.59): nothing of it is stored. */
@@ -91,6 +93,8 @@ export const HelpNoAnswer = z.enum([
   "limit",
   /** It is something this person's role does not do (1.0.59): `other` says what, and the roles that do. */
   "other_role",
+  /** Nothing is asked yet («hello», «what do I do now?», 1.0.59): `starters`, where to start first. */
+  "no_question",
 ]);
 export type HelpNoAnswer = z.infer<typeof HelpNoAnswer>;
 
@@ -120,8 +124,8 @@ export const HelpAnswer = z.object({
    * `other`, the page where this person sees what they cannot change; none when they do not open it.
    */
   pages: z.array(HelpPageLink),
-  /** What another role does (`other_role`): its name in the guide and the roles; null otherwise. */
-  other: z.object({ name: z.string(), roles: z.array(Role) }).nullable(),
+  /** What another role does (`other_role`): its name in the guide, the roles, and whether how to do it is asked, not how it is now; null otherwise. */
+  other: z.object({ name: z.string(), roles: z.array(Role), how: z.boolean() }).nullable(),
   starters: z.array(z.string()),
 });
 export type HelpAnswer = z.infer<typeof HelpAnswer>;

@@ -11,6 +11,7 @@ import { can } from "../../auth/permissions.js";
 import { answerHelp, findHelp, guidePart } from "../../help/answer.js";
 import { guideLanguage, loadGuide, parseNotes, resolveGuideDir, unseenNotes, type Guide, type VersionNotes } from "../../help/guide.js";
 import { notesFor } from "../../help/notes.js";
+import { answerFolded, partsFolded } from "../../help/rows.js";
 import { startersFor } from "../../help/starters.js";
 import { topicsFor } from "../../help/topics.js";
 import { ApiError, badRequest } from "../../lib/errors.js";
@@ -46,7 +47,8 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "The parts of the user guide shipped with this version that best fit `q`, best first, at most three (no model). " +
         "`lang`: the console's language (the guide in it, else in English); `pageId` (or `page`, its title): the console page " +
-        "open, whose parts come first; `before`: the question this one goes on from. Parts about pages the caller's role does " +
+        "open, whose parts come first; `before`: the question this one goes on from; `folded`: the console's lists show a row " +
+        "by its name alone, as on a phone, and the steps say to press it first. Parts about pages the caller's role does " +
         "not open are left out. `excerpt`: the lines of a part that fit. A POST, so the question is in no address a proxy's log keeps; it changes nothing and " +
         "is not recorded in the audit log. Any signed-in console user or admin key.",
       auth: "admin", body: HelpSearchQuery, response: { status: 200, schema: HelpSearchResult },
@@ -54,7 +56,8 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body: query }) => {
       await s.limiter.hit(`console-help-search:${who(c).key}`, SEARCHES_PER_MINUTE, 60);
       const { hits, offered } = findHelp(theGuide(), { question: query.q, lang: query.lang, page: query.page, pageId: query.pageId, before: query.before, who: who(c).asker });
-      return c.json({ parts: hits.slice(0, offered).map(guidePart) } satisfies HelpSearchResult);
+      const parts = hits.slice(0, offered).map(guidePart);
+      return c.json({ parts: query.folded ? partsFolded(parts) : parts } satisfies HelpSearchResult);
     });
 
   route(app, {
@@ -69,8 +72,9 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
         "`timeout`, `failed`, `empty`, `limit`) and `found` says what the guide has: `answer` (the first part of `more`, its " +
         "`lead` first), `near` (parts that may be about it) or `nothing` (`starters`: questions to begin again from). " +
         "`no_match` when nothing in the guide fits, `not_about` when the question is surely not about the console; `not_in_guide` when the parts do not answer or the answer rests on none " +
-        "of them (it is not given); `other_role` when it is something the caller's role does not do (`other`: what, and the " +
-        "roles that do; `pages`: where the caller can see it, when their role opens that page); `limit` past the organisation's written answers for the day " +
+        "of them (it is not given); `other_role` when it is something the caller's role does not do (`other`: what, the " +
+        "roles that do, and `how`: how to do it is asked, not how it is now; `pages`: where the caller can see it, when their role opens that page); " +
+        "`no_question` when nothing is asked yet («hello», «what do I do now?»; `starters`: where to start, then the page's); `limit` past the organisation's written answers for the day " +
         "(HELP_ANSWERS_PER_DAY_TENANT). Neither question nor history is stored (the audit log keeps who asked and when); the call's tokens count in Usage like other " +
         "calls outside conversations.",
       auth: "admin", body: HelpQuestion, response: { status: 200, schema: HelpAnswer },
@@ -93,7 +97,7 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
         signal: c.req.raw.signal,
         mayAnswer,
       });
-      return c.json(r satisfies HelpAnswer);
+      return c.json((body.folded ? answerFolded(r) : r) satisfies HelpAnswer);
     });
 
   route(app, {

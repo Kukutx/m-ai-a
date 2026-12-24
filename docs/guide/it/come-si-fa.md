@@ -6,15 +6,11 @@ Da dove cominciare, che cosa significano ruoli e numeri, e le cose che si fanno 
 
 ### Da dove cominciare
 
-Prima si collega un modello di IA, poi l'assistente legge il vostro sito. Alla fine la chat va sulle pagine.
+Prima il modello di IA, poi le fonti, l'assistente, il sito, i colleghi che rispondono e le prime domande.
 
-1. In **Modelli di IA** premi **Collega un modello**: senza, le risposte sono solo citazioni delle fonti.
-2. In **Assistenti** premi **Configurazione rapida** e scrivi l'indirizzo del sito: crea la fonte, l'assistente e il widget.
-3. In **Base di conoscenza** attendi che la fonte sia **aggiornata**: servono alcuni minuti.
-4. In **Widget** premi **Apri la prova** (dentro ⋯) e fai dieci domande che le persone fanno davvero.
-5. In **Impostazioni** il proprietario sceglie per quanto tempo si conservano le conversazioni.
-6. In **Utenti e accesso** premi **Invita** e aggiungi i colleghi.
-7. In **Widget** premi **Incorpora** (le due parentesi ad angolo) e manda il codice a chi gestisce il sito.
+1. In **Panoramica** il riquadro **Primi passi** segna ciò che è già fatto: apri il primo passo **da fare**.
+2. Se sei all'inizio, premi **Configurazione rapida** e scrivi l'indirizzo del sito: crea la fonte, l'assistente e il widget in una volta sola.
+3. Se il riquadro non c'è più, guarda **Da controllare**: ogni riga porta alla pagina giusta.
 
 Lo fanno **Proprietario** e **Amministratore**. Se rispondi alle persone, comincia da **Richieste all'operatore**; se curi le informazioni, da **Base di conoscenza**; se guardi i numeri, da **Panoramica**.
 
@@ -130,7 +126,7 @@ Una risposta pronta è un testo già scritto, che inserisci con un clic mentre r
 2. Premi **Nuova risposta rapida**.
 3. Scrivi **Titolo** e **Testo**, poi premi **Aggiungi**.
 
-Quelle per tutto il team le aggiungono gli amministratori; le tue le vedi solo tu. Per modificarne o eliminarne una, premi **Modifica** (la matita) o **Elimina** (il cestino) sulla sua riga.
+Quelle per tutto il team le aggiungono gli amministratori; le tue le vedi solo tu. Per modificarne o eliminarne una, premi **Modifica** (la matita) o **Elimina** (il cestino) accanto al suo titolo.
 
 ### Cambiare il nome che vedono le persone
 
@@ -189,7 +185,7 @@ Scrivi la risposta giusta: da quel momento ha la precedenza sulle fonti.
 2. Sotto la risposta sbagliata premi **Correggi questa risposta**.
 3. Scrivi la risposta giusta e premi **Salva risposta**.
 
-Se è sbagliata la pagina del sito, correggi quella e poi, in **Base di conoscenza**, premi **Aggiorna ora** (le due frecce in cerchio).
+Se è sbagliata la pagina del sito, correggi quella e poi, in **Base di conoscenza**, premi **Aggiorna ora** (le due frecce in cerchio) sulla riga della fonte.
 
 ### Scaricare le conversazioni
 
@@ -310,7 +306,7 @@ L'assistente legge le pagine del sito e risponde in base a quelle.
 1. In **Base di conoscenza** premi **Aggiungi una fonte** e scegli **Sito web**.
 2. Scrivi il **Nome** e, in **URL**, la pagina da cui partire.
 3. Premi **Aggiungi** e attendi che lo stato diventi **aggiornata**.
-4. In **Assistenti** un amministratore preme **Modifica** (la matita) e spunta la nuova fonte in **Base di conoscenza**.
+4. In **Assistenti** un amministratore preme **Modifica** (la matita) sulla riga dell'assistente e spunta la nuova fonte in **Base di conoscenza**.
 
 ### Caricare un PDF o un altro file
 
@@ -333,10 +329,10 @@ Se il sito è cambiato e l'assistente dice ancora le cose vecchie, fagli rilegge
 
 L'assistente smette di usare ciò che non trova più.
 
-1. Per togliere una pagina, eliminala dal sito e poi, in **Base di conoscenza**, premi **Aggiorna ora** (le due frecce in cerchio).
+1. Per togliere una pagina, eliminala dal sito e poi, in **Base di conoscenza**, premi **Aggiorna ora** (le due frecce in cerchio) sulla riga della fonte.
 2. Per togliere una fonte intera, premi ⋯ sulla sua riga e poi **Elimina**. Non si può annullare.
 
-Per non usarla in un solo assistente, in **Assistenti** premi **Modifica** (la matita) e toglile la spunta in **Base di conoscenza**.
+Per non usarla in un solo assistente, in **Assistenti** premi **Modifica** (la matita) sulla riga dell'assistente e toglile la spunta in **Base di conoscenza**.
 
 ## La chat sul sito
 
@@ -475,9 +471,9 @@ Le risposte che ha già dato restano nelle conversazioni.
 
 Dipende da che cosa è successo.
 
-1. Se ha dimenticato la password, può usare **Password dimenticata?** nella pagina di accesso, oppure in **Utenti e accesso** premi **Invia link per la password** (la busta) sulla sua riga.
-2. Se ha perso il telefono con cui conferma l'accesso, premi ⋯ sulla sua riga e poi **Azzera verifica**.
-3. Se la riga dice **accesso sospeso**, premi **Sblocca**.
+- Se ha dimenticato la password, può usare **Password dimenticata?** nella pagina di accesso, oppure in **Utenti e accesso** premi **Invia link per la password** (la busta) sulla sua riga.
+- Se ha perso il telefono con cui conferma l'accesso, premi ⋯ sulla sua riga e poi **Azzera verifica**.
+- Se la riga dice **accesso sospeso**, premi **Sblocca**.
 
 ### Vedere chi ha fatto una modifica
 
