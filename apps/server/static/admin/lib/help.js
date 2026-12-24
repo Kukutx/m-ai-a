@@ -121,8 +121,25 @@ stepsFrom(() => {
     h("summary", { dir: "auto", text: tx("Help: {0}", these.name), onclick: () => (these.open = !box.open) }),
     h("div", { class: "help-text" }, these.text.cloneNode(true)),
   );
+  keepTop(box);
   return box;
 });
+/** The window's top where it is with the steps open, folded too: a window in the middle of the screen would move under the pointer. */
+function keepTop(box) {
+  if (typeof ResizeObserver !== "function") return;
+  let dlg = null;
+  // Told of a new size before it is painted, at the start and when what is in the window changes.
+  const sizes = new ResizeObserver(() => {
+    if (!dlg && (dlg = box.closest("dialog"))) sizes.observe(dlg);
+    if (!dlg) return;
+    if (box.open) return void (dlg.style.bottom = "");
+    box.open = true;
+    const tall = dlg.offsetHeight;
+    box.open = false;
+    dlg.style.bottom = `${tall - dlg.offsetHeight}px`;
+  });
+  sizes.observe(box);
+}
 
 /**
  * Removes the panel and the conversation: whoever signs in next (after signing out, switching organization or another

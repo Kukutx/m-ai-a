@@ -302,7 +302,7 @@ for (const [frame, lines] of [[true, 2], [false, 2], [false, 3]]) {
         await expect(panel, label).toBeVisible();
         expect(Math.abs(seen.at(-1) - icon.y), label).toBeLessThanOrEqual(1);
         if (tall <= height + 1) expect(seen.length, `${label}, the menu opened beside Help: ${seen.map(Math.round).join(" ")}`).toBe(1);
-        await page.keyboard.press("Escape");
+        await page.locator(where.help).click();
         await expect(panel, label).toBeHidden();
         await page.mouse.move(700, 10);
         await page.waitForTimeout(300);

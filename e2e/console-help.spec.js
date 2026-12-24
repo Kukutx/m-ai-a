@@ -232,6 +232,42 @@ test("a window opened from the page shows the steps being followed under its tit
   await expect(steps.locator("ol")).toBeHidden();
 });
 
+test("folding and opening those steps leaves the window's top where it is, under the pointer", async ({ page }) => {
+  test.slow();
+  const windows = [["team", "come aggiungo un collega", "Invita"], ["replies", "come aggiungo una risposta rapida", "Nuova risposta"], ["knowledge", "come aggiungo un sito alle fonti", "Aggiungi una fonte"]];
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signInAs(page, "admin", { lang: "it" });
+  for (const [width, height] of [[1526, 790], [1366, 768], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    for (const [view, question, button] of windows) {
+      const label = `${view}, ${width}x${height}`;
+      await openPage(page, view);
+      await page.locator(width > 900 ? ".side .help-open" : ".mobilebar .help-open").click();
+      await ask(page, question);
+      await page.locator(".help-panel .help-close").click();
+      if (width > 900) await page.locator(".side .help-open").click();
+      await page.locator("section.page:not(.pending)").getByRole("button", { name: button }).first().click();
+      const dlg = page.locator("dialog[open]");
+      const summary = dlg.locator(".help-steps > summary");
+      await expect(summary, label).toBeVisible();
+      const from = await dlg.boundingBox();
+      const at = await summary.boundingBox();
+      const list = dlg.locator(".help-steps ol");
+      const shown = await list.isVisible();
+      for (const now of [!shown, shown, !shown]) {
+        await page.mouse.click(at.x + 40, at.y + at.height / 2);
+        await expect(list, label).toBeVisible({ visible: now });
+        const box = await dlg.boundingBox();
+        expect(Math.abs(box.y - from.y), `${label}: its top`).toBeLessThanOrEqual(1);
+        expect(box.y + box.height, `${label}: its foot`).toBeLessThanOrEqual(height);
+      }
+      await dlg.locator(".dlg-close").click();
+      await expect(dlg).toHaveCount(0);
+      if (width > 900) await page.locator(".help-panel .help-close").click();
+    }
+  }
+});
+
 test.describe("on a phone with large text", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 

@@ -345,14 +345,36 @@ function stepsOf({ question, answer }: Turn, here: string): { name: string; text
   return /^\s*1\.\s/m.test(text) ? { name: answer.answer || !first ? question : nameOf(first), text } : null;
 }
 
+/** The dialog's top where it is with the steps open, folded too: a dialog in the middle of the screen would move under the pointer. */
+function keepTop(box: HTMLDetailsElement) {
+  const dialog = box.closest<HTMLElement>("[data-slot=dialog-content]");
+  if (!dialog || typeof ResizeObserver === "undefined") return;
+  // Told of a new size before it is painted, at the start and when what is in the dialog changes.
+  const sizes = new ResizeObserver(() => {
+    const { open } = box;
+    dialog.style.removeProperty("top");
+    if (open) return;
+    const at = dialog.offsetHeight;
+    box.open = true;
+    const more = dialog.offsetHeight - at;
+    box.open = false;
+    if (more) dialog.style.top = `calc(50% - ${more / 2}px)`;
+  });
+  sizes.observe(box);
+  sizes.observe(dialog);
+  return () => sizes.disconnect();
+}
+
 /** Under the title of a dialog opened from that page, which hides the panel: open where the panel stands beside the page, else one line. */
 function DialogSteps({ name, text, at, panel, kept, onToggle }: { name: string; text: string; at: number; panel: boolean; kept: boolean | null; onToggle: (open: boolean) => void }) {
   const { t } = useI18n();
   const [shown] = React.useState(() => panel || (!window.matchMedia(BESIDE).matches && Date.now() - at < FOLLOWED));
+  const box = React.useRef<HTMLDetailsElement>(null);
+  React.useLayoutEffect(() => (box.current ? keepTop(box.current) : undefined), []);
   if (!shown) return null;
   const open = kept ?? panel;
   return (
-    <details open={open} className="group/fold rounded-lg border bg-accent/40 text-sm font-normal">
+    <details ref={box} open={open} className="group/fold rounded-lg border bg-accent/40 text-sm font-normal">
       <summary
         dir="auto"
         className={`px-3 py-2 font-semibold wrap-anywhere ${FOLD}`}
