@@ -118,7 +118,7 @@ export const ASKED_BY_ANOTHER: readonly Asked[] = [
   ["sta dando risposte assurde, spegnetela subito come si fa", "overview", "agent", "not:pause"],
   ["rispondo io al visitatore che aspetta", "inbox", "analyst", "not:reply"],
   ["aggiungere il sito della scuola tra le fonti", "knowledge", "viewer", "not:website"],
-  ["Luca è andato via, gli tolgo l'accesso", "team", "editor", "not:leaver"],
+  ["Ugo è andato via, gli tolgo l'accesso", "team", "editor", "not:leaver"],
   ["vedere chi ha modificato le istruzioni", "assistants", "editor", "not:who"],
   ["how do i make the assistant sound friendlier", "assistants", "editor", "not:tone", "en"],
   ["delete all data of one visitor", "conversations", "analyst", "not:erase", "en"],
