@@ -129,7 +129,7 @@ export function ConversationsPage() {
       cell: (c) => (
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Button wrap type="button" variant="link" size="inline" className={`max-w-full text-left ${WHOLE_ROW}`} title={c.title ? maskedText(t, c.title).slice(0, 500) : undefined} onClick={() => setReading(c)}>
+            <Button wrap type="button" variant="name" size="inline" className={`max-w-full text-left ${WHOLE_ROW}`} title={c.title ? maskedText(t, c.title).slice(0, 500) : undefined} onClick={() => setReading(c)}>
               {/* A visitor's words: cut to its lines, whole on hover; a long one (an address) breaks anywhere, so it
                   never sets the table's width. On a phone a row is three lines at most: the title, the site, and when
                   with how a request for a person stands; a line cut ends where the room does, not at its last whole

@@ -25,16 +25,19 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
         link: "text-primary underline-offset-4 hover:underline",
+        // m-ai-a: a list's row by its name, which opens it: ink, underlined under the pointer or with the focus. Down a
+        // list a line under every name was the loudest thing on the page.
+        name: "text-heading hover:underline focus-visible:underline",
         // m-ai-a: a control that opens a choice, drawn like a field (the language on the sign-in pages).
         field: "border-(length:--control-border) border-input bg-card text-foreground hover:bg-accent hover:text-accent-foreground",
         // m-ai-a: a secondary link (the admin key, "and 3 others"): muted, underlined so colour is not the only cue.
         quiet: "text-muted-foreground underline underline-offset-4 hover:text-foreground",
         // m-ai-a: a row's icon (row-actions.tsx): quiet, on the primary's tone (a delete on the danger colour's) under
-        // the pointer, with the focus and with its menu open; on a touch screen, where nothing hovers, it has an edge.
+        // the pointer, with the focus and with its menu open; no edge of its own, which down a list was a column of boxes.
         action:
-          "text-muted-foreground pointer-coarse:border hover:bg-primary/12 hover:text-primary focus-visible:bg-primary/12 focus-visible:text-primary aria-expanded:bg-primary/12 aria-expanded:text-primary",
+          "text-muted-foreground hover:bg-primary/12 hover:text-primary focus-visible:bg-primary/12 focus-visible:text-primary aria-expanded:bg-primary/12 aria-expanded:text-primary",
         "action-danger":
-          "text-muted-foreground pointer-coarse:border hover:bg-destructive/12 hover:text-destructive focus-visible:bg-destructive/12 focus-visible:text-destructive",
+          "text-muted-foreground hover:bg-destructive/12 hover:text-destructive focus-visible:bg-destructive/12 focus-visible:text-destructive",
       },
       size: {
         // m-ai-a: on a touch screen a button with words is as tall as a finger needs (--target-touch); an icon keeps its
@@ -75,6 +78,7 @@ const buttonVariants = cva(
     // for it, its edge counted, so it stands level with the button beside it); its icon sits in the label span, so
     // has-[>svg] needs it named.
     compoundVariants: [
+      { variant: "name", size: "inline", class: "no-underline" },
       { wrap: true, size: "default", class: "min-h-8.5 py-1.75 has-[>[data-slot=button-label]>svg]:px-3" },
       { wrap: true, size: "default", variant: ["outline", "field"], class: "py-[calc(--spacing(1.75)_-_var(--control-border))]" },
       { wrap: true, size: "xs", class: "min-h-6 py-0.5 has-[>[data-slot=button-label]>svg]:px-1.5" },
