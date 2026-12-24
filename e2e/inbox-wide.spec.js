@@ -8,6 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { adminKeyForm, expect, readAgain, seed, signIn, signInAs, test, title, withTestDatabase, withTriggersOff } from "./helpers.js";
 import { expectPageStays } from "./menu-place.js";
+import { pressAction } from "./request-actions.js";
 
 const MIN = 60_000;
 const SCREENS = [
@@ -1683,7 +1684,7 @@ test("«Segna come risolta» with nothing being written goes back to the list, w
       // Nothing written: back to the list.
       const cid = ids[n++];
       const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
-      await shown.getByRole("button", { name: "Segna come risolta" }).click();
+      await pressAction(shown, "Segna come risolta");
       await expect(page, what).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&site=${w.id}$`));
       const note = page.locator("section.page:not(.pending):not([aria-busy]) .ib-resolved");
       await expect(note, what).toHaveText(`Richiesta risolta: Da risolvere ${n}. Apri`);
@@ -1695,7 +1696,7 @@ test("«Segna come risolta» with nothing being written goes back to the list, w
       const other = ids[n++];
       const second = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${other}`);
       await second.locator(".ib-input").fill("Testo da tenere");
-      await second.getByRole("button", { name: "Segna come risolta" }).click();
+      await pressAction(second, "Segna come risolta");
       const kept = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=resolved&site=${w.id}&c=${other}"]`);
       await expect(kept.locator(".ib-input"), what).toHaveValue("Testo da tenere");
       await kept.locator(".ib-input").fill("");

@@ -3,6 +3,7 @@
 // the review asked to keep tested is.
 import { randomBytes } from "node:crypto";
 import { allowConsoleError, expect, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { pressAction } from "./request-actions.js";
 
 const MIN = 60_000;
 const id = (prefix) => `${prefix}_E2EFIN${randomBytes(8).toString("hex").toUpperCase()}`;
@@ -125,7 +126,7 @@ test("after «Segna come risolta» the focus is on the notice that says so, on a
       const what = `${size.width} × ${size.height}`;
       await page.setViewportSize(size);
       const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
-      await shown.getByRole("button", { name: "Segna come risolta" }).first().click();
+      await pressAction(shown, "Segna come risolta");
       const notice = page.locator(".ib-resolved");
       await expect(notice, what).toBeVisible();
       await expect(notice, what).toBeFocused();

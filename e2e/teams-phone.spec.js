@@ -1,5 +1,6 @@
 import { expect, seed, signInAs, test } from "./helpers.js";
 import { handoffWidget, openChat } from "./handoff-widget.js";
+import { pressAction } from "./request-actions.js";
 
 // Groups (1.0.55) on a phone 390 px wide with the text at 125 %, in Italian: the visitor's choice of office on the
 // person card, and the Inbox's «Trasferisci a…» with its note, each whole on the screen and large enough to tap; an
@@ -70,8 +71,7 @@ test("the card's offices and the move with a note fit a phone with larger text",
     await page.goto("/admin/#/inbox?tab=waiting&team=mine");
     const row = page.locator(".ib-item", { has: page.locator(".ib-team", { hasText: "Tributi e pagamenti" }) });
     await row.locator(".ib-open").click();
-    await page.getByRole("button", { name: /^Altre azioni per / }).click();
-    await page.getByRole("menuitem", { name: "Trasferisci a…" }).click();
+    await pressAction(page.locator("section.page:not(.pending):not([aria-busy])"), "Trasferisci a…");
     const dialog = page.getByRole("dialog", { name: "Trasferisci la richiesta" });
     await dialog.getByRole("radio", { name: "Anagrafe e stato civile" }).check();
     await dialog.getByRole("textbox", { name: "Nota (facoltativa)" }).fill(NOTE);

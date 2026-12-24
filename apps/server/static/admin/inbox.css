@@ -478,7 +478,7 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
 @media (max-width:1440px){.ib{grid-template-columns:max(var(--rail-word),188px) 312px minmax(0,1fr)}}
 @media (max-width:1320px){.ib{grid-template-columns:max(var(--rail-word),184px) 288px minmax(0,1fr)}}
 /* A narrower list with the buttons beside its name: closer together, so the name is whole also with a filter chosen. */
-@media (max-width:1440px) and (width>=1280px) and (width>=75em){.ib-listtitle:has(>.ib-next){gap:3px}.ib-listtitle:has(>.ib-next)>:is(.ib-next,.ib-filters-btn){padding-inline:4px}.ib-listtitle:has(>.ib-next)>.ib-bell{padding-inline-start:4px}}
+@media (max-width:1440px) and (width>=1280px) and (width>=75em){.ib-listtitle:has(>.ib-next){gap:3px}.ib-listtitle:has(>.ib-next)>:is(.ib-next,.ib-filters-btn){padding-inline:4px}}
 /* A lower window (a laptop; the heights are in em, so larger text in the browser counts too): closer rows, as in the side menu (look.css), so the views, the channels with requests waiting
    and the foot are all in sight. */
 @media (width>=1280px) and (width>=75em) and (max-height:51.25em){
