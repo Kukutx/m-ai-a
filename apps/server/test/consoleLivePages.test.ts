@@ -190,7 +190,8 @@ describe("Conversations, when more came than one page of the list holds", () => 
   it("opened empty, has its search, filters and export with the first one that comes in by itself, and keeps them", async () => {
     await open(conversations, "#/conversations");
     // look.css hides the bar on a phone while it is marked so.
-    const tools = () => [!main.querySelector(".cv-toolbar")!.classList.contains("none"), document.querySelectorAll(".page-head .head-acts button[aria-haspopup]").length];
+    // The export at the end of the title's row: in words, and as an icon where a phone shows that instead (look.css).
+    const tools = () => [!main.querySelector(".cv-toolbar")!.classList.contains("none"), document.querySelectorAll(".page-head .head-acts .head-word button[aria-haspopup]").length];
     expect(tools()).toEqual([false, 0]);
     server.all = upTo(1, 4);
     lookedAt();

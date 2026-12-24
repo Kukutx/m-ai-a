@@ -72,14 +72,15 @@ describe("sources in words", () => {
     expect(nameFromAddress("example")).toBe("");
   });
 
-  it("shows amber for a sync that kept what it did not reach", () => {
+  it("shows amber for a sync that kept what it did not reach, and none for one under way", () => {
     expect(statusBadge(t, source()).tone).toBe("success");
     expect(statusBadge(t, source({ shorterList: { id: "l1" } as KnowledgeSource["shorterList"] }))).toEqual({ text: "list to accept", tone: "warning" });
     expect(statusBadge(t, source({ syncNotes: [{ code: "page_limit", params: {} }] as KnowledgeSource["syncNotes"] })).text).toBe("updated in part");
     // Pages found gone and removed are not a partial read.
     expect(statusBadge(t, source({ syncNotes: [{ code: "gone_removed", params: {} }] as KnowledgeSource["syncNotes"] })).tone).toBe("success");
     expect(statusBadge(t, source({ status: "failed" })).tone).toBe("attention");
-    expect(statusBadge(t, source({ status: "running" })).tone).toBe("warning");
+    // Being read asks nobody for anything.
+    expect(statusBadge(t, source({ status: "running" })).tone).toBe("neutral");
   });
 
   it("words a failed sync from its code, with what to do and the address (C08)", () => {

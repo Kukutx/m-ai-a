@@ -79,7 +79,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
       data-slot="table-head"
       className={cn(
         // m-ai-a: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
-        // m-ai-a: headings as small upper-case labels (the designer's 10.5 px, here the theme's smallest text).
+        // m-ai-a: headings in small quiet words, not capitals: the rows are what is read.
         "h-9 px-3 text-left align-middle text-xs font-medium text-muted-foreground first:pl-4.5 last:pr-4.5 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
         className
       )}

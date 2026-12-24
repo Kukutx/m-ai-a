@@ -1075,6 +1075,8 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   .cv-from>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* A long title leaves the channel's name its room. */
   table.cv-list>tbody>tr>td:nth-child(2){min-width:min(11rem,18cqi)}
+  /* A heading on two lines makes the head taller than the rows need. */
+  @container (min-width:50rem){table.cv-list>thead>tr>th{white-space:nowrap}}
 }
 @media (max-width:760px){
   table.stacked.cv-list>tbody>tr:not([hidden]){position:relative;display:grid;grid-template-columns:minmax(0,max-content) max-content max-content minmax(0,1fr);align-items:baseline;padding:10px 0}

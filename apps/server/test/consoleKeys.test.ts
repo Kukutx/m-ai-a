@@ -266,7 +266,8 @@ describe("console: owner-only actions", () => {
   }
 
   it("shows the retention period read-only to an Admin, with the reason", async () => {
-    expect(await retentionField("admin")).toEqual({ readOnly: true, hint: "Only an Owner can change how long conversations are kept." });
+    // One message: conversations never deleted are said with who can change it, not beside a second line that says it again.
+    expect(await retentionField("admin")).toEqual({ readOnly: true, hint: "Conversations are never deleted. Personal data should not be kept longer than needed (GDPR): ask an Owner to set a retention period." });
     const owner = await retentionField("owner");
     expect(owner.readOnly).toBe(false);
     expect(owner.hint).toContain("90–180 recommended.");

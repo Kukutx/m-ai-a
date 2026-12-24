@@ -1,7 +1,7 @@
 // What floats over the new console's pages, a row's tooltip and a menu (packages/ui float-surface; preview at /console/,
-// e2e/preview.js), read on the screen in the kit's gallery: the page shows through it a little, evened out, and what is
-// written on it keeps 4.5:1 over anything behind it, in every theme, light and dark; it is solid for a person who asks
-// for less transparency, more contrast or a contrast theme. And how it comes and goes: at once on the keyboard's focus,
+// e2e/preview.js), read on the screen in the kit's gallery: a menu is solid (1.0.60: its words are chosen from), the page
+// shows through a tooltip a little, evened out, and what is written on them keeps 4.5:1 over anything behind, in every
+// theme, light and dark; a tooltip is solid too for a person who asks for less transparency, more contrast or a contrast theme. And how it comes and goes: at once on the keyboard's focus,
 // away with Escape, there while the pointer is on it, not again on the focus a closed menu or panel gives back; and always the
 // name of the button under the pointer, however the pointer came to it.
 import { clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
@@ -125,7 +125,7 @@ async function close(page) {
   await expect(tooltip(page)).toHaveCount(0);
 }
 
-test("what is written on a tooltip and on a menu keeps 4.5:1 over anything behind, in each theme, and the page shows through evened out", async ({ page, context }) => {
+test("what is written on a tooltip and on a menu keeps 4.5:1 over anything behind, in each theme, a menu solid, a tooltip evened out", async ({ page, context }) => {
   test.setTimeout(180_000);
   await openGallery(page);
   const blank = await reader(context);
@@ -144,8 +144,10 @@ test("what is written on a tooltip and on a menu keeps 4.5:1 over anything behin
           seen[background] = await read(blank, await ground(page, surface), written);
           for (const [ink, ratio] of Object.entries(seen[background].contrast)) if (ratio < 4.5) low.push(`${at}, ${ink} over ${background}: ${ratio.toFixed(2)}`);
         }
-        // The page shows through, more in a tooltip than in a menu; what was black and white lines is one even tone.
-        expect(far(seen["#000"].mean, seen["#fff"].mean), at).toBeGreaterThan(5);
+        // Nothing of the page shows through a menu; through a tooltip, what was black and white lines is one even tone.
+        const through = far(seen["#000"].mean, seen["#fff"].mean);
+        if (kind === "menu") expect(through, at).toBeLessThan(1);
+        else expect(through, at).toBeGreaterThan(5);
         expect(seen[LINES].uneven, `${at}: the lines behind`).toBeLessThan(1.15);
         await close(page);
       }
@@ -161,7 +163,7 @@ for (const [asked, ask] of [
   test(`they are solid for a person who asks for ${asked}`, async ({ page, context }) => {
     await openGallery(page);
     const blank = await reader(context);
-    // Without the wish the same two grounds differ: the test sees through the surface.
+    // Without the wish the same two grounds differ under a tooltip: the test sees through the surface. A menu is solid always.
     for (const wish of [null, ask]) {
       if (wish) await wish(page);
       for (const kind of ["tooltip", "menu"]) {
@@ -171,7 +173,7 @@ for (const [asked, ask] of [
           await behind(page, background);
           means.push((await read(blank, await ground(page, surface))).mean);
         }
-        if (wish) expect(far(...means), kind).toBeLessThan(1);
+        if (wish || kind === "menu") expect(far(...means), kind).toBeLessThan(1);
         else expect(far(...means), kind).toBeGreaterThan(5);
         await close(page);
       }
@@ -366,7 +368,7 @@ test("the box of a chart's day has the menu's surface, and its words read over t
     for (const scheme of ["light", "dark"]) {
       const at = `${theme} ${scheme}`;
       const menuLook = await look(await open(page, "menu", scheme));
-      expect(menuLook.backdropFilter, at).toContain("blur");
+      expect(menuLook.backdropFilter, at).toBe("none");
       await close(page);
       const chart = panel(page, scheme).locator('[data-slot="trend-chart"] [role="group"]').first();
       await chart.focus();

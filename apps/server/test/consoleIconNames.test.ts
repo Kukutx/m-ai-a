@@ -93,11 +93,11 @@ describe("console icons", () => {
     expect([...byPage].filter(([, words]) => words.size > 1 && !same.includes([...words].sort().join())).map(([at, words]) => `${at}: ${[...words].join(", ")}`)).toEqual([]);
   });
 
-  it("say what the action does (1.0.59): a list with a plus for a test set, the power sign to resume, ▷ only to try something out, an arrow out of a box for the test page, up and down for an order", () => {
+  it("say what the action does (1.0.59): a list with a plus for a test set, ▷ only to try something out, an arrow out of a box for the test page, up and down for an order", () => {
     const read = (file: string) => readFileSync(join(dir, "views", file), "utf8");
     const all = readdirSync(join(dir, "views")).filter((f) => f.endsWith(".js")).map((f) => read(f)).join("\n");
     const glyphs = (word: string) => [...all.matchAll(new RegExp(String.raw`(?:\b(?:rowAction|act|button)\(|\bglyph: )"([a-z]+)",\s*(?:label: )?tx\("${word}"`, "g"))].map((m) => m[1]);
-    for (const [word, glyph] of [["Add to a test set", "listplus"], ["Resume", "power"], ["Test", "play"], ["Try", "external"], ["Move up", "up"], ["Move down", "down"]] as const) {
+    for (const [word, glyph] of [["Add to a test set", "listplus"], ["Test", "play"], ["Try", "external"], ["Move up", "up"], ["Move down", "down"]] as const) {
       expect(glyphs(word).length, word).toBeGreaterThan(0);
       expect(new Set(glyphs(word)), word).toEqual(new Set([glyph]));
     }

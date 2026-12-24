@@ -229,7 +229,8 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
       <span className="font-medium wrap-anywhere text-heading" dir="auto">
         <LongText>{s.name}</LongText>
       </span>
-      <span className="text-sm wrap-anywhere text-muted-foreground">
+      {/* One line in the table, an address cut at its end with the whole of it on hover; whole where the row is opened. */}
+      <span className="text-sm wrap-anywhere text-muted-foreground @lg/rows:line-clamp-1 @lg/rows:break-all" title={s.url ?? undefined}>
         <LongText>{s.url ? `${typeLabel(t, s.type)} · ${shortAddress(s.url)}` : typeLabel(t, s.type)}</LongText>
         {/* Who can read it, when not everyone. */}
         {isFeed(s.type) ? null : access === "public" ? (

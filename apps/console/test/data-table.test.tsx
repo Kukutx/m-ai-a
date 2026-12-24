@@ -234,7 +234,7 @@ it("is as wide as its page, also with a few short columns on a very wide screen"
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
   draw();
   const el = screen.getByRole("table", { name: "Rows" });
-  expect([el.style.getPropertyValue("--spare"), el.matches(".w-auto"), el.closest(".rounded-lg")!.matches(".w-fit")]).toEqual(["800px", false, false]);
+  expect([el.style.getPropertyValue("--spare"), el.matches(".w-auto"), el.closest(".rounded-xl")!.matches(".w-fit")]).toEqual(["800px", false, false]);
 });
 
 it("lets a name wrap before a column leaves the table, but not a title (`titles`), which keeps the width of its first words", () => {
@@ -257,7 +257,7 @@ it("is as wide as its content in a narrow card (`snug`)", () => {
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
   render(<DataTable label="Rows" rows={ROWS} rowKey={(r) => r.id} columns={COLUMNS} snug />);
   const el = screen.getByRole("table", { name: "Rows" });
-  expect([el.style.getPropertyValue("--spare"), el.matches(".w-auto"), el.closest(".rounded-lg")!.matches(".w-fit")]).toEqual(["", true, true]);
+  expect([el.style.getPropertyValue("--spare"), el.matches(".w-auto"), el.closest(".rounded-xl")!.matches(".w-fit")]).toEqual(["", true, true]);
 });
 
 it("forgets where the columns stood when it is measured again, so no more of them leave a narrower table than must", () => {

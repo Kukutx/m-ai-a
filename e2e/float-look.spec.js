@@ -1,9 +1,9 @@
 // What floats over the console's pages (1.0.56): the name over an icon (lib/tip.js) and a row's menu (look.css --float).
 // The name behaves as a tooltip should (WCAG 1.4.13): a moment under the pointer, at once on the next icon and on keyboard
 // focus, reachable with the pointer, gone with Escape, a press or a scroll, never cut by a table or a dialog, never between
-// the pointer and the row above. Both let the
-// page through, blurred, and their text keeps 4.5:1 over black and over white in every theme, read on the screen; who asks
-// for less transparency, for more contrast or for the system's own colours gets a solid surface.
+// the pointer and the row above. A menu, whose words are chosen from, is solid (1.0.60: a line of the page read through it);
+// the name lets the page through, blurred, and both keep 4.5:1 over black and over white in every theme, read on the screen;
+// who asks for less transparency, for more contrast or for the system's own colours gets a solid name too.
 import { expect, fromSources, openPage, seed, signIn, test } from "./helpers.js";
 
 const PAGE = "section.page:not(.pending)";
@@ -254,11 +254,12 @@ test("the name and the menu are read over anything: 4.5:1 over black and over wh
   expect(low).toEqual([]);
 });
 
-for (const [what, media] of [
-  ["more contrast", { contrast: "more" }],
-  ["the system's own colours", { forcedColors: "active" }],
+for (const [what, media, name] of [
+  ["nothing", {}, "through"],
+  ["more contrast", { contrast: "more" }, "solid"],
+  ["the system's own colours", { forcedColors: "active" }, "solid"],
 ])
-  test(`with ${what} asked for, what floats is solid`, async ({ page }) => {
+  test(`with ${what} asked for, a menu is solid and an icon's name is ${name === "solid" ? "solid too" : "not"}`, async ({ page }) => {
     await page.emulateMedia(media);
     await page.setViewportSize({ width: 1526, height: 790 });
     await signIn(page);
@@ -267,9 +268,22 @@ for (const [what, media] of [
     await more.click();
     const menu = page.locator(".row-menu:popover-open");
     await expect(menu).toBeVisible();
-    const how = await menu.evaluate((el) => { const s = getComputedStyle(el); return { filter: s.backdropFilter, ground: s.backgroundColor }; });
-    expect(how.filter).toBe("none");
-    expect(how.ground).toMatch(/^rgb\(/);
+    // The ground's opacity as it is painted, however the colour is written.
+    const look = (surface) =>
+      surface.evaluate((el) => {
+        const s = getComputedStyle(el);
+        const cx = new OffscreenCanvas(1, 1).getContext("2d");
+        cx.fillStyle = s.backgroundColor;
+        cx.fillRect(0, 0, 1, 1);
+        return { filter: s.backdropFilter === "none" ? "none" : "blur", solid: cx.getImageData(0, 0, 1, 1).data[3] === 255 };
+      });
+    expect(await look(menu)).toEqual({ filter: "none", solid: true });
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await page.mouse.move(2, 2);
+    await firstRow(page).getByRole("button", { name: "Edit", exact: true }).hover();
+    await expect(tip(page)).toBeVisible();
+    expect(await look(tip(page))).toEqual(name === "solid" ? { filter: "none", solid: true } : { filter: "blur", solid: false });
   });
 
 test("with a dialog open the page darkens up to its right edge, light and dark", async ({ page, context }) => {
