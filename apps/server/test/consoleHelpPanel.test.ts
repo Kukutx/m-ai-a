@@ -352,7 +352,7 @@ describe("the Help panel for the keyboard and screen readers", () => {
 
   it("not sure, offers a few parts, closed; with nothing in the guide says so and gives the questions to start from", async () => {
     await askAndAnswer("How do I change the color?", reply({ reason: "no_model", found: "near", more: [STEPS, PART] }));
-    expect(last().querySelector(".help-why")!.textContent).toBe("The guide has no clear answer to this. You may be looking for one of these:");
+    expect(last().querySelector(".help-why")!.textContent).toBe("The guide has no clear answer to this. You may be looking for:");
     expect([...last().querySelectorAll(".help-part")].map((d) => (d as HTMLDetailsElement).open)).toEqual([false, false]);
     expect((last().querySelector(".help-topics") as HTMLDetailsElement).open).toBe(false);
     expect(last().querySelector(".help-first")).toBeNull();

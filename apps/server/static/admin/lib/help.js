@@ -167,7 +167,7 @@ function answered(r, md, question) {
   // The support contact of Settings, where the guide has nothing to say.
   if (r.found === "nothing")
     return [why, said(tx("Not found in the guide. You can start from here, or look through all topics:")), h("div", { class: "help-starters" }, starterButtons(r.starters)), topicList("h4"), supportLine()];
-  if (r.found === "near") return [why, said(tx("The guide has no clear answer to this. You may be looking for one of these:")), h("div", { class: "help-parts" }, r.more.map((p) => partNode(p, md))), topicList("h4"), supportLine()];
+  if (r.found === "near") return [why, said(tx("The guide has no clear answer to this. You may be looking for:")), h("div", { class: "help-parts" }, r.more.map((p) => partNode(p, md))), topicList("h4"), supportLine()];
   const [first, ...rest] = r.more;
   const whole = first.lead === first.content;
   const read = (whole ? rest : r.more).slice(0, 3);

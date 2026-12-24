@@ -32,7 +32,7 @@ const WHY: Partial<Record<HelpNoAnswer, string>> = {
   empty: msg("The written answer did not arrive."),
 };
 const NOTHING = msg("Not found in the guide. You can start from here, or look through all topics:");
-const NEAR = msg("The guide has no clear answer to this. You may be looking for one of these:");
+const NEAR = msg("The guide has no clear answer to this. You may be looking for:");
 
 /** The guide's parts show under the question when the written answer takes longer than this: ms. */
 const SLOW = 4000;
