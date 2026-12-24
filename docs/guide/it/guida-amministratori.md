@@ -508,7 +508,7 @@ Se il primo modello di un tipo va in errore prima di iniziare a scrivere (chiave
 
 ## Conversazioni
 
-**A che cosa serve.** Raccoglie tutte le conversazioni, dalla più recente. L'elenco mostra **Conversazione** (il titolo è la prima domanda; «Operatore richiesto» se la persona ha chiesto un operatore; sotto, «autenticato» o «anonimo», con l'identificativo della persona), **Canale**, **Messaggi** e **Ultima attività**. **Carica altri** mostra le più vecchie. Sopra l'elenco, **Cerca per titolo o persona** e **Ultima attività** filtrano le conversazioni già caricate (usa **Carica altri** per cercare anche tra quelle meno recenti). In alto ci sono **Esporta gli ultimi 30 giorni (CSV)** ed **Esporta gli ultimi 30 giorni (NDJSON)**.
+**A che cosa serve.** Raccoglie tutte le conversazioni, dalla più recente. L'elenco mostra **Conversazione** (il titolo è la prima domanda; «Operatore richiesto» se la persona ha chiesto un operatore; sotto, «autenticato» o «anonimo», con l'identificativo della persona), **Canale**, **Messaggi** e **Ultima attività**. **Carica altri** mostra le più vecchie. Sopra l'elenco, **Cerca per titolo o persona** e **Ultima attività** filtrano le conversazioni già caricate (usa **Carica altri** per cercare anche tra quelle meno recenti). **Esporta** scarica gli ultimi 30 giorni, in CSV o NDJSON.
 
 ### Leggere una conversazione
 
@@ -524,9 +524,9 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 ### Esportare
 
-Sul telefono i due formati si aprono dall'icona **Esporta** accanto al titolo.
+**Esporta** (in fondo alla riga dei filtri; sul telefono è l'icona accanto al titolo) apre i due formati, per gli ultimi 30 giorni.
 
-**Esporta gli ultimi 30 giorni (CSV)** scarica i messaggi degli ultimi 30 giorni da aprire in un foglio di calcolo, uno per riga (conversazione, visitatore, data e ora, autore, messaggio, valutazione e commento). **Esporta gli ultimi 30 giorni (NDJSON)** scarica tutte le conversazioni degli ultimi 30 giorni in un formato tecnico (una per riga). Entrambi i file contengono dati personali: conservali al sicuro ed eliminali quando non servono più. Le esportazioni vengono registrate nel **Registro delle attività**.
+**CSV** scarica i messaggi degli ultimi 30 giorni da aprire in un foglio di calcolo, uno per riga (conversazione, visitatore, data e ora, autore, messaggio, valutazione e commento). **NDJSON** scarica tutte le conversazioni degli ultimi 30 giorni in un formato tecnico (una per riga). Entrambi i file contengono dati personali: conservali al sicuro ed eliminali quando non servono più. Le esportazioni vengono registrate nel **Registro delle attività**.
 
 **Che cosa dovresti vedere.** Conversazioni recenti con titoli sensati e pochi segnali di «errore».
 

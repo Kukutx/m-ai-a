@@ -1529,7 +1529,12 @@ const EDITABLE = "input:not([type=hidden],[type=button],[type=submit],[type=rese
  */
 function focusStart(dlg) {
   const first = [...dlg.querySelector(".dlg-body").querySelectorAll(EDITABLE)].find((el) => el.getClientRects().length > 0);
-  if (first) return first.focus();
+  if (first) {
+    first.focus();
+    // The cursor waits after the text there is, for whoever goes on typing; a long one still shows from its start.
+    first.scrollLeft = 0;
+    return;
+  }
   const title = dlg.querySelector(".top h2");
   title.tabIndex = -1;
   title.focus();
@@ -1606,6 +1611,20 @@ export function rowAction(glyph, text, { class: cls = "", danger = false, ...pro
 }
 
 /**
+ * `panel`, a popover, has just closed (its `toggle`): the focus goes back to `to`, unless something else has taken it; the
+ * page itself (a press on its text, on a dialog's or on that of a form's category) does not count. A precaution: should the
+ * press that closed it still be on, it is looked at again at its end; the next press, or a key, is another matter.
+ */
+export function focusBack(panel, to) {
+  const give = () => (panel.contains(document.activeElement) || document.activeElement?.matches("body,main,dialog,[role=tabpanel]")) && to?.focus({ preventScroll: true });
+  const over = new AbortController();
+  const once = { capture: true, signal: over.signal };
+  addEventListener("mouseup", () => (over.abort(), give()), once);
+  for (const next of ["pointerdown", "keydown"]) addEventListener(next, () => over.abort(), once);
+  give();
+}
+
+/**
  * The same menu behind a button with a text (`text`, e.g. «Export»; with `glyph` an icon named so), else behind «⋯» named
  * `label`. `head`: a line at the menu's top that says what its items share (read with the menu's name, `label`).
  */
@@ -1664,7 +1683,7 @@ export function menuButton(label, items, { text = null, glyph = null, head = nul
     } else {
       removeEventListener("scroll", pageScrolled, { capture: true });
       removeEventListener("resize", close);
-      if (menu.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
+      focusBack(menu, trigger);
     }
   });
   trigger.addEventListener("keydown", (e) => {

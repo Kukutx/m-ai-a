@@ -353,6 +353,17 @@ export async function conversations(main) {
   const filtersControl = filterPanel(filtersBox, { page: "conversations", count: filtersOn() });
   period.addEventListener("change", () => filtersControl.setCount(filtersOn()));
   const canExport = allowed("conversations:export");
+  // «Export», as in Overview: a button at the end of the filters' row, on a phone an icon beside the title. Its menu names
+  // the formats and says which days.
+  const exportMenu = (look = {}) =>
+    menuButton(
+      tx("Export the last 30 days:").replace(/:$/, ""),
+      [
+        { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
+        { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
+      ],
+      { text: tx("Export"), head: tx("Export the last 30 days:"), ...look },
+    );
   // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
   await load();
   const toolbar = h(
@@ -364,20 +375,7 @@ export async function conversations(main) {
     canExport
       ? [
           h("span", { class: "cv-gap", style: "flex:1" }),
-          // One short group, so it stays on the filters' row: the formats named, the period said once.
-          h(
-            "span",
-            { class: "row cv-export", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
-            h("span", { id: "cv-export-label", class: "small muted", text: tx("Export the last 30 days:") }),
-            h("button", { class: "btn", type: "button", text: "CSV", onclick: exportBusy(exportCsv) }),
-            h("button", {
-              class: "btn",
-              type: "button",
-              title: tx("One JSON object per line, with every message: for developers and data requests."),
-              text: "NDJSON",
-              onclick: exportBusy(exportNdjson),
-            }),
-          ),
+          h("span", { class: "cv-export" }, exportMenu()),
         ]
       : null,
   );
@@ -387,17 +385,7 @@ export async function conversations(main) {
     if (!toolbar.classList.contains("none") || (!loaded.length && !f.query && !period.value)) return;
     toolbar.classList.remove("none");
     if (!canExport) return;
-    besideTitle(
-      main,
-      menuButton(
-        tx("Export the last 30 days:").replace(/:$/, ""),
-        [
-          { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
-          { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
-        ],
-        { text: tx("Export"), glyph: "download", head: tx("Export the last 30 days:") },
-      ),
-    );
+    besideTitle(main, exportMenu({ glyph: "download" }));
   };
   main.append(
     toolbar,
@@ -430,6 +418,8 @@ async function transcript(c) {
       const state = m.status !== "complete" ? m.status : m.role === "user" && t ? t.status : null;
       // A withdrawn reply was never sent: its text is muted.
       const texts = m.role !== "user" ? chan?.byMessage.get(m.id) : null;
+      // Together, so that they go to the next line together.
+      const acts = [traceButton(t), correctButton(page.items, i, c.assistantId, t, page.corrections)].filter(Boolean);
       return h(
         "div",
         { class: texts?.length && texts.every((o) => o.state === "cancelled") ? "msg withdrawn" : "msg" },
@@ -439,8 +429,7 @@ async function transcript(c) {
           m.role === "user" ? asker(c) : m.author ? m.author.name : tx("Assistant"),
           m.feedback ? [" ", h("span", { class: `badge ${m.feedback === "up" ? "ok" : "bad"}`, text: m.feedback === "up" ? tx("helpful") : tx("not helpful") })] : null,
           state ? [" ", h("span", { class: "badge warn", text: answerState(state, t) })] : null,
-          traceButton(t),
-          correctButton(page.items, i, c.assistantId, t, page.corrections),
+          acts.length ? h("span", { class: "msg-acts" }, acts) : null,
         ),
         messageBody(m, t),
         attachmentThumbs(c.id, m),
@@ -575,7 +564,7 @@ export async function runTraces(conversationId, questions = false) {
 }
 
 export function traceButton(t) {
-  return t ? h("button", { class: "btn small", style: "margin-left:8px", type: "button", text: tx("Details"), onclick: () => traceDialog(t) }) : null;
+  return t ? h("button", { class: "btn small", type: "button", text: tx("Details"), onclick: () => traceDialog(t) }) : null;
 }
 
 const ms = (n) => (n === null || n === undefined ? "—" : fmtDuration(n));
@@ -601,9 +590,10 @@ function traceDialog(t) {
   const section = (title, content) => h("div", { style: "margin-top:16px" }, h("h3", { style: "margin:0 0 6px", text: title }), content);
   modal(
     tx("Answer details"),
+    // An address or the run's code longer than a phone's line goes on to the next one.
     h(
       "div",
-      {},
+      { style: "overflow-wrap:break-word" },
       h(
         "div",
         { class: "grid" },

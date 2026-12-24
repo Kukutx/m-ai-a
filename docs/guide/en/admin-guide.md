@@ -508,7 +508,7 @@ If the first model of a type fails before it starts writing (key refused, no cre
 
 ## Conversations
 
-**What it is for.** All conversations, newest first. The list shows **Conversation** (its title is the first question; "Handoff requested" when the person asked for someone on the team; below it "signed in" or "anonymous", with the person's id), **Channel**, **Messages** and **Last activity**. **Load more** shows older ones. Above the list, **Search titles and people** and **Last activity** narrow the conversations loaded so far (use **Load more** to search older ones). At the top, **Export last 30 days (CSV)** and **Export last 30 days (NDJSON)**.
+**What it is for.** All conversations, newest first. The list shows **Conversation** (its title is the first question; "Handoff requested" when the person asked for someone on the team; below it "signed in" or "anonymous", with the person's id), **Channel**, **Messages** and **Last activity**. **Load more** shows older ones. Above the list, **Search titles and people** and **Last activity** narrow the conversations loaded so far (use **Load more** to search older ones). **Export** downloads the last 30 days, in CSV or NDJSON.
 
 ### Read a conversation
 
@@ -524,9 +524,9 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 ### Export
 
-On a phone both formats open from the **Export** icon beside the title.
+**Export** (at the end of the filters' row; on a phone, the icon beside the title) opens the two formats, for the last 30 days.
 
-**Export last 30 days (CSV)** downloads the messages of the last 30 days for a spreadsheet, one per row (conversation, visitor, when, who wrote it, message, rating and comment). **Export last 30 days (NDJSON)** downloads every conversation of the last 30 days in a technical format (one per line). Both contain personal data: keep them safe, delete them when done. Exports are recorded in the **Audit log**.
+**CSV** downloads the messages of the last 30 days for a spreadsheet, one per row (conversation, visitor, when, who wrote it, message, rating and comment). **NDJSON** downloads every conversation of the last 30 days in a technical format (one per line). Both contain personal data: keep them safe, delete them when done. Exports are recorded in the **Audit log**.
 
 **What you should see.** Recent conversations with titles that make sense; few "error" badges.
 

@@ -11,7 +11,7 @@ when one of its owners approves a request, and only on an installation where `SU
 It needs the platform API (`PLATFORM_API=on`, or `PLATFORM_ADMIN_TOKEN` set; [operations.md](operations.md#tenants))
 and the new console (`CONSOLE_PREVIEW`, still a preview; [configuration.md](configuration.md)). With
 `CONSOLE_PREVIEW=platform` the new console is the provider's alone: a customer's person who signs in there is sent to
-the classic console, and the support sessions operators open are let in. Operators sign in on
+the classic console, whose sign-in page says where they are and that they sign in there, and the support sessions operators open are let in. Operators sign in on
 the console's usual sign-in page, or on the classic one at `/admin/`, and land on **Customers**, whatever address of the
 new console they opened: the classic console hands the sign-in over by itself. It keeps an operator only on a page of its own that the
 address names, or when the sign-in cannot move yet (single sign-on, a passkey as the only second factor); **Customers** in
