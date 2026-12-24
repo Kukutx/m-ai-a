@@ -203,6 +203,8 @@ const LAYOUT_SHARE_MIN = 0.9;
  * bar, with the site's name) is not.
  */
 const HEADING_SHARE_MIN = 0.5;
+/** A `<fieldset>` that holds this share of the content's text or more is around the content, not a group of fields. */
+const FIELDSET_SHARE_MIN = 0.5;
 
 /**
  * What is left out of `scope`: chrome (DROP) and forms. A form is a control (a search box, a sign-in, a contact or
@@ -217,13 +219,13 @@ function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[
   const forms = selectInside(scope, FORM);
   const inForm = insideForm(scope);
   if (!forms.length && !inForm) return chrome;
-  const fields = formFields(scope);
+  const aroundHeading = ancestors(firstOutside(scope, "H1", new Set(chrome)));
+  const fields = formFields(scope, chrome, aroundHeading);
   const opened = new Set<HTMLElement>();
   if (forms.length) {
     const own = new Map(forms.map((form) => [form, 0]));
     const text = readableLength(scope, new Set([...chrome, ...fields]), own);
     const share = (form: HTMLElement) => (text > 0 ? own.get(form)! / text : 0);
-    const aroundHeading = ancestors(firstOutside(scope, "H1", new Set(chrome)));
     const aroundLandmark = ancestors(landmark);
     for (const form of forms) {
       if (aroundLandmark.has(form) || share(form) >= LAYOUT_SHARE_MIN || (aroundHeading.has(form) && share(form) >= HEADING_SHARE_MIN)) opened.add(form);
@@ -241,21 +243,26 @@ function insideForm(el: HTMLElement): boolean {
 
 /**
  * What a form that is the page's layout leaves out: its controls with their texts (a pre-filled box's, a list's
- * options), their captions, and each `<fieldset>` that holds a control (its legend and choices, as in a rating block).
- * A `<button>` right inside a heading is that section's title (an accordion's), not a control: it stays. The walk up
- * from each control ends at an element already seen, so each is seen once.
+ * options), their captions, and each `<fieldset>` that holds a control (its legend and choices, as in a rating block),
+ * but for one around the content: it holds the first `<h1>` or half of the text, and only the controls in it go.
+ * A `<button>` right inside a heading is that section's title (an accordion's), not a control: it stays.
  */
-function formFields(scope: HTMLElement): Set<HTMLElement> {
+function formFields(scope: HTMLElement, chrome: HTMLElement[], aroundHeading: Set<HTMLElement>): Set<HTMLElement> {
   const controls = selectInside(scope, CONTROLS).filter((el) => !(el.tagName === "BUTTON" && HEADING.test(el.parentNode?.tagName ?? "")));
   const fields = new Set([...controls, ...selectInside(scope, "label")]);
-  const holding = new Set<HTMLElement>();
-  for (const control of controls) {
-    for (let p = control.parentNode; p && p !== scope && !holding.has(p); p = p.parentNode) {
-      holding.add(p);
-      if (p.tagName === "FIELDSET") fields.add(p);
-    }
-  }
+  const blocks = [...holders(controls, scope)].filter((el) => el.tagName === "FIELDSET" && !aroundHeading.has(el));
+  if (!blocks.length) return fields;
+  const own = new Map(blocks.map((block) => [block, 0]));
+  const text = readableLength(scope, new Set([...chrome, ...fields]), own);
+  for (const block of blocks) if (own.get(block)! < FIELDSET_SHARE_MIN * text) fields.add(block);
   return fields;
+}
+
+/** The elements in `scope` around any of `inside`: each walk up ends at an element already seen, so each is seen once. */
+function holders(inside: HTMLElement[], scope: HTMLElement): Set<HTMLElement> {
+  const all = new Set<HTMLElement>();
+  for (const el of inside) for (let p = el.parentNode; p && p !== scope && !all.has(p); p = p.parentNode) all.add(p);
+  return all;
 }
 
 /** The first element named `tag` in `scope`, in the page's order, outside the elements in `skip`. */

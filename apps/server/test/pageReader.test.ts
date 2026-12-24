@@ -762,6 +762,18 @@ describe("forms", () => {
     }
   });
 
+  it("reads a fieldset around the content, without the controls in it", () => {
+    const search = `<label for="d">Dimensioni pagina:</label><input id="d" name="d"><button>Vai</button>`;
+    // Around the first <h1>, though most of the text is outside it.
+    const more = `<h2>Come pagare</h2><p>${"Si paga in banca, alla posta o con il servizio online dell'ente. ".repeat(8)}</p>`;
+    const moreText = `\n\n## Come pagare\n\n${"Si paga in banca, alla posta o con il servizio online dell'ente. ".repeat(8).trim()}`;
+    expect(read(inOneForm(`<main><fieldset>${tari}${search}</fieldset>${more}</main>`))).toBe(`${tariText}${moreText}`);
+    expect(read(inOneForm(`<fieldset>${tari}${search}</fieldset>${more}`))).toBe(`Vai al contenuto\n\n${menu}\n\n${tariText}${moreText}${rating}`);
+    // Around most of the text of a page without one; a group of fields inside it goes.
+    const group = `<fieldset><legend>Filtra per anno</legend><input name="anno"></fieldset>`;
+    expect(read(inOneForm(`<main><fieldset>${home}${group}${search}</fieldset></main>`))).toBe(homeText);
+  });
+
   it("reads a page inside one form whatever the case of its tags, and one whose form is never closed", () => {
     const html = inOneForm(tari);
     const text = `Vai al contenuto\n\n${menu}\n\n${tariText}${rating}`;
