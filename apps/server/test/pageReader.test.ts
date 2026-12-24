@@ -765,12 +765,22 @@ describe("forms", () => {
     for (const control of [`type="submit" aria-controls="esito"`, `type="SUBMIT" aria-expanded="false"`, `aria-haspopup="listbox" aria-expanded="false"`, `aria-haspopup="true" aria-controls="voci"`, `role="combobox" aria-expanded="false"`, `role="switch" aria-controls="costi"`]) {
       expect(costs(`<div class="testa"><button ${control}>Residente</button></div>`), control).toBe(withCosts(""));
     }
-    expect(costs(`<h2>Costi <button type="submit">Cerca</button></h2>`)).toBe(withCosts("## Costi\n\n"));
+    for (const control of [`type="submit"`]) expect(costs(`<h2>Costi <button ${control}>Residente</button></h2>`), control).toBe(withCosts("## Costi\n\n"));
     // The state of the page in hidden inputs is no field that makes the block around it one.
     for (const type of ["hidden", "HIDDEN"]) {
       const block = `<fieldset><input type="${type}" name="stato" value="c3RhdG8"><p>Lunedì e giovedì dalle 9 alle 12.</p></fieldset>`;
       expect(read(inOneForm(`${tari}${block}`)), type).toBe(`Vai al contenuto\n\n${menu}\n\n${tariText}\n\nLunedì e giovedì dalle 9 alle 12.${rating}`);
     }
+  });
+
+  it("reads the parts of a page each in a fieldset, though each has a button", () => {
+    const hours = "Lo sportello riceve il lunedì e il giovedì dalle 9 alle 12, su appuntamento.";
+    const part = (title: string, control: string) => `<fieldset><legend>${title}</legend><p>${hours}</p>${control}</fieldset>`;
+    const parts = (control: string) => read(inOneForm(`<main><h1>Anagrafe</h1>${["Orari", "Contatti", "Documenti"].map((t) => part(t, control)).join("")}</main>`));
+    const all = `# Anagrafe\n\n${["Orari", "Contatti", "Documenti"].map((t) => `${t}\n\n${hours}`).join("\n\n")}`;
+    for (const button of [`<button type="button">Stampa</button>`, `<button>Stampa</button>`, `<input type="button" value="Stampa">`, `<input type="SUBMIT" value="Stampa">`]) expect(parts(button), button).toBe(all);
+    // A field to fill in makes it a group of fields.
+    expect(parts(`<input name="data">`)).toBe("# Anagrafe");
   });
 
   it("reads a fieldset around the content, without the controls in it", () => {

@@ -204,9 +204,10 @@ const LAYOUT_SHARE_MIN = 0.9;
  */
 const HEADING_SHARE_MIN = 0.5;
 /**
- * The least text (characters without spaces, fields aside) of such a form: below it, a form that is all the content holds
- * is a control too (a sign-in, a contact page, the cookie choices of a page that scripts build). The shortest content of
- * those 293 pages' layout forms is 1,254 characters. One around the main landmark needs none: the page itself says so.
+ * The least text (characters without spaces, fields aside) of such a form: below
+ * it, a form that is all the content holds is a control too (a sign-in, a contact page, the cookie choices of a page that
+ * scripts build). The shortest content of those 293 pages' layout forms is 1,254 characters. One around the main
+ * landmark needs none: the page itself says so.
  */
 const LAYOUT_TEXT_MIN = 500;
 /** A `<fieldset>` that holds this share of the content's text or more is around the content, not a group of fields. */
@@ -215,8 +216,8 @@ const FIELDSET_SHARE_MIN = 0.5;
 /**
  * What is left out of `scope`: chrome (DROP) and forms. A form is a control (a search box, a sign-in, a contact or
  * feedback form) and goes whole, unless it is the page's layout, as on systems that wrap the whole page in one form:
- * it holds the page's main landmark, or enough text (LAYOUT_TEXT_MIN) and with it nearly all of the content's, or its
- * first `<h1>` and half of it (fields aside). Such a form stays, and only its fields go; so do the fields of a scope
+ * it holds the page's main landmark, nearly all of the content's text, or its first `<h1>` and half of that text (fields
+ * aside; at least LAYOUT_TEXT_MIN). Such a form stays, and only its fields go; so do the fields of a scope
  * that lies inside a form (a `<main>` inside the page's form). Each form is judged on its own, one inside another too.
  * Every step is one walk of the page, without recursion, however many forms there are and however deep.
  */
@@ -226,7 +227,8 @@ function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[
   const inForm = insideForm(scope);
   if (!forms.length && !inForm) return chrome;
   const aroundHeading = ancestors(firstOutside(scope, "H1", new Set(chrome)));
-  const fields = formFields(scope, chrome, aroundHeading);
+  const controls = formControls(scope);
+  const fields = formFields(scope, controls, chrome, aroundHeading);
   const opened = new Set<HTMLElement>();
   if (forms.length) {
     const own = new Map(forms.map((form) => [form, 0]));
@@ -248,17 +250,30 @@ function insideForm(el: HTMLElement): boolean {
   return false;
 }
 
+/** The controls in `scope`: not a button that is the title of a part of the page (sectionTitles). */
+function formControls(scope: HTMLElement): HTMLElement[] {
+  const headings = selectInside(scope, "h1,h2,h3,h4,h5,h6");
+  const aroundHeadings = holders(headings, scope);
+  const titles = sectionTitles(scope, headings, aroundHeadings);
+  return selectInside(scope, CONTROLS).filter((el) => !titles.has(el));
+}
+
+/** A button's type, in small letters: null for what is no button. A `<button>` without one sends its form. */
+function buttonType(el: HTMLElement): string | null {
+  const type = (el.getAttribute("type") ?? "").toLowerCase();
+  if (el.tagName === "BUTTON") return /^(?:button|reset)$/.test(type) ? type : "submit";
+  return el.tagName === "INPUT" && /^(?:button|reset|submit|image)$/.test(type) ? type : null;
+}
+
 /**
  * What a form that is the page's layout leaves out: its controls with their texts (a pre-filled box's, a list's
- * options), their captions, and each `<fieldset>` that holds a control (its legend and choices, as in a rating block),
- * but for one around the content: it holds the first `<h1>` or half of the text, and only the controls in it go.
- * A button that is the title of a part of the page stays (sectionTitles).
+ * options), their captions, and each `<fieldset>` that holds a control other than a button (its legend and choices, as in
+ * a rating block), but for one around the content: it holds the first `<h1>` or half of the text, and only the controls
+ * in it go.
  */
-function formFields(scope: HTMLElement, chrome: HTMLElement[], aroundHeading: Set<HTMLElement>): Set<HTMLElement> {
-  const titles = sectionTitles(scope);
-  const controls = selectInside(scope, CONTROLS).filter((el) => !titles.has(el));
+function formFields(scope: HTMLElement, controls: HTMLElement[], chrome: HTMLElement[], aroundHeading: Set<HTMLElement>): Set<HTMLElement> {
   const fields = new Set([...controls, ...selectInside(scope, "label")]);
-  const blocks = [...holders(controls, scope)].filter((el) => el.tagName === "FIELDSET" && !aroundHeading.has(el));
+  const blocks = [...holders(controls.filter((el) => buttonType(el) === null), scope)].filter((el) => el.tagName === "FIELDSET" && !aroundHeading.has(el));
   if (!blocks.length) return fields;
   const own = new Map(blocks.map((block) => [block, 0]));
   const text = readableLength(scope, new Set([...chrome, ...fields]), own);
@@ -268,25 +283,28 @@ function formFields(scope: HTMLElement, chrome: HTMLElement[], aroundHeading: Se
 
 /**
  * The buttons that are the title of a part of the page and not a control, as in an accordion or tabs: one with a heading
- * around or inside it, a tab, and one that opens a part of the page (`aria-expanded`, `aria-controls`), but not a popup:
- * the button of a list written by hand shows the choice made. None that sends the form, or has another role.
+ * around or inside it, a tab, and one that opens a part of the page (`aria-expanded`, `aria-controls`). Not a popup's:
+ * the button of a list written by hand shows the choice made. None that says it sends the form, or has another role.
  */
-function sectionTitles(scope: HTMLElement): Set<HTMLElement> {
+function sectionTitles(scope: HTMLElement, headings: HTMLElement[], aroundHeadings: Set<HTMLElement>): Set<HTMLElement> {
   const titles = new Set(selectInside(scope, "button[role=tab],button[aria-expanded]:not([aria-haspopup]),button[aria-controls]:not([aria-haspopup])"));
-  const headings = selectInside(scope, "h1,h2,h3,h4,h5,h6");
-  for (const el of holders(headings, scope)) if (el.tagName === "BUTTON") titles.add(el);
+  for (const el of aroundHeadings) if (el.tagName === "BUTTON") titles.add(el);
   // What the headings hold, each element once, though one heading holds another.
   const seen = new Set<HTMLElement>();
-  for (let el = headings.pop(); el; el = headings.pop()) {
+  const stack = [...headings];
+  for (let el = stack.pop(); el; el = stack.pop()) {
     for (const node of el.childNodes) {
       const child = node as HTMLElement;
       if (node.nodeType !== NodeType.ELEMENT_NODE || seen.has(child)) continue;
       seen.add(child);
-      headings.push(child);
+      stack.push(child);
       if (child.tagName === "BUTTON") titles.add(child);
     }
   }
-  for (const el of titles) if (/^submit$/i.test(el.getAttribute("type") ?? "") || !/^(?:button|tab)?$/.test(el.getAttribute("role") ?? "")) titles.delete(el);
+  const has = (el: HTMLElement, name: string, values: RegExp) => values.test(el.getAttribute(name) ?? "");
+  for (const el of titles) {
+    if (has(el, "type", /^submit$/i) || !has(el, "role", /^(?:button|tab)?$/)) titles.delete(el);
+  }
   return titles;
 }
 
