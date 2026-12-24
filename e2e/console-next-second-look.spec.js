@@ -270,6 +270,17 @@ test.describe("on a phone", () => {
       expect(icon.x + icon.width).toBeGreaterThan(PHONE.width - 40);
     });
 
+  test("a title of one word is whole beside the icon, or has the row to itself: the text at 150 %", async ({ page }) => {
+    await open(page, "/console/conversations", PHONE, 1.5);
+    const heading = page.getByRole("heading", { level: 1 });
+    expect(await heading.evaluate((el) => {
+      const words = document.createRange();
+      words.selectNodeContents(el);
+      return words.getClientRects().length;
+    })).toBe(1);
+    expect((await page.getByRole("button", { name: "Export" }).boundingBox()).y).toBeGreaterThan((await heading.boundingBox()).y);
+  });
+
   test("Knowledge: the title is not broken for an icon, and Test search is one beside Add knowledge", async ({ page }) => {
     await open(page, "/console/knowledge", PHONE, 1.25);
     await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("padding-inline-end", "0px");

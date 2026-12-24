@@ -87,6 +87,10 @@
    would be cut. In rem, which a media query reads at the person's text size. PlatformLayout.tsx. */
 @custom-variant narrow-bar (@media (width < 14.5rem));
 
+/* icon-by-title: a phone wide enough for a page's title and an icon beside it. Narrower (a phone with text at 150 %) the
+   title would break inside its one word. PageHeading.tsx. */
+@custom-variant icon-by-title (@media (17rem <= width < 40rem));
+
 /* narrow-period: a page too narrow for its period's three buttons side by side (a small phone with large text), PeriodRow.tsx. */
 @custom-variant narrow-period {
   @container period (width < 17rem) {

@@ -30,7 +30,8 @@ export function HeadingAction({ icon: Icon, name, ...props }: { icon: LucideIcon
 /** A page has been shown since the console loaded: the next one came by a navigation. */
 let shown = false;
 
-/** `aside`: actions that are not the page's main one (HeadingAction): on a phone icons beside the title, wider before `actions`. */
+/** `aside`: actions that are not the page's main one (HeadingAction): on a phone icons beside the title (with a large
+ * text, where the title needs the whole width, on a row under it), wider before `actions`. */
 export function PageHeading({ title, description, actions, aside }: { title: string; description?: string; actions?: React.ReactNode; aside?: React.ReactNode }) {
   const { t } = useI18n();
   const ref = React.useRef<HTMLHeadingElement>(null);
@@ -49,7 +50,7 @@ export function PageHeading({ title, description, actions, aside }: { title: str
     shown = true;
   }, [pathname]);
   // The title keeps clear of the icon beside it, when there is one (an action may draw nothing).
-  const room = "max-sm:group-has-[[data-aside]:not(:empty)]/heading:pe-14";
+  const room = "icon-by-title:group-has-[[data-aside]:not(:empty)]/heading:pe-14";
   return (
     // The actions sit beside the title while the title keeps at least 20rem; with less room they go under it, as on a
     // phone. The page's own width decides, not the screen's, so the room the side menu takes counts.
@@ -63,7 +64,7 @@ export function PageHeading({ title, description, actions, aside }: { title: str
       </div>
       {actions || aside ? (
         <div className="flex max-w-full shrink-0 flex-wrap gap-2 max-sm:contents">
-          {aside ? <div data-aside="" className="flex flex-wrap gap-2 empty:hidden max-sm:absolute max-sm:end-0 max-sm:top-0">{aside}</div> : null}
+          {aside ? <div data-aside="" className="flex flex-wrap gap-2 empty:hidden icon-by-title:absolute icon-by-title:end-0 icon-by-title:top-0">{aside}</div> : null}
           {actions ? <div className="flex max-w-full flex-wrap items-center gap-2 empty:hidden">{actions}</div> : null}
         </div>
       ) : null}
