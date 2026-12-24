@@ -11,8 +11,9 @@ import { domainToUnicode } from "node:url";
 import { parse } from "tldts";
 import type { EmbeddingModel, SourcePassage, WebResult } from "../models/types.js";
 import { chunkText } from "./chunk.js";
+import { pauses } from "./crawl.js";
 import { extractDocument } from "./extract.js";
-import { passageMatch } from "./relevance.js";
+import { passageMatcher } from "./relevance.js";
 import { FetchBlockedError, safeFetch, type FetchedDocument } from "./safeFetch.js";
 
 /**
@@ -191,11 +192,14 @@ export const readOfficialPage: OfficialPageReader = (url, o) =>
   });
 
 /** How well a passage fits the query, 0 to 1: its words in the page title or section heading count most, in the text too. */
-function fit(query: string, title: string, heading: string | null, content: string): number {
-  const named = passageMatch(query, { title, heading, content }, null).topic ?? 0;
-  // The share of the query's words found anywhere in the passage (title, heading or text).
-  const anywhere = passageMatch(query, { title: `${title} ${heading ?? ""} ${content}`, heading: null, content: "" }, null).topic ?? 0;
-  return Math.round((0.5 * named + anywhere) * 1e4) / 1e4;
+function fitTo(query: string): (title: string, heading: string | null, content: string) => number {
+  const match = passageMatcher(query);
+  return (title, heading, content) => {
+    const named = match({ title, heading, content }, null).topic ?? 0;
+    // The share of the query's words found anywhere in the passage (title, heading or text).
+    const anywhere = match({ title: `${title} ${heading ?? ""} ${content}`, heading: null, content: "" }, null).topic ?? 0;
+    return Math.round((0.5 * named + anywhere) * 1e4) / 1e4;
+  };
 }
 
 /** How close in meaning each text is to the query (cosine, about 0 to 1), in their order; null when it cannot say. */
@@ -335,18 +339,35 @@ export async function officialPassages(
   );
   type Candidate = { url: URL; title: string; doc: { published?: string | null; modified?: string | null }; heading: string | null; content: string; leadIn: string | null; fit: number; whole: boolean };
   const candidates: Candidate[] = [];
-  read_.forEach((r, i) => {
-    if (r.status === "rejected") return o.onSkip?.(pages[i]!.url.href, r.reason);
+  const fit = fitTo(query);
+  // A long page has thousands of passages: the others' requests have their turn meanwhile, and a stopped answer ends.
+  const pause = pauses();
+  for (const [i, r] of read_.entries()) {
+    if (r.status === "rejected") {
+      o.onSkip?.(pages[i]!.url.href, r.reason);
+      continue;
+    }
     const { url, title, doc } = r.value;
-    if (!doc.text.trim()) return o.onSkip?.(url.href, "no text");
+    if (!doc.text.trim()) {
+      o.onSkip?.(url.href, "no text");
+      continue;
+    }
     // Short or long by its whole text: a long page with many small sections is not given as a short one.
     const whole = doc.text.length <= OFFICIAL_LIMITS.wholePage;
     const chunks = chunkText(doc.text, title);
     const leadIn = leadIns();
-    const all = chunks.map((c, at) => ({ c, at, leadIn: leadIn(c), fit: fit(query, title, c.heading, c.content) }));
-    const kept = whole ? all : [...all].sort((a, b) => b.fit - a.fit || a.at - b.at).slice(0, OFFICIAL_LIMITS.compared).sort((a, b) => a.at - b.at);
+    const all: { c: (typeof chunks)[number]; at: number; leadIn: string | null; fit: number }[] = [];
+    for (const [at, c] of chunks.entries()) {
+      all.push({ c, at, leadIn: leadIn(c), fit: fit(title, c.heading, c.content) });
+      const turn = pause();
+      if (turn) {
+        await turn;
+        o.signal.throwIfAborted();
+      }
+    }
+    const kept = whole ? all : all.sort((a, b) => b.fit - a.fit || a.at - b.at).slice(0, OFFICIAL_LIMITS.compared).sort((a, b) => a.at - b.at);
     for (const { c, leadIn, fit: f } of kept) candidates.push({ url, title, doc, heading: c.heading, content: c.content, leadIn, fit: f, whole });
-  });
+  }
   let similar: number[] | null = null;
   if (o.meaning && candidates.length) {
     similar = await o
