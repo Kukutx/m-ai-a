@@ -7,15 +7,14 @@
 export const PANEL = /* css */ `
 /* The open panel stacks above the button: over accessibility and cookie widgets, which may cover the button. Where
    the window leaves less than 480px above it (a raised button, a laptop), the panel comes down over the button, which
-   it can close itself. */
+   it can close itself. The window's size is taken in the panel's own pixels (--ga-zoom, viewport-fit.ts): on a host page
+   with CSS zoom, the panel stays inside the window (1.0.58). */
 .ga-panel{color-scheme:light;z-index:var(--ga-z-index-open);
-  position:fixed;right:var(--ga-offset-x);width:var(--ga-width);
-  bottom:var(--ga-panel-bottom);
-  bottom:max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100vh - var(--ga-panel-top) - 480px)));
-  bottom:max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100dvh - var(--ga-panel-top) - 480px)));
-  height:min(var(--ga-max-height),calc(100vh - var(--ga-panel-bottom) - var(--ga-offset-y)));
-  height:min(var(--ga-max-height),calc(100vh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100vh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top)));
-  height:min(var(--ga-max-height),calc(100dvh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100dvh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top)));
+  --ga-vh:calc(100vh / var(--ga-zoom,1));--ga-vw:calc(100vw / var(--ga-zoom,1));
+  --ga-room:calc(var(--ga-vh) - var(--ga-panel-top));
+  --ga-bottom:max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(var(--ga-room) - 480px)));
+  position:fixed;right:var(--ga-offset-x);width:min(var(--ga-width),calc(var(--ga-vw) - var(--ga-offset-x) - 8px));
+  bottom:var(--ga-bottom);height:min(var(--ga-max-height),calc(var(--ga-room) - var(--ga-bottom)));
   display:flex;flex-direction:column;background:var(--ga-bg);color:var(--ga-fg);border:1px solid var(--ga-border);
   border-radius:var(--ga-radius-panel);box-shadow:var(--ga-shadow);overflow:hidden;
   font:var(--ga-fs)/var(--ga-line-height) var(--ga-font);
@@ -23,10 +22,8 @@ export const PANEL = /* css */ `
   transform-origin:bottom right;transition:opacity .18s cubic-bezier(.2,.8,.2,1),transform .18s cubic-bezier(.2,.8,.2,1),width .2s ease,height .2s ease;pointer-events:none;visibility:hidden}
 .ga-panel.ga-left{right:auto;left:var(--ga-offset-x);transform-origin:bottom left}
 .ga-panel.ga-open{opacity:1;transform:none;pointer-events:auto;visibility:visible}
-.ga-panel.ga-expanded{width:min(760px,calc(100vw - 2 * var(--ga-offset-x)));
-  height:calc(100vh - var(--ga-panel-bottom) - var(--ga-offset-y));
-  height:calc(100vh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100vh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top));
-  height:calc(100dvh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100dvh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top))}
+.ga-panel.ga-expanded{width:min(760px,calc(var(--ga-vw) - 2 * var(--ga-offset-x)));height:calc(var(--ga-room) - var(--ga-bottom))}
+@supports (height:1dvh){.ga-panel{--ga-vh:calc(100dvh / var(--ga-zoom,1))}}
 .ga-panel.ga-dark{color-scheme:dark}
 /* Scrollbars: thin, theme-coloured, no arrow buttons (the system default is a light bar with arrows, also in dark mode),
    only where there is more to scroll: then always, as the sign that more follows (8px since 1.0.54). */
@@ -109,7 +106,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
    padding after it); a line under an item wraps there. Above the button to the newest content (the header's z-index).
    Taller than the room under the header (many languages, larger text), it scrolls: app.ts openMenu sets its max-height. */
 .ga-menu-wrap{position:relative;flex:none;display:flex}
-.ga-menu{position:absolute;top:calc(100% + 6px);inset-inline-end:0;z-index:3;width:max-content;min-width:min(260px,calc(100vw - 64px));max-width:min(300px,calc(100vw - 64px));padding:4px;
+.ga-menu{position:absolute;top:calc(100% + 6px);inset-inline-end:0;z-index:3;width:max-content;min-width:min(260px,calc(var(--ga-vw) - 64px));max-width:min(300px,calc(var(--ga-vw) - 64px));padding:4px;
   overflow-y:auto;overscroll-behavior:contain;
   background:var(--ga-bg);color:var(--ga-fg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);box-shadow:0 8px 28px rgba(16,24,40,.18)}
 .ga-menu-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;background:none;color:inherit;font:inherit;text-align:start;text-decoration:none;
@@ -195,6 +192,8 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
   border:1px solid var(--ga-border);background:var(--ga-bg);color:var(--ga-fg);box-shadow:0 4px 14px rgba(16,24,40,.16),0 1px 3px rgba(16,24,40,.1)}
 .ga-to-latest:hover{background:var(--ga-surface)}
 @media (pointer:coarse){.ga-to-latest{width:44px;height:44px}}
+/* New messages below while the visitor reads further up (1.0.58): how many, before the arrow. */
+.ga-to-latest.ga-new{display:flex;align-items:center;gap:6px;width:auto;padding-inline:14px 10px;border-radius:22px;font:inherit;font-size:var(--ga-fs-sm);font-weight:600}
 /* While more is below the fold, in every view (the start screen's lists and links, a conversation, History, Help): a
    soft shadow over the bottom of the body (.ga-below, app.ts), as a scroll cue; none at the end. */
 .ga-latest-wrap::before{content:"";position:absolute;bottom:0;inset-inline:0;height:18px;pointer-events:none;opacity:0;transition:opacity .15s ease;
