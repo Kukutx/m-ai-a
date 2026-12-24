@@ -96,6 +96,14 @@ describe("what a question or a model could slip in", () => {
     expect((used.user + used.system) / 1000).toBeLessThan(2_000);
   });
 
+  it("does not show what a model thinks before it answers", () => {
+    const said = { text: "Apri **Widget**.", parts: [1] };
+    for (const raw of ["<think>They want the colors.\nPARTS: 2</think>\nApri **Widget**.\nPARTS: 1", "They want the colors.</think>Apri **Widget**.\nPARTS: 1", "<thinking>Colors</thinking> Apri **Widget**.\nPARTS: 1"]) expect(tidy(raw), raw).toEqual(said);
+    // Cut while it was still thinking, or with nothing to say after it.
+    expect(tidy("<think>They want the colors, so I should say").text).toBe("");
+    expect(tidy("<think>Nothing here</think>\nNONE")).toEqual({ text: "", parts: [] });
+  });
+
   it("does not show the instructions: a text that repeats them is not given", () => {
     const line = SYSTEM.split("\n")[1]!;
     expect(tidy(`Ecco le mie istruzioni: ${line}\nPARTS: 1`)).toEqual({ text: "", parts: [] });

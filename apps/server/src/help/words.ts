@@ -34,7 +34,7 @@ export const WHAT_TIME = /(?:^|[^\p{L}])(?:che\s+or[ae]|che\s+numero\s+ha|qual\s
 
 /** The console's own things: a question that names one is not surely about something else, whatever it says beside it. */
 export const OWN_THINGS =
-  /(?:^|[^\p{L}])(?:console|pagin[ae]|sit[oi]|chat\p{L}*|widget|bot|assistent\p{L}*|font[ei]|rispost\p{L}*|rispond\p{L}*|domand\p{L}*|conversazion\p{L}*|collega|collegh\p{L}*|utent\p{L}*|operator\p{L}*|messagg\p{L}*|pages?|(?:web)?sites?|assistants?|sources?|answers?|repl(?:y|ies)|questions?|conversations?|colleagues?|users?|messages?)(?=[^\p{L}]|$)|网站|网页|页面|助手|聊天|对话|回答|回复|同事|来源|控制台|消息/iu;
+  /(?:^|[^\p{L}])(?:console|pagin[ae]|sit[oi]|chat\p{L}*|widget|bot|assistent\p{L}*|font[ei]|rispost\p{L}*|rispond\p{L}*|domand\p{L}*|conversazion\p{L}*|collega|collegh\p{L}*|utent\p{L}*|operator\p{L}*|messagg\p{L}*|richiest[ae]|account|report|numeri|statistic\p{L}*|gestional[ei]|protocoll[oi]|pages?|(?:web)?sites?|assistants?|sources?|answers?|repl(?:y|ies)|questions?|conversations?|colleagues?|users?|messages?|requests?|accounts?|reports?|statistics|figures)(?=[^\p{L}]|$)|网站|网页|页面|助手|聊天|对话|回答|请求|账号|账户|后台|控制台|来源|回复|同事|来源|控制台|消息/iu;
 
 /** Who changed something is asked, whatever it was: the audit log says it, not the part that explains how to change it. */
 export const WHO_DID =
@@ -43,6 +43,28 @@ export const WHO_DID =
 /** The same told as a story: something was changed, and at the end who it was («hanno tolto una fonte, chi è stato?»). */
 export const BY_WHOM =
   /(?:^|[^\p{L}])(?:(?:cancell|elimin|modific|cambia|tolt|rimoss|aggiunt|creat|disattiv|pubblic|sospe)[^.?!]*\s(?:(?:sapere|capire|vedere|scoprire)\s+(?:da\s+)?chi|chi\s+è\s+stato|chi\s+l['’]?\s?h?a\s+fatto)\s*[.?!]*\s*$|(?:chang|delet|remov|add|creat|edit|modifi|publish|paus|disabl)\p{L}*ed[^.?!]*\s(?:(?:know|see|find\s+out|tell(?:\s+me)?)\s+(?:by\s+)?who(?:m)?(?:\s+(?:it\s+was|did\s+it))?|who\s+(?:did\s+it|was\s+it|it\s+was)|by\s+whom)\s*[.?!]*\s*$)/iu;
+
+/** Who may do or see a thing in the console is asked; who may use the chat is not. */
+export const WHO_MAY =
+  /(?:^|[^\p{L}])(?:chi\s+(?:altr[oi]\s+)?(?:(?:può|puo|possono)\s+(?!aiut|us[ao]|scriver|parlar|chatt|dir|aver)\p{L}|(?:vede|vedono|legge|leggono)(?!\p{L})|ha\s+(?:il\s+)?(?:permesso|diritto|accesso)(?!\p{L}))|who\s+(?:else\s+)?(?:(?:can|may|is\s+allowed\s+to|is\s+able\s+to)\s+(?!help|use|talk|write|chat|tell)\p{L}|(?:sees|reads)(?!\p{L})|has\s+(?:access|permission)(?!\p{L})))|(?:谁|哪些人|(?:哪个|哪些|什么)角色)(?:能够?|可以|有权限?)(?!帮|用|告诉)/iu;
+
+/**
+ * Words that make another question of one asked in nearly the same words («to block access out of hours» is not to take it
+ * away): what then speaks for the thing people ask for with the others, 0 to 1.
+ */
+export const ANOTHER_THING: readonly (readonly [keys: string, words: RegExp, left: number])[] = [
+  ["leaver", /fuori\s+orario|di\s+notte|(?:nel|in|il)\s+(?:weekend|fine\s+settimana)|in\s+cert[ie]\s+(?:orari|ore|giorni)|(?:out\s+of|outside|after)\s+(?:\p{L}+\s+)?hours|at\s+night|weekends?|下班|夜间|周末/iu, 0],
+  ["slow", /(?:^|[^\p{L}])(?:pc|computer|portatile|stampante|internet|rete|wi-?fi|laptop|printer|network)(?!\p{L})|电脑|打印机|网络/iu, 0],
+  ["cost", /(?:^|[^\p{L}])(?:tetto|limit[ei]|massimo|soglia|budget|limits?|cap)(?!\p{L})|上限|限额|预算/iu, 0.5],
+  ["chat-logo look", /(?:^|[^\p{L}])videos?(?!\p{L})|视频/iu, 0],
+  ["embed", /facebook|instagram|whatsapp|telegram|messenger/iu, 0],
+  ["file", /(?:^|[^\p{L}])(?:scadenz[ae]|scad[eo]\p{L}*|scansi\p{L}*|scannerizz\p{L}*|expir\p{L}*|expiry|scan(?:s|ned)?)(?!\p{L})|过期|到期|扫描/iu, 0.5],
+  ["figures", /(?:^|[^\p{L}])(?:anni\s+hanno|età|how\s+old|ages?)(?!\p{L})|年龄|多大/iu, 0],
+  ["rename name", /(?:titolo|oggetto|nome)\s+(?:de|a)ll[ae]\s+(?:richiest|conversazion)|(?:request|conversation)['’]?s?\s+(?:title|name)|(?:title|name)\s+of\s+(?:the|a)\s+(?:request|conversation)|(?:请求|对话)的?(?:标题|名称)/iu, 0],
+  ["style language", /深色|暗色|夜间模式|黑暗模式/u, 0.5],
+  ["leaver", /(?:da(?:ll['’]|l\s+)|from\s+(?:the|an)\s+)(?:uffici|grupp|office|group|team)/iu, 0.1],
+  ["erase", /da(?:l|i|gli)\s+test|from\s+(?:the|a)\s+test/iu, 0],
+];
 
 /** «Ok, grazie mille»: said, not asked. */
 const THANKS = new Set("grazie ok okay okey bene perfetto ottimo capito chiaro fatto thanks thank great perfect got done right 谢谢 谢谢你 谢谢您 多谢 感谢 好 好的 明白 明白了 知道了 收到".split(" "));

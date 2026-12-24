@@ -3,7 +3,7 @@
  * guide sets those names in bold, and the parts that have one speak of it.
  */
 import type { GuideSection } from "./guide.js";
-import { plain } from "./starters.js";
+import { plain } from "./plain.js";
 import { NAMED_THING, THING, TO_DO } from "./words.js";
 
 const ARTICLE = /^(?:il|lo|la|i|gli|le|l|un|una|al|allo|alla|the|a|an) /;

@@ -386,6 +386,35 @@ describe("questions as people ask them, without a model", () => {
   });
 });
 
+describe("words that make it another question", () => {
+  const first = (question: string, page = "overview", role: Role = "admin", lang = "it") => {
+    const { fit, hits } = ask([question, page, role, "", lang]);
+    return fit === "clear" ? hits[0]!.section.id : fit;
+  };
+
+  it("who may do or see a thing: the roles, not how to do it", () => {
+    for (const [q, lang] of [["chi può vedere le conversazioni", "it"], ["Chi può rispondere alle richieste?", "it"], ["vorrei sapere chi legge le conversazioni", "it"], ["chi può cambiare i colori della chat", "it"], ["who can see the conversations", "en"], ["谁可以看对话", "zh"]] as const)
+      for (const role of ["admin", "agent"] as const) expect(first(q, "conversations", role, lang), q).toBe(partOfTask("roles", guideLanguage(lang)));
+    // The part that says it by itself, whoever uses the chat, somebody to turn to, another matter.
+    expect(first("chi può cancellare un assistente?")).toBe(partOfTask("delete", "it"));
+    for (const q of ["chi può usare la chat", "chi può aiutarmi", "chi può accedere al bonus affitti", "Come vedo una conversazione?"]) expect(first(q), q).not.toBe(partOfTask("roles", "it"));
+  });
+
+  it("out of hours, a slow computer, a limit, a video, another site: never surely what is asked with nearly the same words", () => {
+    for (const [q, page, key] of [
+      ["bloccare l'accesso fuori orario ai dipendenti", "team", "leaver"], ["bloccare l'accesso ai dipendenti nel weekend", "team", "leaver"],
+      ["il pc è lento, chi chiamo?", "knowledge", "slow"], ["spendiamo troppo, voglio mettere un tetto", "overview", "cost"],
+      ["mettere un video nella chat", "widgets", "chat-logo"], ["mettere la chat su facebook", "widgets", "embed"],
+      ["mettere una scadenza a un documento", "knowledge", "file"], ["cambiare il titolo della richiesta", "inbox", "rename"], ["quanti anni hanno le persone che scrivono", "insights", "figures"],
+    ] as const) expect(first(q, page), `${q}: ${key}`).toMatch(/^(?:near|none)$/);
+    // Nor is what would take a colleague's access away offered for the first.
+    expect(ask(["bloccare l'accesso fuori orario ai dipendenti", "team", "admin", ""]).hits.map((h) => h.section.id)).not.toContain(partOfTask("leaver", "it"));
+    // Without them it is.
+    for (const [q, page, key] of [["bloccare l'accesso a un collega andato via", "team", "leaver"], ["quanto spendiamo", "overview", "cost"], ["mettere il nostro logo nella chat", "widgets", "chat-logo"], ["mettere la chat sul sito", "widgets", "embed"], ["caricare un documento", "knowledge", "file"]] as const)
+      expect(first(q, page), q).toBe(partOfTask(key, "it"));
+  });
+});
+
 describe("a time of the clock", () => {
   const find = (question: string, page: string, lang: "it" | "en" = "it") => findParts(guide, question, lang, { page, who: { can: (p) => ROLE_PERMISSIONS.admin.includes(p) } });
 

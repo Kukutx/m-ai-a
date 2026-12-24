@@ -348,12 +348,17 @@ describe("the help assistant's answer", () => {
     expect(chat.calls).toHaveLength(1);
     expect(out).toMatchObject({ answer: null, reason: "not_in_guide", found: "near", sources: [] });
     expect(out.more[0]!.id).toBe(partOfTask("website", "it"));
-    // Nor when the model says that the parts do not answer, about something the guide only mentions.
+    // Nor when the model says that the parts do not answer.
     const no = new Writer("mdl_own", "NONE");
     r.setTenantDeployments("ten_a", [{ model: no, aliases: ["standard"] }]);
-    const none = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "come faccio la residenza?", lang: "it", page: null, pageId: "teams", who: who() }, { timeoutMs: 5000 });
-    expect(none).toMatchObject({ answer: null, reason: "not_about", found: "nothing", more: [], pages: [] });
+    const about = (question: string) => answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question, lang: "it", page: null, pageId: "teams", who: who() }, { timeoutMs: 5000 });
+    const none = await about("domani piove sul sito?");
+    expect(none).toMatchObject({ answer: null, reason: "not_in_guide", found: "nothing", more: [], pages: [] });
     expect(none.starters).toHaveLength(3);
+    expect(no.calls).toHaveLength(1);
+    // What is surely not about the console is not even sent to it: a visitor's own matter pasted here goes nowhere.
+    for (const question of ["come faccio la residenza?", "quando scade la tari?"]) expect(await about(question), question).toMatchObject({ answer: null, reason: "not_about", found: "nothing", more: [], pages: [] });
+    expect(no.calls).toHaveLength(1);
     // A number it was not given is no citation either.
     const made = new Writer("mdl_own", "Premi **Aggiungi fonte**.\nPARTS: 7");
     r.setTenantDeployments("ten_a", [{ model: made, aliases: ["standard"] }]);
@@ -364,6 +369,22 @@ describe("the help assistant's answer", () => {
     const kept = await answerHelp(guide, r.forTenant("ten_a").ownConnections(), ask, { timeoutMs: 5000 });
     expect(kept.answer).toBe(said);
     expect(kept.sources.map((p) => p.path.at(-1))).toEqual(["Aggiungere un sito web"]);
+  });
+
+  it("that sends to a button that is not there is not given, whatever parts it names: what the search found is, as with no model", async () => {
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const say = async (text: string, question = "Come faccio a cambiare il colore della chat?") => {
+      r.setTenantDeployments("ten_a", [{ model: new Writer("mdl_own", `${text}\nPARTS: 1`), aliases: ["standard"] }]);
+      return answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question, lang: "it", page: null, pageId: "widgets", who: who() }, { timeoutMs: 5000 });
+    };
+    for (const text of ["Premi **Colora tutto**.", "Apri **Widget → Colora tutto** e scegli il colore."]) {
+      const out = await say(text);
+      expect(out, text).toMatchObject({ answer: null, reason: "not_in_guide", found: "answer", sources: [] });
+      expect(out.more[0]!.id).toBe(partOfTask("colors", "it"));
+    }
+    // The guide's names, the console's, one the person wrote, a word only stressed and what heads a line are no such thing.
+    for (const text of ["Apri **Widget** e premi **Modifica**.", "Premi **Esci**.", "Si può **sempre** cambiare.", "**Passaggi**\n1. Apri **Widget**.", "**Consiglio:** apri **Widget**.", "- **Consiglio**: apri **Widget**."]) expect((await say(text)).answer, text).toBe(text);
+    expect((await say("Apri il widget **Sportello Verde**.", "come cambio il colore della chat Sportello verde")).answer).toBe("Apri il widget **Sportello Verde**.");
   });
 
   it("without the parts it rests on, shows no text of its own: what the search found, as with no model", async () => {

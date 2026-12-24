@@ -3,6 +3,7 @@
  * not close or opens twice mended, links and addresses that are not the guide's removed. Nothing here trusts the model.
  */
 import { isTopicWord, searchTokens, stem, stripAccents } from "../knowledge/tokenize.js";
+import { plain } from "./plain.js";
 
 /** «PARTS: 1, 3», alone or at the end of the last sentence, bold or in brackets, however the model dressed it. */
 const PARTS_LINE = /[ \t]*[*_([]*\bPARTS?\b[*_]*\s*[:\uFF1A]\s*[*_]*((?:NONE|\[?\d{1,2}\]?)(?:\s*(?:,|;|&|and|e|\s)\s*\[?\d{1,2}\]?)*)[*_)\].]*[ \t]*$/gimu;
@@ -16,8 +17,10 @@ const NONE_LINE = /^[ \t]*[*_"«([]*NONE[*_"»)\].]*[ \t]*$/gmu;
 
 /** More than an answer of the most tokens it may have (answer.ts), in characters. */
 const LONGEST = 12_000;
-/** The text to read: as long as an answer is, without the runs of blanks or of one sign that some models fall into. */
-const readable = (raw: string) => raw.replace(/[ \t]{9,}/g, " ").replace(/([^\p{L}\p{N}])\1{8,}/gu, "$1$1$1").slice(0, LONGEST);
+/** What some models think before they answer: up to where it closes, or all of it. */
+const ALOUD = /^\s*<think(?:ing)?>(?:[^]*?<\/think(?:ing)?>|[^]*$)|^[^]*?<\/think(?:ing)?>/i;
+/** The text to read: as long as an answer is, without what was thought before it and the runs of blanks or of one sign that some models fall into. */
+const readable = (raw: string) => raw.replace(ALOUD, "").replace(/[ \t]{9,}/g, " ").replace(/([^\p{L}\p{N}])\1{8,}/gu, "$1$1$1").slice(0, LONGEST);
 
 /** The number of the title the model named instead of answering; null when it named none. */
 export const titleNamed = (raw: string): number | null => {
@@ -27,7 +30,7 @@ export const titleNamed = (raw: string): number | null => {
 
 /** The answer to show (empty: nothing of it can be) and the parts it names (1-based; null when the model named none at all). */
 export function tidyAnswer(raw: string, parts: readonly string[], system: string): { text: string; parts: number[] | null } {
-  if (NOTHING.test(raw)) return { text: "", parts: [] };
+  if (NOTHING.test(raw.replace(ALOUD, ""))) return { text: "", parts: [] };
   const named = new Set<number>();
   let said = false;
   const name = (list: string) => {
@@ -109,6 +112,26 @@ export function repeats(text: string, system: string): boolean {
   return false;
 }
 
+/**
+ * Whether an answer sends to something that is not there: a name in bold, with a capital as the screen writes them, that is
+ * neither in `given` (what the model read) nor among the console's own texts (`known`). Words only stressed are no names,
+ * nor can Chinese ones be told from them.
+ */
+export function madeUp(answer: string, given: string, known: ReadonlySet<string>): boolean {
+  const said = plain(given);
+  return namesIn(answer.replace(LABEL, "")).some((name) => {
+    const own = plain(name);
+    if (own.split(" ").length > MOST_WORDS || !/^\P{L}*\p{Lu}/u.test(name)) return false;
+    return !known.has(own) && !` ${said} `.includes(` ${own} `);
+  });
+}
+/** Bold that heads a line, alone on it or before a colon («Passi», «Nota:»): it says what follows. */
+const LABEL = /^[ \t]*(?:[-*]|\d+\.)?[ \t]*\*\*[^*\n]+(?::\*\*|\*\*(?=[ \t]*(?::|$)))/gmu;
+/** More words than this in bold are a sentence. */
+const MOST_WORDS = 10;
+/** The names an answer has in bold, each of a way through the console by itself («Settings → Appearance»). */
+const namesIn = (answer: string): string[] => [...answer.matchAll(/\*\*([^*\n]+)\*\*/g)].flatMap((m) => m[1]!.split(/\s*(?:→|>|›)\s*/));
+
 /** How much of an answer's words a part must hold to be one it rests on, and the fewest words that say anything about it. */
 const HOLDS = 0.5;
 const LEAST_WORDS = 6;
@@ -120,7 +143,7 @@ const LEAST_WORDS = 6;
 export function restsOn(answer: string, parts: readonly string[]): number[] {
   const root = (w: string) => stripAccents(stem(w)).slice(0, 6);
   const wordsOf = (t: string) => new Set(searchTokens(t).filter((w) => isTopicWord(w) && w.length > 3).map(root));
-  const names = [...answer.matchAll(/\*\*([^*\n]+)\*\*/g)].flatMap((m) => m[1]!.split(/\s*(?:→|>|›)\s*/)).map((n) => n.toLowerCase().trim()).filter(Boolean);
+  const names = namesIn(answer).map((n) => n.toLowerCase().trim()).filter(Boolean);
   const said = wordsOf(answer);
   if (said.size < LEAST_WORDS) return [];
   const held = parts.map((part, i) => {

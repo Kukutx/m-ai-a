@@ -6,6 +6,7 @@
 import type { Permission } from "@m-ai-a/protocol";
 import type { GuideLanguage } from "./guide.js";
 import { helpPage, type Asker } from "./pages.js";
+import { plain } from "./plain.js";
 import { refs } from "./refs.js";
 import { partOfTask } from "./tasks.js";
 
@@ -99,9 +100,6 @@ export function startersFor(page: string | null | undefined, lang: string, who: 
 
 /** For somebody who does not know what to ask: where to start, then the page's own. */
 export const firstStarters = (page: string | null | undefined, lang: string, who: Asker): string[] => [...new Set([...(who.provider || !who.can(SET) ? [] : startersFor("overview", lang, who).slice(0, 1)), ...startersFor(page, lang, who)])];
-
-/** A text as its words alone, to compare two of them. */
-export const plain = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** The part (`<language>/<file>#<anchor>`) that answers one of the questions offered, on this page or, when it means one thing, on another; null for any other question. */
 export function starterPart(question: string, page: string | null | undefined, language: GuideLanguage): string | null {

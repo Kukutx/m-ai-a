@@ -7,13 +7,13 @@
  */
 import type { HelpAnswer, HelpFound, HelpGuidePart, HelpNoAnswer, HelpPageLink, HelpTurn, Role } from "@m-ai-a/protocol";
 import type { ModelRegistry } from "../models/registry.js";
-import { catalog } from "./dictionary.js";
+import { catalog, consoleTexts } from "./dictionary.js";
 import { guideLanguage, type Guide, type GuideSection } from "./guide.js";
 import { HELP_PAGES, helpPage, linkTo, mayRead, neededFor, pageOfPart, pagesNamed, pageTitles, rolesWith, type Asker, type HelpPage } from "./pages.js";
 import { findParts, wholePart, type Fit, type GuideHit } from "./search.js";
 import { firstStarters, PROVIDER, starterPart, startersFor } from "./starters.js";
 import { taskOf } from "./tasks.js";
-import { restsOn, tidyAnswer, titleNamed } from "./tidy.js";
+import { madeUp, restsOn, tidyAnswer, titleNamed } from "./tidy.js";
 import { entriesOf, topicNamed } from "./topics.js";
 import { ANOTHER, asksHow, nothingAsked, onlyThanks } from "./words.js";
 
@@ -220,7 +220,8 @@ export async function answerHelp(
     pages: found === "answer" ? pagesOf(null, hits, q.lang, q.who) : [],
     starters: found === "nothing" ? startersFor(page?.id, q.lang, q.who) : [],
   });
-  if (!hits.length) return none("no_match", "nothing");
+  // Not a word of what is surely not about the console goes to a model, nor is what it would make of it shown.
+  if (!hits.length || elsewhere) return none("no_match", "nothing");
   if (!models.hasLanguageModel(HELP_ALIAS)) return none(fit === "none" ? "no_match" : "no_model");
   const history = helpHistory(q.history);
   const call = (entries: GuideSection[]) => {
@@ -250,7 +251,8 @@ export async function answerHelp(
   const title = used.length ? undefined : titles[(titleNamed(r.text) ?? 0) - 1];
   if (title) return entry(title);
   // It forgot its parts and nothing says that the text is theirs: what the search found, as without a model.
-  if (parts === null && !used.length) return none("not_in_guide");
+  // Nor is an answer the guide's, whatever parts it names, when it sends to a button that is not there.
+  if ((parts === null && !used.length) || (used.length && madeUp(text, prompt, consoleTexts(q.lang)))) return none("not_in_guide");
   // It read the parts and found no answer in them: the one that clearly fits may still be about it.
   if (!text || !used.length) return none("not_in_guide", fit === "clear" ? "near" : "nothing");
   return { answer: text, reason: null, found: "answer", other: null, starters: [], sources: used.map(guidePart), more: hits.filter((h) => !used.includes(h)).map(guidePart), pages: pagesOf(text, used, q.lang, q.who) };
@@ -263,5 +265,5 @@ const openPage = (lang: string, title?: string | null, id?: string | null): Help
 export function findHelp(guide: Guide, q: { question: string; lang: string; page?: string | null; pageId?: string | null; before?: string | null; who: Asker }) {
   const language = guideLanguage(q.lang);
   const page = openPage(q.lang, q.page, q.pageId)?.id ?? null;
-  return findParts(guide, q.question, language, { page, limit: MAX_PARTS, before: q.before ?? null, who: q.who, part: starterPart(q.question, q.who.provider ? PROVIDER : page, language) });
+  return findParts(guide, oneLine(q.question), language, { page, limit: MAX_PARTS, before: q.before ? oneLine(q.before) : null, who: q.who, part: starterPart(q.question, q.who.provider ? PROVIDER : page, language) });
 }

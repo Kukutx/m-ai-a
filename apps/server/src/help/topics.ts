@@ -5,7 +5,7 @@
 import type { HelpTopics } from "@m-ai-a/protocol";
 import type { Guide, GuideLanguage, GuideSection } from "./guide.js";
 import { mayRead, neededFor, type Asker } from "./pages.js";
-import { plain } from "./starters.js";
+import { plain } from "./plain.js";
 import { taskOf } from "./tasks.js";
 
 /** The entries, in the guide's order; for the provider's staff the chapters of their own guide too. */

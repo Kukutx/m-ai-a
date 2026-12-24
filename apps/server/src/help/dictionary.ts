@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { plain } from "./plain.js";
 
 const CATALOGS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "static", "admin", "i18n");
 const cache = new Map<string, Record<string, string>>();
@@ -22,4 +23,14 @@ export function catalog(language: string): Record<string, string> {
     cache.set(language, c);
   }
   return c;
+}
+
+const names = new Map<string, ReadonlySet<string>>();
+/** Every text of the console in a language, as its words alone (starters.ts `plain`): what the screen may have written on it. */
+export function consoleTexts(lang: string): ReadonlySet<string> {
+  const language = lang.toLowerCase().split(/[-_]/)[0]!;
+  const own = Object.values(catalog(language));
+  const key = own.length ? language : "en";
+  if (!names.has(key)) names.set(key, new Set((own.length ? own : Object.keys(catalog("it"))).map(plain)));
+  return names.get(key)!;
 }

@@ -10,9 +10,9 @@ import { hasName, opensWith, thingAsked } from "./labels.js";
 import { HELP_PAGES, helpPage, mayRead, neededFor, namesOf, pageTitles, partOfPage, type Asker, type HelpPage } from "./pages.js";
 import { PARTS } from "./parts.js";
 import { rootOf } from "./roots.js";
-import { plain } from "./starters.js";
+import { plain } from "./plain.js";
 import { partOfTask, TASKS, taskOf } from "./tasks.js";
-import { ABOUT_HELP, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, HOW_TO, OWN_THINGS, POINTS_HERE, TO_DO, WHAT_IS, WHAT_TIME, WHERE_IS, WHO_DID } from "./words.js";
+import { ABOUT_HELP, ANOTHER_THING, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, HOW_TO, OWN_THINGS, POINTS_HERE, TO_DO, WHAT_IS, WHAT_TIME, WHERE_IS, WHO_DID, WHO_MAY } from "./words.js";
 
 /** A found part: its text by the lines that fit (all of it when short), and the few to show first. */
 export interface GuideHit {
@@ -492,7 +492,8 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     const other = language === "it" ? "en" : "it";
     const own = HAN.test(text) ? askedFor(text, "zh", language, beside) : askedFor(text, language, language, beside, saidIn(guide, language, text));
     const likely = own.length ? own : askedFor(text, other, language, beside, saidIn(guide, other, text));
-    return likely.map((x) => ({ ...x, section: (x.part && index.byId.get(x.part)?.section) || null }));
+    const less = (x: Likely) => (x.whole ? 1 : ANOTHER_THING.reduce((left, [keys, words, share]) => (keys.split(" ").includes(x.key) && words.test(text) ? Math.min(left, share) : left), 1));
+    return likely.map((x) => ({ ...x, p: x.p * less(x), read: x.read * less(x), section: (x.part && index.byId.get(x.part)?.section) || null })).sort((x, y) => y.p - x.p);
   };
   // «What time does it open?» is asked of the offices, except on the page of the hours.
   const clock = WHAT_TIME.test(question) && page?.id !== "hours";
@@ -500,6 +501,14 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   // One that goes on from the question before is read with it, its own words twice («e per un file?»), unless it says enough by itself.
   const likely = goesOn && !(alone[0] && alone[0].p >= SURE) ? both(ways(`${opts.before} ${question}`), terms.length ? alone : []) : alone;
   const top = likely[0];
+  // Who may do it is not how to do it; a chapter, unlike an entry of «How to», says who by itself, as does one for an Owner alone.
+  const task = top && !top.whole && top.p >= LEAST && WHO_MAY.test(question) ? taskOf(top.part ?? "") : undefined;
+  const roles = task && !task.owner ? at(partOfTask("roles", language)) : null;
+  if (roles && !staff) {
+    add(roles, 1);
+    add(top!.section, top!.p);
+    return found("clear");
+  }
   // A thing on the screen, by the name it has there («what is History for?»): the parts that speak of it, those that explain it first.
   const thing = goesOn || clock ? null : thingAsked(guide.sections[language], question, !top?.section || top.p < SURE, [PARTS[language].get("together"), PARTS[language].get("words")]);
   name = thing?.name ?? null;
