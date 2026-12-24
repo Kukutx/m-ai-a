@@ -260,7 +260,10 @@ describe("client streams", () => {
       const fetchMock = vi.fn(async (url: string) =>
         new URL(url).pathname === "/v1/sessions"
           ? new Response(JSON.stringify(session), { status: 200 })
-          : new Response(bodies.shift() ?? (calls(fetchMock, "/events") % 2 ? ": keepalive\n\n" : said(2)), { status: 200, headers: { "content-type": "text/event-stream" } }),
+          : // Asked in a loop, it stops answering: this test fails then, instead of never ending.
+            calls(fetchMock, "/events") > 99
+            ? new Promise<Response>(() => {})
+            : new Response(bodies.shift() ?? (calls(fetchMock, "/events") % 2 ? ": keepalive\n\n" : said(2)), { status: 200, headers: { "content-type": "text/event-stream" } }),
       );
       vi.stubGlobal("fetch", fetchMock);
       const c = new Client("https://a.example", "wgt_1", "it");
