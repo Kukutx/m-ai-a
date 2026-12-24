@@ -5121,6 +5121,7 @@ export const EvalRun = z.object({
   /** True when the run was asked for that version explicitly (otherwise it used the current configuration). */
   pinnedVersion: z.boolean(),
   status: EvalRunStatus,
+  /** Questions of the run; once it is completed, those still in the suite, as `passed` and `score` (a deleted question takes its results along). */
   total: z.number().int(),
   completed: z.number().int(),
   passed: z.number().int(),

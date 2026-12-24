@@ -9,9 +9,12 @@ import { GUARDRAIL_LABELS } from "./insights.js";
 
 const pctOf = (x) => (x === null || x === undefined ? "—" : `${Math.round(x * 100)}%`);
 const RUN_STATUS = { queued: tx("queued"), failed: tx("failed"), cancelled: tx("cancelled") };
-const runBadge = (r) =>
+/** A completed run counts the questions still in the test set: with none left it has no result to give. */
+export const runBadge = (r) =>
   r.status === "completed"
-    ? h("span", { class: `badge ${r.passed === r.total ? "ok" : "warn"}`, text: tx("{0}/{1} passed", r.passed, r.total) })
+    ? r.total
+      ? h("span", { class: `badge ${r.passed === r.total ? "ok" : "warn"}`, text: tx("{0}/{1} passed", r.passed, r.total) })
+      : h("span", { class: "badge", text: tx("questions deleted") })
     : h("span", { class: `badge${r.status === "failed" ? " bad" : ""}`, text: r.status === "running" ? tx("running {0}/{1}", r.completed, r.total) : (RUN_STATUS[r.status] ?? r.status) });
 /** Expected behavior of a case, as the API names it. */
 const OUTCOMES = { answer: tx("Answer"), refuse: tx("Refuse"), handoff: tx("Hand off") };

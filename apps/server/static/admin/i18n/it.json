@@ -1244,6 +1244,7 @@
 "{0} · {1}": "{0} · {1}",
 "{0} – {1} · {2} distinct questions · grouped {3}{4}": "{0} – {1} · {2} domande distinte · raggruppate {3}{4}",
 "{0}/{1} passed": "{0}/{1} superati",
+"questions deleted": "domande eliminate",
 "{0}{1} pts": "{0}{1} punti",
 "{0}{1} pt": "{0}{1} punto",
 "Chat bubble": "Fumetto",

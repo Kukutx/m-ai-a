@@ -140,7 +140,9 @@ assistant version, any guardrail or error, and the timeline of events
 
 **In CI**: start a run after deploying a change, poll `GET /v1/admin/eval-runs/{id}`
 until `status` is `completed`, and fail the pipeline if `passed / total` or
-`score` drops below your bar. Keep the suite in your repository and import it
+`score` drops below your bar. When questions are deleted, the figures of a
+completed run (`total`, `passed`, `score`) are those of its questions still in
+the suite. Keep the suite in your repository and import it
 with `POST /v1/admin/evals/{id}/cases`.
 
 Good suites start small: 10 to 20 questions visitors really ask (Insights lists the

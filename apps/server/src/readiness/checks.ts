@@ -738,7 +738,8 @@ export const CHECKS: CheckDef[] = [
       const suites = ctx.suites.filter((s) => s.caseCount > 0);
       if (!suites.length) return todo("no_suite");
       const runs = suites.map((s) => ({ suite: s, run: s.lastRun }));
-      const never = runs.find((r) => !r.run);
+      // All the questions of the last run were deleted since: nothing is left that was tested.
+      const never = runs.find((r) => !r.run || (r.run.status === "completed" && r.run.total === 0));
       if (never) return todo("never_run", { suite: never.suite.name }, { fixId: never.suite.id });
       const unfinished = runs.find((r) => r.run!.status !== "completed");
       if (unfinished) return todo(unfinished.run!.status === "queued" || unfinished.run!.status === "running" ? "running" : "run_failed", { suite: unfinished.suite.name }, { fixId: unfinished.suite.id });

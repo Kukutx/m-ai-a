@@ -11,11 +11,12 @@ vi.mock("../static/admin/lib/auth.js", () => ({ allowed: () => true, isOwner: ()
 vi.mock("../static/admin/views/widgets.js", () => ({ widgets: () => {}, choice: () => null, disclosure: () => null, secretBox: () => null }));
 
 let notAnswered: (r: { outcome: string; answer: string; citations: unknown[] }) => string;
+let runBadge: (r: { status: string; total: number; completed: number; passed: number }) => HTMLElement;
 
 beforeAll(async () => {
   localStorage.setItem("m-ai-a-admin-lang", "en");
   // @ts-expect-error plain browser module without types
-  ({ notAnswered } = await import("../static/admin/views/evals.js"));
+  ({ notAnswered, runBadge } = await import("../static/admin/views/evals.js"));
 });
 
 describe("console: why a quality test without checks failed", () => {
@@ -31,5 +32,17 @@ describe("console: why a quality test without checks failed", () => {
     expect(notAnswered({ outcome: "refuse", answer, citations: [] })).toBe("Not answered: it refused.");
     expect(notAnswered({ outcome: "handoff", answer, citations: [] })).toBe("Not answered: it handed over to a person.");
     expect(notAnswered({ outcome: "answer", answer: " ", citations: [] })).toBe("Not answered: no answer.");
+  });
+});
+
+describe("console: the result of a run in the list", () => {
+  const badge = (total: number, passed: number) => {
+    const el = runBadge({ status: "completed", total, completed: total, passed });
+    return [el.textContent, el.className];
+  };
+  it("is how many passed, and no result once every question of the run was deleted", () => {
+    expect(badge(10, 10)).toEqual(["10/10 passed", "badge ok"]);
+    expect(badge(10, 9)).toEqual(["9/10 passed", "badge warn"]);
+    expect(badge(0, 0)).toEqual(["questions deleted", "badge"]);
   });
 });
