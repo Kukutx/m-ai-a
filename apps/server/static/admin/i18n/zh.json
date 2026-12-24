@@ -285,7 +285,6 @@
 "More actions": "更多操作",
 "More actions for {0}": "{0}的更多操作",
 "Delete \"{0}\" and all its documents?": "删除“{0}”及其所有文档？",
-"Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.": "删除“{0}”？已上传的文件无法恢复：如需再次使用，请重新上传。",
 "Delete \"{0}\" with its questions and runs?": "删除“{0}”及其问题和运行记录？",
 "Delete the question \"{0}\" from this test set?": "从此测试集中删除问题“{0}”？",
 "Delete action \"{0}\"?": "删除动作“{0}”？",

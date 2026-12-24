@@ -188,9 +188,9 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
       ? null
       : h("button", { class: `btn${words.small ? " small" : ""}`, type: "button", "data-use": "", onclick: safely(() => change(p, !p.leftOut, done)) }, p.leftOut ? words.use : words.leave, words.small ? srOnly(` «${p.title}»`) : null);
 
-  /** Moves the list up from under the notice, as far as a row's button is covered by it. */
-  const uncover = (row) => {
-    const [button, notice] = [row?.querySelector("[data-use]"), dlg.querySelector(".toast-host:not([hidden])")].map((el) => el?.getBoundingClientRect());
+  /** Moves what the window holds up from under the notice, as far as this button is covered by it. */
+  const uncover = (control) => {
+    const [button, notice] = [control, dlg.querySelector(".toast-host:not([hidden])")].map((el) => el?.getBoundingClientRect());
     if (button?.height && notice?.height && button.bottom > notice.top && button.top < notice.bottom && button.right > notice.left && button.left < notice.right) body().scrollTop += button.bottom - notice.top + 8;
   };
 
@@ -213,13 +213,15 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
       const held = tr.contains(document.activeElement);
       const reading = held && document.activeElement.matches("[data-read]");
       const use = useButton(p, { small: true, leave: tx("Do not use"), use: tx("Use again") }, (others) => steady(tr, () => [others, draw].forEach((f) => f())));
+      // Nothing to press any more: its place stays, so the next row does not come up under the hand.
+      const gone = p.again && !p.id ? h("span", { class: "btn small sp-gone", "aria-hidden": "true", "data-use": "", text: tx("Use again") }) : null;
       const del = p.id && canChange ? { glyph: "trash", label: tx("Delete"), danger: true, run: (trigger) => safely(() => remove(p, tr))({ currentTarget: trigger }) } : null;
       tr.replaceChildren(
         // Its title opens the text, as «Read» does for whoever uses the keyboard; on a phone it opens the row.
         h("td", { dir: "auto" }, h("strong", { class: `sp-title${p.id ? " sp-opens" : ""}`, text: p.title, onclick: p.id ? (e) => e.currentTarget.closest(".row-head") || safely(() => openText(p, draw))({}) : null }), p.url ? h("div", { class: "small muted sp-addr" }, p.id ? h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, address(pathOf(p.url))) : address(pathOf(p.url))) : null, stateOf(p)),
         h("td", { class: "small", "data-label": tx("Cited"), "data-short": timesCited(p) }, ...citedOf(p)),
         h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(p.updatedAt) }),
-        h("td", { class: "row keep-line" }, ...present(p.id ? h("button", { class: "btn small", type: "button", "data-read": "", onclick: safely(() => openText(p, draw)) }, tx("Read"), srOnly(` «${p.title}»`)) : null, use, del ? rowMenu(tx("More actions for {0}", p.title), [del]) : null)),
+        h("td", { class: "row keep-line" }, ...present(p.id ? h("button", { class: "btn small", type: "button", "data-read": "", onclick: safely(() => openText(p, draw)) }, tx("Read"), srOnly(` «${p.title}»`)) : null, use, gone, del ? rowMenu(tx("More actions for {0}", p.title), [del]) : null)),
       );
       if (!held) return;
       const to = (reading ? tr.querySelector("[data-read]") : use) ?? tr.querySelector(".sp-title");
@@ -274,7 +276,7 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
     const here = same.size ? plural(same.size, tx("Another document of this source has the same address: changed too."), tx("{0} other documents of this source have the same address: changed too.", fmtNumber(same.size))) : null;
     const said = p.leftOut === "folder" ? tx("Still not used: the folder {0} is not used.", p.folder ?? "") : out ? tx("The answers no longer use “{0}”.", short(p.title)) : tx("The answers use “{0}” again.", short(p.title));
     toast(sentences(said, here, also), undo || (!p.id && !p.leftOut) ? {} : { action: { label: tx("Undo"), run: () => safely(() => change(p, !out, done, true))({}) } });
-    uncover(rowOf(p));
+    uncover(rowOf(p)?.querySelector("[data-use]"));
   };
 
   const remove = async (p, tr) => {
@@ -555,7 +557,7 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
       const li = shown.get(key(folder))?.li;
       await steady(li, () => Promise.all([redrawFolders(), reload()]));
       toast(said, options);
-      uncover(shown.get(key(folder))?.li);
+      uncover(shown.get(key(folder))?.li.querySelector("[data-use]"));
     };
     const useFolder = async (folder) => {
       const r = await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ folder })}`);
@@ -633,7 +635,11 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
               saved();
               touched = true;
               await reload();
-              if (!r.leftOut) return void toast(tx("Saved at {0}", clock()));
+              const save = form.querySelector("button[type=submit]");
+              if (!r.leftOut) {
+                toast(tx("Saved at {0}", clock()));
+                return void uncover(save);
+              }
               // Left out earlier, or new at the address of a page left out: said, with the way back, in its row too.
               const use = async () => {
                 const p = items.find((x) => x.id === r.id);
@@ -642,6 +648,7 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
                 toast(tx("The answers use “{0}” again.", short(title)));
               };
               toast(tx("Saved, but the answers do not use it."), { tone: "warn", action: { label: tx("Use again"), run: () => safely(use)({}) } });
+              uncover(save);
             } catch (err) {
               msg.replaceChildren(errorNotice(err, form));
             }

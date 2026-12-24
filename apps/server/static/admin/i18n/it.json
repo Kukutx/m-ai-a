@@ -285,7 +285,6 @@
 "More actions": "Altre azioni",
 "More actions for {0}": "Altre azioni per {0}",
 "Delete \"{0}\" and all its documents?": "Eliminare «{0}» e tutti i suoi documenti?",
-"Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.": "Eliminare «{0}»? Il file caricato non si può recuperare: per riaverlo bisogna caricarlo di nuovo.",
 "Delete \"{0}\" with its questions and runs?": "Eliminare «{0}» con tutte le domande e le esecuzioni?",
 "Delete the question \"{0}\" from this test set?": "Eliminare la domanda «{0}» da questa serie di test?",
 "Delete action \"{0}\"?": "Eliminare l'azione «{0}»?",

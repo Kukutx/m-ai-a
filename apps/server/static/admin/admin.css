@@ -1354,6 +1354,7 @@ dialog.sp-dialog{height:min(54rem,calc(100vh - 48px))}
 @media (min-width:761px){.sp-opens{cursor:pointer}.sp-opens:hover{text-decoration:underline;text-underline-offset:3px}}
 /* «Do not use» and «Use again» are as wide as each other: the columns stay where they are. */
 .sp td [data-use]{min-width:7rem}
+.sp-gone{visibility:hidden}
 .sp-addr{overflow-wrap:anywhere}
 .sp-state{display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--space-2);margin-top:4px}
 .sp-back{margin-bottom:var(--space-3)}
