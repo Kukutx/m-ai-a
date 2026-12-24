@@ -1,7 +1,7 @@
 // The new console in Italian, with a busy organisation's figures: how a page shares out its room. No card is half empty
 // beside a longer one, no figure or explanation is squeezed in a corner of a wide page, and what opens or arrives does
 // not push the rest away. The server's answers are given.
-import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -271,5 +271,71 @@ test.describe("a finger", () => {
       const px = await tall(ways);
       if (px < 43) small.push(`«Altri modi per accedere»: ${px}`);
       expect(small).toEqual([]);
+    });
+});
+
+test.describe("a read that fails or comes late moves nothing on the page", () => {
+  const late = (page, url, ms) =>
+    page.route(url, async (route) => {
+      await new Promise((done) => setTimeout(done, ms));
+      await route.fallback();
+    });
+  const down = (page, url) => {
+    allowConsoleError(page, /status of 503/);
+    return page.route(url, (route) => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "database is starting" } } }));
+  };
+  /** Every part that moved up or down by itself, by more than 4 px, since the page's title was there. */
+  const watch = (page) =>
+    page.addInitScript(() => {
+      window.moved = [];
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries())
+          for (const { node, previousRect: a, currentRect: b } of entry.sources)
+            if (a.height && b.height && Math.abs(a.y - b.y) > 4) window.moved.push(`${(node?.textContent ?? "").trim().slice(0, 40)}: ${Math.round(a.y)} → ${Math.round(b.y)}`);
+      }).observe({ type: "layout-shift", buffered: true });
+    });
+  /** `path`, tall enough to hold the whole page, and what moved on it until `done` is there. */
+  const moved = async (page, path, width, done) => {
+    await watch(page);
+    await open(page, "/console/account", { width, height: 3_000 });
+    await page.evaluate((to) => {
+      window.moved.length = 0;
+      history.pushState({}, "", to);
+    }, path);
+    await expect(done(page)).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
+    // Two frames, so that the browser has told what moved.
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok)))));
+    return page.evaluate(() => window.moved);
+  };
+  const problem = (words) => (page) => page.getByRole("alert").filter({ hasText: words });
+
+  for (const width of [390, 1526]) {
+    test(`Overview without its health report, and what needs attention read late: ${width} px`, async ({ page }) => {
+      await overview(page, true);
+      await down(page, /\/v1\/admin\/capacity\?/);
+      await late(page, /\/v1\/admin\/(readiness\?|mcp-servers$)/, 500);
+      expect(await moved(page, "/console/overview", width, problem("rapporto sullo stato"))).toEqual([]);
+      await expect(page.getByText("Tipi di modello")).toBeVisible();
+    });
+
+    test(`Usage without its figures, and with its cost read late: ${width} px`, async ({ page }) => {
+      await down(page, /\/v1\/admin\/usage\?days=\d+$/);
+      expect(await moved(page, "/console/usage", width, problem("caricare i consumi"))).toEqual([]);
+      await expect(page.getByRole("heading", { name: "Limite giornaliero di token per widget" })).toBeVisible();
+    });
+
+    test(`Usage with its health report read late: ${width} px`, async ({ page }) => {
+      await late(page, /\/v1\/admin\/capacity\?/, 600);
+      expect(await moved(page, "/console/usage", width, (p) => p.getByRole("heading", { name: "Limite giornaliero di token per widget" }))).toEqual([]);
+    });
+  }
+
+  for (const width of [768, 1526])
+    test(`Conversations without the names of the sites: ${width} px`, async ({ page }) => {
+      await down(page, /\/v1\/admin\/(widgets|assistants)$/);
+      expect(await moved(page, "/console/conversations", width, (p) => p.getByRole("combobox", { name: "Sito" }))).toEqual([]);
+      await expect(page.getByRole("combobox", { name: "Sito" })).toBeDisabled();
+      await expect(page.getByRole("combobox", { name: "Sito" })).toHaveText("Siti non disponibili");
     });
 });

@@ -305,7 +305,9 @@ a wide list the actions stand beside the question.
 again. The period of a page with figures is `PeriodRow`: its buttons, or a list of choices where they have no room side
 by side. In a list with bars every bar starts and ends at the same place, so their lengths compare: the figure beside
 one has its own column, or the bar one length (`BudgetShare`). A part above others comes with them, not after them: what
-would push the page down is waited for, a second at most (Overview's first steps, `useSetup`), or keeps its place.
+would push the page down, or change what is above, is waited for, a second at most and never when it fails (`useHeld`),
+or keeps its place: a list of facts shows its names while the values are read (`FactListLoading`), and a filter whose
+names could not be read stays where it was and says so.
 
 **A row of tabs is one row** (`tabs.tsx`), wherever it stands. One longer than its place scrolls sideways, and only it: the
 chosen tab is in sight from the start and whenever another is chosen, and each end that hides more has a shade over the

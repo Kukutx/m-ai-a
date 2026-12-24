@@ -22,6 +22,7 @@ import { PageLink, type PageRef, useSupport } from "../../links";
 import type { Period } from "../../period";
 import { ReadinessList, useReadinessList } from "../../readiness/ReadinessList";
 import { api, ApiError } from "../../session/api";
+import { coming, useHeld } from "../../session/held";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
@@ -70,6 +71,8 @@ export function OverviewPage() {
   const readiness = useReadinessList(config);
   const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: ({ signal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal }), enabled: config });
   const setup = useSetup(config, overview.isSuccess);
+  // What these three say puts a line in «Needs attention» or takes one off: its card would change height, and move what follows.
+  const listing = useHeld(coming(readiness) || coming(mcp) || (coming(capacity) && Boolean(overview.data?.attention.failedSources.length)), overview.isSuccess);
   const updating = overview.isPlaceholderData || capacity.isPlaceholderData;
   // What follows the page's figures, drawn once these are there (or could not be read): nothing moves it then.
   const more = (
@@ -87,7 +90,7 @@ export function OverviewPage() {
       ) : (
         <Health alerts={capacity.data.alerts} days={days} f={f} />
       )}
-      {config ? <ModelAliases /> : null}
+      {config ? <ModelAliases held={capacity.isPending} /> : null}
     </>
   );
 
@@ -102,7 +105,7 @@ export function OverviewPage() {
             <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
             {more}
           </>
-        ) : overview.isPending || setup.waiting ? (
+        ) : overview.isPending || setup.waiting || listing ? (
           <Loading />
         ) : (
           <Body
@@ -632,12 +635,12 @@ const ALIASES: Record<string, string> = {
   private: msg("Only models on your network or approved for confidential data"),
 };
 
-/** Which models answer each alias, in the order they take over (folded, as in the classic console). */
-function ModelAliases() {
+/** Which models answer each alias, in the order they take over (folded, as in the classic console). `held`: read, not drawn yet: what stands above it is still on its way. */
+function ModelAliases({ held }: { held: boolean }) {
   const { t } = useI18n();
   const key = useQueryKey();
   const models = useQuery({ queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }) });
-  if (!models.data?.length) return null;
+  if (held || !models.data?.length) return null;
   const name = (d: ModelAliasInfo["deployments"][number]) => (d.model === "extractive" ? t("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
   return (
     <details className="group flex flex-col gap-3">

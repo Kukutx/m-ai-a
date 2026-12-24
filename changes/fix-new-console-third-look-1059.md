@@ -16,6 +16,7 @@
 - **The same figure has the same name on Overview and on Insights, in both consoles.** Insights now says **Questions without an answer** (it said **Answered from knowledge**, the other half of the same count), **Handed to a person** and **Helpful ratings** (it said **Satisfaction**), as Overview does. Under ten ratings both pages say how many were helpful («3 of 4») instead of a percentage, and Overview does not call them better or worse than before. The names in the API stay.
 - On a touch screen the lines that open something answer over 44 pixels, as the buttons do: **Other ways to sign in**, **Technical details**, the lines of **Needs attention**, **Show all** under a list, the way back to the customers. They look as before.
 - A state is no longer told by its colour alone: Overview says whether a figure is **better** or **worse than the previous days** beside the change, and among the customers of the provider console what is wrong and what is only worth a look have two different signs.
+- Pages stay still while they load, also when one of their reads fails: Overview, Usage, the provider's settings, and the filters of Conversations and Insights, which keep their place and say **Sites not available** when the names of the sites cannot be read.
 
 ## Per i clienti
 
@@ -32,3 +33,4 @@
 - **Panoramica e Analisi chiamano gli stessi dati con lo stesso nome.** In Analisi ora trovi **Domande senza risposta** (prima c'era la quota opposta, **Risposte basate sulle fonti**) e **Valutazioni positive** (prima **Soddisfazione**), come in Panoramica. Con meno di dieci valutazioni vedi quante sono state utili («3 su 4») al posto di una percentuale, che su così poche direbbe poco.
 - Su telefono e tablet le righe che aprono qualcosa si premono senza mirare: **Altri modi per accedere**, **Dettagli tecnici**, le righe di **Da controllare**, **Mostra tutto** sotto un elenco.
 - In **Panoramica** accanto a ogni variazione leggi se è **meglio** o **peggio dei giorni precedenti**: prima lo diceva solo il colore.
+- **Panoramica** e **Consumi** non si spostano più sotto gli occhi mentre si caricano. Se i nomi dei siti o degli assistenti non arrivano, in **Conversazioni** e **Analisi** il filtro resta al suo posto e lo dice.

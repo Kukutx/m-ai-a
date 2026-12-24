@@ -19,7 +19,7 @@ import { ApiError, api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
 import { ErrorNotice, LoadError, errorWords } from "../shell/ErrorNotice";
-import { FactList } from "../shell/FactList";
+import { FactList, FactListLoading } from "../shell/FactList";
 import { Section } from "../shell/Section";
 import { useUnsavedGuard } from "../shell/unsaved";
 import { Half, Halves } from "./Halves";
@@ -86,6 +86,17 @@ function useCountryName(): (code: string) => string {
   );
 }
 
+/** The names of the vendor's facts, in their order. */
+const VENDOR_FACTS = [
+  msg("Legal name"),
+  msg("Registered address"),
+  msg("Data protection officer or privacy contact"),
+  msg("Security contact"),
+  msg("Support period"),
+  msg("Hosting provider"),
+  msg("Hosting country"),
+] as const;
+
 function VendorSection({ editable }: { editable: boolean }) {
   const i18n = useI18n();
   const { t, lang } = i18n;
@@ -97,7 +108,10 @@ function VendorSection({ editable }: { editable: boolean }) {
   return (
     <Section title={t("Vendor details")} description={t("Who supplies and runs this installation. Every customer sees them, and the documents for a data-protection officer or a tender quote them.")}>
       {q.isPending ? (
-        <Skeleton className="h-64 w-full" />
+        <>
+          <FactListLoading label={t("Vendor details")} names={VENDOR_FACTS.map((x) => t(x))} />
+          {editable ? <Skeleton className="h-8.5 w-28 self-end pointer-coarse:h-(--target-touch)" /> : null}
+        </>
       ) : q.isError ? (
         <LoadError title={t("The vendor details could not be loaded")} error={q.error} retry={() => void q.refetch()} />
       ) : (
@@ -105,17 +119,17 @@ function VendorSection({ editable }: { editable: boolean }) {
           <FactList
             label={t("Vendor details")}
             facts={[
-              { name: t("Legal name"), value: q.data.vendor.legalName ?? unset },
-              { name: t("Registered address"), value: q.data.vendor.address ?? unset },
-              { name: t("Data protection officer or privacy contact"), value: q.data.vendor.privacyContact ?? unset },
-              { name: t("Security contact"), value: q.data.vendor.securityContact ?? unset },
+              { name: t(VENDOR_FACTS[0]), value: q.data.vendor.legalName ?? unset },
+              { name: t(VENDOR_FACTS[1]), value: q.data.vendor.address ?? unset },
+              { name: t(VENDOR_FACTS[2]), value: q.data.vendor.privacyContact ?? unset },
+              { name: t(VENDOR_FACTS[3]), value: q.data.vendor.securityContact ?? unset },
               {
-                name: t("Support period"),
+                name: t(VENDOR_FACTS[4]),
                 value: q.data.vendor.supportPeriodMonths !== null ? counted(i18n, q.data.vendor.supportPeriodMonths, msg("{0} month"), msg("{0} months")) : unset,
               },
-              { name: t("Hosting provider"), value: q.data.vendor.hostingProvider ?? unset },
+              { name: t(VENDOR_FACTS[5]), value: q.data.vendor.hostingProvider ?? unset },
               {
-                name: t("Hosting country"),
+                name: t(VENDOR_FACTS[6]),
                 value: q.data.vendor.hostingCountry ? (
                   <span className="flex flex-wrap items-center gap-2">
                     {country(q.data.vendor.hostingCountry)}

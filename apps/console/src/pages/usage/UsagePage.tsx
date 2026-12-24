@@ -22,6 +22,7 @@ import { compact, csvSemicolon, dayInZone, formats, type Formats } from "../../f
 import { DEFAULT_PERIOD, type Period } from "../../period";
 import { useSupport } from "../../links";
 import { api, download } from "../../session/api";
+import { coming, useHeld } from "../../session/held";
 import { useQueryKey } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
@@ -62,6 +63,9 @@ export function UsagePage() {
     placeholderData: keepPreviousData,
   });
   const updating = usage.isPlaceholderData || capacity.isPlaceholderData;
+  // The cost, the last of the figures, is in the health report; and what follows the figures is drawn with them or after
+  // them, also when one of the two reads fails: nothing on the page moves when the other comes.
+  const figures = useHeld(coming(capacity), !usage.isPending) || usage.isPending;
 
   return (
     <>
@@ -73,7 +77,7 @@ export function UsagePage() {
       <div className="flex flex-col gap-8">
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: d } })} />
 
-        {usage.isPending ? (
+        {figures ? (
           <Loading />
         ) : usage.isError ? (
           <LoadError title={t("The usage could not be loaded")} error={usage.error} retry={() => void usage.refetch()} />
@@ -81,7 +85,7 @@ export function UsagePage() {
           <Figures usage={usage.data} cost={capacity.data?.cost ?? null} f={f} />
         )}
 
-        {capacity.isPending ? (
+        {figures || capacity.isPending ? (
           <Loading />
         ) : capacity.isError ? (
           <LoadError title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
@@ -102,7 +106,7 @@ function Loading() {
   return (
     <TileGrid role="status" aria-label={t("Loading")}>
       {[0, 1, 2, 3].map((i) => (
-        <Skeleton key={i} className="h-32 w-full" />
+        <Skeleton key={i} className="h-36 w-full" />
       ))}
     </TileGrid>
   );

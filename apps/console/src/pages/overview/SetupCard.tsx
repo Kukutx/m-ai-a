@@ -3,7 +3,7 @@
  * classic console's setupCard). Quick setup itself is still the classic console's (wave 4): its entry opens it
  * there at once (#/overview?open=quick-setup).
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Assistant, KnowledgeSource, ModelAliasInfo, UsageSummary, Widget } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -13,6 +13,7 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { PageLink, useSupport } from "../../links";
 import { useTiles } from "../../shell/TileGrid";
 import { api } from "../../session/api";
+import { useHeld } from "../../session/held";
 import { useQueryKey, useSession } from "../../session/session";
 
 /** An address that only the person's own computer opens (or every site): a widget allowed only there is not live yet. */
@@ -80,17 +81,13 @@ export function whole(text: string): ReactNode[] {
   );
 }
 
-/** How long figures that are ready wait for the card above them. */
-const HELD_MS = 1_000;
-
 /**
  * What the card needs: the same reads as the pages they come from (one cache). `waiting`: until all have answered or one
  * failed; the page shows its figures only then, or the card would arrive above them and push them down. Figures that are
- * `ready` wait for a slow read no longer than HELD_MS: after it the card comes when it can.
+ * `ready` wait for a slow read for a moment only (useHeld): after it the card comes when it can.
  */
 export function useSetup(enabled: boolean, ready: boolean): { facts: SetupFacts | null; waiting: boolean } {
   const key = useQueryKey();
-  const [late, setLate] = useState(false);
   const reads = useQueries({
     queries: [
       { queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }), enabled },
@@ -101,13 +98,8 @@ export function useSetup(enabled: boolean, ready: boolean): { facts: SetupFacts 
     ],
   });
   const [models, sources, assistants, widgets, usage30] = reads;
-  const waiting = enabled && reads.some((r) => !r.data) && !reads.some((r) => r.failureCount > 0 || r.isError);
-  useEffect(() => {
-    if (!waiting || !ready) return;
-    const timer = setTimeout(() => setLate(true), HELD_MS);
-    return () => clearTimeout(timer);
-  }, [waiting, ready]);
-  if (!models.data || !sources.data || !assistants.data || !widgets.data || !usage30.data) return { facts: null, waiting: waiting && !late };
+  const waiting = useHeld(enabled && reads.some((r) => !r.data) && !reads.some((r) => r.failureCount > 0 || r.isError), ready);
+  if (!models.data || !sources.data || !assistants.data || !widgets.data || !usage30.data) return { facts: null, waiting };
   return { facts: { models: models.data, sources: sources.data, assistants: assistants.data, widgets: widgets.data, usage30: usage30.data }, waiting: false };
 }
 

@@ -1862,3 +1862,25 @@ test.describe("a customer's lifecycle", () => {
     });
   }
 });
+
+test("the provider's settings: nothing on the page moves when its answers come", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 2_400 });
+  await asOperator(page);
+  let answer;
+  const asked = new Promise((ok) => (answer = ok));
+  await page.route(/\/v1\/platform\/(vendor|sign-in-policy\/floor)$/, async (route) => {
+    await asked;
+    await route.fallback();
+  });
+  await signIn(page, "/console/");
+  await go(page, "/console/platform/settings");
+  await expect(page.getByRole("heading", { name: "Platform keys" })).toBeVisible();
+  const places = () => page.locator("main h2").evaluateAll((all) => all.map((h) => ({ name: h.textContent, top: Math.round(h.getBoundingClientRect().top) })));
+  const before = await places();
+  expect(before.length).toBeGreaterThan(1);
+  answer();
+  await expect(page.getByText(VENDOR.vendor.address)).toBeVisible();
+  await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
+  const after = await places();
+  expect(after.map((h, i) => ({ ...h, moved: Math.abs(h.top - before[i].top) > 4 })).filter((h) => h.moved)).toEqual([]);
+});

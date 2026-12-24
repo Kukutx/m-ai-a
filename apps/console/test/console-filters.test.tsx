@@ -77,6 +77,33 @@ describe("Conversations: every one loaded was deleted, with more to load", () =>
   });
 });
 
+describe("Conversations: the names of the sites come after the list", () => {
+  let name: (widgets: unknown) => void;
+  const rows = () => screen.queryAllByText("Opening hours");
+  beforeEach(() => {
+    api.mockImplementation((path: unknown) => {
+      if (path === "/v1/admin/widgets") return new Promise((ok) => void (name = ok));
+      if (path === "/v1/admin/assistants") return Promise.resolve([]);
+      if (typeof path !== "string" || !path.startsWith("/v1/admin/conversations")) return Promise.resolve({});
+      return Promise.resolve({ items: [{ id: "conv_c", title: "Opening hours", widgetId: "w1", subjectId: "anon:x", subjectKind: "anonymous", messageCount: 2, mode: "assistant", handoffRequestedAt: null, handoffEnded: null, updatedAt: "2026-12-01T10:00:00Z" }], nextCursor: null });
+    });
+    show(<ConversationsPage />, "/console/conversations");
+  });
+
+  it("draws the rows with them, so no column changes its width afterwards", async () => {
+    await waitFor(() => expect(name).toBeTruthy());
+    await act(() => new Promise((ok) => setTimeout(ok, 50)));
+    expect(rows()).toHaveLength(0);
+    await act(async () => name([{ id: "w1", name: "Town website" }]));
+    await waitFor(() => expect(rows()).not.toHaveLength(0));
+    expect(screen.getAllByText("Town website")).not.toHaveLength(0);
+  });
+
+  it("does not wait for them long", async () => {
+    await waitFor(() => expect(rows()).not.toHaveLength(0), { timeout: 3_000 });
+  });
+});
+
 describe("Conversations: the folded filters", () => {
   beforeEach(() => {
     api.mockImplementation((path: unknown) => {
@@ -104,6 +131,19 @@ describe("Conversations: the folded filters", () => {
     expect(button.className).toContain("aria-expanded:bg-accent");
     await act(async () => void fireEvent.click(button));
     expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("keeps the place of a filter whose names could not be read, and says so; one that is on can still be taken off", async () => {
+    const answers = api.getMockImplementation()!;
+    api.mockImplementation((path: unknown) => (path === "/v1/admin/widgets" || path === "/v1/admin/assistants" ? Promise.reject(new Error("down")) : (answers(path) as Promise<unknown>)));
+    show(<ConversationsPage />, "/console/conversations?assistant=a9", "it");
+    const site = (await screen.findByRole("combobox", { name: "Sito" })) as HTMLSelectElement;
+    expect([...site.options].map((o) => o.textContent)).toEqual(["Siti non disponibili"]);
+    expect(site.disabled).toBe(true);
+    const assistant = screen.getByRole("combobox", { name: "Assistente" }) as HTMLSelectElement;
+    expect([assistant.disabled, assistant.value, assistant.options.length]).toEqual([false, "a9", 2]);
+    // One filter on, not two: a place kept is none.
+    expect(screen.getByRole("button", { name: "Filtri (1)" })).toBeTruthy();
   });
 
   it("says the filters on as chips under the search while folded, each taking its filter off", async () => {

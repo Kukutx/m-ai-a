@@ -17,6 +17,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { ListFilter, X } from "lucide-react";
 import { formats } from "./format";
 import { api } from "./session/api";
+import { coming } from "./session/held";
 import { useQueryKey, useSession } from "./session/session";
 
 export interface Sources {
@@ -26,6 +27,8 @@ export interface Sources {
   assistantName: ReadonlyMap<string, string>;
   /** Still being read: the filters keep their place meanwhile. */
   loading: boolean;
+  /** Could not be read: the filters keep their place, and say so. */
+  failed: { widgets: boolean; assistants: boolean };
 }
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -37,12 +40,14 @@ export function useSources(): Sources {
   const readable = can("config:read");
   const widgets = useQuery({ queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }), enabled: readable });
   const assistants = useQuery({ queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }), enabled: readable });
+  // One that fails is tried again; its filter says meanwhile that it is not there.
+  const loading = coming(widgets) || coming(assistants);
   return React.useMemo(() => {
     const w = [...(widgets.data ?? [])].map(({ id, name }) => ({ id, name })).sort(byName);
     const a = [...(assistants.data ?? [])].map(({ id, name }) => ({ id, name })).sort(byName);
-    const loading = readable && (widgets.isPending || assistants.isPending);
-    return { widgets: w, assistants: a, siteName: new Map(w.map((x) => [x.id, x.name])), assistantName: new Map(a.map((x) => [x.id, x.name])), loading };
-  }, [widgets.data, assistants.data, readable, widgets.isPending, assistants.isPending]);
+    const names = { siteName: new Map(w.map((x) => [x.id, x.name])), assistantName: new Map(a.map((x) => [x.id, x.name])) };
+    return { widgets: w, assistants: a, ...names, loading, failed: { widgets: readable && !loading && !widgets.data, assistants: readable && !loading && !assistants.data } };
+  }, [widgets.data, assistants.data, readable, loading]);
 }
 
 /** "Site · Assistant" of a conversation, from the names known; empty when none is. */
@@ -59,6 +64,8 @@ export interface SelectFilter {
   onChange: (value: string) => void;
   /** Its words on a chip, when the choice alone does not say what it filters. */
   chip?: (text: string) => string;
+  /** Nothing to choose from, for now: its choices could not be read. */
+  off?: boolean;
 }
 
 /** The choice in words. */
@@ -74,13 +81,16 @@ const choices = (all: string, list: readonly { id: string; name: string }[], on:
 
 /**
  * The site and assistant filters, each only when there is more than one to choose from, or one is on (from a shared
- * address): a page never says «all» while it is filtered, and the filter can be taken off.
+ * address): a page never says «all» while it is filtered, and the filter can be taken off. One whose names could not be
+ * read stays in its place and says so, so the toolbar and the list under it do not move.
  */
 export function useSourceFilters(sources: Sources, site: string, assistant: string, onChange: (change: { site?: string; assistant?: string }) => void): SelectFilter[] {
   const { t } = useI18n();
   const filters: SelectFilter[] = [];
   if (sources.loading) return filters;
-  if (sources.widgets.length > 1 || site)
+  const off = (key: string, label: string, words: string) => filters.push({ key, label, value: "", options: [["", words]], onChange: () => {}, off: true });
+  if (sources.failed.widgets && !site) off("site", t("Site"), t("Sites not available"));
+  else if (sources.widgets.length > 1 || site)
     filters.push({
       key: "site",
       label: t("Site"),
@@ -89,7 +99,8 @@ export function useSourceFilters(sources: Sources, site: string, assistant: stri
       onChange: (id) => onChange({ site: id }),
       chip: (name) => `${t("Site")}: ${name}`,
     });
-  if (sources.assistants.length > 1 || assistant)
+  if (sources.failed.assistants && !assistant) off("assistant", t("Assistant"), t("Assistants not available"));
+  else if (sources.assistants.length > 1 || assistant)
     filters.push({
       key: "assistant",
       label: t("Assistant"),
@@ -323,7 +334,7 @@ function FilterSelect({ filter: f, named, className }: { filter: SelectFilter; n
       <Label htmlFor={id} className={named ? "@lg/filters:shrink-0" : "@lg/filters:sr-only"}>
         {f.label}
       </Label>
-      <NativeSelect id={id} title={chosen(f)} value={f.value} onChange={(e) => f.onChange(e.target.value)} className={className}>
+      <NativeSelect id={id} title={chosen(f)} value={f.value} disabled={f.off} onChange={(e) => f.onChange(e.target.value)} className={className}>
         {f.options.map(([value, text]) => (
           <NativeSelectOption key={value} value={value}>
             {text}

@@ -121,7 +121,7 @@ const TABLE: { name: string; ui: () => React.ReactNode; server?: Record<string, 
     offered: [["link", /in Assistants/]],
     said: "The customer's own people see to it.",
   },
-  { name: "the Inbox", ui: () => <Transcript conversation={waiting} sources={{ widgets: [], assistants: [], loading: false, siteName: new Map(), assistantName: new Map() }} onClose={noop} />, there: /^A permit$/, offered: [["link", /in the Inbox/]] },
+  { name: "the Inbox", ui: () => <Transcript conversation={waiting} sources={{ widgets: [], assistants: [], loading: false, failed: { widgets: false, assistants: false }, siteName: new Map(), assistantName: new Map() }} onClose={noop} />, there: /^A permit$/, offered: [["link", /in the Inbox/]] },
   {
     name: "a source with stored headers",
     ui: () => <SourceDialog source={null} onClose={noop} onCreated={noop} onCloseAutoFocus={noop} />,

@@ -29,6 +29,7 @@ import { csvSemicolon, formats } from "../../format";
 import { intoView } from "../../inView";
 import { cleanSearch, type PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
+import { useHeld } from "../../session/held";
 import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, WHOLE_ROW, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
@@ -94,6 +95,9 @@ export function ConversationsPage() {
 
   const go = (change: PageSearch, replace = false) =>
     void navigate({ to: "/$pageId", params: { pageId: "conversations" }, search: (prev: PageSearch) => cleanSearch({ ...prev, ...change }), replace });
+
+  // The rows say each conversation's site by name: drawn with the names, no column changes its width afterwards.
+  const naming = useHeld(sources.loading, list.isSuccess);
 
   const loaded = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   // Every conversation loaded was deleted while there are more: the next ones are read at once.
@@ -247,7 +251,7 @@ export function ConversationsPage() {
           )}
         </FilterBar>
 
-        {list.isPending || (goesOn && !isFetchNextPageError) ? (
+        {list.isPending || naming || (goesOn && !isFetchNextPageError) ? (
           <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-14 w-full" />
