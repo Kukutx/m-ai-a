@@ -427,7 +427,7 @@ type Open =
   | { kind: "suite"; question: string }
   | { kind: "suggestion"; question: string }
   /** A verified answer for a gap (the question only) or a rated answer (with the reply as a starting point). */
-  | { kind: "verify"; row: string; question: string; answer: string; origin: VerifiedAnswerInput["origin"]; assistantId?: string | null; askedIn?: readonly string[] }
+  | { kind: "verify"; row: string; question: string; answer: string; origin: VerifiedAnswerInput["origin"]; assistantId?: string | null; askedIn?: readonly string[]; conversationId?: string }
   | null;
 
 /**
@@ -520,15 +520,16 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 }
                 actions={
                   <RowActions className={cn(ACTIONS, "empty:hidden")}>
-                    {/* From the reply without its citation marks, as in the classic console. */}
-                    {asked && corrects && !d.corrected ? (
+                    {/* The rules of a conversation's replies (correction), by the server's facts: only an answer the
+                        assistant wrote, a starting point only when it cites the knowledge. An older server gives none. */}
+                    {asked && corrects && !d.corrected && d.answered !== false ? (
                       <RowAction
                         action="edit"
                         name={t("Correct this answer")}
                         done={said(`rated:${d.messageId}`)}
                         aria-label={actionName(said(`rated:${d.messageId}`) ?? t("Correct this answer"), asked)}
                         onClick={() =>
-                          setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer), origin: { messageId: d.messageId }, assistantId: d.assistantId ?? null })
+                          setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: d.cited === false ? "" : withoutCitations(d.answer), origin: { messageId: d.messageId }, assistantId: d.assistantId ?? null, conversationId: d.conversationId })
                         }
                       />
                     ) : null}
@@ -612,6 +613,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
           assistantId={open.assistantId ?? null}
           askedIn={open.askedIn ?? []}
           origin={open.origin}
+          conversationId={open.conversationId}
           fromVisitor
           onSaved={(written, { inUse }) => mark(open.row, savedWords(open.row.startsWith("rated:"), written, inUse), written)}
           onClose={() => setOpen(null)}

@@ -117,6 +117,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
             answer={correcting.answer}
             assistantId={c.assistantId}
             origin={{ messageId: correcting.id }}
+            conversationId={c.id}
             fromVisitor
             onSaved={(written, { inUse }) => setSaved((was) => new Map(was).set(correcting.id, { written, inUse: inUse === true }))}
             onClose={() => setCorrecting(null)}

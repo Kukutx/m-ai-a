@@ -2,6 +2,7 @@
 import type { Context, Hono } from "hono";
 import {
   EvalCase,
+  type EvalCaseInput,
   EvalCaseList,
   EvalCasePatch,
   EvalCasesInput,
@@ -38,7 +39,9 @@ import {
 } from "../../evals/evals.js";
 import { enqueueJob } from "../../knowledge/jobs.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
+import { auditBody } from "../../lib/audit.js";
 import { redactPii } from "../../lib/pii.js";
+import { checksOf, countChecks, readTexts, VISITOR_DATA_CHECKS_PER_MINUTE, visitorDataMasker, type VisitorDataMasker } from "../../knowledge/visitorData.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -100,13 +103,55 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/evals/{id}/cases", tag: T, summary: "Add cases (one or an import of up to 500)",
+      description:
+        "A case with `conversationId` (1.0.59) is saved without what that conversation's visitor gave about themselves, in all its texts, as a verified answer is, " +
+        "and once: a case already in the suite, every field the same, is returned. A phrase that is such a detail becomes its marker (`[phone]`), which no answer holds. The cases count together with the checks of " +
+        "POST /v1/admin/conversations/{id}/without-visitor-data, by conversation: one check, and one more for every 20 details in them; " +
+        `a request that needs more than ${VISITOR_DATA_CHECKS_PER_MINUTE} checks is refused with 400, \`details.reason\` \`too_many_checks\`.`,
       auth: "admin", body: EvalCasesInput, response: { status: 201, schema: EvalCaseList },
     },
     async (c, { body }) => {
       const suite = await suiteOr404(c);
-      // Questions copied from visitors are masked: roles that only read configuration see the cases.
-      const cases = body.cases.map(({ fromVisitor, ...k }) => (fromVisitor ? { ...k, question: redactPii(k.question) } : k));
-      return c.json({ items: (await addCases(sql, suite, cases)).map(toEvalCase) }, 201);
+      const actor = c.get("actor");
+      // Each conversation is read once, and its cases count together: one check first, before anything is read, then
+      // those its details ask for.
+      const max = VISITOR_DATA_CHECKS_PER_MINUTE;
+      const tooMany = (checks: number) =>
+        badRequest(`these cases need ${checks} checks of what visitors gave, and a request may ask ${max}: send them in several requests`, { reason: "too_many_checks", checks, max });
+      const conversations = new Set(body.cases.flatMap((k) => k.conversationId ?? []));
+      if (conversations.size > max) throw tooMany(conversations.size);
+      const maskers = new Map<string, VisitorDataMasker>();
+      for (const id of conversations) {
+        const mask = await visitorDataMasker(s, actor, { conversationId: id });
+        if (!mask) throw notFound("conversation");
+        maskers.set(id, mask);
+      }
+      const reads = body.cases.map((k) => (k.conversationId ? readTexts([k.question, k.expectedAnswer ?? "", ...k.mustInclude, ...k.mustNotInclude, ...k.history.map((m) => m.content)]) : []));
+      const checks = [...conversations].reduce((n, id) => n + checksOf(reads.filter((_, i) => body.cases[i]!.conversationId === id)), 0);
+      if (checks > max) throw tooMany(checks);
+      await countChecks(s.limiter, actor, checks - conversations.size);
+      const cases: EvalCaseInput[] = [];
+      for (const [i, { fromVisitor, conversationId, ...k }] of body.cases.entries()) {
+        let x = k;
+        if (conversationId) {
+          // The texts of a case are compared together.
+          const { texts } = await maskers.get(conversationId)!(reads[i]!, fromVisitor);
+          const next = () => texts.shift()!;
+          x = {
+            ...k,
+            question: next(),
+            expectedAnswer: next() || null,
+            mustInclude: k.mustInclude.map(next),
+            mustNotInclude: k.mustNotInclude.map(next),
+            history: k.history.map((m) => ({ ...m, content: next() })),
+          };
+        }
+        // Questions copied from visitors are masked whole: roles that only read configuration see the cases.
+        cases.push(fromVisitor ? { ...x, question: redactPii(x.question) } : x);
+      }
+      const sent = body.cases.map(({ fromVisitor, conversationId }) => ({ ...(fromVisitor ? { fromVisitor } : {}), ...(conversationId ? { conversationId } : {}) }));
+      c.set("auditChanges", auditBody({ cases: cases.map((k, i) => ({ ...k, ...sent[i] })) }));
+      return c.json({ items: (await addCases(sql, suite, cases, sent.map((x) => !!x.conversationId))).map(toEvalCase) }, 201);
     });
 
   route(app, { method: "patch", path: "/v1/admin/evals/{id}/cases/{caseId}", tag: T, summary: "Update a case", auth: "admin", body: EvalCasePatch, response: { status: 200, schema: EvalCase } },

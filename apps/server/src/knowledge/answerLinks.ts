@@ -36,11 +36,24 @@ export function questionHash(question: string): string | null {
 }
 
 /**
- * Links a saved answer to what it was written for: the reply `messageId` (an assistant message of this organisation; the
- * question before it is linked too), and a gap's key. Unknown ids link nothing. Saving again links nothing twice; the
- * links of one save are written together or not at all.
+ * The message that stands for a conversation in a link: its visitor's first one, so no reply counts as corrected. Null
+ * when the reply `messageId` is in the conversation and stands for it, or when there is no such conversation.
  */
-export async function linkAnswer(sql: Sql, tenantId: string, answerId: string, origin: { messageId?: string | undefined; gapKey?: string | undefined }): Promise<void> {
+async function messageOf(sql: Sql, tenantId: string, conversationId: string, messageId: string | null): Promise<string | null> {
+  const [m] = await sql<{ id: string }[]>`
+    SELECT q.id FROM messages q
+    WHERE q.tenant_id = ${tenantId} AND q.conversation_id = ${conversationId} AND q.role = 'user'
+      AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.tenant_id = q.tenant_id AND r.conversation_id = q.conversation_id AND r.id = ${messageId})
+    ORDER BY q.created_at, q.id LIMIT 1`;
+  return m?.id ?? null;
+}
+
+/**
+ * Links a saved answer to what it was written for: the reply `messageId` (an assistant message of this organisation; the
+ * question before it is linked too), and a gap's key; and to the conversation it was written from. Unknown ids link
+ * nothing. Saving again links nothing twice; the links of one save are written together or not at all.
+ */
+export async function linkAnswer(sql: Sql, tenantId: string, answerId: string, origin: { messageId?: string | undefined; gapKey?: string | undefined }, conversationId?: string): Promise<void> {
   const keys = new Set<string>();
   let messageId: string | null = null;
   if (origin.messageId) {
@@ -61,6 +74,8 @@ export async function linkAnswer(sql: Sql, tenantId: string, answerId: string, o
     : messageId
       ? [{ message_id: messageId, question_key: null }]
       : [];
+  const from = conversationId ? await messageOf(sql, tenantId, conversationId, messageId) : null;
+  if (from) rows.push({ message_id: from, question_key: null });
   if (!rows.length) return;
   await sql.begin(async (tx) => {
     for (const r of rows) {

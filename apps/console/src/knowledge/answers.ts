@@ -15,6 +15,13 @@ export const questionText = (line: string): string => line.trim().replace(/^#+\s
 export const questionKey = (line: string): string => questionText(line).toLowerCase().replace(/\s+/g, " ");
 /** The question shown, as the server stores it: the first line that is not blank. */
 export const firstQuestion = (text: string): string => text.split("\n").map(questionText).find(Boolean) ?? "";
+/** The lines of a question, as the server stores them. */
+export const questionLines = (text: string): string[] => text.split("\n").map(questionText).filter(Boolean);
+/** What became of `line`, a line of `text`, in `shown`: the same text with personal data masked. */
+export function lineAs(text: string, shown: string, line: string): string {
+  const i = questionLines(text).findIndex((l) => questionKey(l) === questionKey(line));
+  return questionLines(shown)[i] ?? firstQuestion(shown);
+}
 /** An assistant's reply as a starting point for a verified answer: without its [n] citation marks. */
 export const withoutCitations = (text: string): string => text.replace(/ ?\[\d{1,2}\]/g, "").trim();
 

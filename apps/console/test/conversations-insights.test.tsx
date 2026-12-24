@@ -87,6 +87,8 @@ let thread: Record<string, unknown>;
 /** What the server answers to a verified answer's save, and what each save sent. */
 let saves: Record<string, unknown>;
 let sent: Record<string, unknown>[];
+/** The texts checked for a visitor's personal data, and of which conversation. */
+let compared: Record<string, unknown>[];
 /** The verified answers of the one answers source. */
 let answers: Record<string, unknown>[];
 const conversation = (over: Record<string, unknown>) => ({ id: "c1", assistantId: "a1", widgetId: "w1", subjectId: "anon:7f3a", subjectKind: "anonymous", title: "Orari dello sportello?", messageCount: 2, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...over });
@@ -96,6 +98,7 @@ beforeEach(() => {
   thread = { items: [] };
   saves = {};
   sent = [];
+  compared = [];
   answers = [];
   can.mockReset().mockImplementation(() => true);
   api.mockReset();
@@ -105,6 +108,10 @@ beforeEach(() => {
     if (typeof path !== "string") return Promise.resolve({});
     if (/^\/v1\/admin\/conversations\/[^/]+\/messages/.test(path)) return Promise.resolve({ nextCursor: null, ...thread });
     if (/^\/v1\/admin\/conversations\/[^/]+\/runs/.test(path)) return Promise.resolve({ items: [] });
+    if (/^\/v1\/admin\/conversations\/[^/]+\/without-visitor-data$/.test(path)) {
+      compared.push({ path, ...opts.body });
+      return Promise.resolve({ texts: opts.body!.texts, masked: [], partial: false, unchecked: [], everyDetail: false });
+    }
     if (path.startsWith("/v1/admin/conversations")) return Promise.resolve({ items: listed, nextCursor: null });
     if (path === "/v1/admin/sources") return Promise.resolve([{ id: "s1", name: "Risposte verificate", type: "answers" }]);
     if (path === "/v1/admin/sources/s1/answers") {
@@ -454,7 +461,30 @@ describe("Insights: the lists", () => {
     expect((await screen.findByRole("checkbox", { name: "Anagrafe" })).getAttribute("aria-checked")).toBe("true");
     await act(async () => void fireEvent.submit(document.getElementById("verify-form")!));
     expect(await screen.findByRole("button", { name: /^Corretta il 22\/12\/2026.*: Orari\?$/ })).toBeTruthy();
-    expect(sent.at(-1)).toMatchObject({ origin: { messageId: "m1" } });
+    expect(sent.at(-1)).toMatchObject({ origin: { messageId: "m1" }, conversationId: "c1", fromVisitor: true });
+    expect(compared[0]).toEqual({ path: "/v1/admin/conversations/c1/without-visitor-data", texts: ["Orari?", "Dalle 9."], fromVisitor: true });
+  });
+
+  it("offers the correction of a rated reply only where the assistant answered, from the reply only when it cites the knowledge", async () => {
+    quoted = {
+      downvoted: [
+        rated({ messageId: "m1", question: "Una persona?", answered: false, cited: false }),
+        rated({ messageId: "m2", question: "Orari della biblioteca?", answered: true, cited: false, answer: "Non ho trovato nulla." }),
+        rated({ messageId: "m3", question: "Orari?", answered: true, cited: true, answer: "Dalle 9 [1]." }),
+      ],
+    };
+    show(<InsightsPage />, "/console/insights");
+    const open = async (question: string) => {
+      await act(async () => void fireEvent.click(await screen.findByRole("button", { name: `Correggi questa risposta: ${question}` })));
+      return ((await screen.findByLabelText("Risposta")) as HTMLTextAreaElement).value;
+    };
+    // Looked for before the window opens: with it open, the page behind has no buttons to find.
+    expect(await screen.findByRole("button", { name: "Correggi questa risposta: Orari della biblioteca?" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Correggi questa risposta: Una persona?" })).toBeNull();
+    expect(await open("Orari della biblioteca?")).toBe("");
+    cleanup();
+    show(<InsightsPage />, "/console/insights");
+    expect(await open("Orari?")).toBe("Dalle 9.");
   });
 });
 

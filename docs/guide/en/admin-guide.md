@@ -520,7 +520,7 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 ### Correct an answer
 
-**Correct this answer** saves the right answer as a verified answer (see [Knowledge](#verified-answers)). It is shown to roles that can change knowledge.
+**Correct this answer** saves the right answer as a verified answer (see [Knowledge](#verified-answers)). It is shown to roles that can change knowledge. The e-mail addresses, phone and other numbers that the person gave are hidden: you see it before saving, and your organization's public contacts stay. Read the texts before saving: names, addresses and ID numbers are not hidden. To keep a number only your team gave, add the answer in Knowledge, or put the number among the contacts of the assistant or of the group. If the conversation is very long, or has pictures or results of actions, the window says what was not checked. If the conversation is deleted while the window is open, copy the texts and add the answer in Knowledge.
 
 ### Export
 
@@ -638,7 +638,7 @@ On messaging channels the groups are numbered choices. Every suggestion, assignm
 - **Topics**: press **Analyze the last … days** to group the questions by what people need. The groups that go worst come first, with the share of problems and a **Suggested article** to write or update, with an outline. It runs in the background and sends the questions to the AI model. The topics follow the period chosen above: when it has no analysis yet, you see the latest one, with a line that says how many days it covers.
 - **Knowledge gaps**: the questions without an answer, most frequent first. **Write the answer** saves a verified answer; **Add to a test set** makes it a test question. A question copied from what someone wrote stays marked *A person's words* until you rewrite its first line, and until then it is not offered as a suggested question.
 - **Searches without results**: searches typed in a search box connected to the assistant that found nothing.
-- **Answers rated not helpful**, with the person's comment, and **Correct this answer**.
+- **Answers rated not helpful**, with the person's comment, and **Correct this answer** where the assistant gave an answer.
 - **Top questions**: **Add to suggested questions** puts one into an assistant's suggested questions, in the language you choose, with personal data masked. Rewrite it as your team would ask it: until you do, it is marked as a person's words.
 - **Tools** used, **Guardrails** (refused questions and replaced answers).
 

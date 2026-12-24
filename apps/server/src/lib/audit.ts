@@ -93,6 +93,8 @@ const NAMED: Record<string, string | [string, string]> = {
  */
 const BODY_NOT_RECORDED = new Set([
   "POST /assistants/preview",
+  // Texts from a visitor's conversation, sent to see them masked (1.0.59): the route stores nothing.
+  "POST /conversations/:id/without-visitor-data",
   // The console's help: staff may type a citizen's name or details into a question.
   "POST /help/ask",
   // A person's own sign-in: passwords and codes.
@@ -482,6 +484,16 @@ export async function purgeAudit(sql: Sql, days: number): Promise<number> {
   return rows.length;
 }
 
+/**
+ * What a route records as its changes in place of the request body (`auditChanges`), redacted and shortened as a body
+ * is. A route that masks personal data before saving records what it saved, never what was sent: the audit log is kept
+ * longer than conversations and is not cleared when a visitor's data is erased.
+ */
+export function auditBody(value: unknown): unknown {
+  const changes = redactForAudit(value);
+  return JSON.stringify(changes ?? null).length > MAX_JSON ? { truncated: true } : changes;
+}
+
 /** Id of a resource created by a request, read from its JSON response. */
 async function createdId(res: Response): Promise<string | null> {
   if (res.status !== 201 || !res.headers.get("content-type")?.includes("application/json")) return null;
@@ -513,8 +525,7 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
       const type = c.req.header("content-type") ?? "";
       if (changes === null && type.includes("application/json") && !BODY_NOT_RECORDED.has(`${c.req.method} ${route.slice("/v1/admin".length)}`)) {
         // The route already parsed the body; Hono caches it, so this does not read the stream again.
-        changes = redactForAudit(await c.req.json().catch(() => null));
-        if (JSON.stringify(changes ?? null).length > MAX_JSON) changes = { truncated: true };
+        changes = auditBody(await c.req.json().catch(() => null));
       }
       const named = a.targetParam ? (handlerParam(c, a.targetParam) ?? null) : null;
       const targetId = (named !== null && SUBJECT_PARAMS.has(a.targetParam!) ? subjectRef(subjectKey, actor.tenantId, named) : named) ?? (await createdId(c.res));
