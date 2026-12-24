@@ -259,19 +259,6 @@ test("who goes on typing in the search of Conversations does so in the list draw
       await page.waitForTimeout(700);
       expect(await asked()).toBe("request that waits long");
       await expect(search()).toBeFocused();
-      // Back while the list looked for is still being read: the words of the list on screen again.
-      await open(page, "overview");
-      await open(page, "conversations");
-      const slow = await held(page, "**/v1/admin/conversations?*");
-      await search().click();
-      await page.keyboard.type("nobody");
-      await slow.asked("nobody");
-      await page.goBack();
-      await expect.poll(asked).toBe("");
-      await slow.release();
-      await drawnWith("");
-      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
-      await expect(search()).toHaveValue("");
     }
   } finally {
     await waiting.remove();
@@ -305,6 +292,34 @@ test("Overview: another number of days keeps the focus on it, and the usage part
   await page.keyboard.press("Enter");
   await expect(shown(page)).toHaveAttribute("data-route", /days=90/);
   await expect(shown(page).getByRole("button", { name: "90 days", exact: true })).toBeFocused();
+});
+
+test("Back while the list of the words searched is still being read takes them back too, for good", async ({ page }) => {
+  await phone(page);
+  const waiting = await oneRequest();
+  const asked = () => page.evaluate(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("q") ?? "");
+  try {
+    await signIn(page);
+    for (const view of ["conversations", "inbox"]) {
+      await open(page, "overview");
+      await open(page, view);
+      const search = shown(page).getByRole("searchbox");
+      await search.click();
+      const list = await held(page, "**/v1/admin/conversations?*");
+      await page.keyboard.type("nobody");
+      await list.asked("q=nobody");
+      await page.goBack();
+      await expect.poll(asked, view).toBe("");
+      await list.release();
+      // Longer than the wait after the last key.
+      await page.waitForTimeout(900);
+      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      expect(await asked(), view).toBe("");
+      await expect(search, view).toHaveValue("");
+    }
+  } finally {
+    await waiting.remove();
+  }
 });
 
 test.describe("what an input method writes in a search", () => {

@@ -1073,6 +1073,7 @@ export async function inbox(main) {
   /** The list with `change`, on top of what was chosen and typed before it. */
   const narrowTo = (change) => {
     clearTimeout(typing);
+    search.dataset.asked = search.value;
     go({ ...asked(), q: search.value.trim(), ...change, c: null });
   };
   const find = () => {
@@ -1282,7 +1283,8 @@ export async function inbox(main) {
       const from = wanted.typing;
       if (!to || (from && lastFocused !== from)) return;
       to.focus({ preventScroll: true });
-      if (!from) return;
+      // Nothing typed since, and the address has other words (Back while the list was read): those.
+      if (!from || (from.value === from.dataset.asked && from.value.trim() !== q)) return;
       to.value = from.value;
       to.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
       if (to.value.trim() !== q) findSoon();

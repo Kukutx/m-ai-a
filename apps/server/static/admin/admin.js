@@ -183,10 +183,12 @@ function keepUnsaved(oldPages, page) {
 // Text typed in a text area or text box (the search of Knowledge, which redraws itself while a source syncs) goes
 // to the same field on the new page when that one is empty, with the focus and cursor if it had them. Not text that
 // cannot be a draft: a read-only field, or a guarded form with nothing unsaved (saved, or as drawn), whose new page
-// shows what the server has now (an invitation sent, the default look restored, single sign-on removed). A draft put
+// shows what the server has now (an invitation sent, the default look restored, single sign-on removed), or words already
+// searched (data-again, data-asked), which the new page has while its address has them (not after Back). A draft put
 // back leaves its form unsaved, so leaving still asks and the next redraw keeps it too.
 const TYPED = "textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=tel]";
-const isDraft = (field) => field.value && !field.readOnly && !field.disabled && !inSavedForm(field);
+const searched = (field) => field.value === (field.dataset.asked ?? field.dataset.again);
+const isDraft = (field) => field.value && !field.readOnly && !field.disabled && !inSavedForm(field) && !searched(field);
 function keepDrafts(oldPages, page) {
   for (const old of oldPages) {
     for (const field of old.querySelectorAll(TYPED)) {
@@ -212,7 +214,7 @@ function keepAgain(oldPages, page) {
   if (!next) return;
   const typed = el.matches("input");
   // Nothing typed since then, and the address has other words (Back): those.
-  if (typed && (el.value !== el.dataset.again || el.value.trim() === next.dataset.again)) next.value = el.value;
+  if (typed && (!searched(el) || el.value.trim() === next.dataset.again)) next.value = el.value;
   if (take(next) && typed) next.setSelectionRange(el.selectionStart, el.selectionEnd, el.selectionDirection);
 }
 
