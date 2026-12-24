@@ -81,7 +81,7 @@ export function WidgetsPage() {
                     <dt className="sr-only">{t("Sites")}</dt>
                     <Globe className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <dd className="min-w-0 wrap-anywhere">
-                      <Sites origins={w.allowedOrigins} />
+                      <Sites widget={w} />
                     </dd>
                   </div>
                   <div className="flex gap-2">
@@ -123,7 +123,7 @@ export function WidgetsPage() {
                     </TableCell>
                     <TableCell>{assistantName(w.assistantId)}</TableCell>
                     <TableCell className="max-w-72">
-                      <Sites origins={w.allowedOrigins} />
+                      <Sites widget={w} />
                     </TableCell>
                     {/* As wide as its words, which are few; the longer ones on two lines where the table is narrow. */}
                     <TableCell>
@@ -146,9 +146,12 @@ export function WidgetsPage() {
 }
 
 /** The first site, and the others on request (a tooltip would not open on touch screens or from the keyboard). */
-function Sites({ origins }: { origins: string[] }) {
+export function Sites({ widget }: { widget: Pick<Widget, "kind" | "allowedOrigins"> }) {
   const { t, plural } = useI18n();
   const [open, setOpen] = React.useState(false);
+  const origins = widget.allowedOrigins;
+  // A messaging channel's: it is on no site, and that is right.
+  if (widget.kind === "channel") return <span className="text-muted-foreground">{t("Messaging")}</span>;
   // No page can show it: that needs someone.
   if (!origins.length) return <Status tone="attention" text={t("none (blocked everywhere)")} />;
   const [first, ...rest] = origins;
