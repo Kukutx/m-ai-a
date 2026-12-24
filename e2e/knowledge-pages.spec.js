@@ -6,6 +6,8 @@ import { goTo, openRow, pressInRow } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const words = "The office answers by phone every morning and by appointment in the afternoon.";
+const form = "who can ask, by when and with which documents, and where the office is.";
+const FORMS = { identity: "Electronic identity card", residence: "Change of residence", nursery: "Nursery places", meals: "School meals", register: "Register office", taxes: "Local taxes" };
 const PAGES = {
   "/": ["Home", `<p>${words}</p><a href="/fees">Fees</a> <a href="/archive/2019">2019</a> <a href="/archive/2020">2020</a> <a href="/archive/2021">2021</a>`],
   "/fees": ["Fees", `<h2>Amounts</h2><table><tr><th>Document</th><th>Euro</th></tr><tr><td>Certificate</td><td>16</td></tr></table><p>${words} <b>Bring</b> a <a href="/archive/2019">receipt</a>. &lt;img src=x onerror="window.hacked=1"&gt;</p>`],
@@ -18,6 +20,13 @@ const PAGES = {
   "/twice/hours": ["Opening hours", `<p>Open from nine to noon. ${words}</p>`],
   "/twice/hours/": ["Opening hours", `<p>Open from nine to noon, not on holidays. ${words}</p>`],
   "/twice/days": ["Closing days", `<p>Closed on holidays. ${words}</p>`],
+  // Pages with one text, as a site's template gives them, and pages of one subject with a text each.
+  "/forms/": ["Town forms", `<p>Town forms: ${form}</p>${["identity", "residence", "nursery", "meals", "register", "taxes"].map((p) => `<a href="/forms/${p}">${FORMS[p]}</a>`).join(" ")}`],
+  ...Object.fromEntries(Object.entries(FORMS).map(([p, title]) => [`/forms/${p}`, [title, `<p>${title}: ${form}</p>`]])),
+  "/registry/": ["Town hall", `<p>${words}</p><a href="/registry/hours">Hours</a> <a href="/registry/fees">Fees</a> <a href="/registry/booking">Booking</a>`],
+  "/registry/hours": ["Registry office: opening hours", "<p>The registry office opens from Monday to Friday, from nine to noon, and on Thursday afternoon too.</p>"],
+  "/registry/fees": ["Registry office: certificate fees", "<p>A certificate of the registry office costs sixteen euro. It is paid by card at the desk, or online before coming.</p>"],
+  "/registry/booking": ["Registry office: how to book", "<p>Whoever needs the registry office books a visit on the site, at least two days before, choosing the desk and the reason.</p>"],
   "/archive/": ["Archive", `<p>${words}</p><a href="/archive/2019">2019</a> <a href="/archive/2020">2020</a> <a href="/archive/2021">2021</a>`],
 };
 // A site with several folders, read only by a source that starts at /town/.
@@ -750,29 +759,69 @@ test("documents that cannot be read say why, with the way to try again", async (
   });
 });
 
+/** Asks the test's assistant, which reads `source` too, as a visitor does: the conversation's id once it has answered. */
+async function askAbout(page, request, source, question) {
+  const assistantId = await withTestDatabase(async (sql) => (await sql`SELECT assistant_id FROM widgets WHERE id = ${seed().widgetId}`)[0].assistant_id);
+  expect((await request.post(`/v1/admin/assistants/${assistantId}/sources`, { headers: headers(), data: { sourceId: source.id } })).ok()).toBe(true);
+  const { status, id } = await page.evaluate(
+    async ({ widgetId, question }) => {
+      const post = (path, body, token) =>
+        fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
+      const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-read-text-${Date.now()}` });
+      const conv = await post("/v1/conversations", {}, token);
+      const { run } = await post(`/v1/conversations/${conv.id}/runs`, { content: question }, token);
+      for (let i = 0; i < 200; i++) {
+        const r = await fetch(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } }).then((x) => x.json());
+        if (r.status !== "queued" && r.status !== "running") return { status: r.status, id: conv.id };
+        await new Promise((ok) => setTimeout(ok, 50));
+      }
+      return { status: "running" };
+    },
+    { widgetId: seed().widgetId, question },
+  );
+  expect(status).toBe("completed");
+  return id;
+}
+
+for (const [what, start, question, cites] of [
+  ["of several pages with one text the one it quotes", "/forms/", "How do I ask for the electronic identity card?", ["Electronic identity card"]],
+  ["each page it quotes", "/registry/", "Registry office: opening hours, certificate fees, how to book", ["Registry office: certificate fees", "Registry office: how to book", "Registry office: opening hours"]],
+])
+  test(`an answer's details list first what it cites, under its numbers: ${what}`, async ({ page, request }) => {
+    await withSite(
+      request,
+      async (source) => {
+        await signIn(page);
+        const asked = `${question} ${Date.now().toString(36)}`;
+        const id = await askAbout(page, request, source, asked);
+        const { citations } = (await (await request.get(`/v1/admin/conversations/${id}/messages`, { headers: headers() })).json()).items.at(-1);
+        expect(citations.map((c) => c.title).sort()).toEqual(cites);
+        await openPage(page, "conversations");
+        await page.getByRole("button", { name: asked }).first().click();
+        await page.locator("dialog[open]").last().getByRole("button", { name: "Details" }).click();
+        const details = page.getByRole("dialog", { name: "Answer details" });
+        /** The numbers and titles under a heading. */
+        const under = (heading) =>
+          details.getByRole("heading", { name: heading, exact: true }).evaluate((el) => [...el.nextElementSibling.children].map((li) => [li.value, li.querySelector("strong").textContent]));
+        expect(await under("Cited in the answer")).toEqual(citations.map((c) => [c.index, c.title]));
+        // What was only found is told apart: with one text on every page, another one had been found.
+        if (cites.length === 1) {
+          expect((await under("Found by the search, not cited in the answer")).map(([, title]) => title)).toContain("Town forms");
+          await expectAccessible(page, { include: "dialog[open]" });
+        }
+        // The first button leads to the page the answer cites.
+        await details.getByRole("button", { name: /^Read the text/ }).first().click();
+        await expect(page.getByRole("heading", { name: citations[0].title, level: 3 })).toBeFocused();
+      },
+      { url: at(start) },
+    );
+  });
+
 test("from an answer's details one reads the text of a document it used, and leaves it out there", async ({ page, request }) => {
   await withSite(request, async (source, now) => {
     await signIn(page);
-    const assistantId = await withTestDatabase(async (sql) => (await sql`SELECT assistant_id FROM widgets WHERE id = ${seed().widgetId}`)[0].assistant_id);
-    expect((await request.post(`/v1/admin/assistants/${assistantId}/sources`, { headers: headers(), data: { sourceId: source.id } })).ok()).toBe(true);
     const question = `How much did the certificate cost in 2020? ${Date.now().toString(36)}`;
-    const ended = await page.evaluate(
-      async ({ widgetId, question }) => {
-        const post = (path, body, token) =>
-          fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
-        const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-read-text-${Date.now()}` });
-        const conv = await post("/v1/conversations", {}, token);
-        const { run } = await post(`/v1/conversations/${conv.id}/runs`, { content: question }, token);
-        for (let i = 0; i < 200; i++) {
-          const r = await fetch(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } }).then((x) => x.json());
-          if (r.status !== "queued" && r.status !== "running") return r.status;
-          await new Promise((ok) => setTimeout(ok, 50));
-        }
-        return "running";
-      },
-      { widgetId: seed().widgetId, question },
-    );
-    expect(ended).toBe("completed");
+    await askAbout(page, request, source, question);
     await openPage(page, "conversations");
     await page.getByRole("button", { name: question }).first().click();
     const openDetails = async () => {

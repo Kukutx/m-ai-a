@@ -11,9 +11,10 @@
   the assistant answers from it: by section, tables as tables, in plain text and never the page's HTML, with the day it
   was read and a link to the original page. Roles that do not change sources read the sources open to every visitor. API:
   `GET /v1/admin/sources/{id}/documents/{docId}`.
-- **Conversations: from an answer to the text it used.** *Details* beside an answer has *Read the text* for each document
-  given to the model: it opens the text as the assistant has it, and says when it has changed since. It is there for who
-  may read that source. API: `sourceId` in the `sources` of `GET /v1/admin/conversations/{id}/runs`.
+- **Conversations: from an answer to the text it used.** *Details* beside an answer lists the pages it cites first, under
+  their numbers, and what the search only found after them. *Read the text* beside each document opens it as the assistant
+  has it, and says when it has changed since. It is there for who may read that source. API: `sourceId` and `cited` in the
+  `sources` of `GET /v1/admin/conversations/{id}/runs`.
 - **Knowledge: a page can be left out of the answers, for good.** *Do not use* beside a document takes it out of every
   answer, search, list, help page and MCP call at once, also in conversations already open, whose earlier answers citing
   it are no longer given back to the model. It holds through every sync, when the page's text changes, when its address is
@@ -80,9 +81,9 @@
 
 - **Base di conoscenza: si legge che cosa l'assistente ha letto di una pagina.** In **Documenti**, **Leggi** mostra il
   testo da cui risponde, con le tabelle, il giorno in cui è stato letto e il collegamento alla pagina originale.
-- **Conversazioni: da una risposta al testo che ha usato.** In **Dettagli**, accanto a ogni documento usato da una
-  risposta, **Leggi il testo** lo apre come lo ha l'assistente: se è superato, da lì si sceglie **Non usare questo
-  documento**.
+- **Conversazioni: da una risposta al testo che ha usato.** **Dettagli** elenca prima i documenti che la risposta cita,
+  con il loro numero, poi quelli che la ricerca ha solo trovato. **Leggi il testo** li apre come li ha l'assistente: se
+  uno è superato, da lì si sceglie **Non usare questo documento**.
 - **Base di conoscenza: si può scegliere che le risposte non usino una pagina, per sempre.** Con **Non usare** le risposte
   smettono subito di usarla, anche nelle conversazioni già aperte, e continuano a non usarla dopo ogni aggiornamento,
   anche se la pagina cambia testo o indirizzo. Se lo sceglie chi lavora su tutti i siti, vale anche per le fonti aggiunte

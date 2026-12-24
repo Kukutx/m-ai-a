@@ -1411,6 +1411,7 @@ dialog.sp-dialog{height:min(54rem,calc(100vh - 48px))}
 .sp-another input{flex:1 1 8rem;min-width:0}
 /* What is wrong with the folder, under the box and its button. */
 .sp-another .hint{order:1;flex-basis:100%}
+.passages{margin:var(--space-2) 0 var(--space-1);font-size:.875rem;font-weight:600}
 /* The way from an answer's details to the text of a document it used (views/conversations.js). */
 .passage-text{margin:var(--space-1) 0 var(--space-3)}
 .passage-text:focus{outline:none}

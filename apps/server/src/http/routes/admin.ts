@@ -1218,7 +1218,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "get", path: "/v1/admin/conversations/{id}/runs", tag: A, summary: "Inspect how each answer was produced",
       description:
-        "One trace per answer (the latest 100): passages given to the model, tools called and how long they took, tokens, model deployment and, since 1.0.47, " +
+        "One trace per answer (the latest 100): passages given to the model (since 1.0.59 those the answer cites first, with their number in `cited`), tools called and how long they took, tokens, model deployment and, since 1.0.47, " +
         "that model in words as read now (`model`), assistant version, guardrail and errors, and a timeline of events.",
       auth: "admin", response: { status: 200, schema: RunTraceList },
     },

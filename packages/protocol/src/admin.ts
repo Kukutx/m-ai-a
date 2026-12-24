@@ -5514,7 +5514,11 @@ export const RunTrace = z.object({
     .nullable(),
   usage: z.object({ inputTokens: z.number().int(), outputTokens: z.number().int() }),
   retrievalQuery: z.string().nullable(),
-  /** Passages given to the model (after extra searches, the final set). */
+  /**
+   * Passages given to the model (after extra searches, the final set). Since 1.0.59 those of the pages the answer cites
+   * come first, in its order, with `cited`; an answer that only quotes may give a text from another page than the one
+   * found, and that page is listed too.
+   */
   sources: z.array(z.object({
     index: z.number().int(),
     documentId: z.string(),
@@ -5526,6 +5530,8 @@ export const RunTrace = z.object({
      * /v1/admin/sources/{id}/documents/{docId}`); null when the document is gone since. Absent otherwise.
      */
     sourceId: z.string().nullable().optional(),
+    /** The number the answer cites its page by (1.0.59). Absent when the answer does not cite it. */
+    cited: z.number().int().optional(),
   })),
   tools: z.array(z.object({
     callId: z.string(),

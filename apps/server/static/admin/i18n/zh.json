@@ -578,6 +578,8 @@
 "No gaps in this period.": "这段时间没有缺口。",
 "No negative ratings in this period.": "这段时间没有差评。",
 "No passages were given to the model.": "没有给模型提供任何段落。",
+"Cited in the answer": "回答中引用的",
+"Found by the search, not cited in the answer": "搜索找到但回答未引用的",
 "No playbooks yet.": "还没有操作手册。",
 "No playbooks yet. Write them under Playbooks.": "还没有操作手册，请在“操作手册”里编写。",
 "No questions in this period.": "这段时间没有问题。",

@@ -648,6 +648,15 @@ function passageText(x, t) {
   return place;
 }
 
+/** What an answer was given: first the pages it cites, under their numbers in it, then what the search only found, said to be so. */
+function passagesUsed(t) {
+  const row = (x) => h("li", { value: x.cited }, h("strong", { text: x.title }), x.url ? h("div", {}, h("a", { href: x.url, target: "_blank", rel: "noopener", text: x.url })) : "", h("div", { class: "muted", text: x.snippet }), passageText(x, t));
+  const [cited, found] = [t.sources.filter((x) => x.cited), t.sources.filter((x) => !x.cited)];
+  const part = (title, list, tag) => (list.length ? [title ? h("h4", { class: "passages", text: title }) : null, h(tag, { class: "small" }, list.map(row))] : []);
+  // Without an answer there is nothing to cite them in: the list alone.
+  return [...part(tx("Cited in the answer"), cited, "ol"), ...(t.answerMessageId ? part(tx("Found by the search, not cited in the answer"), found, "ul") : part(null, found, "ol"))];
+}
+
 /** How one answer was produced: model, timings, tokens, passages, tools and the event timeline. */
 function traceDialog(t) {
   // Values start under their labels, so they line up when one card holds more (a second line, a detail).
@@ -693,9 +702,7 @@ function traceDialog(t) {
           "div",
           {},
           t.retrievalQuery ? h("p", { class: "small muted" }, tx("Searched for "), h("code", { text: t.retrievalQuery })) : "",
-          t.sources.length
-            ? h("ol", { class: "small" }, t.sources.map((x) => h("li", {}, h("strong", { text: x.title }), x.url ? h("div", {}, h("a", { href: x.url, target: "_blank", rel: "noopener", text: x.url })) : "", h("div", { class: "muted", text: x.snippet }), passageText(x, t))))
-            : h("p", { class: "muted small", text: tx("No passages were given to the model.") }),
+          ...(t.sources.length ? passagesUsed(t) : [h("p", { class: "muted small", text: tx("No passages were given to the model.") })]),
         ),
       ),
       section(

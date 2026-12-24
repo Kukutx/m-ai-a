@@ -578,6 +578,8 @@
 "No gaps in this period.": "Nessuna lacuna in questo periodo.",
 "No negative ratings in this period.": "Nessuna valutazione negativa in questo periodo.",
 "No passages were given to the model.": "Al modello non è stato fornito nessun estratto.",
+"Cited in the answer": "Citate nella risposta",
+"Found by the search, not cited in the answer": "Trovate dalla ricerca, non citate nella risposta",
 "No playbooks yet.": "Ancora nessuna procedura.",
 "No playbooks yet. Write them under Playbooks.": "Ancora nessuna procedura. Scrivile in Procedure.",
 "No questions in this period.": "Nessuna domanda in questo periodo.",

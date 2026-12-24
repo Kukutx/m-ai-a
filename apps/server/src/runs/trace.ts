@@ -1,10 +1,11 @@
 /** Run traces: what happened while each answer of a conversation was produced (for the console's inspector). */
-import type { GuardrailKind, RunTrace } from "@m-ai-a/protocol";
+import type { Citation, GuardrailKind, RunTrace } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { deploymentKind } from "../insights/capacity.js";
 import { iso } from "../lib/time.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { serviceName } from "../models/region.js";
+import { pageAddress } from "./prompt.js";
 import type { RunTimings } from "./timings.js";
 
 /** A trace with its timings typed as the runner records them. */
@@ -92,6 +93,27 @@ export async function modelsInWords(sql: Sql, tenantId: string, ids: string[], d
   return out;
 }
 
+type TraceSource = RunTrace["sources"][number];
+
+/**
+ * A trace's passages with those of the pages the answer cites first, in its order and under its numbers. An answer that
+ * only quotes may give a text from another page than the one found (quotablePassages): that page is the one cited, so it
+ * is listed, and the one found is not taken for it. Passages of one page stand under one number (citedAnswer).
+ */
+export function citedFirst(found: TraceSource[], citations: readonly Citation[]): TraceSource[] {
+  const onePage = (c: Citation, x: TraceSource) => c.documentId === x.documentId || (!!c.url && !!x.url && c.title === x.title && pageAddress(c.url) === pageAddress(x.url));
+  const numberOf = (x: TraceSource) => {
+    const of = citations.filter((c) => onePage(c, x));
+    return (of.find((c) => c.index === x.index) ?? of.find((c) => c.url === x.url) ?? of[0])?.index;
+  };
+  const read = found.map((x) => ({ x, cited: numberOf(x) }));
+  const cited = citations.flatMap((c) => {
+    const given = read.flatMap((r) => (r.cited === c.index ? [{ ...r.x, cited: c.index }] : []));
+    return given.length ? given : [{ index: c.index, documentId: c.documentId, title: c.title, url: c.url, snippet: c.snippet, cited: c.index }];
+  });
+  return [...cited, ...read.flatMap((r) => (r.cited === undefined ? [r.x] : []))];
+}
+
 /** Runs of a conversation, oldest first, each with its events folded into a trace; with `names`, its model in words. */
 export async function conversationTraces(sql: Sql, tenantId: string, conversationId: string, names?: TraceModels, limit = 100): Promise<RunTraceWithTimings[]> {
   const runs = await sql<RunRow[]>`
@@ -111,9 +133,15 @@ export async function conversationTraces(sql: Sql, tenantId: string, conversatio
     if (list) list.push(e);
     else byRun.set(e.run_id, [e]);
   }
+  const written = runs.flatMap((r) => (r.assistant_message_id ? [r.assistant_message_id] : []));
+  const answers = written.length ? await sql<{ id: string; citations: Citation[] | null }[]>`SELECT id, citations FROM messages WHERE tenant_id = ${tenantId} AND id = ANY(${written})` : [];
+  const cites = new Map(answers.map((m) => [m.id, Array.isArray(m.citations) ? m.citations : []]));
   const ids = [...new Set(runs.flatMap((r) => (r.deployment_id ? [r.deployment_id] : [])))];
   const models = names ? await modelsInWords(sql, tenantId, ids, names) : null;
-  return runs.map((r) => toTrace(r, byRun.get(r.id) ?? [], models ? (r.deployment_id ? (models.get(r.deployment_id) ?? null) : null) : undefined));
+  return runs.map((r) => {
+    const trace = toTrace(r, byRun.get(r.id) ?? [], models ? (r.deployment_id ? (models.get(r.deployment_id) ?? null) : null) : undefined);
+    return { ...trace, sources: citedFirst(trace.sources, cites.get(r.assistant_message_id ?? "") ?? []) };
+  });
 }
 
 /** `model`: the deployment in words (modelsInWords), or undefined to leave it out. */
