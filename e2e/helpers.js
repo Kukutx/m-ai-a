@@ -131,8 +131,9 @@ export async function fromSources(page) {
 
 /**
  * Does `act` (a click that opens a page inside the app) and waits for the page it leads to: what is still loading
- * shows the kit's placeholder (Skeleton), and the data takes a moment to lay out once it is there. The app opens pages
- * without loading a new document, so waitForLoadState("networkidle") has nothing to wait for then.
+ * shows the kit's placeholder (Skeleton), and the data takes a moment to lay out once it is there. Not with
+ * waitForLoadState("networkidle"): the app opens pages without loading a new document, and signed in it keeps a stream
+ * open, so the network is never idle.
  */
 export async function settled(page, act) {
   await act();
