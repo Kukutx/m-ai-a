@@ -1,11 +1,11 @@
 /**
  * deploy/single-server/upgrade.sh: an install that no script of 1.0.45 or later has prepared (its .env names no
  * database, or its compose file reads no M_AI_A_VERSION) is refused before anything changes, since its stored secrets
- * are under the key of before 1.0.45. Runs the script with bash and stand-ins for docker and sleep (skipped without
- * bash and flock).
+ * are under the key of before 1.0.45. install.sh, run again on such an install, refuses it too. Runs the scripts with
+ * bash and stand-ins for docker and the commands that change a machine (skipped without bash and flock).
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -70,5 +70,51 @@ describe.skipIf(!hasBash)("upgrade.sh: installs made before 1.0.45", () => {
     expect(r.status).toBe(1);
     // Its version line as it was; the command the console shows (1.0.55) is written on the way.
     expect(r.env.replace(/^UPDATE_COMMAND='.*'\n/m, "")).toBe(env);
+  });
+});
+
+/** Runs `install.sh` on a folder that holds this .env; `volume`: whether its database volume exists. */
+function install(env: string, volume: boolean): { status: number | null; out: string; env: string; files: string[]; calls: string } {
+  const dir = mkdtempSync(join(tmpdir(), "ga-install-"));
+  const [bin, at] = [join(dir, "bin"), join(dir, "Assistant")];
+  mkdirSync(bin);
+  mkdirSync(at);
+  writeFileSync(join(at, ".env"), env);
+  const stub = (name: string, body: string) => {
+    writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
+    chmodSync(join(bin, name), 0o755);
+  };
+  stub("id", "echo 0");
+  for (const name of ["systemctl", "firewall-cmd", "iptables", "netfilter-persistent", "curl", "apt-get", "dnf"]) stub(name, "exit 1");
+  // docker logs its calls; nothing can be pulled, so an install that goes on ends there.
+  stub("docker", `echo "$*" >> "${slash(join(dir, "calls.log"))}"\ncase "$*" in "compose version") exit 0 ;; "volume inspect assistant_db-data") exit ${volume ? 0 : 1} ;; esac\nexit 1`);
+  const r = spawnSync("bash", [slash(join(KIT, "install.sh"))], {
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, DIR: slash(at), DOMAIN: "assistant.example.com", VERSION: "1.0.59" },
+  });
+  return { status: r.status, out: r.stdout + r.stderr, env: readFileSync(join(at, ".env"), "utf8"), files: readdirSync(at).sort(), calls: readFileSync(join(dir, "calls.log"), "utf8") };
+}
+
+describe.skipIf(!hasBash)("install.sh on an install made before 1.0.45", () => {
+  const SENT_BACK = /^This install was made before 1\.0\.45: upgrade it to 1\.0\.58 first .* Nothing was changed in \S+$/m;
+
+  it("refuses it before anything in its folder changes, and starts nothing", () => {
+    const env = "SECRET_KEY=x\nDOMAIN=assistant.example.com\n";
+    const r = install(env, true);
+    expect(r.out).toMatch(SENT_BACK);
+    expect(r.status).toBe(1);
+    expect(r.env).toBe(env);
+    expect(r.files).toEqual([".env"]);
+    expect(r.calls.trim().split("\n")).toEqual(["compose version", "volume inspect assistant_db-data"]);
+  });
+
+  it("goes on with one of 1.0.45 or later, and with a folder that has only its settings yet", () => {
+    for (const [env, volume] of [["POSTGRES_DB=m_ai_a\nSECRET_KEY=x\n", true], ["SECRET_KEY=x\n", false]] as const) {
+      const r = install(env, volume);
+      expect(r.out).not.toMatch(SENT_BACK);
+      expect(r.files).toContain("docker-compose.yml");
+      expect(r.env).toMatch(/^POSTGRES_DB=m_ai_a$/m);
+      expect(r.calls).toContain("compose pull");
+    }
   });
 });
