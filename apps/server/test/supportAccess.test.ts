@@ -376,6 +376,43 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     }
   });
 
+  it("SUPPORT_GRANT_MAX_HOURS below SUPPORT_GRANT_HOURS: no grant lasts longer, also one asked for before it was lowered", async () => {
+    const early = await operator();
+    const waiting = await ask(early);
+    expect(waiting.body.hours).toBe(24);
+    // The same installation, started again with a shorter maximum.
+    const short = await consoleApp(DB!, { SUPPORT_ACCESS: "true", PLATFORM_API: "on", SUPPORT_GRANT_MAX_HOURS: "8" }, { keepSchema: true });
+    const askShort = async (op: Operator, body: Record<string, unknown>) =>
+      parse(
+        await short.app.request(`/v1/platform/tenants/${t.tenantId}/support-grants`, {
+          method: "POST", headers: { authorization: `Bearer ${op.token}`, "content-type": "application/json", "x-m-ai-a-code": await code(op) }, body: JSON.stringify({ reason: REASON, ...body }),
+        }),
+      );
+    const lasts = (g: { startsAt: string; expiresAt: string }) => (Date.parse(g.expiresAt) - Date.parse(g.startsAt)) / 3_600_000;
+    try {
+      const page = await short.call(owner.token, "GET", "/support");
+      expect(page.body.rules).toMatchObject({ grantHours: 8, maxHours: 8 });
+      // What the owner is asked to approve is what an approval gives.
+      expect(page.body.pending.find((g: { id: string }) => g.id === waiting.body.id)).toMatchObject({ hours: 8, requested: { hours: 24 } });
+      const approved = await short.call(owner.token, "POST", `/support/${waiting.body.id}/approve`, {});
+      expect([approved.status, approved.body.hours, lasts(approved.body)]).toEqual([200, 8, 8]);
+
+      const op = await operator();
+      const tooLong = await askShort(op, { hours: 9 });
+      expect([tooLong.status, reasonOf(tooLong), tooLong.body.error.details.maximum]).toEqual([400, "hours_too_many", 8]);
+      // Approved at once by the standing rule, for the hours of a request that names none.
+      await t.call(owner.token, "PATCH", "/support", { mode: "standing_configuration", standingMonths: 1 });
+      try {
+        const standing = await askShort(op, {});
+        expect([standing.status, standing.body.approvedBy, standing.body.hours, lasts(standing.body)]).toEqual([201, "standing", 8, 8]);
+      } finally {
+        await t.call(owner.token, "PATCH", "/support", { mode: "owner_approves" });
+      }
+    } finally {
+      await short.close();
+    }
+  });
+
   it("support access is a named operator's: the shared token and platform keys hold none of it", async () => {
     const { key } = await createPlatformKey(t.sql, { name: "Automation", role: "operations", days: 1, createdBy: null });
     const op = await operator();
