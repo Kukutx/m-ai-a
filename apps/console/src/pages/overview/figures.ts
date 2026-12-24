@@ -18,7 +18,22 @@ export const withAnswerText = ({ t, lang }: Words, f: Formats, resolved: number,
 /** "2 of 10 questions without an answer", likewise. */
 export const unansweredText = ({ t, lang }: Words, f: Formats, unanswered: number, questions: number): string =>
   isOne(lang, questions) ? t("{0} of 1 question without an answer", f.num(unanswered)) : t("{0} of {1} questions without an answer", f.num(unanswered), f.num(questions));
-export const helpful = (p: OverviewPeriod): number | null => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
+
+type Ratings = Pick<OverviewPeriod, "feedbackUp" | "feedbackDown">;
+
+/** Fewer ratings than these are said as counts: one more or one less would move a percentage by ten points and over. */
+export const FEW_RATINGS = 10;
+const rated = (p: Ratings): number => p.feedbackUp + p.feedbackDown;
+
+/** The share of helpful ratings; null when there are too few for a share to say anything. */
+export const helpful = (p: Ratings): number | null => (rated(p) < FEW_RATINGS ? null : rate(p.feedbackUp, rated(p)));
+
+/** The ratings as a figure, the same on Overview and Insights: a share, "3 of 4" for a few, a dash for none. */
+export function helpfulText({ t }: Pick<Words, "t">, f: Formats, p: Ratings): string {
+  const share = helpful(p);
+  if (share !== null) return f.share(share, 1);
+  return rated(p) ? t("{0} of {1}", f.num(p.feedbackUp), f.num(rated(p))) : "—";
+}
 
 export interface Delta {
   /** The change itself ("+5 pts", "−20%"); null when there is nothing to compare with. */
@@ -52,6 +67,13 @@ export function delta({ t, lang }: Words, now: number | null, before: number | n
     tone: !d || !better ? "neutral" : d * better > 0 ? "better" : "worse",
     arrow: d > 0 ? "up" : d < 0 ? "down" : "level",
   };
+}
+
+/** The ratings against the previous period: no better and no worse out of a few of them, now or then. */
+export function helpfulDelta(w: Words, now: Ratings, before: Ratings, days: number): Delta {
+  const few = [now, before].some((p) => rated(p) > 0 && rated(p) < FEW_RATINGS);
+  if (few) return { change: null, text: w.t("too few ratings to compare"), tone: "neutral", arrow: null };
+  return delta(w, helpful(now), helpful(before), days, { points: true, better: 1 });
 }
 
 /** Why an MCP server does not connect, by the server's code, in the classic console's words (views/mcp.js connectProblem); without a code (an older server), what is known. */

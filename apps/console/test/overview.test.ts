@@ -7,7 +7,7 @@ import { format, makeT } from "@m-ai-a/ui/i18n";
 import { formats } from "../src/format";
 import { CATALOGS } from "../src/i18n";
 import { alertText, theirsToDo } from "../src/pages/overview/alertText";
-import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
+import { attentionLines, channelsOnly, delta, helpful, helpfulDelta, helpfulText, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
 import { channelOffText } from "../src/words";
 import { setupSteps, whole, type SetupFacts } from "../src/pages/overview/SetupCard";
 import { ACCOUNT_PAGE, GROUPS, closedToSupport } from "../src/shell/nav";
@@ -36,8 +36,22 @@ describe("the change against the previous period", () => {
   it("reads shares only where there is a whole", () => {
     expect(rate(3, 0)).toBeNull();
     expect(rate(1, 4)).toBe(0.25);
-    expect(helpful({ feedbackUp: 0, feedbackDown: 0 } as Overview["current"])).toBeNull();
-    expect(helpful({ feedbackUp: 3, feedbackDown: 1 } as Overview["current"])).toBe(0.75);
+    expect(helpful({ feedbackUp: 0, feedbackDown: 0 })).toBeNull();
+    expect(helpful({ feedbackUp: 9, feedbackDown: 3 })).toBe(0.75);
+  });
+
+  it("counts a few ratings instead of sharing them out, and calls them neither better nor worse", () => {
+    const [few, enough, none] = [{ feedbackUp: 8, feedbackDown: 1 }, { feedbackUp: 8, feedbackDown: 2 }, { feedbackUp: 0, feedbackDown: 0 }];
+    expect(helpful(few)).toBeNull();
+    expect(helpfulText(w, f, few)).toBe("8 of 9");
+    expect(helpfulText({ t: makeT("it", CATALOGS) }, formats("it"), { feedbackUp: 1, feedbackDown: 0 })).toBe("1 su 1");
+    expect(helpfulText(w, f, enough)).toBe("80%");
+    expect(helpfulText(w, f, none)).toBe("—");
+    const nothing = { change: null, text: "too few ratings to compare", tone: "neutral", arrow: null };
+    expect(helpfulDelta(w, few, enough, 7)).toEqual(nothing);
+    expect(helpfulDelta(w, enough, few, 7)).toEqual(nothing);
+    expect(helpfulDelta(w, enough, none, 7)).toMatchObject({ change: null, text: "no data for the previous 7 days" });
+    expect(helpfulDelta(w, enough, { feedbackUp: 5, feedbackDown: 5 }, 7)).toMatchObject({ change: "+30 pts", tone: "better" });
   });
 
   it("says a part of a whole in the number the whole takes, with the language's way of writing numbers", () => {

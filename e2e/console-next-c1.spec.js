@@ -716,7 +716,7 @@ test.describe("Insights in the new console", () => {
       await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
       await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Insights" })).toHaveAttribute("aria-current", "page");
       const figures = page.getByRole("region", { name: "The period's figures" });
-      await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", /^Resolved by the assistant/, "Questions", "Answered from knowledge", "Handoffs to people", "Satisfaction"]);
+      await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", /^Resolved by the assistant/, "Questions", "Questions without an answer", "Handed to a person", "Helpful ratings"]);
       await expect(figures).toContainText(/Helpful: \d+ · not helpful: [1-9]\d*/);
       // How «Resolved» is counted, behind its «?».
       const counted = page.getByRole("dialog", { name: "Resolved by the assistant" });
@@ -889,7 +889,7 @@ test.describe("Insights in the new console", () => {
     await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
     await signIn(page, "/console/insights?days=7");
     await expect(page.getByRole("heading", { name: "Analisi", level: 1 })).toBeVisible();
-    await expect(page.getByRole("region", { name: "I dati del periodo" })).toContainText("Risposte basate sulle fonti");
+    await expect(page.getByRole("region", { name: "I dati del periodo" })).toContainText("Domande senza risposta");
     await expect(card(page, "Domande più frequenti").getByRole("listitem").first()).toBeVisible();
     await expectScreenOk(page);
     await card(page, "Domande più frequenti").getByRole("button", { name: /^Altre azioni per / }).first().click();

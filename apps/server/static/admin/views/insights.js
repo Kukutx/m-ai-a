@@ -9,6 +9,7 @@ import { field, row } from "../lib/form.js";
 import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
+import { helpfulText } from "./overview.js";
 import { cardColumns } from "../lib/columns.js";
 import { besideTitle, filterPanel } from "../lib/filters.js";
 import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
@@ -60,9 +61,10 @@ export async function insights(main) {
       stat(tx("Conversations"), fmtNumber(ins.conversations)),
       ins.resolution ? stat(tx("Resolved by the assistant"), rate(ins.resolution.rate)) : null,
       stat(tx("Questions"), fmtNumber(ins.questions)),
-      stat(tx("Answered from knowledge"), pct(ins.questions - ins.unanswered, ins.questions)),
-      stat(tx("Handoffs to people"), `${fmtNumber(ins.handoffs)} (${pct(ins.handoffs, ins.conversations)})`),
-      stat(tx("Satisfaction"), rate(ins.satisfaction)),
+      // The names and the figures are Overview's: what a person reads there is found here.
+      stat(tx("Questions without an answer"), pct(ins.unanswered, ins.questions)),
+      stat(tx("Handed to a person"), `${fmtNumber(ins.handoffs)} (${pct(ins.handoffs, ins.conversations)})`),
+      stat(tx("Helpful ratings"), helpfulText(ins, rate)),
       stat(tx("Positive / negative ratings"), `${fmtNumber(ins.feedbackUp)} / ${fmtNumber(ins.feedbackDown)}`),
     ),
     ins.resolution?.engaged

@@ -32,7 +32,7 @@ import { calendarDay, channelOffText, isOne, modelTypeName, pauseText, sentences
 import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
 import { alertText, theirsToDo } from "./alertText";
-import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
+import { attentionLines, channelsOnly, delta, helpful, helpfulDelta, helpfulText, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
 import { SetupCard, useSetup, type SetupFacts } from "./SetupCard";
 import { TileGrid } from "../../shell/TileGrid";
 import { LongText } from "../../shell/LongText";
@@ -325,7 +325,6 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
   const insights = can("analytics:read") ? { pageId: "insights", query: { days } } : null;
   const resolved = rate(cur.resolved, cur.engaged);
   const unanswered = rate(cur.unanswered, cur.questions);
-  const sat = helpful(cur);
   return (
     <TileGrid as="section" aria-label={t("The period's figures")}>
       <Figure
@@ -362,11 +361,11 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
       />
       <Figure
         title={t("Helpful ratings")}
-        value={pct(sat)}
+        value={helpfulText(w, f, cur)}
         detail={t("Helpful: {0} · not helpful: {1}", f.num(cur.feedbackUp), f.num(cur.feedbackDown))}
-        change={delta(w, sat, helpful(prev), days, { points: true, better: 1 })}
+        change={helpfulDelta(w, cur, prev, days)}
         link={insights}
-        visual={<ProgressRing value={sat} />}
+        visual={<ProgressRing value={helpful(cur)} />}
       />
     </TileGrid>
   );

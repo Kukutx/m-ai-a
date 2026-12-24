@@ -13,6 +13,7 @@
   closes them.
 - **The new console (preview): in Knowledge, why an update did not go through stands under its row,** as wide as the
   table. It was squeezed in the column of the state, up to eight lines of a few words.
+- **The same figure has the same name on Overview and on Insights, in both consoles.** Insights now says **Questions without an answer** (it said **Answered from knowledge**, the other half of the same count), **Handed to a person** and **Helpful ratings** (it said **Satisfaction**), as Overview does. Under ten ratings both pages say how many were helpful («3 of 4») instead of a percentage, and Overview does not call them better or worse than before. The names in the API stay.
 
 ## Per i clienti
 
@@ -26,3 +27,4 @@
   riquadro stretto e tutta la riga si allungava. Ora non si sposta nulla; si chiude con Esc o toccando altrove.
 - **Nuova console (anteprima): nella Base di conoscenza il perché di un aggiornamento non riuscito sta sotto la riga,**
   largo quanto la tabella. Prima era stretto nella colonna dello stato, fino a otto righe di poche parole.
+- **Panoramica e Analisi chiamano gli stessi dati con lo stesso nome.** In Analisi ora trovi **Domande senza risposta** (prima c'era la quota opposta, **Risposte basate sulle fonti**) e **Valutazioni positive** (prima **Soddisfazione**), come in Panoramica. Con meno di dieci valutazioni vedi quante sono state utili («3 su 4») al posto di una percentuale, che su così poche direbbe poco.

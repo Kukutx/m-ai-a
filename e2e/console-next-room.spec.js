@@ -205,3 +205,26 @@ for (const [width, height, text] of [
     expect(Math.max(...rows.map((r) => r.lines)), JSON.stringify(rows)).toBeLessThanOrEqual(width < 1000 ? 3 : 2);
   });
 }
+
+test("Overview and Insights say the same figures by the same names, and a few ratings as counts", async ({ page }) => {
+  const period = { conversations: 1_234, engaged: 980, resolved: 742, questions: 2_345, unanswered: 128, handoffs: 57, feedbackUp: 3, feedbackDown: 1 };
+  await answered(page, /\/v1\/admin\/overview\?/, (o) => ({ ...o, current: { ...o.current, ...period }, previous: { ...o.previous, ...period, feedbackUp: 20, feedbackDown: 20 } }));
+  await answered(page, /\/v1\/admin\/insights\?/, (i) => ({ ...i, ...period, satisfaction: 0.75, resolution: { engaged: 980, resolved: 742, rate: 742 / 980, handedOff: 57, downvoted: 1, noKnowledge: 128 } }));
+  await open(page, "/console/overview", { width: 1526, height: 780 });
+  const figures = page.getByRole("region", { name: "I dati del periodo" });
+  const read = () =>
+    figures.locator("[data-slot=card]").evaluateAll((all) =>
+      Object.fromEntries(all.map((c) => [c.querySelector("[data-slot=card-description] :is(a, span:not([aria-hidden], :has(*)))").textContent.trim(), c.querySelector("[data-slot=card-title]").textContent.trim()])),
+    );
+  const ratings = figures.locator("[data-slot=card]").filter({ hasText: "Valutazioni positive" });
+  await expect(ratings).toContainText("3 su 4");
+  await expect(ratings).toContainText("troppo poche valutazioni per un confronto");
+  await expect(ratings).not.toContainText("%");
+  const said = await read();
+  expect(Object.keys(said)).toHaveLength(5);
+  await page.getByRole("navigation", { name: "Pagine" }).getByRole("link", { name: "Analisi" }).click();
+  await expect(page.getByRole("heading", { name: "Analisi", level: 1 })).toBeVisible();
+  await expect(ratings).toContainText("3 su 4");
+  await expect(ratings).not.toContainText("%");
+  expect(await read()).toMatchObject(said);
+});

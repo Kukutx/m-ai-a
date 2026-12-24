@@ -677,7 +677,7 @@ test("360 × 780, text at 125 %: a widget's address stays inside its card and br
 test("360 × 780, text at 125 %: Insights' figures hold their words", async ({ page }) => {
   await open(page, "/console/insights", { width: 360, height: 780, text: 1.25 });
   const figures = page.getByRole("region", { name: "I dati del periodo" });
-  await expect(figures.getByText("Soddisfazione")).toBeVisible();
+  await expect(figures.getByText("Valutazioni positive")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const tiles = await figures.locator("[data-slot=card-header]").all();
   expect(tiles).toHaveLength(6);

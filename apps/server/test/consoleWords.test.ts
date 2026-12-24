@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, msToSeconds, nameList, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
+import { accessChoice, accessTags, askParts, groupsProblem, helpfulShare, keyAccessTags, msToSeconds, nameList, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
 
 /** A template as the console shows it in each language (the English text is the key). */
 const catalogs: Record<string, Record<string, string>> = Object.fromEntries(
@@ -24,6 +24,12 @@ describe("console words", () => {
     expect(splitQuestion("删除聊天组件“帮助”？对话会一并删除。")).toEqual({ title: "删除聊天组件“帮助”？", rest: "对话会一并删除。" });
     // No question: no title, the whole message under the generic one.
     expect(splitQuestion("This cannot be undone.")).toEqual({ title: null, rest: "This cannot be undone." });
+  });
+
+  it("shares out the ratings only from ten on: a few are said as counts", () => {
+    expect(helpfulShare({ feedbackUp: 0, feedbackDown: 0 })).toBeNull();
+    expect(helpfulShare({ feedbackUp: 8, feedbackDown: 1 })).toBeNull();
+    expect(helpfulShare({ feedbackUp: 8, feedbackDown: 2 })).toBe(0.8);
   });
 
   it("says when a daily count starts again (00:00 UTC) on the reader's clock, by the day's offset", () => {

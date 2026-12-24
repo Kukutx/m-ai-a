@@ -311,16 +311,32 @@ describe("Insights: the figures", () => {
   it("draws a ring only for a share above 0: an empty one reads as a radio button", async () => {
     show(<InsightsPage />, "/console/insights");
     expect((await tile(/^Risolte/)).querySelector('[data-slot="progress-ring"]')).toBeTruthy();
-    // 0 of 4 answered from the knowledge; nobody rated.
-    expect((await tile(/^Risposte basate/)).querySelector('[data-slot="progress-ring"]')).toBeNull();
-    expect((await tile(/^Soddisfazione/)).querySelector('[data-slot="progress-ring"]')).toBeNull();
+    // 4 of 4 without an answer; nobody rated.
+    expect((await tile(/^Domande senza risposta/)).querySelector('[data-slot="progress-ring"]')?.getAttribute("data-tone")).toBe("attention");
+    expect((await tile(/^Valutazioni positive/)).querySelector('[data-slot="progress-ring"]')).toBeNull();
+  });
+
+  it("says a few ratings as counts, with no percentage and no ring, and shares out ten of them", async () => {
+    quoted = { satisfaction: 0.75, feedbackUp: 3, feedbackDown: 1 };
+    show(<InsightsPage />, "/console/insights");
+    const few = await tile(/^Valutazioni positive/);
+    expect(few.querySelector('[data-slot="card-title"]')!.textContent).toBe("3 su 4");
+    expect(few.textContent).toContain("non utili: 1");
+    expect(few.textContent).not.toContain("%");
+    expect(few.querySelector('[data-slot="progress-ring"]')).toBeNull();
+    cleanup();
+    quoted = { satisfaction: 0.8, feedbackUp: 8, feedbackDown: 2 };
+    show(<InsightsPage />, "/console/insights");
+    const enough = await tile(/^Valutazioni positive/);
+    expect(enough.querySelector('[data-slot="card-title"]')!.textContent).toBe("80%");
+    expect(enough.querySelector('[data-slot="progress-ring"]')).toBeTruthy();
   });
 
   it("shares out nothing when there were no conversations: no «0 su 0», no «— delle conversazioni», no «Utili: 0»", async () => {
     quoted = { conversations: 0, questions: 0, unanswered: 0, resolution: { engaged: 0, resolved: 0, rate: null, handedOff: 0, downvoted: 0, noKnowledge: 0 } };
     show(<InsightsPage />, "/console/insights");
     const figure = async (name: RegExp) => (await tile(name)).querySelector('[data-slot="card-title"]')!.parentElement!;
-    for (const [name, value] of [[/^Risolte/, "—"], [/^Passate a un operatore/, "0"], [/^Soddisfazione/, "—"]] as const) {
+    for (const [name, value] of [[/^Risolte/, "—"], [/^Domande senza risposta/, "—"], [/^Passate a un operatore/, "0"], [/^Valutazioni positive/, "—"]] as const) {
       const box = await figure(name);
       expect(box.textContent).toBe(value);
       expect(box.parentElement!.querySelector("p:not([hidden])"), String(name)).toBeNull();

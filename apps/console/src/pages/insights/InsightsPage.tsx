@@ -41,7 +41,7 @@ import { SeeAnswer, useSeeAnswer, WrittenMark } from "../knowledge/answers/Writt
 import { CardColumns } from "./CardColumns";
 import { AddSuggestionDialog, AddToTestSetDialog } from "./dialogs";
 import { ShowAll, useFirstRows } from "./firstRows";
-import { withAnswerText } from "../overview/figures";
+import { helpful, helpfulText, rate, unansweredText, withAnswerText } from "../overview/figures";
 import { barShare, insightsQuery } from "./insightsText";
 import { Topics } from "./Topics";
 import { MomentText } from "../../shell/MomentText";
@@ -139,7 +139,7 @@ function Loading() {
  * counted, behind «?» after the name. It opens over the page, not in the tile: a tile is too narrow for a sentence, and
  * its row and all that follows would move.
  */
-function Figure({ title, value, ring, detail, help }: { title: string; value: string; ring?: number | null; detail?: string; help?: string }) {
+function Figure({ title, value, ring, tone, detail, help }: { title: string; value: string; ring?: number | null; tone?: "attention"; detail?: string; help?: string }) {
   const { t } = useI18n();
   // The tile is the grid's cell, stretched to its row's height; the card fills it, as Overview's and Usage's.
   return (
@@ -169,7 +169,7 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
               None at 0 or with nothing to share: an empty ring reads as a radio button. */}
           <div className="flex items-center justify-between gap-2">
             <CardTitle variant="figure">{value}</CardTitle>
-            {ring ? <ProgressRing value={ring} className="size-5" /> : null}
+            {ring ? <ProgressRing value={ring} tone={tone} className="size-5" /> : null}
           </div>
           {/* Two counts («Utili: 13 · non utili: 3») break between them, never before a number. */}
           {detail ? (
@@ -190,7 +190,7 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
 function Figures({ ins, f }: { ins: Insights; f: Formats }) {
   const { t, lang } = useI18n();
   const pct = (r: number | null | undefined) => (r === null || r === undefined ? "—" : f.share(r, 1));
-  const answered = ins.questions ? (ins.questions - ins.unanswered) / ins.questions : null;
+  const unanswered = rate(ins.unanswered, ins.questions);
   const r = ins.resolution;
   return (
     <TileGrid as="section" least={2} aria-label={t("The period's figures")}>
@@ -206,12 +206,13 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
         />
       ) : null}
       <Figure title={t("Questions")} value={f.num(ins.questions)} />
-      <Figure title={t("Answered from knowledge")} value={pct(answered)} ring={answered} />
-      <Figure title={t("Handoffs to people")} value={f.num(ins.handoffs)} detail={ins.conversations ? t("{0} of conversations", f.share(ins.handoffs, ins.conversations)) : undefined} />
+      {/* The names and the figures are Overview's: what a person reads there is found here. */}
+      <Figure title={t("Questions without an answer")} value={pct(unanswered)} ring={unanswered} tone="attention" detail={ins.questions ? unansweredText({ t, lang }, f, ins.unanswered, ins.questions) : undefined} />
+      <Figure title={t("Handed to a person")} value={f.num(ins.handoffs)} detail={ins.conversations ? t("{0} of conversations", f.share(ins.handoffs, ins.conversations)) : undefined} />
       <Figure
-        title={t("Satisfaction")}
-        value={pct(ins.satisfaction)}
-        ring={ins.satisfaction}
+        title={t("Helpful ratings")}
+        value={helpfulText({ t }, f, ins)}
+        ring={helpful(ins)}
         detail={ins.feedbackUp + ins.feedbackDown ? t("Helpful: {0} · not helpful: {1}", f.num(ins.feedbackUp), f.num(ins.feedbackDown)) : undefined}
       />
     </TileGrid>
