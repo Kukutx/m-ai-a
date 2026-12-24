@@ -446,7 +446,9 @@ describe.skipIf(!DB)("topics (postgres)", () => {
 
     it("holds nothing of a source that only an assistant on private reads, when an outside model writes it", async () => {
       const inside = await source("Personnel files", ["public"], "Password register", "# Password register\n\nI forgot my password: the register is in cabinet 7731.");
-      const a = await admin("POST", "/assistants", { name: "Personnel", modelAlias: "private", followUps: false, queryRewrite: false, sourceIds: [inside] }, 201);
+      // A second passage about it: one alone has no order to give, and the reranker is not asked.
+      const archive = await source("Personnel archive", ["public"], "Password archive", "# Password archive\n\nI forgot my password of the archive: the key is in cabinet 7731.");
+      const a = await admin("POST", "/assistants", { name: "Personnel", modelAlias: "private", followUps: false, queryRewrite: false, sourceIds: [inside, archive] }, 201);
       const seen: string[] = [];
       const reranker: Reranker = { id: "outside", model: "outside", rerank: async (_query, docs) => (seen.push(...docs), docs.map((_, i) => i)) };
       const m = s.models as unknown as { reranker: Reranker | null };
@@ -462,7 +464,7 @@ describe.skipIf(!DB)("topics (postgres)", () => {
         expect(here.console.relatedDocuments!.map((d) => d.title)).toContain("Password register");
         expect(here.prompt).not.toMatch(/7731|Personnel|register/);
         // Read also by an assistant that answers with outside models: its text goes there already.
-        await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [...own, inside] }, 200);
+        await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [...own, inside, archive] }, 200);
         m.reranker = reranker;
         const both = await analyzed();
         expect(both.prompt).toContain("7731");
@@ -472,7 +474,7 @@ describe.skipIf(!DB)("topics (postgres)", () => {
         m.reranker = null;
         await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: own }, 200);
         await admin("DELETE", `/assistants/${a.id}`, undefined, 204);
-        await admin("DELETE", `/sources/${inside}`, undefined, 204);
+        for (const id of [inside, archive]) await admin("DELETE", `/sources/${id}`, undefined, 204);
       }
     });
   });

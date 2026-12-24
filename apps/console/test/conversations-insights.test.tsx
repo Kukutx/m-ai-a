@@ -285,7 +285,7 @@ describe("Insights: the period", () => {
     expect(sizes(period)).toEqual(sizes(site));
     await act(async () => void fireEvent.change(period, { target: { value: "90" } }));
     await waitFor(() => expect(router.state.location.search).toEqual({ days: 90 }));
-    expect(api.mock.calls.some(([path]) => path === "/v1/admin/insights?days=90")).toBe(true);
+    expect(api.mock.calls.some(([path]) => /^\/v1\/admin\/insights\?days=90&tz=[^&]+$/.test(path as string))).toBe(true);
     // Another filter keeps the period.
     await act(async () => void fireEvent.change(site, { target: { value: "w2" } }));
     await waitFor(() => expect(router.state.location.search).toEqual({ days: 90, site: "w2" }));
