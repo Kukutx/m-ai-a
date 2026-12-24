@@ -156,7 +156,7 @@ function draw() {
   if (help) help.before(phone);
   else bar?.append(phone);
   (document.querySelector(".layout") ?? document.body).append(panel);
-  drawn = [row, small, phone, panel, ...onAccount(`${name} ${tx("Reload")}.`)];
+  drawn = [row, small, phone, panel, ...onAccount()];
   const opener = () => [small, phone].find((el) => el.getClientRects().length > 0);
   panel.addEventListener("beforetoggle", (e) => e.newState === "open" && (panel.style.visibility = "hidden"));
   panel.addEventListener("toggle", (e) => {
@@ -185,7 +185,7 @@ function draw() {
  * For the menu folded to its icons (look.css shows them only there): a badge on the account's picture, the words the
  * account's button and its tip (lib/tip.js) go on with, and the first entry of its menu.
  */
-function onAccount(name) {
+function onAccount() {
   const account = document.querySelector(".side .account");
   const who = account?.querySelector(".who");
   if (!who) return [];
@@ -197,10 +197,12 @@ function onAccount(name) {
     who.focus();
     void reload();
   };
+  // Its name begins with the words in sight, in their order: who speaks them presses it.
+  const name = `${tx("New version")}. ${tx("Reload")}. ${SENTENCE()}`;
   const entry = h(
     "div",
     { class: "update-entry" },
-    h("button", { class: "btn ghost", type: "button", title: SENTENCE(), "aria-label": name, onclick: load }, icon("refresh"), h("span", { text: tx("New version") }), h("span", { class: "muted", text: tx("Reload") })),
+    h("button", { class: "btn ghost", type: "button", title: SENTENCE(), "aria-label": name, onclick: load }, icon("refresh"), h("span", { text: tx("New version") }), " ", h("span", { class: "muted", text: tx("Reload") })),
   );
   who.querySelector(".avatar")?.append(badge);
   who.append(words);

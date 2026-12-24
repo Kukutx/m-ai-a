@@ -4,7 +4,7 @@
 // the top, which keeps its height and its buttons' places.
 import { goTo } from "./dialog-actions.js";
 import { expect, seed, signIn, test } from "./helpers.js";
-import { offerMovesNothing, upgradable } from "./upgrade.js";
+import { namedAsSeen, offerMovesNothing, upgradable } from "./upgrade.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const larger = async (page) => (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
@@ -131,6 +131,7 @@ for (const width of [360, 390])
     await icon.tap();
     const panel = page.locator(".update-panel");
     await expect(panel).toBeVisible();
+    await namedAsSeen(page, 0);
     await expect(panel).toContainText("È disponibile una versione aggiornata della console.");
     const [at, bar] = [await panel.boundingBox(), await page.locator(".mobilebar").boundingBox()];
     expect(at.x).toBeGreaterThanOrEqual(0);

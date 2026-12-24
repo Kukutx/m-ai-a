@@ -5,7 +5,7 @@
 // (upgrade.js). The menu's own rules: what the offer would move waits until the pointer has left the menu.
 import { expect, openPage, signIn, signInAs, test } from "./helpers.js";
 import { withLongNames } from "./menu-place.js";
-import { keptPage, offerMovesNothing, OFFER as TEXT, upgradable } from "./upgrade.js";
+import { keptPage, namedAsSeen, offerMovesNothing, OFFER as TEXT, upgradable } from "./upgrade.js";
 
 const ASK = "Save your changes before leaving?";
 
@@ -30,6 +30,7 @@ test("an upgraded server: a row in the menu offers Reload, never reloads by itse
   await server.later();
   await expect(reload).toBeVisible();
   await expect(reload).toHaveText("New version");
+  await namedAsSeen(page, 1);
   await expect(page.getByRole("status").filter({ hasText: TEXT })).toHaveCount(1);
 
   // × puts it off for that version, also at the next checks; the focus goes to the page.
@@ -200,6 +201,7 @@ test("a line that comes late under «Help» takes the row's room: the offer beco
   });
   await expect(icon).toBeVisible();
   await expect(row).toBeHidden();
+  await namedAsSeen(page, 0);
 });
 
 test("the row's × leaves everything in its place; in a window made taller or lower the right form shows, and the icon's panel gives the focus back", async ({ page }) => {
@@ -323,7 +325,7 @@ test("the menu folded: the account's menu begins with the new version, which rel
   await server.later();
   await expect(badge(page)).toBeVisible();
   const menu = page.locator(".side .account-menu");
-  const entry = menu.getByRole("button", { name: `New version. ${TEXT} Reload.` });
+  const entry = menu.getByRole("button", { name: `New version. Reload. ${TEXT}` });
   // With the keyboard: the first of its entries; Escape closes the menu, the focus back on its button.
   await card(page).focus();
   await page.keyboard.press("Enter");
@@ -331,6 +333,7 @@ test("the menu folded: the account's menu begins with the new version, which rel
   await page.keyboard.press("Tab");
   await expect(entry).toBeFocused();
   await expect(entry.locator("span")).toHaveText(["New version", "Reload"]);
+  await namedAsSeen(page, 1);
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(card(page)).toBeFocused();

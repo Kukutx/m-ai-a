@@ -1,5 +1,6 @@
 // A server upgraded while a console's tab is open, stood in for: GET /readyz names another version, and a console's page
 // loaded from then on names it too on its <html>, as the new server's does (apps/server/src/http/consolePage.ts).
+import AxeBuilder from "@axe-core/playwright";
 import { expect } from "@playwright/test";
 
 /** The consoles' pages loaded from now on name the version `named()` gives; null: the server's own. */
@@ -72,4 +73,16 @@ export async function offerMovesNothing(page, come, shows) {
   // Its fade over.
   await expect.poll(() => shows.evaluate((el) => el.getAnimations().length + (el.parentElement?.getAnimations().length ?? 0))).toBe(0);
   expect(await places()).toEqual(before);
+}
+
+/**
+ * Every control of the offer in sight has the words it shows together in its name, for whoever speaks them to press it
+ * (WCAG 2.5.3; axe leaves this rule off). `wordy`: how many of them show words; the others are icons.
+ */
+export async function namedAsSeen(page, wordy) {
+  let axe = new AxeBuilder({ page }).withRules(["label-content-name-mismatch"]);
+  for (const part of [".update-row", ".help-entry>.update-open", ".mobilebar .update-open", ".update-entry", ".update-panel"]) if (await page.locator(part).count()) axe = axe.include(part);
+  const { violations, passes } = await axe.analyze();
+  expect(violations.flatMap((v) => v.nodes.map((n) => n.html))).toEqual([]);
+  expect(passes.flatMap((v) => v.nodes)).toHaveLength(wordy);
 }
