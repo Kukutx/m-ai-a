@@ -19,7 +19,7 @@ import { CHECK_TITLES, describeItem } from "../src/readiness/readinessText";
 const { api, rights } = vi.hoisted(() => ({ api: vi.fn(), rights: { write: true } }));
 vi.mock("../src/session/api", async (orig) => ({ ...(await orig<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
-  useSession: () => ({ can: (p: string) => p !== "config:write" || rights.write }),
+  useSession: () => ({ state: { status: "signed-in", me: { type: "user" } }, can: (p: string) => p !== "config:write" || rights.write }),
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
 const { ReadinessList } = await import("../src/readiness/ReadinessList");

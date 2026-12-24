@@ -16,7 +16,7 @@ const api = vi.hoisted(() => vi.fn());
 const rights = vi.hoisted(() => ({ write: true }));
 vi.mock("../src/session/api", async (orig) => ({ ...(await orig<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
-  useSession: () => ({ can: (p: string) => rights.write || !p.endsWith(":write") }),
+  useSession: () => ({ state: { status: "signed-in", me: { type: "user" } }, can: (p: string) => rights.write || !p.endsWith(":write") }),
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
 const { AnswersDialog } = await import("../src/pages/knowledge/answers/AnswersDialog");

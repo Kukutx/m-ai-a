@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
 import { moving, movingWhilePressed } from "./still.js";
+import { upgradable } from "./upgrade.js";
 
 const test = base.extend({
   // The browser's own text size, 1.25 for 125 % (as console-next-devices.spec.js).
@@ -856,6 +857,110 @@ test.describe("the customers on a phone, text at 125 %", () => {
   });
 });
 
+/** A customer's row of tabs: its lines, whether each end says that there is more, and whether the chosen tab is clear of the ends. */
+const tabRow = (page) =>
+  page.locator('main [data-slot="tabs-row"]').evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    const tabs = [...row.querySelectorAll('[role="tab"]')];
+    const [before, after] = ["start", "end"].map((side) => row.querySelector(`[data-slot="tabs-more"][data-side="${side}"]`)?.getBoundingClientRect());
+    const chosen = tabs.find((tab) => tab.getAttribute("aria-selected") === "true");
+    const at = chosen.getBoundingClientRect();
+    return {
+      lines: new Set(tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))).size,
+      before: Boolean(before),
+      after: Boolean(after),
+      chosen: chosen.textContent,
+      inSight: at.left >= (before?.right ?? box.left) - 0.5 && at.right <= (after?.left ?? box.right) + 0.5,
+      tall: Math.round(box.height),
+    };
+  });
+
+test.describe("a customer's tabs on a phone, text at 125 %", () => {
+  test.use({ ...SIZES.find(([s]) => s === "phone-390-125")[1], locale: "it-IT" });
+
+  test("they are one row that scrolls sideways, the chosen one in sight, and each end that hides more says so", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    const row = page.locator('main [data-slot="tabs-row"]');
+    const more = (side) => row.locator(`[data-slot="tabs-more"][data-side="${side}"]`);
+    // Opened by its address on the last tab: it is in sight at once.
+    await go(page, "/console/platform/customers/ten_e2e_1/settings");
+    await expect(row).toBeVisible();
+    await expect.poll(() => tabRow(page)).toMatchObject({ lines: 1, before: true, after: false, chosen: "Impostazioni", inSight: true });
+    await go(page, "/console/platform/customers/ten_e2e_1/overview");
+    await expect.poll(() => tabRow(page)).toMatchObject({ lines: 1, before: false, after: true, chosen: "Panoramica", inSight: true });
+    const { tall } = await tabRow(page);
+    expect(tall, "one row of tabs, a finger's height and the groove round it").toBeLessThan(60);
+    // Only the row scrolls sideways, never the page.
+    await fits(page, "the customer's page");
+    await step(page, "phone-tabs");
+
+    // The arrow shows the tabs that follow, and chooses none; it takes no focus.
+    const [size, first] = [await more("end").boundingBox(), page.getByRole("tab", { name: "Panoramica" })];
+    expect(Math.min(size.width, size.height), "a finger's room for the arrow").toBeGreaterThanOrEqual(44);
+    // The words the end cuts are gone a few pixels before the arrow.
+    const clear = await more("end").evaluate((el) => {
+      const [box, arrow] = [el.getBoundingClientRect(), el.querySelector("svg").getBoundingClientRect()];
+      return (box.width * parseFloat(getComputedStyle(el).getPropertyValue("--tw-gradient-from-position"))) / 100 - (box.right - arrow.left);
+    });
+    expect(clear, "from the arrow to where the shade begins to clear").toBeGreaterThanOrEqual(6);
+    await first.focus();
+    await more("end").click();
+    await expect(more("start")).toBeVisible();
+    await expect(first).toBeFocused();
+    expect((await tabRow(page)).chosen).toBe("Panoramica");
+
+    // The keyboard as before: one stop, the arrow keys, Home and End; what is chosen comes in sight, and the page stays.
+    const scrolled = () => page.evaluate(() => scrollY);
+    const from = await scrolled();
+    for (const [key, name] of [["ArrowRight", "Persone"], ["End", "Impostazioni"], ["ArrowLeft", "Accesso di assistenza"], ["Home", "Panoramica"]]) {
+      await page.keyboard.press(key);
+      await expect(page.getByRole("tab", { name })).toBeFocused();
+      await expect.poll(() => tabRow(page), key).toMatchObject({ chosen: name, inSight: true });
+    }
+    expect(await scrolled()).toBe(from);
+
+    // For who does not see it, seven tabs and no arrow.
+    await expect(row.getByRole("tab")).toHaveCount(7);
+    await expect(row.getByRole("button")).toHaveCount(0);
+
+    // The router puts back what was scrolled on a page, but never this row: it would hide the chosen tab. A tab pressed
+    // while the row stands far from it, then Back to a page left with the row moved.
+    const toTheEnd = async () => {
+      while (await more("end").count()) await more("end").click({ timeout: 1_000 }).catch(() => undefined);
+    };
+    await toTheEnd();
+    await expect.poll(() => tabRow(page)).toMatchObject({ before: true, after: false, chosen: "Panoramica", inSight: false });
+    await page.getByRole("tab", { name: "Persone" }).dispatchEvent("mousedown", { button: 0 });
+    await expect(page).toHaveURL(/\/people$/);
+    await expect.poll(() => tabRow(page), "a press").toMatchObject({ chosen: "Persone", inSight: true });
+    await toTheEnd();
+    await go(page, "/console/platform/customers/ten_e2e_1/settings");
+    await expect.poll(() => tabRow(page)).toMatchObject({ before: true, chosen: "Impostazioni", inSight: true });
+    await page.goBack();
+    await expect.poll(() => tabRow(page), "Back").toMatchObject({ chosen: "Persone", inSight: true });
+  });
+});
+
+test.describe("a customer's tabs on a laptop", () => {
+  test.use({ viewport: { width: 1526, height: 780 }, locale: "it-IT" });
+
+  test("all of them fit: no arrow; in a narrow window with a mouse an arrow shows the others", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_1/overview");
+    const row = page.locator('main [data-slot="tabs-row"]');
+    await expect(row).toBeVisible();
+    expect(await tabRow(page)).toMatchObject({ lines: 1, before: false, after: false, inSight: true });
+    await page.setViewportSize({ width: 560, height: 780 });
+    await expect.poll(() => tabRow(page)).toMatchObject({ lines: 1, before: false, after: true });
+    await row.locator('[data-slot="tabs-more"][data-side="end"]').click();
+    await expect.poll(() => tabRow(page)).toMatchObject({ before: true, after: false });
+    await page.getByRole("tab", { name: "Impostazioni" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+  });
+});
+
 for (const [size, text] of [["1366", 1], ["phone-390-125", 1.25], ["phone-390-125", 1.5]]) {
   test.describe(`the customers looked for, ${size}, text at ${text * 100} %`, () => {
     test.use({ ...SIZES.find(([s]) => s === size)[1], textScale: text, locale: "it-IT" });
@@ -1259,6 +1364,28 @@ test.describe("the provider console's customers", () => {
       expect(new Set(tops).size, JSON.stringify(tops)).toBe(1);
     });
 
+    test("360 px, text at 125 %: a newer version is an icon in the bar, and only the bar's name gives it room", async ({ page }) => {
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await page.setViewportSize({ width: 360, height: 780 });
+      const server = await upgradable(page);
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform");
+      const bar = page.locator("header").first();
+      const held = [bar, bar.getByRole("button").first(), page.getByRole("heading", { level: 1 })];
+      const places = () => Promise.all(held.map((l) => l.boundingBox()));
+      const before = await places();
+      server.version = "99.0.0";
+      await server.later();
+      const icon = bar.getByRole("button", { name: "Nuova versione" });
+      await expect(icon).toBeInViewport({ ratio: 1 });
+      expect(await places()).toEqual(before);
+      if (SHOTS) await page.screenshot({ path: join(SHOTS, "provider-360-version.png") });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await icon.click();
+      await expect(page.getByRole("dialog", { name: "È disponibile una versione aggiornata della console." }).getByRole("button", { name: "Più tardi" })).toBeInViewport({ ratio: 1 });
+    });
+
     test("360 px: the use of a customer's daily ceiling keeps off the pencil beside it", async ({ page }) => {
       await page.setViewportSize({ width: 360, height: 780 });
       await asOperator(page);
@@ -1524,9 +1651,11 @@ test.describe("how the provider looks after each customer", () => {
     const tab = await opened;
     await expect(tab.getByRole("region", { name: "Accesso di assistenza" })).toContainText("Comune di esempio");
     expect(await tab.evaluate(() => window.opener)).toBeNull();
-    // The session ends while the tab is open (unused for a while, or revoked): the tab says so, and signs nobody in.
+    // The session ends while the tab is open (unused for a while, or revoked): the tab says so, and signs nobody in. Its page
+    // has opened by then; what it still reads may be refused first, so the move after it waits for no heading.
+    await expect(tab.getByRole("heading", { level: 1 })).toBeVisible();
     ended = true;
-    await go(tab, "/console/knowledge");
+    await tab.evaluate(() => history.pushState({}, "", "/console/knowledge"));
     const over = tab.getByRole("dialog", { name: "La sessione di assistenza è terminata" });
     await expect(over).toBeVisible();
     await expect(over.getByRole("button", { name: "Chiudi questa scheda" })).toBeVisible();
@@ -1659,7 +1788,7 @@ test.describe("a refused code, on a phone with the text at 125 %", () => {
       ["entering a customer's console", "ten_e2e_1/overview", "Entra nella console", "Entra", {}],
       ["suspending", "ten_e2e_2/settings", "Sospendi", "Sospendi", {}],
       ["scheduling a deletion", "ten_e2e_5/settings", "Programma l'eliminazione", "Programma l'eliminazione", { "Scrivi il nome del cliente per confermare": "Ente parco di esempio", Motivo: "Contratto terminato" }],
-      ["starting a recovery", "ten_e2e_2/people", "Avvia un recupero", "Avvia il recupero", { "Indirizzo e-mail": "proprietaria@example.org", Motivo: "Nessun proprietario riesce ad accedere", Ticket: "T-1" }],
+      ["starting a recovery", "ten_e2e_2/people", "Avvia un recupero", "Avvia il recupero", { "Indirizzo e-\u2060mail": "proprietaria@example.org", Motivo: "Nessun proprietario riesce ad accedere", Ticket: "T-1" }],
     ]) {
       test(`${name}: a wrong code is read above the buttons`, async ({ page }) => {
         await asOperator(page);
@@ -1755,5 +1884,69 @@ test.describe("a customer's lifecycle", () => {
         await shot(page, "people-recovery");
       });
     });
+  }
+});
+
+test("the provider's settings: nothing on the page moves when its answers come", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 2_400 });
+  await asOperator(page);
+  let answer;
+  const asked = new Promise((ok) => (answer = ok));
+  await page.route(/\/v1\/platform\/(vendor|sign-in-policy\/floor)$/, async (route) => {
+    await asked;
+    await route.fallback();
+  });
+  await signIn(page, "/console/");
+  await go(page, "/console/platform/settings");
+  await expect(page.getByRole("heading", { name: "Platform keys" })).toBeVisible();
+  const places = () => page.locator("main h2").evaluateAll((all) => all.map((h) => ({ name: h.textContent, top: Math.round(h.getBoundingClientRect().top) })));
+  const before = await places();
+  expect(before.length).toBeGreaterThan(1);
+  answer();
+  await expect(page.getByText(VENDOR.vendor.address)).toBeVisible();
+  await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
+  const after = await places();
+  expect(after.map((h, i) => ({ ...h, moved: Math.abs(h.top - before[i].top) > 4 })).filter((h) => h.moved)).toEqual([]);
+});
+
+test("a window that only asks for a yes has no empty room between its words and its buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await asOperator(page);
+  await signIn(page, "/console/");
+  for (const [id, opener, leave] of [
+    ["ten_e2e_5", "Reactivate", "Cancel"],
+    // «Cancel» beside «Cancel the deletion» would say either.
+    ["ten_e2e_6", "Cancel the deletion", "Close"],
+  ]) {
+    await go(page, `/console/platform/customers/${id}/settings`);
+    await page.locator("main").getByRole("button", { name: opener, exact: true }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await settled(page);
+    // The room between the two, as the window is and as it would be without its form, which asks nothing.
+    const [is, without] = await dialog.evaluate((el) => {
+      const [words, buttons, form] = ["[data-slot=dialog-description]", "[data-slot=dialog-footer]", "form"].map((part) => el.querySelector(part));
+      const room = () => Math.round(buttons.getBoundingClientRect().top - words.getBoundingClientRect().bottom);
+      const now = room();
+      const next = form.nextSibling;
+      form.remove();
+      const bare = room();
+      el.insertBefore(form, next);
+      return [now, bare];
+    });
+    expect(is, opener).toBe(without);
+    // The two buttons on one line of words each: as tall as each other, the one with an edge too, where they stand side by side.
+    await page.setViewportSize({ width: 1526, height: 780 });
+    const buttons = dialog.locator("[data-slot=dialog-footer] button");
+    await expect(buttons).toHaveText([leave, opener]);
+    await expect
+      .poll(async () => {
+        const [a, b] = await buttons.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()));
+        return [a.top - b.top, a.height - b.height];
+      }, opener)
+      .toEqual([0, 0]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
   }
 });

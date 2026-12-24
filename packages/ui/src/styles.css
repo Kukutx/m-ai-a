@@ -96,6 +96,24 @@
   }
 }
 
+/* tabs-scroll: a row of tabs (tabs.tsx) longer than its place scrolls sideways, and only it: at its end the page does not
+   go back. No bar of its own: its ends say that it goes on, and a tab that comes in sight stands clear of their arrows. */
+@utility tabs-scroll {
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-padding-inline: calc(var(--spacing) * 11);
+  &::-webkit-scrollbar {
+    display: none;
+  }
+  @media (pointer: coarse) {
+    scroll-padding-inline: max(var(--target-touch), calc(var(--spacing) * 11));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    scroll-behavior: smooth;
+  }
+}
+
 /* float-surface: what floats over the page (a tooltip, a menu, a chart's box): the panel's colour with the page showing
    through a little, blurred and evened out, a thin edge and the theme's large shadow. Its values, and the colours that
    read on it whatever lies behind, are the tokens' (packages/tokens/src/float.ts). Solid where the browser cannot blur
@@ -441,6 +459,10 @@
   /* A radio's dot is drawn in the brand's colour, which may be close to the contrast theme's ground. */
   [data-slot="radio-group-indicator"] svg {
     fill: currentColor;
+  }
+  /* The end of a row of tabs that goes on: its shade is gone, so its arrow has a ground of its own. */
+  [data-slot="tabs-more"] {
+    background-color: Canvas;
   }
   /* The dot before a status label's words is a fill, and so are the one on a person's picture and the line between a
      menu's groups. */

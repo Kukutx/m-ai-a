@@ -23,7 +23,7 @@ Dall'alto verso il basso trovi:
    - **Risolte dall'assistente**: la quota di conversazioni con almeno una risposta che l'assistente ha gestito da solo (nessuna richiesta di un operatore, nessuna risposta valutata non utile, l'ultima domanda ha avuto risposta);
    - **Passate a un operatore**;
    - **Domande senza risposta**: domande per cui non sono stati trovati contenuti (per una breve domanda di seguito come «e il passaporto?», nulla oltre all'argomento della domanda precedente, e la risposta non ne cita nulla), o per cui l'assistente ha cercato di nuovo nei contenuti senza poterne citare nessuno (ha risposto di non saperlo), o la cui risposta si apre dicendo che le fonti non contengono quanto chiesto, anche se accanto cita una pagina. Un saluto o un ringraziamento conta quando la ricerca non trova nulla per esso o, senza la riscrittura della query, subito dopo una domanda trova solo l'argomento di quella domanda («perfetto»);
-   - **Valutazioni positive**: la quota di valutazioni favorevoli.
+   - **Valutazioni positive**: la quota di valutazioni favorevoli. Sotto le dieci valutazioni, quando una sola in più cambierebbe molto la percentuale, quante sono («3 su 4»), senza confronto.
 3. **Conversazioni al giorno**: passando sopra una barra vedi le conversazioni risolte e quelle passate a un operatore in quel giorno.
 4. **Da controllare**: visitatori in attesa di un operatore, domande senza risposta, risposte valutate non utili, risposte non riuscite, richieste all'operatore di cui nessuno verrebbe avvisato con la console chiusa (lo vedono **Proprietario** e **Amministratore**), fonti non aggiornate, server MCP non raggiungibili, modelli di IA vicini o oltre la data di fine, widget sospesi e canali spenti, widget o canali con punti da completare prima della pubblicazione. Ogni riga porta alla pagina in cui intervenire: un canale si apre in **Messaggistica**.
 5. **Stato e previsioni**: vedi sotto.
@@ -634,7 +634,7 @@ Sui canali di messaggistica gli uffici sono scelte numerate. Ogni suggerimento, 
 
 **A che cosa serve.** Mostra che cosa chiedono i visitatori e dove l'assistente non basta: è la pagina della revisione settimanale. Scegli 7, 30 o 90 giorni.
 
-- **Valori**: **Conversazioni**, **Risolte dall'assistente**, **Domande**, **Risposte basate sulle fonti**, **Passate a un operatore**, **Soddisfazione**, **Valutazioni**.
+- **Valori**: **Conversazioni**, **Risolte dall'assistente**, **Domande**, **Domande senza risposta**, **Passate a un operatore**, **Valutazioni positive**, con il nome e il significato che hanno in **Panoramica**, e quante valutazioni sono state utili e quante no.
 - **Argomenti**: premi **Analizza gli ultimi … giorni** per raggruppare le domande per esigenza. In cima ci sono i gruppi che vanno peggio, con la quota di problemi e un **Articolo suggerito** da scrivere o aggiornare, con una traccia. L'analisi avviene in background e invia le domande al modello di IA. Gli argomenti seguono il periodo scelto in alto: se non ha ancora un'analisi, vedi l'ultima, con una riga che dice quanti giorni copre.
 - **Lacune nei contenuti**: le domande senza risposta, dalle più frequenti. **Scrivi la risposta** salva una risposta verificata; **Aggiungi a una serie di test** la trasforma in una domanda di prova. Una domanda copiata da ciò che qualcuno ha scritto resta segnata come *Parole di una persona* finché non ne riscrivi la prima riga, e fino ad allora non viene proposta come domanda suggerita.
 - **Ricerche senza risultati**: ricerche fatte in un campo di ricerca collegato all'assistente che non hanno trovato nulla.
@@ -644,7 +644,7 @@ Sui canali di messaggistica gli uffici sono scelte numerate. Ogni suggerimento, 
 
 Il ruolo **Visualizzatore** (solo statistiche) vede i valori, gli argomenti e gli strumenti, ma non ciò che hanno scritto le persone: al posto di lacune nei contenuti, ricerche senza risultati, risposte valutate e domande più frequenti vede un riquadro, **Che cosa hanno scritto le persone**, che ne spiega il motivo. I valori comprendono comunque tutto. Gli argomenti raggruppati in base alle parole in comune (quando nessun modello di IA ha potuto raggrupparli) prendono il nome da una domanda di un visitatore, perciò il visualizzatore li vede come **Gruppo 1**, **Gruppo 2**…, senza articolo suggerito; lo stesso vale per tutti gli argomenti delle analisi fatte prima di questa versione. Il visualizzatore legge invece le risposte verificate e le domande di prova: le domande copiate lì da un visitatore si salvano con indirizzi e-mail, codici fiscali, IBAN, partite IVA, numeri di carta e di telefono mascherati.
 
-**Errori frequenti.** Leggere **Risolte dall'assistente** come soddisfazione: chi se ne va senza valutare viene contato come risolto. Leggilo insieme a **Soddisfazione** e **Passate a un operatore**.
+**Errori frequenti.** Leggere **Risolte dall'assistente** come soddisfazione: chi se ne va senza valutare viene contato come risolto. Leggilo insieme a **Valutazioni positive** e **Passate a un operatore**.
 
 **Che cosa non fare.** Qui nulla elimina dati. L'analisi degli argomenti consuma token del modello.
 

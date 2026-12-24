@@ -18,21 +18,22 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowDown, ArrowUp, CircleCheck, Minus } from "lucide-react";
 import { formats, type Formats } from "../../format";
-import { PageLink, type PageRef } from "../../links";
+import { PageLink, type PageRef, useSupport } from "../../links";
 import type { Period } from "../../period";
 import { ReadinessList, useReadinessList } from "../../readiness/ReadinessList";
 import { api, ApiError } from "../../session/api";
+import { coming, useHeld, useOnce } from "../../session/held";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
-import { PeriodRow } from "../../shell/PeriodRow";
+import { PeriodRow, UPDATING } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
 import { DataTable } from "../../shell/DataTable";
 import { calendarDay, channelOffText, isOne, modelTypeName, pauseText, sentences } from "../../words";
 import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
-import { alertText } from "./alertText";
-import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
+import { alertText, theirsToDo } from "./alertText";
+import { attentionLines, channelsOnly, delta, helpful, helpfulDelta, helpfulText, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
 import { SetupCard, useSetup, type SetupFacts } from "./SetupCard";
 import { TileGrid } from "../../shell/TileGrid";
 import { LongText } from "../../shell/LongText";
@@ -70,41 +71,65 @@ export function OverviewPage() {
   const readiness = useReadinessList(config);
   const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: ({ signal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal }), enabled: config });
   const setup = useSetup(config, overview.isSuccess);
+  // What these three say puts a line in «Needs attention» or takes one off: its card would change height, and move what follows.
+  const listing = useHeld(coming(readiness) || coming(mcp) || (coming(capacity) && Boolean(overview.data?.attention.failedSources.length)), overview.isSuccess);
   const updating = overview.isPlaceholderData || capacity.isPlaceholderData;
+  const failed = overview.isError && !overview.data;
+  const reading = !failed && (overview.isPending || setup.waiting || listing);
+  // Drawn once, what follows the figures stays while they are read again after a failure, and so do the model types while
+  // the report is.
+  const drawn = useOnce(!reading);
+  const reported = useOnce(!capacity.isPending);
+  // What follows the page's figures, drawn once these are there (or could not be read): nothing moves it then.
+  const more = (
+    <>
+      {capacity.isPending ? (
+        <Section title={t("Health and forecast")} description={t("Last {0} days", days)}>
+          <Skeleton className="h-6 w-full max-w-prose" />
+        </Section>
+      ) : capacity.isError ? (
+        capacity.error instanceof ApiError && capacity.error.status === 404 ? null : (
+          <Section title={t("Health and forecast")}>
+            <ErrorNotice title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
+          </Section>
+        )
+      ) : (
+        <Health alerts={capacity.data.alerts} days={days} f={f} />
+      )}
+      {config ? <ModelAliases held={!reported} /> : null}
+    </>
+  );
 
   return (
     <>
-      <PageHeading title={t("Overview")} description={t("How your assistants are doing, and what needs a person.")} actions={<ExportDialog days={days} />} />
+      <PageHeading title={t("Overview")} description={t("How your assistants are doing, and what needs a person.")} aside={<ExportDialog days={days} />} />
       <div className="flex flex-col gap-8">
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />
 
-        {overview.isError && !overview.data ? (
-          <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
-        ) : overview.isPending || setup.waiting ? (
-          <Loading />
-        ) : (
-          <Body
-            overview={overview.data}
-            setup={setup.facts}
-            alerts={capacity.data?.alerts ?? null}
-            notReady={(readiness.data ?? []).filter((w) => !w.ready)}
-            toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
-            days={days}
-            f={f}
-          />
-        )}
-
-        {capacity.isPending ? null : capacity.isError ? (
-          capacity.error instanceof ApiError && capacity.error.status === 404 ? null : (
-            <Section title={t("Health and forecast")}>
-              <ErrorNotice title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
-            </Section>
-          )
-        ) : (
-          <Health alerts={capacity.data.alerts} days={days} f={f} />
-        )}
-
-        {config ? <ModelAliases /> : null}
+        <div aria-busy={updating} className={`flex flex-col gap-8 ${UPDATING}`}>
+          {failed ? (
+            <>
+              <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
+              {more}
+            </>
+          ) : reading ? (
+            <>
+              <Loading />
+              {drawn ? more : null}
+            </>
+          ) : (
+            <Body
+              overview={overview.data}
+              setup={setup.facts}
+              alerts={capacity.data?.alerts ?? null}
+              notReady={(readiness.data ?? []).filter((w) => !w.ready)}
+              toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
+              days={days}
+              f={f}
+              more={more}
+            />
+          )}
+        </div>
       </div>
     </>
   );
@@ -133,29 +158,63 @@ interface BodyProps {
   toApprove: McpServer[];
   days: Period;
   f: Formats;
+  /** The health report and the model types, after the figures. */
+  more: React.ReactNode;
 }
 
-function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f }: BodyProps) {
+/** How much lower than the first card of the row the second may end, in rem, before what follows comes up beside it. */
+const LOWER = 2;
+
+/**
+ * Whether the second card of a row asks for more room than the first: each by its own content, not by how tall the row
+ * makes it. Read before the page is painted, and again when a card's content or its width changes.
+ */
+function useTaller(first: React.RefObject<HTMLElement | null>, second: React.RefObject<HTMLElement | null>): boolean {
+  const [taller, setTaller] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const cards = [first, second].map((ref) => ref.current?.querySelector<HTMLElement>("[data-slot=card]"));
+    const [a, b] = cards;
+    if (!a || !b) return;
+    const own = (card: HTMLElement) => (card.lastElementChild?.getBoundingClientRect().bottom ?? 0) - card.getBoundingClientRect().top;
+    const read = () => setTaller(own(b) - own(a) > LOWER * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16));
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const sized = new ResizeObserver(read);
+    for (const card of [a, b]) for (const part of card.children) sized.observe(part);
+    return () => sized.disconnect();
+  }, [first, second]);
+  return taller;
+}
+
+function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f, more }: BodyProps) {
   const { t, plural, lang } = useI18n();
   const { can } = useSession();
+  const support = useSupport();
   const lines = attentionLines(
     { t, lang, pauseText: (p) => pauseText({ t, plural, lang }, p), channelOffText: (p) => channelOffText({ t, plural, lang }, p), day: (iso) => calendarDay(lang, iso) },
     f,
-    { attention: ov.attention, notReady, toApprove, alerts, can, days },
+    { attention: ov.attention, notReady, toApprove, alerts, can, days, support },
   );
+  const trend = React.useRef<HTMLDivElement>(null);
+  const attention = React.useRef<HTMLDivElement>(null);
+  const long = useTaller(trend, attention);
   // One gutter between the page's blocks, as between its tiles (app.css .tile-grid: 1rem), as Shopify's admin home.
   return (
     <div className="flex flex-col gap-4">
       <Welcome overview={ov} lines={lines} days={days} f={f} />
       <SetupCard facts={setup} />
       <Figures overview={ov} days={days} f={f} />
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
-        <div className="xl:col-span-3">
+      {/* The chart and what needs attention end on one line, with the rest of the page under them. When there is much to
+          check, each card is as tall as its own content and the rest comes up under the chart, beside the long list: no
+          card half empty. */}
+      <div data-long={long || undefined} className="group/board grid grid-cols-1 gap-4 xl:grid-cols-5 xl:grid-rows-[auto_1fr]">
+        <div ref={trend} className="xl:col-span-3">
           <Trend daily={ov.daily} f={f} />
         </div>
-        <div className="xl:col-span-2">
+        <div ref={attention} className="xl:col-span-2 xl:group-data-long/board:row-span-2 xl:group-data-long/board:self-start">
           <Attention lines={lines} />
         </div>
+        <div className="mt-4 flex min-w-0 flex-col gap-8 xl:col-span-5 xl:group-data-long/board:col-span-3">{more}</div>
       </div>
     </div>
   );
@@ -203,8 +262,9 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
       : t("Nothing needs a person right now.");
   return (
     <div className="flex flex-col items-start gap-3">
-      <div className="flex flex-col gap-1.5">
-        <h2 className="font-heading text-2xl font-bold text-heading">{greeting}</h2>
+      {/* Its words are never wider than the page: with text at 200 % on a small phone one of them would make it scroll sideways. */}
+      <div className="flex min-w-0 flex-col gap-1.5 wrap-anywhere">
+        <h2 className="font-heading text-2xl font-bold text-heading narrow-bar:text-xl">{greeting}</h2>
         <p className="max-w-prose text-foreground">{sentences(lang, period, share, now)}</p>
       </div>
       {waiting ? (
@@ -241,13 +301,16 @@ function Figure(props: { title: string; value: string; detail: string; change: D
         <CardHeader>
           {/* As tall as the longest name of its row (TileGrid), so the values line up. */}
           <CardDescription>
-            {link ? (
-              <PageLink {...link} className="font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:underline">
-                {title}
-              </PageLink>
-            ) : (
-              title
-            )}
+            {/* A name that is no link here (support access, a role that does not open the page) looks as the others. */}
+            <span className="font-medium text-foreground">
+              {link ? (
+                <PageLink {...link} className="underline-offset-4 after:absolute after:inset-0 hover:underline">
+                  {title}
+                </PageLink>
+              ) : (
+                title
+              )}
+            </span>
           </CardDescription>
           {/* Narrower than the two of them when it must be: the mini line gives way to a long number. */}
           <div className="flex min-h-12 min-w-0 items-center justify-between gap-3">
@@ -276,7 +339,8 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
   const insights = can("analytics:read") ? { pageId: "insights", query: { days } } : null;
   const resolved = rate(cur.resolved, cur.engaged);
   const unanswered = rate(cur.unanswered, cur.questions);
-  const sat = helpful(cur);
+  // None without a share («—», «3 of 4»): an empty ring reads as 0 %.
+  const ring = (share: number | null, tone?: "attention") => (share === null ? null : <ProgressRing value={share} tone={tone} />);
   return (
     <TileGrid as="section" aria-label={t("The period's figures")}>
       <Figure
@@ -293,7 +357,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
         detail={withAnswerText({ t, lang }, f, cur.resolved, cur.engaged)}
         change={delta(w, resolved, rate(prev.resolved, prev.engaged), days, { points: true, better: 1 })}
         link={insights}
-        visual={<ProgressRing value={resolved} />}
+        visual={ring(resolved)}
       />
       <Figure
         title={t("Handed to a person")}
@@ -309,15 +373,15 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
         detail={unansweredText({ t, lang }, f, cur.unanswered, cur.questions)}
         change={delta(w, unanswered, rate(prev.unanswered, prev.questions), days, { points: true, better: -1 })}
         link={insights}
-        visual={<ProgressRing value={unanswered} tone="attention" />}
+        visual={ring(unanswered, "attention")}
       />
       <Figure
         title={t("Helpful ratings")}
-        value={pct(sat)}
+        value={helpfulText(w, f, cur)}
         detail={t("Helpful: {0} · not helpful: {1}", f.num(cur.feedbackUp), f.num(cur.feedbackDown))}
-        change={delta(w, sat, helpful(prev), days, { points: true, better: 1 })}
+        change={helpfulDelta(w, cur, prev, days)}
         link={insights}
-        visual={<ProgressRing value={sat} />}
+        visual={ring(helpful(cur))}
       />
     </TileGrid>
   );
@@ -400,7 +464,7 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
                   {l.readiness ? (
                     <button
                       type="button"
-                      className="cursor-pointer text-start font-medium text-primary underline-offset-4 hover:underline"
+                      className="relative touch-target touch-icon cursor-pointer text-start font-medium text-primary underline-offset-4 hover:underline"
                       aria-haspopup="dialog"
                       onClick={(e) => {
                         // The line that opened it (widgets or channels) gets the focus back.
@@ -412,14 +476,21 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
                       <LongText>{l.text}</LongText>
                     </button>
                   ) : l.link ? (
-                    <PageLink {...l.link} className="font-medium text-primary underline-offset-4 hover:underline">
-                      {l.text}
-                    </PageLink>
+                    <span className="font-medium">
+                      <PageLink {...l.link} className="relative touch-target touch-icon text-primary underline-offset-4 hover:underline">
+                        {l.text}
+                      </PageLink>
+                    </span>
                   ) : (
                     <span className="font-medium"><LongText>{l.text}</LongText></span>
                   )}
                   {l.detail ? <p className="text-sm text-muted-foreground"><LongText>{l.detail}</LongText></p> : null}
-                  <TechnicalDetails text={l.technical} />
+                  {/* Right under a link, on a touch screen, each keeps a finger's room. */}
+                  {l.technical ? (
+                    <div className={l.detail ? undefined : "pointer-coarse:pt-3.5"}>
+                      <TechnicalDetails text={l.technical} />
+                    </div>
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -449,6 +520,14 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
 function NotReady(props: { widgets: WidgetReadiness[]; open: boolean; onOpenChange: (open: boolean) => void; returnFocus: () => void }) {
   const { widgets, open, onOpenChange, returnFocus } = props;
   const { t } = useI18n();
+  const support = useSupport();
+  const said = channelsOnly(widgets)
+    ? support
+      ? msg("What each channel still needs before people use it. The customer's own people see to it.")
+      : msg("What each channel still needs before people use it. Confirm here what a person decides; the rest is fixed on its page.")
+    : support
+      ? msg("What each widget still needs before visitors use it. The customer's own people see to it.")
+      : msg("What each widget still needs before visitors use it. Confirm here what a person decides; the rest is fixed on its page.");
   // The lists are read again after a confirmation: a widget that became ready stays shown until the window closes.
   const live = useReadinessList(open).data;
   return (
@@ -464,9 +543,7 @@ function NotReady(props: { widgets: WidgetReadiness[]; open: boolean; onOpenChan
         <DialogHeader>
           <DialogTitle>{channelsOnly(widgets) ? t("Channels not ready") : t("Widgets not ready")}</DialogTitle>
           <DialogDescription>
-            {channelsOnly(widgets)
-              ? t("What each channel still needs before people use it. Confirm here what a person decides; the rest is fixed on its page.")
-              : t("What each widget still needs before visitors use it. Confirm here what a person decides; the rest is fixed on its page.")}
+            {t(said)}
           </DialogDescription>
         </DialogHeader>
         {/* The window itself scrolls, so the lists run to its edge under the header that stays in view (no box that
@@ -498,6 +575,7 @@ const SEVERITY: Record<CapacityAlert["severity"], ["attention" | "warning", stri
 function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f: Formats }) {
   const { t, plural, lang } = useI18n();
   const { can } = useSession();
+  const support = useSupport();
   return (
     <Section
       title={t("Health and forecast")}
@@ -517,6 +595,7 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
           {alerts.map((a, i) => {
             const w = alertText({ t, plural, lang }, f, a, days);
             const [tone, label] = SEVERITY[a.severity];
+            const theirs = support && theirsToDo(a.code, w.link);
             return (
               <li key={`${a.code}-${a.target?.id ?? i}`}>
                 <Card size="sm">
@@ -533,8 +612,8 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
                       {w.meaning ? <p dir="auto">{w.meaning}</p> : null}
                       <TechnicalDetails text={w.technical} />
                       <p className="text-muted-foreground">
-                        {t("What to do: {0}", w.action)}
-                        {w.link && can(w.link.perm) ? (
+                        {theirs ? t("For the customer's own people: {0}", w.action) : t("What to do: {0}", w.action)}
+                        {w.link && !theirs && can(w.link.perm) ? (
                           <>
                             {" "}
                             <PageLink pageId={w.link.pageId} className="font-medium text-primary underline-offset-4 hover:underline">
@@ -569,12 +648,15 @@ const ALIASES: Record<string, string> = {
   private: msg("Only models on your network or approved for confidential data"),
 };
 
-/** Which models answer each alias, in the order they take over (folded, as in the classic console). */
-function ModelAliases() {
+/**
+ * Which models answer each alias, in the order they take over (folded, as in the classic console). `held`: read, but not
+ * drawn while what stands above it is on its way.
+ */
+function ModelAliases({ held }: { held: boolean }) {
   const { t } = useI18n();
   const key = useQueryKey();
   const models = useQuery({ queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }) });
-  if (!models.data?.length) return null;
+  if (held || !models.data?.length) return null;
   const name = (d: ModelAliasInfo["deployments"][number]) => (d.model === "extractive" ? t("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
   return (
     <details className="group flex flex-col gap-3">
