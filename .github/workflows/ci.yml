@@ -62,8 +62,8 @@ jobs:
       # One package after another: the server's three test files at a time have the four processors to themselves.
       - run: pnpm -r --workspace-concurrency=1 test
 
-  # The browser tests in three parts at once, each a third of the files on its own machine and databases: one after
-  # another they took 40 minutes. A file stays whole and in order (playwright.config.js: one worker, not fully parallel).
+  # The browser tests in four parts at once, each a quarter of the tests on its own machine and databases: one after
+  # another they take about an hour and a half. A file stays whole and in order (playwright.config.js: one worker, not fully parallel).
   e2e-part:
     name: e2e part ${{ matrix.part }}
     runs-on: ubuntu-latest
@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm
@@ -136,7 +136,7 @@ jobs:
             ~/.cache/ms-playwright
             ~/.cache/playwright-debs
           key: ${{ steps.playwright.outputs.key }}
-      - run: pnpm e2e --shard=${{ matrix.part }}/3
+      - run: pnpm e2e --shard=${{ matrix.part }}/4
         timeout-minutes: 45
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
