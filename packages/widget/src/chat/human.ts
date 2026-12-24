@@ -375,13 +375,12 @@ export class Human {
     held?.();
   }
 
-  /** The settings were read for the change being said: its notice comes with it, in one step (see setMode). */
-  private read = false;
+  /** The settings as read for the change being said: its notice comes with it, in one step, and they are not read twice (see setMode). */
+  private read?: Promise<void>;
   private async settled(say: () => void) {
-    await this.d.ready(true);
-    this.read = true;
+    await (this.read = this.d.ready(true));
     say();
-    this.read = false;
+    this.read = undefined;
   }
 
   private onEvent(id: string, e: ConversationEvent) {

@@ -276,7 +276,7 @@ describe("client streams", () => {
       expect(calls(fetchMock, "/events")).toBe(3 + 5 + 5);
       // Something new: no pause after it, the next one short again.
       bodies = [said(3), said(4)];
-      await vi.advanceTimersByTimeAsync(8000);
+      await vi.advanceTimersByTimeAsync(500);
       expect(texts).toEqual(["1", "2", "3", "4"]);
       const n = calls(fetchMock, "/events");
       await vi.advanceTimersByTimeAsync(500);

@@ -487,8 +487,8 @@ class App {
       signIn: () => this.showSignIn(),
       paused: (keep) => this.pausedByServer(keep),
       // Unreadable now: as the settings last said. The view follows what they say.
-      readPaused: (read) =>
-        (read ? Promise.resolve() : this.freshSettings()).then(() => {
+      readPaused: (read = this.freshSettings()) =>
+        read.then(() => {
           this.syncPaused();
           // The paused text with the focus (moved there from the input it replaced) is read as such: not again.
           return this.raw?.paused ? (this.nav.view === "paused" && this.ctx.root.activeElement?.id !== "ga-paused-text" ? this.pausedText() : "") : null;
