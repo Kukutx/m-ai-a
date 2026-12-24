@@ -21,7 +21,10 @@ test("folding and opening the steps leaves the dialog's top where it is, under t
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const panel = page.locator("#help-panel");
   const upload = async () => {
-    await page.getByRole("button", { name: "More actions for E2E steps" }).click();
+    const more = page.getByRole("button", { name: "More actions for E2E steps" });
+    // On a phone the row has it once its name is pressed.
+    if (!(await more.isVisible())) await page.getByRole("button", { name: "E2E steps", exact: true }).click();
+    await more.click();
     await page.getByRole("menuitem", { name: "Upload files" }).click();
   };
   const add = () => page.locator("main").getByRole("button", { name: "Add knowledge" }).first().click();
