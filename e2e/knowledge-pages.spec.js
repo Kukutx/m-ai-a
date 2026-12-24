@@ -551,7 +551,7 @@ test("a corrected address says how many documents are outside it, and they go on
     };
     const said = page.locator(".toast-text").last();
     await correct("/archive/");
-    await expect(said).toHaveText("Saved. The source is being read again. 2 documents are outside the new address: they stay in use, and are deleted only if you confirm it here after the read.");
+    await expect(said).toHaveText("Saved. The source is being read again. 2 documents are outside the new address: they stay as they are, and are deleted only if you confirm it here after the read.");
     await expect(row.getByText("to confirm", { exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(row.getByText("The address was changed and 2 documents are outside it: nothing was removed.")).toBeVisible();
     expect(await now()).toMatchObject({ documentCount: 6, shorterList: { outside: 2, toRemove: 2 } });
@@ -565,7 +565,7 @@ test("a corrected address says how many documents are outside it, and they go on
     expect(await now()).toMatchObject({ documentCount: 5, shorterList: null });
     // Right: what goes is shown before it goes.
     await correct("/archive/");
-    await expect(said).toContainText("they stay in use");
+    await expect(said).toContainText("they stay as they are");
     // Under the pointer it stays, and it would for a while after.
     await page.locator(".toast").hover();
     await expect(row.getByText("to confirm", { exact: true })).toBeVisible({ timeout: 20_000 });

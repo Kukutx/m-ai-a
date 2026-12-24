@@ -280,13 +280,13 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
     site.pages = linked(1);
     expect(await sync(second)).toMatchObject({ status: "succeeded", documentCount: 2, shorterList: null });
 
-    // Of the pages in use a site may still lose too many. (The marks of the first two would hold here too.)
+    // Of the pages in use a site may still lose too many; what is asked is how many documents go. (The marks of the first two would hold here too.)
     for (const s of [id, second]) await admin("DELETE", `/sources/${s}`, undefined, 204);
     site.pages = linked(5);
     const third = await create("Third site");
     await admin("POST", `/sources/${third}/left-out`, { documentId: (await pages(third)).find((x) => x.url.endsWith("/p5"))!.id });
     site.pages = linked(1);
-    expect(await sync(third)).toMatchObject({ documentCount: 6, shorterList: { items: 2, lastComplete: 5, toRemove: 3 } });
+    expect(await sync(third)).toMatchObject({ documentCount: 6, shorterList: { items: 2, lastComplete: 5, toRemove: 4 } });
   });
 
   it("asks before the pages outside an address a person corrected go, and says at the save how many they are", async () => {
@@ -349,7 +349,7 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
     await runJobs();
     const asked = await admin("GET", `/sources/${id}`);
     expect(asked).toMatchObject({ status: "succeeded", documentCount: 14, shorterList: { items: 10, outside: 4, toRemove: 4 } });
-    expect(asked.lastError).toContain("4 of the 14 documents the source holds are outside its new address");
+    expect(asked.lastError).toContain("4 of the 4 documents the source holds are outside its new address");
     // Left out while the question stands: the same documents go.
     await admin("POST", `/sources/${id}/left-out`, { externalId: `${base}/a/p2` });
     expect((await docs(id)).filter((d) => d.startsWith("/a/"))).toHaveLength(4);
