@@ -415,7 +415,7 @@ describe("the help assistant's answer", () => {
     expect(viewer.pages).toEqual([{ page: "widgets", open: true, roles: ["owner", "admin"] }]);
     expect(own.calls.at(-1)!.system).toContain("This role opens but cannot change:");
     // And the model is told of the pages the role does not open, so that it sends nobody there.
-    const agent = await answerHelp(shipped, view, { question: "Come rispondo a una richiesta?", lang: "it", page: null, pageId: "inbox", who: who("agent") }, { timeoutMs: 5000 });
+    const agent = await answerHelp(shipped, view, { question: "Come si risponde a una richiesta arrivata?", lang: "it", page: null, pageId: "inbox", who: who("agent") }, { timeoutMs: 5000 });
     expect(agent.answer).toBeTruthy();
     expect(own.calls.at(-1)!.system).toMatch(/This role does not open: .*Utenti e accesso/);
     expect(own.calls.at(-2)!.system).not.toMatch(/This role does not open: .*Widget/);
@@ -443,7 +443,7 @@ describe("the help assistant's answer", () => {
     const view = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }).forTenant("ten_a").ownConnections();
     const staff = { role: "viewer" as const, can: (p: string) => p === "security:manage", provider: true };
     const say = (question: string) => answerHelp(shipped, view, { question, lang: "it", page: null, pageId: "team", who: staff }, { timeoutMs: 5000 });
-    for (const [question, part] of [["Come sospendo un cliente?", "sospendere-eliminare-e-recuperare-laccesso"], ["Accesso di assistenza", "accesso-di-assistenza"], ["cambiare la password", "cambiare-la-tua-password"]] as const) {
+    for (const [question, part] of [["Come sospendo un cliente?", "sospendere-un-cliente"], ["Accesso di assistenza", "accesso-di-assistenza"], ["cambiare la password", "cambiare-la-tua-password"]] as const) {
       const out = await say(question);
       expect(out, question).toMatchObject({ found: "answer", other: null });
       expect(out.more[0]!.id, question).toContain(`#${part}`);

@@ -174,8 +174,8 @@ function pagesOf(answer: string | null, hits: readonly GuideHit[], lang: string,
  * organisation's view with only its own connections (ModelRegistry.ownConnections). `mayAnswer`, asked just before the
  * call: false when the organisation's written answers are used up (`limit`). An answer that rests on none of the parts
  * is not the guide's: it is not given (`not_in_guide`). About something the person's role does not do, no model is asked:
- * who does it, and the page to see it on, is all there is to say (`other_role`); nor for a topic chosen from the list,
- * whose entry is the answer.
+ * who does it, and the page to see it on, is all there is to say (`other_role`); nor for a topic chosen from the list or
+ * a question the help offers, whose part of the guide is the answer.
  * Without an answer, a part is given as one only when it clearly fits.
  */
 export async function answerHelp(
@@ -199,10 +199,13 @@ export async function answerHelp(
   const entry = (section: GuideSection): HelpAnswer => {
     if (!mayRead(language, section, q.who)) return otherRole(section);
     const hit = wholePart(section);
-    return { ...nothing, found: "answer", more: [guidePart(hit)], pages: pagesOf(null, [hit], q.lang, q.who) };
+    // One for everyone may be about a page not everyone opens.
+    return { ...nothing, found: "answer", more: [guidePart(hit)], pages: pagesOf(null, [hit], q.lang, q.who).filter((p) => p.open) };
   };
   if (onlyThanks(q.question)) return { ...nothing, found: "answer", answer: ANOTHER[q.lang.toLowerCase().split(/[-_]/)[0]!] ?? ANOTHER.en! };
-  const chosen = topicNamed(guide, language, q.question, q.who);
+  // A question the help offers, or a topic of its list: the guide has the whole answer.
+  const offeredPart = starterPart(q.question, q.who.provider ? PROVIDER : page?.id, language);
+  const chosen = guide.sections[language].find((s) => s.id === offeredPart) ?? topicNamed(guide, language, q.question, q.who);
   if (chosen) return entry(chosen);
 
   const { hits, others, fit, offered } = findHelp(guide, { question: q.question, lang: q.lang, page: q.page, pageId: q.pageId, before: q.history?.at(-1)?.question, who: q.who });

@@ -254,7 +254,7 @@ const HEADING_SAYS = 0.5;
  * nothing then, the part is one click away.
  */
 export function leadOf(section: GuideSection, fits: number[] | null): string {
-  if (taskOf(section.id) || section.content.length <= LEAD_CHARS) return section.content;
+  if (taskOf(section.id) || section.content.length <= LEAD_CHARS) return section.content.replace(LABEL, "");
   const passages = passagesOf(section.content);
   const [first, second] = (fits ?? []).map((score, at) => ({ score, at })).sort((x, y) => y.score - x.score);
   const found = first && first.score > (second?.score ?? 0) * STANDS_OUT && !passages[first.at]!.lead;
@@ -272,8 +272,15 @@ export function leadOf(section: GuideSection, fits: number[] | null): string {
   return out;
 }
 
+/** Up to this long, a part with a list, given for itself, is shown whole: the list is the answer, not what comes before it. */
+const WITH_LIST_CHARS = 900;
+
 /** A part given for itself, not for the words of a question. */
-export const wholePart = (section: GuideSection): GuideHit => ({ section, p: 1, excerpt: excerptOf(section, null, EXCERPT_CHARS[0]), lead: leadOf(section, null) });
+export function wholePart(section: GuideSection): GuideHit {
+  const { content } = section;
+  const whole = content.length <= WITH_LIST_CHARS && /\n\n(?:- |1\. )/.test(content);
+  return { section, p: 1, excerpt: excerptOf(section, null, EXCERPT_CHARS[0]), lead: whole ? content : leadOf(section, null) };
+}
 
 export interface SearchOptions {
   /** The console page open, by its id. */
@@ -296,15 +303,16 @@ function pageAsked(question: string, language: GuideLanguage): HelpPage | null {
 
 const ARTICLE = /^(?:il|lo|la|i|gli|le|l|al|allo|alla|ai|agli|alle|all|the) /;
 const THE_PAGE = /^\s*(?:(?:al)?la\s+|the\s+)?(?:pagina|page)\s+/i;
-/** The part a question is only the name of, or where it is («dove sono i canali?»): a page as the menu calls it, or a heading that one part has. */
-function named(index: Index, question: string, language: GuideLanguage): GuideSection | null {
+/** The part a question is only the name of, or where it is («dove sono i canali?»): a page as the menu calls it, or a heading that one part has, or one of those this person reads. */
+function named(index: Index, question: string, language: GuideLanguage, readable: (s: GuideSection) => boolean): GuideSection | null {
   const pages = [...pageTitles(HAN.test(question) ? "zh" : language)].map(([title, page]) => ({ title: plain(title), page }));
   const bare = question.replace(WHERE_IS, "");
   for (const text of [question, bare, bare.replace(THE_PAGE, "")]) {
     const name = plain(text).replace(ARTICLE, "");
     const page = pages.find((x) => x.title === name)?.page;
     if (page) return index.byId.get(`${language}/${page.guide[language][0]!}`)?.section ?? null;
-    const titled = index.entries.filter((e) => plain(e.section.path.at(-1) ?? "").replace(ARTICLE, "") === name);
+    const same = index.entries.filter((e) => plain(e.section.path.at(-1) ?? "").replace(ARTICLE, "") === name);
+    const titled = same.length > 1 ? same.filter((e) => readable(e.section)) : same;
     if (titled.length !== 1) continue;
     // Of a chapter, the one entry of «How to» it says more of: the steps come first.
     const { section } = titled[0]!;
@@ -378,7 +386,7 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   const asked = WHAT_IS.test(question) && !here ? pageAsked(question, language) : null;
   const known =
     at(opts.part) ??
-    named(index, question, language) ??
+    named(index, question, language, readable) ??
     at(WHO_DID.test(question) || BY_WHOM.test(question) ? partOfTask("who", language) : ABOUT_HELP.some((re) => re.test(question)) ? HELP_PART[language] : asked?.guide[language].map((id) => `${language}/${id}`)[0]);
   if (known && (readable(known) || (!asked && !staff))) {
     if (!readable(known)) return found("clear", known);

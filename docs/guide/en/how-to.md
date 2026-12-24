@@ -1,8 +1,73 @@
 # How to
 
-The things people do most often in the console, in a few steps. The details are in the [admin guide](admin-guide.md) and in the [operator guide](operator-guide.md). A button that is not there is usually for another role: see [Roles](getting-started.md#roles).
+Where to start, what roles and figures mean, and the things people do most often in the console, in a few steps. The details are in the [admin guide](admin-guide.md) and in the [operator guide](operator-guide.md). A button that is not there is usually for another role: see [Roles](getting-started.md#roles).
 
-## For who answers people
+## Getting started and what things mean
+
+### Where to start
+
+First you connect an AI model, then the assistant reads your website. In the end the chat goes on its pages.
+
+1. In **AI models**, press **Connect a model**: without one, the answers are only quotes from your sources.
+2. In **Assistants**, press **Quick setup** and write the website's address: it creates the source, the assistant and the widget.
+3. In **Knowledge**, wait until the source is **up to date**: it takes a few minutes.
+4. In **Widgets**, press **Try** and ask ten questions people really ask.
+5. In **Settings**, the owner chooses how long conversations are kept.
+6. In **Team and sign-in**, press **Invite** and add your colleagues.
+7. In **Widgets**, press **Embed** and send the code to whoever runs the website.
+
+**Owner** and **Admin** do this. If you answer people, start from **Inbox**; if you look after the information, from **Knowledge**; if you read the figures, from **Overview**.
+
+### What each role can do
+
+The role decides which pages a person sees and what they can change.
+
+- **Owner**: everything. Only the owner manages other owners, decides how long conversations are kept and deletes assistants and widgets.
+- **Admin**: everything else, that is assistants, the chat on the website, colleagues and settings.
+- **Editor**: adds and corrects the information the assistant answers from. Reads the conversations, but does not reply to people.
+- **Agent**: replies to people in **Inbox** and reads the conversations.
+- **Analyst**: reads the conversations and the figures, and can download the conversations.
+- **Viewer**: sees the figures, not the conversations.
+
+A person's role is changed in **Team and sign-in**, by **Owner** and **Admin**.
+
+### What the numbers on Overview show
+
+They say how the period chosen at the top went. Green means better than the period before, red worse.
+
+- **Conversations**: how many there were, and with how many questions.
+- **Resolved by the assistant**: the share the assistant handled alone.
+- **Handed to a person**: those in which the person asked to talk to someone.
+- **Questions without an answer**: those the assistant found nothing for in the sources.
+- **Helpful ratings**: how many ratings are positive, out of all those received.
+
+**Needs attention** lists what to fix: each line leads to the right page.
+
+### What the numbers on Insights show
+
+They say how much the chat is used, and how far the assistant is enough by itself, in the period chosen at the top.
+
+- **Conversations** and **Questions**: how many there were.
+- **Resolved by the assistant**: the share the assistant handled alone.
+- **Answered from knowledge**: the questions it found something for in the sources.
+- **Handoffs to people**: the conversations in which the person asked to talk to someone.
+- **Satisfaction**: how many ratings are positive, out of all those received.
+- **Positive / negative ratings**: how many of one kind and how many of the other.
+
+A person who leaves without a rating counts as resolved: read **Resolved by the assistant** together with **Satisfaction**.
+
+### Read the results of a test
+
+Each run says how many questions passed and which did not.
+
+1. In **Quality tests**, press **Open** on the test set's row.
+2. In **Runs**, look at how many questions passed, then press **Results**.
+3. Begin with the questions that did not pass, which come first: beside each is the check that failed.
+4. **got worse** means it passed the time before, **now passes** that it did not.
+
+It is a good result when at least 80% of the questions pass and, after a change, none got worse.
+
+## Answering people
 
 ### Reply to a request
 
@@ -164,7 +229,7 @@ A few fields are enough; the rest can be changed later.
 3. Write the **Name** and, in **Knowledge sources**, tick what it may use.
 4. Press **Create**.
 
-To show it on the website it needs a widget: see [Put the chat on the website](#put-the-chat-on-the-website).
+To show it on the website it then needs a widget, created in **Widgets** with **New widget**.
 
 ### Change the welcome message and the suggested questions
 
@@ -213,7 +278,7 @@ Prepare a list of test questions and run it after every change.
 
 The assistant reads the website's pages and answers from them.
 
-1. In **Knowledge**, press **Add knowledge** and choose **Website (follow links)**.
+1. In **Knowledge**, press **Add knowledge** and choose **Website**.
 2. Write its **Name** and, in **URL**, the page to start from.
 3. Press **Add** and wait until the status is **up to date**.
 4. In **Assistants → Edit → Knowledge**, an admin ticks the new source.
@@ -248,7 +313,7 @@ To leave it out of one assistant only, untick it in **Assistants → Edit → Kn
 
 ### Change the chat's colors
 
-The chat's color is set in the widget, and the preview shows it at once.
+The chat's color is set in the widget, and is the same on a computer and on a phone.
 
 1. In **Widgets**, press **Edit** (the pencil) on the chat's row.
 2. In **Appearance**, choose the **Accent color**.
@@ -292,7 +357,7 @@ Usually the code is not on that page, or the site's address is not allowed.
 2. Press **Edit** (the pencil) and check that the exact address of the site is among the **Allowed websites**.
 3. Ask whoever runs the website whether the code is on that page, then reload it.
 
-The other causes are in [The chat does not appear](troubleshooting.md#the-chat-does-not-appear).
+If all is in order and the chat still does not show, a protection of the website may block it: ask whoever runs it.
 
 ### Turn the chat off for a while
 
@@ -356,21 +421,21 @@ The log lists every change, with who made it and when.
 
 ### Change the console's logo and colors
 
-They are the console's, not those of the chat on the website.
+The console's logo and colors are for your colleagues, not for the people who use the chat.
 
 1. In **Settings**, open **Console look**.
-2. In **Logo or icon**, press **Choose an image…**; further down, choose the **Accent color**.
+2. In **Logo or icon**, press **Choose an image…**, then choose the **Accent color**.
 3. Press **Save**.
 
 ### Decide how long conversations are kept
 
-Older conversations are deleted by themselves. Only the **Owner** can change it.
+They are kept for the days written in **Settings**, then deleted by themselves. Only the **Owner** changes the number.
 
 1. In **Settings**, open **Data and usage**.
 2. Write the days in **Delete conversations after (days)**.
 3. Press **Save**.
 
-With a lower number, the older ones are gone within an hour: download them first if you need them.
+Without a number, not even a grey one, they are kept for ever. If you lower it, the older ones are gone within an hour: download them first if you need them.
 
 ### Erase a person's data
 

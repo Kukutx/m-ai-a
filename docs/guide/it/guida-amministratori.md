@@ -271,7 +271,7 @@ Non esiste un pulsante «pubblica»: la chat funziona appena il codice è nel si
 
 ## Canali
 
-In **Canali** l'assistente risponde anche su un servizio di messaggistica: le persone scrivono al bot Telegram o al numero WhatsApp dell'ente, l'assistente risponde lì con la stessa base di conoscenza, e chi chiede di parlare con una persona arriva in **Richieste all'operatore**, come dal sito. Ogni canale è **spento** finché non lo accendi. La documentazione tecnica, in inglese, è in [channels](../../channels.md).
+In **Canali** l'assistente risponde anche su un servizio di messaggistica: le persone scrivono al bot Telegram o al numero WhatsApp dell'ente, l'assistente risponde lì con la stessa base di conoscenza, e chi chiede di parlare con una persona arriva in **Richieste all'operatore**, come dal sito. Ogni canale è **spento** finché non lo accendi.
 
 ### Creare un canale
 
@@ -285,6 +285,8 @@ In **Canali** l'assistente risponde anche su un servizio di messaggistica: le pe
 **WhatsApp, con il numero di prova di Meta.** In [developers.facebook.com](https://developers.facebook.com/apps) crea un'app di tipo **Business** con il prodotto **WhatsApp**: Meta dà un numero di prova e un token temporaneo (24 ore). Da **WhatsApp → API Setup** copia l'**ID del numero di telefono** e aggiungi il tuo telefono tra i destinatari; da **App settings → Basic** copia la **Chiave segreta dell'app**. Incolla i tre valori e salva: il modulo mostra l'**Indirizzo da incollare presso il fornitore** e il **Token di verifica**. Incollali in **WhatsApp → Configuration** di Meta (**Callback URL** e **Verify token**), premi **Verify and save**, iscriviti al campo **messages**, poi **Accendi**. Per l'uso reale serve un token permanente di un utente di sistema e un numero dell'ente; Meta fa pagare i messaggi oltre quelli gratuiti.
 
 **Che cosa dovresti vedere.** Nella riga del canale **Attivo**; in **Stato** «In attesa del primo messaggio: scrivi al canale da un telefono.» finché non arriva il primo messaggio, poi l'ora dell'ultimo messaggio ricevuto e inviato.
+
+La documentazione tecnica, in inglese, è in [channels](../../channels.md).
 
 ### Provare con il simulatore
 
@@ -322,7 +324,9 @@ Le richieste da un canale mostrano il canale (per esempio **Telegram**) e, per c
 
 ## Base di conoscenza
 
-**A che cosa serve.** Raccoglie le fonti da cui nascono le risposte. Ogni fonte ha un tipo:
+**A che cosa serve.** Raccoglie le fonti da cui nascono le risposte: siti web, file, dati di altri sistemi e risposte scritte da voi. Qui le aggiungi, le aggiorni e controlli che cosa è stato letto.
+
+Ogni fonte ha un tipo:
 
 | Tipo | Che cosa legge | Quando si aggiorna |
 | --- | --- | --- |
@@ -632,7 +636,9 @@ Sui canali di messaggistica gli uffici sono scelte numerate. Ogni suggerimento, 
 
 ## Analisi
 
-**A che cosa serve.** Mostra che cosa chiedono i visitatori e dove l'assistente non basta: è la pagina della revisione settimanale. Scegli 7, 30 o 90 giorni.
+**A che cosa serve.** Mostra che cosa chiedono i visitatori e dove l'assistente non basta: i numeri del periodo, gli argomenti delle domande, quelle rimaste senza risposta e le risposte valutate non utili. È la pagina della revisione settimanale; in alto scegli 7, 30 o 90 giorni.
+
+Dall'alto verso il basso trovi:
 
 - **Valori**: **Conversazioni**, **Risolte dall'assistente**, **Domande**, **Risposte basate sulle fonti**, **Passate a un operatore**, **Soddisfazione**, **Valutazioni**.
 - **Argomenti**: premi **Analizza gli ultimi … giorni** per raggruppare le domande per esigenza. In cima ci sono i gruppi che vanno peggio, con la quota di problemi e un **Articolo suggerito** da scrivere o aggiornare, con una traccia. L'analisi avviene in background e invia le domande al modello di IA. Gli argomenti seguono il periodo scelto in alto: se non ha ancora un'analisi, vedi l'ultima, con una riga che dice quanti giorni copre.
@@ -686,7 +692,7 @@ Per un Proprietario o un Amministratore, solo il **Proprietario** invia il link 
 
 ### Il mio account
 
-Chi accede con la password trova **Il mio account** nel menu dell'account: **Cambia password**, configurazione o sostituzione dell'**App di autenticazione**, **Aggiungi una passkey**, **Genera nuovi codici di recupero** e **Sessioni** con **Esci dalle altre sessioni**. Proprietari e amministratori non possono disattivare la verifica in due passaggi (rimuovere l'ultima app di autenticazione o passkey).
+**Il mio account** riguarda solo te: si apre dal menu con il tuo nome. Se rispondi alle persone, qui trovi il tuo nome nelle risposte e gli avvisi. Se accedi con la password, trovi **Cambia password**, configurazione o sostituzione dell'**App di autenticazione**, **Aggiungi una passkey**, **Genera nuovi codici di recupero** e **Sessioni** con **Esci dalle altre sessioni**. Proprietari e amministratori non possono disattivare la verifica in due passaggi (rimuovere l'ultima app di autenticazione o passkey).
 
 ### Configurare il single sign-on (con il tuo servizio informatico)
 
@@ -724,7 +730,7 @@ L'indirizzo di un webhook, di un'azione, di un server MCP, di un server di model
 
 ## Impostazioni
 
-La pagina è visibile solo a **Proprietario** e **Amministratore**.
+Raccoglie ciò che vale per tutta l'organizzazione: per quanto tempo si conservano le conversazioni, il logo e i colori della console, la pagina di accesso, le chiavi API e la cancellazione dei dati di un visitatore. La pagina è visibile solo a **Proprietario** e **Amministratore**.
 
 ### Dati e utilizzo
 
@@ -802,7 +808,9 @@ Quando il servizio è gestito per voi da un fornitore, anche ciò che il suo per
 
 ## Altre pagine
 
-**Azioni**, **Procedure**, **Server MCP** e **Webhook** collegano l'assistente ad altri sistemi: consultare lo stato di una pratica o di un ordine, aprire una segnalazione, seguire una procedura passo per passo, inviare eventi a un helpdesk. Si configurano con l'assistenza tecnica; la documentazione tecnica, in inglese, è in [tools](../../tools.md) e [MCP](../../mcp.md).
+Queste pagine collegano l'assistente ad altri sistemi. Con le **Azioni** consulta, per esempio, lo stato di una pratica o apre una segnalazione; con le **Procedure** segue una procedura passo per passo; un **Server MCP** gli offre gli strumenti di un altro sistema; un **Webhook** invia un evento, per esempio a un helpdesk. Si configurano con l'assistenza tecnica.
+
+La documentazione tecnica, in inglese, è in [tools](../../tools.md) e [MCP](../../mcp.md).
 
 **Server MCP: approvare gli strumenti.** Un server MCP collegato offre degli strumenti, per esempio «apri una segnalazione». L'assistente usa uno strumento solo dopo che una persona che ha effettuato l'accesso come **Proprietario** o **Amministratore** lo ha approvato in **Server MCP → Strumenti**, e il modello di IA legge la descrizione approvata. Ogni strumento mostra per primo il suo titolo: le parole che i visitatori vedono nella chat a ogni chiamata e quando si chiede loro conferma (uno strumento senza titolo, o con soli spazi, mostra il nome che ne fa la chat, cioè l'etichetta del server e il nome dello strumento, per esempio «Sportello: apri segnalazione»), con il nome dello strumento sotto. Uno strumento che il server aggiunge resta lì in attesa come **Nuovo**. Uno strumento che il server modifica è indicato come **Modificato**, con il testo approvato e quello nuovo affiancati, e l'assistente non lo usa finché non approvi la modifica. **Chiedi conferma al visitatore prima di ogni chiamata** è attivo per ogni strumento che approvi: togli la spunta solo per uno strumento che hai verificato che legge soltanto i dati, anche quando il server lo dichiara. Uno strumento è segnalato quando il testo del server conteneva caratteri invisibili (tolti prima che tu lo legga), quando il server elenca due strumenti con lo stesso nome (si tiene solo il primo) o quando i suoi campi non si possono controllare prima di una chiamata. Gli altri ruoli, e una chiave di amministrazione, possono vedere gli strumenti, ma non approvarli. Ogni approvazione resta nel registro delle attività. L'elenco dei server MCP indica quanti strumenti sono in attesa di approvazione e, per ogni strumento in uso, se chiede prima conferma al visitatore. Nel modulo di un assistente (**Impostazioni avanzate → Server MCP**) ogni server dice quanti dei suoi strumenti l'assistente può usare e quanti sono in attesa di approvazione. Gli strumenti che i server offrivano prima dell'aggiornamento alla versione 1.0.45 sono stati approvati automaticamente, così com'erano: controllali una volta in **Strumenti**, soprattutto quelli che vengono eseguiti senza chiedere conferma.
 

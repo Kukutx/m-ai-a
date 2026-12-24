@@ -9,6 +9,9 @@
 - **Help gives the steps first.** The guide has a new chapter, **How to**, with a sentence and two to four steps for each
   of 43 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
   own, with a button to the page they are done on and the guide's chapter one click away.
+- **The questions Help offers have the whole answer.** Where to start, what each role can do, what the numbers on
+  **Overview** and **Insights** show and how to read a test's results have entries of their own, a line for each step,
+  role or number. They come from the guide at once, without a model.
 - **The steps stay in sight where they go on in a window.** A window opened from the page they are about has them under its
   title, above its form; on a phone, where Help was closed to go on, in one line that opens.
 - **Troubleshooting has a part on notifications that do not arrive**, step by step, on Windows and Mac too.
@@ -52,6 +55,8 @@
 - **Aiuto risponde con i passaggi da fare.** Prima una frase, poi due o quattro passaggi, con il pulsante che apre la
   pagina giusta e, per chi vuole saperne di più, il capitolo della guida. Gli stessi passaggi sono nel nuovo capitolo
   della guida **Come si fa**. Se continuano in una finestra, li ritrovi in cima alla finestra, sotto il titolo.
+- **Aiuto spiega da dove cominciare**, che cosa può fare ogni ruolo e che cosa mostra ogni numero di **Panoramica** e
+  **Analisi**, una riga per ciascuno.
 - **Guida: che cosa controllare se le notifiche non arrivano**, passo per passo, anche su Windows e Mac.
 
 ### Modifiche

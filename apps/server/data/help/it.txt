@@ -1626,7 +1626,6 @@ ho paura che inventi le cose, come lo verifico
 fare l'esame al robot
 dopo ogni ritocco alle istruzioni rifare lo stesso giro di verifica
 mi serve la percentuale di esiti giusti
-capire quali domande non passano
 lista di casi con il risultato atteso
 rilanciare le stesse prove e vedere se è peggiorato
 simulare dei pazienti che chiedono cose e valutare com'è andata
@@ -1638,7 +1637,6 @@ test di regressione
 scoprire gli errori noi prima che se ne accorgano i cittadini
 metterlo in difficoltà con domande trabocchetto
 verifica che dia sempre l'importo giusto della mensa
-la serie di controllo è fallita, dove leggo i motivi
 siamo pronti per pubblicarlo o prende ancora cantonate?
 l'assistente risponde bene?
 test di qualità
@@ -1652,7 +1650,6 @@ fare dei test all'assistente prima di usarlo davvero
 nuova serie di test
 come provo se le risposte sono corrette
 preparare un elenco di domande e vedere se le sa tutte
-dove vedo quali test sono superati e quali no
 eseguire i test
 ho cambiato il prompt, vorrei essere certo di non aver rotto niente
 punteggio dell'assistente
@@ -1678,6 +1675,35 @@ provare le risposte dell'assistente
 testare le risposte
 fare delle prove
 verificare la qualità dell'assistente
+
+[test-results]
+capire quali domande non passano
+la serie di controllo è fallita, dove leggo i motivi
+dove vedo quali test sono superati e quali no
+leggere i risultati dei test
+punteggio del test
+domanda peggiorata
+quante devono passare per stare tranquilli
+x/y superati che significa
+soglia dell'ottanta per cento
+esito delle esecuzioni
+dopo la modifica è andata meglio o peggio, dove lo leggo
+indicazione «ora superata»
+la percentuale accanto a ogni controllo come va interpretata
+come interpreto l'esito della serie di test
+otto domande su dieci superate, è abbastanza?
+dopo aver cambiato le istruzioni una domanda risulta peggiorata
+quale risultato ci si aspetta per dire che va bene
+dove vedo per prime le domande andate male
+punteggio sceso rispetto all'esecuzione precedente
+leggere la tabella delle esecuzioni
+percentuale di domande superate
+il capo vuole un numero che dica se è migliorato
+cosa vuol dire il punteggio
+quante risposte sono giuste
+come leggo i risultati del test
+che cosa vuol dire peggiorata
+quando un test va bene
 
 [website]
 fargli studiare le pagine del nostro portale
@@ -3791,39 +3817,18 @@ capire una risposta
 da dove ha preso questa risposta
 
 [results]
-leggere i risultati dei test
-punteggio del test
-domanda peggiorata
-quante devono passare per stare tranquilli
-x/y superati che significa
 mettere a confronto la versione vecchia e la nuova sulle stesse domande
 la serie di test ha un costo?
 ho lanciato la serie e non vedo ancora niente
 spuntare il confronto con le risposte di riferimento, a che serve
-soglia dell'ottanta per cento
-esito delle esecuzioni
 le prove di qualità finiscono tra le conversazioni vere?
 quanti quesiti metto per cominciare
-dopo la modifica è andata meglio o peggio, dove lo leggo
-indicazione «ora superata»
-la percentuale accanto a ogni controllo come va interpretata
-come interpreto l'esito della serie di test
-otto domande su dieci superate, è abbastanza?
 confrontare la versione pubblicata con una precedente
-dopo aver cambiato le istruzioni una domanda risulta peggiorata
 quanto consuma lanciare tutte le domande di prova
 far confrontare le risposte a un modello di ia, conviene lasciarlo spuntato?
 la serie di test gira in background, posso chiudere la pagina?
-quale risultato ci si aspetta per dire che va bene
-dove vedo per prime le domande andate male
 i test annullano ordini o mandano segnalazioni vere?
-punteggio sceso rispetto all'esecuzione precedente
 bastano venti domande di prova?
-leggere la tabella delle esecuzioni
-percentuale di domande superate
-il capo vuole un numero che dica se è migliorato
-cosa vuol dire il punteggio
-quante risposte sono giuste
 quante domande ha sbagliato nel test
 quante risposte giuste nel test
 risultato del test
@@ -5381,10 +5386,27 @@ come si chiama l'assistente e dove lo cambio
 eliminare un assistente
 quali assistenti ci sono
 
-[dashboard]
+[overview-numbers]
 cosa vogliono dire il verde e il rosso vicino ai numeri
-prima pagina della console
 confronto con il periodo precedente
+che percentuale ha gestito il bot da solo, senza di noi
+cosa significano i cinque numeri in cima
+è in verde anche se il numero è sceso, perché
+come va l'assistente rispetto al trimestre scorso
+quota di conversazioni senza intervento umano
+valutazioni positive in calo
+numeri in alto nella panoramica
+cosa vogliono dire i numeri della panoramica
+spiegami i numeri della prima pagina
+che cosa vuol dire risolte dall'assistente
+che cosa vuol dire passate a un operatore
+perché il numero è rosso
+a che cosa si riferiscono le percentuali in alto
+cosa conta come risolta dall'assistente
+da quali numeri capisco se il mese è andato bene
+
+[dashboard]
+prima pagina della console
 riquadro da controllare
 primi passi ancora da completare
 foglio di calcolo con i numeri giorno per giorno
@@ -5393,29 +5415,22 @@ quanti token ha usato ogni assistente
 come fa a decidere che una domanda è senza risposta
 uno ha scritto solo grazie e me lo conta tra le domande senza risposta
 barre delle conversazioni al giorno
-che percentuale ha gestito il bot da solo, senza di noi
 mi servono le statistiche mensili per la relazione al dirigente
 nel file dei consumi c'è una riga senza nome, che roba è
 tempi di risposta e prestazioni
 decimali con la virgola nel file delle statistiche
 l'ultimo mese nel file sembra incompleto
-cosa significano i cinque numeri in cima
 come viene contata una conversazione risolta
 grafico a barre della prima pagina
 la lista da controllare segnala fonti vecchie e persone in attesa
 una riga al mese nel file dei consumi
 consumi per singolo widget
-è in verde anche se il numero è sceso, perché
 riquadri della panoramica
 domande non riuscite nel foglio esportato
 il foglio con i dati del periodo si apre male in excel
-come va l'assistente rispetto al trimestre scorso
-quota di conversazioni senza intervento umano
 consumi e prestazioni è chiuso, lo devo guardare?
-valutazioni positive in calo
 le ore nel file esportato seguono il nostro orario?
 a cosa serve la panoramica
-numeri in alto nella panoramica
 
 [insights]
 raggruppare le domande per argomento
@@ -5432,7 +5447,6 @@ quanto sono soddisfatti i clienti
 quante domande hanno bloccato le protezioni
 revisione settimanale, cosa conviene guardare
 lanciare l'analisi degli argomenti costa token?
-risolta dall'assistente vuol dire che la persona era contenta?
 temi che vanno peggio
 l'analisi copre meno giorni di quelli che ho scelto in alto
 le dieci cose che ci chiedono di più
@@ -5440,7 +5454,6 @@ su quali temi l'assistente va male
 l'elenco delle domande rimaste senza contenuto
 scrivere la risposta partendo da una lacuna
 perché il visualizzatore non vede le domande delle persone
-soddisfazione bassa, come la leggo
 l'ufficio comunicazione vuole sapere quali pagine scrivere
 analizzare gli ultimi 30 giorni per tema
 risposte bocciate dagli utenti con il commento
@@ -5453,6 +5466,23 @@ un tema porta il nome di una frase scritta da un visitatore
 a cosa serve la pagina analisi
 domande senza risposta
 argomenti più chiesti
+
+[insights-numbers]
+risolta dall'assistente vuol dire che la persona era contenta?
+soddisfazione bassa, come la leggo
+cosa vogliono dire i numeri di analisi
+numeri in alto nella pagina analisi
+che cosa significa soddisfazione
+come si calcola la soddisfazione
+risposte basate sulle fonti
+valutazioni positive e negative
+risolte dall'assistente e soddisfazione, che differenza c'è
+in analisi, che cosa conta come passata a un operatore
+la soddisfazione è vuota, vuol dire che nessuno ha votato?
+come leggo le percentuali in cima ad analisi
+chi non lascia un voto come viene contato
+quanto l'assistente se la cava senza di noi, quale numero lo dice
+differenza tra domande e conversazioni in analisi
 
 [connection]
 la chiave api non si legge più dopo averla salvata

@@ -6,6 +6,8 @@ Contents: [How it works](#how-it-works-in-one-minute) · [Before you start](#bef
 
 ## How it works in one minute
 
+The **Inbox** collects the conversations in which someone asked to talk to a person. You take one over, reply from the console and resolve it when you are done. From start to finish:
+
 1. In the chat, a visitor presses **Talk to a person** or asks for one in their own words ("I'd like to talk to an operator"), or the assistant suggests it because it cannot help. Unless your administrator turned it off, the chat first asks "Do you want to talk to a person?" with **Yes** and **No**: nothing reaches you before Yes, and in the conversation the assistant's turn reads "Asked the visitor whether they want to talk to a person." With the question turned off, a message that only asks for a person is passed on at once, and the assistant's turn reads "Handed off to a person".
 2. The visitor reads the message your administrator set (for example "I've passed your request to a member of staff. We'll get back to you as soon as possible.") and, above the input box, "Waiting for an operator" (after a minute with the minutes: "Waiting for an operator for 2 min") with "Meanwhile you can keep asking the assistant: a person's reply will appear here." under it, and **Cancel the request**.
 3. The request appears in the console under **Inbox**, view **Waiting**. Until someone takes over, the assistant keeps answering the visitor's new messages. If nobody takes it within the assistant's **Maximum wait** (3 minutes unless your administrator changed it), the request closes: the visitor reads that all operators are busy and gets the office's contacts.

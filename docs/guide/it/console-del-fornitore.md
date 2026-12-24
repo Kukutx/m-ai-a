@@ -18,13 +18,17 @@ autenticazione, salvi i codici di recupero e arrivi su **Clienti**. L'app di aut
 non l'hai ancora, la configuri lì, subito dopo l'accesso. Il menu mostra solo le pagine che il tuo ruolo può aprire; in
 fondo al menu trovi il tuo nome e il tuo ruolo, con **Esci**.
 
-| Ruolo | Può |
-| --- | --- |
-| Amministratore del fornitore | Tutto, compresi operatori, chiavi, impostazioni del fornitore ed eliminazione di un cliente |
-| Operazioni | Crea, etichetta e sospende i clienti; limiti, recupero e accesso di assistenza; legge il registro della piattaforma |
-| Assistenza | Legge i clienti e il loro stato; chiede e usa l'accesso di assistenza |
-| Fatturazione | Legge i clienti, i consumi e le esportazioni per la fatturazione |
-| Visualizzatore | Legge i clienti e il loro stato |
+### Che cosa può fare ogni ruolo
+
+Il ruolo decide quali pagine vede un operatore del fornitore e che cosa può cambiare.
+
+- **Amministratore del fornitore**: tutto, compresi operatori, chiavi, impostazioni del fornitore ed eliminazione di un
+  cliente.
+- **Operazioni**: crea, etichetta e sospende i clienti; limiti, recupero e accesso di assistenza; legge il registro
+  della piattaforma.
+- **Assistenza**: legge i clienti e il loro stato; chiede e usa l'accesso di assistenza.
+- **Fatturazione**: legge i clienti, i consumi e le esportazioni per la fatturazione.
+- **Visualizzatore**: legge i clienti e il loro stato.
 
 ## Clienti
 
@@ -64,12 +68,22 @@ Apri un cliente dal suo nome. Le schede:
 
 ## Sospendere, eliminare e recuperare l'accesso
 
-Ogni pulsante compare solo se il tuo ruolo lo consente.
+Queste azioni sono nella pagina di un cliente. Ogni pulsante compare solo se il tuo ruolo lo consente.
 
-- **Sospendi** (Impostazioni, Stato): scegli il motivo, aggiungi una nota se serve (il cliente la legge nel suo
-  registro attività) e scrivi il codice della tua app di autenticazione. I suoi siti smettono subito di rispondere, le
-  sue persone non possono accedere, le sue chiavi smettono di funzionare. I dati vengono conservati. **Riattiva**
-  annulla la sospensione.
+### Sospendere un cliente
+
+I suoi siti smettono subito di rispondere, le sue persone non possono accedere e le sue chiavi smettono di funzionare.
+I dati vengono conservati.
+
+1. Apri il cliente dal suo nome e poi la scheda **Impostazioni**.
+2. In **Stato** premi **Sospendi** e scegli il motivo; se serve aggiungi una nota, che il cliente legge nel suo registro
+   attività.
+3. Scrivi il codice della tua app di autenticazione e conferma.
+
+**Riattiva**, nello stesso punto, annulla la sospensione.
+
+### Eliminazione, tetto giornaliero e recupero dell'accesso
+
 - **Programma l'eliminazione** (amministratori del fornitore, solo per un cliente sospeso): scrivi esattamente il nome
   del cliente, il motivo e il tuo codice. Il cliente viene eliminato definitivamente dopo almeno 7 giorni; fino ad
   allora **Annulla l'eliminazione** la ferma. I suoi proprietari ricevono un'e-mail in entrambi i casi.
@@ -95,7 +109,10 @@ viene chiesto il codice dell'app di autenticazione; tornando a **Solo stato**, i
 finiscono subito, anche quelli aperti. Ogni cambio compare nel registro della piattaforma e nel registro attività del
 cliente.
 
-Per entrare nella console di un cliente gestito da noi scegli **Entra nella console** nella sua Panoramica:
+### Entrare nella console di un cliente
+
+Se il cliente è **Gestito da noi**, premi **Entra nella console** nella sua Panoramica. Se è **Solo stato**, serve prima
+una richiesta di accesso di assistenza approvata da un suo proprietario.
 
 1. Scegli cosa puoi fare: **Configurazione, con modifiche** (assistenti, conoscenza, playbook e test di qualità) o
    **Configurazione, in sola lettura**. Le conversazioni, i widget, le persone, le chiavi e le impostazioni restano
@@ -104,6 +121,10 @@ Per entrare nella console di un cliente gestito da noi scegli **Entra nella cons
 3. Scegli **Entra**: la console del cliente si apre in una nuova scheda del browser. In alto una fascia ricorda di chi
    è la console, chi sta operando e fino a quando; **Esci** chiude l'accesso e la scheda.
 
+Se il browser blocca la nuova scheda, non si apre nessun accesso: consenti le finestre pop-up per il sito e riprova.
+
+### Che cosa resta nelle mani del cliente
+
 Il cliente resta padrone: ogni pagina che apri e ogni modifica compaiono nel suo registro attività, i suoi proprietari
 ricevono un'e-mail quando entri, e quando la gestione inizia e finisce, e se disattiva l'accesso di assistenza nessuno
 entra più. Se un suo proprietario o amministratore revoca un nostro ingresso, gli ingressi senza richiesta si fermano:
@@ -111,8 +132,6 @@ la finestra lo dice, e solo un suo proprietario può consentirli di nuovo dalle 
 si può aprire. Una sessione di assistenza che resta senza uso per 30 minuti si chiude: la scheda lo dice e si può
 chiudere. Se ricarichi la scheda resti nella console del cliente; un link aperto da lì in un'altra scheda porta invece
 alla tua console. Se esci dalla tua console, si chiudono anche quelle dei clienti che hai aperto.
-
-Se il browser blocca la nuova scheda, non si apre nessun accesso: consenti le finestre pop-up per il sito e riprova.
 
 ## Accesso di assistenza
 

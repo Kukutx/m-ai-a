@@ -17,13 +17,15 @@ the authenticator app, save the recovery codes, and you are at **Customers**. Ev
 do not have it yet, you set it up there, right after signing in. The menu shows only the pages your role may open; your
 name and role are at the bottom of the menu, with **Sign out**.
 
-| Role | Can |
-| --- | --- |
-| Provider administrator | Everything, including operators, keys, provider settings and deleting a customer |
-| Operations | Creates, labels and suspends customers; limits, recovery and support access; reads the platform log |
-| Support | Reads customers and their health; asks for and uses support access |
-| Billing | Reads customers, usage and billing exports |
-| Viewer | Reads customers and their health |
+### What each role can do
+
+The role decides which pages an operator of the provider sees and what they can change.
+
+- **Provider administrator**: everything, including operators, keys, provider settings and deleting a customer.
+- **Operations**: creates, labels and suspends customers; limits, recovery and support access; reads the platform log.
+- **Support**: reads customers and their health; asks for and uses support access.
+- **Billing**: reads customers, usage and billing exports.
+- **Viewer**: reads customers and their health.
 
 ## Customers
 
@@ -60,11 +62,21 @@ Open a customer by its name. The tabs:
 
 ## Suspending, deleting and recovering access
 
-Each button appears only if your role allows it.
+These actions are on a customer's page. Each button appears only if your role allows it.
 
-- **Suspend** (Settings, State): pick the reason, add a note if useful (the customer reads it in its audit log), and
-  type the code from your authenticator app. Its sites stop answering at once, its people cannot sign in, its keys
-  stop working. Its data is kept. **Reactivate** undoes it.
+### Suspending a customer
+
+Its sites stop answering at once, its people cannot sign in and its keys stop working. Its data is kept.
+
+1. Open the customer by its name, then the **Settings** tab.
+2. Under **State**, press **Suspend** and pick the reason; add a note if useful, which the customer reads in its audit
+   log.
+3. Type the code from your authenticator app and confirm.
+
+**Reactivate**, in the same place, undoes it.
+
+### Deletion, daily ceiling and recovery of access
+
 - **Schedule deletion** (provider administrators, a suspended customer only): type the customer's name exactly, the reason and
   your code. The customer is deleted for good after at least 7 days; until then **Cancel the deletion** stops it. Its
   owners are told by e-mail both times.
@@ -88,13 +100,20 @@ To change it, open the customer's **Overview** and choose **Change management**.
 for the code of your authenticator app; going back to **Status only** ends our access to its console at once, open
 sessions included. Each change is in the platform log and in the customer's audit log.
 
-To enter the console of a customer we manage, choose **Enter its console** on its Overview:
+### Entering a customer's console
+
+When the customer is **Managed by us**, choose **Enter its console** on its Overview. When it is **Status only**, it first
+takes a support access request one of its owners approves.
 
 1. Choose what you may do: **Configuration, with changes** (assistants, knowledge, playbooks and quality tests) or
    **Configuration, read only**. Conversations, widgets, people, keys and settings stay out.
 2. Write why (the customer reads it in its log) and the code of your authenticator app.
 3. Choose **Enter**: the customer's console opens in a new browser tab. A band across the top says whose console it
    is, who is acting and until when; **Leave** ends the access and closes the tab.
+
+If the browser blocks the new tab, no access is opened: allow pop-ups for the site and try again.
+
+### What stays in the customer's hands
 
 The customer stays in charge: every page you open and every change is in its audit log, its owners get an e-mail when
 you enter and when the management starts and ends, and if it turns support access off nobody enters any more. If one
@@ -103,8 +122,6 @@ of its owners can allow it again, in its Settings. A suspended customer cannot b
 unused for 30 minutes ends: the tab says so and offers to close. Reloading the tab keeps you inside; a link opened
 from it in another tab leads to your own console instead. Signing out of your own console ends every customer's
 console you have open.
-
-If the browser blocks the new tab, no access is opened: allow pop-ups for the site and try again.
 
 ## Support access
 

@@ -29,7 +29,9 @@ What it does not do:
 
 ## The main things and how they fit together
 
-A **source** holds the information, an **assistant** answers from it, a **widget** or a **channel** brings the assistant to people. When a person is needed, a **request** is made, which can go to an **office**.
+The **assistant** is who answers; the **widget** is the chat window on the website, and it uses an assistant. The assistant takes its information from the **sources**; a **channel** brings it to a messaging service too. When a person is needed, a **request** is made, which can go to an **office**.
+
+One by one:
 
 | Thing | What it is | Where it is |
 | --- | --- | --- |
@@ -50,20 +52,11 @@ The things most often mixed up:
 
 ## What Help can do
 
-**Help** explains how to use the console. Write what you want to do in your own words, from the page you are on: the answer comes from this guide, as installed.
+Ask in your own words how something is done in the console, for example "how do I change the chat's colors?", or what the page open is for: **Help** answers with the steps, taken from the guide. It makes no changes for you, does not read your organization's data and knows nothing outside the console, such as laws, deadlines or public services.
 
-Help can:
+After an answer you can go on, for example with "and on the phone?". **All topics** lists what it can explain, if you would rather look through a list than write. The button under the answer opens the page it speaks of. When your role cannot make a change, Help says where you can see how it is now and which roles can make it.
 
-- say what the page open is for and how something is done, step by step;
-- go on from an answer: you can then ask "and on the phone?";
-- show **All topics**, if you would rather look through a list than write;
-- open the page it speaks of. When your role cannot make that change, it says where you can see how it is now and which roles can make it.
-
-Help cannot:
-
-- make changes for you;
-- read your organization's data: it does not know how many requests are open or what a person wrote;
-- answer on matters outside the console, such as laws, deadlines or public services.
+It does not know how many requests are open or what a person wrote: it says on which page you can see it.
 
 Questions and answers stay only in that browser tab, until you press **New question**, reload the page or sign out: they are not stored.
 
@@ -77,7 +70,7 @@ Questions and answers stay only in that browser tab, until you press **New quest
 
 ## Roles
 
-Everyone who uses the console has one role. You see only the pages your role allows.
+Everyone who uses the console has one role, and sees only the pages that role allows. In short: [What each role can do](how-to.md#what-each-role-can-do).
 
 | Role in the console | Typically | Can |
 | --- | --- | --- |
@@ -107,7 +100,7 @@ On a computer you can give the page more room. Drag the menu's edge to make it w
 
 ## First steps after installation
 
-Work through these in order. The **Getting started** card on the **Overview** page ticks off the first five by itself.
+From connecting an AI model to putting the chat on the website there are eleven steps, and their order matters. The **Getting started** card on the **Overview** page ticks off the first five by itself.
 
 1. **Look at the Overview.** The **Getting started** card shows what is still missing.
 2. **Connect an AI model.** **Build → AI models → Connect a model**. You need an API key from your AI model provider, or the address of your own model server from technical support. Until then, answers are only quotes from your sources. See [AI models](admin-guide.md#ai-models).

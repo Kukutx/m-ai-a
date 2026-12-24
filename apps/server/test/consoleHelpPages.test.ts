@@ -115,7 +115,7 @@ describe("names the console changed", () => {
         expect(first(g, `come collego ${name}?`, "it", "channels"), name).toBe(partOfTask("channel", "it"));
       }
       for (const name of ["channels", "messaging"]) expect(first(g, `What is the page ${name} for?`, "en", "overview"), name).toBe("en/admin-guide#channels");
-      for (const name of ["soddisfazione", "valutazioni positive"]) expect(["it/guida-amministratori#analisi", partOfTask("figures", "it")], name).toContain(first(g, `Che cosa indica ${name}?`, "it", "insights"));
+      for (const name of ["soddisfazione", "valutazioni positive"]) expect(["insights-numbers", "overview-numbers", "figures"].map((key) => partOfTask(key, "it")), name).toContain(first(g, `Che cosa indica ${name}?`, "it", "insights"));
     }
   });
 
@@ -142,15 +142,18 @@ describe("«How to», as the help knows it", () => {
     }
   });
 
-  it("is a sentence, then two to four short steps, with the console's own words in bold", () => {
+  it("is a sentence, then two to four short steps, with the console's own words in bold; its first chapter says an order or what things mean, a line each", () => {
     for (const lang of ["it", "en"] as const) {
+      const explains = guide.sections[lang].find((s) => s.id === partOfTask("first-steps", lang))!.path[0];
       for (const t of TASKS) {
-        const { content } = guide.sections[lang].find((s) => s.id === partOfTask(t.key, lang))!;
+        const { content, path } = guide.sections[lang].find((s) => s.id === partOfTask(t.key, lang))!;
+        const [most, chars] = path[0] === explains ? [7, 1_100] : [4, 700];
         const [first, steps] = content.split("\n\n");
         expect(first!.length, t.key).toBeLessThanOrEqual(160);
-        expect(steps!.split("\n").filter((l) => /^\d\. /.test(l)).length, `${lang} ${t.key}`).toBeGreaterThanOrEqual(2);
-        expect(steps!.split("\n").length, `${lang} ${t.key}`).toBeLessThanOrEqual(4);
-        expect(content.length, t.key).toBeLessThanOrEqual(700);
+        expect(steps!.split("\n").filter((l) => (path[0] === explains ? /^(?:\d\.|-) / : /^\d\. /).test(l)).length, `${lang} ${t.key}`).toBeGreaterThanOrEqual(2);
+        expect(steps!.split("\n").length, `${lang} ${t.key}`).toBeLessThanOrEqual(most);
+        for (const line of steps!.split("\n")) expect(line.length, `${lang} ${t.key}: ${line}`).toBeLessThanOrEqual(200);
+        expect(content.length, t.key).toBeLessThanOrEqual(chars);
         for (const [, name] of content.matchAll(/\*\*([^*]+)\*\*/g)) for (const word of name!.split(" → ")) if (word !== "CSV") expect(WORDS[lang].has(word), `${lang} ${t.key}: ${word}`).toBe(true);
       }
     }

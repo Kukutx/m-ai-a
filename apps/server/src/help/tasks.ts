@@ -1,5 +1,5 @@
 /**
- * The guide's «How to» as the help knows it: each entry with the console page it is done on and the permission it needs,
+ * The guide's «How to» as the help knows it: each entry with the console page it is about and the permission it needs,
  * so who may not do it is told who does, and is not given its steps. test/consoleHelpPages.test.ts holds the list against
  * the guide (docs/guide/it/come-si-fa.md, docs/guide/en/how-to.md): an entry there needs a row here.
  */
@@ -30,6 +30,12 @@ const FIGURES: Permission = "analytics:read";
 const MANAGE: Permission = "security:manage";
 
 const ROWS: readonly (readonly [key: string, page: string, need: Permission | null, it: string, en: string, chapterIt: string, chapterEn: string])[] = [
+  // What the help itself offers to ask before anything is done (starters.ts).
+  ["first-steps", "overview", null, "da-dove-cominciare", "where-to-start", "I#primi-passi-dopo-linstallazione", "i#first-steps-after-installation"],
+  ["roles", "team", null, "che-cosa-può-fare-ogni-ruolo", "what-each-role-can-do", "I#ruoli", "i#roles"],
+  ["overview-numbers", "overview", FIGURES, "che-cosa-mostrano-i-numeri-della-panoramica", "what-the-numbers-on-overview-show", "A#panoramica", "a#overview"],
+  ["insights-numbers", "insights", FIGURES, "che-cosa-mostrano-i-numeri-di-analisi", "what-the-numbers-on-insights-show", "A#analisi", "a#insights"],
+  ["test-results", "evals", "config:read", "leggere-i-risultati-di-un-test", "read-the-results-of-a-test", "A#eseguire-e-leggere-i-risultati", "a#run-and-read-the-results"],
   ["reply", "inbox", REPLY, "rispondere-a-una-richiesta", "reply-to-a-request", "O#4-rispondi", "o#4-reply"],
   ["pass", "inbox", REPLY, "passare-una-richiesta-a-un-altro-ufficio", "pass-a-request-to-another-office", "O#uffici-a-chi-va-la-richiesta-e-come-passarla", "o#groups-where-a-request-goes-and-how-to-pass-it-on"],
   ["finish", "inbox", REPLY, "concludere-una-richiesta", "finish-a-request", "O#5-concludi", "o#5-finish"],

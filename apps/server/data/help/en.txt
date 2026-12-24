@@ -2234,29 +2234,34 @@ why did it answer that
 understand an answer
 where did it take this answer from
 
-[results]
+[test-results]
 what does 8/10 passed mean
 what counts as a good score
 "got worse" beside a question
-how many questions should a test set have
 what percentage should we aim for
-do test runs end up among the real conversations
-let an AI model compare answers with the reference answers, leave it ticked?
 now passes
 how do I read the outcome of a quality test
-run the test set on an earlier version to compare
 we got 14 out of 20, should I be worried
 it scores lower than last week on the same questions
-how many questions are enough for a first test set
-does running the questions use up tokens
 where do I see which questions got worse after my change
 percentage next to each check
-I pressed run and nothing seems to happen
 aim for 80 percent
-should the AI do the comparing with the reference answers
-test run of the version we had before Christmas
 read the test results
 what does the score mean
+how do I read the test results
+what does got worse mean
+when is a test result good
+
+[results]
+how many questions should a test set have
+do test runs end up among the real conversations
+let an AI model compare answers with the reference answers, leave it ticked?
+run the test set on an earlier version to compare
+how many questions are enough for a first test set
+does running the questions use up tokens
+I pressed run and nothing seems to happen
+should the AI do the comparing with the reference answers
+test run of the version we had before Christmas
 how many questions did it get wrong in the test
 how did the last test go
 
@@ -3300,13 +3305,28 @@ rename the assistant
 change the assistant's name
 which assistants do we have
 
-[dashboard]
+[overview-numbers]
 green and red arrows meaning
+percentages compared with the previous month
+what counts as handled by the bot alone
+the number went up and it's shown in red, is that bad
+five key figures at the top of the first page
+compare these 90 days with the 90 before
+numbers at the top of the overview
+what do the numbers on the overview mean
+what does resolved by the assistant mean
+what does handed to a person mean
+why is the number red
+which figure tells me whether the month went well
+what do the percentages at the top refer to
+what counts as resolved by the assistant
+green number although it went down
+explain the figures on the first page
+
+[dashboard]
 figures split per assistant in a spreadsheet
 one row per hour
 clear the lines under needs attention
-percentages compared with the previous month
-what counts as handled by the bot alone
 a simple "thanks" was counted as a question without an answer
 bars in the daily chart
 getting started steps
@@ -3315,18 +3335,14 @@ row without a name in the exported totals
 average response time of the assistant
 the opening page of the console says something needs fixing, where do I go from there
 tokens burnt by each widget
-the number went up and it's shown in red, is that bad
 at what time of day do people write most
 what do I see when I point at one of the bars
 this month's figures as a spreadsheet for the director
 why does one day in the export have 25 hours
 what's inside the folded part called usage and performance
 how many tokens went in and out last quarter
-five key figures at the top of the first page
-compare these 90 days with the 90 before
 what kinds of things can turn up under needs attention
 what is the overview for
-numbers at the top of the overview
 
 [insights]
 group the questions by subject
@@ -3342,7 +3358,6 @@ analyse the last 90 days again
 does the topic analysis use up tokens
 questions blocked by the guardrails
 label saying "a person's words" on a copied question
-visitor left without voting, does that count as satisfied
 which subjects go badly and need a new page
 list of questions nobody has written an answer for yet
 it proposes an article to write, based on what
@@ -3350,12 +3365,28 @@ put a visitor's question into the test set
 why do I see "what people wrote" and no questions
 the topics shown are from an older period
 how often were questions turned down by the rules
-is a high resolved rate the same as happy users
 which tools did the assistant use this month
 share of problems shown next to each topic
 what is the insights page for
 unanswered questions
 top topics
+
+[insights-numbers]
+visitor left without voting, does that count as satisfied
+is a high resolved rate the same as happy users
+what do the figures on insights mean
+how is satisfaction worked out
+answered from knowledge
+positive and negative ratings
+satisfaction is empty, does that mean nobody voted
+low satisfaction, how should I read it
+how is somebody who gives no rating counted
+which figure says how well the assistant copes without us
+difference between questions and conversations on insights
+percentages at the top of insights
+what counts as a handoff on insights
+does resolved mean the person was happy
+positive / negative ratings, what is it counting
 
 [connection]
 where do I get the api key from

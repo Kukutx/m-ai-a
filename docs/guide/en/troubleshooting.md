@@ -89,7 +89,7 @@ It is an estimate: tokens of answers times the prices **you** entered in **AI mo
 
 ### A source is not updating, or misses pages
 
-Look at **Knowledge**: the **Status** column and the error under it.
+When the answers are old, the source is usually updated **Only when I click Sync**: in **Knowledge**, press **Sync** on its row and, with **Edit**, choose **Daily**. When the update fails or pages are missing, the **Status** column says what happened.
 
 | What you see | Likely cause | What to do |
 | --- | --- | --- |

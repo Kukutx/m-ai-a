@@ -89,7 +89,7 @@ Dopo la correzione, **Prova** risponde **Funziona** e, con le risposte successiv
 
 ### Una fonte non si aggiorna, o mancano delle pagine
 
-Guarda **Base di conoscenza**: la colonna **Stato** e l'errore riportato sotto.
+Se le risposte sono vecchie, di solito la fonte si aggiorna **Solo manualmente**: in **Base di conoscenza** premi **Aggiorna ora** sulla sua riga e, con **Modifica**, scegli **Ogni giorno**. Se invece l'aggiornamento non riesce o mancano delle pagine, la colonna **Stato** dice che cosa è successo.
 
 | Che cosa vedi | Causa probabile | Che cosa fare |
 | --- | --- | --- |

@@ -271,7 +271,7 @@ There is no "publish" button: the chat works as soon as the site has the code. S
 
 ## Channels
 
-In **Channels** the assistant also answers on a messaging service: people write to your organization's Telegram bot or WhatsApp number, the assistant answers there from the same knowledge, and a request for a person reaches the **Inbox**, as from the website. Every channel is **off** until you switch it on. Technical documentation: [channels](../../channels.md).
+In **Channels** the assistant also answers on a messaging service: people write to your organization's Telegram bot or WhatsApp number, the assistant answers there from the same knowledge, and a request for a person reaches the **Inbox**, as from the website. Every channel is **off** until you switch it on.
 
 ### Create a channel
 
@@ -285,6 +285,8 @@ In **Channels** the assistant also answers on a messaging service: people write 
 **WhatsApp, with Meta's test number.** At [developers.facebook.com](https://developers.facebook.com/apps), create a **Business** app with the **WhatsApp** product: Meta gives a test number and a temporary token (24 hours). From **WhatsApp → API Setup**, copy the **Phone number ID** and add your phone as a recipient; from **App settings → Basic**, copy the **App secret**. Paste the three values and save: the form shows the **Address to paste at the provider** and the **Verify token**. Paste them in Meta's **WhatsApp → Configuration** (**Callback URL** and **Verify token**), press **Verify and save**, subscribe to the **messages** field, then **Switch on**. Real use needs a system user's permanent token and a number of your own; Meta charges for messages past the free ones.
 
 **What you should see.** **On** in the channel's row; under **State**, "Waiting for the first message: write to the channel from a phone." until the first message arrives, then the time of the last message in and out.
+
+Technical documentation: [channels](../../channels.md).
 
 ### Try it with the simulator
 
@@ -322,7 +324,9 @@ Requests from a channel show the channel (for example **Telegram**) and, to thos
 
 ## Knowledge
 
-**What it is for.** Where answers come from. Each source has a type:
+**What it is for.** It holds the sources answers come from: websites, files, data of other systems and answers your team wrote. Here you add them, update them and check what was read.
+
+Each source has a type:
 
 | Type | What it reads | When it is updated |
 | --- | --- | --- |
@@ -632,7 +636,9 @@ On messaging channels the groups are numbered choices. Every suggestion, assignm
 
 ## Insights
 
-**What it is for.** What visitors ask and where the assistant falls short, for the weekly review. Pick 7, 30 or 90 days.
+**What it is for.** It shows what visitors ask and where the assistant falls short: the period's figures, the topics of the questions, those left without an answer and the answers rated not helpful. It is the page of the weekly review; pick 7, 30 or 90 days at the top.
+
+What is on the page, from top to bottom:
 
 - **Figures**: **Conversations**, **Resolved by the assistant**, **Questions**, **Answered from knowledge**, **Handoffs to people**, **Satisfaction**, **Ratings**.
 - **Topics**: press **Analyze the last … days** to group the questions by what people need. The groups that go worst come first, with the share of problems and a **Suggested article** to write or update, with an outline. It runs in the background and sends the questions to the AI model. The topics follow the period chosen above: when it has no analysis yet, you see the latest one, with a line that says how many days it covers.
@@ -686,7 +692,7 @@ For an Owner or Admin, only an **Owner** sends a set-password link or resets the
 
 ### My account
 
-Everyone who signs in with a password finds **My account** in the account menu: **Change password**, set up or replace the **Authenticator app**, **Add a passkey**, **Make new recovery codes**, and **Sessions** with **Sign out other sessions**. Owners and Admins cannot turn off two-step verification (remove their last authenticator app or passkey).
+**My account** is only about you: it opens from the menu with your name. If you reply to people, it has your name in the replies and the alerts. If you sign in with a password, it has **Change password**, set up or replace the **Authenticator app**, **Add a passkey**, **Make new recovery codes**, and **Sessions** with **Sign out other sessions**. Owners and Admins cannot turn off two-step verification (remove their last authenticator app or passkey).
 
 ### Set up single sign-on (with your IT)
 
@@ -724,7 +730,7 @@ The address of a webhook, action, MCP server, AI model server, or API or feed so
 
 ## Settings
 
-Only **Owner** and **Admin** see this page.
+It holds what counts for the whole organization: how long conversations are kept, the console's logo and colors, the sign-in page, the API keys and the erasure of a visitor's data. Only **Owner** and **Admin** see this page.
 
 ### Data and usage
 
@@ -802,7 +808,9 @@ When the service is run for you by a provider, what its staff do to your organiz
 
 ## Other pages
 
-**Actions**, **Playbooks**, **MCP servers** and **Webhooks** connect the assistant to other systems: look up an order, open a ticket, follow a procedure step by step, send events to a help desk. Set them up with technical support; the technical documentation is in [tools](../../tools.md) and [MCP](../../mcp.md).
+These pages connect the assistant to other systems. With **Actions** it looks up an order, for example, or opens a ticket; with **Playbooks** it follows a procedure step by step; **MCP servers** offer it the tools of another system; **Webhooks** send an event, for example to a help desk. Set them up with technical support.
+
+The technical documentation is in [tools](../../tools.md) and [MCP](../../mcp.md).
 
 **MCP servers: approving tools.** A connected MCP server offers tools, for example "open a ticket". The assistant uses a tool only once a person signed in as **Owner** or **Admin** approves it under **MCP servers → Tools**, and the AI model reads the description that was approved. Each tool shows its title first: the words visitors see in the chat on every call and when they are asked to confirm one (a tool without a title, or with spaces only, shows the name the chat makes of it, the server's label and the tool's name, for example "Help desk: open ticket"), with the tool's name under it. A tool the server adds waits there as **New**. A tool the server changes shows **Modified**, with the approved text and the new one side by side, and the assistant does not use it until you approve the change. **Ask the visitor before each call** is on for every tool you approve: untick it only for a tool you have checked only reads data, even when the server says so. A tool is marked when the server's text had invisible characters (removed before you read it), when the server lists two tools with the same name (only the first is kept), or when its input fields cannot be checked before a call. Other roles, and an admin key, can see the tools, not approve them. Each approval is in the audit log. The list of MCP servers shows how many tools wait for approval, and whether each tool in use asks the visitor first. In an assistant's form (**Advanced settings → MCP servers**) each server says how many of its tools the assistant can use and how many wait for approval. Tools that servers offered before the update to version 1.0.45 were approved automatically, as they were: look at them once under **Tools**, above all those that run without asking.
 

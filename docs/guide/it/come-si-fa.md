@@ -1,6 +1,71 @@
 # Come si fa
 
-Le cose che si fanno più spesso nella console, in pochi passi. I dettagli sono nella [guida per gli amministratori](guida-amministratori.md) e nella [guida per gli operatori](guida-operatori.md). Se un pulsante non c'è, di solito è riservato a un altro ruolo: vedi [Ruoli](per-iniziare.md#ruoli).
+Da dove cominciare, che cosa significano ruoli e numeri, e le cose che si fanno più spesso nella console, in pochi passi. I dettagli sono nella [guida per gli amministratori](guida-amministratori.md) e nella [guida per gli operatori](guida-operatori.md). Se un pulsante non c'è, di solito è riservato a un altro ruolo: vedi [Ruoli](per-iniziare.md#ruoli).
+
+## Per cominciare e per capire
+
+### Da dove cominciare
+
+Prima si collega un modello di IA, poi l'assistente legge il vostro sito. Alla fine la chat va sulle pagine.
+
+1. In **Modelli di IA** premi **Collega un modello**: senza, le risposte sono solo citazioni delle fonti.
+2. In **Assistenti** premi **Configurazione rapida** e scrivi l'indirizzo del sito: crea la fonte, l'assistente e il widget.
+3. In **Base di conoscenza** attendi che la fonte sia **aggiornata**: servono alcuni minuti.
+4. In **Widget** premi **Apri la prova** e fai dieci domande che le persone fanno davvero.
+5. In **Impostazioni** il proprietario sceglie per quanto tempo si conservano le conversazioni.
+6. In **Utenti e accesso** premi **Invita** e aggiungi i colleghi.
+7. In **Widget** premi **Incorpora** e manda il codice a chi gestisce il sito.
+
+Lo fanno **Proprietario** e **Amministratore**. Se rispondi alle persone, comincia da **Richieste all'operatore**; se curi le informazioni, da **Base di conoscenza**; se guardi i numeri, da **Panoramica**.
+
+### Che cosa può fare ogni ruolo
+
+Il ruolo decide quali pagine vede una persona e che cosa può cambiare.
+
+- **Proprietario**: tutto. Solo lui gestisce gli altri proprietari, decide per quanto tempo si conservano le conversazioni ed elimina assistenti e widget.
+- **Amministratore**: tutto il resto, cioè assistenti, chat sul sito, colleghi e impostazioni.
+- **Redattore**: aggiunge e corregge le informazioni da cui l'assistente risponde. Legge le conversazioni, ma non risponde alle persone.
+- **Operatore**: risponde alle persone in **Richieste all'operatore** e legge le conversazioni.
+- **Analista**: legge le conversazioni e i numeri, e può scaricare le conversazioni.
+- **Visualizzatore**: vede i numeri, non le conversazioni.
+
+Il ruolo di una persona si cambia in **Utenti e accesso**: lo fanno **Proprietario** e **Amministratore**.
+
+### Che cosa mostrano i numeri della Panoramica
+
+Dicono com'è andato il periodo scelto in alto. Verde vuol dire meglio del periodo prima, rosso peggio.
+
+- **Conversazioni**: quante ce ne sono state e con quante domande.
+- **Risolte dall'assistente**: la parte che l'assistente ha gestito da solo.
+- **Passate a un operatore**: quelle in cui la persona ha chiesto di parlare con qualcuno.
+- **Domande senza risposta**: quelle per cui l'assistente non ha trovato nulla nelle fonti.
+- **Valutazioni positive**: quante valutazioni sono favorevoli, su tutte quelle ricevute.
+
+In **Da controllare** trovi che cosa sistemare: ogni riga porta alla pagina giusta.
+
+### Che cosa mostrano i numeri di Analisi
+
+Dicono quanto si usa la chat, e quanto l'assistente basta da solo, nel periodo scelto in alto.
+
+- **Conversazioni** e **Domande**: quante ce ne sono state.
+- **Risolte dall'assistente**: la parte che l'assistente ha gestito da solo.
+- **Risposte basate sulle fonti**: le domande per cui ha trovato qualcosa nelle fonti.
+- **Passate a un operatore**: le conversazioni in cui la persona ha chiesto di parlare con qualcuno.
+- **Soddisfazione**: quante valutazioni sono favorevoli, su tutte quelle ricevute.
+- **Valutazioni positive / negative**: quante di un tipo e quante dell'altro.
+
+Chi se ne va senza dare una valutazione conta come risolto: leggi **Risolte dall'assistente** insieme a **Soddisfazione**.
+
+### Leggere i risultati di un test
+
+Ogni esecuzione dice quante domande sono superate e quali no.
+
+1. In **Test di qualità** premi **Apri** sulla riga della serie di test.
+2. In **Esecuzioni** guarda quante domande sono superate, poi premi **Risultati**.
+3. Comincia dalle domande non superate, che sono le prime: accanto a ognuna c'è la verifica che non va.
+4. **peggiorata** vuol dire che la volta prima era superata, **ora superata** che non lo era.
+
+Va bene quando è superato almeno l'80% delle domande e, dopo una modifica, nessuna è peggiorata.
 
 ## Per chi risponde alle persone
 
@@ -164,7 +229,7 @@ Bastano pochi campi; il resto si può cambiare dopo.
 3. Scrivi il **Nome** e, in **Fonti**, seleziona le informazioni che può usare.
 4. Premi **Crea**.
 
-Per farlo comparire sul sito serve un widget: vedi [Mettere la chat sul sito](#mettere-la-chat-sul-sito).
+Per farlo comparire sul sito serve poi un widget, che si crea in **Widget** con **Nuovo widget**.
 
 ### Cambiare il messaggio di benvenuto e le domande suggerite
 
@@ -213,7 +278,7 @@ Prepara un elenco di domande di prova e ripetilo dopo ogni modifica.
 
 L'assistente legge le pagine del sito e risponde in base a quelle.
 
-1. In **Base di conoscenza** premi **Aggiungi una fonte** e scegli **Sito web (segue i link)**.
+1. In **Base di conoscenza** premi **Aggiungi una fonte** e scegli **Sito web**.
 2. Scrivi il **Nome** e, in **URL**, la pagina da cui partire.
 3. Premi **Aggiungi** e attendi che lo stato diventi **aggiornata**.
 4. In **Assistenti → Modifica → Base di conoscenza** un amministratore seleziona la nuova fonte.
@@ -248,7 +313,7 @@ Per non usarla in un solo assistente, basta toglierle la spunta in **Assistenti 
 
 ### Cambiare i colori della chat
 
-Il colore della chat si cambia nel widget, e l'anteprima lo mostra subito.
+Il colore della chat si cambia nel widget ed è lo stesso su computer e telefono.
 
 1. In **Widget** premi **Modifica** (la matita) sulla riga della chat.
 2. In **Aspetto** scegli il **Colore principale**.
@@ -292,7 +357,7 @@ Di solito manca il codice nella pagina, oppure l'indirizzo del sito non è autor
 2. Premi **Modifica** (la matita) e controlla che l'indirizzo esatto del sito sia tra i **Siti autorizzati**.
 3. Chiedi a chi gestisce il sito se il codice è in quella pagina, poi ricaricala.
 
-Le altre cause sono in [La chat non compare](problemi-e-soluzioni.md#la-chat-non-compare).
+Se è tutto in ordine e la chat non si vede ancora, può bloccarla una protezione del sito: chiedi a chi lo gestisce.
 
 ### Spegnere la chat per un periodo
 
@@ -356,21 +421,21 @@ Il registro elenca ogni modifica, con chi l'ha fatta e quando.
 
 ### Cambiare il logo e i colori della console
 
-Valgono per la console, non per la chat sul sito.
+Il logo e i colori della console li vedono i colleghi, non chi usa la chat.
 
 1. In **Impostazioni** apri **Aspetto della console**.
-2. In **Logo o icona** premi **Scegli un'immagine…**; più sotto scegli il **Colore principale**.
+2. In **Logo o icona** premi **Scegli un'immagine…**, poi scegli il **Colore principale**.
 3. Premi **Salva**.
 
 ### Decidere per quanto tempo si conservano le conversazioni
 
-Le conversazioni più vecchie si eliminano da sole. Lo può cambiare solo il **Proprietario**.
+Si conservano per i giorni scritti in **Impostazioni**, poi si eliminano da sole. Il numero lo cambia solo il **Proprietario**.
 
 1. In **Impostazioni** apri **Dati e utilizzo**.
 2. Scrivi i giorni in **Elimina le conversazioni dopo (giorni)**.
 3. Premi **Salva**.
 
-Abbassando il numero, entro un'ora spariscono quelle più vecchie: se servono, scaricale prima.
+Senza un numero, neppure in grigio, si conservano per sempre. Se lo abbassi, entro un'ora spariscono quelle più vecchie: se servono, scaricale prima.
 
 ### Cancellare i dati di una persona
 

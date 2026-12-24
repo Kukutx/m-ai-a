@@ -29,7 +29,9 @@ Che cosa non fa:
 
 ## Le cose principali e come stanno insieme
 
-Una **fonte** contiene le informazioni, un **assistente** le usa per rispondere, un **widget** o un **canale** porta l'assistente alle persone. Quando serve una persona nasce una **richiesta**, che può andare a un **ufficio**.
+L'**assistente** è chi risponde; il **widget** è la finestra della chat sul sito, e usa un assistente. L'assistente prende le informazioni dalle **fonti**; un **canale** lo porta anche su un servizio di messaggistica. Quando serve una persona nasce una **richiesta**, che può andare a un **ufficio**.
+
+Una per una:
 
 | Cosa | Che cos'è | Dove si trova |
 | --- | --- | --- |
@@ -50,20 +52,11 @@ Le cose che si confondono più spesso:
 
 ## Che cosa può fare l'Aiuto
 
-**Aiuto** spiega come si usa la console. Scrivi con parole tue che cosa vuoi fare, dalla pagina in cui ti trovi: la risposta viene da questa guida, nella versione installata.
+Chiedi con parole tue come si fa una cosa nella console, per esempio «come cambio i colori della chat?», o a che cosa serve la pagina aperta: **Aiuto** risponde con i passi, presi dalla guida. Non fa modifiche al posto tuo, non legge i dati dell'organizzazione e non conosce argomenti fuori dalla console, come leggi, scadenze o servizi al pubblico.
 
-L'Aiuto può:
+Dopo una risposta puoi continuare il discorso, per esempio con «e sul telefono?». **Tutti gli argomenti** mostra l'elenco delle cose che sa spiegare, se preferisci cercare invece di scrivere. Il pulsante sotto la risposta apre la pagina di cui parla. Se il tuo ruolo non può fare una modifica, l'Aiuto ti dice dove puoi vedere com'è adesso e quali ruoli possono farla.
 
-- dire a che cosa serve la pagina aperta e come si fa una cosa, un passo dopo l'altro;
-- continuare il discorso: dopo una risposta puoi chiedere «e sul telefono?»;
-- mostrare **Tutti gli argomenti**, se preferisci cercare in un elenco invece di scrivere;
-- aprire la pagina di cui parla. Se il tuo ruolo non può fare quella modifica, ti dice dove puoi vedere com'è adesso e quali ruoli possono farla.
-
-L'Aiuto non può:
-
-- fare modifiche al posto tuo;
-- leggere i dati dell'organizzazione: non sa quante richieste sono aperte né che cosa ha scritto una persona;
-- rispondere su argomenti fuori dalla console, come leggi, scadenze o servizi al pubblico.
+Non sa quante richieste sono aperte né che cosa ha scritto una persona: ti dice in quale pagina si vede.
 
 Le domande e le risposte restano solo in quella scheda del browser, finché non premi **Nuova domanda**, ricarichi la pagina o esci: non vengono salvate.
 
@@ -77,7 +70,7 @@ Le domande e le risposte restano solo in quella scheda del browser, finché non 
 
 ## Ruoli
 
-Ogni persona che usa la console ha un ruolo e vede solo le pagine che quel ruolo consente.
+Ogni persona che usa la console ha un ruolo e vede solo le pagine che quel ruolo consente. In breve: [Che cosa può fare ogni ruolo](come-si-fa.md#che-cosa-può-fare-ogni-ruolo).
 
 | Ruolo nella console | Di solito | Può |
 | --- | --- | --- |
@@ -107,7 +100,7 @@ Su un computer puoi dare più spazio alla pagina. Trascina il bordo del menu per
 
 ## Primi passi dopo l'installazione
 
-Segui quest'ordine. Il riquadro **Primi passi** della pagina **Panoramica** segna da solo come completati i primi cinque.
+Dal collegare un modello di IA al mettere la chat sul sito, i passi sono undici e l'ordine conta. Il riquadro **Primi passi** della pagina **Panoramica** segna da solo come completati i primi cinque.
 
 1. **Guarda la Panoramica.** Il riquadro **Primi passi** mostra che cosa manca ancora.
 2. **Collega un modello di IA.** **Configurazione → Modelli di IA → Collega un modello**. Ti serve una chiave API del fornitore del modello oppure l'indirizzo del vostro server di modelli, che ti fornisce l'assistenza tecnica. Fino ad allora le risposte saranno solo citazioni tratte dalle fonti. Vedi [Modelli di IA](guida-amministratori.md#modelli-di-ia).
