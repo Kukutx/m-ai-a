@@ -287,7 +287,8 @@ export type InvitationLanguage = z.infer<typeof InvitationLanguage>;
 
 /**
  * The invitation of a customer's first owner (1.0.59), while nobody took it up; once the person has set a password or
- * signed in it is no longer answered: from then on people and their addresses are the customer's.
+ * signed in, or anybody else can enter, it is no longer answered: from then on people and their addresses are the
+ * customer's.
  */
 export const OwnerInvitation = z.object({
   /** `pending`: the link still works; `expired`: it does not any more. */
@@ -295,7 +296,9 @@ export const OwnerInvitation = z.object({
   expiresAt: Timestamp,
   /** When the e-mail with the link left; null: it did not. */
   sentAt: Timestamp.nullable(),
-  /** The last e-mail could not be sent (an e-mail server that is set up refused it or did not answer). */
+  /** The e-mail is being sent now: how it went is known within two minutes. */
+  sending: z.boolean(),
+  /** The last e-mail could not be sent (an e-mail server that is set up refused it or did not answer), or its sending was cut short. */
   sendFailed: z.boolean(),
   language: InvitationLanguage,
   /** Whom it is for: only for a caller who may create customers (`platform:tenants.write`). */
@@ -321,7 +324,8 @@ export const TenantCreateInput = TenantInput.extend({
   sector: OrganizationSector.optional(),
   /** `managed` only by a named operator, as in PUT /v1/platform/tenants/{id}/management. */
   management: TenantManagement.default("status_only"),
-  owner: FirstOwnerInput.optional(),
+  /** `null` is as if it were left out. */
+  owner: FirstOwnerInput.nullish(),
   /** Made by the caller for this creation: the same request sent again answers the customer it made, and makes no other. With `owner` only. */
   requestKey: z.string().regex(/^[\w.-]{8,100}$/, "8 to 100 letters, digits, _ . -").optional(),
 }).refine((b) => !b.requestKey || b.owner, { path: ["requestKey"], message: "requestKey goes with owner: an admin key is shown once and cannot be answered again" });

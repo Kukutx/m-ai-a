@@ -62,11 +62,13 @@ Servono pochi dati; logo, siti, limiti ed etichette si impostano dopo.
 
 Si apre la pagina del cliente. In alto un riquadro dice a chi è andato l'invito, fino a quando vale (72 ore) e che non è
 ancora stato accettato. Finché nessuno lo accetta puoi scegliere **Invia di nuovo** o **Correggi l'indirizzo**: in
-entrambi i casi il link inviato prima smette subito di funzionare. Un invito scaduto, o un'e-mail non partita, compare
+entrambi i casi il link inviato prima smette subito di funzionare. Correggere l'indirizzo chiude anche un recupero
+dell'accesso avviato per quello vecchio. Finché il cliente è sospeso il link non funziona, e il riquadro dice solo
+questo. Un invito scaduto, o un'e-mail non partita, compare
 anche in **Da controllare**. Se il server non invia e-mail, o se l'e-mail non parte, la finestra ti mostra il link una
 sola volta: consegnalo in un modo che legga solo quella persona.
 
-Quando il proprietario imposta la password il riquadro sparisce, e con lui il suo indirizzo: da quel momento le persone
+Quando il proprietario imposta la password, o qualcun altro può entrare, il riquadro sparisce, e con lui il suo indirizzo: da quel momento le persone
 e i loro indirizzi sono del cliente. Che cosa vede la persona invitata: [Per iniziare](per-iniziare.md#la-prima-volta).
 
 ## La pagina di un cliente

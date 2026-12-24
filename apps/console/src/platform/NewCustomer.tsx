@@ -46,11 +46,13 @@ const FIELD_REFUSALS: Record<string, readonly [path: string, text: string]> = {
 };
 const REFUSALS: Record<string, string> = {
   request_key_used: msg("This customer was created a moment ago, with the values you had entered before. Close this window: you find it in the list, where you can correct the address."),
-  no_invitation: msg("The invitation was accepted in the meantime: reload the page."),
+  no_invitation: msg("The invitation was accepted in the meantime: there is nothing left to send."),
   organization_in_use: msg("Somebody else can already enter this customer's console: its owners invite people there. If no owner can sign in, recover its access in People."),
   tenant_suspended: msg("The customer is suspended: reactivate it before inviting anyone."),
   passwords_off: msg("This organisation signs in only through its single sign-on: no invitation with a password is possible."),
 };
+/** Refusals after which no new link can be made: the invitation is over, and with it whatever was typed for it. */
+const OVER = ["no_invitation", "organization_in_use"];
 const reasonOf = (error: unknown): string => (error instanceof ApiError && error.reason) || "";
 
 /** What a refused call says at the end of the form; nothing when it is said at its field. */
@@ -368,27 +370,51 @@ export function NewCustomerDialog({ onClose }: { onClose: () => void }) {
 
 /**
  * On a customer's page while its first owner has not come in: whom the invitation went to, until when it works, that
- * nobody took it up yet, that it expired or could not be sent; and what the operator may do about it.
+ * nobody took it up yet, that it expired or could not be sent; and what the operator may do about it. For a customer that
+ * is stopped only that its link does not work now, with no day to count on. A window opened from here stays until it is
+ * closed, also when the invitation is accepted meanwhile.
  */
 export function OwnerInvitationNotice({ customer: c }: { customer: Customer }) {
+  const [dialog, setDialog] = React.useState<{ correct: boolean; customer: Customer } | null>(null);
+  return (
+    <>
+      <InvitationState customer={c} onInvite={(correct) => setDialog({ correct, customer: c })} />
+      {dialog ? <InviteAgainDialog customer={dialog.customer} correct={dialog.correct} over={!c.ownerInvitation} onClose={() => setDialog(null)} /> : null}
+    </>
+  );
+}
+
+function InvitationState({ customer: c, onInvite }: { customer: Customer; onInvite: (correct: boolean) => void }) {
   const { t, lang } = useI18n();
   const can = usePlatformCan();
-  const [dialog, setDialog] = React.useState<"again" | "correct" | null>(null);
   const i = c.ownerInvitation;
   if (!i) return null;
   const whom = i.email ? (i.name ? `${i.name} (${i.email})` : i.email) : t("the first owner");
+  if (c.status !== "active")
+    return (
+      <Alert className="mb-4">
+        <MailCheck aria-hidden="true" />
+        <AlertTitle>{t("Waiting for the first owner")}</AlertTitle>
+        <AlertDescription>
+          <p className="wrap-anywhere">
+            {t("The invitation for {0} does not work while the customer is suspended. Once it is reactivated the link works again, if its 72 hours are not over; otherwise send a new one.", whom)}
+          </p>
+        </AlertDescription>
+      </Alert>
+    );
   const expired = i.status === "expired";
   const wrong = expired || i.sendFailed;
-  const title = expired ? t("The first owner's invitation expired") : i.sendFailed ? t("The first owner's invitation was not sent") : t("Waiting for the first owner");
+  const title = expired ? t("The first owner's invitation expired") : i.sendFailed ? t("The first owner's invitation does not appear to have been sent") : t("Waiting for the first owner");
   const until = fullTime(lang, i.expiresAt);
   const text = expired
     ? t("Nobody accepted the invitation for {0} by {1}: its link no longer works.", whom, until)
     : i.sentAt
       ? t("Invitation sent to {0} on {1}. It works until {2} and has not been accepted yet.", whom, fullTime(lang, i.sentAt), until)
-      : i.sendFailed
-        ? t("The e-mail to {0} did not leave. If the link shown then was handed over, it works until {1}; otherwise send it again: a new link takes its place.", whom, until)
-        : t("This server sends no e-mail: the link for {0} was given to who created the customer. It works until {1} and has not been used yet.", whom, until);
-  const mayInvite = can("platform:tenants.write") && c.status === "active";
+      : i.sending
+        ? t("The invitation for {0} is being sent. It works until {1}.", whom, until)
+        : i.sendFailed
+          ? t("The e-mail to {0} does not appear to have left. If its link was shown and handed over, it works until {1}; otherwise send it again: a new link takes its place.", whom, until)
+          : t("This server sends no e-mail: the link for {0} was given to who created the customer. It works until {1} and has not been used yet.", whom, until);
   return (
     <Alert variant={wrong ? "warning" : "default"} className="mb-4">
       {wrong ? <MailWarning aria-hidden="true" /> : <MailCheck aria-hidden="true" />}
@@ -397,13 +423,13 @@ export function OwnerInvitationNotice({ customer: c }: { customer: Customer }) {
         <div className="flex flex-col gap-2">
           <p className="wrap-anywhere">{text}</p>
           {wrong ? null : <p>{t("With it the owner sets a password and two-step verification, then finds the first steps in their console.")}</p>}
-          {mayInvite ? (
+          {can("platform:tenants.write") ? (
             <div className="flex flex-wrap gap-2">
-              <Button wrap size="sm" variant={wrong ? "default" : "outline"} onClick={() => setDialog("again")}>
+              <Button wrap size="sm" variant={wrong ? "default" : "outline"} onClick={() => onInvite(false)}>
                 <Send aria-hidden="true" />
-                {i.sentAt || i.sendFailed || expired ? t("Send again") : t("New link")}
+                {i.sentAt || i.sending || i.sendFailed || expired ? t("Send again") : t("New link")}
               </Button>
-              <Button wrap size="sm" variant="outline" onClick={() => setDialog("correct")}>
+              <Button wrap size="sm" variant="outline" onClick={() => onInvite(true)}>
                 <Pencil aria-hidden="true" />
                 {t("Correct the address")}
               </Button>
@@ -411,15 +437,17 @@ export function OwnerInvitationNotice({ customer: c }: { customer: Customer }) {
           ) : null}
         </div>
       </AlertDescription>
-      {dialog ? <InviteAgainDialog customer={c} correct={dialog === "correct"} onClose={() => setDialog(null)} /> : null}
     </Alert>
   );
 }
 
 const AGAIN = "invite-again";
 
-/** A new link for the first owner, to the same address or the corrected one; the older link stops at once. */
-export function InviteAgainDialog({ customer: c, correct, onClose }: { customer: Customer; correct: boolean; onClose: () => void }) {
+/**
+ * A new link for the first owner, to the same address or the corrected one; the older link stops at once. `customer` as it
+ * was when this opened; `over`: its invitation is no longer open, so what was typed here matters no more.
+ */
+function InviteAgainDialog({ customer: c, correct, over, onClose }: { customer: Customer; correct: boolean; over: boolean; onClose: () => void }) {
   const { t, lang } = useI18n();
   const key = useQueryKey();
   const queryClient = useQueryClient();
@@ -441,8 +469,12 @@ export function InviteAgainDialog({ customer: c, correct, onClose }: { customer:
       if (answer.url) setLink(answer);
       else onClose();
     },
+    onError: (err) => {
+      if (OVER.includes(reasonOf(err))) void queryClient.invalidateQueries({ queryKey: key("platform") });
+    },
   });
-  const dirty = correct && !link && (email !== was.email || name !== was.name || language !== was.language);
+  const ended = OVER.includes(reasonOf(send.error));
+  const dirty = correct && !link && !over && !ended && (email !== was.email || name !== was.name || language !== was.language);
   const guard = useUnsavedGuard(dirty && !send.isPending);
   const refused = useFieldRefusal(send.error, AGAIN, box);
   const change =
@@ -460,16 +492,20 @@ export function InviteAgainDialog({ customer: c, correct, onClose }: { customer:
           <DialogHeader>
             <DialogTitle>{link ? t("A new link is ready") : correct ? t("Correct the address") : t("Send the invitation again")}</DialogTitle>
             <DialogDescription>
-              {link
-                ? t("The older link no longer works.")
-                : correct
-                  ? t("A new invitation goes to the right address. The link sent before stops working at once.")
-                  : t("A new link goes to {0} and works for 72 hours. The one sent before stops working at once.", c.ownerInvitation?.email ?? t("the first owner"))}
+              {ended ? (
+                <span role="alert">{t(REFUSALS[reasonOf(send.error)]!)}</span>
+              ) : link ? (
+                t("The older link no longer works.")
+              ) : correct ? (
+                t("A new invitation goes to the right address. The link sent before stops working at once.")
+              ) : (
+                t("A new link goes to {0} and works for 72 hours. The one sent before stops working at once.", c.ownerInvitation?.email ?? t("the first owner"))
+              )}
             </DialogDescription>
           </DialogHeader>
           {link ? (
             <HandOver link={link} />
-          ) : (
+          ) : ended ? null : (
             <form
               id="invite-again-form"
               ref={box}
@@ -493,7 +529,7 @@ export function InviteAgainDialog({ customer: c, correct, onClose }: { customer:
             </form>
           )}
           <DialogFooter>
-            {link ? (
+            {link || ended ? (
               <Button onClick={onClose}>{t("Close")}</Button>
             ) : (
               <>

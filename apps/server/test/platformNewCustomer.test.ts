@@ -93,6 +93,17 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     return r.body.id as string;
   };
   const recoveryRow = async (id: string) => (await t.sql<{ sent: boolean; by: string | null }[]>`SELECT sent_at IS NOT NULL AS sent, cancelled_by AS by FROM tenant_recoveries WHERE id = ${id}`)[0]!;
+  /** Waits until the customer's invitation has an e-mail on its way (the mailer holds it). */
+  const mailDue = async (email: string) => {
+    for (let i = 0; i < 200; i++) {
+      const [r] = await t.sql<{ tenant_id: string }[]>`
+        SELECT i.tenant_id FROM tenant_owner_invitations i JOIN console_users u ON u.id = i.user_id WHERE u.email = ${email} AND i.mail_due_at IS NOT NULL`;
+      if (r) return r.tenant_id;
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    throw new Error("no e-mail due");
+  };
+  const listed = async (query: string) => (await platform(ops.token, "GET", `/tenants?limit=200&${query}`)).body.items.map((c: { id: string }) => c.id) as string[];
   const setPassword = (token: string, password = PASSWORD) => t.auth("/auth/password-link", { token, password });
   const linkWorks = async (token: string) => (await t.auth("/auth/password-link/check", { token })).status === 200;
 
@@ -103,6 +114,7 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
   });
   beforeEach(async () => {
     t.mail.fail = false;
+    t.mail.release();
     t.mail.sent = [];
     // Ten codes a person in 15 minutes: each test starts with them unused.
     await t.sql`DELETE FROM rate_limits`;
@@ -172,6 +184,10 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     expect(await page(old.body.tenant.id)).not.toHaveProperty("ownerInvitation");
     expect(await signal(old.body.tenant.id)).toBeNull();
     expect((await logs(old.body.tenant.id, "tenant.create")).customer[0]!.changes).toEqual({ name: "Scripted", externalId: null, adminKeyName: "first" });
+
+    // `owner: null` is a request without an owner, as before `owner` existed.
+    const none = await platform(key, "POST", "/tenants", { name: "Owner left empty", owner: null });
+    expect([none.status, Object.keys(none.body).sort()]).toEqual([201, ["adminKey", "sameName", "tenant"]]);
 
     const invited = await platform(SHARED_TOKEN, "POST", "/tenants", wanted());
     expect(invited.status).toBe(201);
@@ -284,6 +300,11 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
 
     const same = await create(wanted({ name: ` ${body.name.toUpperCase()} ` }));
     expect([same.status, same.body.sameName]).toEqual([201, true]);
+    // A name that only begins like another's is not the same, and the provider's own organization is no customer.
+    expect((await create(wanted({ name: `${body.name} north` }))).body.sameName).toBe(false);
+    expect((await create(wanted({ name: body.name.slice(0, 3) }))).body.sameName).toBe(false);
+    const [own] = await t.sql<{ name: string }[]>`SELECT name FROM tenants WHERE kind = 'platform'`;
+    expect((await create(wanted({ name: own!.name }))).body.sameName).toBe(false);
 
     const key = (await createPlatformKey(t.sql, { name: "script", role: "operations", days: 30, createdBy: null })).key;
     const race = await Promise.all([1, 2, 3].map(() => platform(key, "POST", "/tenants", wanted({ externalId: "crm-race" }))));
@@ -376,6 +397,19 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     expect(await linkWorks(tokenIn(t.mail.to(right)[0]!.text))).toBe(true);
   });
 
+  it("corrects no address to one that another person of the customer has", async () => {
+    const body = wanted();
+    const id = (await create(body)).body.tenant.id;
+    const colleague = await t.user("admin", undefined, id);
+    await t.sql`UPDATE console_users SET last_login_at = NULL WHERE id = ${colleague.id}`;
+    const r = await again(id, { email: colleague.email.toUpperCase() });
+    expect([r.status, reasonOf(r)]).toEqual([409, "email_taken"]);
+    expect((await page(id)).ownerInvitation.email).toBe(body.owner.email);
+    expect(await linkWorks(tokenIn(t.mail.to(body.owner.email)[0]!.text))).toBe(true);
+    // The same address in other letters is the person's own.
+    expect((await again(id, { email: body.owner.email.toUpperCase() })).status).toBe(200);
+  });
+
   it("a correction of the address ends what was started for the old one, in the same transaction and in both logs", async () => {
     const body = wanted();
     const id = (await create(body)).body.tenant.id;
@@ -425,6 +459,67 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     expect(await recoveryRow(due)).toEqual({ sent: false, by: "system: address_changed" });
   });
 
+  it("knows an e-mail on its way from one that never left, and a server that sends none from both", async () => {
+    const seen = async (id: string) => (({ sentAt, sending, sendFailed }) => ({ sentAt: sentAt !== null, sending, sendFailed }))((await page(id)).ownerInvitation);
+    t.mail.holding = true;
+    const body = wanted();
+    const first = create(body);
+    const id = await mailDue(body.owner.email);
+    expect(await seen(id)).toEqual({ sentAt: false, sending: true, sendFailed: false });
+    expect(await signal(id)).toBe("pending");
+    // The sending was cut short: long after it was due, nothing says how it went.
+    await t.sql`UPDATE tenant_owner_invitations SET mail_due_at = now() - interval '3 minutes' WHERE tenant_id = ${id}`;
+    expect(await seen(id)).toEqual({ sentAt: false, sending: false, sendFailed: true });
+    expect(await signal(id)).toBe("not_sent");
+    t.mail.release();
+    expect((await first).body.invitation.sent).toBe(true);
+    expect(await seen(id)).toEqual({ sentAt: true, sending: false, sendFailed: false });
+
+    // With a new link nothing of the older e-mail is told any more: neither that it left nor that it failed.
+    for (const failed of [false, true]) {
+      if (failed) {
+        t.mail.fail = true;
+        expect((await again(id)).body.sent).toBe(false);
+        expect(await seen(id)).toEqual({ sentAt: false, sending: false, sendFailed: true });
+        t.mail.fail = false;
+      }
+      t.mail.holding = true;
+      const next = again(id);
+      await mailDue(body.owner.email);
+      expect(await seen(id)).toEqual({ sentAt: false, sending: true, sendFailed: false });
+      t.mail.release();
+      expect((await next).body.sent).toBe(true);
+    }
+
+    const quiet = createApp(createServices(t.s.cfg, { sql: t.sql, log: t.s.log, models: t.s.models, mailer: new TestMailer(false), passwords: t.passwords }));
+    expect((await platform(ops.token, "POST", `/tenants/${id}/owner-invitation`, {}, await code(ops), quiet)).body.url).toBeTruthy();
+    expect(await seen(id)).toEqual({ sentAt: false, sending: false, sendFailed: false });
+  });
+
+  it("does not write an older e-mail's outcome on the newer link", async () => {
+    t.mail.holding = true;
+    const body = wanted();
+    const first = create(body);
+    const id = await mailDue(body.owner.email);
+    t.mail.holding = false;
+    expect((await again(id)).body.sent).toBe(true);
+    // The first e-mail fails only now.
+    t.mail.fail = true;
+    t.mail.release();
+    expect((await first).body.invitation.sent).toBe(false);
+    expect(await page(id)).toMatchObject({ ownerInvitation: { sendFailed: false } });
+    expect((await page(id)).ownerInvitation.sentAt).not.toBeNull();
+    expect(await signal(id)).toBe("pending");
+  });
+
+  it("says that the customer is managed in an invitation sent again too", async () => {
+    const body = wanted({ management: "managed" });
+    const id = (await create(body)).body.tenant.id;
+    t.mail.sent = [];
+    await again(id);
+    expect(t.mail.to(body.owner.email)[0]!.text).toContain("gestita dal fornitore");
+  });
+
   it("keeps the names on one line, wherever they come from, and an e-mail's subject with them", async () => {
     const body = wanted({ name: "  Body\r\nof\tthe\u2028north  " });
     body.owner.name = "Robin\n Sample";
@@ -464,7 +559,6 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
   });
 
   it("lists apart those whose first owner has not come in, whatever their state, and changes no state", async () => {
-    const ids = async (query: string) => (await platform(ops.token, "GET", `/tenants?limit=200&${query}`)).body.items.map((c: { id: string }) => c.id) as string[];
     const waiting = (await create(wanted())).body.tenant.id;
     const stopped = (await create(wanted())).body.tenant.id;
     const expired = (await create(wanted())).body.tenant.id;
@@ -472,7 +566,7 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     await t.sql`UPDATE tenant_owner_invitations SET expires_at = now() - interval '1 hour' WHERE tenant_id = ${expired}`;
     await t.sql`UPDATE tenants SET status = 'suspended', suspended_at = now() WHERE id = ${stopped}`;
     const all = [waiting, stopped, expired, withKey];
-    const among = async (query: string) => (await ids(query)).filter((id) => all.includes(id)).sort();
+    const among = async (query: string) => (await listed(query)).filter((id) => all.includes(id)).sort();
     expect(await among("ownerInvitation=open")).toEqual([waiting, stopped, expired].sort());
     expect(await among("ownerInvitation=none")).toEqual([withKey]);
     expect(await among("status=active&ownerInvitation=open")).toEqual([waiting, expired].sort());
@@ -525,12 +619,41 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     expect([a.status, reasonOf(a)]).toEqual([409, "organization_in_use"]);
 
     const withPerson = (await create(wanted())).body.tenant.id;
-    await t.user("admin", undefined, withPerson);
+    const colleague = await t.user("admin", undefined, withPerson);
     // Only added, with no sign-in yet: that is no way in, and the owner may still be invited again.
+    await t.sql`UPDATE console_users SET last_login_at = NULL WHERE id = ${colleague.id}`;
     expect((await again(withPerson)).status).toBe(200);
-    await t.sql`UPDATE console_users u SET last_login_at = now() WHERE tenant_id = ${withPerson} AND NOT EXISTS (SELECT 1 FROM tenant_owner_invitations i WHERE i.user_id = u.id)`;
-    const b = await again(withPerson);
-    expect([b.status, reasonOf(b)]).toEqual([409, "organization_in_use"]);
+    expect(await signal(withPerson)).toBe("pending");
+    // A password, single sign-on or a sign-in: each is a way in.
+    for (const way of [{ password_hash: "x" }, { oidc_issuer: "https://idp.example", oidc_subject: "s-1" }, { last_login_at: new Date() }]) {
+      await t.sql`UPDATE console_users SET ${t.sql(way)} WHERE id = ${colleague.id}`;
+      const b = await again(withPerson);
+      expect([b.status, reasonOf(b)], Object.keys(way)[0]).toEqual([409, "organization_in_use"]);
+      const none = Object.fromEntries(Object.keys(way).map((k) => [k, null]));
+      await t.sql`UPDATE console_users SET ${t.sql(none)} WHERE id = ${colleague.id}`;
+      expect(await signal(withPerson)).toBe("pending");
+    }
+    await t.sql`UPDATE console_users SET last_login_at = now() WHERE id = ${colleague.id}`;
+
+    // The provider then waits for nobody: no invitation on the page, none in the list, no state to look at, expired or not.
+    await t.sql`UPDATE tenant_owner_invitations SET expires_at = now() - interval '1 hour' WHERE tenant_id = ${withPerson}`;
+    for (const id of [withKey, withPerson]) {
+      expect(await page(id)).not.toHaveProperty("ownerInvitation");
+      expect(await signal(id)).toBeNull();
+      expect(await listed("ownerInvitation=open")).not.toContain(id);
+      expect(await listed("ownerInvitation=none")).toContain(id);
+    }
+  });
+
+  it("takes an owner who comes in through single sign-on for one who came in, and a disabled one for nobody to wait for", async () => {
+    for (const change of [{ oidc_issuer: "https://idp.example", oidc_subject: "s-2" }, { disabled: true }]) {
+      const id = (await create(wanted())).body.tenant.id;
+      await t.sql`UPDATE console_users SET ${t.sql(change)} WHERE tenant_id = ${id}`;
+      expect(await page(id)).not.toHaveProperty("ownerInvitation");
+      expect(await signal(id)).toBeNull();
+      const r = await again(id);
+      expect([r.status, reasonOf(r)]).toEqual([409, "no_invitation"]);
+    }
   });
 
   it("invites nobody again for a suspended customer, where passwords are off, or for a customer made with a key", async () => {
@@ -594,6 +717,12 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     expect(await body.word()).toBe("offices");
     await t.call(body.token, "PUT", "/team-settings", { label: "groups" });
     expect(await body.word()).toBe("groups");
+
+    // A word chosen before the first group stays with it.
+    const chosen = await made("public");
+    await t.call(chosen.token, "PUT", "/team-settings", { label: "groups" });
+    expect((await t.call(chosen.token, "POST", "/teams", { name: "Registry" })).status).toBe(201);
+    expect(await chosen.word()).toBe("groups");
 
     // Choosing only who picks the group keeps the word of the moment, not another one.
     const other = await made("public");

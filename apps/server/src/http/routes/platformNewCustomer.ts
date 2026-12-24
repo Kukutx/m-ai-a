@@ -94,7 +94,7 @@ export function platformNewCustomerRoutes(app: Hono<AppEnv>, s: Services): void 
           const [dup] = await tx`SELECT id FROM tenants WHERE external_id = ${body.externalId}`;
           if (dup) throw conflictBecause(`a tenant with externalId ${body.externalId} already exists (${dup.id})`, "external_id_taken");
         }
-        const invited = customer && (await createWithOwner(tx, customer, ISSUED_BY, request));
+        const invited = customer && (await createWithOwner(tx, customer, ISSUED_BY, s.mailer.configured, request));
         const tenant = invited ? invited.tenant : await insertTenant(tx, body);
         const key = invited ? null : await firstAdminKey(tx, tenant.id, body.adminKeyName);
         await recordPlatformLog(tx, c, {
@@ -146,7 +146,7 @@ export function platformNewCustomerRoutes(app: Hono<AppEnv>, s: Services): void 
       auth: "platform", permission: "platform:tenants.write", body: OwnerInvitationInput, response: { status: 200, schema: OwnerInvitationSent },
     },
     async (c, { body }) => {
-      const r = await inviteAgain(sql, param(c, "id"), body, ISSUED_BY, {
+      const r = await inviteAgain(sql, param(c, "id"), body, ISSUED_BY, s.mailer.configured, {
         by: acting(c).name,
         confirm: async (tx) => void (await c.get("confirm")?.("platform.key", tx)),
         onInvited: async (tx, done) => {

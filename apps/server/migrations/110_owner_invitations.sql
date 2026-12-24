@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS tenant_owner_invitations (
   language        text NOT NULL CHECK (language IN ('en', 'it', 'zh')),
   -- As its latest link's.
   expires_at      timestamptz NOT NULL,
-  -- The latest link's e-mail: when it left, or when it failed. Both null: the server sends no e-mail, the link was handed over.
+  -- The latest link's e-mail: due since (saved with the link, so a sending cut short is seen), when it left, or when it
+  -- failed. All null: the server sends no e-mail, the link was handed over.
+  mail_due_at     timestamptz,
   mail_sent_at    timestamptz,
   mail_failed_at  timestamptz,
   -- Who asked and their key for this creation, and a hash of what they asked for.

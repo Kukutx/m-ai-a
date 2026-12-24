@@ -328,7 +328,7 @@ for (const device of [LAPTOP, ...(SHOTS ? [PHONE] : [])])
     expect(handed).toMatch(/#\/set-password\?token=/);
     await shot(page, "link-da-consegnare");
     await dialog(page).getByRole("button", { name: "Vai al cliente" }).click();
-    await expect(page.getByText("L'invito al primo proprietario non è partito")).toBeVisible();
+    await expect(page.getByText("L'invito al primo proprietario non risulta inviato")).toBeVisible();
     await shot(page, "cliente-non-partito");
     await page.goto("/console/platform");
     await expect(page.getByRole("link", { name: "Invito al primo proprietario non partito" }).first()).toBeVisible();
@@ -367,6 +367,16 @@ for (const device of [LAPTOP, ...(SHOTS ? [PHONE] : [])])
     await shot(page, "elenco-scaduto");
     await page.getByRole("link", { name }).first().click();
 
+    // Stopped meanwhile: no day to count on and nothing to send, until it works again.
+    const stop = (status) => db((sql) => sql`UPDATE tenants SET status = ${status}, suspended_at = ${status === "active" ? null : new Date()} WHERE name = ${name}`);
+    await stop("suspended");
+    await page.reload();
+    await expect(page.getByText(/non funziona finché il cliente è sospeso/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Invia di nuovo" })).toHaveCount(0);
+    await shot(page, "cliente-sospeso");
+    await stop("active");
+    await page.reload();
+
     // Sent again, and taken up.
     await page.getByRole("button", { name: "Invia di nuovo" }).click();
     await field(page, "Codice dell'app di autenticazione").fill(await op.code());
@@ -375,6 +385,10 @@ for (const device of [LAPTOP, ...(SHOTS ? [PHONE] : [])])
     await expect(page.getByText(`Invito inviato a Livio Sala (${email})`)).toBeVisible();
     await own.goto("about:blank");
     await activate(own, await mailedLink(email, 1), async () => {}, name);
+    // The provider's page, still open, says so once its window comes back to the front.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    await expect(page.getByText("Attivo", { exact: true })).toBeVisible();
+    await expect(page.getByText(`Invito inviato a Livio Sala (${email})`)).toHaveCount(0);
     await own.getByRole("button", { name: "Continua" }).click();
     await expect(own.getByRole("button", { name: "Configurazione rapida" })).toBeVisible({ timeout: 30_000 });
     // Not a public body: groups, not offices.

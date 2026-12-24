@@ -53,6 +53,9 @@ export function CustomerPage() {
   const customer = useQuery({
     queryKey: key("platform", "customer", tenantId),
     queryFn: ({ signal }) => api<Customer>(`/v1/platform/tenants/${encodeURIComponent(tenantId)}`, { signal }),
+    // What others do meanwhile (its first owner comes in, a colleague sends the invitation again) shows on coming back.
+    refetchOnWindowFocus: true,
+    refetchInterval: (q) => (q.state.data?.ownerInvitation?.sending ? 5_000 : false),
   });
   // Tabs the operator's role reads: the platform log and support access need their own permission.
   const tabs = CUSTOMER_TABS.filter((x) => (x === "audit" ? can("platform:log.read") : x === "access" ? can("platform:support") : true));
@@ -72,8 +75,9 @@ export function CustomerPage() {
         <Skeleton className="h-48 w-full" />
       </div>
     );
-  if (customer.isError) {
-    const gone = customer.error instanceof ApiError && customer.error.status === 404;
+  const gone = customer.error instanceof ApiError && customer.error.status === 404;
+  // Read again without an answer: what is on the page stays.
+  if (gone || !customer.data) {
     return (
       <>
         <PlatformHeading title={gone ? t("Customer not found") : t("Customer")} above={back} />

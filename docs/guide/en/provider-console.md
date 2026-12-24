@@ -61,12 +61,13 @@ asks for little; logo, sites, limits and labels are set later.
 
 The customer's page opens. A notice at the top says whom the invitation went to, until when it works (72 hours) and that
 it has not been accepted yet. Until somebody accepts it you can **Send again** or **Correct the address**: either way the
-link sent before stops working at once. An expired invitation, or an e-mail that was not sent, is also under **Needs a
-look**. If the server sends no e-mail, or the e-mail does not leave, the window shows you the link once: hand it over in
-a way only that person reads.
+link sent before stops working at once. Correcting the address also ends a recovery of access you had started for the
+old one. While the customer is suspended the link does not work, and the notice says only that. An expired invitation, or
+an e-mail that was not sent, is also under **Needs a look**. If the server sends no e-mail, or the e-mail does not leave,
+the window shows you the link once: hand it over in a way only that person reads.
 
-Once the owner sets a password the notice goes, and their address with it: from then on people and their addresses are
-the customer's. What the invited person sees: [Getting started](getting-started.md#the-first-time).
+Once the owner sets a password, or somebody else can enter, the notice goes, and their address with it: from then on
+people and their addresses are the customer's. What the invited person sees: [Getting started](getting-started.md#the-first-time).
 
 ## A customer's page
 

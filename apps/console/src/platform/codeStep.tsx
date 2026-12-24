@@ -72,7 +72,7 @@ export function useCodeCall<T>({
   /** The call, with the headers that carry the code. */
   send: (headers: Readonly<Record<string, string>>) => Promise<T>;
   onSuccess: (answer: T) => void;
-  onError?: () => void;
+  onError?: (error: unknown) => void;
 }) {
   const [code, setCode] = React.useState("");
   const [refused, setRefused] = React.useState<CodeFieldState["refused"]>(null);
@@ -90,7 +90,7 @@ export function useCodeCall<T>({
       const why = codeRefusal(err);
       if (why === "used") codeUsed(code);
       if (why) setRefused({ why });
-      onError?.();
+      onError?.(err);
     },
     onSettled: () => {
       sending.current = false;

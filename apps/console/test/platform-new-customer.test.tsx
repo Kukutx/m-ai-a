@@ -3,7 +3,7 @@
 // at its field, the link shown only when the e-mail did not leave, and the invitation's state on the customer's page.
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OwnerInvitation, PlatformPermission, TenantHealth } from "@m-ai-a/protocol";
@@ -38,7 +38,7 @@ const customer = (over: Partial<Customer> = {}): Customer => ({
   usage: { conversations: 0, inputTokens: 0, outputTokens: 0 }, suspensionReason: null, deletion: null, dailyTokenCeiling: null, management: "status_only", ...over,
 });
 const invitation = (over: Partial<OwnerInvitation> = {}): OwnerInvitation => ({
-  status: "pending", expiresAt: UNTIL, sentAt: "2026-12-01T09:00:00.000Z", sendFailed: false, language: "it", email: "robin@body.example", name: "Robin Sample", ...over,
+  status: "pending", expiresAt: UNTIL, sentAt: "2026-12-01T09:00:00.000Z", sending: false, sendFailed: false, language: "it", email: "robin@body.example", name: "Robin Sample", ...over,
 });
 
 function show(node: React.ReactNode, at = "/console/platform") {
@@ -154,6 +154,18 @@ describe("creating a customer", () => {
     expect(screen.queryByText(/belongs to one of your operators/)).toBeNull();
   });
 
+  it("says at its field that the identifier is in use", async () => {
+    api.mockImplementation(async (path: string) => {
+      if (path.includes("?")) return { items: [] };
+      throw refusal("external_id_taken");
+    });
+    await filled();
+    type("Your identifier (optional)", "CRM-0042");
+    fireEvent.click(button("Create and invite"));
+    await screen.findByText("Another customer has this identifier.");
+    expect(document.activeElement).toBe(screen.getByLabelText("Your identifier (optional)"));
+  });
+
   it("says in words that the same request already made another customer", async () => {
     api.mockImplementation(async (path: string) => {
       if (path.includes("?")) return { items: [] };
@@ -169,6 +181,14 @@ describe("creating a customer", () => {
     await filled();
     await screen.findByText(/already have a customer with this name/);
     expect(button("Create and invite").disabled).toBe(false);
+  });
+
+  it("does not take a name that only holds this one for the same", async () => {
+    api.mockImplementation(async (path: string) => (path.includes("?") ? { items: [customer({ name: "New Body north" })] } : answer()));
+    await filled();
+    await waitFor(() => expect(api.mock.calls.some(([path]) => String(path).includes("q=New+Body"))).toBe(true));
+    await act(async () => {});
+    expect(screen.queryByText(/already have a customer with this name/)).toBeNull();
   });
 
   it("shows the link once when the e-mail did not leave, before the customer's page", async () => {
@@ -224,6 +244,52 @@ describe("the invitation on the customer's page", () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]![0]).toBe("/v1/platform/tenants/ten_1/owner-invitation");
     expect(posts()[0]![1].body).toEqual({ email: "kim@body.example", name: "Robin Sample", language: "it" });
+  });
+
+  it("shows the new link where the server sends no e-mail", async () => {
+    const url = "https://console.example.org/admin/#/set-password?token=def";
+    api.mockResolvedValue({ email: "robin@body.example", expiresAt: UNTIL, sent: false, url });
+    show(<OwnerInvitationNotice customer={customer({ ownerInvitation: invitation({ sentAt: null }) })} />);
+    await screen.findByText(/^This server sends no e-mail/);
+    fireEvent.click(button("New link"));
+    type("Code from your authenticator app", "123456");
+    fireEvent.click(button("Send"));
+    expect(((await screen.findByLabelText("Link to set the password")) as HTMLInputElement).value).toBe(url);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("says that the e-mail is on its way while it is, not that the server sends none", async () => {
+    show(<OwnerInvitationNotice customer={customer({ ownerInvitation: invitation({ sentAt: null, sending: true }) })} />);
+    await screen.findByText(/^The invitation for Robin Sample .* is being sent/);
+    expect(screen.queryByText(/sends no e-mail/)).toBeNull();
+    expect(button("Send again")).toBeTruthy();
+  });
+
+  it.each([
+    ["suspended", {}],
+    ["to be deleted", { deletion: { scheduledFor: UNTIL, requestedAt: UNTIL, requestedBy: "Operator", reason: "" } }],
+  ])("tells no day and offers nothing for a customer %s: its link does not work now", async (_, over) => {
+    show(<OwnerInvitationNotice customer={customer({ status: "suspended", suspendedAt: UNTIL, ...over, ownerInvitation: invitation() })} />);
+    await screen.findByText(/^The invitation for Robin Sample .* does not work while the customer is suspended/);
+    expect(document.body.textContent).not.toMatch(/2026/);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it.each([
+    ["no_invitation", /accepted in the meantime: there is nothing left to send/],
+    ["organization_in_use", /Somebody else can already enter this customer's console/],
+  ])("ends with the invitation: what was typed is asked about no more (%s)", async (reason, words) => {
+    api.mockRejectedValue(refusal(reason));
+    show(<OwnerInvitationNotice customer={customer({ ownerInvitation: invitation() })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Correct the address" }));
+    type("First owner's e-mail", "kim@body.example");
+    type("Code from your authenticator app", "123456");
+    fireEvent.click(button("Send"));
+    await screen.findByText(words);
+    expect(screen.queryByLabelText("First owner's e-mail")).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
   });
 });
 
@@ -286,6 +352,41 @@ describe("a customer whose first owner has not come in", () => {
     expect(new URLSearchParams([...asked].filter(([k]) => k === "status" || k === "ownerInvitation")).toString()).toBe(query);
   });
 
+  /** The person leaves the window and comes back to it. */
+  const comeBack = async () => {
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+  };
+  afterEach(() => focusManager.setFocused(undefined));
+
+  it("is read again when the person comes back to the page; a window opened there stays, and closes without asking", async () => {
+    answers(open("pending"));
+    show(<CustomerPage />, "/console/platform/customers/ten_1/overview");
+    fireEvent.click(await screen.findByRole("button", { name: "Correct the address" }));
+    type("First owner's e-mail", "kim@body.example");
+    // The owner came in meanwhile.
+    answers({ ...open(null), ownerInvitation: undefined });
+    await comeBack();
+    await waitFor(() => expect(screen.queryByText("Waiting for the first owner")).toBeNull());
+    expect((screen.getByLabelText("First owner's e-mail") as HTMLInputElement).value).toBe("kim@body.example");
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
+  });
+
+  it("stays on the page when it cannot be read again, and says that a customer is gone", async () => {
+    answers(open("pending"));
+    show(<CustomerPage />, "/console/platform/customers/ten_1/overview");
+    await screen.findByText("Waiting for the first owner");
+    api.mockRejectedValue(new ApiError(0, "unreachable", undefined, undefined, "no answer"));
+    await comeBack();
+    expect(screen.getByText("Waiting for the first owner")).toBeTruthy();
+    expect(screen.queryByText("The customer could not be loaded")).toBeNull();
+    api.mockRejectedValue(new ApiError(404, "not_found", undefined, undefined, "no such customer"));
+    await comeBack();
+    await screen.findByText("Customer not found");
+  });
+
   it("says it once on its own page, in the notice with what to do", async () => {
     answers(open("expired"));
     show(<CustomerPage />, "/console/platform/customers/ten_1/overview");
@@ -297,7 +398,7 @@ describe("a customer whose first owner has not come in", () => {
 
   it("does not send a new link in place of one that was handed over without saying so", async () => {
     show(<OwnerInvitationNotice customer={customer({ ownerInvitation: invitation({ sentAt: null, sendFailed: true }) })} />);
-    await screen.findByText(/If the link shown then was handed over, it works until .*; otherwise send it again/);
+    await screen.findByText(/If its link was shown and handed over, it works until .*; otherwise send it again/);
   });
 });
 

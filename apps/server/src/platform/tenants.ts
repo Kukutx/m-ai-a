@@ -59,8 +59,13 @@ export const toPlatformTenant = (r: TenantRow): PlatformTenant => ({ ...toTenant
 
 /** A person (alias `u`) who has, or had, a way into the console: an invitation nobody took up is one who has none. */
 export const cameIn = (sql: Tx, u: string) => sql`(${sql(u)}.password_hash IS NOT NULL OR ${sql(u)}.oidc_subject IS NOT NULL OR ${sql(u)}.last_login_at IS NOT NULL)`;
-/** The first owner invited (alias `u`, joined to tenant_owner_invitations) has not come in and is not disabled. */
-export const invitationOpen = (sql: Tx, u: string) => sql`(NOT ${sql(u)}.disabled AND NOT ${cameIn(sql, u)})`;
+/**
+ * The first owner invited (alias `u`, joined to tenant_owner_invitations) is not disabled, and neither they nor anybody
+ * else can enter yet: no person of the organization came in, and it has no admin key. From then on its owners invite.
+ */
+export const invitationOpen = (sql: Tx, u: string) => sql`(NOT ${sql(u)}.disabled
+  AND NOT EXISTS (SELECT 1 FROM console_users p WHERE p.tenant_id = ${sql(u)}.tenant_id AND ${cameIn(sql, "p")})
+  AND NOT EXISTS (SELECT 1 FROM admin_keys k WHERE k.tenant_id = ${sql(u)}.tenant_id))`;
 
 /** Tenant columns plus 30-day usage: conversations still stored; tokens of the last 30 UTC days from the usage ledger (deleted conversations included). */
 const WITH_USAGE = (sql: Sql) => sql`
