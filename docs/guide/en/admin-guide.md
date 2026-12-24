@@ -175,12 +175,16 @@ Next to the form, the **Try it** panel answers with the settings in the form, sa
 
 ### Who can use the assistant
 
+The chat can be open to everyone, or only to people signed in to the site.
+
 - **All visitors** (default): anyone on the allowed sites can chat.
 - **Only people signed in to the site**: the assistant answers only visitors your site has identified. The others see a short message ("To use the assistant, sign in to the site.") and, if you fill in **Sign-in page address**, a **Sign in** button to your login page; they cannot type questions. You can replace the message with **Message for visitors who are not signed in**. Chats that anonymous visitors had already started stop within seconds: their next question shows the same message.
 
 Choose the second option for assistants that deal with personal data or reserved services, or to limit traffic and costs. It works only after your web team has connected the site's sign-in to the chat (see [website integration](website-integration.md#signed-in-users)). Information published for everyone should normally stay open to all visitors.
 
 ### Look and start screen
+
+Here you choose how the chat looks. In the widget the settings are in several sections: **Appearance** for style, colors and font; **Button and hint** for the button's icon, shape and position; **Images**; **Texts for visitors** for headings, notices, links and languages.
 
 - **Style**: **Default**, **Institutional** (public administration look; it takes the color from the site), **Minimal**, **Rounded**, **Mascot** (a character on the button, its mark in the header and beside the answers, the character above the greeting: the pictures you give under the button and the start screen, else the ones the installation provides; choosing it switches the start to the welcome page). The settings below apply on top of it; **Corner radius** works with **Default** only.
 - **Accent color**, **Theme** (light, dark, or as the visitor's system), **Answer rating** (icons or the text "Was this answer helpful? Yes / No"), **Under the visitor's messages** (the time only, or their name and time; answers and replies always show who wrote them and when, under the text), **Start screen headings**. A yellow note under the color appears when it is hard to read: white text on it below 4.5:1 (the widget then writes dark text on its buttons by itself), or, with the dark theme, too little contrast with the dark background (below 3:1). The text on buttons is always chosen so it stays readable.
@@ -199,6 +203,8 @@ Choose the second option for assistants that deal with personal data or reserved
 - **Daily token budget**: the most tokens this widget may use per day, counted for this widget only. Empty uses the budget in **Settings**. When it runs out, the widget answers only with quotes and links from your knowledge until the count starts again (every day at 00:00 UTC; «?» under the field says the hour on your clock). Answers in conversations deleted afterwards still count.
 
 ### Features
+
+What visitors can do in the chat. In the widget these settings are in **Messages** and in **Privacy and features**.
 
 - **Feedback buttons**, **Show sources**, **Conversation history**.
 - **Where the conversation is kept**: **In the browser (also after closing)**, or **Only in the open tab**, which forgets the conversation when the tab closes. Use the second on shared computers (libraries, public counters, kiosks).

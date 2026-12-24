@@ -177,18 +177,22 @@ interface Scored {
   /** Each passage's own score, and how much of the question it holds, as for the heading. */
   passages: number[];
   holds: number[];
+  /** What each word of the question counts. */
+  worth: ReadonlyMap<string, number>;
 }
 
 /** The parts by the question's words in them: those rare in the guide count more, those of the heading twice. */
 function scored(index: Index, terms: string[]): Scored[] {
   const n = index.entries.length;
-  const out = index.entries.map((entry): Scored => ({ entry, score: 0, headed: 0, passages: entry.passages.map(() => 0), holds: entry.passages.map(() => 0) }));
+  const worth = new Map<string, number>();
+  const out = index.entries.map((entry): Scored => ({ entry, score: 0, headed: 0, passages: entry.passages.map(() => 0), holds: entry.passages.map(() => 0), worth }));
   let total = 0;
   for (const root of terms) {
     const inPart = index.entries.map((e) => [...e.words].filter((w) => isForm(root, w)));
     const parts = inPart.filter((x) => x.length).length;
     const value = Math.log(1 + (n - parts + 0.5) / (parts + 0.5));
     total += value;
+    worth.set(root, value);
     if (!parts) continue;
     out.forEach((s, i) => {
       const words = inPart[i]!;
@@ -259,6 +263,23 @@ const SAYS_ALL = 0.95;
 /** It holds at least this much of the question (one word of several is no sign: «how do I change the font?»), and a row of a table this much: one cause among several. */
 const PASSAGE_SAYS = 0.25;
 const ROW_SAYS = 0.55;
+
+/** One name in bold holds this much of the question, by weight, and two of its words at least. */
+const NAME_SAYS = 0.6;
+
+/** The one passage of a part with a name in bold that says what is asked: «the icon of the button». */
+function rowAsked({ entry, worth }: Scored): number | undefined {
+  const total = [...worth.values()].reduce((x, y) => x + y, 0);
+  const names = entry.passages.map((p) =>
+    Math.max(0, ...[...p.text.matchAll(/\*\*([^*\n]+)\*\*/g)].map(([, name]) => {
+      const words = searchTokens(name!).map(stripAccents);
+      const said = [...worth].filter(([root]) => words.some((w) => isForm(root, w)));
+      return said.length > 1 ? said.reduce((x, [, value]) => x + value, 0) / total : 0;
+    })),
+  );
+  const most = Math.max(...names);
+  return most >= NAME_SAYS && names.filter((x) => x === most).length === 1 ? names.indexOf(most) : undefined;
+}
 
 /**
  * What to show of a part before the rest: all of a «How to»; of another, the passage about the thing on the screen
@@ -426,7 +447,8 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     const headed = s.headed >= HEADING_SAYS;
     const { sizes } = s.entry;
     const all = headed && s.headed < SAYS_ALL && name === null ? sizes.map((_, i) => i).filter((i) => s.holds[i]! >= SAYS_ALL).sort((x, y) => sizes[x]! - sizes[y]!)[0] : undefined;
-    const said = s.score && (!headed || all !== undefined) ? s.passages.map((score, i) => ({ score: !headed || i === all ? score : 0, holds: s.holds[i]! })) : null;
+    const row = rowAsked(s) ?? all;
+    const said = s.score && (!headed || row !== undefined) ? s.passages.map((score, i) => ({ score: row === undefined || i === row ? score : 0, holds: s.holds[i]! })) : null;
     list.push({ section, p, excerpt: excerptOf(section, fits, EXCERPT_CHARS[list.length ? 1 : 0]), lead: leadOf(section, said, name, !whatIs) });
   };
   /** The thing on the screen the question names, once known. */
@@ -519,7 +541,7 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
 
   if (!staff && other[0] && other[0].p >= (mine[0]?.p ?? 0) && other.reduce((x, y) => x + y.p, 0) >= KNOWN) return found("clear", other[0].section);
   // It points at the screen and says too little of what: what the page is for, before what it may mean.
-  if (here && !goesOn && !(mine[0] && mine[0].p >= KNOWN)) add(ofPage[0]?.section);
+  if (here && !goesOn && !(mine[0] && (mine[0].whole || mine[0].p >= KNOWN))) add(ofPage[0]?.section);
   // Beside what the guide's own words say: which ones may be meant.
   const byGuide = [...mine].sort((x, y) => y.read - x.read);
   if (mine[0] && mine[0].p >= LEAST) {

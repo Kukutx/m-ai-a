@@ -150,6 +150,8 @@ assegnare la richiesta a un'altra persona
 togliere un operatore dalla richiesta
 la richiesta è assegnata a un collega che non c'è
 cambiare l'operatore di una richiesta
+come lascio un appunto al collega
+scrivere una nota per chi prende la richiesta
 
 [finish]
 come chiudo una richiesta
@@ -706,6 +708,8 @@ a che ora chiudiamo oggi
 a che ora apriamo domani
 che orari abbiamo
 i nostri orari di oggi
+chi risponde di notte
+di notte e nei giorni festivi chi risponde
 
 [waiting]
 mandare una mail all'ufficio se nessuno risponde
@@ -1796,6 +1800,8 @@ cosa succede se il modello non risponde
 modello di riserva
 se chatgpt non funziona
 il modello principale è fermo
+cosa succede se l'IA non funziona
+se il modello si blocca chi risponde
 
 [test]
 come provo l'assistente
@@ -2418,6 +2424,9 @@ rimpicciolire la chat
 spostare il pulsante della chat
 finestra della chat più grande
 cambiare la posizione della chat
+le scritte qui sono troppo piccole
+come ingrandisco i caratteri
+si legge male, è tutto piccolo
 
 [covered]
 copre il pulsante dei cookie
@@ -4695,6 +4704,8 @@ bloccare una persona maleducata
 un cittadino mi insulta
 una persona scrive parolacce
 come mi comporto con chi è aggressivo
+la persona scrive in un'altra lingua
+il cittadino non parla italiano, in che lingua gli rispondo
 
 [donts]
 errori da evitare
@@ -5101,6 +5112,7 @@ espandere il menu
 che pagine ci sono nella console
 dove sono finite le pagine
 i nomi delle pagine non si leggono più
+le scritte qui sono troppo piccole
 
 [first-steps]
 da dove inizio
@@ -5728,7 +5740,6 @@ come cambio la forma del pulsante
 il pulsante della chat può essere quadrato
 come cambio lo stile del pulsante
 come tolgo il messaggio di invito accanto al pulsante
-icona del pulsante tondo
 mettere una mascotte sul bottone della chat
 fotina accanto alle risposte del bot
 scritta «hai domande?» vicino al bottone
@@ -5758,9 +5769,6 @@ riga che avvisa quando sta rispondendo una persona
 sotto una risposta in inglese dire che il testo ufficiale è in italiano
 l'ufficio comunicazione vuole un invito diverso accanto al pulsante
 scegliere in quali lingue risponde
-cambiare icona della chat
-cambiare l'immagine sul pulsante
-mettere lo stemma sul pulsante della chat
 avatar dell'assistente
 mettere un'immagine all'assistente
 foto di chi risponde nella chat
@@ -5774,6 +5782,10 @@ aggiungere pulsanti alla schermata iniziale
 logo nell'intestazione della chat
 foto
 foto dell'assistente
+togliere la scritta IA
+togliere la scritta in fondo alla chat
+mettere un avviso in alto nella chat
+dove metto la foto dell'assistente
 
 [assistant]
 quale modello di partenza va bene per una scuola
@@ -5910,6 +5922,9 @@ come leggo le percentuali in cima ad analisi
 chi non lascia un voto come viene contato
 quanto l'assistente se la cava senza di noi, quale numero lo dice
 differenza tra domande e conversazioni in analisi
+da dove vengono questi numeri
+le persone sono contente
+la gente è soddisfatta delle risposte
 
 [connection]
 la chiave api non si legge più dopo averla salvata
@@ -6193,6 +6208,8 @@ come vedo una richiesta
 come vedo le richieste
 vedere le richieste
 elenco delle richieste
+come vedo solo le mie
+vedere solo le richieste che seguo io
 
 [before-work]
 ricevere notifiche a console chiusa
@@ -7496,6 +7513,8 @@ inserire lo stemma nel widget
 il sindaco vuole lo stemma nella chat
 abbiamo rifatto il logo, come lo cambio nella chat
 l'assistente sul sito deve avere il nostro stemma
+si può cambiare l'icona del pulsante
+mettere un'immagine sul pulsante
 
 [none]
 come torno alla console vecchia

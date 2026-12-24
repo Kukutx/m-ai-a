@@ -389,7 +389,7 @@ The logo can show on the chat's button and at the top of its window.
 3. In **Icon**, choose **Organization logo**.
 4. Look at the **Preview** and press **Save**.
 
-To take it away, choose for example **Chat bubble** in **Icon**.
+To take it away, or for another icon, choose for example **Chat bubble** in **Icon**; for a picture of your own, **Image at an address**.
 
 ### Change the size and position of the chat
 

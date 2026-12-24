@@ -90,6 +90,8 @@ forward the request
 transfer the request to another office
 give the request to a colleague
 send the request to another department
+how do I leave a note for my colleague
+write a note for whoever takes the request
 
 [finish]
 how do I close a request
@@ -415,6 +417,8 @@ enter the days the office is closed
 what time do we close today
 the 6th of january is a holiday
 monday is a holiday
+who answers at night
+who answers at night and on holidays
 
 [waiting]
 a customer waited and we only found out the next day
@@ -1453,6 +1457,9 @@ make the chat bigger
 move the chat button
 make the chat smaller
 chat on the left
+the text here is too small
+how do I make the letters bigger
+it is hard to read, everything is small
 
 [embed]
 how do I put the chat on the website
@@ -2519,6 +2526,8 @@ safety net for the AI
 what if the model does not answer
 backup model
 the main model is down
+what happens if the AI does not work
+who answers when the model is down
 
 [why]
 why did it answer like that
@@ -2921,6 +2930,8 @@ tips for good replies
 someone is insulting me
 block a rude person
 a person writes swear words
+the person writes in another language
+the visitor does not speak English, which language do I answer in
 
 [donts]
 what must an operator never do
@@ -3199,6 +3210,7 @@ side menu
 collapse the menu
 expand the menu
 which pages does the console have
+the text here is too small
 
 [first-steps]
 where do I begin
@@ -3639,7 +3651,6 @@ line under the writing box while one of us is answering
 subtitle at the top of the chat with our institution's full name
 the suggested questions should take turns next to the button
 the header should show our logo, the button the mascot
-change the chat icon
 picture on the button
 put our crest on the chat button
 avatar for the assistant
@@ -3652,6 +3663,10 @@ add buttons to the start screen
 logo in the chat header
 picture
 the assistant's picture
+remove the AI label
+remove the line at the bottom of the chat
+put a notice at the top of the chat
+where do I put the assistant's photo
 
 [assistant]
 grey placeholder text
@@ -3762,6 +3777,8 @@ percentages at the top of insights
 what counts as a handoff on insights
 does resolved mean the person was happy
 positive / negative ratings, what is it counting
+where do these numbers come from
+are people happy with the answers
 
 [connection]
 where do I get the api key from
@@ -3973,6 +3990,8 @@ how do I see a request
 how do I see the requests
 see the requests
 list of the requests
+how do I see only mine
+see only the requests I am handling
 
 [before-work]
 number in the tab title
@@ -4912,6 +4931,8 @@ our brand mark on the round button
 the mayor wants the coat of arms in the chat
 the school's logo in the chat header
 we have a new logo, change it in the chat too
+can the button's icon be changed
+put a picture on the button
 
 [none]
 how do I go back to the old console

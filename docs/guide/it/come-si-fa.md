@@ -389,7 +389,7 @@ Il logo può comparire sul pulsante della chat e in cima alla sua finestra.
 3. In **Icona** scegli **Logo dell'organizzazione**.
 4. Guarda l'**Anteprima** e premi **Salva**.
 
-Per toglierlo, in **Icona** scegli per esempio **Fumetto**.
+Per toglierlo, o per un'altra icona, in **Icona** scegli per esempio **Fumetto**; per un'immagine vostra, **Immagine da indirizzo web**.
 
 ### Cambiare la dimensione e la posizione della chat
 

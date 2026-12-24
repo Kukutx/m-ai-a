@@ -123,6 +123,8 @@ describe("questions as people ask them, without a model", () => {
       const { others, hits } = ask([q, "knowledge", "editor", ""]);
       expect([others, hits[0]?.section.id], q).toEqual([null, "it/guida-amministratori#base-di-conoscenza"]);
     }
+    const happy = ask(["i visitatori sono contenti?", "overview", "admin", ""]);
+    expect(happy.hits.slice(0, happy.offered).map((h) => h.section.id)).not.toContain("it/integrazione-sito#content-security-policy");
     const gives = (question: string, page: string) => ask([question, page, "admin", ""]).hits[0]?.section.id;
     // «sospendo» is not «sospeso», nor «invito» «invia».
     for (const q of ["Come sospendo la chat?", "sospendere la chat", "la chat va sospesa per un mese"]) expect(gives(q, "widgets"), q).toBe(partOfTask("pause", "it"));
@@ -163,6 +165,8 @@ describe("questions as people ask them, without a model", () => {
     // «where» or nothing for «how» is the same question.
     for (const [q, lang, keys] of [["dove cambio i colori?", "it", ["colors", "logo"]], ["cambio il logo", "it", ["logo", "chat-logo"]], ["where do I change the colors", "en", ["colors", "logo"]]] as const)
       expect(offered(q, lang, "overview"), q).toBe(`near ${keys.map((key) => partOfTask(key, lang)).sort().join(" ")}`);
+    // «Here» in people's own words is known: the page open is not put before what they mean.
+    expect(offered("le scritte qui sono troppo piccole", "it", "overview")).toBe(`near ${[partOfTask("size", "it"), PARTS.it.get("menu")!].sort().join(" ")}`);
     // What asks for either says nothing of a longer question: there the page open does.
     for (const [page, key] of [["settings", "logo"], ["widgets", "colors"]] as const) expect(ask(["come cambio i colori per favore?", page, "owner", ""]).hits[0]!.section.id, page).toBe(partOfTask(key, "it"));
   });
@@ -293,6 +297,13 @@ describe("questions as people ask them, without a model", () => {
       ["come elimino un ufficio?", "it", "Per modificare un ufficio premi **Modifica**"],
       ["how do I delete an API key?", "en", "To delete an API key, press **Revoke**"],
       ["how do I edit a test set?", "en", "To edit or delete a test set, press **Open**"],
+    ] as const) expect(first(question, lang).startsWith(says), question).toBe(true);
+    // The row whose name in bold holds most of the question; a name of one word of it is no sign.
+    for (const [question, lang, says] of [
+      ["come aggiungo dei link nella schermata iniziale?", "it", "**Link nella schermata iniziale**"],
+      ["usa un codice di recupero", "it", "**Ha perso il telefono o la passkey**"],
+      ["how do I add a language to the chat?", "en", "Press **+ Add a language**"],
+      ["how do I see a source?", "en", "It holds the sources"],
     ] as const) expect(first(question, lang).startsWith(says), question).toBe(true);
     // Asked for what the heading names, its first lines.
     expect(first("orari degli operatori", "it").startsWith("Per modificare")).toBe(false);
