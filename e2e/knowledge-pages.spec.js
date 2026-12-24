@@ -851,7 +851,11 @@ test("from an answer's details one reads the text of a document it used, and lea
     // The other documents of its source are one press away, read then.
     await text.getByRole("button", { name: "All documents" }).click();
     await expect(text.getByText("5 documents · 1 not used", { exact: true })).toBeVisible();
-    await expect(text.getByRole("row", { name: /Archive 2020/ }).getByText("not used", { exact: true })).toBeVisible();
+    // On the one just read, not on a search nobody asked for.
+    const row = text.getByRole("row", { name: /Archive 2020/ });
+    await expect(row.getByText("not used", { exact: true })).toBeVisible();
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Escape");
     await expect(text).toHaveCount(0);
     // Changed at its source since: the text is the one of now, and says so.

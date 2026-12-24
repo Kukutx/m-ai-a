@@ -674,7 +674,13 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
     loaded = true;
     list.replaceChildren(...present(top, line, help.text, failed, table, empty, moreBtn, !synced && allowed("knowledge:write") ? pushForm() : null));
     panel.listen();
-    if (held || text) search.focus({ preventScroll: true });
+    // Back from the text of one of them, opened from an answer: on its row, when the first rows have it.
+    const mine = text && rows.querySelector(`[data-id="${CSS.escape(opened ?? "")}"]`);
+    if (mine) {
+      mine.tabIndex = -1;
+      mine.scrollIntoView({ block: "center" });
+    }
+    if (held || text) (mine || search).focus({ preventScroll: true });
     if (underWay(now)) follow();
   };
 
