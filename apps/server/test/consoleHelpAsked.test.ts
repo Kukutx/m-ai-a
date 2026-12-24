@@ -205,6 +205,15 @@ describe("questions as people ask them, without a model", () => {
     expect(other.filter((q) => q.startsWith("clear"))).toEqual([]);
     expect(other.length, other.join("; ")).toBeLessThanOrEqual(3);
     expect(got.clear).toBeGreaterThan(got.offered * 2);
+    // Of a thing the console has no button for, not what the word means, nor what goes wrong with it.
+    for (const q of ["come cambio ufficio?", "come attivo ufficio?", "come cambio richiesta?", "come modifico conversazione?", "come attivo conversazione?"]) {
+      const { fit, hits, offered } = ask([q, "overview", "owner", ""]);
+      const given = hits.slice(0, fit === "clear" ? 1 : offered).map((h) => h.section.id);
+      for (const part of [PARTS.it.get("together")!, PARTS.it.get("words")!, "it/problemi-e-soluzioni"]) expect(given, q).not.toContain(part);
+    }
+    // Unless nothing else speaks of it.
+    const only = ask(["come cambio Full immersion?", "overview", "owner", ""]);
+    expect([only.fit === "none", only.hits[0]!.section.id]).toEqual([false, "it/problemi-e-soluzioni#non-mi-arrivano-le-notifiche"]);
   }, 90_000);
 
   it("put as an entry's own name after «how do I», are that entry", () => {

@@ -174,8 +174,8 @@ test("between a phone and a computer the page stands in the room beside Help, no
       await page.evaluate((to) => (location.hash = `#/${to}`), view);
       await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"]`)).toBeVisible();
       const label = `${view}, ${width}`;
-      // Both read at once: a page still being filled may gain or lose its scrollbar.
-      const { from, room } = await panel.evaluate((el) => ({ from: el.getBoundingClientRect().x, room: document.documentElement.clientWidth - 340 }));
+      // The width the page is laid out in: clientWidth counts the scrollbar's place where there is no scrollbar.
+      const { from, room } = await panel.evaluate((el) => ({ from: el.getBoundingClientRect().x, room: document.documentElement.getBoundingClientRect().right - 340 }));
       expect(from, label).toBe(room);
       expect(await pageBeside(page, "main", from), label).toEqual({ wider: false, under: false, past: [] });
     }

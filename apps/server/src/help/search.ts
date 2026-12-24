@@ -12,7 +12,7 @@ import { PARTS } from "./parts.js";
 import { rootOf } from "./roots.js";
 import { plain } from "./starters.js";
 import { partOfTask, TASKS, taskOf } from "./tasks.js";
-import { ABOUT_HELP, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, HOW_TO, OWN_THINGS, POINTS_HERE, WHAT_IS, WHAT_TIME, WHERE_IS, WHO_DID } from "./words.js";
+import { ABOUT_HELP, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, HOW_TO, OWN_THINGS, POINTS_HERE, TO_DO, WHAT_IS, WHAT_TIME, WHERE_IS, WHO_DID } from "./words.js";
 
 /** A found part: its text by the lines that fit (all of it when short), and the few to show first. */
 export interface GuideHit {
@@ -485,7 +485,10 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   // What people surely mean is one of those parts; of what a thing is, only when that part explains it.
   const says = top?.section && top.p >= KNOWN ? thing?.parts.get(top.section.id) : undefined;
   if (thing && !top?.whole && !(says || (says === false && !WHAT_IS.test(question)))) {
-    const all = [...thing.parts].map(([id, explains]) => ({ entry: index.byId.get(id)!, explains })).filter((x) => readable(x.entry.section));
+    const spoken = [...thing.parts].map(([id, explains]) => ({ entry: index.byId.get(id)!, explains })).filter((x) => readable(x.entry.section));
+    // What goes wrong with a thing does not say what to do with it, unless nothing else speaks of it.
+    const told = TO_DO.test(question.trim()) ? spoken.filter((x) => !TROUBLE.test(x.entry.section.id)) : spoken;
+    const all = told.length ? told : spoken;
     // Of a name many parts have, those that explain it and those of the page open; never what goes wrong with something else.
     const many = all.length > MAX_SPEAK;
     const close = many ? all.filter((x) => aboutPage(x.entry.section) || (x.explains && !TROUBLE.test(x.entry.section.id))) : all;
