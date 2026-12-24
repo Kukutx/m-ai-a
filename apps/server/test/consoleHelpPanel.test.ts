@@ -267,17 +267,24 @@ describe("the conversation in the Help panel", () => {
     expect($(".help-pages a")).toBeNull();
     expect($(".help-pages p")!.textContent).toBe("Changes there are made by: Owner, Admin.");
     const last = () => document.querySelector(".help-turn:last-child .help-answer")!;
-    const other = (pages: unknown[]) => reply({ reason: "other_role", found: "nothing", other: { name: "Add a colleague", roles: ["owner", "admin"] }, pages });
-    // Where they can see it comes first, with the way there; then who does it.
-    await askAndAnswer("How do I invite a colleague?", other([{ page: "team", open: true, roles: ["owner", "admin"] }]));
-    expect([...last().children].map((el) => el.textContent)).toEqual(["You can see how it is now in Team.", "Open Team", "For “Add a colleague”, ask someone with the role Owner or Admin."]);
+    const other = (pages: unknown[], how = true) => reply({ reason: "other_role", found: "nothing", other: { name: "Add a colleague", roles: ["owner", "admin"], how }, pages });
+    const says = () => [...last().querySelectorAll("h4, p, a")].map((el) => el.textContent);
+    const at = (page: string) => [{ page, open: true, roles: ["owner", "admin"] }];
+    // How to do it was asked: who does it comes first, then where they can see it, with the way there.
+    const WHO = "Your role cannot do this. Ask someone with the role Owner or Admin.";
+    await askAndAnswer("How do I invite a colleague?", other(at("team")));
+    expect(says()).toEqual(["Add a colleague", WHO, "You can see how it is now in Team.", "Open Team"]);
     expect(last().querySelector("a")!.getAttribute("href")).toBe("#/team");
-    await askAndAnswer("How do I invite a colleague?", other([{ page: "widgets", open: true, roles: ["owner", "admin"] }]));
-    expect([...last().children].map((el) => el.textContent)).toEqual(["You can see how it is now on this page.", "For “Add a colleague”, ask someone with the role Owner or Admin."]);
+    // How it is now was asked: the other way round.
+    const CHANGE = "To change something, ask someone with the role Owner or Admin.";
+    await askAndAnswer("Who is in the team?", other(at("team"), false));
+    expect(says()).toEqual(["You can see how it is now in Team.", "Open Team", CHANGE]);
+    await askAndAnswer("Who is in the team?", other(at("widgets"), false));
+    expect(says()).toEqual(["You can see how it is now on this page.", CHANGE]);
     // Of a page they do not open, only who does it: no way to a page that refuses them.
     for (const pages of [[], [{ page: "team", open: false, roles: ["owner", "admin"] }]]) {
       await askAndAnswer("How do I invite a colleague?", other(pages));
-      expect([...last().children].map((el) => el.textContent)).toEqual(["Add a colleague", "Your role cannot do this. Ask someone with the role Owner or Admin."]);
+      expect(says()).toEqual(["Add a colleague", WHO]);
       expect(last().querySelector("a, button")).toBeNull();
     }
   });
@@ -423,9 +430,12 @@ describe("the Help panel for the keyboard and screen readers", () => {
     await says(reply({ answer: "For another question, write below." }), "For another question, write below.");
     await says(reply({ found: "near", more: [STEPS, PART] }), "The guide has no clear answer to this. You may be looking for:");
     await says(reply({ reason: "not_about", found: "nothing" }), "Here you find only how to use the console: there is nothing about this. You can start from here, or look through all topics:");
-    const other = { name: "Add a colleague", roles: ["admin"] };
+    await says(reply({ reason: "no_question", found: "nothing" }), "What would you like to do? Write it below, or start here:");
+    const other = { name: "Add a colleague", roles: ["admin"], how: true };
     await says(reply({ reason: "other_role", found: "nothing", other }), "Your role cannot do this. Ask someone with the role Admin.");
-    await says(reply({ reason: "other_role", found: "nothing", other, pages: [{ page: "team", open: true, roles: ["admin"] }] }), "You can see how it is now in Team. For “Add a colleague”, ask someone with the role Admin.");
+    const pages = [{ page: "team", open: true, roles: ["admin"] }];
+    await says(reply({ reason: "other_role", found: "nothing", other, pages }), "Your role cannot do this. Ask someone with the role Admin. You can see how it is now in Team.");
+    await says(reply({ reason: "other_role", found: "nothing", other: { ...other, how: false }, pages }), "You can see how it is now in Team. To change something, ask someone with the role Admin.");
   });
 
   it("calls a page and its button what the menu calls them now, in the panel and in a window", async () => {

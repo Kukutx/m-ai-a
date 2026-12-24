@@ -58,6 +58,30 @@ export const ANOTHER: Readonly<Record<string, string>> = {
   zh: "如有其他问题，请在下方输入。",
 };
 
+const HELLO = "ciao|salve|buon\\s?giorno|buona\\s?sera|buon\\s?pomeriggio|come (?:va|stai|sta)|hi(?: there)?|hello(?: there)?|hey|good (?:morning|afternoon|evening)|how are you|你好|您好|大家好|早上好|上午好|下午好|晚上好|在吗";
+const ASIDE = "scusa(?:mi|te)?|scusi|per (?:favore|piacere|cortesia)|please|sorry|ok(?:ay)?|allora|ma|e|so|and|boh|mah|请问|那|嗯";
+/** Said by somebody who does not know where to begin: greetings, «I do not understand», «what do I do now». */
+const LOST = [
+  HELLO, "boh|mah",
+  "(?:io )?(?:non|nn) (?:ci )?(?:capisco|ho capito|sto capendo|riesco)(?: più)?(?: niente| nulla| bene)?",
+  "(?:io )?non so (?:più )?(?:(?:che )?cosa|che|come|dove) (?:devo |dovrei |posso )?(?:fare|chiedere|scrivere|andare|cliccare|premere|guardare)(?: adesso| ora)?",
+  "(?:che )?(?:cosa|che) (?:devo|dovrei|si deve|bisogna|dobbiamo) fare(?: adesso| ora| prima| dopo)?|(?:che )?cosa (?:faccio|facciamo|si fa)(?: adesso| ora| prima| dopo)?",
+  "(?:adesso|ora|poi)(?: che)?(?: cosa)?(?: faccio| devo fare| si fa)?",
+  "(?:mi )?sono (?:un po )?(?:pers[oa]|bloccat[oa]|confus[oa])|(?:mi )?(?:puoi |può |potete )?aiut(?:o|ami|i|are|armi|ate)|(?:ho bisogno|avrei bisogno) (?:di|d) (?:aiuto|una mano)|mi serve (?:aiuto|una mano)|ho (?:una domanda|un problema|un dubbio)",
+  "(?:i )?(?:do not|don t|dont) (?:understand|get it|get this|know what to do|know what to ask)(?: anything)?|what (?:do|should|must|can) i do(?: now| next| first)?|(?:what|now what|what now|what next)",
+  "i ?(?:m| am) (?:lost|stuck|confused)|(?:can you |could you )?help(?: me)?|i need (?:some )?help|i have (?:a question|a problem)|i have no idea",
+  "我?(?:完全|都|还是|有点)?(?:看不懂|不懂|不明白|不会用?|不会弄|没看懂|搞不懂)了?|(?:我)?(?:现在|接下来|下一步)?(?:该|应该|要|需要)?(?:做什么|做些什么|干什么|干嘛|怎么办|怎么做)|(?:现在|接下来|下一步|然后)(?:呢|是什么)?|(?:请)?(?:帮帮?我|帮帮忙|帮个?忙|帮一下|救命)|(?:我)?(?:需要帮助|有个?问题|想问一下)",
+].join("|");
+/** The same as the first thing said; after an answer it goes on from it. */
+const HOW_ALL = "come (?:funziona|si usa)(?: tutto| il tutto)?|how does (?:it|it all|everything) work|how do i use it|怎么用|怎么弄|怎么使用|怎么操作|如何使用|怎么开始用";
+const ALL_LOST = new RegExp(`^(?:(?:${HELLO}|${ASIDE}) ?)*(?:${LOST})(?: ?(?:${ASIDE}|${HELLO}|grazie|thanks|啊|呀|吗|呢))*$`, "u");
+const ALL_HOW = new RegExp(`^(?:(?:${HELLO}|${ASIDE}) ?)*(?:${HOW_ALL})(?: ?(?:${ASIDE}|grazie|thanks|啊|呀|呢))*$`, "u");
+/** Nothing is asked yet: said by itself, or as the first thing (`first`). */
+export function nothingAsked(question: string, first: boolean): boolean {
+  const said = question.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return said.length < 80 && (!said || ALL_LOST.test(said) || (first && ALL_HOW.test(said)));
+}
+
 /** A question about the help itself («cosa puoi fare?»). */
 export const ABOUT_HELP: readonly RegExp[] = [
   /\bcosa\s+(?:sai|puoi)\s+(?:fare|dirmi|rispondere)\b/iu, /\bchi\s+sei\b/iu, /\bcome\s+(?:ti\s+uso|posso\s+usarti|funzioni)\b/iu, /\bcosa\s+(?:posso|si\s+può)\s+chiederti\b/iu, /\ba\s+cosa\s+servi\b/iu, /\bcome\s+(?:puoi|mi\s+puoi)\s+aiutar/iu,
@@ -81,6 +105,19 @@ export const WHERE_IS =
 /** How the way to do a thing is asked, before the thing itself. */
 export const HOW_TO =
   /^\s*(?:come\s+(?:faccio|facciamo|si\s+fa|fare|posso|possiamo)\s+(?:(?:a|per)\s+)?|(?:vorrei|vorremmo|voglio|vogliamo|devo|dobbiamo)\s+|how\s+(?:do|can|could|should)\s+(?:i|we)\s+|how\s+to\s+|(?:i|we)\s+(?:want|need)\s+to\s+)/iu;
+
+const TO_SEE = "ved\\p{L}*|vist[oaie]|sap\\p{L}*|cap(?:ire|isco)|control\\p{L}*|verific\\p{L}*|legg\\p{L}*|guard\\p{L}*|trov\\p{L}*|scopr\\p{L}*|see|know|check|find|look|read|tell|understand|view|funzion\\p{L}*|mai|va|stai|sta|è|sono|does|is|are|where|here|there|were";
+const WAY = [
+  "come\\s+(?:mai\\s+)?(?:(?:faccio|facciamo|si\\s+fa|fare|posso|possiamo|potrei|si\\s+può|devo)\\s+)?(?:(?:a|ad|per)\\s+)?(?:(?:si|li|lo|la|le|ci|mi)\\s+)?",
+  "(?:vorrei|vorremmo|voglio|vogliamo|devo|dobbiamo|dovrei|posso|possiamo|potrei|si\\s+può|si\\s+possono|bisogna|dove|mi\\s+serve|bisogno\\s+di)\\s+(?:(?:si|li|lo|la|le|ci|mi)\\s+)?",
+  "how\\s+(?:(?:do|can|could|should)\\s+(?:i|we)\\s+|to\\s+)|(?:i|we)\\s+(?:(?:want|need|have|would\\s+like)\\s+to|must|can|could)\\s+|can\\s+(?:i|we)\\s+|i['’]d\\s+like\\s+to\\s+|where\\s+(?:do|can)\\s+(?:i|we)\\s+",
+].join("|");
+/** How to do a thing is asked, not how it is now («vorrei cambiare i colori», not «vorrei vedere i colori»). */
+const ASKS_HOW = new RegExp(
+  `(?:^|[^\\p{L}])(?:${WAY})(?!(?:${TO_SEE})(?!\\p{L}))\\p{L}|^\\s*(?!(?:${TO_SEE})(?!\\p{L}))(?:\\p{L}{2,}(?:are|ere|ire|arre|orre|urre)(?:l[oaie]|ne|ci|gli)?|change|add|create|delete|remove|set|put|connect|upload|invite|edit|turn|disable|make|move|aggiungi|cambia|togli|crea|metti|elimina|cancella|imposta|modifica|disattiva)\\s|怎么(?!看|查|知道)|如何(?!看|查|知道)|怎样|(?:想|要|需要)(?!看|查|知道|问)`,
+  "iu",
+);
+export const asksHow = (question: string): boolean => ASKS_HOW.test(question);
 
 /** What is asked of a thing on the screen by its name, before the name or after it («what is … for», «a cosa serve …»). */
 export const NAMED_THING =

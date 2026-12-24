@@ -32,6 +32,7 @@ const WHY: Partial<Record<HelpNoAnswer, string>> = {
   failed: msg("The written answer did not arrive."),
   empty: msg("The written answer did not arrive."),
 };
+const START = msg("What would you like to do? Write it below, or start here:");
 const NOTHING = msg("Not found in the guide. You can start from here, or look through all topics:");
 const NOT_ABOUT = msg("Here you find only how to use the console: there is nothing about this. You can start from here, or look through all topics:");
 const NEAR = msg("The guide has no clear answer to this. You may be looking for:");
@@ -222,9 +223,9 @@ function Topics({ groups, heading: Heading, onAsk }: { groups: readonly HelpTopi
 }
 
 const Said = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-muted-foreground">{children}</p>;
-const nothing = (answer: HelpAnswer) => (answer.reason === "not_about" ? NOT_ABOUT : NOTHING);
+const nothing = ({ reason }: HelpAnswer) => (reason === "no_question" ? START : reason === "not_about" ? NOT_ABOUT : NOTHING);
 
-/** Something another role does: where this person can see it, when they open its page, then who does it. */
+/** Something another role does: who does it, and where this person can see it when they open its page, which comes first when only that was asked. */
 function otherRole({ other, pages }: HelpAnswer, here: string, { t, lang }: Pick<I18n, "t" | "lang">) {
   if (!other) return null;
   const roles = new Intl.ListFormat(lang, { type: "disjunction" }).format(other.roles.map((r) => t(ROLE_NAMES[r])));
@@ -232,7 +233,7 @@ function otherRole({ other, pages }: HelpAnswer, here: string, { t, lang }: Pick
   const title = its && findPage(its.page)?.page.title;
   if (!title) return { its: null, see: "", who: t("Your role cannot do this. Ask someone with the role {0}.", roles) };
   const see = its.page === here ? t("You can see how it is now on this page.") : t("You can see how it is now in {0}.", t(title));
-  return { its, see, who: t("For “{0}”, ask someone with the role {1}.", other.name, roles) };
+  return { its, see, who: other.how ? t("Your role cannot do this. Ask someone with the role {0}.", roles) : t("To change something, ask someone with the role {0}.", roles) };
 }
 
 /** What a screen reader hears when it is there: its sentence, or the name of the answer, which waits to be read. */
@@ -240,7 +241,7 @@ function heard(answer: HelpAnswer, here: string, i18n: Pick<I18n, "t" | "lang">)
   const { t } = i18n;
   const other = otherRole(answer, here, i18n);
   const [first] = answer.more;
-  if (other) return `${other.see} ${other.who}`.trim();
+  if (other) return (answer.other!.how ? [other.who, other.see] : [other.see, other.who]).join(" ").trim();
   if (answer.answer) return answer.sources.length ? t("Answer ready") : answer.answer;
   if (answer.found === "near") return t(NEAR);
   return answer.found === "nothing" || !first ? t(nothing(answer)) : t("{0}: answer ready", nameOf(first));
@@ -271,19 +272,30 @@ function Answer({ turn: { pressed, answer, early, error, page }, topics, onAsk }
       </>
     );
   const other = otherRole(answer, page, { t, lang });
-  if (other)
-    return other.its ? (
+  if (other) {
+    const there = other.its ? (
       <>
         <p className="text-sm">{other.see}</p>
         <PageLinks pages={[{ ...other.its, roles: [] }]} here={page} />
-        <Said>{other.who}</Said>
       </>
-    ) : (
+    ) : null;
+    if (there && !answer.other!.how)
+      return (
+        <>
+          {there}
+          <Said>{other.who}</Said>
+        </>
+      );
+    return (
       <>
-        <h4 className="text-sm font-semibold">{answer.other!.name}</h4>
-        <Said>{other.who}</Said>
+        <div className="grid gap-2">
+          {pressed ? null : <h4 className="text-sm font-semibold">{answer.other!.name}</h4>}
+          <p className="text-sm">{other.who}</p>
+        </div>
+        {there}
       </>
     );
+  }
   const why = answer.reason && WHY[answer.reason] ? <Said>{t(WHY[answer.reason]!)}</Said> : null;
   const support = <SupportLine contact={state.status === "signed-in" ? state.me.brand.supportContact : null} />;
   const [first, ...rest] = answer.more;
@@ -543,7 +555,7 @@ export function HelpPanel({ open, onClose, onSteps }: { open: boolean; onClose: 
       <div ref={out} className="[container-type:size] min-h-0 grow overflow-y-auto overscroll-contain p-4">
         {/* Kept while a conversation goes on: its list of topics is open where it was on the way back. */}
         <div ref={start} hidden={!fresh} className="grid gap-3 [&[hidden]]:hidden">
-          <p className="text-sm text-muted-foreground">{t("What would you like to do? Write it below, or start here:")}</p>
+          <p className="text-sm text-muted-foreground">{t(START)}</p>
           <Starters questions={starters} onAsk={onAsk} />
           <Topics groups={topics} heading="h3" onAsk={onAsk} />
         </div>

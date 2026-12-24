@@ -192,24 +192,27 @@ const topicList = (heading) =>
     : null;
 const starterButtons = (questions) => questions.map((q) => h("button", { class: "btn help-starter", type: "button", onclick: (e) => void ask(q, e.currentTarget) }, q));
 
-/** Something another role does: where this person can see it, when they open its page, then who does it. */
+/** Something another role does: who does it, and where this person can see it when they open its page, which comes first when only that was asked. */
 function otherRole({ other, pages }) {
   const roles = new Intl.ListFormat(LANG, { type: "disjunction" }).format(other.roles.map(roleName));
   const its = pages.find((p) => p.open && Object.hasOwn(views, p.page));
   if (!its) return { its, who: tx("Your role cannot do this. Ask someone with the role {0}.", roles) };
   const see = its.page === currentPage() ? tx("You can see how it is now on this page.") : tx("You can see how it is now in {0}.", views[its.page].title);
-  return { its, see, who: tx("For “{0}”, ask someone with the role {1}.", other.name, roles) };
+  return { its, see, who: other.how ? tx("Your role cannot do this. Ask someone with the role {0}.", roles) : tx("To change something, ask someone with the role {0}.", roles) };
 }
 /** What is said when the guide has nothing, and when it is not sure. */
 const nothing = (r) =>
-  r.reason === "not_about"
-    ? tx("Here you find only how to use the console: there is nothing about this. You can start from here, or look through all topics:")
+  r.reason === "no_question" ? tx("What would you like to do? Write it below, or start here:")
+    : r.reason === "not_about" ? tx("Here you find only how to use the console: there is nothing about this. You can start from here, or look through all topics:")
     : tx("Not found in the guide. You can start from here, or look through all topics:");
 const near = () => tx("The guide has no clear answer to this. You may be looking for:");
 
 /** What a screen reader hears when it is there: its sentence, or the name of the answer, which waits to be read. */
 function heard(r) {
-  if (r.other) return [otherRole(r).see, otherRole(r).who].filter(Boolean).join(" ");
+  if (r.other) {
+    const { see, who } = otherRole(r);
+    return (r.other.how ? [who, see] : [see, who]).filter(Boolean).join(" ");
+  }
   if (r.found === "nothing") return nothing(r);
   if (r.found === "near") return near();
   if (!r.answer) return tx("{0}: answer ready", nameOf(r.more[0]));
@@ -221,7 +224,9 @@ function answered(r, md, pressed) {
   if (r.answer) return [h("div", { class: "help-text" }, guideNode(r.answer, md)), pageLinks(r.pages), sources(r.sources, md)];
   if (r.other) {
     const { its, see, who } = otherRole(r);
-    return its ? [h("p", { text: see }), pageLinks([{ ...its, roles: [] }]), said(who)] : [h("div", { class: "help-first" }, h("h4", { text: r.other.name })), said(who)];
+    const there = its ? [h("p", { text: see }), pageLinks([{ ...its, roles: [] }])] : [];
+    if (its && !r.other.how) return [...there, said(who)];
+    return [h("div", { class: "help-first" }, pressed ? null : h("h4", { text: r.other.name }), h("p", { text: who })), ...there];
   }
   const why = said(whyNot(r.reason));
   // The support contact of Settings, where the guide has nothing to say.

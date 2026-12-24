@@ -11,11 +11,11 @@ import { catalog } from "./dictionary.js";
 import { guideLanguage, type Guide, type GuideSection } from "./guide.js";
 import { HELP_PAGES, helpPage, linkTo, mayRead, neededFor, pageOfPart, pagesNamed, pageTitles, rolesWith, type Asker, type HelpPage } from "./pages.js";
 import { findParts, wholePart, type Fit, type GuideHit } from "./search.js";
-import { PROVIDER, starterPart, startersFor } from "./starters.js";
+import { firstStarters, PROVIDER, starterPart, startersFor } from "./starters.js";
 import { taskOf } from "./tasks.js";
 import { restsOn, tidyAnswer, titleNamed } from "./tidy.js";
 import { entriesOf, topicNamed } from "./topics.js";
-import { ANOTHER, onlyThanks } from "./words.js";
+import { ANOTHER, asksHow, nothingAsked, onlyThanks } from "./words.js";
 
 /** The alias the help call asks for: on the organisation's own connections every alias reaches them (ownConnections). */
 export const HELP_ALIAS = "standard";
@@ -190,20 +190,23 @@ export async function answerHelp(
   const nothing = { answer: null, reason: null, sources: [], more: [], other: null, pages: [], starters: [] };
   const notFound = (): HelpAnswer => ({ ...nothing, reason: "no_match", found: "nothing", starters: startersFor(page?.id, q.lang, q.who) });
   /** Another role's: who does it, and the page where this person sees it. Of the provider's guide nothing is told, nor of a customer's console to the provider. */
-  const otherRole = (section: GuideSection): HelpAnswer => {
+  const otherRole = (section: GuideSection, how = asksHow(q.question)): HelpAnswer => {
     const need = neededFor(language, section);
     if (!need || need === "provider" || q.who.provider) return notFound();
     const its = pageOfPart(language, section);
-    return { ...nothing, reason: "other_role", found: "nothing", other: { name: section.path.at(-1) ?? section.guide, roles: taskOf(section.id)?.owner ? ["owner"] : rolesWith(need) }, pages: its?.open && q.who.can(its.open) ? [linkTo(its, q.who)] : [] };
+    return { ...nothing, reason: "other_role", found: "nothing", other: { name: section.path.at(-1) ?? section.guide, roles: taskOf(section.id)?.owner ? ["owner"] : rolesWith(need), how }, pages: its?.open && q.who.can(its.open) ? [linkTo(its, q.who)] : [] };
   };
   /** An entry of «How to», in the guide's own words: nothing kept it from being the answer. */
   const entry = (section: GuideSection): HelpAnswer => {
-    if (!mayRead(language, section, q.who)) return otherRole(section);
+    if (!mayRead(language, section, q.who)) return otherRole(section, true);
     const hit = wholePart(section);
     // One for everyone may be about a page not everyone opens.
     return { ...nothing, found: "answer", more: [guidePart(hit)], pages: pagesOf(null, [hit], q.lang, q.who).filter((p) => p.open) };
   };
   if (onlyThanks(q.question)) return { ...nothing, found: "answer", answer: ANOTHER[q.lang.toLowerCase().split(/[-_]/)[0]!] ?? ANOTHER.en! };
+  // After an answer it is about that one, which a model can put in other words.
+  const goesOn = Boolean(q.history?.length);
+  if (nothingAsked(q.question, !goesOn) && !(goesOn && models.hasLanguageModel(HELP_ALIAS))) return { ...nothing, reason: "no_question", found: "nothing", starters: firstStarters(page?.id, q.lang, q.who) };
   // A question the help offers, or a topic of its list: the guide has the whole answer.
   const offeredPart = starterPart(q.question, q.who.provider ? PROVIDER : page?.id, language);
   const chosen = guide.sections[language].find((s) => s.id === offeredPart) ?? topicNamed(guide, language, q.question, q.who);

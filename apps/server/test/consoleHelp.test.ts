@@ -299,6 +299,40 @@ describe("the help assistant's answer", () => {
     }
   });
 
+  it("to somebody who does not know what to ask, says where to start and offers the page's own questions", async () => {
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const say = (question: string, more: Partial<HelpAsk> = {}) => answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question, lang: "it", page: null, pageId: "widgets", who: who("admin"), ...more }, { timeoutMs: 5000 });
+    const own = ["Come cambio i colori della chat?", "Come metto la chat sul sito?", "Perché la chat non si vede sul sito?"];
+    for (const [lang, words] of [
+      ["it", "ciao|cosa devo fare adesso|Come funziona?|non capisco|ciao, non so cosa fare|aiuto!|e adesso?|?"],
+      ["en", "hello|what do I do now?|How does it work?|I don't understand|help me please"],
+      ["zh", "你好|怎么用？|我现在该做什么？|看不懂|帮帮我"],
+    ] as const)
+      for (const q of words.split("|")) expect(await say(q, { lang }), q).toMatchObject({ answer: null, reason: "no_question", found: "nothing", more: [], pages: [], starters: { 0: { it: "Da dove comincio?", en: "Where do I start?", zh: "我该从哪里开始？" }[lang], length: 4 } });
+    expect((await say("ciao")).starters).toEqual(["Da dove comincio?", ...own]);
+    // Where to start is for who sets things up, and of the page of the figures already.
+    expect((await say("ciao", { who: who("agent"), pageId: "inbox" })).starters[0]).toBe("Come rispondo a una richiesta?");
+    expect((await say("ciao", { pageId: "overview" })).starters).toHaveLength(3);
+    // Something is asked: of a thing, of the page, of the help.
+    for (const q of ["come funziona la chat", "ciao, come aggiungo un collega?", "non capisco i numeri", "come funziona questa pagina", "cosa puoi fare?", "come si fa?"]) expect((await say(q)).reason, q).not.toBe("no_question");
+    // After an answer it goes on from that one; what it means a model can say in other words.
+    const history = [{ question: "Come cambio i colori della chat?", answer: "In Widget premi Modifica." }];
+    expect((await say("come funziona?", { history })).reason).not.toBe("no_question");
+    expect((await say("non capisco", { history })).reason).toBe("no_question");
+    const own2 = new Writer("mdl_own", "Premi la matita accanto al nome della chat.\nPARTS: 1");
+    r.setTenantDeployments("ten_a", [{ model: own2, aliases: ["standard"] }]);
+    expect((await say("ciao")).reason).toBe("no_question");
+    expect(own2.calls).toHaveLength(0);
+    expect((await say("non capisco", { history })).answer).toMatch(/^Premi la matita/);
+  });
+
+  it("tells how to do a thing from how it is now, for something another role does", async () => {
+    const view = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }).forTenant("ten_a").ownConnections();
+    const how = async (question: string, pageId: string, lang = "it") => (await answerHelp(shipped, view, { question, lang, page: null, pageId, who: who("agent") }, { timeoutMs: 5000 })).other?.how;
+    for (const [q, page, lang] of [["vorrei cambiare i colori della chat", "widgets"], ["cambiare i colori della chat", "widgets"], ["dove cambio il colore della chat", "widgets"], ["Impostare gli orari di apertura e i giorni di chiusura", "hours"], ["I want to change the chat's colors", "widgets", "en"], ["怎么修改聊天窗口的颜色？", "widgets", "zh"]] as const) expect(await how(q, page, lang), q).toBe(true);
+    for (const [q, page, lang] of [["siamo aperti sabato?", "hours"], ["dove vedo i colori della chat", "widgets"], ["what days are we closed", "hours", "en"]] as const) expect(await how(q, page, lang), q).toBe(false);
+  });
+
   it("answers in the console's language, English for one the guide is not written in", () => {
     const g = tinyGuide();
     const hits = searchGuide(g, "add a website", "zh");
@@ -475,9 +509,9 @@ describe("the help assistant's answer", () => {
     expect(out).toMatchObject({ answer: null, reason: "other_role", more: [], pages: [], starters: [], other: { name: "Aggiungere un collega", roles: ["owner", "admin"] } });
     // A page the role opens, without changing it: it sees there how it is, also when it asked only that.
     const colour = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "Come cambio il colore della chat?", lang: "it", page: null, pageId: "widgets", who: who("agent") }, { timeoutMs: 5000 });
-    expect(colour).toMatchObject({ reason: "other_role", pages: [{ page: "widgets", open: true }], other: { name: "Cambiare i colori della chat", roles: ["owner", "admin"] } });
+    expect(colour).toMatchObject({ reason: "other_role", pages: [{ page: "widgets", open: true }], other: { name: "Cambiare i colori della chat", roles: ["owner", "admin"], how: true } });
     const open = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "siamo aperti sabato?", lang: "it", page: null, pageId: "hours", who: who("agent") }, { timeoutMs: 5000 });
-    expect(open).toMatchObject({ reason: "other_role", pages: [{ page: "hours", open: true }], other: { roles: ["owner", "admin"] } });
+    expect(open).toMatchObject({ reason: "other_role", pages: [{ page: "hours", open: true }], other: { roles: ["owner", "admin"], how: false } });
     // What an Owner alone does: that role only, also to an administrator, by the entry's first sentence.
     const erase = (role: Role) => answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "Come elimino un assistente?", lang: "it", page: null, pageId: "assistants", who: who(role) }, { timeoutMs: 5000 });
     expect(await erase("editor")).toMatchObject({ reason: "other_role", other: { name: "Eliminare un assistente o un widget", roles: ["owner"] } });

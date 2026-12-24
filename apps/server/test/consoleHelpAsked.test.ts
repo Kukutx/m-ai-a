@@ -282,7 +282,7 @@ describe("questions as people ask them, without a model", () => {
     expect(given("what does failed mean", "knowledge", "admin", "", "en")).toEqual(["clear", "a-source-is-not-updating-or-misses-pages"]);
     expect(given("subito", "overview", "admin", "")[0]).toBe("near");
     // Of the parts that speak of it, those the role may read.
-    expect(given("A cosa serve Invita?", "inbox", "agent", "")).toEqual(["near", "primi-passi-dopo-linstallazione", "da-dove-cominciare"]);
+    expect(given("A cosa serve Invita?", "inbox", "agent", "")).toEqual(["clear", "primi-passi-dopo-linstallazione"]);
     expect(ask(["A cosa serve Configurazione rapida?", "inbox", "agent", ""])).toMatchObject({ fit: "near", others: null });
     // A name alone, or what to do with it, when it is surely one of the things people ask: that one.
     expect(given("whatsapp", "channels", "admin", "")).toEqual(["clear", "collegare-whatsapp-o-telegram"]);

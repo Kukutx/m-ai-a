@@ -97,6 +97,9 @@ export function startersFor(page: string | null | undefined, lang: string, who: 
   return list.slice(0, OFFERED).map((s) => s.text[language] ?? s.text.en!);
 }
 
+/** For somebody who does not know what to ask: where to start, then the page's own. */
+export const firstStarters = (page: string | null | undefined, lang: string, who: Asker): string[] => [...new Set([...(who.provider || !who.can(SET) ? [] : startersFor("overview", lang, who).slice(0, 1)), ...startersFor(page, lang, who)])];
+
 /** A text as its words alone, to compare two of them. */
 export const plain = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 

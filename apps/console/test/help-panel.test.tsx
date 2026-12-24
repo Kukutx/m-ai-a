@@ -136,20 +136,25 @@ async function inDialog(name = "Add source", leave = (_: HTMLDetailsElement) => 
 const OPEN = { open: true, name: "Help: Add a colleague", steps: true };
 
 describe("what another role does", () => {
-  const other = (pages: HelpAnswer["pages"]) => reply({ reason: "other_role", found: "nothing", more: [], pages, other: { name: "Add a colleague", roles: ["owner", "admin"] } });
+  const other = (pages: HelpAnswer["pages"], how = true) => reply({ reason: "other_role", found: "nothing", more: [], pages, other: { name: "Add a colleague", roles: ["owner", "admin"], how } });
+  const says = () => [...lastAnswer().querySelectorAll("h4, p, a")].map((el) => el.textContent);
+  const at = (page: string): HelpAnswer["pages"] => [{ page, open: true, roles: ["owner", "admin"] }];
 
-  it("is said with where this person can see it, then who does it", async () => {
+  it("is said with who does it first when how to do it was asked, with where to see it first when that was", async () => {
     await show();
-    await ask("How do I invite a colleague?", other([{ page: "team", open: true, roles: ["owner", "admin"] }]));
-    expect(lastAnswer().textContent).toContain("You can see how it is now in Team and sign-in.");
-    expect(within(lastAnswer() as HTMLElement).getByRole("link").textContent).toContain("Open Team and sign-in");
-    expect(lastAnswer().textContent).toContain("For “Add a colleague”, ask someone with the role Owner or Admin.");
-    await ask("And here?", other([{ page: "knowledge", open: true, roles: ["owner", "admin"] }]));
-    expect(lastAnswer().textContent).toContain("You can see how it is now on this page.");
+    const who = "Your role cannot do this. Ask someone with the role Owner or Admin.";
+    await ask("How do I invite a colleague?", other(at("team")));
+    expect(says()).toEqual(["Add a colleague", who, "You can see how it is now in Team and sign-in.", expect.stringContaining("Open Team and sign-in")]);
+    expect(status()).toBe(`${who} You can see how it is now in Team and sign-in.`);
+    const change = "To change something, ask someone with the role Owner or Admin.";
+    await ask("Who is in the team?", other(at("team"), false));
+    expect(says()).toEqual(["You can see how it is now in Team and sign-in.", expect.stringContaining("Open Team and sign-in"), change]);
+    await ask("And here?", other(at("knowledge"), false));
+    expect(says()).toEqual(["You can see how it is now on this page.", change]);
     expect(within(lastAnswer() as HTMLElement).queryByRole("link")).toBeNull();
     // Of a page they do not open, only who does it.
     await ask("And that?", other([]));
-    expect(lastAnswer().textContent).toContain("Your role cannot do this. Ask someone with the role Owner or Admin.");
+    expect(says()).toEqual(["Add a colleague", who]);
     expect(within(lastAnswer() as HTMLElement).queryByRole("link")).toBeNull();
   });
 });
@@ -190,6 +195,11 @@ describe("a question", () => {
     await ask("Will it rain on the website?", nothing("no_match"));
     expect(lastAnswer().textContent).toContain("Not found in the guide.");
     expect(lastAnswer().textContent).not.toContain("Here you find only");
+    expect(within(lastAnswer() as HTMLElement).getByText("Where do I start?")).toBeTruthy();
+    // Somebody who does not know what to ask is not told that something was not found.
+    await ask("hello", nothing("no_question"));
+    expect(lastAnswer().textContent).toContain("What would you like to do? Write it below, or start here:");
+    expect(lastAnswer().textContent).not.toContain("Not found");
     expect(within(lastAnswer() as HTMLElement).getByText("Where do I start?")).toBeTruthy();
   });
 

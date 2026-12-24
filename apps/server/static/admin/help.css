@@ -52,6 +52,7 @@
 .help-whole{margin-top:var(--space-2);padding-inline:0;font-size:.8125rem;color:var(--accent)}
 .help-first h4{margin:0 0 var(--space-2);font-size:.875rem;font-weight:600}
 .help-first>h4:last-child{margin-bottom:0}
+.help-first>p{margin:0}
 .help-pages{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .help-pages .btn{color:var(--accent);font-weight:600}
 .help-pages p{flex:1 1 100%;margin:0}

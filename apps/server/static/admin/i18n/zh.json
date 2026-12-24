@@ -3789,7 +3789,7 @@
 "Your role cannot do this. Ask someone with the role {0}.": "你的角色无法执行此操作。请联系担任{0}角色的同事。",
 "You can see how it is now on this page.": "你可以在本页查看目前的情况。",
 "You can see how it is now in {0}.": "你可以在“{0}”查看目前的情况。",
-"For “{0}”, ask someone with the role {1}.": "如需“{0}”，请联系担任{1}角色的同事。",
+"To change something, ask someone with the role {0}.": "如需更改，请联系担任{0}角色的同事。",
 "Help: {0}": "帮助：{0}",
 "Not found in the guide. You can start from here, or look through all topics:": "在指南中没有找到。你可以从这里开始，或查看全部主题：",
 "Here you find only how to use the console: there is nothing about this. You can start from here, or look through all topics:": "这里只介绍如何使用控制台，没有这方面的内容。你可以从这里开始，或查看全部主题：",
