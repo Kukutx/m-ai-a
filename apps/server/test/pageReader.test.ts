@@ -755,9 +755,16 @@ describe("forms", () => {
   });
 
   it("keeps, in a layout form, a section's title written as a button and a fieldset around content", () => {
-    // An accordion: the button in the heading is the section's title. A button beside a heading is a control.
-    const costs = `<h2><button type="button" aria-expanded="false">Costi</button></h2><div><p>Il servizio è gratuito per i residenti.</p><button type="button">Stampa</button></div>`;
-    expect(read(inOneForm(`${tari}${costs}`))).toBe(`Vai al contenuto\n\n${menu}\n\n${tariText}\n\n## Costi\n\nIl servizio è gratuito per i residenti.${rating}`);
+    // An accordion's or a tab's button is the title of its part of the page. Any other button is a control.
+    const costs = (title: string) => read(inOneForm(`${tari}${title}<div><p>Il servizio è gratuito per i residenti.</p><button type="button">Stampa</button></div>`));
+    const withCosts = (title: string) => `Vai al contenuto\n\n${menu}\n\n${tariText}\n\n${title}Il servizio è gratuito per i residenti.${rating}`;
+    for (const title of [`<h2><button type="button">Costi</button></h2>`, `<h2><span><b><button>Costi</button></b></span></h2>`, `<button type="button"><h2>Costi</h2></button>`]) expect(costs(title), title).toBe(withCosts("## Costi\n\n"));
+    for (const state of [`role="tab"`, `aria-expanded="false"`, `aria-controls="costi"`, `role="button" aria-expanded="true"`]) expect(costs(`<div class="testa"><button type="button" ${state}>Costi</button></div>`), state).toBe(withCosts("Costi\n\n"));
+    // Not one that sends the form, nor a list written by hand, whose button shows the choice made.
+    for (const control of [`type="submit" aria-controls="esito"`, `type="SUBMIT" aria-expanded="false"`, `aria-haspopup="listbox" aria-expanded="false"`, `aria-haspopup="true" aria-controls="voci"`, `role="combobox" aria-expanded="false"`]) {
+      expect(costs(`<div class="testa"><button ${control}>Residente</button></div>`), control).toBe(withCosts(""));
+    }
+    expect(costs(`<h2>Costi <button type="submit">Cerca</button></h2>`)).toBe(withCosts("## Costi\n\n"));
     // The state of the page in hidden inputs is no field that makes the block around it one.
     for (const type of ["hidden", "HIDDEN"]) {
       const block = `<fieldset><input type="${type}" name="stato" value="c3RhdG8"><p>Lunedì e giovedì dalle 9 alle 12.</p></fieldset>`;

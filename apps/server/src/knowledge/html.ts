@@ -252,10 +252,11 @@ function insideForm(el: HTMLElement): boolean {
  * What a form that is the page's layout leaves out: its controls with their texts (a pre-filled box's, a list's
  * options), their captions, and each `<fieldset>` that holds a control (its legend and choices, as in a rating block),
  * but for one around the content: it holds the first `<h1>` or half of the text, and only the controls in it go.
- * A `<button>` right inside a heading is that section's title (an accordion's), not a control: it stays.
+ * A button that is the title of a part of the page stays (sectionTitles).
  */
 function formFields(scope: HTMLElement, chrome: HTMLElement[], aroundHeading: Set<HTMLElement>): Set<HTMLElement> {
-  const controls = selectInside(scope, CONTROLS).filter((el) => !(el.tagName === "BUTTON" && HEADING.test(el.parentNode?.tagName ?? "")));
+  const titles = sectionTitles(scope);
+  const controls = selectInside(scope, CONTROLS).filter((el) => !titles.has(el));
   const fields = new Set([...controls, ...selectInside(scope, "label")]);
   const blocks = [...holders(controls, scope)].filter((el) => el.tagName === "FIELDSET" && !aroundHeading.has(el));
   if (!blocks.length) return fields;
@@ -263,6 +264,30 @@ function formFields(scope: HTMLElement, chrome: HTMLElement[], aroundHeading: Se
   const text = readableLength(scope, new Set([...chrome, ...fields]), own);
   for (const block of blocks) if (own.get(block)! < FIELDSET_SHARE_MIN * text) fields.add(block);
   return fields;
+}
+
+/**
+ * The buttons that are the title of a part of the page and not a control, as in an accordion or tabs: one with a heading
+ * around or inside it, a tab, and one that opens a part of the page (`aria-expanded`, `aria-controls`), but not a popup:
+ * the button of a list written by hand shows the choice made. None that sends the form, or has another role.
+ */
+function sectionTitles(scope: HTMLElement): Set<HTMLElement> {
+  const titles = new Set(selectInside(scope, "button[role=tab],button[aria-expanded]:not([aria-haspopup]),button[aria-controls]:not([aria-haspopup])"));
+  const headings = selectInside(scope, "h1,h2,h3,h4,h5,h6");
+  for (const el of holders(headings, scope)) if (el.tagName === "BUTTON") titles.add(el);
+  // What the headings hold, each element once, though one heading holds another.
+  const seen = new Set<HTMLElement>();
+  for (let el = headings.pop(); el; el = headings.pop()) {
+    for (const node of el.childNodes) {
+      const child = node as HTMLElement;
+      if (node.nodeType !== NodeType.ELEMENT_NODE || seen.has(child)) continue;
+      seen.add(child);
+      headings.push(child);
+      if (child.tagName === "BUTTON") titles.add(child);
+    }
+  }
+  for (const el of titles) if (/^submit$/i.test(el.getAttribute("type") ?? "") || !/^(?:button|tab)?$/.test(el.getAttribute("role") ?? "")) titles.delete(el);
+  return titles;
 }
 
 /** The elements in `scope` around any of `inside`: each walk up ends at an element already seen, so each is seen once. */
