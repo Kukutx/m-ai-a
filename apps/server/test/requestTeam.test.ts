@@ -761,6 +761,13 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       const release = async (v: V, resolve: boolean) => void (await admin("POST", `/conversations/${v.conv}/release`, { resolve }));
       let holder: Person;
       const takes = (v: V, who: Person) => admin("POST", `/conversations/${v.conv}/assign`, {}, 200, (holder = who).token);
+      /** A message as it stands in the table: now, or so many milliseconds after the take-over. */
+      const written = async (v: V, role: "user" | "assistant", status: string, after?: number) => {
+        const id = `msg_${role}_${Math.random().toString(36).slice(2)}`;
+        await sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, created_at)
+          SELECT ${id}, tenant_id, id, ${role}, 'Che orari avete?', ${status}, ${after === undefined ? sql`clock_timestamp()` : sql`assigned_at + ${`${after} milliseconds`}::interval`} FROM conversations WHERE id = ${v.conv}`;
+        return id;
+      };
       /** What can happen; a number: that many hours go by. */
       const steps: Record<string, (v: V) => Promise<unknown>> = {
         asks: ask,
@@ -772,16 +779,13 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         "the assistant answers": assistantAnswers,
         // Asked just before the take-over, answered while it was being written: the answer is later than it.
         "an answer of the assistant crossed it": async (v) => {
-          for (const [i, role] of (["user", "assistant"] as const).entries())
-            await sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, created_at)
-              SELECT ${`msg_cross_${i}_${Math.random().toString(36).slice(2)}`}, tenant_id, id, ${role}, 'Che orari avete?', 'complete', assigned_at + ${`${i + 5} milliseconds`}::interval FROM conversations WHERE id = ${v.conv}`;
+          for (const [i, role] of (["user", "assistant"] as const).entries()) await written(v, role, "complete", i + 5);
         },
         "Bruno takes it while the assistant writes": async (v) => {
-          await assistantAnswers(v);
-          const to = (status: string) => sql`UPDATE messages SET status = ${status} WHERE id = (SELECT id FROM messages WHERE conversation_id = ${v.conv} AND role = 'assistant' AND author_name IS NULL ORDER BY created_at DESC LIMIT 1)`;
-          await to("streaming");
+          await written(v, "user", "complete");
+          const half = await written(v, "assistant", "streaming");
           await takes(v, bruno);
-          await to("cancelled");
+          await sql`UPDATE messages SET status = 'cancelled' WHERE id = ${half}`;
         },
         "passed to Bruno": (v) => admin("POST", `/conversations/${v.conv}/transfer`, { userId: (holder = bruno).id }),
         "moved to a group": (v) => admin("POST", `/conversations/${v.conv}/transfer`, { teamId }),
