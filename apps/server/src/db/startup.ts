@@ -171,10 +171,10 @@ export function databaseProblem(err: unknown, t: DatabaseTarget, major: number |
     );
   }
   // A migration's lock_timeout, or a deadlock with a transaction of a server still running (PostgreSQL ends one of the
-  // two): another connection kept a table it changes; the whole run was rolled back.
+  // two): another connection kept a table it changes; that migration was rolled back, those before it stay.
   if (code === "55P03" || code === "40P01") {
     return say(
-      "A database migration waited too long for a table another connection was using (a long transaction, for example of a server still running the previous version): nothing was changed. Start this server again (Docker Compose restarts it by itself); if it keeps happening, end that transaction or stop the older servers first.",
+      "A database migration waited too long for a table another connection was using (a long transaction, for example of a server still running the previous version): nothing of it was applied. Start this server again, it goes on from there (Docker Compose restarts it by itself); if it keeps happening, end that transaction or stop the older servers first.",
     );
   }
   if (code === "53300") return say("PostgreSQL has no free connections (max_connections): lower DATABASE_POOL_MAX on the servers using this database, or raise max_connections.");
