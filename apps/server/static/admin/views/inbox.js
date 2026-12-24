@@ -2529,6 +2529,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (had && had !== document.activeElement && header.contains(had)) had.focus({ preventScroll: true });
   };
   placeHead();
+  /** On a phone the row that stays in sight is parted by a line from what has gone under it, and from nothing before that. */
+  const partHead = () => header.classList.toggle("parted", header.firstElementChild.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop > 0.5);
   const input = h("textarea", { class: "ib-input", placeholder: !human ? (state?.handoffResolvedAt ? tx("Replying reopens the request…") : tx("Replying takes the conversation over from the assistant…")) : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Write a reply…  Type / for quick replies"), rows: matchMedia("(min-width:901px) and (max-height:760px)").matches ? 2 : 3, "aria-label": tx("Reply") });
   const draftNote = h("div", { class: "ib-note", "aria-live": "polite" });
   // Bumped on every edit and send, so a draft that arrives after the person changed the reply is dropped.
@@ -2775,6 +2777,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     }
     if (was) anchor = was.anchor;
     toAnchor();
+    partHead();
     acted = !!kept?.acted;
     if (was && !anchor.newest) missed(shownMsgs.filter((m) => was.unseen.has(m.id) || !was.known.has(m.id)));
     acted = false;
@@ -2800,11 +2803,16 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   }
   // What the reader is at stays when a phone turns or a window is made wider or narrower; across 900 px the header's
   // buttons are placed again (placeHead).
-  const onScroll = () => (pane.isConnected ? noteAnchor() : stopWatching());
+  const onScroll = () => {
+    if (!pane.isConnected) return stopWatching();
+    partHead();
+    noteAnchor();
+  };
   const onResize = () => {
     if (!pane.isConnected) return stopWatching();
     placeHead();
     if (live() && ready()) toAnchor();
+    partHead();
   };
   const stopWatching = () => {
     removeEventListener("scroll", onScroll);

@@ -1,5 +1,6 @@
 // The foot of the Inbox's views (1.0.56): Available, Alerts, Unanswered after and Quick replies are rows of one grid, with
-// one left edge, one height and the text of the views above them, each with its value or switch at its end; the switch's
+// one left edge, the text and the height of the views above them, each with its value or switch at its end; a name on two
+// lines has the same room over and under it. The switch's
 // knob sits in the middle of its track, and pressing the switch moves nothing: what «away» means shows over the rows.
 import { allowConsoleError, expect, expectAccessible, signInAs, test } from "./helpers.js";
 
@@ -22,9 +23,10 @@ const rows = (shown) =>
   shown.locator(".ib-foot-link").evaluateAll((els) =>
     els.map((el) => {
       const box = (x) => (x ? x.getBoundingClientRect() : null);
-      const [r, icon, name, end] = [box(el), box(el.querySelector(".icon")), box(el.querySelector(".ib-foot-name")), box(el.querySelector(".ib-foot-value") ?? el.querySelector("input"))];
+      const [r, words, icon, name, end] = [box(el), box(el.querySelector(".ib-foot-text")), box(el.querySelector(".icon")), box(el.querySelector(".ib-foot-name")), box(el.querySelector(".ib-foot-value") ?? el.querySelector("input"))];
       const s = getComputedStyle(el.querySelector(".ib-foot-name"));
-      return { text: el.querySelector(".ib-foot-name").textContent, value: el.querySelector(".ib-foot-value")?.textContent ?? null, left: r.left, top: r.top, right: r.right, height: r.height, icon: { left: icon.left, width: icon.width, middle: icon.top + icon.height / 2 }, name: { left: name.left, top: name.top }, end: end && end.right, size: s.fontSize, color: s.color, weight: s.fontWeight };
+      const pad = parseFloat(getComputedStyle(el.querySelector(".ib-foot-text")).paddingTop);
+      return { text: el.querySelector(".ib-foot-name").textContent, value: el.querySelector(".ib-foot-value")?.textContent ?? null, left: r.left, top: r.top, right: r.right, height: r.height, icon: { left: icon.left, width: icon.width, middle: icon.top + icon.height / 2 }, name: { left: name.left, top: name.top }, words: { over: words.top + pad - r.top, under: r.bottom - words.bottom + pad, lines: Math.round((words.height - 2 * pad) / parseFloat(s.lineHeight)) }, end: end && end.right, size: s.fontSize, color: s.color, weight: s.fontWeight };
     }),
   );
 
@@ -47,18 +49,25 @@ for (const [width, height] of [
   [2576, 1290],
   [1093, 614],
 ]) {
-  test(`at ${width} × ${height} the four rows share their edge, height and text, and the switch its middle`, async ({ page }) => {
+  test(`at ${width} × ${height} the four rows share their edge and text, are as tall as the views, and the switch its middle`, async ({ page }) => {
     await signInAs(page, "admin", { lang: "it" });
     const shown = await inbox(page, width, height);
     const all = await rows(shown);
     expect(all.map((r) => r.text)).toEqual(["Disponibile", "Avvisi", "Senza risposta dopo", "Risposte rapide"]);
     expect(all.map((r) => r.value)).toEqual([null, "spenti", expect.stringMatching(/^\d+\s?h$/), null]);
-    const view = await shown.locator('.ib-view[data-view="assigned"], .ib-view:not(.current)').first().evaluate((el) => ({ size: getComputedStyle(el).fontSize, color: getComputedStyle(el).color, weight: getComputedStyle(el).fontWeight, left: el.getBoundingClientRect().left }));
+    const view = await shown.locator('.ib-view[data-view="assigned"], .ib-view:not(.current)').first().evaluate((el) => ({ size: getComputedStyle(el).fontSize, color: getComputedStyle(el).color, weight: getComputedStyle(el).fontWeight, left: el.getBoundingClientRect().left, height: el.getBoundingClientRect().height }));
     // In the panel two of them are side by side: two columns, each with its edge.
     const columns = [...new Set(all.map((r) => round(r.left)))];
     expect(columns).toHaveLength(width < 1280 ? 2 : 1);
     expect(columns[0]).toBe(round(view.left));
-    expect(new Set(all.map((r) => round(r.height))).size, JSON.stringify(all.map((r) => r.height))).toBe(1);
+    const [one, two] = [all.filter((r) => r.words.lines === 1), all.filter((r) => r.words.lines === 2)];
+    expect(one.length + two.length, JSON.stringify(all.map((r) => r.words.lines))).toBe(4);
+    expect([...new Set(one.map((r) => round(r.height)))], JSON.stringify(all.map((r) => r.height))).toEqual([round(view.height)]);
+    // Two lines have the room of one over them and under them, not the row's edges.
+    for (const r of two) {
+      expect(Math.abs(r.words.over - one[0].words.over), JSON.stringify([r, one[0]])).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(r.words.under - one[0].words.under), JSON.stringify([r, one[0]])).toBeLessThanOrEqual(0.5);
+    }
     for (const r of all) {
       expect({ size: r.size, color: r.color, weight: r.weight }, r.text).toEqual({ size: view.size, color: view.color, weight: view.weight });
       expect(r.icon.width, r.text).toBe(18);
@@ -113,6 +122,46 @@ for (const [width, height] of [
     await expect(available).toHaveAccessibleDescription("");
     expect(await places()).toEqual(before);
     expect(await page.evaluate(() => (cancelAnimationFrame(window.__frame), window.__moved))).toEqual([]);
+  });
+}
+
+// Every row of the column, and of the panel that holds it on a phone, grows with its words: larger text or longer words
+// never reach the row's edges.
+for (const [width, height, px, touch] of [
+  [1526, 790, 16, false],
+  [1366, 768, 16, false],
+  [1526, 790, 20, false],
+  [390, 844, 16, true],
+  [360, 800, 20, true],
+]) {
+  test.describe(() => {
+    test.use({ hasTouch: touch, isMobile: touch });
+    test(`at ${width} × ${height} with ${px} px text${touch ? ", on a phone," : ""} every row has the same room over and under its words, also longer ones`, async ({ page }) => {
+      if (px !== 16) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: px, fixed: 13 } });
+      await signInAs(page, "admin", { lang: "it" });
+      const shown = await inbox(page, width, height);
+      const look = async (say) => {
+        const seen = await shown.locator(".ib-rail :is(.ib-view,.ib-foot-link,.ib-more>summary):visible").evaluateAll((els) =>
+          els.map((el) => {
+            const name = el.querySelector(".ib-view-name,.ib-foot-text,.ib-more-name");
+            const [row, words, pad] = [el.getBoundingClientRect(), name.getBoundingClientRect(), parseFloat(getComputedStyle(name).paddingTop)];
+            return { text: el.textContent.trim(), over: words.top + pad - row.top, under: row.bottom - words.bottom + pad, tall: words.height - 2 * pad };
+          }),
+        );
+        expect(seen.length, say).toBeGreaterThanOrEqual(9);
+        for (const r of seen) {
+          expect(Math.min(r.over, r.under), `${say}: ${JSON.stringify(r)}`).toBeGreaterThanOrEqual(2.5);
+          expect(Math.abs(r.over - r.under), `${say}: ${JSON.stringify(r)}`).toBeLessThanOrEqual(2.5);
+        }
+        return seen;
+      };
+      await look("as they are");
+      await shown.locator(".ib-foot-name").evaluateAll((els) => els.forEach((el) => (el.textContent = "Richieste che nessuno ha ancora preso in carico dopo il tempo indicato qui accanto")));
+      await page.waitForTimeout(200);
+      const longer = (await look("longer words")).filter((r) => r.text.startsWith("Richieste che nessuno"));
+      expect(longer).toHaveLength(4);
+      for (const r of longer) expect(r.tall).toBeGreaterThanOrEqual(2 * 1.25 * 13 * (px / 16));
+    });
   });
 }
 

@@ -1,7 +1,8 @@
 // Nothing cut and no empty line in the Inbox: a row keeps the lines it was drawn with, whatever comes into them; a
-// request with one button has its title beside it and its facts whole; «Invia» ends the reply box's row at every width; and
-// under the notice of a new version the Inbox still ends inside the window. Who handles a request and that one is late are
-// said by a sign with its words.
+// request with one button has its title beside it and its facts whole, and one that waits for nobody says its channel; on a
+// phone one line parts the head from the messages; «Invia» ends the reply box's row at every width; and under the notice of
+// a new version the Inbox still ends inside the window. Who handles a request and that one is late are said by a sign with
+// its words.
 import { randomBytes } from "node:crypto";
 import { expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
@@ -221,4 +222,114 @@ test("under the notice of a new version the Inbox ends inside the window, «Invi
     await expect.poll(async () => (await shown.locator(".ib").boundingBox()).height, `${what}: the room is back`).toBeGreaterThan(tall + 40);
     expect(await under(), what).toBe(before);
   }
+});
+
+/** A conversation the assistant answered on the demo website, where nobody asked for a person: its id. */
+async function answered(page, baseURL, question) {
+  const post = async (path, data, token) => {
+    const res = await page.request.post(path, { headers: { origin: baseURL, ...(token ? { authorization: `Bearer ${token}` } : {}) }, data });
+    expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
+    return res.json();
+  };
+  const { token } = await post("/v1/sessions", { widgetId: seed().widgetId, anonymousId: `e2e-lines-${Date.now()}-abcdefghij` });
+  const { id: cid } = await post("/v1/conversations", {}, token);
+  const { run } = await post(`/v1/conversations/${cid}/runs`, { content: question }, token);
+  await expect
+    .poll(async () => (await (await page.request.get(`/v1/runs/${run.id}`, { headers: { origin: baseURL, authorization: `Bearer ${token}` } })).json()).status)
+    .toBe("completed");
+  return cid;
+}
+
+test("with no wait and no reason the head says the channel after who asks; the words of an answer's buttons end where the answer does", async ({ page, baseURL }) => {
+  test.setTimeout(90_000);
+  await signInAs(page, "admin", { lang: "it" });
+  const cid = await answered(page, baseURL, "Fino a che ora è aperto lo sportello?");
+  try {
+    await page.setViewportSize({ width: 1526, height: 790 });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&groups=all&c=${cid}`);
+    const last = shown.getByRole("button", { name: "Correggi questa risposta" });
+    await expect(last).toBeVisible();
+    for (const width of [950, 1280, 1366, 1526, 1920, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 790 });
+      const seen = await shown.locator(".ib-conv").evaluate((conv) => {
+        // The words on screen, as they are drawn: past the end of a line that cuts them they are not.
+        const words = [];
+        const texts = document.createTreeWalker(conv.querySelector(".ib-head"), NodeFilter.SHOW_TEXT);
+        for (let t = texts.nextNode(); t; t = texts.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(t);
+          const r = range.getBoundingClientRect();
+          const end = Math.min(r.right, ...[...conv.querySelectorAll(".ib-head *")].filter((el) => el.contains(t) && getComputedStyle(el).overflowX !== "visible").map((el) => el.getBoundingClientRect().right));
+          if (t.data.trim() && end - r.left > 1 && t.parentElement.checkVisibility()) words.push({ text: t.data, left: r.left, right: end, middle: r.top + r.height / 2 });
+        }
+        const person = words.find((w) => w.text === "Persona anonima");
+        const after = words.filter((w) => w.left >= person.right && Math.abs(w.middle - person.middle) < 8);
+        const button = [...conv.querySelectorAll(".ib-msg-who button")].at(-1);
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const [answer, thread] = [button.closest(".ib-msg").getBoundingClientRect(), conv.querySelector(".ib-thread")];
+        // Where the thread cuts what goes past it: its own box but for the scroll bar's room, or the window on a phone.
+        const edge = getComputedStyle(thread).overflowX === "visible" ? document.documentElement.clientWidth : thread.getBoundingClientRect().left + thread.clientLeft + thread.clientWidth;
+        button.focus({ focusVisible: true, preventScroll: true });
+        const { outlineOffset, outlineWidth } = getComputedStyle(button);
+        thread.scrollLeft = 50;
+        const aside = thread.scrollLeft;
+        thread.scrollLeft = 0;
+        return {
+          after: Math.round(after.reduce((sum, w) => sum + w.right - w.left, 0)),
+          off: Math.abs(range.getBoundingClientRect().right - answer.right),
+          // Its ground when pointed at, and its ring, whole.
+          room: edge - button.getBoundingClientRect().right - Math.max(0, parseFloat(outlineOffset) + parseFloat(outlineWidth)),
+          aside,
+        };
+      });
+      expect(seen.after, `${width} px: words after «Persona anonima ·»`).toBeGreaterThan(40);
+      expect(seen.off, `${width} px: from the end of the button's words to the answer's`).toBeLessThanOrEqual(1);
+      expect(seen.room, `${width} px: room for the button's ground and ring`).toBeGreaterThanOrEqual(0);
+      expect(seen.aside, `${width} px: how far the messages scroll sideways`).toBe(0);
+    }
+  } finally {
+    await page.goto("about:blank");
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${cid}`);
+  }
+});
+
+test("on a phone no line parts a request's buttons while they stand together; once the page scrolls, one parts the row in sight from what goes under it", async ({ page }) => {
+  await signInAs(page, "admin", { lang: "it" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const cid = await add("Orari della palestra comunale", 5);
+  await withTestDatabase((sql) => sql`UPDATE messages SET content = repeat('Una frase del messaggio allo sportello. ', 6) WHERE conversation_id = ${cid}`);
+  let shown = await inboxAt(page, `#/inbox?tab=waiting&groups=all&c=${cid}`);
+  /** The lines drawn across the head, down to the first message, and where its buttons and the row in sight are. */
+  const head = () =>
+    shown.locator(".ib-conv").evaluate((conv) => {
+      const drawn = (color) => !/(, 0\)|\/ 0\))$/.test(color) && color !== "transparent";
+      const at = (el) => (({ top, bottom }) => ({ top: Math.round(top), bottom: Math.round(bottom) }))(el.getBoundingClientRect());
+      const across = [...conv.querySelectorAll("*")].filter((el) => !el.closest(".ib-composer, .ib-msg") && el.checkVisibility() && el.getBoundingClientRect().width > innerWidth / 2);
+      const lines = across.flatMap((el) => {
+        const [s, r] = [getComputedStyle(el), at(el)];
+        return [parseFloat(s.borderTopWidth) && drawn(s.borderTopColor) ? r.top : null, parseFloat(s.borderBottomWidth) && drawn(s.borderBottomColor) ? r.bottom : null].filter((y) => y !== null);
+      });
+      const [first, second] = [...conv.querySelectorAll(".ib-buttons button")].filter((b) => b.checkVisibility()).map(at);
+      return { lines, first, second, row: at(conv.querySelector(".ib-head-top")), message: at(conv.querySelector(".ib-msg")) };
+    });
+  // It opens at its newest message: the row stays under the console's bar, with its line.
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
+  let seen = await head();
+  expect(seen.lines, JSON.stringify(seen)).toContain(seen.row.bottom);
+  expect(seen.first.top).toBeGreaterThan(0);
+  // At its start the buttons stand together, over one line.
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(100);
+  seen = await head();
+  expect(seen.lines.filter((y) => y >= seen.first.bottom && y <= seen.second.top), JSON.stringify(seen)).toEqual([]);
+  expect(seen.lines.filter((y) => y >= seen.second.bottom && y <= seen.message.top), JSON.stringify(seen)).toHaveLength(1);
+  // Drawn again after one's own action, scrolled: the line is there still.
+  await page.evaluate(() => scrollTo(0, 400));
+  await shown.locator(".ib-main").click();
+  shown = at(page);
+  await expect(shown.locator(".ib-main")).toHaveText("Segna come risolta");
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
+  seen = await head();
+  expect(seen.lines, JSON.stringify(seen)).toContain(seen.row.bottom);
 });

@@ -103,12 +103,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-more-body .check{align-items:flex-start}
 .ib-more-body .check input{margin-top:3px}
 /* The foot (1.0.56): rows of one grid in the size and colour of the views above, an icon, a name and a trailing value or
-   switch. One height, that of two lines, so a long name takes both in a narrow column and no row stands out; a word is never
-   broken in two (--rail-word has the room). Poppins sits a pixel high in its
-   line at this size: brought back to the middle of its icon and switch. */
-.ib-foot-link{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:calc(2.5em + 4px);padding:2px 10px;border-radius:var(--radius-control);color:var(--muted);font-weight:500;line-height:1.25;text-decoration:none}
+   switch, as tall as a view; a name that takes two lines in a narrow column keeps the room over and under it. A word is
+   never broken in two (--rail-word has the room). Poppins sits a pixel high in its line at this size: brought back to the
+   middle of its icon and switch. */
+.ib-foot-link{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;padding:var(--row-pad,6px) 10px;border-radius:var(--radius-control);color:var(--muted);font-weight:500;line-height:1.25;text-decoration:none}
 .ib-foot-link>.icon{width:18px;height:18px}
-.ib-foot-text{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;align-items:last baseline;gap:8px;grid-column:2/-1;min-width:0;overflow-wrap:normal;position:relative;top:1px}
+.ib-foot-text{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;align-items:last baseline;gap:8px;grid-column:2/-1;min-width:0;padding-block:.125em;overflow-wrap:normal;position:relative;top:1px}
 .ib-foot-value{font-size:.75rem;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ib-presence-switch>.ib-foot-text{display:block;grid-column:2}
 .ib-foot-link:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
@@ -341,6 +341,10 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-msg-who time{color:var(--muted);font-variant-numeric:tabular-nums}
 .ib-msg-who .btn{margin:0!important;padding:0 6px!important;font-size:.75rem;border-color:transparent;background:transparent;color:var(--muted)}
 .ib-msg-who .btn:hover{background:var(--hover);color:var(--fg)}
+/* The words of the last one, not the room around them, end where the message does; that room and the ring are in the
+   thread's side space, which the narrowest conversation has little of (--acts-end). */
+.ib-msg-acts>.btn:last-child,.ib-msg-acts>:last-child>.btn:last-child{padding-inline-end:var(--acts-end,6px)!important;margin-inline-end:calc(-1*(var(--acts-end,6px) + var(--control-border)))!important}
+.ib-msg-acts .btn:focus-visible{outline-offset:0}
 .ib-msg-body{padding:8px 12px;border-radius:12px;background:var(--code);text-align:start;min-width:0}
 .ib-msg.person .ib-msg-body{background:color-mix(in srgb,var(--accent) 11%,var(--panel))}
 .ib-msg.ai .ib-msg-body{background:var(--panel);border:1px solid var(--border)}
@@ -447,13 +451,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* A lower window (a laptop; the heights are in em, so larger text in the browser counts too): closer rows, as in the side menu (look.css), so the views, the channels with requests waiting
    and the foot are all in sight. */
 @media (width>=1280px) and (width>=75em) and (max-height:51.25em){
-  .ib-rail{gap:12px}
+  .ib-rail{--row-pad:4px;gap:12px}
   .ib-rail .ib-view{padding-block:4px}
-  .ib-rail .ib-foot-link{min-height:calc(2.5em + 1px);padding-block:0}
 }
 /* A small laptop's window (1366 px with the browser's own bars, about 650 px high): closer still. */
 @media (width>=1280px) and (width>=75em) and (max-height:43.75em){
-  .ib-rail{--rail-end:8px;gap:8px}
+  .ib-rail{--rail-end:8px;--row-pad:3px;gap:8px}
   .ib-rail .ib-view{padding-block:3px}
   .ib-rail-foot{gap:0;padding-top:6px}
   .ib-sites>.ib-rail-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -533,10 +536,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
     .ib-buttons>.btn[data-other]::after{content:attr(data-other);height:0;visibility:hidden;overflow:hidden;font-weight:600}
     .ib-buttons>.btn.primary[data-other]::after{font-weight:500}
     .ib-head .ib-as{text-align:start}
-    .ib-head:not(:has(.ib-head-lines.open)) :is(.ib-as,.ib-team-history,.ib-head-from){display:none}
+    .ib-head:not(:has(.ib-head-lines.open)) :is(.ib-as,.ib-team-history){display:none}
+    /* With neither a wait nor a reason, the line is the channel's. */
+    .ib-head-lines:not(.open):has(.ib-head-why) .ib-head-from{display:none}
     .ib-head-info{align-items:baseline}
     .ib-head-info>.ib-head-lines:not(.open){display:flex;gap:.3em}
-    .ib-head-lines:not(.open)>.ib-head-meta{flex:none;max-width:50%}
+    .ib-head-lines:not(.open):has(.ib-head-why)>.ib-head-meta{flex:none;max-width:50%}
     .ib-head-lines:not(.open)>.ib-head-why{flex:1 1 0;flex-wrap:nowrap}
     /* One button (a request resolved), or none: it stands beside the title, and the row it does not need goes to the words:
        two lines for the title and three for who asked, how it ended and why. */
@@ -553,9 +558,10 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   /* The narrowest (a window of 944 px, less the page's scroll bar): less space at the sides, and the buttons still on two
      rows, not three. */
   @container ib-pane (max-width:24rem){
-    .ib-conv{--ib-pad:12px}
+    .ib-conv{--ib-pad:12px;--acts-end:0px}
+    .ib-conv .ib-msg-acts .btn{border-radius:3px}
     .ib-head-top .btn{padding-inline:8px}
-    .ib-head:not(:has(.ib-head-lines.open)) .ib-head-meta{display:none}
+    .ib-head-lines:not(.open):has(.ib-head-why)>.ib-head-meta{display:none}
   }
   /* The same in an installation's frame, which takes some more. */
   @container ib-pane (max-width:19rem){
@@ -583,7 +589,10 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
      why scroll with the messages (views/inbox.js placeHead); the newest message opens in sight under the row. */
   .ib-head{display:contents}
   .ib-head-top{position:sticky;top:var(--mobilebar-h,49px);z-index:3;flex-wrap:nowrap;align-items:center;gap:6px;margin:0;padding:6px var(--ib-pad) 6px calc(var(--ib-pad) - 8px);
-    background:var(--panel);border-bottom:1px solid var(--border)}
+    background:var(--panel);border-bottom:1px solid transparent}
+  /* Its line, once something has gone under it (views/inbox.js partHead): before that it would part its button from the
+     ones beneath. */
+  .ib-head.parted>.ib-head-top{border-bottom-color:var(--border)}
   /* Its corners follow the pane's while at the top; held under the bar, it runs straight across. Clipped, not
      scrolled: the page still scrolls, so the row stays in sight. */
   .ib-pane{overflow:clip}
@@ -602,6 +611,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-head>.chan-bar-slot{padding:0 var(--ib-pad) 10px}
   .ib-thread{max-height:none;overflow:visible;border-top:1px solid var(--border)}
   .ib-msg{max-width:92%}
+  /* It fills the screen however short it is: the reply box stands at the end from the first message, the room left is the
+     messages', and nothing that arrives moves the box. */
+  .layout:has(>div>main>.page.ib-page:not(.pending,[aria-busy])>.content>.ib.has-open){min-height:100vh;min-height:100dvh;
+    &,>div:has(>main),>div>main,.ib-page,.ib-page>.content,.ib,.ib-pane{display:flex;flex-direction:column}
+    >div:has(>main),>div>main,.ib-page,.ib-page>.content,.ib,.ib-pane{flex:1 0 auto}
+  }
   /* A conversation open on a phone: the chat gets the screen, the reply box stays at hand. */
   .page:not([aria-busy]):has(.ib.has-open) .page-head{display:none}
   .ib-composer{position:sticky;bottom:0;z-index:2;background:var(--panel);border-radius:0 0 var(--radius) var(--radius);padding:8px 10px;gap:6px}
@@ -712,12 +727,11 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-presence{position:relative}
 .ib-presence-hint:not(.error){position:absolute;inset-inline:0;bottom:calc(100% + 4px);z-index:7;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg);visibility:hidden;pointer-events:none}
 .ib-presence-switch:is(:hover,:focus-within)+.ib-presence-hint:not(.error){visibility:visible}
-/* A narrow column (a laptop, or larger text): the value follows the name, as one sentence. A wide one: the views' height. */
+/* A narrow column (a laptop, or larger text): the value follows the name, as one sentence. */
 @media (width>=1280px) and (width>=75em){
   .ib-rail-foot{container:ib-foot/inline-size}
   @container ib-foot (max-width:11.25rem){.ib-foot-link:not(.ib-presence-switch)>.ib-foot-text{display:block}.ib-foot-value{font-size:inherit;white-space:normal}}
 }
-@media (width>=1280px) and (width>=75em) and (hover:hover){@container ib-foot (min-width:14rem){.ib-foot-link{min-height:calc(1.5em + 12px)}}}
 /* No shadow of the box that is not drawn on a phone (look.css sets it again). */
 @media (max-width:900px){.ib-page .ib{box-shadow:none}}
 /* «Filters» and the views' button open a panel under them: the same small arrow as a row's «Details» (admin.css .row-details). */

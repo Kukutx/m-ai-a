@@ -35,6 +35,12 @@
 - **The tick box of a request shows at the end of its last line**, with no empty column kept for it at the left. «Select» ends
   where the search does when there is no bell beside it.
 - **«Groups» says what happens without any**: every request reaches everyone who can answer.
+- **The head of a conversation that waits for nobody says its channel** after who asks. On a phone no line runs between its
+  buttons: one shows under the row in sight once the messages go under it.
+- **On a phone the reply box of a request open stands at the end of the screen from the first message on**: it used to go down
+  with each message of a short conversation, under the finger of who was writing.
+- **«Details» and «Correct this answer» are underlined with a mouse too**, and their words end where the answer does.
+- **A row at the foot of the Inbox's views is as tall as a view**; on two lines it has room over and under its words.
 
 ## Per i clienti
 
@@ -50,3 +56,5 @@
 - **Nell'elenco un simbolo segnala chi aspetta oltre il limite** e chi segue la richiesta, non più solo il colore.
 - **La casella di risposta cresce con il testo** e, quando è piena, scorre per righe intere.
 - **«Invia» resta sempre in fondo alla riga** e la casella di risposta è sempre intera nella finestra.
+- **Sul telefono la casella di risposta resta ferma** mentre arrivano i messaggi.
+- **«Dettagli» e «Correggi questa risposta» si riconoscono come pulsanti**: sono sempre sottolineati.
