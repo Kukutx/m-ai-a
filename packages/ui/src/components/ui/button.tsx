@@ -75,9 +75,11 @@ const buttonVariants = cva(
       },
     },
     // m-ai-a: a wrapped button keeps its size's box, with a little room above and below several lines (one line is no taller
-    // for it); its icon sits in the label span, so has-[>svg] needs it named.
+    // for it, its edge counted, so it stands level with the button beside it); its icon sits in the label span, so
+    // has-[>svg] needs it named.
     compoundVariants: [
-      { wrap: true, size: "default", class: "min-h-8.5 has-[>[data-slot=button-label]>svg]:px-3" },
+      { wrap: true, size: "default", class: "min-h-8.5 py-1.75 has-[>[data-slot=button-label]>svg]:px-3" },
+      { wrap: true, size: "default", variant: ["outline", "field"], class: "py-[calc(--spacing(1.75)_-_var(--control-border))]" },
       { wrap: true, size: "xs", class: "min-h-6 py-0.5 has-[>[data-slot=button-label]>svg]:px-1.5" },
       { wrap: true, size: "sm", class: "min-h-7 py-1 has-[>[data-slot=button-label]>svg]:px-2.5" },
       { wrap: true, size: "lg", class: "min-h-10 py-2 has-[>[data-slot=button-label]>svg]:px-4" },

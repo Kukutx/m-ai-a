@@ -19,7 +19,7 @@ export function HeadingAction({ icon: Icon, name, ...props }: { icon: LucideIcon
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button type="button" variant="outline" aria-label={name} className="icon-by-title:size-9 icon-by-title:pointer-coarse:size-(--target-touch)" {...props}>
+        <Button type="button" variant="outline" aria-label={name} className="icon-by-title:size-8.5 icon-by-title:pointer-coarse:size-(--target-touch)" {...props}>
           <Icon aria-hidden="true" />
           <span className="icon-by-title:hidden">{name}</span>
         </Button>

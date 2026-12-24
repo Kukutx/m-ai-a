@@ -1910,6 +1910,17 @@ test("a window that only asks for a yes has no empty room between its words and 
       return [now, bare];
     });
     expect(is, opener).toBe(without);
+    // The two buttons on one line of words each: as tall as each other, the one with an edge too, where they stand side by side.
+    await page.setViewportSize({ width: 1526, height: 780 });
+    const buttons = dialog.locator("[data-slot=dialog-footer] button");
+    await expect(buttons).toHaveText([opener === "Riattiva" ? "Annulla" : "Chiudi", opener]);
+    await expect
+      .poll(async () => {
+        const [a, b] = await buttons.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()));
+        return [a.top - b.top, a.height - b.height];
+      }, opener)
+      .toEqual([0, 0]);
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
   }

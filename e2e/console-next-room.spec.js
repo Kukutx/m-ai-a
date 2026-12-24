@@ -515,6 +515,20 @@ for (const [width, height] of [
     expect(column.filter((c) => c.lines > 1), JSON.stringify(column)).toEqual([]);
   });
 
+test("Knowledge: «Prova la ricerca» is as tall as the button beside it, with its words and as an icon", async ({ page }) => {
+  await open(page, "/console/knowledge", { width: 1526, height: 780 });
+  const [search, add] = ["Prova la ricerca", "Aggiungi una fonte"].map((name) => page.locator("main").getByRole("button", { name }).first());
+  const apart = async () => {
+    const [a, b] = [await search.boundingBox(), await add.boundingBox()];
+    return [a.y - b.y, a.height - b.height];
+  };
+  await expect.poll(apart).toEqual([0, 0]);
+  // Under 640 px it is an icon, with a mouse too.
+  await page.setViewportSize({ width: 600, height: 780 });
+  await expect.poll(async () => (await search.boundingBox()).width).toBeLessThan(60);
+  await expect.poll(apart).toEqual([0, 0]);
+});
+
 test("950 px, text at 125 %: who may use a widget leaves the address beside it its room", async ({ page }) => {
   // One with a long name and a long address among others with short ones.
   const long = { name: "Sportello telematico dell'edilizia privata e delle attività produttive", allowedOrigins: ["https://sportello-telematico.comune.example.org", "https://www.example.org"], access: "everyone" };
