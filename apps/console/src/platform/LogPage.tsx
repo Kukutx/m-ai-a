@@ -22,7 +22,8 @@ import { DataTable, type Column } from "../shell/DataTable";
 import { LoadError } from "../shell/ErrorNotice";
 import { PlatformHeading } from "./PlatformHeading";
 import { LOG_KINDS, type LogKind } from "./search";
-import { LOG_ACTION, fullTime } from "./words";
+import { logAction } from "./logWords";
+import { fullTime } from "./words";
 
 const KIND: Record<LogKind, string> = {
   "tenant.": msg("Customers"),
@@ -117,7 +118,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
       glance: (e) => fullTime(lang, e.at),
       cell: (e) => (
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="font-medium">{LOG_ACTION[e.action] ? t(LOG_ACTION[e.action]!) : <span className="font-mono text-sm">{e.action}</span>}</span>
+          <span className="font-medium">{logAction(t, e.action)}</span>
           <span className="text-sm whitespace-nowrap text-muted-foreground">{fullTime(lang, e.at)}</span>
         </div>
       ),
@@ -156,7 +157,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
   ];
   return (
     <div className="flex flex-col gap-3">
-      <DataTable label={t("Platform log")} rows={rows} rowKey={(e) => e.id} columns={columns} fill />
+      <DataTable label={t("Platform log")} rows={rows} rowKey={(e) => e.id} columns={columns} titles />
       {list.hasNextPage ? (
         <Button variant="outline" className="self-start" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
           {list.isFetchingNextPage ? <Spinner aria-hidden="true" /> : null}

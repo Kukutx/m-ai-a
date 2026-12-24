@@ -311,16 +311,32 @@ describe("Insights: the figures", () => {
   it("draws a ring only for a share above 0: an empty one reads as a radio button", async () => {
     show(<InsightsPage />, "/console/insights");
     expect((await tile(/^Risolte/)).querySelector('[data-slot="progress-ring"]')).toBeTruthy();
-    // 0 of 4 answered from the knowledge; nobody rated.
-    expect((await tile(/^Risposte basate/)).querySelector('[data-slot="progress-ring"]')).toBeNull();
-    expect((await tile(/^Soddisfazione/)).querySelector('[data-slot="progress-ring"]')).toBeNull();
+    // 4 of 4 without an answer; nobody rated.
+    expect((await tile(/^Domande senza risposta/)).querySelector('[data-slot="progress-ring"]')?.getAttribute("data-tone")).toBe("attention");
+    expect((await tile(/^Valutazioni positive/)).querySelector('[data-slot="progress-ring"]')).toBeNull();
+  });
+
+  it("says a few ratings as counts, with no percentage and no ring, and shares out ten of them", async () => {
+    quoted = { satisfaction: 0.75, feedbackUp: 3, feedbackDown: 1 };
+    show(<InsightsPage />, "/console/insights");
+    const few = await tile(/^Valutazioni positive/);
+    expect(few.querySelector('[data-slot="card-title"]')!.textContent).toBe("3 su 4");
+    expect(few.textContent).toContain("non utili: 1");
+    expect(few.textContent).not.toContain("%");
+    expect(few.querySelector('[data-slot="progress-ring"]')).toBeNull();
+    cleanup();
+    quoted = { satisfaction: 0.8, feedbackUp: 8, feedbackDown: 2 };
+    show(<InsightsPage />, "/console/insights");
+    const enough = await tile(/^Valutazioni positive/);
+    expect(enough.querySelector('[data-slot="card-title"]')!.textContent).toBe("80%");
+    expect(enough.querySelector('[data-slot="progress-ring"]')).toBeTruthy();
   });
 
   it("shares out nothing when there were no conversations: no «0 su 0», no «— delle conversazioni», no «Utili: 0»", async () => {
     quoted = { conversations: 0, questions: 0, unanswered: 0, resolution: { engaged: 0, resolved: 0, rate: null, handedOff: 0, downvoted: 0, noKnowledge: 0 } };
     show(<InsightsPage />, "/console/insights");
     const figure = async (name: RegExp) => (await tile(name)).querySelector('[data-slot="card-title"]')!.parentElement!;
-    for (const [name, value] of [[/^Risolte/, "—"], [/^Passate a un operatore/, "0"], [/^Soddisfazione/, "—"]] as const) {
+    for (const [name, value] of [[/^Risolte/, "—"], [/^Domande senza risposta/, "—"], [/^Passate a un operatore/, "0"], [/^Valutazioni positive/, "—"]] as const) {
       const box = await figure(name);
       expect(box.textContent).toBe(value);
       expect(box.parentElement!.querySelector("p:not([hidden])"), String(name)).toBeNull();
@@ -331,14 +347,24 @@ describe("Insights: the figures", () => {
     show(<InsightsPage />, "/console/insights");
     const card = await tile(/^Risolte/);
     const help = within(card).getByRole("button", { name: "Maggiori informazioni su Risolte dall'assistente" });
-    const text = document.getElementById(help.getAttribute("aria-controls")!)!;
     expect(help.getAttribute("aria-expanded")).toBe("false");
-    expect(text.hidden).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(help);
     expect(help.getAttribute("aria-expanded")).toBe("true");
-    expect(text.hidden).toBe(false);
-    expect(text.textContent).toBe("Risolta: l'ultima domanda ha avuto risposta, nessuno ha chiesto un operatore e nessuna risposta è stata valutata non utile.");
+    const words = screen.getByRole("dialog", { name: "Risolte dall'assistente" });
+    expect(words.textContent).toBe("Risolta: l'ultima domanda ha avuto risposta, nessuno ha chiesto un operatore e nessuna risposta è stata valutata non utile.");
+    // Over the page: the tile holds what it held.
+    expect(card.contains(words)).toBe(false);
     expect(document.body.textContent!.match(/3 su 4/g)).toHaveLength(1);
+    // The page beside them is still read.
+    expect(card.closest("[aria-hidden]")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Analisi", level: 1 })).toBeTruthy();
+    fireEvent.keyDown(words, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Nothing in them to press: Tab closes them too.
+    fireEvent.click(help);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Tab" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

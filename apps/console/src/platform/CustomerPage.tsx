@@ -14,7 +14,7 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@m-ai-a/ui/components/tabs";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowLeft, CircleCheck, Info } from "lucide-react";
-import { formats } from "../format";
+import { compact, formats } from "../format";
 import { ApiError, api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
@@ -33,7 +33,7 @@ import { PlatformHeading } from "./PlatformHeading";
 import { usePlatformCan } from "./platformSession";
 import { CUSTOMER_TABS, type CustomerTab, isCustomerTab } from "./search";
 import { SignInPolicyFacts } from "./SignInPolicy";
-import { ago, compact, counted, day, fullTime } from "./words";
+import { ago, counted, day, fullTime } from "./words";
 
 const TAB: Record<CustomerTab, string> = {
   overview: msg("Overview"),
@@ -59,7 +59,7 @@ export function CustomerPage() {
   const tabs = CUSTOMER_TABS.filter((x) => (x === "audit" ? can("platform:log.read") : x === "access" ? can("platform:support") : true));
   const current: CustomerTab = isCustomerTab(tab) && tabs.includes(tab) ? tab : "overview";
   const back = (
-    <Link to="/platform" className="flex w-fit items-center gap-1 text-2xs font-semibold tracking-label text-primary uppercase underline-offset-4 hover:underline">
+    <Link to="/platform" className="relative touch-target touch-icon flex w-fit items-center gap-1 text-2xs font-semibold tracking-label text-primary uppercase underline-offset-4 hover:underline">
       <ArrowLeft aria-hidden="true" className="size-3.5" />
       {t("Customers")}
     </Link>
@@ -304,7 +304,7 @@ function SitesTab({ customer: c }: { customer: Customer }) {
   ];
   return (
     <Section title={t("Sites")} description={t("Each site's readiness check, as the customer's own Overview shows it, and its tokens today against its daily budget.")}>
-      <DataTable label={t("Sites")} rows={sites} rowKey={(s) => s.id} columns={columns} fill />
+      <DataTable label={t("Sites")} rows={sites} rowKey={(s) => s.id} columns={columns} titles />
     </Section>
   );
 }

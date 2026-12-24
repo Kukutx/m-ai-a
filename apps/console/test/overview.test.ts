@@ -6,10 +6,11 @@ import { CapacityAlertCode, McpServerErrorCode, type CapacityAlert, type McpServ
 import { format, makeT } from "@m-ai-a/ui/i18n";
 import { formats } from "../src/format";
 import { CATALOGS } from "../src/i18n";
-import { alertText } from "../src/pages/overview/alertText";
-import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
+import { alertText, theirsToDo } from "../src/pages/overview/alertText";
+import { attentionLines, channelsOnly, delta, helpful, helpfulDelta, helpfulText, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
 import { channelOffText } from "../src/words";
 import { setupSteps, whole, type SetupFacts } from "../src/pages/overview/SetupCard";
+import { ACCOUNT_PAGE, GROUPS, closedToSupport } from "../src/shell/nav";
 
 const en = (text: string, ...args: unknown[]) => format(text, args);
 const w = { t: en, lang: "en" as const };
@@ -19,10 +20,10 @@ const plural = (n: number, one: string, other: string) => en(n === 1 ? one : oth
 describe("the change against the previous period", () => {
   it("compares counts in percent and shares in points, with the direction that is better", () => {
     expect(delta(w, 120, 100, 7)).toEqual({ change: "+20%", text: "vs previous 7 days", tone: "neutral", arrow: "up" });
-    expect(delta(w, 0.9, 0.85, 30, { points: true, better: 1 })).toEqual({ change: "+5 pts", text: "vs previous 30 days", tone: "better", arrow: "up" });
-    expect(delta(w, 0.2, 0.25, 7, { points: true, better: 1 })).toMatchObject({ change: "−5 pts", tone: "worse", arrow: "down" });
+    expect(delta(w, 0.9, 0.85, 30, { points: true, better: 1 })).toEqual({ change: "+5 pts", text: "better than the previous 30 days", tone: "better", arrow: "up" });
+    expect(delta(w, 0.2, 0.25, 7, { points: true, better: 1 })).toMatchObject({ change: "−5 pts", text: "worse than the previous 7 days", tone: "worse", arrow: "down" });
     // Fewer handed to a person is better.
-    expect(delta(w, 0.08, 0.09, 7, { points: true, better: -1 })).toEqual({ change: "−1 pt", text: "vs previous 7 days", tone: "better", arrow: "down" });
+    expect(delta(w, 0.08, 0.09, 7, { points: true, better: -1 })).toEqual({ change: "−1 pt", text: "better than the previous 7 days", tone: "better", arrow: "down" });
     expect(delta(w, 0.5, 0.5, 7, { points: true, better: 1 })).toEqual({ change: "±0 pts", text: "vs previous 7 days", tone: "neutral", arrow: "level" });
   });
 
@@ -35,8 +36,22 @@ describe("the change against the previous period", () => {
   it("reads shares only where there is a whole", () => {
     expect(rate(3, 0)).toBeNull();
     expect(rate(1, 4)).toBe(0.25);
-    expect(helpful({ feedbackUp: 0, feedbackDown: 0 } as Overview["current"])).toBeNull();
-    expect(helpful({ feedbackUp: 3, feedbackDown: 1 } as Overview["current"])).toBe(0.75);
+    expect(helpful({ feedbackUp: 0, feedbackDown: 0 })).toBeNull();
+    expect(helpful({ feedbackUp: 9, feedbackDown: 3 })).toBe(0.75);
+  });
+
+  it("counts a few ratings instead of sharing them out, and calls them neither better nor worse", () => {
+    const [few, enough, none] = [{ feedbackUp: 8, feedbackDown: 1 }, { feedbackUp: 8, feedbackDown: 2 }, { feedbackUp: 0, feedbackDown: 0 }];
+    expect(helpful(few)).toBeNull();
+    expect(helpfulText(w, f, few)).toBe("8 of 9");
+    expect(helpfulText({ t: makeT("it", CATALOGS) }, formats("it"), { feedbackUp: 1, feedbackDown: 0 })).toBe("1 su 1");
+    expect(helpfulText(w, f, enough)).toBe("80%");
+    expect(helpfulText(w, f, none)).toBe("—");
+    const nothing = { change: null, text: "too few ratings to compare", tone: "neutral", arrow: null };
+    expect(helpfulDelta(w, few, enough, 7)).toEqual(nothing);
+    expect(helpfulDelta(w, enough, few, 7)).toEqual(nothing);
+    expect(helpfulDelta(w, enough, none, 7)).toMatchObject({ change: null, text: "no data for the previous 7 days" });
+    expect(helpfulDelta(w, enough, { feedbackUp: 5, feedbackDown: 5 }, 7)).toMatchObject({ change: "+30 pts", tone: "better" });
   });
 
   it("says a part of a whole in the number the whole takes, with the language's way of writing numbers", () => {
@@ -263,6 +278,13 @@ describe("what needs a person", () => {
   });
 });
 
+it("what needs a person, in the provider's support access: a page it does not open is named only to the customer's own people", () => {
+  const input = { attention: { ...quiet, nobodyAlerted: true, expiringModels: [{ name: "Main", availability: "limited", availableUntil: "2026-12-31" }] as never }, notReady: [], toApprove: [], alerts: [], can: every, days: 7 as const };
+  const details = (support: boolean) => attentionLines(lineWords, f, { ...input, support }).map((l) => l.detail);
+  expect(details(false)).toEqual(["Those who answer can turn them on from their device; or check the office e-mail in Operator hours.", "Connect the next model before that date, then run the quality tests."]);
+  expect(details(true)).toEqual(details(false).map((said) => `For the customer's own people: ${said}`));
+});
+
 describe("the health report's alerts", () => {
   it("words every alert code the server sends, with what to do", () => {
     for (const code of CapacityAlertCode.options) {
@@ -270,6 +292,21 @@ describe("the health report's alerts", () => {
       expect(words.title, code).not.toBe(code);
       expect(words.action, code).not.toBe("");
     }
+  });
+
+  it("sends the provider's support access to no page it does not open: what is done there is the customer's own people's", () => {
+    const closed = [...GROUPS.flatMap((g) => g.pages), ACCOUNT_PAGE].filter(closedToSupport).map((p) => p.title);
+    expect(closed).toEqual(expect.arrayContaining(["AI models", "Settings", "Webhooks"]));
+    const kinds = ["model_connection", "widget", "action", "mcp_server", "source", "webhook", "sso", "console_user", "other"];
+    for (const code of CapacityAlertCode.options)
+      for (const params of [{}, { fix: "address" }, ...kinds.map((kind) => ({ kind, names: "A", count: 1 }))] as Record<string, string | number | null>[]) {
+        const words = alertText({ ...w, plural }, f, { code, severity: "warning", params, target: null }, 7);
+        const sends = closed.some((title) => new RegExp(`\\b${title}\\b`).test(words.action));
+        if (sends || (words.link && closed.includes(words.link.label))) expect(theirsToDo(code, words.link), `${code} ${JSON.stringify(params)}: ${words.action}`).toBe(true);
+      }
+    // What it can do itself, and what whoever manages the server does, is said as before.
+    expect(theirsToDo("source_sync_failed", { pageId: "knowledge", label: "Knowledge", perm: "config:read" })).toBe(false);
+    expect(theirsToDo("vector_index_invalid", null)).toBe(false);
   });
 
   it("says what happened with the server's values, and where it is done", () => {

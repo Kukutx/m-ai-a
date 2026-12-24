@@ -156,7 +156,7 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
             {(["managed", "status_only"] as const).map((v) => (
               <div key={v} className="touch-option flex items-start gap-3 rounded-lg border p-3 has-data-[state=checked]:border-primary">
                 <RadioGroupItem id={`management-${v}`} value={v} className="mt-0.5" aria-describedby={`management-${v}-hint`} />
-                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere hyphens-auto">
+                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
                   <Label variant="strong" htmlFor={`management-${v}`}>
                     {t(MANAGEMENT[v])}
                   </Label>
@@ -331,7 +331,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
             ).map(([v, label, hint]) => (
               <div key={v} className="touch-option flex items-start gap-3 rounded-lg border p-3 has-data-[state=checked]:border-primary">
                 <RadioGroupItem id={`enter-${v}`} value={v} className="mt-0.5" aria-describedby={`enter-${v}-hint`} />
-                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere hyphens-auto">
+                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
                   <Label variant="strong" htmlFor={`enter-${v}`}>
                     {t(label)}
                   </Label>
