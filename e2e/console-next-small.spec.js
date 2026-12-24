@@ -465,11 +465,14 @@ for (const [width, height, text] of [
     await page.route(/\/v1\/admin\/conversations\?/, (route) => route.fulfill({ json: { items: [talk], nextCursor: null } }));
     await page.route(/\/v1\/admin\/conversations\/conv_small\/messages/, (route) => route.fulfill({ json: { items: messages, nextCursor: null } }));
     await page.route(/\/v1\/admin\/conversations\/conv_small\/runs/, (route) => route.fulfill({ json: { items: [] } }));
+    const note = { id: "note_small", author: { id: "usr_small", name: "Ada Lovelace" }, content: `Manca una firma: vedi ${ADDRESS}`, mentions: [], deletable: false, createdAt: at(1) };
+    await page.route(/\/v1\/admin\/conversations\/conv_small\/notes/, (route) => route.fulfill({ json: [note] }));
     await open(page, "/console/conversations", { width, height, text });
     await page.locator("main").getByRole("button", { name: /^Il modulo https/ }).filter({ visible: true }).first().click();
     const dialog = page.getByRole("dialog");
     const file = dialog.getByRole("button", { name: `Scarica ${FILE}` });
     await expect(file).toBeVisible();
+    await expect(dialog.getByRole("listitem").filter({ hasText: "Nota interna" })).toContainText(ADDRESS);
     await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
     expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth), "px the window scrolls sideways").toBe(0);
     expect([...(await midWord(dialog)), ...(await past(dialog))]).toEqual([]);
