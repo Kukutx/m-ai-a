@@ -70,6 +70,19 @@ async function talk(panel) {
   }
 }
 
+/** What moved up never comes back down: each frame's `top` is the one before or less. */
+const falls = (seen) => seen.some((s, i) => i && s.top > seen[i - 1].top);
+/** To the end, as a visitor who read all of it, and at rest. */
+async function toEnd(page, panel) {
+  await panel.locator(".ga-body").evaluate((b) => (b.scrollTop = b.scrollHeight));
+  await page.waitForTimeout(700);
+}
+/** Further up, without the smooth scrolling. */
+async function readUp(page, panel) {
+  await panel.locator(".ga-body").evaluate((b) => ((b.style.scrollBehavior = "auto"), (b.scrollTop = 60), (b.style.scrollBehavior = "")));
+  await page.waitForTimeout(100);
+}
+
 let w;
 test.afterEach(async () => {
   await w?.remove();
@@ -100,6 +113,51 @@ for (const [where, use, size] of SIZES)
           expect(seen.at(-1).below).toBeLessThan(2);
           expect(seen.some((s) => s.button)).toBe(false);
         }
+      });
+
+      test("a person joins, answers and closes, the visitor writes on: one step each, no way back, no button over the words", async ({ page, request }) => {
+        await textAt(page, size);
+        w = await handoffWidget(request, { confirm: false }, { theme: { preset } });
+        const { panel, person } = await openChat(page, w.widget.id);
+        await talk(panel);
+        await person.click();
+        await expect(panel.locator(".ga-wait")).toBeVisible();
+        const id = await w.conversation(page);
+        await toEnd(page, panel);
+        const step = async (act, done, most = 2) => {
+          await watch(panel);
+          await act();
+          await done();
+          const seen = await frames(page);
+          expect(seen.some((s) => s.button), JSON.stringify(seen)).toBe(false);
+          expect(falls(seen), JSON.stringify(seen)).toBe(false);
+          expect(new Set(seen.map((s) => s.header)).size, JSON.stringify(seen)).toBe(1);
+          if (most) expect(new Set(seen.map((s) => s.top)).size, JSON.stringify(seen)).toBeLessThanOrEqual(most);
+          expect(seen.at(-1).below).toBeLessThan(2);
+        };
+        await step(() => w.admin("POST", `/conversations/${id}/assign`, { displayName: "Alessandra Montefiorino R" }), () => expect(panel.locator(".ga-msg-person")).toBeInViewport({ ratio: 1 }));
+        // Out of the box, as someone who reads: the note under it is there.
+        await panel.locator(".ga-body").evaluate((b) => b.focus({ preventScroll: true }));
+        await toEnd(page, panel);
+        await step(() => w.admin("POST", `/conversations/${id}/release`, { resolve: true }), () => expect(panel.locator(".ga-end-btn")).toBeInViewport({ ratio: 1 }));
+        // The visitor's own words glide in: only ever up.
+        await step(() => ask(panel, "Grazie, un'altra cosa: quando apre la biblioteca?"), () => expect(panel.locator(".ga-msg-assistant .ga-meta time")).toHaveCount(4, { timeout: 15_000 }), 0);
+      });
+
+      test("a person joins while the visitor reads further up: nothing moves", async ({ page, request }) => {
+        await textAt(page, size);
+        w = await handoffWidget(request, { confirm: false }, { theme: { preset } });
+        const { panel, person } = await openChat(page, w.widget.id);
+        await talk(panel);
+        await person.click();
+        await expect(panel.locator(".ga-wait")).toBeVisible();
+        const id = await w.conversation(page);
+        await toEnd(page, panel);
+        await readUp(page, panel);
+        await watch(panel);
+        await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
+        await expect(panel.locator(".ga-msg-person")).toBeAttached();
+        expect(new Set((await frames(page)).map((s) => s.top)).size).toBe(1);
       });
 
       test("the team closes the request: «Nuova conversazione» is in view with the notice; who reads further up is not moved", async ({ page, request }) => {
@@ -169,44 +227,104 @@ test.describe("a small phone with text at 125 %", () => {
   });
 });
 
-const PEOPLE = ["Maria Rossi", "Alessandra Montefiorino R"];
+const PEOPLE = ["Maria Rossi", "Alessandra Montefiorino R", "Bartolomeo Quattrocchi-Ferri"];
 const SAYS = { it: (n) => `Risponde ${n}`, en: (n) => `You're talking to ${n}`, de: (n) => `${n} antwortet Ihnen`, fr: (n) => `${n} vous répond` };
-for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }])
+const TEAM = { it: "Persona del team", en: "Person from the team", de: "Person aus dem Team", fr: "Personne de l’équipe" };
+
+/** The conversation begun in the panel in `lang`, so a person can take it over; its id. */
+async function begun(page, panel, lang) {
+  await page.goto(`/demo?widget=${w.widget.id}&locale=${lang}`);
+  await page.locator(".ga-launcher").click();
+  await expect(panel).toHaveClass(/ga-open/);
+  await ask(panel, "Ciao");
+  await expect(panel.locator(".ga-msg-assistant .ga-meta time")).toBeAttached({ timeout: 15_000 });
+  return w.conversation(page);
+}
+/** The lines of the header's title as drawn: their words' widths, and whether any of it is out of the title's room. */
+const titleLines = (title) =>
+  title.evaluate((h) => {
+    const text = [...h.childNodes].find((n) => n.nodeType === 3);
+    const r = document.createRange();
+    r.selectNodeContents(text);
+    const room = h.closest(".ga-title-text").getBoundingClientRect();
+    const boxes = [...r.getClientRects()];
+    return {
+      lines: Object.values(Object.groupBy(boxes, (b) => Math.round(b.top))).map((l) => Math.round(l.reduce((n, b) => n + b.width, 0))),
+      cut: h.scrollHeight > h.clientHeight + 1 || boxes.some((b) => b.left < room.left - 1 || b.right > room.right + 1 || b.top < room.top - 2 || b.bottom > room.bottom + 2),
+    };
+  });
+
+for (const [use, size] of [
+  [{ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, 20],
+  [{ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true }, 20],
+  [{ viewport: { width: 1280, height: 800 } }, 16],
+])
   for (const preset of ["default", "institutional"])
-    test.describe(`${viewport.width}x${viewport.height} with text at 125 %, ${preset}`, () => {
-      test.use({ viewport, hasTouch: true, isMobile: true });
+    test.describe(`${use.viewport.width}x${use.viewport.height}, text ${size}, ${preset}`, () => {
+      test.use(use);
       for (const [lang, says] of Object.entries(SAYS))
-        test(`the header names the whole person who answers and keeps its height (${lang})`, async ({ page, request }) => {
-          await textAt(page, 20);
+        test(`while a person answers the header's title is that person, whole, and its height stays (${lang})`, async ({ page, request }) => {
+          await textAt(page, size);
           w = await handoffWidget(request, {}, { theme: { preset, ...(lang === "fr" ? { subtitle: "Du lundi au vendredi" } : {}) } });
-          await page.goto(`/demo?widget=${w.widget.id}&locale=${lang}`);
-          await page.locator(".ga-launcher").click();
           const panel = page.locator(".ga-panel");
-          await expect(panel).toHaveClass(/ga-open/);
-          await ask(panel, "Ciao");
-          await expect(panel.locator(".ga-msg-assistant .ga-meta time")).toBeAttached({ timeout: 15_000 });
-          const id = await w.conversation(page);
+          const id = await begun(page, panel, lang);
+          const title = panel.locator(".ga-title-text:not(.ga-idle) h2");
+          const headset = panel.locator(".ga-header > button:not([data-role]):not(.ga-expand)");
+          const assistant = await title.textContent();
+          await expect(headset).toBeVisible();
           await watch(panel);
-          const status = panel.locator(".ga-title-text:not(.ga-idle) .ga-subtitle");
           for (const name of PEOPLE) {
             await w.admin("POST", `/conversations/${id}/assign`, { displayName: name });
-            // Read out as a sentence, the name alone seen, every letter of it.
-            await expect(status).toHaveText(says(name));
-            const cut = await status.evaluate((s, name) => {
-              const text = [...s.childNodes].find((n) => n.nodeType === 3 && n.data.includes(name));
-              const r = document.createRange();
-              r.setStart(text, text.data.indexOf(name));
-              r.setEnd(text, text.data.indexOf(name) + name.length);
-              const room = s.closest(".ga-title-text").getBoundingClientRect();
-              return [...r.getClientRects()].some((b) => b.left < room.left - 1 || b.right > room.right + 1 || b.top < room.top - 2 || b.bottom > room.bottom + 2) || s.scrollHeight > s.clientHeight + 1 || s.scrollWidth > s.clientWidth + 1;
-            }, name);
-            expect(cut, name).toBe(false);
+            // The whole sentence read out, the name alone seen, every letter of it, on two lines at most, none a stub.
+            await expect(title).toHaveText(says(name));
+            const { lines, cut } = await titleLines(title);
+            expect([name, cut]).toEqual([name, false]);
+            expect(lines.length, name).toBeLessThanOrEqual(2);
+            if (lines.length === 2) expect(Math.min(...lines) / Math.max(...lines), `${name} ${lines}`).toBeGreaterThan(0.4);
+            await expect(headset).toBeHidden();
+            await expect(panel).toHaveAttribute("aria-label", assistant);
+          }
+          // One line of name: who it is under it, whole too.
+          await w.admin("POST", `/conversations/${id}/assign`, { displayName: PEOPLE[0] });
+          const under = panel.locator(".ga-by .ga-subtitle");
+          await expect(under).toHaveText(TEAM[lang]);
+          if ((await titleLines(title)).lines.length === 1) {
+            await expect(under).toBeInViewport({ ratio: 1 });
+            expect(await under.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
           }
           await w.admin("POST", `/conversations/${id}/release`, { resolve: true });
-          await expect(status.filter({ hasText: PEOPLE[1] })).toHaveCount(0);
+          await expect(title).toHaveText(assistant);
+          await expect(headset).toBeVisible();
           expect([...new Set((await frames(page)).map((s) => s.header))]).toHaveLength(1);
         });
     });
+
+for (const viewport of [{ width: 640, height: 360 }, { width: 360, height: 460 }])
+  test.describe(`a low window, ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true });
+    for (const preset of ["default", "institutional"])
+      test(`the header keeps its height while a person answers, and cuts no word of the name (${preset})`, async ({ page, request }) => {
+        await textAt(page, 20);
+        w = await handoffWidget(request, {}, { theme: { preset } });
+        const panel = page.locator(".ga-panel");
+        const id = await begun(page, panel, "it");
+        const title = panel.locator(".ga-title-text:not(.ga-idle) h2");
+        await watch(panel);
+        await w.admin("POST", `/conversations/${id}/assign`, { displayName: PEOPLE[2] });
+        await expect(title).toHaveText(SAYS.it(PEOPLE[2]));
+        // Each line is wholly in the header's room or wholly out of it.
+        const halves = await title.evaluate((h) => {
+          const r = document.createRange();
+          r.selectNodeContents([...h.childNodes].find((n) => n.nodeType === 3));
+          const room = h.closest(".ga-title-text").getBoundingClientRect();
+          return [...r.getClientRects()].filter((b) => b.top < room.bottom - 4 && b.bottom > room.bottom + 4).length;
+        });
+        expect(halves).toBe(0);
+        await w.admin("POST", `/conversations/${id}/release`, { resolve: true });
+        await expect(title).toContainText("Ufficio relazioni");
+        expect([...new Set((await frames(page)).map((s) => s.header))]).toHaveLength(1);
+      });
+  });
 
 const ANSWER =
   "Per rinnovare la **carta d'identità elettronica** serve un appuntamento.\n\n### Documenti\n\n- la carta scaduta;\n- una **fototessera recente**, a colori;\n\nPuoi [prenotare online](https://www.comune.example.it/prenota) o usare il codice `CIE-3`.\n\n1. Scegli il giorno;\n2. *Conferma* l'orario.\n\n| Giorno | Orario |\n|---|---|\n| Lunedì | 9:00 |\n\nServono entrambi i genitori.";
@@ -247,6 +365,17 @@ test("an answer shows none of its signs while it is written, nor once stopped", 
   await expect(panel.locator(".ga-note")).toBeVisible();
   await expect(answer.last()).toHaveText("Servono entrambi i");
   await expect(answer.last().locator("strong")).toHaveText("entrambi i");
+});
+
+test("the open menu lies under every line of the header's title", async ({ page, request }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await textAt(page, 20);
+  w = await handoffWidget(request, {}, { theme: { preset: "institutional", aiNotice: "off" } });
+  const { panel } = await openChat(page, w.widget.id);
+  const text = await panel.locator(".ga-title-text").boundingBox();
+  await panel.locator("[aria-haspopup=menu]").click();
+  const menu = await panel.locator(".ga-menu").boundingBox();
+  expect(menu.y).toBeGreaterThanOrEqual(text.y + text.height);
 });
 
 test("the menu's words start on one line", async ({ page, request }) => {

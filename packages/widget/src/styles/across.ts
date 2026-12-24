@@ -20,6 +20,7 @@ export const ACROSS = /* css */ `
   .ga-header,:host([data-ga-header=solid]) .ga-header{min-height:44px;padding-block:3px}
   .ga-avatar,.ga-welcome-img{display:none}
   .ga-title-box{min-height:0}
+  .ga-by{justify-content:flex-start}
   .ga-body{padding-top:10px}
   .ga-footer{padding-top:6px}
   .ga-notes-btn{display:grid}
@@ -75,6 +76,7 @@ ${S} .ga-wait .ga-link-btn{min-height:28px}
 @media (max-height:480px){
   ${S} .ga-title-text{flex-flow:wrap;align-items:baseline;gap:0 10px;max-height:calc(var(--ga-fs-title) * 1.25);overflow:hidden}
   ${S} .ga-title h2{-webkit-line-clamp:1}
+  ${S} .ga-by h2{-webkit-line-clamp:2}
   ${S} .ga-asked{justify-content:flex-start}
   ${S} .ga-asked>:not(.ga-sr){width:auto}
   ${S} .ga-composer{padding-block:2px}

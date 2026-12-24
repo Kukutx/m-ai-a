@@ -143,6 +143,7 @@ export default {
   handoffRequested: "已发送请求",
   handoffWaiting: "正在等待工作人员",
   handoffWith: "{name} 正在为你服务",
+  personTeam: "团队工作人员",
   faqTitle: "常见问题",
   servicesTitle: "在线服务",
   usefulLinks: "实用链接",

@@ -1609,6 +1609,8 @@ export class Client {
     let heard = Date.now();
     let mute = 0;
     const patience = (ms: number) => Math.min(ms * 2 ** mute, Math.max(STREAM_SILENCE_MS, RUN_MS - (Date.now() - heard)));
+    /** Streams in a row that ended with nothing new (-1: this one brought something). */
+    let idle = 0;
     let lost = false;
     const setLost = (v: boolean) => {
       if (v !== lost) onConnection?.((lost = v));
@@ -1653,6 +1655,7 @@ export class Client {
           faults = 0;
           if (event.seq <= lastSeq) continue;
           lastSeq = event.seq;
+          idle = -1;
           onEvent(event);
           if (TERMINAL.has(event.type)) return;
         }
@@ -1661,6 +1664,9 @@ export class Client {
           silent = true;
           throw new TypeError("empty stream");
         }
+        // One with nothing new in it (a keepalive, events read before) is opened again after a pause, longer each time
+        // (1.0.59): a proxy that cuts streams would make the page ask in a loop. One that brought something, at once.
+        if (++idle) await pause(Math.min(8000, 200 * 2 ** idle), signal);
       } catch (err) {
         if (signal.aborted) return;
         if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 429) throw err;

@@ -16,8 +16,11 @@ type Notice = string | [text: string, more: string];
 /** When the visitor last asked for a person, as the server says (1.0.47; older servers: the request's time, or the hand-back's). */
 const askedAt = (c: Conversation) => c.handoffAskedAt ?? c.handoffRequestedAt ?? null;
 
-/** How long the change made by a request sent here waits for that request's answer. */
+/** How long a change waits for what belongs to the same step: the answer to the request sent here, the settings read. */
 const HELD_MS = 1000;
+
+/** How long a person's joining waits for their greeting, which the server sends right behind it (1.0.59). */
+const JOIN_MS = 300;
 
 /** An open request kept this long after its last activity (the request, a message, a change) is forgotten; page views do not count. */
 export const HANDOFF_NOTE_MAX_MS = 24 * 3600_000;
@@ -359,12 +362,26 @@ export class Human {
     else if (!on && !this.open) this.unfollow();
   }
 
-  /** A change heard while this page's own request waits for its answer (onEvent), said now. */
+  /** A change heard and not said yet: the rest of its step is on its way (onEvent). */
   private held: (() => void) | null = null;
+  private hold(say: () => void, ms: number) {
+    this.held = say;
+    setTimeout(() => this.held === say && this.release(), ms);
+  }
+  /** Said now. */
   private release() {
     const { held } = this;
     this.held = null;
     held?.();
+  }
+
+  /** The settings were read for the change being said: its notice comes with it, in one step (see setMode). */
+  private read = false;
+  private async afterSettings(say: () => void) {
+    await this.d.ready(true);
+    this.read = true;
+    say();
+    this.read = false;
   }
 
   private onEvent(id: string, e: ConversationEvent) {
@@ -382,11 +399,16 @@ export class Human {
         // Its notice is kept once per event, also when two tabs follow the conversation.
         this.updated(conv, `e${e.id}`);
       };
-      // The wait begun by the request this page is sending: said with that request's answer, which is on its way, so the
-      // card, its notice and the strip change in one step (1.0.59).
-      if (this.requesting && !this.waiting && conv.handoffWaitingSince && conv.mode !== "human") {
-        this.held = say;
-        setTimeout(() => this.held === say && this.release(), HELD_MS);
+      // In one step what the visitor sees as one (1.0.59), or the conversation drops and comes back. The wait begun by the
+      // request this page is sending, with that request's answer (the card, its notice, the strip). While they look: a
+      // person who joins, with their greeting (the next event); the end of a wait or of a person's answers, with its
+      // notice, which needs the settings of now.
+      const person = conv.mode === "human";
+      if (this.requesting && !this.waiting && conv.handoffWaitingSince && !person) this.hold(say, HELD_MS);
+      else if (this.looking && person && this.mode !== "human") this.hold(say, JOIN_MS);
+      else if (this.looking && !person && (this.mode === "human" || (this.waiting && conv.handoffEnded))) {
+        this.hold(say, HELD_MS);
+        void this.afterSettings(() => this.held === say && this.release());
       } else say();
       return;
     }
@@ -546,7 +568,7 @@ export class Human {
               // when the chat opened, may not say yet. Then the paused view takes the input's place and says what can be done
               // (the request stays in the queue, or try again later); the notice says only what happened, read out with it
               // (nothing for a request nobody took, handed back: the paused text says it all).
-              this.d.view.readPaused().then((said): Notice => {
+              this.d.view.readPaused(this.read).then((said): Notice => {
                 const x = expired(text());
                 return said === null ? x : [ended === "resolved" ? t.handoffClosedPaused : left ? t.handoffLeft : "", said];
               }),
@@ -828,8 +850,9 @@ export class Human {
     const conv = await this.chat.withAck(id, () => this.d.client.cancelHandoff(id));
     if (id !== this.chat.conversationId || this.chat.destroyed) return;
     this.cancels++;
-    this.seen++;
-    this.updated(conv);
+    const seen = ++this.seen;
+    // With its notice, in one step; unless the conversation's stream said it, or something newer, meanwhile.
+    await this.afterSettings(() => seen === this.seen && id === this.chat.conversationId && !this.chat.destroyed && this.updated(conv));
   }
   /** Requests cancelled here. */
   private cancels = 0;

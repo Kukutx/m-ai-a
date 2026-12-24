@@ -433,7 +433,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 313 KB (2026-12-24, 1.0.59; measured 320,141 B, was 316,561). 3,580 B: an answer being written or stopped without its
 // Markdown signs (begun in markdown.ts), an answered offer and its notice in one frame, the header one height with the whole
 // name of who answers.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 313 * 1024, look: 27.5 * 1024 };
+// App 315 KB (2026-12-24, 1.0.59; measured 321,5xx B): while a person answers the header's title is them, and their
+// joining, the close and the next message each change in one step.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 315 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

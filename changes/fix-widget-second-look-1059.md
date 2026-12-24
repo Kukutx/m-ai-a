@@ -3,19 +3,28 @@
 - **An answer looks the same while it is written as when it is done.** A bold, an italic or a code begun is drawn as such from
   its first word, and a table from its first row; a link half written and the sign of a list, a heading or a quote are held
   back until it is known what they are. The `**` showed until the pair was closed. The text kept and copied is unchanged.
-- **The header keeps one height when a person joins and leaves, and names them whole.** It shows a person's icon and the name,
-  on two lines if needed, also with larger text; a screen reader still hears the whole sentence («You're talking to …»).
+- **While a person answers, the title of the chat is that person.** Their name in the title's own size, whole, on two even
+  lines if needed, also with larger text; a person's icon in place of the widget's picture (which may be a mascot or the
+  assistant's face); «Person from the team» under it where there is room. The person button, of no use then, leaves its
+  room to the name. The header keeps one height before, during and after; a screen reader hears the whole sentence
+  («You're talking to …»), and the chat window keeps the assistant's name.
 
 ### Fixes
 
 - **«Yes, talk to a person» and «No» no longer make the conversation jump.** The card went first and the notice came after,
   so the conversation dropped by the card's height, the round button «latest messages» flashed and the text scrolled back.
   Both now change in one frame, with the end held.
+- **The conversation no longer drops and comes back when a person joins or the office closes the request**, and the round
+  button «latest messages» no longer flashes over their greeting or over what the visitor just sent. The line that goes, the
+  notice, the greeting and the header change in one frame. Whoever reads further up is not moved.
+- **An answer's stream cut again and again by a proxy is opened again after a pause**, longer each time, not in a loop.
+- **The open menu no longer covers the last line of a long title**, and «Descrivere la richiesta…» fits its box on a phone
+  with larger text.
 - **An answer stopped half-way no longer keeps an open `**`** or half a link, on the page and in the downloaded conversation.
 - **«New conversation» is in view when the office closes the request**, for whoever is at the end of the conversation; it was
   just below it. Whoever reads further up is not moved.
 - **The words of the menu start on one line.**
-- The chat's file is 3.5 KB larger (its limit is 313 KB).
+- The chat's file is 5 KB larger (its limit is 315 KB).
 
 ## Per i clienti
 
@@ -24,6 +33,10 @@
 - **La risposta si legge già ordinata mentre viene scritta.** Grassetti, elenchi e collegamenti non mostrano più i loro segni
   (per esempio i doppi asterischi), nemmeno se si interrompe la risposta.
 - **Scegliendo se parlare con un operatore la conversazione resta ferma.** Prima scendeva di colpo e poi risaliva.
-- **Il nome dell'operatore che risponde si legge per intero, anche con i caratteri ingranditi**, e l'intestazione della chat non
-  cambia più altezza quando l'operatore arriva o esce.
+- **Quando risponde un operatore, il titolo della chat è il suo nome**, intero anche con i caratteri ingranditi, con l'icona di
+  una persona e, se c'è spazio, «Persona del team». L'intestazione non cambia più altezza quando l'operatore arriva o esce;
+  poi torna il nome dell'assistente.
+- **La conversazione resta ferma anche quando l'operatore arriva, quando la richiesta viene chiusa e quando si invia il messaggio
+  successivo**: niente più scatti, né il pulsante rotondo che appariva per un attimo sopra le parole.
+- **Il menu aperto non copre più l'ultima riga di un titolo lungo.**
 - **Quando l'ufficio chiude la richiesta il pulsante «Nuova conversazione» è subito visibile.**

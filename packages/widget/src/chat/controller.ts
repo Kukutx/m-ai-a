@@ -67,9 +67,10 @@ export interface ChatView {
   paused(keep?: boolean): void;
   /**
    * The settings read again from the server now (else as last known), the view following them: null when the widget is
-   * not paused, else what the paused view says ("" when it is not on screen, or its text has the focus).
+   * not paused, else what the paused view says ("" when it is not on screen, or its text has the focus). `read`: they
+   * were read a moment ago, so not again: the answer comes before the next frame.
    */
-  readPaused(): Promise<string | null>;
+  readPaused(read?: boolean): Promise<string | null>;
   /** The paused view is on screen: nothing can be asked. */
   pausedOnScreen(): boolean;
   /** The server took a question: a pause the widget assumed from a refusal or a stopped answer is over. */
