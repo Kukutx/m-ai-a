@@ -143,6 +143,8 @@ it("Overview: the health report stays when it is read again and refused", async 
   // As when the network is back before the server.
   await act(() => client.refetchQueries({ queryKey: ["t1", "u1", "capacity"] }));
   expect(client.getQueryState(["t1", "u1", "capacity", 7])).toMatchObject({ status: "error" });
+  // The refusal is drawn only once the page hears of it.
+  await act(async () => await new Promise((r) => setTimeout(r, 30)));
   expect(screen.queryByText("The health report could not be loaded.")).toBeNull();
   expect(said()).toBe(before);
 });
