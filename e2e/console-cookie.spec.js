@@ -296,6 +296,8 @@ test("while a sign-in moves to the new console, the page it came from takes no c
 
 test("a sign-in that moves to the new console: no answer opens this one, and a page that does not load leaves this one usable", async ({ page, request, baseURL }) => {
   await fromSources(page);
+  // Read a moment after its stream opens, so also between the cookies cleared here and the next page: refused then.
+  await steadyCount(page);
   const email = await editorWithPassword(request, baseURL);
   await english(page);
   await page.addInitScript(() => localStorage.setItem("m-ai-a-console", "new"));
