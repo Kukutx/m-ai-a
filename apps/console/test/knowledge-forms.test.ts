@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import type { KnowledgeSource } from "@m-ai-a/protocol";
 import { answerFor, firstQuestion, mergeLines, rowPlace, skipReason, withoutCitations } from "../src/knowledge/answers";
 import { createBody, keepMyChanges, newSourceForm, parseHeaders, patchBody, revisionOf, sourceFormOf, withType } from "../src/pages/knowledge/sourceForm";
-import { accessChoice, accessText, nameFromAddress, shortWhen, statusBadge, syncChoices, syncInterval, syncProblem } from "../src/pages/knowledge/sourceWords";
+import { accessChoice, accessText, nameFromAddress, statusBadge, syncChoices, syncInterval, syncProblem } from "../src/pages/knowledge/sourceWords";
+import { shortTime } from "../src/words";
 
 const t = (key: string, ...args: unknown[]) => key.replace(/\{(\d+)\}/g, (_, i: string) => String(args[Number(i)]));
 const w = { t, lang: "en" as const };
@@ -43,12 +44,11 @@ describe("sources in words", () => {
     expect(syncInterval(w, 1)).toBe("Every hour");
   });
 
-  it("says when a source was read as her screen does: today, yesterday, else the day", () => {
+  it("says a moment of a list in few characters: today with its time, else the day, the year only when it is another", () => {
     const now = new Date(2026, 11, 15, 18, 0);
-    expect(shortWhen("en-GB", new Date(2026, 11, 15, 9, 44).toISOString(), now)).toBe("today,\u00a009:44");
-    expect(shortWhen("it", new Date(2026, 11, 14, 23, 5).toISOString(), now)).toBe("ieri,\u00a023:05");
-    expect(shortWhen("it", new Date(2026, 11, 11, 10, 0).toISOString(), now)).toBe("11/12/2026");
-    expect(shortWhen("it", null, now)).toBe("—");
+    expect(shortTime("en-GB", new Date(2026, 11, 15, 9, 44).toISOString(), now)).toBe("Today,\u00a009:44");
+    expect(shortTime("it", new Date(2026, 11, 14, 23, 5).toISOString(), now)).toBe("14 dic");
+    expect(shortTime("it", new Date(2025, 11, 11, 10, 0).toISOString(), now)).toBe("11/12/2025");
   });
 
   it("offers a feed no weekly read, and keeps an interval set elsewhere among the choices", () => {

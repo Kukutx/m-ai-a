@@ -52,11 +52,8 @@ export interface Column<T> {
 
 /** Without a heading in sight, a corner column's cells end where the row does. */
 const CORNER = "w-px text-end";
-/**
- * Where a value has a line of its own, under its row or on a phone, a long badge wraps instead of leaving its card: a
- * rounded box then, whose corners leave its words whole.
- */
-const WRAPS = "[&_[data-slot=badge]]:shrink [&_[data-slot=badge]]:rounded-lg [&_[data-slot=badge]]:whitespace-normal";
+/** Where a value has a line of its own, under its row or on a phone, a long badge wraps instead of leaving its card. */
+const WRAPS = "[&_[data-slot=badge]]:shrink [&_[data-slot=badge]]:whitespace-normal";
 /** Under a row, a value of several parts (words, a button) that has a line of its own keeps what follows at a distance. */
 const AIR = "not-last:has-[dd>*>:nth-child(2)]:mb-1.5";
 
@@ -224,7 +221,8 @@ export function DataTable<T>({
   /** A cell's content: short ones on one line; the name and `stack` ones wrap at a reading width; where that leaves
    *  a `stack` one less than 10rem, a column leaves the table instead. */
   const content = (c: Column<T>, r: T) => {
-    if (short(c)) return <div className={cn("whitespace-nowrap", room(c))}>{c.cell(r)}</div>;
+    // The menu's icons, taller than a line, are centred on the row's first one.
+    if (short(c)) return <div className={cn("whitespace-nowrap", c.corner && "-my-2", room(c))}>{c.cell(r)}</div>;
     if (c !== first)
       return (
         <div data-slot="row-part" className={cn(!measured ? cn(WORDS, "w-max max-w-40") : snug ? "max-w-96" : "max-w-xl", name && "min-w-40", room(c))}>
@@ -239,13 +237,13 @@ export function DataTable<T>({
   };
   return (
     <div ref={box} className="@container/rows text-card-foreground tabular-nums">
-      <ul className="divide-y rounded-lg border bg-card @lg/rows:hidden" aria-label={label}>
+      <ul className="divide-y rounded-xl border bg-card @lg/rows:hidden" aria-label={label}>
         {rows.map((r) => (
           <PhoneRow key={rowKey(r)} row={r} first={first} facts={facts.filter((c) => !c.wide || c.glance)} corner={corner} />
         ))}
       </ul>
       <div className="hidden @lg/rows:block">
-        <div className={cn("rounded-lg border bg-card", snug && "w-fit max-w-full")}>
+        <div className={cn("rounded-xl border bg-card", snug && "w-fit max-w-full")}>
           <Table aria-label={label} style={sizes} className={spare === null ? "w-auto" : undefined}>
             <TableHeader>
               <TableRow>
@@ -426,9 +424,10 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
       {(folds && open) || (!folds && shown.length) ? (
         <div className={cn("px-4 pb-4", folds && "animate-in duration-150 fade-in motion-reduce:animate-none")}>
           <dl className={cn("flex flex-col gap-1.5 text-sm", WRAPS)}>
-            {/* Each value under its label, whatever it is, as the classic console's rows: one left edge. */}
+            {/* A list of facts, as the classic console's: each value beside its label, one left edge for all; under it only
+                where large text leaves no room for two. */}
             {shown.map((c) => (
-              <div key={c.head} className="flex flex-col gap-0.5">
+              <div key={c.head} className="grid gap-x-3 gap-y-0.5 @3xs/rows:grid-cols-[minmax(0,3fr)_minmax(0,5fr)]">
                 <dt className="text-muted-foreground">{c.head}</dt>
                 <dd className={cn("min-w-0", START)}>{withWords(c, row)}</dd>
               </div>

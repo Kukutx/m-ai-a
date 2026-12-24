@@ -9,12 +9,9 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        // m-ai-a: the theme's fill (its gradient, or the flat primary when the theme has none) with its coloured shadow;
-        // every point of it carries button-foreground at 4.5:1, under the pointer too (tokens' contrast test).
-        default: "bg-primary bg-(image:--button-fill) text-button-foreground shadow-(--button-shadow) hover:bg-(image:--button-fill-hover)",
-        // m-ai-a: the main action without the gradient and its coloured shadow, as the classic console's main buttons (the
-        // sign-in pages, the same in both consoles).
-        flat: "bg-primary text-primary-foreground shadow-xs hover:bg-primary-hover",
+        // m-ai-a: the main action, the same in both consoles: the theme's primary, without a gradient or a shadow.
+        default: "bg-primary text-primary-foreground hover:bg-primary-hover",
+        flat: "bg-primary text-primary-foreground hover:bg-primary-hover",
         // m-ai-a: solid in both schemes, its text readable on it and on its hover colour (the tokens' destructive pairs).
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive-hover focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40",

@@ -1,6 +1,7 @@
 /**
- * A page's title, the line above it that says where the page is (its group in the menu, or the console), and one
- * line about it; the title takes focus when the page opens (design §6.3).
+ * A page's title, with its period and its actions at the end of the same row, and one line about it; the title takes
+ * focus when the page opens (design §6.3). Where the page is (its group in the menu, or the console) is said to screen
+ * readers: the menu shows it.
  */
 import * as React from "react";
 import { useRouterState } from "@tanstack/react-router";
@@ -32,9 +33,10 @@ export function HeadingAction({ icon: Icon, name, ...props }: { icon: LucideIcon
 /** A page has been shown since the console loaded: the next one came by a navigation. */
 let shown = false;
 
-/** `aside`: actions that are not the page's main one (HeadingAction): on a phone icons beside the title (with a large
+/** `period`: the period the page is of (PeriodRow), at the end of the title's row; on a phone on a row of its own.
+ * `aside`: actions that are not the page's main one (HeadingAction): on a phone icons beside the title (with a large
  * text, where the title needs the whole width, with their words on a row under it), wider before `actions`. */
-export function PageHeading({ title, description, actions, aside }: { title: string; description?: string; actions?: React.ReactNode; aside?: React.ReactNode }) {
+export function PageHeading({ title, description, period, actions, aside }: { title: string; description?: React.ReactNode; period?: React.ReactNode; actions?: React.ReactNode; aside?: React.ReactNode }) {
   const { t } = useI18n();
   const ref = React.useRef<HTMLHeadingElement>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -54,21 +56,21 @@ export function PageHeading({ title, description, actions, aside }: { title: str
   }, [pathname]);
   // The title keeps clear of the icon beside it, when there is one (an action may draw nothing).
   const room = "icon-by-title:group-has-[[data-aside]:not(:empty)]/heading:pe-14";
-  // The line above it, in small letters, needs less: it reads on one line where the icon leaves it the room.
-  const less = "icon-by-title:group-has-[[data-aside]:not(:empty)]/heading:pe-10.5";
   return (
     // The actions sit beside the title while the title keeps at least 20rem; with less room they go under it, as on a
     // phone. The page's own width decides, not the screen's, so the room the side menu takes counts.
-    <div className="group/heading relative mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div className="flex min-w-0 grow basis-80 flex-col gap-1">
-        <p className={`text-2xs font-semibold tracking-label text-primary uppercase ${less}`}>{group ? t(group) : t("Admin console")}</p>
+    <div className="group/heading relative mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+      <div className="flex min-w-0 grow basis-80 flex-col">
+        <p className="sr-only">{group ? t(group) : t("Admin console")}</p>
         <h1 ref={ref} tabIndex={-1} className={`font-heading text-2xl font-bold text-heading outline-none ${room}`}>
           {title}
         </h1>
-        {description ? <p className="mt-1 max-w-prose text-muted-foreground">{description}</p> : null}
+        {/* On a phone the content comes first: the line is for who listens. */}
+        {description ? <p className="max-w-prose text-sm text-muted-foreground max-sm:sr-only">{description}</p> : null}
       </div>
-      {actions || aside ? (
-        <div className="flex max-w-full shrink-0 flex-wrap gap-2 max-sm:contents">
+      {period || actions || aside ? (
+        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 max-sm:contents">
+          {period ? <div className="max-sm:order-last max-sm:basis-full">{period}</div> : null}
           {aside ? <div data-aside="" className="flex flex-wrap gap-2 empty:hidden icon-by-title:absolute icon-by-title:end-0 icon-by-title:top-0">{aside}</div> : null}
           {actions ? <div className="flex max-w-full flex-wrap items-center gap-2 empty:hidden">{actions}</div> : null}
         </div>

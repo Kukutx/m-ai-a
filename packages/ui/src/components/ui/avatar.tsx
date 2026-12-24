@@ -48,9 +48,9 @@ function AvatarFallback({
       data-variant={variant}
       className={cn(
         "flex size-full items-center justify-center rounded-pill bg-muted text-sm text-muted-foreground group-data-[size=sm]/avatar:text-xs",
-        // m-ai-a: the signed-in person's initials on the main buttons' fill (readable at every point of it), and a
+        // m-ai-a: the signed-in person's initials on the primary, as the main buttons, and a
         // visitor's or a colleague's initials on the quiet tint.
-        "data-[variant=brand]:bg-primary data-[variant=brand]:bg-(image:--button-fill) data-[variant=brand]:text-xs data-[variant=brand]:font-semibold data-[variant=brand]:text-button-foreground",
+        "data-[variant=brand]:bg-primary data-[variant=brand]:text-xs data-[variant=brand]:font-semibold data-[variant=brand]:text-primary-foreground",
         "data-[variant=soft]:bg-accent data-[variant=soft]:text-xs data-[variant=soft]:font-semibold data-[variant=soft]:text-primary",
         className
       )}

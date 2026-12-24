@@ -56,10 +56,11 @@ export function dateTime(lang: Lang, iso: string | null | undefined): string {
   return iso ? dateWithTime(lang, iso) : "—";
 }
 
-/** A moment in fewer characters, for a phone's rows: «Today, 10:38», else its day. */
+/** A moment in few characters, for lists (shell/When.tsx): «Today, 10:38», «23 Dec» this year, else its date. */
 export function shortTime(lang: Lang, iso: string, now = new Date()): string {
   const at = new Date(iso);
-  if (at.toDateString() !== now.toDateString()) return at.toLocaleDateString(lang, { year: "numeric", month: "numeric", day: "numeric" });
+  if (at.toDateString() !== now.toDateString())
+    return at.toLocaleDateString(lang, at.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { year: "numeric", month: "numeric", day: "numeric" });
   const today = new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
   return unparted(`${today.charAt(0).toLocaleUpperCase(lang)}${today.slice(1)}, ${at.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}`);
 }

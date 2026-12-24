@@ -74,32 +74,29 @@ export function UsagePage() {
       <PageHeading
         title={t("Usage")}
         description={t("What your assistants used: answers, tokens, speed, daily budgets and estimated cost.")}
+        period={<PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: d } })} />}
         aside={<ExportDialog days={days} />}
       />
-      <div className="flex flex-col gap-8">
-        <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: d } })} />
+      <div aria-busy={updating} className={`flex flex-col gap-6 ${UPDATING}`}>
+        {figures ? (
+          <Loading />
+        ) : usage.isError ? (
+          <LoadError title={t("The usage could not be loaded")} error={usage.error} retry={() => void usage.refetch()} />
+        ) : (
+          <Figures usage={usage.data} cost={capacity.data?.cost ?? null} f={f} />
+        )}
 
-        <div aria-busy={updating} className={`flex flex-col gap-8 ${UPDATING}`}>
-          {figures ? (
-            <Loading />
-          ) : usage.isError ? (
-            <LoadError title={t("The usage could not be loaded")} error={usage.error} retry={() => void usage.refetch()} />
-          ) : (
-            <Figures usage={usage.data} cost={capacity.data?.cost ?? null} f={f} />
-          )}
-
-          {!drawn || capacity.isPending ? (
-            <Loading />
-          ) : capacity.isError ? (
-            <LoadError title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
-          ) : (
-            <>
-              <Budgets budgets={capacity.data.budgets} f={f} />
-              <WhoAnswered report={capacity.data} days={days} f={f} />
-              <Storage storage={capacity.data.storage} f={f} />
-            </>
-          )}
-        </div>
+        {!drawn || capacity.isPending ? (
+          <Loading />
+        ) : capacity.isError ? (
+          <LoadError title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
+        ) : (
+          <>
+            <Budgets budgets={capacity.data.budgets} f={f} />
+            <WhoAnswered report={capacity.data} days={days} f={f} />
+            <Storage storage={capacity.data.storage} f={f} />
+          </>
+        )}
       </div>
     </>
   );

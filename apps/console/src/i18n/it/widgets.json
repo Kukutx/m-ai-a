@@ -4,7 +4,6 @@
   "Create the first one in the classic console: it gives you the code to paste into your site.": "Crea il primo nella console classica: ti fornisce il codice da inserire nel sito.",
   "Every visitor": "Tutti i visitatori",
   "Name": "Nome",
-  "No site yet": "Nessun sito per ora",
   "No widgets yet": "Ancora nessun widget",
   "Paused": "Sospeso",
   "Running": "Attivo",
@@ -15,5 +14,6 @@
   "To change a widget, open it in the classic console for now.": "Per ora, per modificare un widget aprilo nella console classica.",
   "Who can use it": "Chi può usarlo",
   "and {0} other": "e {0} altro",
-  "and {0} others": "e altri {0}"
+  "and {0} others": "e altri {0}",
+  "none (blocked everywhere)": "nessuno (bloccato ovunque)"
 }

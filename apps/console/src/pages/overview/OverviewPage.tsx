@@ -10,8 +10,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { CapacityAlert, CapacityReport, McpServer, ModelAliasInfo, Overview, WidgetReadiness } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
-import { Button } from "@m-ai-a/ui/components/button";
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { ProgressRing, Sparkline, TrendChart, TrendLegend } from "@m-ai-a/ui/components/chart";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
@@ -29,7 +28,7 @@ import { PageHeading } from "../../shell/PageHeading";
 import { PeriodRow, UPDATING } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
 import { DataTable } from "../../shell/DataTable";
-import { calendarDay, channelOffText, isOne, modelTypeName, pauseText, sentences } from "../../words";
+import { calendarDay, channelOffText, isOne, modelTypeName, pauseText } from "../../words";
 import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
 import { alertText, theirsToDo } from "./alertText";
@@ -84,7 +83,7 @@ export function OverviewPage() {
   const more = (
     <>
       {capacity.isPending ? (
-        <Section title={t("Health and forecast")} description={t("Last {0} days", days)}>
+        <Section title={t("Health and forecast")}>
           <Skeleton className="h-6 w-full max-w-prose" />
         </Section>
       ) : capacity.isError ? (
@@ -102,34 +101,34 @@ export function OverviewPage() {
 
   return (
     <>
-      <PageHeading title={t("Overview")} description={t("How your assistants are doing, and what needs a person.")} aside={<ExportDialog days={days} />} />
-      <div className="flex flex-col gap-8">
-        <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />
-
-        <div aria-busy={updating} className={`flex flex-col gap-8 ${UPDATING}`}>
-          {failed ? (
-            <>
-              <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
-              {more}
-            </>
-          ) : reading ? (
-            <>
-              <Loading />
-              {drawn ? more : null}
-            </>
-          ) : (
-            <Body
-              overview={overview.data}
-              setup={setup.facts}
-              alerts={capacity.data?.alerts ?? null}
-              notReady={(readiness.data ?? []).filter((w) => !w.ready)}
-              toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
-              days={days}
-              f={f}
-              more={more}
-            />
-          )}
-        </div>
+      <PageHeading
+        title={t("Overview")}
+        period={<PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />}
+        aside={<ExportDialog days={days} />}
+      />
+      <div aria-busy={updating} className={`flex flex-col gap-6 ${UPDATING}`}>
+        {failed ? (
+          <>
+            <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
+            {more}
+          </>
+        ) : reading ? (
+          <>
+            <Loading />
+            {drawn ? more : null}
+          </>
+        ) : (
+          <Body
+            overview={overview.data}
+            setup={setup.facts}
+            alerts={capacity.data?.alerts ?? null}
+            notReady={(readiness.data ?? []).filter((w) => !w.ready)}
+            toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
+            days={days}
+            f={f}
+            more={more}
+          />
+        )}
       </div>
     </>
   );
@@ -139,7 +138,7 @@ function Loading() {
   const { t } = useI18n();
   return (
     <div className="flex flex-col gap-4" role="status" aria-label={t("Loading")}>
-      <Skeleton className="h-28 w-full" />
+      <Skeleton className="h-6 w-full max-w-prose" />
       <TileGrid>
         {[0, 1, 2, 3, 4].map((i) => (
           <Skeleton key={i} className="h-36 w-full" />
@@ -201,7 +200,7 @@ function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f, more 
   // One gutter between the page's blocks, as between its tiles (app.css .tile-grid: 1rem), as Shopify's admin home.
   return (
     <div className="flex flex-col gap-4">
-      <Welcome overview={ov} lines={lines} days={days} f={f} />
+      <Welcome overview={ov} lines={lines} f={f} />
       <SetupCard facts={setup} />
       <Figures overview={ov} days={days} f={f} />
       {/* The chart and what needs attention end on one line, with the rest of the page under them. When there is much to
@@ -214,17 +213,17 @@ function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f, more 
         <div ref={attention} className="xl:col-span-2 xl:group-data-long/board:row-span-2 xl:group-data-long/board:self-start">
           <Attention lines={lines} />
         </div>
-        <div className="mt-4 flex min-w-0 flex-col gap-8 xl:col-span-5 xl:group-data-long/board:col-span-3">{more}</div>
+        <div className="mt-2 flex min-w-0 flex-col gap-6 xl:col-span-5 xl:group-data-long/board:col-span-3">{more}</div>
       </div>
     </div>
   );
 }
 
 /**
- * The greeting, the period in one sentence, what needs a person now, and the way to it: the page's own words, not a
- * card (Shopify's admin home, Stripe's dashboard), so they take no more room than they need at any width.
+ * The greeting, what needs a person now and the way to it, on one line: the page's own words, not a card. The period's
+ * figures are right under it, and are not said here too.
  */
-function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: AttentionLine[]; days: Period; f: Formats }) {
+function Welcome({ overview: ov, lines, f }: { overview: Overview; lines: AttentionLine[]; f: Formats }) {
   const { t, lang } = useI18n();
   const { state, can } = useSession();
   // The first word of a person's name; an API key has no one to greet.
@@ -242,14 +241,6 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
         : name
           ? t("Good evening, {0}", name)
           : t("Good evening");
-  const cur = ov.current;
-  const resolved = rate(cur.resolved, cur.engaged);
-  const period = !cur.conversations
-    ? t("No conversations in the last {0} days.", days)
-    : isOne(lang, cur.conversations)
-      ? t("In the last {0} days your assistants had 1 conversation.", days)
-      : t("In the last {0} days your assistants had {1} conversations.", days, f.num(cur.conversations));
-  const share = resolved === null ? null : t("Resolved without a person: {0} of the conversations with an answer.", f.share(cur.resolved, cur.engaged));
   const waiting = can("conversations:read") ? ov.attention.waitingHandoffs : 0;
   const now = waiting
     ? isOne(lang, waiting)
@@ -261,17 +252,17 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
         : t("{0} things need a look; they are listed below.", f.num(lines.length))
       : t("Nothing needs a person right now.");
   return (
-    <div className="flex flex-col items-start gap-3">
-      {/* Its words are never wider than the page: with text at 200 % on a small phone one of them would make it scroll sideways. */}
-      <div className="flex min-w-0 flex-col gap-1.5 wrap-anywhere">
-        <h2 className="font-heading text-2xl font-bold text-heading narrow-bar:text-xl">{greeting}</h2>
-        <p className="max-w-prose text-foreground">{sentences(lang, period, share, now)}</p>
-      </div>
-      {waiting ? (
-        <Button asChild wrap>
-          <PageLink pageId="inbox">{t("Go to the requests")}</PageLink>
-        </Button>
-      ) : null}
+    // Its words are never wider than the page: with text at 200 % on a small phone one of them would make it scroll sideways.
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 wrap-anywhere">
+      <h2 className="font-heading text-lg font-semibold text-heading">{greeting}</h2>
+      <p className="text-foreground">
+        {now}{" "}
+        {waiting ? (
+          <PageLink pageId="inbox" className="relative touch-target touch-icon font-medium text-primary underline-offset-4 hover:underline">
+            {t("Go to the requests")}
+          </PageLink>
+        ) : null}
+      </p>
     </div>
   );
 }
@@ -313,7 +304,7 @@ function Figure(props: { title: string; value: string; detail: string; change: D
             </span>
           </CardDescription>
           {/* Narrower than the two of them when it must be: the mini line gives way to a long number. */}
-          <div className="flex min-h-12 min-w-0 items-center justify-between gap-3">
+          <div className="flex min-h-10 min-w-0 items-center justify-between gap-3">
             <CardTitle variant="figure">{value}</CardTitle>
             {visual}
           </div>
@@ -362,7 +353,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
       <Figure
         title={t("Handed to a person")}
         value={f.num(cur.handoffs)}
-        detail={t("{0} of conversations", pct(rate(cur.handoffs, cur.conversations)))}
+        detail={cur.conversations ? t("{0} of conversations", pct(rate(cur.handoffs, cur.conversations))) : t("No conversations in this period yet.")}
         change={delta(w, rate(cur.handoffs, cur.conversations), rate(prev.handoffs, prev.conversations), days, { points: true, better: -1 })}
         link={reads ? { pageId: "inbox" } : null}
         visual={<Sparkline values={ov.daily.map((d) => d.handoffs)} />}
@@ -378,7 +369,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
       <Figure
         title={t("Helpful ratings")}
         value={helpfulText(w, f, cur)}
-        detail={t("Helpful: {0} · not helpful: {1}", f.num(cur.feedbackUp), f.num(cur.feedbackDown))}
+        detail={cur.feedbackUp + cur.feedbackDown ? t("Helpful: {0} · not helpful: {1}", f.num(cur.feedbackUp), f.num(cur.feedbackDown)) : t("No ratings in this period.")}
         change={helpfulDelta(w, cur, prev, days)}
         link={insights}
         visual={ring(helpful(cur))}
@@ -404,11 +395,7 @@ function Trend({ daily, f }: { daily: Overview["daily"]; f: Formats }) {
         <CardTitle role="heading" aria-level={2} className="min-w-0">
           {t("Conversations per day")}
         </CardTitle>
-        {/* Under the name where they have no room side by side. */}
-        <CardAction className="row-span-1 @max-3xs/card-header:col-span-full @max-3xs/card-header:row-start-auto @max-3xs/card-header:justify-self-start">
-          <Badge variant="neutral">{t("Last {0} days", daily.length)}</Badge>
-        </CardAction>
-        {total ? <TrendLegend series={series} className="@max-3xs/card-header:col-span-full" /> : null}
+        {total ? <TrendLegend series={series} /> : null}
       </CardHeader>
       <CardContent>
         {total ? (
@@ -434,6 +421,16 @@ function Trend({ daily, f }: { daily: Overview["daily"]; f: Formats }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** Nothing to do, in one quiet line: its mark says it before the words do. */
+function AllGood({ children }: { children: string }) {
+  return (
+    <p className="flex items-start gap-2 text-sm text-muted-foreground">
+      <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />
+      {children}
+    </p>
   );
 }
 
@@ -497,13 +494,7 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
             ))}
           </ul>
         ) : (
-          <p className="flex flex-wrap items-center gap-2 text-balance text-muted-foreground">
-            <Badge variant="success">
-              <CircleCheck aria-hidden="true" />
-              {t("all good")}
-            </Badge>
-            {t("Nothing needs a person right now.")}
-          </p>
+          <AllGood>{t("Nothing needs a person right now.")}</AllGood>
         )}
       </CardContent>
       {/* Back to the line that opened it; when that line went away meanwhile (all of them ready, or deleted), to the card's title. */}
@@ -581,14 +572,11 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
     <Section
       title={t("Health and forecast")}
       description={
-        <>
-          {t("Last {0} days", days)}.{" "}
-          {can("analytics:read") ? (
-            <PageLink pageId="usage" query={{ days }} className="font-medium text-primary underline-offset-4 hover:underline">
-              {t("Answers, speed, daily budgets and storage are on Usage.")}
-            </PageLink>
-          ) : null}
-        </>
+        can("analytics:read") ? (
+          <PageLink pageId="usage" query={{ days }} className="font-medium text-primary underline-offset-4 hover:underline">
+            {t("Answers, speed, daily budgets and storage are on Usage.")}
+          </PageLink>
+        ) : null
       }
     >
       {alerts.length ? (
@@ -631,13 +619,7 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
           })}
         </ul>
       ) : (
-        <p className="flex flex-wrap items-center gap-2 text-balance text-muted-foreground">
-          <Badge variant="success">
-            <CircleCheck aria-hidden="true" />
-            {t("all good")}
-          </Badge>
-          {t("Models, budgets and storage are within their limits.")}
-        </p>
+        <AllGood>{t("Models, budgets and storage are within their limits.")}</AllGood>
       )}
     </Section>
   );

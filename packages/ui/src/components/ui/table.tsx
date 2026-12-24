@@ -80,7 +80,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
       className={cn(
         // m-ai-a: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
         // m-ai-a: headings as small upper-case labels (the designer's 10.5 px, here the theme's smallest text).
-        "h-10 px-3 text-left align-middle text-2xs font-semibold tracking-label text-muted-foreground uppercase first:pl-4.5 last:pr-4.5 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
+        "h-9 px-3 text-left align-middle text-xs font-medium text-muted-foreground first:pl-4.5 last:pr-4.5 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
         className
       )}
       {...props}
@@ -93,7 +93,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "px-3 py-2.75 align-middle first:pl-4.5 last:pr-4.5 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
+        "px-3 py-3 align-top first:pl-4.5 last:pr-4.5 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
         className
       )}
       {...props}

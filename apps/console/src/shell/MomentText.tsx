@@ -1,5 +1,5 @@
 /**
- * Words with a day and its time in them (`dateTime`, `shortTime`, `shortWhen`: the kit's moment.ts), each day and time in
+ * Words with a day and its time in them (`dateTime`, `shortTime`: the kit's moment.ts), each day and time in
  * one piece: whole on the next line where it does not fit at the end of one, and parted between the two, never inside the
  * figures, only where the line is narrower than both.
  */

@@ -6,8 +6,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ApiKey, TenantSettings, VendorSettingsView } from "@m-ai-a/protocol";
-import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
-import { Badge } from "@m-ai-a/ui/components/badge";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { dateWithTime } from "@m-ai-a/ui/lib/moment";
@@ -21,6 +19,7 @@ import { LoadError } from "../../shell/ErrorNotice";
 import { FactList } from "../../shell/FactList";
 import { PageHeading } from "../../shell/PageHeading";
 import { Section } from "../../shell/Section";
+import { When } from "../../shell/When";
 import { ClassicConsoleLink } from "../ClassicPage";
 
 const SCOPES: Record<string, string> = { mcp: msg("Knowledge for AI tools (MCP)"), admin: msg("Full admin access") };
@@ -50,7 +49,7 @@ export function SettingsPage() {
       ) : settings.isError || vendor.isError || keys.isError ? (
         <LoadError title={t("The settings could not be loaded")} error={queries.find((q) => q.isError)!.error} retry={() => queries.forEach((q) => q.isError && void q.refetch())} />
       ) : (
-        <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-6">
           <DataAndUsage settings={settings.data!} />
           <ConsoleLook brand={settings.data!.brand} />
           <Vendor view={vendor.data!} />
@@ -71,22 +70,24 @@ function DataAndUsage({ settings: st }: { settings: TenantSettings }) {
   const forever = st.retentionDays === null && !defaults?.retentionDays;
   return (
     <Section title={t("Data and usage")}>
-      {forever ? (
-        <Alert>
-          <TriangleAlert />
-          <AlertDescription>
-            {owner
-              ? t("Conversations are kept forever: set a retention period.")
-              : t("Conversations are never deleted. Personal data should not be kept longer than needed (GDPR): ask an Owner to set a retention period.")}
-          </AlertDescription>
-        </Alert>
-      ) : null}
       <FactList
         label={t("Data and usage")}
         facts={[
           {
             name: t("Conversations deleted after"),
-            value: st.retentionDays !== null ? days(st.retentionDays) : defaults?.retentionDays ? t("Server default: {0}", days(defaults.retentionDays)) : t("Keep forever"),
+            // Never deleted asks for someone: said here, once, in the colour of a warning.
+            value: forever ? (
+              <span className="flex items-start gap-2 text-warning">
+                <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                {owner
+                  ? t("Conversations are kept forever: set a retention period.")
+                  : t("Conversations are never deleted. Personal data should not be kept longer than needed (GDPR): ask an Owner to set a retention period.")}
+              </span>
+            ) : st.retentionDays !== null ? (
+              days(st.retentionDays)
+            ) : (
+              t("Server default: {0}", days(defaults!.retentionDays!))
+            ),
           },
           {
             name: t("Daily token budget per widget"),
@@ -185,10 +186,9 @@ function Vendor({ view }: { view: VendorSettingsView }) {
 }
 
 function Keys({ keys }: { keys: ApiKey[] }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const { state } = useSession();
   const me = state.status === "signed-in" ? state.me : null;
-  const date = (iso: string) => dateWithTime(lang, iso);
   const columns: Column<ApiKey>[] = [
     {
       head: t("Name"),
@@ -207,18 +207,12 @@ function Keys({ keys }: { keys: ApiKey[] }) {
       stack: true,
       cell: (k) => (
         <>
-          <span className="inline-flex flex-wrap gap-1">
-            {k.scopes.map((s) => (
-              <Badge key={s} variant="outline">
-                {SCOPES[s] ? t(SCOPES[s]) : s}
-              </Badge>
-            ))}
-          </span>
+          {k.scopes.map((s) => (SCOPES[s] ? t(SCOPES[s]) : s)).join(" · ")}
           {k.scopes.includes("mcp") ? <span className="block text-xs text-muted-foreground">{t("access: {0}", k.access.map((a) => (ACCESS[a] ? t(ACCESS[a]) : a)).join(", "))}</span> : null}
         </>
       ),
     },
-    { head: t("Last used"), glance: "label", cell: (k) => (k.lastUsedAt ? date(k.lastUsedAt) : t("never")) },
+    { head: t("Last used"), glance: "label", cell: (k) => (k.lastUsedAt ? <When at={k.lastUsedAt} /> : t("never")) },
   ];
   return (
     <Section title={t("API keys")}>

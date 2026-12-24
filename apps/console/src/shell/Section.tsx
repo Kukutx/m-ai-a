@@ -4,8 +4,8 @@ import * as React from "react";
 export function Section({ title, description, children }: { title: string; description?: React.ReactNode; children: React.ReactNode }) {
   const id = React.useId();
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
+    <section aria-labelledby={id} className="flex flex-col gap-2">
+      <div className="flex flex-col">
         <h2 id={id} className="font-heading text-lg font-semibold text-heading">
           {title}
         </h2>

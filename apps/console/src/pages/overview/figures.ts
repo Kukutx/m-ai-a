@@ -11,13 +11,13 @@ type Words = Pick<I18n, "t" | "lang">;
 
 export const rate = (n: number, d: number): number | null => (d ? n / d : null);
 
-/** "3 of 5 conversations with an answer": the noun in the number the total takes ("0 of 1 conversation"). */
+/** "3 of 5 conversations with an answer": the noun in the number the total takes ("0 of 1 conversation"); in words when there is none, never "0 of 0". */
 export const withAnswerText = ({ t, lang }: Words, f: Formats, resolved: number, engaged: number): string =>
-  isOne(lang, engaged) ? t("{0} of 1 conversation with an answer", f.num(resolved)) : t("{0} of {1} conversations with an answer", f.num(resolved), f.num(engaged));
+  !engaged ? t("No conversations with an answer yet.") : isOne(lang, engaged) ? t("{0} of 1 conversation with an answer", f.num(resolved)) : t("{0} of {1} conversations with an answer", f.num(resolved), f.num(engaged));
 
 /** "2 of 10 questions without an answer", likewise. */
 export const unansweredText = ({ t, lang }: Words, f: Formats, unanswered: number, questions: number): string =>
-  isOne(lang, questions) ? t("{0} of 1 question without an answer", f.num(unanswered)) : t("{0} of {1} questions without an answer", f.num(unanswered), f.num(questions));
+  !questions ? t("No questions in this period.") : isOne(lang, questions) ? t("{0} of 1 question without an answer", f.num(unanswered)) : t("{0} of {1} questions without an answer", f.num(unanswered), f.num(questions));
 
 type Ratings = Pick<OverviewPeriod, "feedbackUp" | "feedbackDown">;
 

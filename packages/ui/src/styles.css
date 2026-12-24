@@ -114,11 +114,12 @@
   }
 }
 
-/* float-surface: what floats over the page (a tooltip, a menu, a chart's box): the panel's colour with the page showing
-   through a little, blurred and evened out, a thin edge and the theme's large shadow. Its values, and the colours that
-   read on it whatever lies behind, are the tokens' (packages/tokens/src/float.ts). Solid where the browser cannot blur
-   and where the person asks for less transparency, more contrast or their own colours. As see-through as a menu;
-   float-tooltip: as a tooltip, which is a few words. */
+/* float-surface: what floats over the page (a menu, a chart's box, a tooltip): the panel's colour, a thin edge and the
+   theme's large shadow. Solid, so no line of the page reads through what a person chooses from. Its values are the
+   tokens' (packages/tokens/src/float.ts).
+   float-tooltip: a few words, gone in a moment: the page shows through them, blurred and evened out, in colours that read
+   whatever lies behind; solid too where the browser cannot blur and where the person asks for less transparency, more
+   contrast or their own colours. */
 @utility float-surface {
   @apply border shadow-lg;
   --muted-foreground: var(--popover-muted);
@@ -126,22 +127,23 @@
   border-color: color-mix(in srgb, var(--input) var(--float-edge), transparent);
   background-color: var(--popover);
   color: var(--popover-foreground);
-  @supports ((backdrop-filter: blur(0)) or (-webkit-backdrop-filter: blur(0))) {
-    background-color: color-mix(in srgb, var(--popover) var(--float-share, var(--float-menu)), transparent);
-    -webkit-backdrop-filter: var(--float-filter);
-    backdrop-filter: var(--float-filter);
-  }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
     border-color: var(--input);
-    background-color: var(--popover);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 }
 /* The gap between a tooltip and its button (--float-gap, tooltip.tsx) is the tooltip's too: the pointer crosses it. */
 @utility float-tooltip {
-  --float-share: var(--float-tooltip);
   position: relative;
+  @supports ((backdrop-filter: blur(0)) or (-webkit-backdrop-filter: blur(0))) {
+    background-color: color-mix(in srgb, var(--popover) var(--float-tooltip), transparent);
+    -webkit-backdrop-filter: var(--float-filter);
+    backdrop-filter: var(--float-filter);
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    background-color: var(--popover);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
   &::before {
     content: "";
     position: absolute;

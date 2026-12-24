@@ -165,7 +165,7 @@ function Figure(props: { title: string; value: string; ring?: number | null; ton
                   </PopoverTrigger>
                   {/* Nothing in it to press: Tab goes back to the «?», and on from there. On an opaque ground: a sentence is
                       read, and what it covers are words and figures. */}
-                  <PopoverContent align="start" within={within} solid aria-label={title} onKeyDown={(e) => e.key === "Tab" && setOpen(false)}>
+                  <PopoverContent align="start" within={within} aria-label={title} onKeyDown={(e) => e.key === "Tab" && setOpen(false)}>
                     <p>{help}</p>
                   </PopoverContent>
                 </Popover>
@@ -288,7 +288,7 @@ const BARS = {
 function Bar({ share, className }: { share: number; className?: string }) {
   return (
     <span aria-hidden="true" className={cn("h-2 overflow-hidden rounded-full bg-track", className)}>
-      <span className="block h-full w-(--bar) rounded-full bg-primary bg-(image:--button-fill)" style={{ "--bar": `${share}%` } as React.CSSProperties} />
+      <span className="block h-full w-(--bar) rounded-full bg-primary" style={{ "--bar": `${share}%` } as React.CSSProperties} />
     </span>
   );
 }

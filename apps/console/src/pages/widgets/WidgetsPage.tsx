@@ -2,7 +2,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Assistant, Widget } from "@m-ai-a/protocol";
-import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
@@ -14,6 +13,7 @@ import { useQueryKey } from "../../session/session";
 import { LoadError } from "../../shell/ErrorNotice";
 import { LongText } from "../../shell/LongText";
 import { PageHeading } from "../../shell/PageHeading";
+import { Status } from "../../shell/Status";
 import { useSupport } from "../../links";
 import { ClassicConsoleLink } from "../ClassicPage";
 
@@ -31,7 +31,11 @@ export function WidgetsPage() {
 
   return (
     <>
-      <PageHeading title={t("Widgets")} description={t("A widget puts an assistant on your sites. Here you see where each one is published and whether it is running.")} />
+      <PageHeading
+        title={t("Widgets")}
+        description={support ? undefined : t("To change a widget, open it in the classic console for now.")}
+        actions={widgets.data?.length ? <ClassicConsoleLink pageId="widgets" /> : null}
+      />
       {widgets.isPending ? (
         <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
           {[0, 1, 2].map((i) => (
@@ -62,7 +66,7 @@ export function WidgetsPage() {
           {/* Where a table has no room (phones, tablets, beside the side menu on a narrow screen): one card per widget, the facts stacked. */}
           <ul className="flex flex-col gap-3 @2xl/widgets:hidden" aria-label={t("Widgets")}>
             {widgets.data.map((w) => (
-              <li key={w.id} className="rounded-lg border bg-card p-4 text-card-foreground">
+              <li key={w.id} className="rounded-xl border bg-card p-4 text-card-foreground">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="font-medium break-words">{w.name}</div>
@@ -94,7 +98,7 @@ export function WidgetsPage() {
             ))}
           </ul>
           {/* Where it has room: a table. */}
-          <div className="hidden rounded-lg border bg-card @2xl/widgets:block">
+          <div className="hidden rounded-xl border bg-card @2xl/widgets:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -133,12 +137,6 @@ export function WidgetsPage() {
               </TableBody>
             </Table>
           </div>
-          {support ? null : (
-            <div className="mt-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm text-muted-foreground">{t("To change a widget, open it in the classic console for now.")}</p>
-              <ClassicConsoleLink pageId="widgets" />
-            </div>
-          )}
         </div>
       )}
     </>
@@ -149,7 +147,8 @@ export function WidgetsPage() {
 function Sites({ origins }: { origins: string[] }) {
   const { t, plural } = useI18n();
   const [open, setOpen] = React.useState(false);
-  if (!origins.length) return <span className="text-muted-foreground">{t("No site yet")}</span>;
+  // No page can show it: that needs someone.
+  if (!origins.length) return <Status tone="attention" text={t("none (blocked everywhere)")} />;
   const [first, ...rest] = origins;
   if (open)
     return (
@@ -183,14 +182,5 @@ function Access({ widget }: { widget: Widget }) {
 
 function StatusBadge({ widget }: { widget: Widget }) {
   const { t } = useI18n();
-  return widget.paused ? (
-    <Badge variant="secondary" className="shrink-0">
-      {t("Paused")}
-    </Badge>
-  ) : (
-    <Badge variant="outline" className="shrink-0">
-      <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
-      {t("Running")}
-    </Badge>
-  );
+  return <Status tone={widget.paused ? "warning" : "success"} text={widget.paused ? t("Paused") : t("Running")} />;
 }

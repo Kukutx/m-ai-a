@@ -242,7 +242,7 @@ function MessageItem({
           "min-w-0 rounded-xl border px-4 py-3 text-sm",
           m.role === "user" && "rounded-es-xs bg-card text-card-foreground",
           assistant && "rounded-es-xs border-primary/20 bg-accent text-accent-foreground",
-          team && "rounded-ee-xs border-transparent bg-primary bg-(image:--button-fill) text-button-foreground",
+          team && "rounded-ee-xs border-transparent bg-primary text-primary-foreground",
         )}
       >
         {assistant ? head : null}

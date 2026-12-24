@@ -37,8 +37,9 @@ import { FORM_STACK, FormField } from "../../shell/form";
 import { LongText } from "../../shell/LongText";
 import { loadRenderer } from "../../shell/AnswerText";
 import { HeadingAction, PageHeading } from "../../shell/PageHeading";
+import { When } from "../../shell/When";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
-import { dateTime, maskedText, sentences, shortTime } from "../../words";
+import { maskedText, sentences, shortTime } from "../../words";
 import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, numberText, requestState, visitorKind } from "./conversationText";
 import { Transcript } from "./Transcript";
 
@@ -140,10 +141,12 @@ export function ConversationsPage() {
             {c.requestNumber ? <span className="text-sm text-muted-foreground @max-lg/rows:hidden">{numberText(t, c)}</span> : null}
             <RequestBadge conversation={c} className="@max-lg/rows:hidden" />
           </div>
-          <p className="truncate text-sm text-muted-foreground @max-lg/rows:hidden" dir="ltr" title={c.subjectId}>
-            {visitorKind(t, c) ? `${visitorKind(t, c)} · ` : null}
-            <span className="font-mono">{c.subjectId}</span>
-          </p>
+          {/* Who wrote, when it says something: an anonymous visitor's number is in the conversation. */}
+          {visitorKind(t, c) ? (
+            <p className="truncate text-sm text-muted-foreground @max-lg/rows:hidden" dir="ltr" title={c.subjectId}>
+              {visitorKind(t, c)} · {c.subjectId}
+            </p>
+          ) : null}
         </div>
       ),
     },
@@ -173,7 +176,7 @@ export function ConversationsPage() {
           {shortTime(lang, c.updatedAt)}
         </span>
       ),
-      cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span>,
+      cell: (c) => <When at={c.updatedAt} />,
     },
     // One action in sight, the title, which opens the conversation; the rest in a menu, Delete last and apart, so a
     // conversation is not deleted by a click meant for it (as the Knowledge page's sources).
