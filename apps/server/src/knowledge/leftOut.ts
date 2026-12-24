@@ -350,24 +350,24 @@ async function outElsewhere(tx: Tx, source: { id: string; tenant_id: string; typ
 async function usedAgainAt(tx: Tx, source: { id: string; type: string }, doc: NewDocument, visited: string | null): Promise<string | null> {
   const address = readsPages(source.type) ? pageAddress(doc.url) : null;
   const [again] = await tx<{ at: string | null }[]>`
-    SELECT max(created_at)::text AS at FROM used_again_pages u
+    SELECT max(created_at)::text AS at FROM used_again_pages
     WHERE source_id = ${source.id} AND (external_id = ${doc.externalId} OR lower(address) = lower(${address}::text) OR fingerprint = ${doc.fingerprint}
-      OR (external_id IN (SELECT ${visited}::text UNION ALL SELECT v.external_id FROM page_validators v WHERE v.source_id = ${source.id} AND v.url = ${visited}::text)
-        AND EXISTS (SELECT 1 FROM documents d WHERE d.source_id = u.source_id AND d.external_id = u.external_id AND btrim(d.title) = ${doc.title.trim()})))`;
+      OR (btrim(title) = ${doc.title.trim()}
+        AND external_id IN (SELECT ${visited}::text UNION ALL SELECT v.external_id FROM page_validators v WHERE v.source_id = ${source.id} AND v.url = ${visited}::text)))`;
   return again?.at ?? null;
 }
 
-/** Keeps that a page stored for the first time is one used again, at the address and with the text it has now. */
+/** Keeps that a page stored for the first time is one used again, at the address and with the title and text it has now. */
 async function stillUsedAgain(tx: Tx, source: { id: string; tenant_id: string }, doc: NewDocument, at: string): Promise<void> {
   await tx`
-    INSERT INTO used_again_pages (source_id, external_id, tenant_id, address, fingerprint, created_at)
-    VALUES (${source.id}, ${doc.externalId}, ${source.tenant_id}, ${pageAddress(doc.url)}, ${doc.fingerprint}, ${at}::timestamptz)
-    ON CONFLICT (source_id, external_id) DO UPDATE SET address = EXCLUDED.address, fingerprint = EXCLUDED.fingerprint`;
+    INSERT INTO used_again_pages (source_id, external_id, tenant_id, title, address, fingerprint, created_at)
+    VALUES (${source.id}, ${doc.externalId}, ${source.tenant_id}, ${doc.title}, ${pageAddress(doc.url)}, ${doc.fingerprint}, ${at}::timestamptz)
+    ON CONFLICT (source_id, external_id) DO UPDATE SET title = EXCLUDED.title, address = EXCLUDED.address, fingerprint = EXCLUDED.fingerprint`;
 }
 
 /** Keeps what a page used again says now, so it is still recognised when it moves later. */
-export async function refreshUsedAgain(tx: Tx, sourceId: string, externalId: string, page: { url: string | null; fingerprint: string }): Promise<void> {
-  await tx`UPDATE used_again_pages SET address = ${pageAddress(page.url)}, fingerprint = ${page.fingerprint} WHERE source_id = ${sourceId} AND external_id = ${externalId}`;
+export async function refreshUsedAgain(tx: Tx, sourceId: string, externalId: string, page: { title: string; url: string | null; fingerprint: string }): Promise<void> {
+  await tx`UPDATE used_again_pages SET title = ${page.title}, address = ${pageAddress(page.url)}, fingerprint = ${page.fingerprint} WHERE source_id = ${sourceId} AND external_id = ${externalId}`;
 }
 
 /**
@@ -626,9 +626,9 @@ export async function putBackPage(sql: Sql, c: PageChange): Promise<PageLeftOut 
           DELETE FROM left_out_pages m USING trail t
           WHERE m.source_id = ${source.id} AND m.external_id = t.external_id
             AND (m.external_id = ${externalId} OR NOT EXISTS (SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.external_id = m.external_id))
-          RETURNING m.source_id, m.external_id, m.tenant_id, m.address, m.fingerprint)
-        INSERT INTO used_again_pages (source_id, external_id, tenant_id, address, fingerprint, created_at) SELECT *, clock_timestamp() FROM gone
-        ON CONFLICT (source_id, external_id) DO UPDATE SET address = EXCLUDED.address, fingerprint = EXCLUDED.fingerprint, created_at = EXCLUDED.created_at
+          RETURNING m.source_id, m.external_id, m.tenant_id, m.title, m.address, m.fingerprint)
+        INSERT INTO used_again_pages (source_id, external_id, tenant_id, title, address, fingerprint, created_at) SELECT *, clock_timestamp() FROM gone
+        ON CONFLICT (source_id, external_id) DO UPDATE SET title = EXCLUDED.title, address = EXCLUDED.address, fingerprint = EXCLUDED.fingerprint, created_at = EXCLUDED.created_at
         RETURNING external_id`;
       await settle(tx, source, [externalId]);
       if (gone.length) changed.push(source.id);

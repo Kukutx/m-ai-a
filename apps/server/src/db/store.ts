@@ -448,7 +448,7 @@ export interface SourceRow {
   failing_since: Date | null;
   /** 064: how many times it was saved (1.0.52). Absent on rows built by older code (= 0). */
   revision?: number;
-  /** 111 (1.0.59): folders of the site that syncs do not read. Absent on rows built by older code (= none). */
+  /** 113 (1.0.59): folders of the site that syncs do not read. Absent on rows built by older code (= none). */
   left_out_folders?: string[];
   created_at: Date;
   document_count?: number;

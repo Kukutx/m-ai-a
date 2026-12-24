@@ -1252,6 +1252,41 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     }
   });
 
+  it("keeps a page used again in use when it was missing or renamed before it moved, and when it is read at an address that names another", async () => {
+    site.pages = {
+      "/a": page("Avvisi", "Avvisi vecchi."),
+      "/c": page("Carta dei servizi", "La carta di una volta.", { canonical: "/carta" }),
+      "/d": page("Delibere", "Delibere vecchie."),
+    };
+    site.sitemap = ["/a", "/c", "/d"];
+    const [one, two] = [await create("Uno", "sitemap", "/sm.xml"), await create("Due", "sitemap", "/sm.xml")];
+    await assistant("Museo", [one]);
+    const portal = await session("ritrova@comune.example", "editor", [await widget("Portale", await assistant("Portale", [two]))]);
+    for (const path of ["/a", "/carta", "/d"]) {
+      await leaveOut(one, { externalId: at(path) });
+      await call(portal, "DELETE", `/sources/${two}/left-out?externalId=${encodeURIComponent(at(path))}`);
+    }
+    expect([await state(one), await state(two)]).toEqual([{ "/a": "page", "/carta": "page", "/d": "page" }, { "/a": "used", "/carta": "used", "/d": "used" }]);
+    // One is missing for a day, one gets another title.
+    site.pages["/d"] = page("Delibere e determine", "Delibere vecchie.");
+    site.sitemap = ["/c", "/d"];
+    await sync(two);
+    expect(await state(two)).toEqual({ "/carta": "used", "/d": "used" });
+    site.sitemap = ["/a", "/c", "/d"];
+    await sync(one);
+    // Then each has a new address and another text, which the other source reads first.
+    site.pages["/servizi/avvisi"] = page("Avvisi", "Avvisi riscritti da capo.");
+    site.pages["/a"] = page("Avvisi", "", { redirect: "/servizi/avvisi" });
+    site.pages["/c"] = page("Carta dei servizi", "La carta di oggi, riscritta.", { canonical: "/carta-nuova" });
+    site.pages["/atti"] = page("Delibere e determine", "Gli atti di oggi, riscritti.");
+    site.pages["/d"] = page("Delibere e determine", "", { redirect: "/atti" });
+    await sync(one);
+    await sync(two);
+    const moved = (is: string) => ({ "/servizi/avvisi": is, "/carta-nuova": is, "/atti": is });
+    expect([await state(one), await state(two)]).toEqual([moved("page"), moved("used")]);
+    for (const id of [one, two]) await drop(id);
+  });
+
   it("keeps a page used again in use also when its source leaves out the same text at another address", async () => {
     site.pages = { "/a": page("Avvisi", "Avvisi vecchi.") };
     site.sitemap = ["/a"];

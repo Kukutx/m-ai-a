@@ -39,7 +39,7 @@ export interface ApiSyncState {
   outside?: boolean;
   /** With `outside`: the address those documents were read under. */
   oldUrl?: string;
-  /** The last sync applied a list somebody accepted: the documents it removed. */
+  /** Somebody accepted a shorter list for the last sync, and it removed what is gone: how many documents (also when the list was no longer shorter). */
   acceptedRemoved?: number;
 }
 
@@ -142,7 +142,7 @@ export function refusedList(source: Pick<SourceRow, "id" | "type" | "url" | "con
   );
 }
 
-/** How many documents the last sync removed because somebody accepted its shorter list; null when nobody did, and until it ends. */
+/** How many documents the last sync removed after somebody accepted its shorter list; null when nobody did or the list could not be applied, and until it ends. */
 export function acceptedRemoved(source: Pick<SourceRow, "status" | "sync_state">): number | null {
   const n = (source.sync_state as ApiSyncState | null | undefined)?.acceptedRemoved;
   return source.status === "succeeded" && isCount(n) ? n! : null;

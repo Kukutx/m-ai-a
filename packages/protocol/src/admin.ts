@@ -2208,7 +2208,7 @@ export const KnowledgeSource = z.object({
   feed: SuggestionFeedSettings.nullable().optional(),
   /** `api`, `sitemap` and `website` (1.0.59) sources: the list the last sync refused, which can be accepted; null otherwise. Left out before 1.0.45. */
   shorterList: ShorterList.nullable().optional(),
-  /** The documents the last sync removed because somebody accepted its shorter list; null when nobody did (1.0.59). */
+  /** The documents the last sync removed after somebody accepted its shorter list; null when nobody did, or when the list could not be applied (1.0.59). */
   acceptedRemoved: z.number().int().nullable().optional(),
   /**
    * Crawled sources: why their last sync read them only in part (nothing was removed); empty when it read them in

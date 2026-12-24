@@ -1,17 +1,19 @@
--- 1.0.59: pages and folders of a source left out of the answers, for good.
--- New: left_out_pages (the pages an editor left out, by the document's external id: a mark outlives its document, so a
---   page that goes and comes back stays out, and goes with its source); used_again_pages (what was put back on purpose
---   in a source, so that no later read takes it out again); knowledge_sources.left_out_folders (folders of a
---   website or sitemap source that syncs no longer read) and left_out_hosts (the sites they are of); documents.left_out
---   (why the document is out now: its own mark, or its folder's). Passages of a document left out carry an empty access list, which no search returns: nothing in
---   chunks changes here, and no search gets another condition.
+-- 1.0.59: pages and folders of a source left out of the answers, for good (the documents that are out now: 111).
+-- New: knowledge_sources.left_out_folders (folders of a website or sitemap source that syncs no longer read) and
+--   left_out_hosts (the sites they are of); left_out_pages (the pages an editor left out, by the document's external id: a mark
+--   outlives its document, so a page that goes and comes back stays out, and goes with its source); used_again_pages (what
+--   was put back on purpose in a source, so that no later read takes it out again).
 -- Additive: an older version runs on this schema, but it does not know the marks: its syncs give a page left out its
 --   access back when its text changes, or when the source's access is saved, and read the folders again. Starting this
---   version again takes them out again (repairLeftOut). Locks waited for at most 5 s, then nothing changes and the server
---   stops, to be started again.
--- On a very large documents table, add its column (the ALTER TABLE documents below, a moment's lock), then create the
---   index by hand first with CREATE INDEX CONCURRENTLY under this name: both are then left as they are.
+--   version again takes them out again (repairLeftOut).
+-- knowledge_sources comes first, both columns in one statement: every search and every sync waits for its lock, which is so
+--   taken once and held only while the empty tables below are made, whatever the size of the database. It is waited for at
+--   most 5 s, then nothing changes and the server stops, to be started again.
 SET LOCAL lock_timeout = '5s';
+ALTER TABLE knowledge_sources
+  ADD COLUMN IF NOT EXISTS left_out_folders text[] NOT NULL DEFAULT '{}',
+  -- The sites the source read when a folder was left out: an address of the folder is known by them once its pages are gone.
+  ADD COLUMN IF NOT EXISTS left_out_hosts text[] NOT NULL DEFAULT '{}';
 CREATE TABLE IF NOT EXISTS left_out_pages (
   source_id   text NOT NULL REFERENCES knowledge_sources(id) ON DELETE CASCADE,
   external_id text NOT NULL,
@@ -39,14 +41,9 @@ CREATE TABLE IF NOT EXISTS used_again_pages (
   source_id   text NOT NULL REFERENCES knowledge_sources(id) ON DELETE CASCADE,
   external_id text NOT NULL,
   tenant_id   text NOT NULL,
+  title       text NOT NULL,
   address     text,
   fingerprint text,
   created_at  timestamptz NOT NULL,
   PRIMARY KEY (source_id, external_id)
 );
-ALTER TABLE knowledge_sources ADD COLUMN IF NOT EXISTS left_out_folders text[] NOT NULL DEFAULT '{}';
--- The sites the source read when a folder was left out: an address of the folder is known by them once its pages are gone.
-ALTER TABLE knowledge_sources ADD COLUMN IF NOT EXISTS left_out_hosts text[] NOT NULL DEFAULT '{}';
-ALTER TABLE documents ADD COLUMN IF NOT EXISTS left_out text CHECK (left_out IN ('page', 'folder'));
--- The documents left out of a source: few, and asked for by each sync and by the start of the server.
-CREATE INDEX IF NOT EXISTS documents_left_out ON documents (source_id) WHERE left_out IS NOT NULL;

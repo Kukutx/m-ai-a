@@ -124,14 +124,13 @@ export async function updateSourceChecked(
 /** Counts a website's documents outside the address just saved, and has the syncs ask before they remove them (ApiSyncState.outside). */
 async function leftOutside(tx: Tx, source: SourceRow, oldUrl: string | null): Promise<number> {
   const pages = outsideStart(await heldPages(tx, source.id), source.url!);
-  // Those left out of the answers go with the others, but nobody is asked for them alone.
-  const outside = pages.some((d) => d.left_out === null) ? pages.length : 0;
   // Corrected once more before anybody confirmed: the documents are still those of the first address, unless it is that one again.
-  if (outside)
+  if (pages.length)
     await tx`
       UPDATE knowledge_sources SET sync_state = jsonb_build_object('oldUrl', ${oldUrl}::text) || CASE WHEN sync_state ? 'outside' AND sync_state->>'oldUrl' <> url THEN sync_state ELSE coalesce(sync_state, '{}'::jsonb) - 'oldUrl' END || '{"outside": true}'::jsonb
       WHERE id = ${source.id}`;
-  return outside;
+  // Those left out of the answers go with the others, but nobody is asked for them alone, unless one is used again before the read ends.
+  return pages.some((d) => d.left_out === null) ? pages.length : 0;
 }
 
 /** The patch as stored, once its rules hold. */

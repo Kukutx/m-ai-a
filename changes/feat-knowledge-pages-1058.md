@@ -1,7 +1,7 @@
 ### Before you upgrade
 
-- **Migration 111** adds two tables (`left_out_pages`, `used_again_pages`), two columns on `knowledge_sources` and one on
-  `documents`; passages are not rewritten. Going back to an earlier version keeps them, but that version does not know them: a page left
+- **Migrations 111 and 113** add one column on `documents`, two on `knowledge_sources` and two tables (`left_out_pages`,
+  `used_again_pages`); passages are not rewritten. Going back to an earlier version keeps them, but that version does not know them: a page left
   out is answered from again once its text changes or its source is saved there, and folders left out are read again. The
   first start of this version takes them out again.
 

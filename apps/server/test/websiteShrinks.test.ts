@@ -30,6 +30,8 @@ interface Page {
   redirect?: string;
   canonical?: string;
   text?: string;
+  /** What happens once before it answers. */
+  meanwhile?: () => Promise<unknown>;
 }
 const site = { pages: {} as Record<string, Page>, robots: null as string | null, sitemap: [] as string[] };
 
@@ -122,12 +124,17 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
     );
 
   beforeAll(async () => {
-    server = createServer((rq, rs) => {
+    server = createServer(async (rq, rs) => {
       const u = new URL(rq.url ?? "/", "http://x");
       if (u.pathname === "/robots.txt") return site.robots === null ? void rs.writeHead(404).end() : void rs.writeHead(200, { "content-type": "text/plain" }).end(site.robots);
       if (u.pathname === "/sm.xml")
         return void rs.writeHead(200, { "content-type": "application/xml" }).end(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${site.sitemap.map((p) => `<url><loc>${base}${p}</loc></url>`).join("")}</urlset>`);
       const p = site.pages[u.pathname];
+      const { meanwhile } = p ?? {};
+      if (meanwhile) {
+        delete p!.meanwhile;
+        await meanwhile();
+      }
       if (!p || p.status) return void rs.writeHead(p?.status ?? 404).end("no page");
       if (p.redirect) return void rs.writeHead(302, { location: p.redirect }).end();
       const title = `Page ${u.pathname}`;
@@ -359,6 +366,33 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
     expect(await admin("PATCH", `/sources/${id}`, { url: `${base}/a/` })).toMatchObject({ outside: 0 });
     await runJobs();
     expect(await admin("GET", `/sources/${id}`)).toMatchObject({ status: "succeeded", documentCount: 4, shorterList: null });
+  });
+
+  it("says how many documents went after a yes, also when none of them was in use any more", async () => {
+    site.pages = { ...linked(3, "/a/"), ...linked(9, "/b/") };
+    const id = await create("Site", "/a/");
+    await admin("PATCH", `/sources/${id}`, { url: `${base}/b/` });
+    await runJobs();
+    const { shorterList } = await admin("GET", `/sources/${id}`);
+    expect(shorterList).toMatchObject({ outside: 4, toRemove: 4 });
+    for (const d of ["/a/", "/a/p1", "/a/p2", "/a/p3"]) await admin("POST", `/sources/${id}/left-out`, { externalId: base + d });
+    expect(await accept(id, shorterList)).toMatchObject({ status: "succeeded", documentCount: 10, shorterList: null, lastError: null, acceptedRemoved: 4 });
+    expect(await outcomes(id)).toEqual(["not-applied: not_needed"]);
+    expect(await sync(id)).toMatchObject({ documentCount: 10, acceptedRemoved: null });
+  });
+
+  it("asks also for a document used again after the save, before the read or while it runs", async () => {
+    for (const when of ["before", "while"]) {
+      site.pages = { ...linked(3, "/a/"), ...linked(9, "/b/") };
+      const id = await create("Site", "/a/");
+      for (const d of await docs(id)) await admin("POST", `/sources/${id}/left-out`, { externalId: base + d });
+      const useAgain = () => admin("DELETE", `/sources/${id}/left-out?externalId=${encodeURIComponent(`${base}/a/p2`)}`);
+      if (when === "while") site.pages["/b/p5"]!.meanwhile = useAgain;
+      expect(await admin("PATCH", `/sources/${id}`, { url: `${base}/b/` }), when).toMatchObject({ outside: 0 });
+      if (when === "before") await useAgain();
+      await runJobs();
+      expect(await admin("GET", `/sources/${id}`), when).toMatchObject({ status: "succeeded", documentCount: 14, shorterList: { outside: 4, toRemove: 4, oldUrl: `${base}/a/` } });
+    }
   });
 
   it("shows in Overview what a source with folders left out refused", async () => {

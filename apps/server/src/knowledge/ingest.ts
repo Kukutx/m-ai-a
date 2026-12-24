@@ -1293,7 +1293,10 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (seen.size) {
         const blocked = skipped > attempted * 0.5 ? "most of the linked pages" : null;
         const alone = visited === 1;
-        const mayLose = pagesToLose(heldBefore, source.url!, new Set([...seen, ...kept]), gone, { alone, corrected: !!apiState?.outside });
+        // Left out or used again while the site was read: as it is now.
+        const outNow = new Map((await heldPages(deps.sql, sourceId)).map((d) => [d.external_id, d.left_out]));
+        const held = heldBefore.map((d) => ({ ...d, left_out: outNow.has(d.external_id) ? (outNow.get(d.external_id) ?? null) : d.left_out }));
+        const mayLose = pagesToLose(held, source.url!, new Set([...seen, ...kept]), gone, { alone, corrected: !!apiState?.outside });
         await judgeList(seen.size, keepAll ? "the whole site" : blocked, false, { ...mayLose, alone });
       }
     } else {
@@ -1406,7 +1409,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       const partial = partialNotes.length ? { scope: apiScopeKey(source), notes: partialNotes } : null;
       // Documents outside a corrected address wait for a confirmation until a read with that address removed what is gone.
       const waits = await addressCorrected(tx, source, prune);
-      const accepted = run && mine && outcome?.applied && prune ? { acceptedRemoved: removed } : {};
+      // Said also when the accepted list was no longer shorter: whoever accepted it is told what went.
+      const accepted = run && mine && prune && (outcome?.applied || outcome?.reason === "not_needed") ? { acceptedRemoved: removed } : {};
       if (listed) {
         // The item count of a sync that removed what was gone is the next syncs' measure; other syncs keep the one there was.
         const previous = apiState?.goodItems !== undefined ? { goodItems: apiState.goodItems, scope: apiState.scope } : null;
