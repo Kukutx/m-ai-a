@@ -457,10 +457,12 @@ chooses, and `/demo?site=online-store&lang=it` opens the Italian shop. On a serv
 `--demo-gallery` adds the Italian ones and leaves the others as they are. Each
 gallery widget has a daily budget of 300,000 tokens. Without either the gallery is not added (earlier versions
 added it with the first run); `--no-demo-gallery` turns the variable off for one run. If adding it fails on the first run,
-the setup is kept and the command says so: run `--demo-gallery` later.
+the setup is kept and the command says so: run `--demo-gallery` later. Sites deleted in the console come back with the
+next run while the variable is still set: take it out of `.env`.
 
-What `seed` creates is recorded as an example until somebody changes it: the console marks it «Example» in the lists,
-leaves it out of the first steps and of what is left to do, and offers to remove all of it in one go. An assistant whose
+What `seed` creates is recorded as an example until somebody changes it or visitors use it (questions on more than one
+day, or a conversation handed to a person): the console marks it «Example» in the lists, leaves it out of the first
+steps, of what is left to do and of the Overview's figures, and offers to remove all of it in one go. An assistant whose
 texts were given with the options below is not an example.
 
 | Option | Variable | Default |

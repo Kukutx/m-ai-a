@@ -17,8 +17,8 @@ Contents: [Before you start](#before-you-start) · [Overview](#overview) · [Ass
 
 What is on the page, from top to bottom:
 
-1. **Getting started** (only until the setup is complete): eight steps marked "to do" or "done", and the **Quick setup** button until an assistant has a widget allowed on your site. Only what is your organization's counts: what the installation made to try the product is marked **Example** in the lists and becomes yours when you change it. An **Owner** can delete all the examples with **Delete the examples**, which shows the list first, or press **Keep them**.
-2. **Five key figures**, each a link to its details:
+1. **Getting started** (for who can change the configuration, until it is complete): eight steps marked "to do" or "done", and the **Quick setup** button until an assistant has a widget allowed on your site. Once visitors write, the card is shown no more: what is left to complete is under **Needs attention**. Only what is your organization's counts: what the installation made to try the product is marked **Example** in the lists and becomes yours when you change it, or when visitors use it (questions on different days, or a conversation handed to a person). An **Owner** can try it with **Try the example**, delete all the examples with **Delete the examples**, which shows the list first, or press **Keep them**: they can be deleted later under **Settings → Examples**.
+2. **Five key figures**, each a link to its details; tries of the examples do not count:
    - **Conversations**, with the number of questions;
    - **Resolved by the assistant**: the share of conversations with an answer that the assistant handled alone (nobody asked for a person, no answer rated not helpful, the last question got an answer);
    - **Handed to a person**;
@@ -775,6 +775,10 @@ Who supplies and runs this installation, for the documents a data-protection off
 Keys for technical integrations. **New key** opens its form. Under **Scope** choose **Knowledge for AI tools (MCP)**, offered first (lets other AI tools read your knowledge; **Knowledge the key may read** limits what they read), or **Full admin access** (the whole admin interface). A key made here always reads the knowledge for everyone, and also, if you choose, the knowledge for anyone signed in or for named groups; a key limited to one group only is made through the API (`POST /v1/admin/keys`). **Create key** shows the key only once, in the same dialog, until you close it; closing it before **Copy** asks first. **Rename** changes only the name (shown at the bottom of the menu while someone is signed in with that key); the key keeps working. **Revoke** stops it at once; the key you are signed in with cannot be revoked (sign in another way first). Only an **Owner** can create, rename or revoke a key with **Full admin access**; an **Admin** reads "Only an Owner can change this key." next to it. Create keys only when technical support asks, and revoke the ones nobody uses (see **Last used**).
 
 Keys made before version 1.0.45 start with `ea_admin_` or `ea_mcp_` instead of `ga_admin_` or `ga_mcp_`: they still work, but may stop from version 1.0.48. Create a new key, switch the integration to it, then **Revoke** the old one.
+
+### Examples
+
+Shown only to an **Owner**, while there are examples the installation made to try the product. **Try the example** opens its sample page. **Delete the examples** first shows what is deleted and what stays because it is in use; when something changed meanwhile it deletes nothing and shows the new list.
 
 ### Erase a visitor's data
 
