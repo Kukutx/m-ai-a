@@ -538,16 +538,23 @@ export function masked(c: Compared, o: { own?: ReadonlySet<Detail>; fromVisitor?
   const kinds = new Set<PiiKind>();
   const texts = c.texts.map(({ read: r, given }, i) => {
     const always = o.fromVisitor && i === 0 ? r.spans : r.spans.filter((s) => NEVER_OWN.has(s.kind));
-    // The longest first: a whole detail before a part of it.
     const ours = r.details.filter((d) => o.own?.has(d));
     const found = c.everyDetail ? [...r.sure, ...r.loose].filter((s) => !ours.some((d) => d.start === s.start && d.end === s.end)) : given.filter((d) => !o.own?.has(d)).map((d) => ({ start: d.hit?.start ?? d.start, end: d.hit?.end ?? d.end, kind: d.kind }));
-    const picks = [...always, ...found].toSorted((a, b) => b.end - b.start - (a.end - a.start));
-    const taken: Span[] = [];
-    for (const s of picks) if (!taken.some((x) => s.start < x.end && x.start < s.end)) taken.push(s);
+    // Those that overlap are masked as one, of the kind of the longest.
+    const taken: (Span & { longest: number })[] = [];
+    for (const { start, end, kind } of [...always, ...found].toSorted((a, b) => a.start - b.start)) {
+      const last = taken.at(-1);
+      const longest = end - start;
+      if (!last || start >= last.end) taken.push({ start, end, kind, longest });
+      else {
+        if (longest > last.longest) Object.assign(last, { kind, longest });
+        last.end = Math.max(last.end, end);
+      }
+    }
     const at = r.plain.at;
     let out = "";
     let last = 0;
-    for (const s of taken.sort((a, b) => a.start - b.start)) {
+    for (const s of taken) {
       out += r.written.slice(last, at ? at.from[s.start]! : s.start) + PII_PLACEHOLDERS[s.kind];
       last = at ? at.to[s.end - 1]! : s.end;
       kinds.add(s.kind);

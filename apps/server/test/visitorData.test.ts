@@ -334,6 +334,14 @@ describe("details in other characters", () => {
     expect(one("We write to 用户luca@example.com", said("我的luca@example.com, 用户luca@example.com")).text).toBe("We write to [email]");
   });
 
+  it("masks two or three addresses with a word between them as one when they were given so, and else each by itself", () => {
+    const [two, three] = ["luca@example.com或bea@example.org", "luca@example.com或bea@example.org或eva@example.net"];
+    expect(one(`我们会写信到${two}。`, said(two))).toEqual({ text: "我们会写信到[email]。", masked: ["email"] });
+    expect(one(three, said(three)).text).toBe("[email]");
+    expect(one(`我们会写信到${two}。`, said("luca@example.com", "bea@example.org")).text).toBe("我们会写信到[email]或[email]。");
+    expect(one(`我们会写信到${two}。`, said("bea@example.org")).text).toBe("我们会写信到luca@example.com或[email]。");
+  });
+
   it("reads a control character inside a detail as if it were not there, both ways, and a tab or a line break as a space", () => {
     for (const c of ["\u0002", "\u007f", "\u0090"]) {
       for (const [whole, broken, kind] of [
