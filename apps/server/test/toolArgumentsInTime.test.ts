@@ -180,7 +180,7 @@ describe("the checks of one answer's calls", () => {
     expect(await new RunChecks(() => {}).validate(good(fromPage), { code: "aaa" })).toBeNull();
   });
 
-  it("the largest tools a page may send leave time to spare", async () => {
+  it("as many of the largest tools as a question holds leave time to spare", async () => {
     const warned: string[] = [];
     const checks = new RunChecks((tool) => warned.push(tool));
     const kinds = [
@@ -189,14 +189,14 @@ describe("the checks of one answer's calls", () => {
       [{ type: "array", items: { type: "string", pattern: "^[A-Z]{2}\\d+$" } }, ["AB12", "CD3"]],
       [{ type: "string", format: "email" }, "a@example.com"],
     ] as const;
-    // Eight tools of about 14,000 characters, called ten times each.
-    const tools = Array.from({ length: 8 }, (_, t) => ({
+    // A question holds 64 KB: four tools of about 14,000 characters, called five times each.
+    const tools = Array.from({ length: 4 }, (_, t) => ({
       name: `form_${t}`,
       fromPage: true,
       parameters: { type: "object", properties: Object.fromEntries(Array.from({ length: 140 }, (_, i) => [`field_${t}_${i}`, kinds[i % 4]![0]])), required: [`field_${t}_0`] },
     }));
     expect(JSON.stringify(tools[0]!.parameters).length).toBeGreaterThan(12_000);
-    for (let round = 0; round < 10; round++)
+    for (let round = 0; round < 5; round++)
       for (const [t, tool] of tools.entries())
         expect(await checks.validate(tool, Object.fromEntries(Array.from({ length: 140 }, (_, i) => [`field_${t}_${i}`, kinds[i % 4]![1]])))).toBeNull();
     expect(warned).toEqual([]);

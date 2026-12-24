@@ -12,7 +12,10 @@ export const CHECK_LIMITS = {
   one: 500,
   /** The same, once a check against that schema ran out of its own time. */
   again: 100,
-  /** All checks of one run's calls to tools that came with the question: up to 20 tools anyone may have written. */
+  /**
+   * All checks of one run's calls to tools that came with the question, which anyone may have written. A question holds
+   * 64 KB: reading that much in ordinary schemas and checking 80 calls against them takes about 100.
+   */
   pageTools: 300,
   /** All checks of one run's calls to its other tools, which an administrator chose. */
   otherTools: 1000,
