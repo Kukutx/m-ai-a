@@ -388,7 +388,7 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     const every = (v: boolean) => Object.fromEntries(Object.keys(ways).map((k) => [k, v]));
     expect(await found()).toEqual(every(true));
     const out = await leaveOut(src, { documentId: sagra });
-    expect(out).toEqual({ kind: "page", externalId: "sagra", title: "Sagra del tortello", leftOut: "page", folder: null, alsoIn: [] });
+    expect(out).toEqual({ kind: "page", externalId: "sagra", title: "Sagra del tortello", leftOut: "page", folder: null, alsoIn: [], alsoHere: [] });
     expect(await found()).toEqual(every(false));
     // Nobody's search returns it, whatever groups they are in.
     expect(await retrieve(sql, { embeddings: embeddings() }, log, { ...p, access: ["public", "users", "staff"], query: "sagra tortello" })).not.toContainEqual(expect.objectContaining({ documentId: sagra }));
