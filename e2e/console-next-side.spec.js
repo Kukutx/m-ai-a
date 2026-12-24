@@ -2,7 +2,7 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, expectCardGoesStraight, expectCardReached, expectNextPressWorks, expectNoFocusOnEdge, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectOneStep, expectPersonGoesFirst, expectPlaceAfterTurningBack, expectPlaceWhateverIsDone, expectRowsStay, expectSamePlaceInAnyOrder, expectStaysWhilePulled, expectWordsFade, finger, fingerFaults, livelyPage, longPage, menuRows, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
+import { APP, expectCardGoesStraight, expectCardReached, expectFootStays, expectNextPressWorks, expectNoFocusOnEdge, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectOneStep, expectPersonGoesFirst, expectPlaceAfterTurningBack, expectPlaceWhateverIsDone, expectRowsStay, expectSamePlaceInAnyOrder, expectStaysWhilePulled, expectStraightWhenBusy, expectWordsFade, finger, fingerFaults, livelyPage, longPage, menuRows, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -467,6 +467,25 @@ test("the menu stays where it is while its edge is pulled beside a long text, al
   await signIn(page);
   await width(page);
   await expectStaysWhilePulled(page, APP);
+});
+
+test("folded and opened beside a page that has moved, the menu keeps its foot where it is, and the account's card whole", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await setFrame(request, false);
+  await withPerson(page);
+  await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+  await signIn(page);
+  await width(page);
+  await expectFootStays(page, APP, { key: "Control+b" });
+});
+
+test("with a browser that is busy as the menu folds or opens, the account's card still goes straight to its place", async ({ page, request }) => {
+  await setFrame(request, false);
+  await withLongNames(page);
+  await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+  await signIn(page);
+  await width(page);
+  await expectStraightWhenBusy(page, APP);
 });
 
 test("while the menu folds or opens the person goes on: the wheel moves it with the page, an entry the keyboard comes to is in sight", async ({ page, request }) => {

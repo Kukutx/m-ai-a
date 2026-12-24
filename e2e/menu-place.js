@@ -420,6 +420,50 @@ const numbers = (seed) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
 };
 
+/** Once the menu is let go of and nothing of it, nor the page, has moved for five frames: however slow the browser is, but within five seconds. */
+const atRest = (page, { side, column }) =>
+  page.evaluate(
+    async ([side, column]) => {
+      const [menu, all] = [side, column].map((el) => document.querySelector(el));
+      const goes = (a) => a.playState === "running" && all.contains(a.effect.target) && Number.isFinite(a.effect.getComputedTiming().endTime);
+      const until = performance.now() + 5000;
+      for (let still = 0, was = ""; still < 5 && performance.now() < until; ) {
+        await new Promise(requestAnimationFrame);
+        const { top, height } = menu.getBoundingClientRect();
+        const now = [top, height, all.getBoundingClientRect().width, scrollY].join();
+        still = now === was && !menu.parentElement.hasAttribute("data-turns") && !document.getAnimations().some(goes) ? still + 1 : 0;
+        was = now;
+      }
+    },
+    [side, column],
+  );
+
+/** The menu's top and foot, the card's foot and the page's place, before `act` and in every frame drawn from then until the menu is at rest. */
+async function drawnWhile(page, where, act) {
+  await page.evaluate(([side, card]) => {
+    const seen = (window.menuPlaces = []);
+    const read = () => {
+      const [menu, one] = [side, card].map((el) => document.querySelector(el).getBoundingClientRect());
+      seen.push({ top: menu.top, foot: menu.bottom, card: one.bottom, page: scrollY });
+    };
+    read();
+    requestAnimationFrame(function step() {
+      if (window.menuPlaces !== seen) return;
+      const drawn = new MessageChannel();
+      drawn.port1.onmessage = read;
+      drawn.port2.postMessage(0);
+      requestAnimationFrame(step);
+    });
+  }, [where.side, where.card]);
+  await act();
+  await atRest(page, where);
+  return page.evaluate(() => {
+    const seen = window.menuPlaces;
+    window.menuPlaces = null;
+    return seen;
+  });
+}
+
 /** Where the menu is, and what is not as it has to be once nothing moves. */
 const restingPlace = (page, where) =>
   page.evaluate(({ side, card }) => {
@@ -435,13 +479,14 @@ const restingPlace = (page, where) =>
     if (!(m.top >= least - 1 && m.top <= most + 1)) wrong.push(`its top at ${m.top}, not from ${least} to ${most}`);
     const end = scrollY > 0 && scrollY >= document.documentElement.scrollHeight - innerHeight - 1;
     if (end && !(k.bottom <= innerHeight + 1)) wrong.push(`the card's foot at ${k.bottom}, the window's at ${innerHeight}`);
-    return { top: m.top, foot: m.bottom, wrong, values };
+    return { top: m.top, foot: m.bottom, page: scrollY, wrong, values };
   }, where);
 
 /**
  * Whatever a person does with the menu and the page, however quickly, the menu comes to rest where it has to be: rounds of a few
- * things done at random (E2E_ROUNDS, E2E_SEED), each with a second of rest. Then a new measure moves nothing; and, every tenth
- * round, the menu is where it is in the same page loaded anew. `touch`: with a finger.
+ * things done at random (E2E_ROUNDS, E2E_SEED). Then a new measure moves nothing; and where the page has come down to a place
+ * and only the menu is folded and opened, a few times, it is where a page that comes down there has it: the same one, or, every
+ * third round, one loaded anew. `touch`: with a finger.
  */
 export async function expectPlaceWhateverIsDone(page, where, { touch = false, rounds = Number(process.env.E2E_ROUNDS ?? 10), seed = Number(process.env.E2E_SEED ?? 412) } = {}) {
   const next = numbers(seed);
@@ -486,30 +531,47 @@ export async function expectPlaceWhateverIsDone(page, where, { touch = false, ro
       await does[name]();
       if (pause) await page.waitForTimeout(pause);
     }
-    await page.waitForTimeout(1000);
+    // (A wheel's turn may begin a little later.)
+    await page.waitForTimeout(300);
+    await atRest(page, where);
     said.push(done.join("; "));
     const about = () => `seed ${seed}, round ${round}, ${JSON.stringify(now)}, after: ${said.slice(-3).join(" | ")}`;
     const at = await restingPlace(page, where);
     expect(at.wrong, `${about()}; ${at.values.join(", ")}`).toEqual([]);
     await page.evaluate(() => dispatchEvent(new Event("resize")));
     expect((await restingPlace(page, where)).top, `${about()}: measured again`).toBeCloseTo(at.top, 0);
-    if (round % 10) continue;
-    const seen = [];
-    for (const anew of [false, true]) {
-      if (anew) {
-        await page.reload();
-        await page.locator(where.fold).waitFor();
-        for (const name of ["text", "length", "row"]) await does[name](now[name]);
-        await page.waitForTimeout(1000);
+    // The menu alone. Its page long enough to come down to the menu's foot in every window and at every text size.
+    const { length } = now;
+    await does.length(2400);
+    const down = async (to) => {
+      for (const top of [0, to]) {
+        await page.evaluate((top) => scrollTo({ top, behavior: "instant" }), top);
+        await atRest(page, where);
       }
-      for (const share of [0, 0.6]) {
-        await scroll(share);
-        await page.waitForTimeout(400);
-      }
-      seen.push(await restingPlace(page, where));
+    };
+    await down((await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)) * one([0.4, 0.7, 1]));
+    const alone = [];
+    for (let i = 0, n = 1 + Math.floor(next() * 3); i < n; i++) {
+      const [name, pause] = [one(["press", "click", "key"]), one([0, 50, 120, 400])];
+      alone.push(`${name}, ${pause} ms`);
+      await does[name]();
+      if (pause) await page.waitForTimeout(pause);
     }
-    expect(seen[1].wrong, `${about()}: loaded anew`).toEqual([]);
-    for (const part of ["top", "foot"]) expect(Math.abs(seen[0][part] - seen[1][part]), `${about()}: ${part} ${seen[0][part]}, loaded anew ${seen[1][part]}`).toBeLessThanOrEqual(1);
+    await atRest(page, where);
+    const left = await restingPlace(page, where);
+    if (round % 3 === 0) {
+      await page.reload();
+      await page.locator(where.fold).waitFor();
+      for (const name of ["text", "length", "row"]) await does[name](now[name]);
+      // (Its page is drawn by then.)
+      await page.waitForTimeout(700);
+    }
+    await down(left.page);
+    const anew = await restingPlace(page, where);
+    const both = `${about()}, then the menu alone, ${alone.join("; ")}: ${JSON.stringify([left, anew])}`;
+    expect([...left.wrong, ...anew.wrong], both).toEqual([]);
+    for (const part of ["top", "foot"]) expect(Math.abs(left[part] - anew[part]), both).toBeLessThanOrEqual(1);
+    await does.length(length);
   }
   console.log(`${rounds} rounds of the menu at random${touch ? " with a finger" : ""}: seed ${seed}`);
 }
@@ -525,7 +587,7 @@ export async function expectPlaceAfterTurningBack(page, where, { rounds = Number
     const [first, apart] = [next() * 16, 120 + next() * 50];
     const about = `seed ${seed}, round ${round}, ${Math.round(apart)} ms apart`;
     const right = async (after) => {
-      await page.waitForTimeout(450);
+      await atRest(page, where);
       const at = await restingPlace(page, where);
       expect(at.wrong, `${about}${after}: ${at.values.join(", ")}`).toEqual([]);
     };
@@ -579,17 +641,6 @@ export async function expectStaysWhilePulled(page, where, { touch = false } = {}
     new ResizeObserver(() => scrollBy({ top: (by = -by), behavior: "instant" })).observe(document.querySelector(side));
   }, where.side);
   await page.waitForTimeout(100);
-  const watch = () =>
-    page.evaluate((side) => {
-      const seen = (window.menuTops = []);
-      requestAnimationFrame(function step() {
-        if (window.menuTops !== seen) return;
-        const drawn = new MessageChannel();
-        drawn.port1.onmessage = () => seen.push([document.querySelector(side).getBoundingClientRect().top, scrollY]);
-        drawn.port2.postMessage(0);
-        requestAnimationFrame(step);
-      });
-    }, where.side);
   const at = async () => {
     const { x, width } = await page.locator(where.edge).boundingBox();
     return x + width / 2;
@@ -618,14 +669,102 @@ export async function expectStaysWhilePulled(page, where, { touch = false } = {}
     },
   };
   for (const how of touch ? ["with a finger"] : ["pulled", "with the keys"]) {
-    await watch();
-    await does[how]();
-    await page.waitForTimeout(400);
-    const seen = await page.evaluate(() => window.menuTops.splice(0));
-    await page.evaluate(() => (window.menuTops = null));
-    const tops = seen.map(([top]) => top);
-    expect(new Set(seen.map(([, page]) => page)).size, `${how}: the page moves`).toBeGreaterThan(1);
+    const seen = await drawnWhile(page, where, does[how]);
+    const tops = seen.map(({ top }) => top);
+    expect(new Set(seen.map(({ page }) => page)).size, `${how}: the page moves`).toBeGreaterThan(1);
     expect(Math.max(...tops) - Math.min(...tops), `${how}, the menu's top: ${[...new Set(tops.map((t) => Math.round(t * 10) / 10))].join(" ")}`).toBeLessThanOrEqual(0.6);
+  }
+}
+
+/**
+ * Folded and opened beside a page that has moved, the menu keeps its foot where it is in every frame, and with it the account's
+ * card and the button just pressed; its top goes, one way only, and folding brings it back. Where the page has come down the
+ * card is whole, as on a page loaded anew there; where the page has then gone back up, a little or to the menu's top, the foot
+ * under the window is no lower than it was and nothing is left empty over the menu or under it. By the button, with the keys
+ * (`key`: pressed anywhere; else Enter on the edge) and pulled. Three lines in the card: one of the windows is filled by the folded menu
+ * and lower than the open one.
+ */
+export async function expectFootStays(page, where, { key } = {}) {
+  await longPage(page, where);
+  const go = async (...places) => {
+    for (const top of places) {
+      await page.evaluate((top) => scrollTo({ top, behavior: "instant" }), top);
+      await atRest(page, where);
+    }
+  };
+  const pull = async (to) => {
+    const { x, width } = await page.locator(where.edge).boundingBox();
+    await page.mouse.move(x + width / 2, 300);
+    await page.mouse.down();
+    await page.mouse.move(to, 300, { steps: 10 });
+    await page.mouse.up();
+    await page.mouse.move(900, 300);
+  };
+  const ways = {
+    "by the button": () => page.evaluate((fold) => document.querySelector(fold).click(), where.fold),
+    "with the keys": async () => {
+      if (key) return page.keyboard.press(key);
+      await page.locator(`${where.edge} [role=separator]`).evaluate((el) => el.focus({ preventScroll: true }));
+      await page.keyboard.press("Enter");
+    },
+    pulled: async () => pull((await page.locator(where.fold).getAttribute("aria-expanded")) === "true" ? 20 : 248),
+  };
+  const down = { down: [0, 1000], "down, then up a little": [0, 1000, 990], "down, then up to the menu's top": [0, 1000, 700] };
+  const every = [["down", "by the button"], ["down, then up to the menu's top", "with the keys"]];
+  let filled = 0;
+  for (const [width, height] of [[1526, 790], [1366, 750], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    const all = [...every];
+    for (const [came, how] of all) {
+      await go(...down[came]);
+      const tops = [];
+      for (const form of ["folded", "opened", "folded again", "opened again"]) {
+        const seen = await drawnWhile(page, where, ways[how]);
+        const [first, last] = [seen[0], seen.at(-1)];
+        const said = `${width}x${height}, the page came ${came}, ${form} ${how}: ${seen.map((at) => [at.top, at.foot].map((n) => Math.round(n * 10) / 10).join("/")).join(" ")}`;
+        const [least, most] = [Math.min(first.top, last.top), Math.max(first.top, last.top)];
+        for (const at of seen) {
+          expect(at.top, `${said}: its top goes one way`).toBeGreaterThanOrEqual(least - 0.6);
+          expect(at.top, `${said}: its top goes one way`).toBeLessThanOrEqual(most + 0.6);
+          expect(at.foot, `${said}: its foot goes no lower`).toBeLessThanOrEqual(first.foot + 0.6);
+          expect(at.top, `${said}: nothing empty over it`).toBeLessThanOrEqual(0.6);
+          expect(at.foot, `${said}: nothing empty under it`).toBeGreaterThanOrEqual(height - 0.6);
+          if (came === "down") expect(at.card, `${said}: the card is whole`).toBeLessThanOrEqual(height);
+        }
+        tops.push(last.top);
+        // Folded it fills the window, open it is taller: here in every way.
+        if (form !== "opened" || filled || Math.abs(tops[0]) > 0.6 || Math.abs(first.foot - height) > 0.6 || last.top > -5) continue;
+        filled = height;
+        all.push(["down", "pulled"], ["down, then up a little", "pulled"]);
+      }
+      for (const i of [0, 1]) expect(Math.abs(tops[i + 2] - tops[i]), `${width}x${height}, the page came ${came}, ${how}: its top ${tops}`).toBeLessThanOrEqual(0.6);
+    }
+  }
+  expect(filled, "a window that the folded menu fills and the open one does not fit").toBeGreaterThan(0);
+}
+
+/** A browser that is busy as the button is pressed, for longer than the movement takes: the card still goes straight to its place once frames are drawn again. */
+export async function expectStraightWhenBusy(page, where) {
+  for (const form of ["folded", "opened"]) {
+    const seen = await drawnWhile(page, where, () =>
+      page.evaluate(
+        (fold) =>
+          new Promise((ok) =>
+            requestAnimationFrame(async () => {
+              document.querySelector(fold).click();
+              // (The new console's menu changes its form as the press is over.)
+              await null;
+              for (const start = performance.now(); performance.now() - start < 260; );
+              ok();
+            }),
+          ),
+        where.fold,
+      ),
+    );
+    const feet = seen.map(({ card }) => card);
+    const said = `${form}, the card's foot: ${feet.map((n) => Math.round(n * 10) / 10).join(" ")}`;
+    expect(Math.min(...feet), said).toBeGreaterThanOrEqual(Math.min(feet[0], feet.at(-1)) - 0.6);
+    expect(Math.max(...feet), said).toBeLessThanOrEqual(Math.max(feet[0], feet.at(-1)) + 0.6);
   }
 }
 
@@ -640,19 +779,20 @@ export async function expectPersonGoesFirst(page, where) {
   const top = () => page.evaluate((side) => document.querySelector(side).getBoundingClientRect().top, where.side);
   for (const [how, does] of [["the wheel", "folds"], ["the wheel", "opens"], ["the keyboard", "folds"], ["the keyboard", "opens"]]) {
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
-    await page.waitForTimeout(400);
+    await atRest(page, where);
     const from = await top();
     await page.evaluate((fold) => document.querySelector(fold).click(), where.fold);
     if (how === "the wheel") {
       await page.mouse.wheel(0, 60);
       // (Held all the same, it would not follow afterwards either.)
-      await expect.poll(top, { message: `${how} as the menu ${does}`, timeout: 1000 }).toBeLessThan(from - 40);
+      await expect.poll(top, { message: `${how} as the menu ${does}`, timeout: 5000 }).toBeLessThan(from - 40);
     } else {
       // The last entry is under the window's bottom.
       const at = await page.evaluate(async (entries) => {
         const last = [...document.querySelectorAll(entries)].at(-1);
         document.activeElement.blur();
-        await new Promise((ok) => setTimeout(ok, 30));
+        // (The menu is held for more frames than these, on a slow machine too.)
+        await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
         last.focus({ focusVisible: true, preventScroll: true });
         await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
         const { top, bottom } = last.getBoundingClientRect();
@@ -665,25 +805,36 @@ export async function expectPersonGoesFirst(page, where) {
   }
 }
 
-/** As the button folds the menu its words fade while the edge closes over them: they are not gone in the first frame. */
+/**
+ * As the button folds the menu its words fade while the edge closes over them: halfway they are still there, paler and with
+ * room, and at the end they are gone. The movement is stopped as it begins and looked at there, however fast frames are drawn.
+ */
 export async function expectWordsFade(page, where) {
   const seen = await page.evaluate(
     async ([fold, words]) => {
-      const els = words.map((s) => document.querySelector(s));
-      const all = els.map(() => []);
+      const now = () => words.map((s) => document.querySelector(s)).map((el) => ({ shown: Number(getComputedStyle(el).opacity), wide: Math.round(el.getBoundingClientRect().width) }));
+      const open = now();
       document.querySelector(fold).click();
-      for (const start = performance.now(); performance.now() - start < 350; ) {
-        await new Promise(requestAnimationFrame);
-        for (const [i, el] of els.entries()) all[i].push([Number(getComputedStyle(el).opacity), Math.round(el.getBoundingClientRect().width)]);
+      // (The new console's menu changes its form as the press is over.)
+      await null;
+      const going = document.getAnimations().filter((a) => a instanceof CSSTransition);
+      for (const a of going) {
+        a.pause();
+        a.currentTime = 75;
       }
-      return all;
+      const halfway = now();
+      for (const a of going) a.finish();
+      return { open, halfway, folded: now(), going: going.map((a) => a.transitionProperty) };
     },
     [where.fold, where.words],
   );
-  for (const [i, all] of seen.entries()) {
-    const said = `${where.words[i]}: ${all.map((at) => at.join("/")).join(" ")}`;
-    expect(all.at(-1)[0], said).toBe(0);
-    expect(all.filter(([shown, wide]) => shown > 0.02 && shown < 0.98 && wide > 10).length, said).toBeGreaterThan(0);
+  for (const [i, word] of where.words.entries()) {
+    const said = `${word}: ${JSON.stringify([seen.open[i], seen.halfway[i], seen.folded[i]])}; ${seen.going.join()}`;
+    expect(seen.open[i].shown, said).toBe(1);
+    expect(seen.halfway[i].shown, said).toBeGreaterThan(0.02);
+    expect(seen.halfway[i].shown, said).toBeLessThan(0.98);
+    expect(seen.halfway[i].wide, said).toBeGreaterThan(10);
+    expect(seen.folded[i].shown, said).toBe(0);
   }
 }
 

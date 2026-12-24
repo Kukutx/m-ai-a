@@ -7,9 +7,9 @@
  * place noted is short of the edge, by as much as the page is fast: a sudden turn holds the menu that much longer, and does
  * not make it jump. Once the page rests, it is exact.
  * A menu that folds to its icons, opens or gets another width (sidebar.tsx, menu-width.ts) gets taller or shorter, and so
- * does the page beside it: meanwhile it is held in the window, and its place is worked out anew in every frame, from where it
- * was before the first change (holdMenu) and how tall it is now, by nothing else: cut short or turned back at any moment, it
- * is where it has to be.
+ * does the page beside it: meanwhile it is held in the window by its foot, where the button and the account are, and its place
+ * is worked out anew in every frame, from where its foot was before the first change (holdMenu) and how tall it is now, by
+ * nothing else: cut short or turned back at any moment, it is where it has to be.
  */
 
 /** The page rests, where the browser does not say so (scrollend): ms without a scroll. */
@@ -18,8 +18,6 @@ const REST = 200
 const SETTLED = 350
 /** Held while it folds, opens or gets another width, and until nothing of it has changed for this many frames: the page beside it may follow a little later. */
 const STILL = 6
-/** Less of the page than this under the window: a menu that gets taller may be longer than what is left. More than it grows by as it opens: px. */
-const ROOM = 160
 
 const between = (least: number, n: number, most: number) => Math.max(least, Math.min(n, most))
 
@@ -41,8 +39,8 @@ export function moveWithPage(menu: HTMLElement): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined
   let reached: Element | null = null
   let settled: ReturnType<typeof setTimeout> | undefined
-  /** While it is held: where its top, or its foot, was in the window before the first change. */
-  let held: { top: number } | { foot: number } | null = null
+  /** While it is held: where its foot was in the window before the first change. */
+  let held: number | null = null
   let frame = 0
   let still = 0
   let size = ""
@@ -54,7 +52,7 @@ export function moveWithPage(menu: HTMLElement): () => void {
   }
   /** Notes where the menu is in its column; `step` is the page's last move, 0 at rest. */
   const note = (step: number) => {
-    if (held) return
+    if (held !== null) return
     // The page's speed, step by step; it fades over a few steps, as the browser may be some ahead when the page turns.
     pace = step && Math.max(Math.abs(step), 0.7 * pace)
     const c = column.getBoundingClientRect()
@@ -67,12 +65,12 @@ export function moveWithPage(menu: HTMLElement): () => void {
     put(moves ? Math.max(0, Math.min(at, c.height - height)) : 0)
   }
   /**
-   * The menu held in the window, as tall as it is now: its top stays where it was or, near the page's end, its foot does; the
-   * foot never higher than the window's bottom and the top never lower than the window's, nor out of its column.
+   * The menu held in the window, as tall as it is now: its foot stays where it was, never higher than the window's bottom, and
+   * its top goes, never lower than the window's; nor out of its column: at the page's top it is the foot that goes.
    */
-  const place = (height: number, was: NonNullable<typeof held>) => {
+  const place = (height: number, foot: number) => {
     const c = column.getBoundingClientRect()
-    const top = between(window.innerHeight - height, "top" in was ? was.top : was.foot - height, 0)
+    const top = between(window.innerHeight - height, foot - height, 0)
     put(between(0, top - c.top, c.height - height), 0)
     column.style.setProperty("--menu-top", `${top}px`)
   }
@@ -81,11 +79,11 @@ export function moveWithPage(menu: HTMLElement): () => void {
     moves = height > window.innerHeight + 0.5
     column.style.setProperty("--menu-h", `${height}px`)
     column.toggleAttribute("data-moves", moves)
-    if (held) place(height, held)
+    if (held !== null) place(height, held)
     else note(0)
   }
   const letGo = () => {
-    if (!held) return
+    if (held === null) return
     cancelAnimationFrame(frame)
     held = null
     column.removeAttribute("data-turns")
@@ -102,10 +100,8 @@ export function moveWithPage(menu: HTMLElement): () => void {
   }
   holds.set(column, () => {
     still = 0
-    if (held) return
-    const { top, bottom: foot } = menu.getBoundingClientRect()
-    const c = column.getBoundingClientRect()
-    held = c.bottom - window.innerHeight < Math.min(ROOM, -c.top) ? { foot } : { top }
+    if (held !== null) return
+    held = menu.getBoundingClientRect().bottom
     measure()
     column.toggleAttribute("data-turns", true)
     frame = requestAnimationFrame(turn)
@@ -116,7 +112,7 @@ export function moveWithPage(menu: HTMLElement): () => void {
     () => {
       const step = window.scrollY - last
       last = window.scrollY
-      if (held) return measure()
+      if (held !== null) return measure()
       note(step)
       if ("onscrollend" in window) return
       clearTimeout(timer)

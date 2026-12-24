@@ -12,6 +12,9 @@
   now goes straight to its new place, folding and opening, with the button, the keyboard or a pull, slow or fast, also
   beside a page that has moved and gets longer or shorter meanwhile, and turned back on its way. Its height changes on the
   way, with the menu's width, and on the rail the picture is where it was before.
+- **Folded and opened again beside a page that has moved, the side menu keeps its foot where it is (both consoles).** Taller
+  open than the window, it grew downwards, and the account card ended up to 70 px under the window's bottom. Now the card and
+  the button just pressed stay where they are, and the menu's top moves instead.
 - **The menu stays where it is while it gets another width beside a long text (both consoles).** The browser moves the page
   as the text gets other lines, and a menu taller than the window went with it, by 9 to 20 px.
 - **A double click on the button that folds the menu, or opens it, does that alone (both consoles).** The second press
@@ -28,7 +31,8 @@
 - **New console, a page loaded anew: the menu is drawn with its fonts.** They were asked for once the menu was there, and
   where the organisation's name took two lines without them everything under it went up 22 px as they came.
 - **Classic console, a menu pulled quickly under its usual width** no longer puts the Inbox's name on two lines for a moment,
-  with everything under it going down and back.
+  with everything under it going down and back. Nor does one opened while the browser is busy: for a few frames its names
+  went on to more lines, and the account card jumped by more than 100 px.
 - **Classic console, the menu's edge with the keyboard:** an arrow pressed while the menu is still moving starts from the
   width chosen, not from the one on its way, so two quick presses give two whole steps.
 - **Classic console, a menu width chosen at another text size:** what was chosen over or under the usual width grows with the
@@ -45,5 +49,5 @@
 - **Menu laterale ristretto: il numero delle richieste in attesa non copre più l'icona della sua voce.** Icona, nome e
   numero si leggono insieme.
 - **Menu laterale: riducendolo alle icone, o riaprendolo, il riquadro del tuo account va dritto al suo posto,** senza
-  scendere e risalire.
+  scendere e risalire. Se la pagina è già scorsa resta intero dov'è.
 - **Menu laterale: un doppio clic sul pulsante che lo riduce non apre più un'altra pagina.**

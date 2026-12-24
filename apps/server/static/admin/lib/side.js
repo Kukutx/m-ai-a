@@ -175,11 +175,19 @@ export function mountSide() {
   let timer = 0;
   const rest = () => {
     clearTimeout(timer);
+    timer = 0;
     layout.removeAttribute("data-resize");
     layout.style.removeProperty("--side-w");
     column.removeAttribute("data-curtain");
     column.style.removeProperty("--side-in");
     column.style.removeProperty("--side-words");
+  };
+  /** At rest once the edge is there: a busy browser lets it set out later, and its words would go on to other lines on the way. */
+  const arrive = () => {
+    const mine = timer;
+    const going = layout.getAnimations().map((a) => a.finished);
+    if (going.length) Promise.allSettled(going).then(() => timer === mine && rest());
+    else rest();
   };
   /** From where the edge is now to the choice, in one move. */
   const settle = () => {
@@ -200,7 +208,7 @@ export function mountSide() {
     // (What a pull began goes on.)
     if (same) go();
     else turn(go);
-    timer = setTimeout(rest, MOVES);
+    timer = setTimeout(arrive, MOVES);
   };
   const fold = () => {
     choose({ rail: kept.rail ? undefined : true });
