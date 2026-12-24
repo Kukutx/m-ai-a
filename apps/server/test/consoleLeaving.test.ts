@@ -3,6 +3,7 @@
  * and nothing else, whatever stands in front of it and answers in its place; and which session it ends, and no other. The
  * module runs on a small stand-in for the browser; e2e/console-cookie.spec.js sees the pages in a real one.
  */
+import { readFileSync } from "node:fs";
 import { CONSOLE_KEEP_COOKIE_HEADER } from "@m-ai-a/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +11,8 @@ const MINE = "ses_mine";
 const OTHER = { id: "ses_other", tenantId: "ten_a", actor: { type: "user", id: "usr_b", role: "editor" }, idleMinutes: 60 };
 const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const refusal = (status: number, details: object = {}) => json(status, { error: { code: "x", message: "x", details } });
+/** What a front says to a program while the server does not answer: an Apache whose application is off gives it with 404. */
+const front = (status: number) => new Response(readFileSync(new URL("../../../deploy/unavailable/unavailable.json", import.meta.url)), { status, headers: { "content-type": "application/json" } });
 const page = (status: number) => new Response("<h1>Not here</h1>", { status, headers: { "content-type": "text/html" } });
 
 let session: any;
@@ -37,6 +40,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const SAYS_NOTHING = [
   ...[200, 401, 403, 404, 409, 429, 502, 503].map((status) => [`a page with ${status}`, () => page(status)] as const),
+  ...[401, 404, 503, 508].map((status) => [`a front's JSON with ${status}`, () => front(status)] as const),
   ["a JSON answer with 200", () => json(200, { ok: true })],
   ["another program's JSON with 401", () => json(401, { error: "denied" })],
   ["its own 403", () => refusal(403, { reason: "origin" })],

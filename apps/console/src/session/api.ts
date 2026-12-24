@@ -48,8 +48,11 @@ export class ApiError extends Error {
 /** The code of an answer that names no error of the server's: it came from something in front of it. */
 const UNNAMED = "unknown";
 
-/** Of a 401, 403 or 404, by its error: the server's own refusal, which names its code, and not a page in the place of its answer (a proxy's, a firewall's). Nothing else ends a session. */
-export const saidByServer = (error: { code?: string } | null | undefined): boolean => !!error?.code && error.code !== UNNAMED;
+/**
+ * Of a 401, 403 or 404, by its error: the server's own refusal, which names its code, and not a page in the place of its answer (a proxy's, a firewall's),
+ * nor `busy`, which refuses nothing: with a 404 it is said for a server that is off (deploy/unavailable). Nothing else ends a session.
+ */
+export const saidByServer = (error: { code?: string } | null | undefined): boolean => !!error?.code && error.code !== UNNAMED && error.code !== "busy";
 /** A page with 200 in the place of the answer. */
 const notAnAnswer = (status: number) => new ApiError(status, UNNAMED, undefined, undefined, "not an answer");
 
