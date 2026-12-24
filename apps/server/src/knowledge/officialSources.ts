@@ -244,14 +244,16 @@ type Piece = { heading: string | null; content: string; section?: number | undef
  * list going on at the start of the next: carried to the top of the next, so its items keep who or what they are for.
  * Its last line ends in ":"; text with hard line breaks (a PDF's) has the sentence over several lines, and as many of
  * them as fit are taken. A list longer than a passage keeps it in each passage it goes on in: `carried` is the lead-in
- * of the previous passage, kept while that holds nothing but list. Null for anything else.
+ * of the previous passage, kept while that holds nothing but list. An item that ends in ":" introduces the items under
+ * it, and nested lists are written flat: it is a lead-in only as the last line before the cut, and once items follow it
+ * nobody can tell which are its own and which the outer list's, so none is given. Null for anything else.
  */
 export function leadInOf(previous: Piece | undefined, passage: Piece, carried: string | null = null): string | null {
   if (!previous || previous.heading !== passage.heading || previous.section !== passage.section || !LIST_ITEM.test(passage.content)) return null;
   const lines = previous.content.trimEnd().split("\n").map((l) => l.trim());
   let end = lines.length - 1;
-  // An item that ends in ":" introduces the items under it.
-  while (end >= 0 && (!lines[end] || (LIST_ITEM.test(lines[end]!) && !lines[end]!.endsWith(":")))) end--;
+  if (LIST_ITEM.test(lines[end]!) && lines[end]!.endsWith(":")) return lines[end]!.length <= LEAD_IN_CHARS ? lines[end]! : null;
+  while (end >= 0 && (!lines[end] || LIST_ITEM.test(lines[end]!))) if (lines[end--]!.endsWith(":")) return null;
   let lead = lines[end] ?? "";
   if (lead.length > 1 && lead.length <= LEAD_IN_CHARS && lead.endsWith(":")) {
     for (let i = end - 1; i >= 0; i--) {
@@ -261,7 +263,7 @@ export function leadInOf(previous: Piece | undefined, passage: Piece, carried: s
     }
     return lead;
   }
-  return carried && previous.content.split(/\n{2,}/).every((p) => LIST_ITEM.test(p)) ? carried : null;
+  return carried && !LIST_ITEM.test(carried) && previous.content.split(/\n{2,}/).every((p) => LIST_ITEM.test(p)) ? carried : null;
 }
 
 /**

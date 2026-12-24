@@ -565,6 +565,32 @@ describe("the passages of the pages found", () => {
       expect(leadInOf({ heading: "Domanda", content: many }, list)).toBe(`${"altra ".repeat(15).trim()}\n${two}`);
     });
 
+    it("never puts an inner list's heading on the items of the outer one", async () => {
+      const next = { heading: "Domanda", content: "- copia del documento, per tutti;\n- ricevuta del pagamento." };
+      const before = (content: string) => ({ heading: "Domanda", content });
+      const inner = "- solo per i cittadini stranieri:";
+      // The cut right after the inner heading: it introduces what follows.
+      expect(leadInOf(before(`Testo.\n\n${leadIn}\n- uno;\n${inner}`), next)).toBe(inner);
+      expect(leadInOf(before(`- ${"x".repeat(200)}:`), next, leadIn)).toBeNull();
+      // Items after it: its own, or the outer list's? Nobody can tell, for the outer list's lead-in too.
+      expect(leadInOf(before(`Testo.\n\n${inner}\n- permesso di soggiorno;`), next)).toBeNull();
+      expect(leadInOf(before(`${leadIn}\n- uno;\n${inner}\n- permesso di soggiorno;`), next)).toBeNull();
+      expect(leadInOf(before(`- uno;\n${inner}\n\n- permesso di soggiorno;`), next, leadIn)).toBeNull();
+      // Nor is it kept for the passages after the one it introduces.
+      expect(leadInOf(before("- permesso di soggiorno;\n- copia del documento;"), next, inner)).toBeNull();
+      expect(leadInOf(before("- uno;\n- due;"), next, leadIn)).toBe(leadIn);
+
+      // On a page: what everybody must attach comes after a group for some.
+      const all = (from: number, n: number) => Array.from({ length: n }, (_, i) => `<li><p>documento comune numero ${from + i}, richiesto a tutte le persone che presentano la domanda.</p></li>`).join("");
+      const html = `<html><head><title>Documenti</title></head><body>${filler(8)}<h2>Domanda</h2><p>${neutral(11)}</p><p>${leadIn}</p>
+        <ul>${all(1, 2)}<li><p>solo per i cittadini stranieri:</p><ul><li>permesso di soggiorno;</li><li>passaporto.</li></ul></li>${all(3, 34)}</ul>${filler(8)}</body></html>`;
+      const { chunks } = await chunksOf(html);
+      expect(chunks.filter((c) => c.content.startsWith("- documento comune numero")).length).toBeGreaterThanOrEqual(3);
+      const found = await officialPassages([{ url, title: "Documenti" }], "documento comune richiesto a tutte le persone", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+      expect(found.filter((f) => f.content.startsWith("- documento comune numero")).length).toBeGreaterThanOrEqual(2);
+      expect(found.filter((f) => f.content.startsWith("- solo per"))).toEqual([]);
+    });
+
     it("carries the lead-in to a list that began in the passage before", () => {
       /** Each piece's lead-in, given the one before it had. */
       const leadIns = (pieces: { heading: string; content: string; section: number }[]) => {
