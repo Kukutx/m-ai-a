@@ -31,7 +31,7 @@ What visitors see: an answer such as "I couldn't find anything on this topic in 
 | The page itself is outdated, or an older page says something different | In the conversation, **Details** beside the answer lists the documents it cites under **Cited in the answer**: **Read the text** opens them. When the page is of no more use, choose **Do not use this document**. Otherwise fix the page on the site, then **Sync** the source; or write a verified answer, which takes precedence |
 | The source has not been read again since the change | **Knowledge → Sync**; set **Keep in sync** to **Daily** |
 | **Answer only from knowledge sources** is unticked, so the model also uses general knowledge | Tick it in the assistant |
-| The model misread right passages | **Details** on the answer: if **Knowledge used** shows the right passages, write a verified answer with **Correct this answer**, or make the instructions clearer |
+| The model misread right passages | **Details** on the answer: if **Sources** shows the right passages, write a verified answer with **Correct this answer**, or make the instructions clearer |
 
 ### Slow answers
 

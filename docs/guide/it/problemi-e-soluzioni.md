@@ -31,7 +31,7 @@ Che cosa vede il visitatore: una risposta come «Non ho trovato nulla su questo 
 | La pagina stessa è superata, o una pagina più vecchia dice altro | Nella conversazione, **Dettagli** accanto alla risposta elenca i documenti che la risposta cita sotto **Citate nella risposta**: **Leggi il testo** li apre. Se la pagina non serve più, scegli **Non usare questo documento**. Altrimenti correggi la pagina del sito, poi usa **Aggiorna ora** sulla fonte; oppure scrivi una risposta verificata, che ha la precedenza |
 | La fonte non è stata riletta dopo la modifica | **Base di conoscenza → Aggiorna ora**; imposta **Aggiornamento automatico** su **Ogni giorno** |
 | **Rispondi solo in base alle fonti** non è selezionato, quindi il modello usa anche conoscenze generali | Selezionalo nell'assistente |
-| Il modello ha interpretato male estratti corretti | **Dettagli** sulla risposta: se in **Fonti usate** ci sono gli estratti giusti, scrivi una risposta verificata con **Correggi questa risposta** oppure chiarisci le istruzioni |
+| Il modello ha interpretato male estratti corretti | **Dettagli** sulla risposta: se in **Fonti** ci sono gli estratti giusti, scrivi una risposta verificata con **Correggi questa risposta** oppure chiarisci le istruzioni |
 
 ### Risposte lente
 

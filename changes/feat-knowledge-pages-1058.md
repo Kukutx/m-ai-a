@@ -61,6 +61,10 @@
   again. The question says how many documents are deleted and shows both addresses, and a message says how many went. API:
   `outside` in the answer of `PATCH /v1/admin/sources/{id}`; `outside` and `oldUrl` in `shorterList`; `acceptedRemoved`
   on a source.
+- **Knowledge: the list of sources stays still when a read ends**: its columns keep their width, the row under the
+  pointer its place, and the message that the source is being read goes.
+- **Conversations: *Answer details* starts with the sources**, then the tools; times, tokens and model come after. It takes
+  the place of the window it is opened from, as the documents do, and gives it back when it closes.
 - **Knowledge: after adding a source for uploaded documents, the upload opens by itself.** The list calls that type
   *Uploaded documents*, as the form does, and the page without sources names files too.
 
@@ -112,6 +116,9 @@
 - **Base di conoscenza:** quando si cambia l'indirizzo di un sito e alcuni documenti ne sono fuori, il messaggio dice
   quanti: restano finché qualcuno li elimina o corregge l'indirizzo. La domanda mostra quanti documenti si
   eliminano, il vecchio e il nuovo indirizzo e i primi titoli.
+- **Base di conoscenza:** l'elenco delle fonti resta fermo quando una lettura finisce, e il messaggio che la annunciava si
+  chiude.
+- **Conversazioni:** **Dettagli della risposta** comincia dalle fonti; tempi, token e modello vengono dopo.
 - **Base di conoscenza:** dopo aver aggiunto una fonte **Documenti caricati** si apre subito il caricamento dei file.
 
 ### Correzioni

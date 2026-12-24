@@ -551,7 +551,7 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 ### Capire una risposta
 
-**Dettagli**, accanto a una risposta, apre **Dettagli della risposta**: tempo totale, tempo alla prima parola, token, modello che ha risposto, versione dell'assistente, estratti letti dal modello (**Fonti usate**), strumenti usati e cronologia degli eventi. Se gli estratti erano sbagliati, correggi la base di conoscenza; se erano giusti ma la risposta no, scrivi una risposta verificata o chiarisci le istruzioni.
+**Dettagli**, accanto a una risposta, apre **Dettagli della risposta**: estratti letti dal modello (**Fonti**), strumenti usati, tempo totale, tempo alla prima parola, token, modello che ha risposto, versione dell'assistente e cronologia degli eventi. Se gli estratti erano sbagliati, correggi la base di conoscenza; se erano giusti ma la risposta no, scrivi una risposta verificata o chiarisci le istruzioni.
 
 ### Correggere una risposta
 

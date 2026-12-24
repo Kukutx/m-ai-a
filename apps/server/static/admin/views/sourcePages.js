@@ -65,7 +65,7 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
   const list = h("div", { hidden: !!text });
   const other = h("div", { hidden: true });
   const dlg = modal(tx("{0} · documents", s.name), h("div", { class: "sp" }, list, other), { wide: true });
-  dlg.classList.add("sp-dialog");
+  dlg.classList.add("sp-dialog", "dlg-alone");
   // The list of sources counts what is not used: drawn again once something changed here.
   let touched = false;
   dlg.addEventListener("close", () => touched && !text && route());
@@ -508,7 +508,7 @@ export async function sourcePagesDialog(s, { text = null, answeredAt = null } = 
         const said = inside
           ? tx("The folder {0} is not used.", inside.folder)
           : out
-            ? sentences(count ? plural(count, tx("1 document, removed by the next sync."), tx("{0} documents, removed by the next sync.", fmtNumber(count))) : null, oneByOne(out.oneByOne), nothingIn.has(key(f.folder)) ? tx("No document in this folder for now.") : null)
+            ? sentences(count ? plural(count, tx("1 document, taken out of the answers, not off the site."), tx("{0} documents, taken out of the answers, not off the site.", fmtNumber(count))) : null, oneByOne(out.oneByOne), nothingIn.has(key(f.folder)) ? tx("No document in this folder for now.") : null)
             : count
               ? documents(count)
               : null;

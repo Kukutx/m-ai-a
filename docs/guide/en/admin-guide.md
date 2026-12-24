@@ -551,7 +551,7 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 ### Understand an answer
 
-**Details** next to an answer opens **Answer details**: total time, time to the first word, tokens, the model that answered, the assistant version, the passages the model read (**Knowledge used**), tools used and a timeline. If the passages were wrong, fix the knowledge; if they were right but the answer was wrong, write a verified answer or adjust the instructions.
+**Details** next to an answer opens **Answer details**: the passages the model read (**Sources**), the tools used, total time, time to the first word, tokens, the model that answered, the assistant version and a timeline. If the passages were wrong, fix the knowledge; if they were right but the answer was wrong, write a verified answer or adjust the instructions.
 
 ### Correct an answer
 

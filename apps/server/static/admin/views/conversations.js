@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, numberText, plural, tx } from "../lib/i18n.js";
-import { announce, api, ask, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDateTwoLines, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError, ApiError, opener, srOnly } from "../lib/ui.js";
+import { address as addressOf, announce, api, ask, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDateText, fmtDateTwoLines, fmtDuration, fmtElapsed, fmtNumber, fmtShortWhen, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError, ApiError, opener, srOnly } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { holderName, isMine, noteCard, notesOf, readsNotes } from "./inboxNotes.js";
@@ -658,35 +658,25 @@ function passageText(x, t) {
 
 /** What an answer was given: first the pages it cites, under their numbers in it, then what the search only found, said to be so. */
 function passagesUsed(t) {
-  const row = (x) => h("li", { value: x.cited }, h("strong", { text: x.title }), x.url ? h("div", {}, h("a", { href: x.url, target: "_blank", rel: "noopener", text: x.url })) : "", h("div", { class: "muted", text: x.snippet }), passageText(x, t));
+  const row = (x) => h("li", { value: x.cited }, h("strong", { text: x.title }), x.url ? h("div", {}, h("a", { href: x.url, target: "_blank", rel: "noopener" }, addressOf(x.url))) : "", h("div", { class: "muted", text: x.snippet }), passageText(x, t));
   const [cited, found] = [t.sources.filter((x) => x.cited), t.sources.filter((x) => !x.cited)];
   const part = (title, list, tag) => (list.length ? [title ? h("h4", { class: "passages", text: title }) : null, h(tag, { class: "small passage-list" }, list.map(row))] : []);
   // Without an answer there is nothing to cite them in: the list alone.
   return [...part(tx("Cited in the answer"), cited, "ol"), ...(t.answerMessageId ? part(tx("Found by the search, not cited in the answer"), found, "ul") : part(null, found, "ol"))];
 }
 
-/** How one answer was produced: model, timings, tokens, passages, tools and the event timeline. */
+/** How one answer was produced: first its sources, then the tools, the timings and the model, and the event timeline. */
 function traceDialog(t) {
   // Values start under their labels, so they line up when one card holds more (a second line, a detail).
   const stat = (k, [v, detail] = [], title = undefined) =>
     h("div", { class: "card stat kpi", title }, h("div", {}, h("div", { class: "v", style: "font-size:1.125rem", text: v }), detail), h("div", { class: "k", text: k }));
-  const section = (title, content) => h("div", { style: "margin-top:16px" }, h("h3", { style: "margin:0 0 6px", text: title }), content);
+  const section = (title, content) => h("div", { class: "trace-part" }, h("h3", { text: title }), content);
   modal(
     tx("Answer details"),
     // An address or the run's code longer than a phone's line goes on to the next one.
     h(
       "div",
       { style: "overflow-wrap:break-word" },
-      h(
-        "div",
-        { class: "grid" },
-        stat(tx("Total time"), [ms(t.durationMs)]),
-        stat(tx("First word"), [ms(t.firstTokenMs)]),
-        stat(tx("Tokens in / out"), [`${fmtNumber(t.usage.inputTokens)} / ${fmtNumber(t.usage.outputTokens)}`]),
-        // The alias and the deployment's id, for whoever needs them.
-        stat(tx("Model"), modelValue(t), t.deploymentId ? `${t.modelAlias} → ${t.deploymentId}` : t.modelAlias),
-        stat(tx("Assistant version"), [`v${t.assistantVersion}`]),
-      ),
       // A pause is an administrator's act, not an error; nor is a stop (the visitor's, or a person on the team taking over).
       t.error?.code === "widget_paused"
         ? notice(tx("Stopped because the widget was paused: after the pause no AI model was asked and no tool was run."))
@@ -706,7 +696,7 @@ function traceDialog(t) {
           )
         : "",
       section(
-        tx("Knowledge used"),
+        tx("Sources"),
         h(
           "div",
           {},
@@ -740,6 +730,19 @@ function traceDialog(t) {
           : h("p", { class: "muted small", text: tx("No tools were called.") }),
       ),
       section(
+        tx("Time and model"),
+        h(
+          "div",
+          { class: "grid" },
+          stat(tx("Total time"), [ms(t.durationMs)]),
+          stat(tx("First word"), [ms(t.firstTokenMs)]),
+          stat(tx("Tokens in / out"), [`${fmtNumber(t.usage.inputTokens)} / ${fmtNumber(t.usage.outputTokens)}`]),
+          // The alias and the deployment's id, for whoever needs them.
+          stat(tx("Model"), modelValue(t), t.deploymentId ? `${t.modelAlias} → ${t.deploymentId}` : t.modelAlias),
+          stat(tx("Assistant version"), [`v${t.assistantVersion}`]),
+        ),
+      ),
+      section(
         tx("Timeline"),
         h(
           "table",
@@ -750,7 +753,7 @@ function traceDialog(t) {
       h("p", { class: "muted small", text: tx("{0} text chunks streamed · run {1}", fmtNumber(t.deltaCount), t.runId) }),
     ),
     { wide: true },
-  );
+  ).classList.add("dlg-alone");
 }
 
 /** An export from the server, read with `read`; a failure is thrown with a message for the person. */

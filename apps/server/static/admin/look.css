@@ -502,17 +502,25 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   @container steps (min-width:102rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:5}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+4){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:4}}
   @container steps (min-width:122.5rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:5}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:6}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:3}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+4){--cols:4}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:4}}
   /* A list's short columns (status, counts, dates) take their content's width and the first, the name, takes the rest;
-     a column of longer text (data-wrap: sites, channels, sources) shares it: no empty gaps between columns (1.0.55).
-     So does the state of the sources when one of them says why (1.0.59). */
+     a column of longer text (data-wrap: sites, channels, sources) shares it: no empty gaps between columns (1.0.55). */
   table.fit>*>tr>:not(:first-child,:last-child){width:1%;white-space:nowrap}
-  table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3),
-  table.ks-list:has(td:nth-child(3)>.status-line)>*>tr>:nth-child(3){width:auto;white-space:normal}
+  table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3){width:auto;white-space:normal}
   /* Every card runs to the right gutter (1.0.55): its form's fields go in columns (admin.css). Knowledge's test search
      on one line: the assistant, the question (the longest), the groups, Search. */
   .ks-form{flex-wrap:nowrap}
   .ks-form>select{width:auto;flex:0 1 20rem}
   .ks-form>input{width:auto}
   .ks-form>input+input{flex:0 1 18rem}
+}
+/* Knowledge's sources (1.0.59): a read that ends by itself moves no column, whatever the state then says, and a row that is
+   being read stays as tall as it was (views/knowledge.js). */
+@media (min-width:761px){
+  .ks-list>tbody>tr{height:var(--row-was,auto)}
+  .ks-list>*>tr>:nth-child(n+2){width:1%}
+  table.ks-list>*>tr>:nth-child(3){width:28%;white-space:normal}
+  .ks-list>*>tr>:nth-child(4){min-width:6rem}
+  .ks-list>*>tr>:nth-child(5){min-width:8.5rem}
+  @container (min-width:60rem){table.ks-list>thead>tr>th{white-space:nowrap}}
 }
 /* A help line's «?» right after its last word, not at the end of its longest line, and never alone on a line of its own
    (1.0.55): the text keeps the «?»'s room at its end (its gap and width), which goes to the next line with the last word,

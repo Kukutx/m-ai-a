@@ -3,7 +3,7 @@ import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, srOnly, whenShown } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
-import { clock, dropToast, toast } from "../lib/saving.js";
+import { clock, dropToast, toast, toastText } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { installation, questionLanguages } from "../lib/languages.js";
@@ -16,9 +16,28 @@ import { outboundProblem } from "./webhooks.js";
 
 /** The source just added: its row is brought in sight, once. */
 let added = null;
+/** The message shown that a source is being read (`id`, `text`), and whether the list has shown it being read since. */
+let readSaid = null;
+const beingRead = (s) => s.status === "queued" || s.status === "running";
+function sayReading(id, text, options) {
+  toast(text, options);
+  readSaid = { id, text: toastText(), seen: false };
+}
+/** Once that read has ended the message is over, also under a pointer at rest: the row says how it went. */
+function readEnded(list) {
+  const source = readSaid && list.find((s) => s.id === readSaid.id);
+  if (source && beingRead(source)) readSaid.seen = true;
+  else if (readSaid?.seen) {
+    if (toastText() === readSaid.text) dropToast();
+    readSaid = null;
+  }
+}
+/** How tall each source's row was before it was read: what it says goes and comes back with the read. */
+const rowWas = new Map();
 
 export async function knowledge(main) {
   const list = await api("GET", "/sources");
+  readEnded(list);
   sayDeleted(list);
   // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
   // Cancel the advice «close this window and open it again» shows it. Deleted meanwhile, it says so and the list is
@@ -32,7 +51,7 @@ export async function knowledge(main) {
   // card (a tablet) Upload and Sync join it there (below).
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
-    const syncing = s.status === "queued" || s.status === "running";
+    const syncing = beingRead(s);
     const editable = canEdit() && !(readsWithHeaders(s) && !canEditApi());
     const runSync = safely(async () => {
       await api("POST", `/sources/${s.id}/sync`);
@@ -103,7 +122,7 @@ export async function knowledge(main) {
               list.map((s) =>
                 h(
                   "tr",
-                  { "data-id": s.id },
+                  { "data-id": s.id, style: beingRead(s) && rowWas.has(s.id) ? `--row-was:${rowWas.get(s.id)}px` : null },
                   h(
                     "td",
                     { "data-label": tx("Source") },
@@ -140,9 +159,21 @@ export async function knowledge(main) {
   const newRow = added && main.querySelector(`.ks-list tr[data-id="${CSS.escape(added)}"]`);
   added = null;
   if (newRow) whenShown(newRow, () => newRow.scrollIntoView({ block: "center" }));
-  if (list.some((s) => s.status === "queued" || s.status === "running")) {
-    redrawLater(3000);
-  }
+  else holdRow(main);
+  whenShown(main, () => {
+    for (const s of list) if (!beingRead(s)) rowWas.set(s.id, rowOf(main, s.id).offsetHeight);
+  });
+  if (list.some(beingRead)) redrawLater(3000);
+}
+
+const rowOf = (el, id) => el.querySelector(`.ks-list tr[data-id="${CSS.escape(id)}"]`);
+/** The row in hand (under the pointer, or with the focus) stays where it is, also when one above it says more now, or less. */
+function holdRow(main) {
+  const held = document.querySelector(".ks-list tr[data-id]:hover") ?? document.activeElement?.closest(".ks-list tr[data-id]");
+  const row = held && rowOf(main, held.dataset.id);
+  if (!row) return;
+  const { top } = held.getBoundingClientRect();
+  whenShown(row, () => window.scrollBy(0, row.getBoundingClientRect().top - top));
 }
 
 /** Draws the page again after `ms`: not while the search glossary has unsaved changes or is saving, it would show the saved one instead. */
@@ -389,7 +420,7 @@ const deleteWords = (n) => plural(n, tx("Delete 1 document"), tx("Delete {0} doc
  */
 function shorterList(s) {
   const l = s.shorterList;
-  if (!l || s.status === "queued" || s.status === "running") return null;
+  if (!l || beingRead(s)) return null;
   const w = listWords(l);
   const said = l.items ? w.lists(l) : w.none(l);
   return h(
@@ -1100,7 +1131,7 @@ function sourceForm(done, assistants) {
               done();
             }
             if (!given) toast(tx("“{0}” was added, but an assistant could not be given it: choose the assistant beside the source.", created.name), { tone: "warn" });
-            else if (!pushed) toast(sentences(tx("“{0}” was added: its first read has started.", created.name), chosen.length ? usedBy(chosen) : null));
+            else if (!pushed) sayReading(created.id, sentences(tx("“{0}” was added: its first read has started.", created.name), chosen.length ? usedBy(chosen) : null));
             else if (chosen.length) givenToast(created, chosen);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
@@ -1192,7 +1223,9 @@ function sourceEdit(s) {
             if (!saved) return;
             dlg.close();
             route();
-            toast(savedWords(saved, body.name), saved.outside ? { tone: "warn" } : {});
+            const [said, options] = [savedWords(saved, body.name), saved.outside ? { tone: "warn" } : {}];
+            if (saved.reread) sayReading(s.id, said, options);
+            else toast(said, options);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

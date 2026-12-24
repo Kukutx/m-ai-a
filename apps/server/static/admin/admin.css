@@ -399,6 +399,12 @@ dialog>.top{flex:none;margin:0;padding:var(--space-4) var(--space-5) var(--space
 dialog>.top h2{margin:0;min-width:0;overflow-wrap:anywhere}
 dialog>.top>.dlg-close{flex:none}
 .dlg-body{--dlg-pad-t:var(--space-4);--dlg-pad-x:var(--space-5);--dlg-pad-b:var(--space-5);flex:1 1 auto;min-height:0;overflow:auto;padding:var(--dlg-pad-t) var(--dlg-pad-x) var(--dlg-pad-b)}
+/* Its words for screen readers scroll with it: else the window itself could scroll, its title and × out of sight. */
+.dlg-body{position:relative}
+/* A window in the place of the one it was opened from (an answer's details, then a source's document): one dark layer and
+   one ×. The one under it is there again when it closes. */
+dialog[open]:has(~dialog.dlg-alone[open]){visibility:hidden}
+dialog[open]:has(~dialog.dlg-alone[open])::backdrop{display:none}
 /* A field the browser or the console focuses (a refused save) stops with its name above it, not right under the
    dialog's head with its name hidden; a field already in view stays where it is, and a heading brought to the top
    stays at the top. The settings window keeps its own room (sf-main). */
@@ -1391,15 +1397,13 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
 /* A source's documents (views/sourcePages.js): the list, a document's text and the folders of its site in one dialog, which
    keeps its place and its size from opening to closing, whatever it holds. */
-dialog.sp-dialog{height:min(54rem,calc(100vh - 48px))}
+dialog.sp-dialog{height:min(54rem,calc(100vh - 48px));--sp-under:max(24px,(100vh - 54rem) / 2)}
 .sp-dialog>.dlg-body{scrollbar-gutter:stable}
-/* Its words for screen readers scroll with it: else the window itself could scroll, its head out of sight. */
-.sp,.passage-text{position:relative}
-.sp{padding-bottom:4rem}
+.sp{padding-bottom:5rem}
 .sp-top{margin-bottom:var(--space-2)}
 @media (min-width:761px){.sp-filters{display:contents}.sp-filters input[type=search]{flex:1 1 14rem;width:auto;min-width:0}}
 /* «Filters» is as wide as the list. A phone's bars come and go: the window takes the height left. */
-@media (max-width:760px){dialog.sp-dialog{height:calc(100vh - 48px);height:calc(100dvh - 48px);margin-block:var(--space-6) auto}.sp{padding-bottom:8rem}.sp-filters{flex:1 1 100%;min-width:0}.sp-addr a{display:block;padding:3px 0}tr.row-fold .sp-state>.badge{display:none}}
+@media (max-width:760px){dialog.sp-dialog{height:calc(100vh - 48px);height:calc(100dvh - 48px);margin-block:var(--space-6) auto;--sp-under:24px}.sp{padding-bottom:8rem}.sp-filters{flex:1 1 100%;min-width:0}.sp-addr a{display:block;padding:3px 0}tr.row-fold .sp-state>.badge{display:none}}
 /* A larger text on a small phone: the notice is as tall as six lines. */
 @media (max-width:20em){.sp{padding-bottom:10rem}}
 .sp:has(>:not([hidden]) form>.row.end){padding-bottom:0}
@@ -1440,8 +1444,12 @@ dialog.sp-dialog{height:min(54rem,calc(100vh - 48px))}
 .sp-another .hint{order:1;flex-basis:100%}
 .passages{margin:var(--space-2) 0 var(--space-1);font-size:.875rem;font-weight:600}
 .passage-list{overflow-wrap:anywhere}
+:is(.sp,.passage-list,.ks-list) .addr wbr{display:inline}
 /* The way from an answer's details to the text of a document it used (views/conversations.js). */
 .passage-text{margin:var(--space-1) 0 var(--space-3)}
+/* The parts of an answer's details. */
+.trace-part:not(:first-child){margin-top:var(--space-4)}
+.trace-part>h3{margin:0 0 6px}
 .passage-text:focus{outline:none}
 /* A site looked at before it is added (views/siteCheck.js). */
 .sc-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-3)}
@@ -1664,8 +1672,9 @@ tbody tr td{transition:background-color .1s}
 .toast-close{flex:none;font:inherit;font-size:1.25rem;line-height:1;color:inherit;opacity:.75;background:none;border:0;width:32px;height:32px;border-radius:var(--radius-control);cursor:pointer}
 .toast-action:hover,.toast-close:hover{background:color-mix(in srgb,var(--bg) 16%,transparent);opacity:1}
 .toast-action:focus-visible,.toast-close:focus-visible{outline:2px solid var(--bg);outline-offset:1px}
-/* Over the documents window a wide screen has the notice at the window's start, away from the rows' buttons at its end. */
-@media (min-width:641px){body:has(dialog[open] .sp) .toast-host{inset-inline:calc((100vw - min(900px,100vw - 32px)) / 2 + var(--space-5)) auto;max-width:min(27rem,50vw)}}
+/* Over the documents window a wide screen has the notice at the window's start, away from the rows' buttons at its end, and
+   just above the window's own foot. */
+@media (min-width:641px){body:has(dialog[open] .sp) .toast-host{inset-inline:calc((100vw - min(900px,100vw - 32px)) / 2 + var(--space-5)) auto;bottom:calc(var(--sp-under,24px) + var(--space-3));max-width:min(27rem,50vw)}}
 /* The question before documents are deleted: a long list scrolls, the buttons under it stay in sight. */
 .al-dialog>.dlg-body{display:flex;flex-direction:column}
 .al-dialog .confirm{display:flex;flex-direction:column;min-height:0}
