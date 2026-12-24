@@ -144,15 +144,20 @@ test("the page beside Help stays where it is while somebody writes and reads the
     expect(at, view).toBeGreaterThan(0);
     await press(page.locator(".side .help-open"));
     await expect(page.locator(".help-panel #help-q")).toBeFocused();
+    // What is above has less room and may be a line longer: the browser keeps what is in sight where it is.
+    await page.waitForTimeout(400);
+    const beside = await page.evaluate(() => scrollY);
+    expect(Math.abs(beside - at), `${view}, opened`).toBeLessThan(60);
     await page.keyboard.type("come cambio il colore della chat");
-    expect(await page.evaluate(() => scrollY), `${view}, written`).toBe(at);
+    expect(await page.evaluate(() => scrollY), `${view}, written`).toBe(beside);
     await page.keyboard.press("Enter");
     await expect(page.locator(".help-panel .help-waiting")).toHaveCount(0);
     await press(page.locator(".help-panel .help-new"));
     await page.keyboard.type("a");
+    expect(await page.evaluate(() => scrollY), `${view}, written again`).toBe(beside);
     await page.keyboard.press("Escape");
     await expect(page.locator(".help-panel")).toBeHidden();
-    expect(await page.evaluate(() => scrollY), `${view}, closed`).toBe(at);
+    await expect.poll(() => page.evaluate(() => scrollY), `${view}, closed`).toBe(at);
   }
 });
 
@@ -214,7 +219,7 @@ test("a window opened from the page shows the steps being followed under its tit
   await openPage(page, "team");
   await page.locator(".side .help-open").click();
   await ask(page, "come aggiungo un collega");
-  await page.locator("section.page").getByRole("button", { name: "Invita" }).click();
+  await page.locator("section.page").getByRole("button", { name: "Invita", exact: true }).click();
   const dlg = page.locator("dialog[open]");
   const steps = dlg.locator(".help-steps");
   await expect(steps.locator("summary")).toHaveText("Aiuto: Aggiungere un collega");
@@ -228,7 +233,7 @@ test("a window opened from the page shows the steps being followed under its tit
   await expect(steps.locator("ol")).toBeHidden();
   await dlg.locator(".dlg-close").click();
   // Closed there, closed in the next one.
-  await page.locator("section.page").getByRole("button", { name: "Invita" }).click();
+  await page.locator("section.page").getByRole("button", { name: "Invita", exact: true }).click();
   await expect(steps.locator("summary")).toBeVisible();
   await expect(steps.locator("ol")).toBeHidden();
 });
@@ -268,7 +273,7 @@ test.describe("on a phone with large text", () => {
     await expect(panel).toBeHidden();
     // The window of that page has the steps one line away.
     await expect(page.locator("section.page:not(.pending) #page-title")).toHaveText("Utenti e accesso");
-    await page.locator("section.page").getByRole("button", { name: "Invita" }).tap();
+    await page.locator("section.page").getByRole("button", { name: "Invita", exact: true }).tap();
     const steps = page.locator("dialog[open] .help-steps");
     await expect(steps.locator("ol")).toBeHidden();
     expect((await steps.locator("summary").boundingBox()).height).toBeGreaterThanOrEqual(44);
