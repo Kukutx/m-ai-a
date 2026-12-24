@@ -58,6 +58,7 @@ import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
 import { PREVIEW_PICTURE_PATH, previewPicture } from "./previewPicture.js";
 import { platformConsoleOnly } from "../platform/consoleGate.js";
 import { resolveConsoleBundle, serveConsoleBundle } from "./consoleBundle.js";
+import { consoleAppRoutes } from "./consoleApp.js";
 import { allowInlineScripts, themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
 import { isPageVisit, NOT_FOUND_CSP, notFoundPage, toRoot } from "../lib/notFoundPage.js";
@@ -355,6 +356,7 @@ export function createApp(s: Services): Hono<AppEnv> {
       if (!webauthn) return c.notFound();
       return c.body(webauthn, 200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" });
     });
+    consoleAppRoutes(app, s, CONSOLE_DIR);
     newConsoleRoutes(app, s, newConsoleDir, () => pageTheme(s.sql));
     app.get("/", (c) => c.redirect("/admin/"));
     app.get("/admin", (c) => c.redirect("/admin/"));
