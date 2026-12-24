@@ -168,10 +168,11 @@ describe("asking again who is calling, with a page open", () => {
     const customer = { id: "ten_1", name: "Example Org", externalId: null, status: "active", metadata: {}, createdAt: "2026-12-01T09:00:00.000Z", updatedAt: "2026-12-01T09:00:00.000Z", suspendedAt: null, usage: { conversations: 0, inputTokens: 0, outputTokens: 0 }, suspensionReason: null, deletion: null, dailyTokenCeiling: null, management: "status_only" };
     server["GET /v1/platform/tenants/ten_1"] = customer;
     await open("/console/platform/customers/ten_1/settings");
-    const page = await heading("Example Org");
+    await heading("Example Org");
     server["GET /v1/platform/tenants/ten_1"] = refusal(503);
     await readAgain("customer", "ten_1");
-    expect(page.isConnected).toBe(true);
+    // By its name: the page of an error draws its own title in the same element.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Example Org");
     server["GET /v1/platform/tenants/ten_1"] = refusal(404);
     await readAgain("customer", "ten_1");
     await heading("Customer not found");
