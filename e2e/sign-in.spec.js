@@ -267,18 +267,23 @@ test("Sign in again with a recovery code goes on to the page asked for, and says
   await page.locator('input[autocomplete="one-time-code"]').fill(p.fresh());
   await page.locator(".login form button[type=submit]:visible").click();
   await expect(title(page)).toBeVisible();
-  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  // What the page reads by itself waits for the click, which so meets the session's end first.
+  let go;
+  const clicked = new Promise((r) => (go = r));
+  await page.route("**/v1/admin/**", (route) => clicked.then(() => route.fallback()));
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
   const dlg = page.getByRole("dialog", { name: "Sign in again" });
   // Asked and closed; the page they then go to is kept for after the sign-in.
   await page.locator(".nav [data-view]").nth(1).click();
+  await expect(page).not.toHaveURL(/#\/overview/);
+  go();
   await expect(dlg).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(dlg).toHaveCount(0);
+  // Closed and gone from the page: only then the next step asks again.
+  await expect(page.locator("dialog.sign-in-again")).toHaveCount(0);
   const to = await page.locator(".nav [data-view]").nth(2).getAttribute("data-view");
   await page.evaluate((view) => (location.hash = `#/${view}`), to);
   await expect(dlg).toBeVisible();
-  await page.unroute(WAITING);
   await dlg.locator('input[autocomplete="current-password"]').fill(PW);
   await dlg.locator("form.signin-form button[type=submit]").click();
   await dlg.getByRole("button", { name: "Use a recovery code" }).click();
