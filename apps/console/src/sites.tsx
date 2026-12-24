@@ -160,8 +160,8 @@ export function FilterBar({
   const { open, toggle } = useOver(bar, panel, button);
   // The chips as they were when the panel opened: one that came or went behind it would move the list.
   const [kept, setKept] = React.useState<readonly SelectFilter[]>([]);
-  // The button stood beside the lead when the panel opened: it stays there as its number comes (the lead gives the room),
-  // else it would go to a line of its own and push the panel down.
+  // The button stood beside the lead when the panel opened: it stays there as its number comes and once it is closed (the lead gives
+  // the room), else it would go to a line of its own, pushing the panel or the list down.
   const row = React.useRef<HTMLDivElement>(null);
   const [beside, setBeside] = React.useState(false);
   const id = React.useId();
@@ -172,7 +172,7 @@ export function FilterBar({
   return (
     <div ref={bar} className="@container/filters relative flex flex-wrap items-center gap-x-3 gap-y-4 @lg/filters:gap-y-2">
       {/* The first row: the lead and the button, and the panel under it whatever its height; in a wide bar all in the one row. */}
-      <div ref={row} className={`relative flex w-full items-center gap-x-3 gap-y-4 @lg/filters:contents ${open && beside ? "flex-nowrap" : "flex-wrap"}`}>
+      <div ref={row} className={`relative flex w-full items-center gap-x-3 gap-y-4 @lg/filters:contents ${beside ? "flex-nowrap" : "flex-wrap"}`}>
         {lead}
         {filters.length || loading ? (
           <>

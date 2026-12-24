@@ -130,6 +130,9 @@ test.describe("on a phone", () => {
     test(`the open filters cover neither their button nor its number, and do not move as one is chosen, the text at ${text * 100} %`, async ({ page }) => {
       await open(page, "/console/conversations", PHONE, text);
       const button = page.getByRole("button", { name: /^Filters/ });
+      // Its place in the bar, whatever the page is scrolled to.
+      const place = () => button.evaluate((el) => [el.offsetLeft > 0, el.offsetTop]);
+      const closed = await place();
       await button.click();
       const period = page.getByRole("combobox", { name: "Last activity" });
       const before = await period.boundingBox();
@@ -143,6 +146,11 @@ test.describe("on a phone", () => {
       await expect(page.getByRole("button", { name: "Filters (1)" })).toBeVisible();
       expect(await seen()).toBe(true);
       expect(await period.boundingBox()).toEqual(before);
+      expect(await noSideScroll(page)).toBe(true);
+      // Closed with one on, the button is still in its place: beside the search, or under it.
+      await page.keyboard.press("Escape");
+      await expect(period).toBeHidden();
+      expect(await place()).toEqual(closed);
       expect(await noSideScroll(page)).toBe(true);
     });
 
@@ -203,6 +211,22 @@ test.describe("on a phone", () => {
           return [...document.querySelectorAll("main *")].filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > wide + 0.5).map((el) => `${el.tagName} ${el.textContent.slice(0, 40)}`);
         })).toEqual([]);
       });
+
+  // The greeting changes with the hour: a long first name is wider than the page at any of them.
+  test("a greeting with a long name is no wider than the page, 320 px wide with the text at 200 %", async ({ page }) => {
+    const name = "Wolfeschlegelsteinhausen";
+    await page.route("**/v1/admin/me", async (route) => {
+      const res = await route.fetch();
+      if (!res.ok()) return route.fulfill({ response: res });
+      await route.fulfill({ response: res, json: { ...(await res.json()), type: "user", id: "usr_long", name, email: "person@example.org" } });
+    });
+    await open(page, "/console/overview", { width: 320, height: 740 }, 2);
+    const greeting = page.getByRole("heading", { level: 2, name });
+    await expect(greeting).toBeVisible();
+    const box = await greeting.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(await noSideScroll(page)).toBe(true);
+  });
 
   test("a newer version: an icon in the bar, a panel with the two choices, and nothing already there moves", async ({ page }) => {
     const server = await upgradable(page);
