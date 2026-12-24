@@ -96,8 +96,9 @@
 @custom-variant narrow-bar (@media (width < 14.5rem));
 
 /* icon-by-title: a phone wide enough for a page's title and an icon beside it. Narrower (a phone with text at 150 %) the
-   title would break inside its one word. PageHeading.tsx. */
-@custom-variant icon-by-title (@media (17rem <= width < 40rem));
+   title would break inside its one word («Conversations» is 11.7rem, and 6.5rem go to the page's edges and the icon).
+   PageHeading.tsx. */
+@custom-variant icon-by-title (@media (18rem <= width < 40rem));
 
 /* narrow-period: a page too narrow for its period's three buttons side by side (a small phone with large text), PeriodRow.tsx. */
 @custom-variant narrow-period {

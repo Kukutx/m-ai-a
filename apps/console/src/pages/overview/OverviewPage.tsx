@@ -268,7 +268,7 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
         <p className="max-w-prose text-foreground">{sentences(lang, period, share, now)}</p>
       </div>
       {waiting ? (
-        <Button asChild>
+        <Button asChild wrap>
           <PageLink pageId="inbox">{t("Go to the requests")}</PageLink>
         </Button>
       ) : null}
