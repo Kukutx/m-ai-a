@@ -140,7 +140,13 @@ When either is turned off, the articles and websites chosen stay saved for when 
 
 ### Try a change before saving
 
-Next to the form, the **Try it** panel answers with the settings in the form, saved or not. Ask what visitors ask and press **Ask**; **Start over** clears it. Nothing is stored and actions do not run, but it uses model tokens. Under each answer you see the sources, and badges such as **Refused** or **Asked for a person**.
+Next to the form, the **Try it** panel answers with the settings in the form, saved or not.
+
+1. Write a question as a visitor would and press **Ask**.
+2. Under the answer look at the sources, and at badges such as **Refused** or **Asked for a person**.
+3. Change the form and ask again; **Start over** clears it.
+
+Nothing is stored and actions do not run, but it uses model tokens.
 
 ### Undo a change
 

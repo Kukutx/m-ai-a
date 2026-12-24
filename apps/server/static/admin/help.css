@@ -37,7 +37,7 @@
 /* The question is a quiet line: what stands out is the answer's name. */
 .help-question{outline:none;margin:0 0 var(--space-3);font-size:.875rem;font-weight:400;line-height:1.4;color:var(--muted)}
 /* The way back to the list a topic was chosen in, under the last answer only: from there it is one press. */
-.help-back{margin:0 0 var(--space-2);padding-inline:0 8px;font-size:.8125rem;color:var(--accent)}
+.btn.help-back{margin:0 0 var(--space-2);padding-inline:0 8px;font-size:.8125rem;color:var(--accent)}
 .help-turn:not(:last-child)>.help-back{display:none}
 .help-answer{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
 .help-answer>p{margin:0}

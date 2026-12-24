@@ -33,18 +33,25 @@
 - **Help says when it is not sure, and when the guide has no answer.** It shows up to three parts to choose from, or
   says it did not find it and offers questions to start again from and all the topics, with the support contact of
   Settings. Of a question surely not about the console, such as the due date of a tax, it says that here there is only
-  how to use the console. An answer of the model that rests on none of the guide's parts is not shown.
-- **Help says who can do what the person's role cannot**, after where that person can see how it is now, with the button to
-  the page when they open it. No model is asked for that.
+  how to use the console, and no model is asked. An answer of the model that rests on none of the guide's parts, or names
+  a button that neither the guide nor the console has, is not shown.
+- **Whoever does not know what to ask is shown where to start**: to «hello», «what do I do now?» or «I don't understand»
+  Help offers the first steps and the questions of the page open.
+- **Help says who can do what the person's role cannot**, with the page where that person can see how it is now: first who,
+  when they ask how to do it; first where, when they only ask how it is. «Who can see the conversations?» has the roles.
+  No model is asked for any of that.
+- **On a phone the steps start from what is on the screen**: where the lists show a row by its name alone, they say to tap
+  the name first.
 - **The provider's staff can use Help in their own console**: it answers from the provider's guide.
 - **The model also gets the titles of the other topics** and may name one instead of answering: the steps shown are then
   the guide's own. A title that is not in the list is thrown away.
 - **What goes to the model is about two thirds of what it was**, so a written answer comes sooner and costs less.
 - **`POST /v1/admin/help/ask`** takes `history` (up to three turns) and `pageId`, and returns `found`, `more`, `pages`,
-  `other` and `starters`, with the reason `not_about` for a question surely not about the console; **`GET /v1/admin/help/starters`** gives the questions to start from and the topics. The
-  question is still in no address, log or audit entry.
-- **In the folded side menu «Expand the menu» is above «Help»**, so «Help» stays where it was pressed as the menu folds to
-  make room, and a second press closes it.
+  `other` and `starters`, with the reason `not_about` for a question surely not about the console and `no_question` when
+  nothing is asked yet; `folded` says that the lists show a row by its name alone. **`GET /v1/admin/help/starters`**
+  gives the questions to start from and the topics. The question is still in no address, log or audit entry.
+- **Where Help folds the side menu to make room, «Expand the menu» is above «Help»**, so «Help» stays where it was pressed
+  and a second press closes it. Folded by its own button the menu is as before.
 - **The notice of what changed is shown only on the page the console opens on**, never to an account created on the
   version running, and without the points about pages the person's role does not open.
 - **The texts on notifications say that the browser has to be running**, also with the console closed.
@@ -79,7 +86,9 @@
   la trova nella guida lo dice, e indica da dove ripartire e il contatto di assistenza.
 - **Nei passaggi trovi i nomi che vedi sullo schermo**, e per i pulsanti senza scritta che cosa mostra il disegno, per
   esempio **Modifica** (la matita).
-- **Aiuto dice chi può fare ciò che il tuo ruolo non prevede**, e prima ancora in quale pagina puoi vedere com'è adesso.
+- **Aiuto dice chi può fare ciò che il tuo ruolo non prevede**, e in quale pagina puoi vedere com'è adesso.
+- **Se non sai che cosa chiedere, Aiuto ti dice da dove cominciare**: basta scrivere «ciao» o «che cosa devo fare adesso?».
+- **Sul telefono i passaggi partono da ciò che vedi**: dove l'elenco mostra solo i nomi, dicono di toccare prima il nome.
 - **L'avviso delle novità compare solo nella pagina iniziale**, e soltanto con ciò che riguarda le pagine che puoi aprire.
 
 ### Correzioni

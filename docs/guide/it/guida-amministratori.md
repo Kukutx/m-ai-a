@@ -140,7 +140,13 @@ Spegnendo una delle due funzioni, gli articoli e i siti scelti restano salvati p
 
 ### Provare una modifica prima di salvarla
 
-Accanto al modulo, il riquadro **Prova** risponde con le impostazioni presenti nel modulo, salvate o no. Fai le domande dei visitatori e premi **Chiedi**; **Ricomincia** azzera la prova. Non viene salvato nulla e le azioni non vengono eseguite, ma si consumano token del modello. Sotto ogni risposta trovi le fonti ed eventuali indicazioni come **Rifiutata** o **Ha chiesto un operatore**.
+Accanto al modulo, il riquadro **Prova** risponde con le impostazioni presenti nel modulo, salvate o no.
+
+1. Scrivi una domanda come la farebbe un visitatore e premi **Chiedi**.
+2. Sotto la risposta guarda le fonti ed eventuali indicazioni come **Rifiutata** o **Ha chiesto un operatore**.
+3. Cambia il modulo e chiedi di nuovo; **Ricomincia** azzera la prova.
+
+Non viene salvato nulla e le azioni non vengono eseguite, ma si consumano token del modello.
 
 ### Annullare una modifica
 

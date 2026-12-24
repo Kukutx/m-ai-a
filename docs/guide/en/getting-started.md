@@ -54,7 +54,7 @@ The things most often mixed up:
 
 Ask in your own words how something is done in the console, for example "how do I change the chat's colors?", or what the page open is for: **Help** answers with the steps, taken from the guide. It makes no changes for you, does not read your organization's data and knows nothing outside the console, such as laws, deadlines or public services.
 
-After an answer you can go on, for example with "and on the phone?". **All topics** lists what it can explain, if you would rather look through a list than write. The button under the answer opens the page it speaks of. When your role cannot make a change, Help says where you can see how it is now and which roles can make it.
+After an answer you can go on, for example with "and on the phone?". **All topics** lists what it can explain, if you would rather look through a list than write. The button under the answer opens the page it speaks of. When your role cannot make a change, Help says which roles can make it and where you can see how it is now.
 
 It does not know how many requests are open or what a person wrote: it says on which page you can see it.
 

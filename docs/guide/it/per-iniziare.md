@@ -54,7 +54,7 @@ Le cose che si confondono più spesso:
 
 Chiedi con parole tue come si fa una cosa nella console, per esempio «come cambio i colori della chat?», o a che cosa serve la pagina aperta: **Aiuto** risponde con i passi, presi dalla guida. Non fa modifiche al posto tuo, non legge i dati dell'organizzazione e non conosce argomenti fuori dalla console, come leggi, scadenze o servizi al pubblico.
 
-Dopo una risposta puoi continuare il discorso, per esempio con «e sul telefono?». **Tutti gli argomenti** mostra l'elenco delle cose che sa spiegare, se preferisci cercare invece di scrivere. Il pulsante sotto la risposta apre la pagina di cui parla. Se il tuo ruolo non può fare una modifica, l'Aiuto ti dice dove puoi vedere com'è adesso e quali ruoli possono farla.
+Dopo una risposta puoi continuare il discorso, per esempio con «e sul telefono?». **Tutti gli argomenti** mostra l'elenco delle cose che sa spiegare, se preferisci cercare invece di scrivere. Il pulsante sotto la risposta apre la pagina di cui parla. Se il tuo ruolo non può fare una modifica, l'Aiuto ti dice quali ruoli possono farla e dove puoi vedere com'è adesso.
 
 Non sa quante richieste sono aperte né che cosa ha scritto una persona: ti dice in quale pagina si vede.
 
