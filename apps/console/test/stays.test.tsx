@@ -97,6 +97,7 @@ beforeEach(() => {
     "/v1/admin/settings": says({ retentionDays: 30, dailyTokenBudget: null, weeklyDigest: false, brand: { name: "Desk console", subtitle: null, logo: null } }),
     "/v1/admin/settings/vendor": says(VENDOR),
     "/v1/admin/keys": says([]),
+    "/v1/admin/setup": says({ steps: [], inUse: true, quickSetup: false, examples: null }),
     "/v1/admin/insights/topics": says({ items: [] }),
     "/v1/platform/tenants": says({ items: [CUSTOMER], nextCursor: null }),
     "/v1/platform/tenants/ten_1": says(CUSTOMER),
@@ -181,6 +182,13 @@ describe("reading a page again fails", () => {
     for (const path of Object.keys(server)) server[path] = down;
     show(page(), at?.[0]);
     expect((await screen.findAllByText(title)).length).toBeGreaterThan(0);
+  });
+
+  it("Settings says so at once, also while what is left to set up is still on its way", async () => {
+    for (const path of Object.keys(server)) server[path] = down;
+    server["/v1/admin/setup"] = slow;
+    show(<SettingsPage />);
+    expect((await screen.findAllByText("The settings could not be loaded")).length).toBeGreaterThan(0);
   });
 });
 

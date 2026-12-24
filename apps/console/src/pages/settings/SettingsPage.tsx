@@ -45,7 +45,7 @@ export function SettingsPage() {
         description={t("What is set for your organization. To change it, or to erase a visitor's data, use the classic console for now.")}
         actions={<ClassicConsoleLink pageId="settings" />}
       />
-      {queries.some((q) => q.isPending) || setup.waiting ? (
+      {queries.some((q) => q.isPending) || (setup.waiting && !unread) ? (
         <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-40 w-full" />
