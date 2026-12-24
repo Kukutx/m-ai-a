@@ -208,10 +208,10 @@ export async function answerHelp(
   const chosen = guide.sections[language].find((s) => s.id === offeredPart) ?? topicNamed(guide, language, q.question, q.who);
   if (chosen) return entry(chosen);
 
-  const { hits, others, fit, offered } = findHelp(guide, { question: q.question, lang: q.lang, page: q.page, pageId: q.pageId, before: q.history?.at(-1)?.question, who: q.who });
+  const { hits, others, fit, offered, elsewhere } = findHelp(guide, { question: q.question, lang: q.lang, page: q.page, pageId: q.pageId, before: q.history?.at(-1)?.question, who: q.who });
   if (others) return otherRole(others);
   const none = (reason: HelpNoAnswer, found = FOUND[fit]): HelpAnswer => ({
-    ...nothing, reason, found,
+    ...nothing, reason: elsewhere && found === "nothing" ? "not_about" : reason, found,
     more: found === "nothing" ? [] : hits.slice(0, found === "near" ? offered : MAX_PARTS).map(guidePart),
     pages: found === "answer" ? pagesOf(null, hits, q.lang, q.who) : [],
     starters: found === "nothing" ? startersFor(page?.id, q.lang, q.who) : [],

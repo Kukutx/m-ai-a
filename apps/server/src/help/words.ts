@@ -32,6 +32,10 @@ export const COMMON: ReadonlySet<string> = new Set(
 /** A clock time or someone's telephone number is asked: of an office or a bus, never of the console, whose guide has none. */
 export const WHAT_TIME = /(?:^|[^\p{L}])(?:che\s+or[ae]|che\s+numero\s+ha|qual\s+è\s+il\s+(?:numero|telefono)\s+de[il]\p{L}*|what\s+time|what(?:'s|’s|\s+is)\s+the\s+(?:phone\s+)?number\s+(?:of|for))(?=[^\p{L}]|$)|几点|电话是多少/iu;
 
+/** The console's own things: a question that names one is not surely about something else, whatever it says beside it. */
+export const OWN_THINGS =
+  /(?:^|[^\p{L}])(?:console|pagin[ae]|sit[oi]|chat\p{L}*|widget|bot|assistent\p{L}*|font[ei]|rispost\p{L}*|rispond\p{L}*|domand\p{L}*|conversazion\p{L}*|collega|collegh\p{L}*|utent\p{L}*|operator\p{L}*|messagg\p{L}*|pages?|(?:web)?sites?|assistants?|sources?|answers?|repl(?:y|ies)|questions?|conversations?|colleagues?|users?|messages?)(?=[^\p{L}]|$)|网站|网页|页面|助手|聊天|对话|回答|回复|同事|来源|控制台|消息/iu;
+
 /** Who changed something is asked, whatever it was: the audit log says it, not the part that explains how to change it. */
 export const WHO_DID =
   /(?:^|[^\p{L}])(?:chi\s+(?:(?:è\s+che\s+)?(?:l['’]\s*|l[oaie]\s+)?(?:ha|hanno)|è\s+stato\s+a)\s+(?:cancell|elimin|modific|cambi|tolt|rimoss|aggiunt|creat|disattiv|pubblic|sospes|fatto\s+(?:l[ae]\s+|un['’a]?\s*|quest\p{L}+\s+)?modific)|who\s+(?:has\s+)?(?:chang|delet|remov|add|creat|edit|modifi|publish|paus|disabl)\p{L}*ed(?![\p{L}]))|谁(?:把[^，。？?]{1,12})?(?:删|改|修改|更改|添加|新增|创建|停用|发布)[^，。？?]{0,2}了/iu;

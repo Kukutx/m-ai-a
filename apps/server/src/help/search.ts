@@ -11,7 +11,7 @@ import { PARTS } from "./parts.js";
 import { rootOf } from "./roots.js";
 import { plain } from "./starters.js";
 import { partOfTask, TASKS, taskOf } from "./tasks.js";
-import { ABOUT_HELP, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, POINTS_HERE, WHAT_IS, WHAT_TIME, WHERE_IS, WHO_DID } from "./words.js";
+import { ABOUT_HELP, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, OWN_THINGS, POINTS_HERE, WHAT_IS, WHAT_TIME, WHERE_IS, WHO_DID } from "./words.js";
 
 /** A found part: its text by the lines that fit (all of it when short), and the few to show first. */
 export interface GuideHit {
@@ -31,6 +31,8 @@ export interface Found {
   fit: Fit;
   /** How many of `hits` may be offered when it is not sure which one is meant; the rest is only beside it. */
   offered: number;
+  /** Nothing found, and it is surely about something else than the console: a tax, a timetable, the weather. */
+  elsewhere: boolean;
 }
 /** «clear»: it is the answer; «near»: it may be; «none»: not found in the guide. */
 export type Fit = "clear" | "near" | "none";
@@ -334,6 +336,8 @@ const SURE_ALONE = 0.97;
 const KNOWN = 0.6;
 /** From this likely when it is the likeliest, the question is not about the console. */
 const SURE_NOT = 0.4;
+/** From this likely, and with none of the console's own things in it, that is said of it too. */
+const SURE_ELSEWHERE = 0.88;
 /** Not surely one: those at least this likely may be meant, when the first is at least LEAST likely. */
 const MAY_BE = 0.08;
 const LEAST = 0.15;
@@ -376,7 +380,11 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     if (list[0]) add(index.byId.get(chapterOf(list[0].section.id))?.section);
     for (const s of [...byWords].filter((x) => x.score && readable(x.entry.section)).sort((x, y) => y.score - x.score).slice(0, 2)) add(s.entry.section);
     for (const e of ofPage.slice(0, 1)) add(e.section);
-    return { hits: list, others, fit, offered };
+    return { hits: list, others, fit, offered, elsewhere: fit === "none" && !staff && !goesOn && isElsewhere() };
+  };
+  const isElsewhere = () => {
+    const [first] = OWN_THINGS.test(question) ? [] : clock ? ways(question) : alone;
+    return first?.key === NOT_ABOUT && first.p >= SURE_ELSEWHERE;
   };
   /** The parts of the page open, what it is for first. */
   const ofPage = index.entries.filter((e) => aboutPage(e.section) && readable(e.section)).sort((x, y) => aboutPage(y.section) - aboutPage(x.section));

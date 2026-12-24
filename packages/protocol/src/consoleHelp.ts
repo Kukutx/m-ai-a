@@ -77,6 +77,8 @@ export const HelpNoAnswer = z.enum([
   "no_model",
   /** Nothing in the guide fits the question. */
   "no_match",
+  /** The same, and it is surely not about the console: a tax, a timetable, the weather (1.0.59). */
+  "not_about",
   /** The model did not answer in time. */
   "timeout",
   /** The model's call failed. */

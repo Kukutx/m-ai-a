@@ -67,6 +67,18 @@ describe("questions as people ask them, without a model", () => {
     expect(the(everywhere, "beside").length / everywhere.length).toBeLessThanOrEqual(0.02);
   });
 
+  it("about something else than the console, are told so when it is sure, and never one the guide has an answer to", () => {
+    const rows = [...OURS, ...BY_OTHERS.flat()];
+    const told = rows.filter((r) => ask(r).elsewhere);
+    expect(told.filter((r) => r[3] !== "none").map(said)).toEqual([]);
+    expect(told.length / rows.filter((r) => r[3] === "none").length).toBeGreaterThanOrEqual(0.65);
+    const elsewhere = (question: string, lang: "it" | "en" | "zh" = "it", more = {}) => findParts(guide, question, guideLanguage(lang), { page: "overview", who: who("admin"), ...more }).elsewhere;
+    for (const [q, lang] of [["domani piove?", "it"], ["will it rain tomorrow?", "en"], ["明天会下雨吗？", "zh"]] as const) expect(elsewhere(q, lang), q).toBe(true);
+    // With one of the console's things in it, in words the help has not, or as the next question of a conversation: only that nothing was found.
+    for (const q of ["domani piove sul sito?", "xyzzy qwrtz plugh"]) expect(ask([q, "overview", "admin", ""]), q).toMatchObject({ fit: "none", elsewhere: false });
+    expect(elsewhere("e domani piove?", "it", { before: "come cambio i colori della chat?" })).toBe(false);
+  });
+
   it("of what the person's role does not do, name what it is and who does it", () => {
     const rows = OURS.filter((r) => r[3].startsWith("not:"));
     expect(rows.length).toBeGreaterThanOrEqual(37);

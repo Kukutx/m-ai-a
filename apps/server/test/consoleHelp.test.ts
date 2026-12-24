@@ -256,9 +256,12 @@ describe("the help assistant's answer", () => {
     const near = await say("Come cambio il colore?", "settings");
     expect(near).toMatchObject({ reason: "no_model", found: "near", pages: [], starters: [] });
     expect(near.more.length).toBeLessThanOrEqual(3);
-    const nothing = await say("quando scade la tari?", "overview");
-    expect(nothing).toMatchObject({ reason: "no_match", found: "nothing", more: [], pages: [] });
-    expect(nothing.starters).toHaveLength(3);
+    // Surely about something else than the console, or not: each is said as it is.
+    for (const [question, reason] of [["quando scade la tari?", "not_about"], ["domani piove sul sito?", "no_match"]] as const) {
+      const nothing = await say(question, "overview");
+      expect(nothing, question).toMatchObject({ reason, found: "nothing", more: [], pages: [] });
+      expect(nothing.starters).toHaveLength(3);
+    }
   });
 
   it("answers in the console's language, English for one the guide is not written in", () => {
@@ -280,7 +283,7 @@ describe("the help assistant's answer", () => {
     const no = new Writer("mdl_own", "NONE");
     r.setTenantDeployments("ten_a", [{ model: no, aliases: ["standard"] }]);
     const none = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "come faccio la residenza?", lang: "it", page: null, pageId: "teams", who: who() }, { timeoutMs: 5000 });
-    expect(none).toMatchObject({ answer: null, reason: "not_in_guide", found: "nothing", more: [], pages: [] });
+    expect(none).toMatchObject({ answer: null, reason: "not_about", found: "nothing", more: [], pages: [] });
     expect(none.starters).toHaveLength(3);
     // A number it was not given is no citation either.
     const made = new Writer("mdl_own", "Premi **Aggiungi fonte**.\nPARTS: 7");
