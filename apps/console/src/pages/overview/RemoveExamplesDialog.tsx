@@ -25,6 +25,7 @@ export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { 
   const [sending, setSending] = React.useState(false);
   const title = React.useRef<HTMLHeadingElement>(null);
   const num = (n: number) => n.toLocaleString(lang);
+  const since = shown.since ? new Date(shown.since).toLocaleDateString(lang, { day: "numeric", month: "long", year: "numeric" }) : "";
 
   /** Every page may have shown one of them: its lists, counts and checks are read again. */
   const finish = () => {
@@ -95,7 +96,10 @@ export function RemoveExamplesDialog({ examples, onClose, onCloseAutoFocus }: { 
               </div>
             ))}
           </dl>
-          {shown.conversations ? <p>{plural(shown.conversations, "The trial conversation on them goes too.", "The {0} trial conversations on them go too.")}</p> : null}
+          {shown.conversations ? (
+            <p>{shown.conversations === 1 ? t("1 conversation goes with them, held on {0}.", since) : t("{0} conversations go with them, the first held on {1}.", num(shown.conversations), since)}</p>
+          ) : null}
+          {shown.testRuns ? <p>{plural(shown.testRuns, "The results of 1 past test run go with them.", "The results of {0} past test runs go with them.")}</p> : null}
           {shown.stay.length ? (
             <div>
               <p className="font-medium">{t("These stay, being in use:")}</p>
