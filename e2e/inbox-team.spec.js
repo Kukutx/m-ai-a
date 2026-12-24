@@ -130,8 +130,9 @@ for (const lang of ["it", "en"]) {
     expect(said["1920 px, 3 tools"]).toBe("shortcut names");
     expect(said["360 px, 4 tools"]).toBe("");
     expect(Object.values(said), "somewhere the shortcut alone goes").toContain("names");
-    // A sentence that says something to whoever writes stays longer than the names, on two lines at most.
-    await page.setViewportSize({ width: 1366, height: 790 });
+    // A sentence that says something to whoever writes stays longer than the names, on two lines at most (a narrower box,
+    // as at 1366, has neither the sentence nor the shortcut).
+    await page.setViewportSize({ width: 1526, height: 790 });
     await open(page, `#/inbox?tab=mine&c=${plain}`);
     const row = shownAt(page).locator(".ib-tools");
     await row.locator(".ib-hint").evaluate((el) => {

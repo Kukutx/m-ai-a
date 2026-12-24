@@ -240,10 +240,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .ib-time.waits{color:var(--fg)}
 .ib-time.late{color:var(--warn);font-weight:600}
-.ib-time.waits .icon{width:1em;height:1em;margin-inline-end:.25em;vertical-align:-.125em}
-/* The room of the longest wait with its clock, kept whatever it says now (views/inbox.js LONGEST_WAIT). */
+.ib-time.waits .icon{width:.9em;height:.9em;margin-inline-end:.15em;vertical-align:-.1em}
+/* The room of the longest wait with its clock, kept whatever it says now (views/inbox.js LONGEST_WAIT), and no more: a
+   title of a usual length stays on one line. */
+.ib-line1:has(>.ib-time[data-widest]){gap:6px}
 .ib-time[data-widest]{display:grid;justify-items:end;white-space:nowrap}
-.ib-time[data-widest]::after{content:attr(data-widest);height:0;overflow:hidden;visibility:hidden;font-weight:600;padding-inline-start:1.25em}
+.ib-time[data-widest]::after{content:attr(data-widest);height:0;overflow:hidden;visibility:hidden;padding-inline-start:1.05em}
 .ib-line2{display:flex;align-items:flex-end;font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden}
 /* Wraps rather than running past the column (1.0.54): the channel, its mark and name never apart, has a line of its
    own, with the request's group beside it (1.0.56), so a row with a group is as tall as one without; who handles it, how
@@ -453,7 +455,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 
 /* ------------------------------------------------------------ narrower screens */
 @media (max-width:1440px){.ib{grid-template-columns:max(var(--rail-word),188px) 312px minmax(0,1fr)}}
-@media (max-width:1320px){.ib{grid-template-columns:max(var(--rail-word),184px) 288px minmax(0,1fr)}.ib-listtitle:has(>.ib-next){gap:4px}}
+@media (max-width:1320px){.ib{grid-template-columns:max(var(--rail-word),184px) 288px minmax(0,1fr)}}
+/* The narrowest list with the buttons beside its name: the name whole, the bell where it is. */
+@media (max-width:1320px) and (width>=1280px) and (width>=75em){.ib-listtitle:has(>.ib-next){gap:4px}.ib-listtitle:has(>.ib-next)>:is(.ib-next,.ib-filters-btn){padding-inline:4px}.ib-listtitle:has(>.ib-next)>.ib-bell{padding-inline-start:4px}}
 /* A lower window (a laptop; the heights are in em, so larger text in the browser counts too): closer rows, as in the side menu (look.css), so the views, the channels with requests waiting
    and the foot are all in sight. */
 @media (width>=1280px) and (width>=75em) and (max-height:51.25em){
