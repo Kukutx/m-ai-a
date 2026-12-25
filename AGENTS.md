@@ -11,6 +11,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first: setup, checks and the rules for c
 | Server | `apps/server/src`: `http/routes/` one file per area, `runs/` agent loop and handoff, `models/` providers and failover, `knowledge/` sources and search, `insights/` overview and capacity, `db/store.ts` SQL, `i18n/languages/` server texts for visitors (one file per language), `i18n/messages.ts` language detection and choice |
 | Database changes | `apps/server/migrations/NNN_name.sql` |
 | Admin console | `apps/server/static/admin` (layout in CONTRIBUTING) |
+| New admin console (React, preview) | `apps/console` (its README), its components in `packages/ui`, colours and fonts in `packages/tokens` |
 | Manuals for people who use the product (English, Italian) | `docs/guide/` |
 | Docs for developers and operators | `docs/*.md`; design decisions in `docs/adr/` |
 

@@ -15,8 +15,14 @@ fi
 
 docker compose up -d --build
 echo "Waiting for the server..."
+ready=""
 for _ in $(seq 1 60); do
-  if docker compose exec -T server node -e "fetch('http://127.0.0.1:8787/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then break; fi
+  if docker compose exec -T server node -e "fetch('http://127.0.0.1:8787/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then ready=1; break; fi
   sleep 2
 done
+if [ -z "$ready" ]; then
+  docker compose logs --tail 30 server || true
+  echo "The server is not ready after 2 minutes: its last log lines are above. Once it is fixed, run this again." >&2
+  exit 1
+fi
 docker compose exec -T server node dist/cli/seed.js ${1+"$@"}

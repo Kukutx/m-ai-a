@@ -143,7 +143,8 @@ if [ -n "${KEYS_FILE:-}" ]; then
   # Only KEY=value lines; later values for the same key replace earlier ones.
   { tr -d '\r' < "$KEYS_FILE" | grep -E '^[A-Z][A-Z0-9_]*=' || true; } | while IFS= read -r line; do
     key=${line%%=*}
-    grep -v "^$key=" .env > .env.tmp || true
+    # The copy holds the secrets in .env: only the owner may read it, from the start.
+    (umask 077 && { grep -v "^$key=" .env > .env.tmp || true; })
     printf '%s\n' "$line" >> .env.tmp && mv .env.tmp .env
   done
   chmod 600 .env
@@ -173,10 +174,17 @@ if grep -q '^COMPOSE_PROFILES=.*embeddings' .env; then
   docker compose exec -T embeddings ollama pull "${model:-bge-m3}" >/dev/null
 fi
 docker compose up -d
+ready=""
 for _ in $(seq 1 60); do
-  docker compose exec -T server node -e "fetch('http://127.0.0.1:8787/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null && break
+  docker compose exec -T server node -e "fetch('http://127.0.0.1:8787/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null && ready=1 && break
   sleep 2
 done
+# The first setup runs in the server: stopped here, a second run does it (with first-run.txt there it would be skipped).
+if [ -z "$ready" ] && [ ! -f first-run.txt ]; then
+  docker compose logs --tail 30 server || true
+  echo "The server is not ready after 2 minutes: its last log lines are above. Once it is fixed, run this again." >&2
+  exit 1
+fi
 # The version the server runs, as a number in .env from now on (VERSION=latest included): the nightly update goes only
 # forward from it, and a later `docker compose up` stays on it.
 pinversion() { local id v; id=$(docker compose ps -q server 2>/dev/null | head -1 || true); v=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$id" 2>/dev/null || true); if [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then sed -i -E "s/^M_AI_A_VERSION=.*/M_AI_A_VERSION=$v/" .env; fi; }
