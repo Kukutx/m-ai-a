@@ -157,6 +157,12 @@ export interface ChatRequest {
    * providers get no tools, as before 1.0.52.
    */
   toolChoice?: "none";
+  /**
+   * An answer without a word, a tool call or a refusal is a complete one: after a handoff the model is told to write
+   * nothing more, and a connection test only asks whether the model answers. Otherwise it is a failure, and the next
+   * deployment answers instead of a blank.
+   */
+  mayBeEmpty?: boolean;
   /** Language of the answer (en, it, zh...), for text a provider writes itself (extractive). */
   language?: string;
   /** The assistant's form of address (1.0.47), for that text; absent = `default`. */
@@ -255,6 +261,18 @@ export class ModelError extends Error {
     super(message);
     this.name = "ModelError";
     if (detail !== undefined) this.detail = maskSecrets(detail);
+  }
+}
+
+/**
+ * The model ended its answer with nothing to show (its limit used up by reasoning, or no words at all): the next
+ * deployment may answer. It answered, though: that does not count against its health, which a helper call with a small
+ * limit would otherwise use up for the answers too.
+ */
+export class EmptyAnswer extends ModelError {
+  constructor(finish: string) {
+    super(`the answer ended with ${finish} before any text`, true);
+    this.name = "EmptyAnswer";
   }
 }
 

@@ -492,6 +492,8 @@ export async function testConnection(
       sources: [],
       // Reasoning models spend part of the budget before they answer.
       maxOutputTokens: 256,
+      // One that used them all up for reasoning answered: the connection works.
+      mayBeEmpty: true,
       signal: AbortSignal.timeout(60_000),
     })) {
       if (chunk.type === "text") reply += chunk.text;

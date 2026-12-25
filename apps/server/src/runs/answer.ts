@@ -432,6 +432,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       sector,
       ...(addressOf(a) !== "default" ? { address: addressOf(a) } : {}),
       // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
+      ...(handoff ? { mayBeEmpty: true } : {}),
       ...(tools.length ? { tools, ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),
     })) {
       deploymentId = dep;

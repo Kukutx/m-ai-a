@@ -8,17 +8,21 @@ export async function* readSseData(body: ReadableStream<Uint8Array>, maxLine = r
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  /** Where the search for the next line's end starts: a long line that comes in many pieces is scanned once. */
+  let scanned = 0;
   let data: string[] = [];
   let size = 0;
   try {
-    for (;;) {
+    for (let ended = false; !ended; ) {
       const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      ended = done;
+      // A last line without its line end is a line all the same: some servers close right after it.
+      buffer += done ? `${decoder.decode()}\n` : decoder.decode(value, { stream: true });
       let nl: number;
-      while ((nl = buffer.indexOf("\n")) >= 0) {
+      while ((nl = buffer.indexOf("\n", scanned)) >= 0) {
         let line = buffer.slice(0, nl);
         buffer = buffer.slice(nl + 1);
+        scanned = 0;
         if (line.endsWith("\r")) line = line.slice(0, -1);
         if (line === "") {
           if (data.length) yield data.join("\n");
@@ -30,6 +34,7 @@ export async function* readSseData(body: ReadableStream<Uint8Array>, maxLine = r
           if (size > maxLine) throw new ResponseTooLarge("line", maxLine);
         }
       }
+      scanned = buffer.length;
       if (buffer.length > maxLine) throw new ResponseTooLarge("line", maxLine);
     }
     if (data.length) yield data.join("\n");

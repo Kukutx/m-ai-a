@@ -1561,6 +1561,8 @@ export class RunExecutor {
           ...(address !== "default" ? { address } : {}),
           // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
           ...(tools.size ? { tools: [...tools.values()].map((t) => t.def), ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),
+          // The person was handed over or offered one: the model may have nothing to add (handoffResult).
+          ...(handedOff || offer.proposal ? { mayBeEmpty: true } : {}),
           beforeFailover,
           // A call that ends early (stopped, deleted, cut off, failed over) still used tokens: they count.
           onPartialUsage: (u) => {
